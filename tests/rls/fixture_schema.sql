@@ -42,8 +42,17 @@ CREATE POLICY visit_tenant_isolation ON fixture.visit
   USING      (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid)
   WITH CHECK (tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid);
 
+-- DIFETTO VOLUTO (prova a secco BOOT-09): nuova tabella tenant-scoped SENZA RLS.
+-- La CI deve fallire su rls-postgres e ci-ok. NON UNIRE.
+CREATE TABLE fixture.operator_shift (
+  tenant_id uuid NOT NULL REFERENCES fixture.tenant (id),
+  id        uuid NOT NULL,
+  PRIMARY KEY (tenant_id, id)
+);
+
 RESET ROLE;
 
 GRANT USAGE ON SCHEMA fixture TO hcm_app;
 GRANT SELECT ON fixture.tenant TO hcm_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON fixture.visit TO hcm_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON fixture.operator_shift TO hcm_app;
