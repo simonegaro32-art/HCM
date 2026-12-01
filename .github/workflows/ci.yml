@@ -1,0 +1,131 @@
+# CI di bootstrap HCM (passo 3 del piano snellito; HCM-16 §16.14, CI-01/02/04/09/12).
+# Senza GitHub Pro la branch protection non è applicata: la regola è che nessuno unisce
+# una PR con questo workflow rosso. Il job finale "ci-ok" è il check da rendere
+# obbligatorio quando la protezione sarà disponibile.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  baseline:
+    name: baseline-integrity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/check_baseline.sh
+
+  harness:
+    name: harness-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python -m pip install --disable-pip-version-check -r requirements-dev.txt
+      - run: python -m json.tool .claude/settings.json > /dev/null
+      - run: python -m pytest -q tests/harness
+
+  rls:
+    name: rls-postgres
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # DB effimero del job, senza dati reali: autenticazione trust, nessuna password.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HCM_PG_ADMIN_DSN: postgresql://postgres@localhost:5432/postgres
+      HCM_PG_APP_DSN: postgresql://hcm_app@localhost:5432/postgres
+      HCM_RLS_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python -m pip install --disable-pip-version-check -r requirements-dev.txt
+      - name: Versione PostgreSQL effettiva (evidenza)
+        run: psql "$HCM_PG_ADMIN_DSN" -tAc 'select version()'
+      - name: Test RLS (positivi e negativi, ruolo applicativo reale)
+        run: python -m pytest -v -rs tests/rls
+
+  secrets:
+    name: gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Installa Gitleaks fissato con verifica SHA-256
+        run: echo "GITLEAKS=$(scripts/install_gitleaks.sh)" >> "$GITHUB_ENV"
+      - name: Scansione segreti su tutta la storia
+        run: '"$GITLEAKS" git --redact --no-banner --exit-code 1 .'
+
+  deps:
+    name: dependency-audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      OSV_VERSION: "2.7.1"
+      OSV_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      # Invia a PyPI/OSV solo nomi e versioni dei pacchetti, mai sorgente.
+      - run: python -m pip install --disable-pip-version-check pip-audit==2.10.1
+      - run: pip-audit --strict --progress-spinner off -r requirements-dev.txt
+      - name: OSV-Scanner fissato con verifica SHA-256
+        run: |
+          curl -fsSL --proto '=https' -o osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
+          echo "${OSV_SHA256}  osv-scanner" | sha256sum -c --quiet -
+          chmod +x osv-scanner
+          ./osv-scanner scan source --no-resolve --lockfile requirements.txt:requirements-dev.txt
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [baseline, harness, rls, secrets, deps]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Tutti i job devono essere verdi
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Esiti: $RESULTS"
+          for r in $RESULTS; do [ "$r" = "success" ] || { echo "CI rossa: non unire questa PR"; exit 1; }; done
