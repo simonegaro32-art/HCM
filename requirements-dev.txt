@@ -1,0 +1,5 @@
+# Dipendenze di sviluppo/CI del bootstrap (nessuna dipendenza applicativa prima di H0).
+# Versioni fissate; aggiornamenti solo tramite PR con pip-audit/osv verdi.
+pytest==9.2.0
+psycopg==3.3.9
+psycopg-binary==3.3.9
