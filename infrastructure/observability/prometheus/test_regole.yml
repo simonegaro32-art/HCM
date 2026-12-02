@@ -47,3 +47,35 @@ tests:
         exp_alerts:
           - exp_labels: {severita: alta}
             exp_annotations: {riepilogo: "Nessun backup riuscito nelle ultime 26 ore"}
+  - interval: 1m
+    input_series:
+      - series: 'hcm_provider_disponibile{servizio="routes"}'
+        values: '1 0x5'
+      - series: 'hcm_provider_disponibile{servizio="email"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ProviderNonDisponibile
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: ProviderNonDisponibile
+        exp_alerts:
+          - exp_labels: {severita: alta, servizio: routes}
+            exp_annotations:
+              riepilogo: "Provider routes non disponibile: funzioni collegate degradate"
+  # Costi: 10 unità/ora per un giorno, poi 50 unità ogni 5 minuti (600/ora).
+  - interval: 5m
+    input_series:
+      - series: 'hcm_provider_unita_costo_total{servizio="geocoding"}'
+        values: '0+0.8333x300 250+50x24'
+    alert_rule_test:
+      - eval_time: 24h
+        alertname: ProviderCostiInAumento
+        exp_alerts: []
+      - eval_time: 26h
+        alertname: ProviderCostiInAumento
+        exp_alerts:
+          - exp_labels: {severita: media, servizio: geocoding}
+            exp_annotations:
+              riepilogo: "Consumo del provider geocoding nell'ultima ora oltre il doppio della media"
+
