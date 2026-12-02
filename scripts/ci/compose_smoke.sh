@@ -12,6 +12,8 @@
 # rifiutato, rimozione coordinata di indice e storage (SeaweedFS e ClamAV veri).
 # W-SEC-014 (CA-SEC-014-01, parte locale/CI): PostgreSQL solo via TLS verificato, connessioni in chiaro o
 # verso un nome sbagliato rifiutate; runtime senza privilegi; rotazione della password senza perdita di dati.
+# W-SEC-013 (CA-SEC-013-01, parte locale/CI): backup completo verificato e allegati copiati; errore logico e
+# perdita del volume del database; ripristino al punto scelto; dati, RLS e allegati coerenti; RPO/RTO misurati.
 # Uso: HCM_IMAGE_TAG=ci scripts/ci/compose_smoke.sh   (richiede Docker con il plugin compose)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -27,7 +29,7 @@ printf 'HCM_ENVIRONMENT=ci\nHCM_DB_PASSWORD=%s\nHCM_BROKER_PASSWORD=%s\nHCM_API_
 printf 'HCM_ENVIRONMENT=ci-b\nHCM_DB_PASSWORD=%s\nHCM_BROKER_PASSWORD=%s\nHCM_API_PORT=18001\n' "$(rnd)" "$(rnd)" > "$ENV_B"
 for f in "$ENV_FILE" "$ENV_B"; do
   printf 'HCM_S3_ACCESS_KEY=%s\nHCM_S3_SECRET_KEY=%s\nHCM_FIRMA_ALLEGATI=%s\n' "$(rnd)" "$(rnd)" "$(rnd)" >> "$f"
-  printf 'HCM_DB_ADMIN_PASSWORD=%s\nHCM_DB_MIGRATOR_PASSWORD=%s\n' "$(rnd)" "$(rnd)" >> "$f"
+  printf 'HCM_DB_ADMIN_PASSWORD=%s\nHCM_DB_MIGRATOR_PASSWORD=%s\nHCM_DB_BACKUP_PASSWORD=%s\n' "$(rnd)" "$(rnd)" "$(rnd)" >> "$f"
 done
 dc() { docker compose -f "$FILE" --env-file "$ENV_FILE" "$@"; }
 psql_q() { dc exec -T db psql -U postgres -d hcm -tAc "$1"; }
@@ -143,7 +145,7 @@ api_logs="$(dc logs --no-log-prefix api)"
 grep -q '"correlation_id": "prova-smoke-0001"' <<<"$api_logs" || { echo "FAIL: correlation ID assente nei log API"; exit 1; }
 if grep -q '0f0f0f0f-1111' <<<"$api_logs"; then echo "FAIL: percorso con ID nei log API"; exit 1; fi
 tutti_logs="$(dc logs --no-log-prefix api worker worker-urgente metriche prometheus alertmanager)$allarmi"
-for var in HCM_DB_PASSWORD HCM_DB_ADMIN_PASSWORD HCM_DB_MIGRATOR_PASSWORD HCM_BROKER_PASSWORD \
+for var in HCM_DB_PASSWORD HCM_DB_ADMIN_PASSWORD HCM_DB_MIGRATOR_PASSWORD HCM_DB_BACKUP_PASSWORD HCM_BROKER_PASSWORD \
            HCM_S3_SECRET_KEY HCM_FIRMA_ALLEGATI; do
   segreto="$(grep "^$var=" "$ENV_FILE" | cut -d= -f2)"
   if grep -qF "$segreto" <<<"$tutti_logs"; then echo "FAIL: $var presente nei log o negli allarmi"; exit 1; fi
@@ -193,4 +195,65 @@ except psycopg.OperationalError:
 raise SystemExit("vecchia password ancora valida")
 ' || { echo "FAIL: la vecchia password di hcm_app funziona ancora"; exit 1; }
 echo "PASS: password di hcm_app ruotata, API di nuovo pronta, dati intatti, vecchia password rifiutata"
+echo "== 9. backup e ripristino a un istante"
+psql_q "create table prova_pitr (id int primary key, scritto_il timestamptz not null default clock_timestamp());
+        insert into prova_pitr (id) values (1);" >/dev/null
+infrastructure/compose/esegui_backup.sh "$ENV_FILE" || { echo "FAIL: backup"; exit 1; }
+metriche_backup="$(dc exec -T metriche python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:9100/metrics").read().decode())')"
+grep -qx 'hcm_backup_ultimo_esito 1.0' <<<"$metriche_backup" \
+  || { echo "FAIL: esito del backup non esposto alle metriche"; exit 1; }
+echo "PASS: backup completo verificato (pg_verifybackup), allegati copiati con manifest, esito registrato"
+allegati_prima="$(psql_q 'select count(*) from tec_allegato')"
+policy_prima="$(psql_q 'select count(*) from pg_policies')"
+psql_q "insert into prova_pitr (id) values (2)" >/dev/null
+punto="$(psql_q "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') || '+00'")"
+sleep 1
+# Incidente: errore logico (righe cancellate per sbaglio), poi perdita del volume del database.
+psql_q "delete from prova_pitr; delete from prova_persistenza;" >/dev/null
+incidente="$(date +%s)"
+segmento="$(psql_q 'select pg_walfile_name(pg_switch_wal())')"
+for _ in $(seq 1 30); do
+  [ "$(psql_q 'select last_archived_wal from pg_stat_archiver')" \> "$segmento" ] && break
+  [ "$(psql_q 'select last_archived_wal from pg_stat_archiver')" = "$segmento" ] && break
+  sleep 1
+done
+inizio="$(date +%s)"
+dc stop api worker worker-urgente metriche db
+dc rm -f db >/dev/null
+docker volume rm "hcm-ci_pgdata" >/dev/null
+dc run --rm --no-deps ripristino "$punto"
+dc up -d --wait db
+for _ in $(seq 1 60); do [ "$(psql_q 'select pg_is_in_recovery()')" = "f" ] && break; sleep 1; done
+[ "$(psql_q 'select pg_is_in_recovery()')" = "f" ] || { echo "FAIL: recupero non concluso"; dc logs --tail 40 db; exit 1; }
+for p in restore_command recovery_target_time recovery_target_action; do psql_q "alter system reset $p" >/dev/null; done
+psql_q "select pg_reload_conf()" >/dev/null
+dc up -d api worker worker-urgente metriche
+wait_ready 18000
+fine="$(date +%s)"
+[ "$(psql_q "select string_agg(id::text, ',' order by id) from prova_pitr")" = "1,2" ] \
+  || { echo "FAIL: righe del punto di ripristino non coerenti"; exit 1; }
+[ "$(psql_q 'select nota from prova_persistenza where id = 1')" = "dato sintetico" ] \
+  || { echo "FAIL: cancellazione successiva al punto non annullata"; exit 1; }
+[ "$(psql_q 'select count(*) from tec_allegato')" = "$allegati_prima" ] || { echo "FAIL: allegati persi"; exit 1; }
+[ "$(psql_q 'select count(*) from pg_policies')" = "$policy_prima" ] || { echo "FAIL: policy RLS diverse"; exit 1; }
+echo "PASS: database ripristinato al punto scelto: righe fino al punto presenti, errore logico annullato, RLS intatta"
+ultimo="$(psql_q 'select extract(epoch from max(scritto_il))::bigint from prova_pitr')"
+rpo=$((incidente - ultimo)); rto=$((fine - inizio))
+echo "MISURA: RPO ${rpo} s (obiettivo 300), RTO ${rto} s (obiettivo 7200), dalla perdita all'API pronta"
+[ "$rpo" -le 300 ] && [ "$rto" -le 7200 ] || { echo "FAIL: RPO/RTO oltre gli obiettivi preliminari"; exit 1; }
+righe="$(psql_q "copy (select tenant_id, id, stato, sha256 from tec_allegato) to stdout with csv")"
+coerenza="$(dc run --rm -T backup-oggetti verifica <<<"$righe")" || { echo "FAIL: allegati incoerenti"; echo "$coerenza"; exit 1; }
+# Perdita dello storage: oggetti pubblicati cancellati, poi ripristinati dalla copia e ricontrollati.
+dc exec -T api python -c '
+from hcm_backend import allegati as al
+from hcm_backend.config import Settings
+s = Settings.from_env()
+c = al.ArchivioS3(s.s3_url, s.s3_access_key, s.s3_secret_key).client
+for o in c.list_objects_v2(Bucket=al.ALLEGATI).get("Contents", []):
+    c.delete_object(Bucket=al.ALLEGATI, Key=o["Key"])
+'
+if dc run --rm -T backup-oggetti verifica <<<"$righe" >/dev/null; then echo "FAIL: perdita dello storage non rilevata"; exit 1; fi
+dc run --rm backup-oggetti ripristina
+coerenza="$(dc run --rm -T backup-oggetti verifica <<<"$righe")" || { echo "FAIL: allegati incoerenti dopo il ripristino"; echo "$coerenza"; exit 1; }
+echo "PASS: allegati coerenti con il database; perdita dello storage rilevata e ripristinata dalla copia"
 echo "Prova compose: tutte le verifiche PASS"

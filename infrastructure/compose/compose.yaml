@@ -54,6 +54,9 @@ services:
       - ./postgres/certificati.sh:/script/certificati.sh:ro
       - tls:/tls
       - tlsca:/tlsca
+      - walarchivio:/wal
+      - backupdb:/backup
+      - backupoggetti:/backup-oggetti
     network_mode: none
     restart: "no"
     cpus: 0.5
@@ -64,15 +67,20 @@ services:
     image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16.16
     command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/server.crt", "-c", "ssl_key_file=/tls/server.key",
               "-c", "ssl_min_protocol_version=TLSv1.3", "-c", "hba_file=/etc/hcm/pg_hba.conf",
-              "-c", "password_encryption=scram-sha-256"]
+              "-c", "password_encryption=scram-sha-256",
+              # Archivio WAL continuo per il ripristino a un istante (W-SEC-013): un segmento almeno ogni 60 s.
+              "-c", "archive_mode=on", "-c", "archive_command=test ! -f /wal/%f && cp %p /wal/%f",
+              "-c", "archive_timeout=60"]
     environment:
       POSTGRES_DB: hcm
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${HCM_DB_ADMIN_PASSWORD:?imposta HCM_DB_ADMIN_PASSWORD nel file env}
       HCM_DB_MIGRATOR_PASSWORD: ${HCM_DB_MIGRATOR_PASSWORD:?imposta HCM_DB_MIGRATOR_PASSWORD nel file env}
       HCM_DB_APP_PASSWORD: ${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}
+      HCM_DB_BACKUP_PASSWORD: ${HCM_DB_BACKUP_PASSWORD:?imposta HCM_DB_BACKUP_PASSWORD nel file env}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - walarchivio:/wal
       - tls:/tls:ro
       - ./postgres/pg_hba.conf:/etc/hcm/pg_hba.conf:ro
       - ./postgres/01_ruoli.sh:/docker-entrypoint-initdb.d/01_ruoli.sh:ro
@@ -122,6 +130,66 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    restart: "no"
+    healthcheck:
+      disable: true
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 64
+
+  # Backup completo di PostgreSQL (W-SEC-013): one-shot, ruolo hcm_backup (solo REPLICATION) via TLS.
+  #   docker compose ... run --rm backup
+  # Le copie stanno in volumi montati solo da db e dai servizi di backup, mai da API e worker.
+  backup:
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16.16
+    profiles: [strumenti]
+    entrypoint: ["/bin/sh", "/script/backup.sh"]
+    user: "999:999"
+    environment:
+      PGPASSWORD: ${HCM_DB_BACKUP_PASSWORD:?imposta HCM_DB_BACKUP_PASSWORD nel file env}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/hcm-tls/ca.crt
+      HCM_BACKUP_CONSERVA: ${HCM_BACKUP_CONSERVA:-7}
+    volumes:
+      - ./postgres/backup.sh:/script/backup.sh:ro
+      - backupdb:/backup
+      - walarchivio:/wal
+      - tlsca:/run/hcm-tls:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks: [interna]
+    cpus: 1.0
+    mem_limit: 512m
+    pids_limit: 64
+
+  # Ripristino a un istante (W-SEC-013, runbook in docs/m02): solo su volume dati vuoto, db fermo.
+  #   docker compose ... run --rm --no-deps ripristino "2026-12-02 18:00:00+00"
+  ripristino:
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16.16
+    profiles: [strumenti]
+    entrypoint: ["/bin/sh", "/script/ripristino.sh"]
+    volumes:
+      - ./postgres/ripristino.sh:/script/ripristino.sh:ro
+      - pgdata:/var/lib/postgresql/data
+      - backupdb:/backup:ro
+    network_mode: none
+    restart: "no"
+    cpus: 1.0
+    mem_limit: 512m
+    pids_limit: 64
+
+  # Copia degli allegati con manifest SHA-256 e controllo di coerenza con il database (W-SEC-013).
+  #   docker compose ... run --rm backup-oggetti copia | ripristina | verifica
+  backup-oggetti:
+    <<: *app
+    profiles: [strumenti]
+    entrypoint: ["python", "-m", "hcm_backend.backup_oggetti", "--cartella", "/backup-oggetti"]
+    command: ["copia"]
+    volumes:
+      - backupoggetti:/backup-oggetti
+    depends_on: {}
     restart: "no"
     healthcheck:
       disable: true
@@ -254,6 +322,9 @@ volumes:
   alertmanagerdata:
   tls:      # chiave e certificato del server PostgreSQL (solo db e certificati)
   tlsca:    # certificato della CA locale, in sola lettura per API e worker
+  walarchivio:    # archivio WAL continuo (W-SEC-013), solo db e backup
+  backupdb:       # copie complete verificate di PostgreSQL, solo backup e ripristino
+  backupoggetti:  # copie degli allegati con manifest, solo backup-oggetti
 
 networks:
   interna:
