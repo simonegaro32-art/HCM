@@ -15,8 +15,9 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | Ondata | W | Issue | Stato implementazione | Stato verifica |
 |---|---|---|---|---|
 | 1 | W-ARC-014 Continuous Delivery | [#15](https://github.com/simonegaro32-art/hcm/issues/15) | IMPLEMENTED (PR #16, unita dal titolare) | PASS per la parte CI; residui sotto |
-| 1 | W-ARC-002 Stack backend | [#18](https://github.com/simonegaro32-art/hcm/issues/18) | IN_REVIEW | NOT_RUN |
-| 2–6 | Altri 13 W | — | NOT_STARTED | NOT_RUN |
+| 1 | W-ARC-002 Stack backend | [#18](https://github.com/simonegaro32-art/hcm/issues/18) | IMPLEMENTED (PR #19, unita dal titolare: elenco librerie approvato) | PASS per contratto, API e worker (CI PR #19); DB reale NOT_RUN |
+| 2 | W-ARC-013 Distribuzione containerizzata | [#20](https://github.com/simonegaro32-art/hcm/issues/20) | IN_REVIEW | NOT_RUN (locale PASS) |
+| 2–6 | Altri 12 W | — | NOT_STARTED | NOT_RUN |
 
 ## Rivalutazione hook nei thread (DEC-12), 2026-12-02
 
@@ -121,3 +122,43 @@ piano:
 |---|---|---|
 | Accesso DB su PostgreSQL reale in CI | Il job backend non ha ancora un servizio PostgreSQL; `test_ping_true_on_real_postgres` è SKIPPED = NOT_RUN | W-ARC-017 (job `db-migrations`) |
 | Versioni validate registrate in HCM-05/HCM-08 | La baseline è in sola lettura: le versioni validate stanno nel registro, citato dal record di M02 | Riesame baseline (titolare) |
+
+## W-ARC-013 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-013
+requisiti: [REQ-ARC-013]
+accettazione: [CA-ARC-013-01]
+riferimenti:
+  - HCM-02 r.1390 (REQ-ARC-013)
+  - HCM-05 §16 ARC-DES-030; r.407 ARCH-VAL-022
+  - docs/m01/06_Piano_CI_dati_sintetici.md §2 (compose-integration, image-scan)
+perimetro_scrittura: [backend/Dockerfile, backend/.dockerignore, backend/requirements-build.*, backend/src/hcm_backend/worker.py,
+  backend/tests/, infrastructure/compose/, scripts/ci/, .github/workflows/ci.yml, project/tools-register.yaml, docs/m02/, HANDOFF.md]
+prove_previste:
+  - scripts/ci/compose_smoke.sh: avvio, persistenza dopo ricreazione, 2 worker, ambienti separati, porte
+  - Trivy 0.69.3 sull'immagine: vulnerabilità CRITICAL con correzione disponibile bloccano (TST-020)
+tbd_bloccanti: []
+rischi:
+  - minuti di Actions: job con filtro di percorso dichiarato, gira su main e nelle release
+  - ruolo DB: in dev il backend usa il proprietario del database; ruolo applicativo non privilegiato con RLS in M03
+piano:
+  - backend/Dockerfile a due stadi, base Python fissata per digest, lockfile con hash, utente non root
+  - worker con modalità --loop e arresto pulito su SIGTERM (scalabile)
+  - infrastructure/compose/compose.yaml: db (volume con nome, nessuna porta), api (solo 127.0.0.1), worker
+  - job compose-integration in CI con Trivy e prova compose
+```
+
+### Evidenze locali, 2026-12-02
+
+Docker 29.9.3 nel container della sessione; immagine costruita dallo stesso Dockerfile (in locale con il certificato del proxy della sessione aggiunto solo alla copia di prova). `scripts/ci/compose_smoke.sh`: 5/5 PASS (API pronta con DB, dato conservato dopo `down`/`up`, 2 worker in esecuzione, ambiente `ci-b` con volume proprio, DB non esposto e API solo su 127.0.0.1). Trivy: NOT_RUN in locale, gira in CI.
+
+### Residui attesi
+
+| Parte di CA-ARC-013-01 | Motivo | Quando |
+|---|---|---|
+| Ricreazione e scalatura in **staging**; ambienti dev/staging/prod reali | Nessun provider (DEC-17); in CI la separazione è provata con due progetti Compose | Scelta provider (TBD-25) |
+| Registry protetto e firma delle immagini | Serve un registry: GHCR privato da valutare per costi/quote | Prima di M11 |
+| Reverse proxy Nginx | Nessun servizio esposto fuori da 127.0.0.1 in M02 | Con staging |
+| Job affidabili tra riavvii | Code e broker arrivano con W-ARC-007 | Ondata 3 |
