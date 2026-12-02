@@ -158,6 +158,81 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/allegati/{allegato_id}/contenuto": {
+      "get": {
+        "description": "Download con link firmato a scadenza (W-ARC-010). Mai dal bucket direttamente.",
+        "operationId": "allegato_contenuto",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "allegato_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Allegato Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "t",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "T",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scade",
+            "required": true,
+            "schema": {
+              "title": "Scade",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "firma",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "title": "Firma",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "Contenuto dell'allegato"
+          },
+          "403": {
+            "description": "Link scaduto o non valido"
+          },
+          "404": {
+            "description": "Allegato non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allegato Contenuto",
+        "tags": [
+          "allegati"
+        ]
+      }
+    },
     "/api/v1/eventi": {
       "get": {
         "description": "Recupero dopo una riconnessione: eventi dell'ambito con id maggiore del cursore.",

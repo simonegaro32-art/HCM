@@ -1,4 +1,4 @@
-"""Collaudo di scripts/hcm_merge_pr.py (DEC-14): l'agente unisce solo PR verdi e senza file di governance."""
+"""Collaudo di scripts/hcm_merge_pr.py (DEC-14, DEC-20): l'agente unisce solo PR verdi che non toccano la baseline."""
 from __future__ import annotations
 
 import importlib.util
@@ -29,11 +29,16 @@ def test_running_or_missing_ci_refused():
     assert mp.problems(PR, [{"name": "gitleaks", "status": "completed", "conclusion": "success"}], DOCS)
 
 
-def test_governance_files_refused():
-    for f in ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".github/workflows/ci.yml",
-              "tests/rls/x.sql", "scripts/hcm_merge_pr.py", "project/tools-register.yaml",
-              "project/dependencies.toml", "scripts/check_dependency_registry.py", "scripts/check_supply_chain.py", "VERSION"]:
-        assert any("governance" in r for r in mp.problems(PR, GREEN, DOCS + [f])), f
+def test_governance_files_mergeable_when_green():
+    # DEC-20: il titolare delega anche le PR di governance; restano obbligatori ci-ok verde e baseline intatta.
+    for f in ["AGENTS.md", ".github/workflows/ci.yml", "project/dependencies.toml", "scripts/hcm_merge_pr.py"]:
+        assert mp.problems(PR, GREEN, DOCS + [f]) == [], f
+    red = [{"name": "ci-ok", "status": "completed", "conclusion": "failure"}]
+    assert any("ci-ok" in r for r in mp.problems(PR, red, DOCS + ["AGENTS.md"]))
+
+
+def test_baseline_refused():
+    assert any("baseline" in r for r in mp.problems(PR, GREEN, DOCS + ["docs/baseline-1.1/HCM-02.md"]))
 
 
 def test_pr_state_refused():

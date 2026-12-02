@@ -592,3 +592,54 @@ ambito = "runtime"
 funzione = "Protocollo WebSocket per uvicorn (/api/v1/ws, HCM-08 API-023); client nei test"
 alternative = "wsproto (implementazione alternativa supportata da uvicorn)"
 approvazione = "W-ARC-008, WebSocket previsto dalla baseline (HCM-05 ARC-DES-015), PR del titolare"
+
+[[pacchetto]]
+nome = "boto3"
+versione = "1.44.3"
+repository = "github.com/boto/boto3"
+licenza = "Apache-2.0"
+ambito = "runtime"
+funzione = "Client S3 verso lo storage oggetti SeaweedFS (allegati, W-ARC-010)"
+alternative = "minio (Apache-2.0), client S3 più piccolo"
+approvazione = "W-ARC-010, storage S3 compatibile previsto dalla baseline, PR del titolare"
+
+[[pacchetto]]
+nome = "botocore"
+versione = "1.44.3"
+repository = "github.com/boto/botocore"
+licenza = "Apache-2.0"
+ambito = "runtime"
+funzione = "Nucleo di boto3 (firma delle richieste S3)"
+alternative = "nessuna separata: segue boto3"
+approvazione = "W-ARC-010, dipendenza di boto3, PR del titolare"
+
+[[pacchetto]]
+nome = "s3transfer"
+versione = "0.19.3"
+repository = "github.com/boto/s3transfer"
+licenza = "Apache-2.0"
+ambito = "runtime"
+funzione = "Trasferimenti S3 di boto3"
+alternative = "nessuna separata: segue boto3"
+approvazione = "W-ARC-010, dipendenza di boto3, PR del titolare"
+
+[[pacchetto]]
+nome = "jmespath"
+versione = "1.1.0"
+repository = "github.com/jmespath/jmespath.py"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Interrogazione delle risposte in botocore"
+alternative = "nessuna separata: segue boto3"
+approvazione = "W-ARC-010, dipendenza di boto3, PR del titolare"
+
+[[pacchetto]]
+nome = "urllib3"
+versione = "2.8.0"
+repository = "github.com/urllib3/urllib3"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Client HTTP di botocore"
+alternative = "nessuna separata: segue boto3"
+approvazione = "W-ARC-010, dipendenza di boto3, PR del titolare"
