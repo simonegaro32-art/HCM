@@ -17,6 +17,11 @@ def async_url(url: str) -> str:
     raise ValueError("DSN non PostgreSQL")
 
 
+def sync_url(url: str) -> str:
+    """Stesso DSN per il driver psycopg sincrono (migrazioni): psycopg 3 serve entrambi i modi."""
+    return async_url(url)
+
+
 def make_engine(url: str) -> AsyncEngine:
     return create_async_engine(async_url(url), pool_pre_ping=True, pool_size=5, max_overflow=5)
 

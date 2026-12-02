@@ -50,7 +50,9 @@ dc up -d --scale worker=2 worker
 sleep 3
 running="$(dc ps --status running --format '{{.Service}}' | grep -c '^worker$' || true)"
 [ "$running" = "2" ] || { echo "FAIL: worker in esecuzione = $running, attesi 2"; dc logs worker; exit 1; }
-dc logs worker | grep -q "ok" || { echo "FAIL: nessun heartbeat dai worker"; exit 1; }
+# Log letti prima del grep: con pipefail, grep -q chiude la pipe e "compose logs" fallirebbe per SIGPIPE.
+worker_logs="$(dc logs worker)"
+grep -q "ok" <<<"$worker_logs" || { echo "FAIL: nessun heartbeat dai worker"; exit 1; }
 echo "PASS: 2 worker in esecuzione"
 
 echo "== 4. ambienti separati"
