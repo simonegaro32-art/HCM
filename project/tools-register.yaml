@@ -10,9 +10,8 @@ plugin:
   - id: PLG-01
     nome: pyright-lsp
     fonte: marketplace Anthropic integrato (anthropic-plugin-directory); 'claude-plugins-official' non lo contiene nella CLI 2.1.334 del cloud
-    stato: ADMITTED
-    attivazione: .claude/settings.json enabledPlugins
-    verifica: FAIL nello smoke test headless (strumento LSP assente, binario pyright presente); da ripetere in una sessione cloud normale — vedi docs/boot/BOOT-10-11
+    stato: REJECTED
+    motivo: revocato il 2026-12-02 (DEC-13). Strumento LSP assente e nessuna diagnostica nelle sessioni cloud (BOOT-10-11, fase B). Alternativa da valutare in M02: pyright da riga di comando in CI
   - id: PLG-02
     nome: typescript-lsp
     stato: CANDIDATE

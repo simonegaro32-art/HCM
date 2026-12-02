@@ -57,6 +57,34 @@ def test_blocked_writes(path):
     assert "HK-02" in r.stderr
 
 
+WT = ".claude/worktrees/agent-ht04"
+
+
+@pytest.mark.parametrize("path", [f"{WT}/ht04_probe.txt", f"{WT}/backend/app.py", f"{WT}/HANDOFF.md"])
+def test_worktree_writes_allowed(path):
+    """DEC-11 / HT-04: il subagent scrive nel proprio worktree sotto .claude/worktrees/."""
+    assert run(write(ROOT / path)).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{WT}/AGENTS.md",
+        f"{WT}/.claude/settings.json",
+        f"{WT}/.github/workflows/ci.yml",
+        f"{WT}/tests/rls/fixture_schema.sql",
+        f"{WT}/.git",
+        f"{WT}/.claude/worktrees/altro/AGENTS.md",
+        ".claude/worktrees/agent-ht04",
+        ".claude/settings.json",
+    ],
+)
+def test_worktree_governance_still_blocked(path):
+    r = run(write(ROOT / path))
+    assert r.returncode == 2, r.stderr
+    assert "HK-02" in r.stderr
+
+
 def test_relative_path_resolved_against_root():
     assert run(write(".github/workflows/ci.yml")).returncode == 2
 
