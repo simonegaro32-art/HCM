@@ -328,10 +328,9 @@ jobs:
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 14
           if-no-files-found: error
-      - name: Vulnerabilità note (tutte le dipendenze, nessuna ammessa)
+      - name: Vulnerabilità note (eccezioni con scadenza solo per strumenti di build, scelta del titolare 2026-12-02)
         if: steps.changed.outputs.run == 'true'
-        working-directory: mobile
-        run: npm audit --audit-level=low
+        run: python3 scripts/check_npm_audit.py mobile
 
   compose:
     name: compose-integration
