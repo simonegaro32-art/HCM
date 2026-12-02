@@ -4,6 +4,8 @@
 # 2. dato sintetico scritto, container ricreati, dato ancora presente (persistenza fuori dai container);
 # 3. worker scalato a 2 istanze, entrambe in esecuzione;
 # 4. ambienti separati: un secondo progetto (ci-b) non vede il volume del primo.
+# W-ARC-001 (CA-ARC-001-01, INF-006): scalare il worker non riavvia API né pool urgente;
+# ogni container ha limiti di CPU, memoria e processi.
 # Uso: HCM_IMAGE_TAG=ci scripts/ci/compose_smoke.sh   (richiede Docker con il plugin compose)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -47,7 +49,9 @@ wait_ready 18000
 echo "PASS: dato conservato dopo la ricreazione dei container"
 
 echo "== 3. worker scalati"
-dc up -d --scale worker=2 worker
+started() { docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$(dc ps -q "$1")"; }
+api_prima="$(started api)"; urg_prima="$(started worker-urgente)"
+dc up -d --no-deps --scale worker=2 worker
 sleep 3
 running="$(dc ps --status running --format '{{.Service}}' | grep -c '^worker$' || true)"
 [ "$running" = "2" ] || { echo "FAIL: worker in esecuzione = $running, attesi 2"; dc logs worker; exit 1; }
@@ -59,6 +63,19 @@ for _ in $(seq 1 30); do
 done
 [ "$(grep -c "ready" <<<"$worker_logs" || true)" -ge 3 ] || { echo "FAIL: worker Celery non pronti"; echo "$worker_logs" | tail -20; exit 1; }
 echo "PASS: 2 worker ordinari e 1 urgente collegati al broker"
+[ "$(started api)" = "$api_prima" ] || { echo "FAIL: l'API è stata riavviata scalando il worker"; exit 1; }
+[ "$(started worker-urgente)" = "$urg_prima" ] || { echo "FAIL: il pool urgente è stato riavviato"; exit 1; }
+curl -fsS http://127.0.0.1:18000/health/ready >/dev/null || { echo "FAIL: API non pronta dopo la scala"; exit 1; }
+echo "PASS: worker scalato senza riavviare API e pool urgente"
+
+echo "== 3b. limiti di risorse"
+for id in $(dc ps -q); do
+  read -r name cpu mem pids < <(docker inspect -f '{{.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$id")
+  if [ "$cpu" -le 0 ] || [ "$mem" -le 0 ] || [ "${pids:-0}" = "<nil>" ] || [ "${pids:-0}" -le 0 ]; then
+    echo "FAIL: $name senza limiti (cpu=$cpu mem=$mem pids=$pids)"; exit 1
+  fi
+done
+echo "PASS: ogni container ha limiti di CPU, memoria e processi"
 
 echo "== 4. ambienti separati"
 docker compose -f "$FILE" --env-file "$ENV_B" up -d --wait db
