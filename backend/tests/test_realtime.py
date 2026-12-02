@@ -75,9 +75,9 @@ class Ambiente:
 
 
 @pytest.fixture(scope="module")
-def ambiente(app_dsn: str) -> Iterator[Ambiente]:
+def ambiente(owner_dsn: str, app_dsn: str) -> Iterator[Ambiente]:
     assert BROKER_URL
-    migrate.run(app_dsn, "upgrade", "head")
+    migrate.run(owner_dsn, "upgrade", "head")
     auth = AutorizzazioneProva()
     settings = Settings(
         database_url=app_dsn, environment="test", broker_url=BROKER_URL, origini_ws=("https://hub.prova",)
@@ -99,7 +99,7 @@ def ambiente(app_dsn: str) -> Iterator[Ambiente]:
     finally:
         server.should_exit = True
         t.join(timeout=10)
-        migrate.run(app_dsn, "downgrade", "base")
+        migrate.run(owner_dsn, "downgrade", "base")
 
 
 def conferma(dsn: str, tenant: uuid.UUID, ore: int) -> integrity.Prenotazione:
