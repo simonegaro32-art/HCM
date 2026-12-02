@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~12:45 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, ondata 3 chiusa, W-ARC-011 in review). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~12:45 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, ondata 3 chiusa, W-ARC-011 unito, W-ARC-016 in review). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-011          # M02 ondata 4, issue #30; ondata 3 chiusa (PR #25, #27, #29)
+work_key: W-ARC-016          # M02 ondata 4, issue #32; W-ARC-011 unito (PR #31)
 milestone: M02
-baseline_commit: a70b2ca     # main dopo PR #29
+baseline_commit: 046bad2     # main dopo PR #31
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-011]
-acceptance: [CA-ARC-011-01]
+requirements: [REQ-ARC-016]
+acceptance: [CA-ARC-016-01]
 implementation_state: IN_REVIEW   # nessun file di governance: unibile dall'agente con CI verde
-verification_state: NOT_RUN       # locale: 57 passed con PostgreSQL e RabbitMQ
-changed_files: [backend/src/hcm_backend/cache.py, backend/src/hcm_backend/integrity.py, backend/tests/test_cache.py, docs/m02/README.md, HANDOFF.md]
+verification_state: NOT_RUN       # locale: 64 passed, promtool SUCCESS
+changed_files: [backend/src/hcm_backend/integrazioni.py, backend/tests/test_integrazioni.py, infrastructure/observability/prometheus/*, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [backend 57 passed locale, ruff, mypy strict]
+  executed: [backend 64 passed locale, promtool test rules, ruff, mypy strict]
   not_run: [CI della PR]
   failed: []
 blocking_tbd: []
 open_decisions: []
-next_action: "Dopo W-ARC-011: W-ARC-016 (adattatori, solo mock), poi W-ARC-008 e W-ARC-010."
+next_action: "Dopo W-ARC-016: W-ARC-008 (tempo reale, probabile nuova libreria websockets: PR del titolare), poi W-ARC-010."
 ```
 
 ## Stato M01
