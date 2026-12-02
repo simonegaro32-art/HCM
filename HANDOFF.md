@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~20:45 (Roma), sessione cloud Claude Code (M02: ondate 1-5 chiuse, W-ARC-003 in review; DEC-20: l'agente unisce tutte le PR con CI verde). Record di M02: `docs/m02/README.md`.
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~21:00 (Roma), sessione cloud Claude Code (M02: ondate 1-5 chiuse, W-ARC-003 unito, W-ARC-004 in corso; DEC-20: l'agente unisce tutte le PR con CI verde). Record di M02: `docs/m02/README.md`.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…20). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-003          # M02 ondata 6, issue #42; W-SEC-013 unito (PR #41)
+work_key: W-ARC-004          # M02 ondata 6, issue #44; W-ARC-003 unito (PR #43)
 milestone: M02
-baseline_commit: 332c5ff     # main dopo PR #41
+baseline_commit: 4fc1fc2     # main dopo PR #43
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-003]
-acceptance: [CA-ARC-003-01]
-implementation_state: IN_REVIEW   # merge dell'agente con CI verde (DEC-20)
-verification_state: NOT_RUN       # locale: hub 5 test, build, compose PASS (passo 10)
-changed_files: [frontend/*, packages/api-types/*, scripts/ci/*, scripts/check_*.py, .github/workflows/ci.yml, project/dependencies.toml, docs/m02/README.md, HANDOFF.md]
+requirements: [REQ-ARC-004]
+acceptance: [CA-ARC-004-01]
+implementation_state: IN_PROGRESS
+verification_state: NOT_RUN       # locale: 18 test vitest, tsc strict, prebuild OK; APK solo in CI (niente SDK Android qui)
+changed_files: [mobile/*, scripts/ci/android_build.sh, scripts/check_dependency_registry.py, tests/harness/test_dependency_registry.py, .github/workflows/ci.yml, project/dependencies.toml, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [tsc strict, vitest 5 passed, vite build, npm audit 0, licenze npm 0 difformità, registro 74 voci, harness 101 passed, compose_smoke PASS]
-  not_run: [npm audit signatures (proxy locale), Scorecard npm, CI della PR]
-  failed: []
+  executed: [tsc strict, vitest 18 passed, expo prebuild dal modello fissato, licenze npm 0 difformità, registro 87 voci, harness 105 passed, baseline OK]
+  not_run: [npm audit signatures (proxy locale), Scorecard npm, build APK (CI), prova sul telefono del titolare]
+  failed: [npm audit: 7 avvisi negli strumenti di build di Expo (1 critico cross-spawn) in attesa della scelta del titolare]
 blocking_tbd: []
-open_decisions: [politica di controllo delle librerie npm (scheda al titolare, raccomandata: dirette a registro, tutte in CI)]
-next_action: "Dopo il merge di W-ARC-003: W-ARC-004 (scheletro Android, Expo/React Native), poi report G-M02 da far firmare al titolare."
+open_decisions: [vulnerabilità degli strumenti di build Expo (scheda al titolare: eccezioni con scadenza raccomandate)]
+next_action: "Applicare la scelta del titolare su npm audit dell'app, CI verde, merge; poi il titolare prova l'APK sul telefono; poi report G-M02."
 ```
 
 ## Stato M01
