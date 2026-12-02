@@ -12,8 +12,8 @@ Record datato richiesto da HCM-15 §9 (r.340). Si aggiorna a ogni consegna. Stat
 | Prerequisiti | H0 PASS, firmato il 2026-12-02 ([verbale](../boot/H0_Verbale_Firma.md)) |
 | Avvio | 2026-12-02, piano in 5 consegne approvato dal titolare (scheda in chat) |
 | Codice applicativo | Nessuno in M01 (G-M01: "nessuna autorizzazione implicita a produrre codice") |
-| Stato implementazione | IN_PROGRESS |
-| Stato verifica | NOT_RUN |
+| Stato implementazione | IMPLEMENTED; gate G-M01 firmato il 2026-12-02 |
+| Stato verifica | PASS per il perimetro M01 (GX-ARC-020 NOT_RUN, al gate G-M02) |
 
 ## Consegne
 
@@ -25,18 +25,18 @@ Record datato richiesto da HCM-15 §9 (r.340). Si aggiorna a ogni consegna. Stat
 | 1 | Registro dei rischi | [04_Registro_rischi.md](04_Registro_rischi.md) | IMPLEMENTED (PR #10) |
 | 2 | DoR e contratti dei 15 W di M02 | [05_DoR_M02.md](05_DoR_M02.md) | IMPLEMENTED (PR #11); decisioni DEC-15…18 approvate |
 | 3 | Piano CI (L01, L12) e dati sintetici | [06_Piano_CI_dati_sintetici.md](06_Piano_CI_dati_sintetici.md) | IMPLEMENTED (PR #12); DEC-15…19 |
-| 4 | Prove harness HT-13 e HT-21 | [07_Verbale_HT-13_HT-21.md](07_Verbale_HT-13_HT-21.md) | IN_REVIEW; verifica HT-13 PASS, HT-21 PASS (campione singolo) |
-| 5 | Report di gate G-M01 e firma del titolare | — | NOT_STARTED |
+| 4 | Prove harness HT-13 e HT-21 | [07_Verbale_HT-13_HT-21.md](07_Verbale_HT-13_HT-21.md) | IMPLEMENTED (PR #13); HT-13 PASS, HT-21 PASS (campione singolo) |
+| 5 | Report di gate G-M01 e firma del titolare | [08_Report_Gate_G-M01.md](08_Report_Gate_G-M01.md) | **G-M01 PASS con residui, firmato 2026-12-02** |
 
 ## Gate G-M01 (HCM-15 r.101) — copertura prevista
 
 | Elemento del gate | Dove si dimostra | Stato |
 |---|---|---|
-| Baseline revisionata | Consegna 1, documento 01 | IN_REVIEW |
-| Configurazione Harness verificata | Evidenze BOOT/H0 + consegna 4 (HT-13, HT-21) | IN_REVIEW |
-| Contratti pertinenti e DoR | Consegna 2, documento 05 | IN_REVIEW |
-| CI plan | Consegna 3, documento 06 | IN_REVIEW |
-| Registro rischi | Consegna 1, documento 04 | IN_REVIEW |
+| Baseline revisionata | Consegna 1, documento 01 | PASS (vedi report 08) |
+| Configurazione Harness verificata | Evidenze BOOT/H0 + consegna 4 (HT-13, HT-21) | PASS (vedi report 08) |
+| Contratti pertinenti e DoR | Consegna 2, documento 05 | PASS (vedi report 08) |
+| CI plan | Consegna 3, documento 06 | PASS (vedi report 08) |
+| Registro rischi | Consegna 1, documento 04 | PASS (vedi report 08) |
 
 ## Conteggi (HCM-15 §9)
 

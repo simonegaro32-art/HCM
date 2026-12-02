@@ -1,39 +1,38 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~10:45 (Roma), sessione cloud Claude Code (M01 avviata, consegna 1 in PR #10).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md`. Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~10:55 (Roma), sessione cloud Claude Code (M01: consegne 1-4 unite, G-M01 firmato PASS con residui).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
 work_key: W-ARC-020          # unico pacchetto di M01, issue #9
 milestone: M01
-baseline_commit: ab1489a     # main dopo H0 (PR #8)
+baseline_commit: 3cce1db     # main dopo PR #13
 branch: claude/project-thread-n53jq5
 worktree: null
 requirements: [REQ-ARC-020]
 acceptance: [CA-ARC-020-01]
-read_specs: [HCM-15 §4/§6/§7/§8/§10, HCM-12 §7, HCM-14 §15/§16, HCM-16 §16.13]
-implementation_state: IN_PROGRESS   # consegna 1 IN_REVIEW (PR #10), consegne 2-5 NOT_STARTED
-verification_state: NOT_RUN
-changed_files: [docs/m01/*, HANDOFF.md]
+implementation_state: IMPLEMENTED   # consegne 1-5; G-M01 firmato dal titolare il 2026-12-02
+verification_state: PASS            # CA-ARC-020-01 per il perimetro M01; HT-13 PASS, HT-21 PASS; GX-ARC-020 NOT_RUN (G-M02)
+changed_files: [docs/m01/*, docs/DECISIONI.md, HANDOFF.md]
 checks:
-  executed: [check_baseline OK, pytest tests/harness 81 passed]
-  not_run: [tests/rls in locale (manca PostgreSQL, gira in CI), HT-13, HT-21]
+  executed: [check_baseline OK, pytest tests/harness 81 passed, CI verde su PR #10-#13, HT-13, HT-21]
+  not_run: [GX-ARC-020 (al primo gate con codice)]
   failed: []
 blocking_tbd: []
 open_decisions: []
-next_action: "Unire PR #10 con ci-ok verde (hcm_merge_pr.py); poi consegna 2: DoR e contratti dei 15 W di M02."
+next_action: "M02 ondata 1 (W-ARC-014 pipeline, W-ARC-002 scheletro backend) con hcm-plan, un pacchetto alla volta; prima rivalutare gli hook nei thread (DEC-12)."
 ```
 
-## Piano M01 (approvato dal titolare il 2026-12-02)
+## Stato M01
 
 | # | Consegna | Stato |
 |---|---|---|
-| 1 | Record, riesame baseline/TBD, metodo di stima, piano Git, registro rischi | IN_REVIEW (PR #10) |
-| 2 | DoR e contratti dei 15 W di M02 | NOT_STARTED |
-| 3 | Piano CI (L01, L12) e dati sintetici | NOT_STARTED |
-| 4 | HT-13 e HT-21 con verbale | NOT_STARTED |
-| 5 | Report G-M01 firmato dal titolare | NOT_STARTED |
+| 1 | Record, riesame baseline/TBD, stima, piano Git, rischi | IMPLEMENTED (PR #10) |
+| 2 | DoR e contratti dei 15 W di M02 | IMPLEMENTED (PR #11) |
+| 3 | Piano CI e dati sintetici; DEC-15…19 | IMPLEMENTED (PR #12) |
+| 4 | HT-13 e HT-21 | PASS (PR #13) |
+| 5 | Report G-M01 | PASS con residui, firmato dal titolare il 2026-12-02 (PR #14) |
 
 ## Stato BOOT (piano snellito in 6 passi)
 
