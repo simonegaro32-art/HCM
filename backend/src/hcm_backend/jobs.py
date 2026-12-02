@@ -1,0 +1,211 @@
+"""Code e priorità dei job (W-ARC-007, REQ-ARC-007; HCM-05 ARC-DES-012/013, ARCH-VAL-002/009).
+
+- Stato autorevole in PostgreSQL (tec_job); RabbitMQ trasporta solo l'identificativo.
+- Quattro code: p1 urgenze, p2 ripianificazione, p3 controlli/import, p4 statistiche/export.
+- Capacità riservata: il pool "urgente" consuma solo p1; il pool "ordinario" consuma p2, p3, p4
+  insieme (nessuna coda resta ferma per sempre). Prefetch 1 e ack tardivo: un worker non accumula
+  lavoro e un job interrotto torna in coda.
+- Deduplica per (tenant, tipo, chiave); esecuzione idempotente con "presa" atomica del job;
+  errori transitori ritentati con backoff fino a max_tentativi; errori permanenti non ritentati.
+- Un job pubblicato ma non partito, o con lease scaduta, si ripubblica con riconcilia().
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import random
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import Any
+
+from celery import Celery
+from kombu.entity import Queue
+from sqlalchemy import Engine, create_engine, text
+
+from hcm_backend.db import sync_url
+
+LEASE_SECONDI = 300
+
+
+class Priorita(IntEnum):
+    P1 = 1  # urgenze, assenze, guasti
+    P2 = 2  # slot e ripianificazione ordinaria
+    P3 = 3  # controlli, ricorrenze, importazioni
+    P4 = 4  # statistiche ed export
+
+    @property
+    def coda(self) -> str:
+        return f"p{self.value}"
+
+
+CODE_URGENTI = [Priorita.P1.coda]
+CODE_ORDINARIE = [Priorita.P2.coda, Priorita.P3.coda, Priorita.P4.coda]
+
+
+class ErroreTransitorio(Exception):
+    """Errore che può risolversi riprovando (rete, risorsa occupata)."""
+
+
+Handler = Callable[[dict[str, Any]], dict[str, Any]]
+HANDLERS: dict[str, Handler] = {}
+
+
+def registra(tipo: str) -> Callable[[Handler], Handler]:
+    def deco(fn: Handler) -> Handler:
+        HANDLERS[tipo] = fn
+        return fn
+
+    return deco
+
+
+def crea_app(broker_url: str | None = None) -> Celery:
+    app = Celery("hcm", broker=broker_url or os.environ.get("HCM_BROKER_URL", "amqp://localhost//"))
+    app.conf.update(
+        task_queues=[Queue(q) for q in CODE_URGENTI + CODE_ORDINARIE],
+        task_default_queue=Priorita.P3.coda,
+        task_acks_late=True,
+        task_reject_on_worker_lost=True,
+        worker_prefetch_multiplier=1,
+        task_serializer="json",
+        accept_content=["json"],
+        result_backend=None,
+        task_ignore_result=True,
+        broker_connection_retry_on_startup=True,
+    )
+    return app
+
+
+app = crea_app()
+_ENGINES: dict[str, Engine] = {}
+_DSN_WORKER: str | None = None
+
+
+def configura_worker(dsn: str) -> None:
+    """DSN usato dai worker. Il messaggio nel broker non contiene mai credenziali, solo id e tenant."""
+    global _DSN_WORKER
+    _DSN_WORKER = dsn
+
+
+def _engine(dsn: str | None = None) -> Engine:
+    dsn = dsn or _DSN_WORKER or os.environ.get("HCM_DATABASE_URL")
+    if not dsn:
+        raise RuntimeError("HCM_DATABASE_URL non impostata per il worker")
+    if dsn not in _ENGINES:
+        _ENGINES[dsn] = create_engine(sync_url(dsn), pool_pre_ping=True)
+    return _ENGINES[dsn]
+
+
+@dataclass(frozen=True)
+class Invio:
+    job_id: uuid.UUID
+    nuovo: bool
+
+
+def invia(
+    dsn: str,
+    tenant_id: uuid.UUID,
+    tipo: str,
+    priorita: Priorita,
+    chiave_dedup: str,
+    parametri: dict[str, Any] | None = None,
+    max_tentativi: int = 3,
+) -> Invio:
+    """Crea il job (o restituisce quello esistente con la stessa chiave) e lo pubblica se nuovo."""
+    with _engine(dsn).begin() as conn:
+        conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": str(tenant_id)})
+        row = conn.execute(
+            text(
+                "INSERT INTO tec_job (tenant_id, tipo, priorita, chiave_dedup, parametri, max_tentativi) "
+                "VALUES (:t, :tipo, :p, :k, CAST(:par AS jsonb), :m) "
+                "ON CONFLICT (tenant_id, tipo, chiave_dedup) DO NOTHING RETURNING id"
+            ),
+            {
+                "t": tenant_id,
+                "tipo": tipo,
+                "p": int(priorita),
+                "k": chiave_dedup,
+                "par": json.dumps(parametri or {}),
+                "m": max_tentativi,
+            },
+        ).one_or_none()
+        if row is None:
+            existing = conn.execute(
+                text("SELECT id FROM tec_job WHERE tipo = :tipo AND chiave_dedup = :k"),
+                {"tipo": tipo, "k": chiave_dedup},
+            ).scalar_one()
+            return Invio(existing, False)
+    pubblica(tenant_id, row.id, priorita)
+    return Invio(row.id, True)
+
+
+def pubblica(tenant_id: uuid.UUID, job_id: uuid.UUID, priorita: Priorita, ritardo: float = 0) -> None:
+    esegui.apply_async(args=[str(tenant_id), str(job_id)], queue=priorita.coda, countdown=ritardo)
+
+
+@app.task(name="hcm.esegui_job")
+def esegui(tenant: str, job: str) -> str:
+    """Esegue un job una sola volta anche se il messaggio arriva più volte."""
+    engine = _engine()
+    with engine.begin() as conn:
+        conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": tenant})
+        claimed = conn.execute(
+            text(
+                "UPDATE tec_job SET stato = 'in_esecuzione', tentativi = tentativi + 1, "
+                "lease_fino = now() + make_interval(secs => :lease), aggiornato_il = now() "
+                "WHERE id = :id AND (stato = 'in_coda' OR (stato = 'in_esecuzione' AND lease_fino < now())) "
+                "RETURNING tipo, priorita, parametri, tentativi, max_tentativi"
+            ),
+            {"id": job, "lease": LEASE_SECONDI},
+        ).one_or_none()
+    if claimed is None:
+        return "duplicato"
+    stato, esito, errore, ripubblica = "completato", None, None, False
+    try:
+        handler = HANDLERS.get(claimed.tipo)
+        if handler is None:
+            raise LookupError(f"tipo di job sconosciuto: {claimed.tipo}")
+        esito = handler(dict(claimed.parametri))
+    except ErroreTransitorio as exc:
+        errore = f"transitorio: {exc}"
+        if claimed.tentativi < claimed.max_tentativi:
+            stato, ripubblica = "in_coda", True
+        else:
+            stato = "fallito"
+    except Exception as exc:  # errore permanente: nessun retry cieco (ARC-DES-013)
+        stato, errore = "fallito", f"permanente: {exc.__class__.__name__}: {exc}"
+    with engine.begin() as conn:
+        conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": tenant})
+        conn.execute(
+            text(
+                "UPDATE tec_job SET stato = :s, esito = CAST(:e AS jsonb), errore = :err, lease_fino = NULL, "
+                "aggiornato_il = now() WHERE id = :id"
+            ),
+            {"s": stato, "e": json.dumps(esito) if esito is not None else None, "err": errore, "id": job},
+        )
+    if ripubblica:
+        backoff = min(30.0, 0.2 * 2 ** (claimed.tentativi - 1)) * (1 + random.random() / 2)  # noqa: S311
+        pubblica(uuid.UUID(tenant), uuid.UUID(job), Priorita(claimed.priorita), backoff)
+    return stato
+
+
+def riconcilia(dsn: str, tenant_id: uuid.UUID, piu_vecchi_di_secondi: float = 60) -> list[uuid.UUID]:
+    """Ripubblica i job in coda da troppo tempo o con lease scaduta (worker caduto, pubblicazione persa).
+
+    Duplicati innocui: l'esecuzione prende il job una sola volta.
+    """
+    with _engine(dsn).begin() as conn:
+        conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": str(tenant_id)})
+        rows = conn.execute(
+            text(
+                "SELECT id, priorita FROM tec_job WHERE "
+                "(stato = 'in_coda' AND aggiornato_il < now() - make_interval(secs => :s)) "
+                "OR (stato = 'in_esecuzione' AND lease_fino < now())"
+            ),
+            {"s": piu_vecchi_di_secondi},
+        ).all()
+    for r in rows:
+        pubblica(tenant_id, r.id, Priorita(r.priorita))
+    return [r.id for r in rows]
