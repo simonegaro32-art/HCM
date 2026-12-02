@@ -67,7 +67,9 @@ def check(root: Path, reg: dict) -> list[str]:
             errors.append(f"registro: {label} licenza '{', '.join(bad)}' non ammessa")
         if e.get("ecosistema", "pypi") not in ("pypi", "npm"):
             errors.append(f"registro: {label} ecosistema '{e['ecosistema']}' non valido (pypi | npm)")
-        key = norm(e["nome"]) if e.get("ecosistema", "pypi") == "pypi" else f"npm:{e['nome']}"
+        # npm: più progetti (hub web, app Android) possono fissare versioni diverse dello stesso
+        # pacchetto (es. react, vincolato da react-native): una voce per nome e versione.
+        key = norm(e["nome"]) if e.get("ecosistema", "pypi") == "pypi" else f"npm:{e['nome']}@{e['versione']}"
         if key in entries:
             errors.append(f"registro: {label} registrato due volte")
         entries[key] = e
@@ -88,13 +90,13 @@ def check(root: Path, reg: dict) -> list[str]:
             pkg = json.loads(f.read_text(encoding="utf-8"))
             for sezione in ("dependencies", "devDependencies"):
                 for name, version in (pkg.get(sezione) or {}).items():
-                    e = entries.get(f"npm:{name}")
+                    registrate = sorted(v["versione"] for k, v in entries.items() if k.startswith(f"npm:{name}@"))
                     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
                         errors.append(f"{rel}: {name} '{version}' non è una versione esatta")
-                    elif e is None:
+                    elif not registrate:
                         errors.append(f"{rel}: {name}@{version} non registrato in project/dependencies.toml")
-                    elif e["versione"] != version:
-                        errors.append(f"{rel}: {name}@{version} ma il registro dice {e['versione']}")
+                    elif version not in registrate:
+                        errors.append(f"{rel}: {name}@{version} ma il registro dice {', '.join(registrate)}")
     return errors
 
 
