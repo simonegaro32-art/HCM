@@ -36,7 +36,7 @@ Tutte le PR di M01 (#10–#13) sono state unite con `ci-ok` verde tramite `hcm_m
 | 7 | Verifica letterale delle fonti originarie non possibile (TBD-16) | — | Nessuna chiusura implicita |
 | 8 | Metodo di stima senza consuntivi | agente | Ricalibrare dopo i primi 3 W di M02 |
 
-## 4. Esito proposto
+## 4. Esito
 
 **G-M01: PASS con residui**, nessun residuo bloccante per avviare M02. M02 parte dall'ondata 1 (W-ARC-014 pipeline, W-ARC-002 scheletro backend), un pacchetto alla volta.
 
@@ -44,4 +44,4 @@ Il passaggio di M01 **non** autorizza da solo acquisti, servizi a pagamento, pub
 
 ## 5. Firma del titolare
 
-Stato: **in attesa della firma del titolare.**
+**G-M01 PASS con residui**, firmato dal titolare il 2026-12-02 alle 10:56 (Roma) con la scheda "Sì, firmo G-M01" nel thread di progetto di M01. M01 è chiusa; M02 può partire secondo [05_DoR_M02.md](05_DoR_M02.md), un pacchetto W alla volta.
