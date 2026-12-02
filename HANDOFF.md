@@ -5,7 +5,7 @@ Ultimo aggiornamento: 2026-12-02 ~10:25 (Roma), sessione cloud Claude Code (fase
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md`. Piano d'azione approvato il 2026-12-02: fasi A riordino (fatta), B residui H0 (fatta, PR #4), C decisioni e firma H0 (in corso), D M01.
 
 ```yaml
-work_key: BOOT passo 6, fase C (DEC-08…10 registrate con PR #6, unita; DEC-14 merge delegato)
+work_key: BOOT passo 6, fase C (verbale di firma H0)
 baseline_commit: 3b603f5        # commit iniziale su main
 branch: claude/project-thread-bmrr7g   # PR delle decisioni DEC-08…10; partenza da main 1a06ff0 (PR #5 unita)
 worktree: null
@@ -22,7 +22,7 @@ checks:
   failed: []
 blocking_tbd: []
 open_decisions: []            # DEC-08…13 decise il 2026-12-02 (docs/DECISIONI.md)
-next_action: "Il titolare unisce la PR di DEC-14 (tocca file di governance, quindi la unisce lui). Poi firma H0: una sessione prepara il verbale di firma in docs/boot/ dalla checklist di BOOT-10-11. Dopo la firma, fase D: M01."
+next_action: "Il titolare legge docs/boot/H0_Verbale_Firma.md e conferma la firma in chat; la sessione compila la firma, aggiorna AGENTS.md (H0 PASS) e il titolare unisce la PR. Poi fase D: M01."
 ```
 
 ## Stato BOOT (piano snellito in 6 passi)

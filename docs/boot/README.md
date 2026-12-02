@@ -13,4 +13,4 @@ Il bootstrap segue il piano snellito ([DEC-02](../DECISIONI.md)). Stato corrente
 
 Fase B eseguita il 2026-12-02 (Rilievi 1 e 2 e HT-04 FAIL). Il titolare ha approvato DEC-11…13: HK-02 corretto, HT-04 ora PASS,
 pyright-lsp revocato, hook nei thread accettati come residuo (sezioni "Fase B" e "Fase C" di [BOOT-10-11](BOOT-10-11_Smoke_Test_e_Checklist_H0.md)).
-Il titolare ha deciso anche DEC-08…10: non restano decisioni aperte, manca solo la firma H0. La firma H0 sarà registrata in un verbale dedicato in questa cartella.
+Il titolare ha deciso anche DEC-08…10: non restano decisioni aperte, manca solo la firma H0. Verbale di firma: [H0_Verbale_Firma.md](H0_Verbale_Firma.md) (in attesa di firma).
