@@ -21,8 +21,9 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-ARC-007 Code e priorità dei job | [#24](https://github.com/simonegaro32-art/hcm/issues/24) | IMPLEMENTED (PR #25, unita dal titolare: 13 librerie e 6 eccezioni Scorecard) | PASS (CI PR #25 con RabbitMQ e PostgreSQL reali) |
 | 3 | W-ARC-001 Monolite modulare e worker | [#26](https://github.com/simonegaro32-art/hcm/issues/26) | IMPLEMENTED (PR #27, unita dall'agente, DEC-14) | PASS nel perimetro M02 (CI PR #27) |
 | 3 | W-ARC-012 Osservabilità | [#28](https://github.com/simonegaro32-art/hcm/issues/28) | IMPLEMENTED (PR #29, unita dal titolare: 2 librerie, 2 immagini) | PASS nel perimetro M02 (CI PR #29) |
-| 4 | W-ARC-011 Cache selettiva | [#30](https://github.com/simonegaro32-art/hcm/issues/30) | IN_REVIEW | NOT_RUN (locale PASS) |
-| 4–6 | Altri 7 W | — | NOT_STARTED | NOT_RUN |
+| 4 | W-ARC-011 Cache selettiva | [#30](https://github.com/simonegaro32-art/hcm/issues/30) | IMPLEMENTED (PR #31, unita dall'agente, DEC-14) | PASS nel perimetro M02 (CI PR #31) |
+| 4 | W-ARC-016 Adattatori integrazioni | [#32](https://github.com/simonegaro32-art/hcm/issues/32) | IN_REVIEW | NOT_RUN (locale PASS) |
+| 4–6 | Altri 6 W | — | NOT_STARTED | NOT_RUN |
 
 ## Controllo di sicurezza delle librerie, 2026-12-02
 
@@ -375,3 +376,44 @@ Backend 57 passed con PostgreSQL e RabbitMQ reali (5 nuovi test di W-ARC-011).
 | Cache UI (TanStack Query) | Nessuna interfaccia prima di W-ARC-003 / M04 | W-ARC-003 |
 | Cache dei dati dei provider mappe nei limiti dei termini | Nessun provider attivo (TBD-25) | Con l'adattatore mappe |
 | TTL e dimensioni definitivi; valutazione Valkey | Servono misure (TBD-25) | Benchmark M06 |
+
+## W-ARC-016 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-016
+requisiti: [REQ-ARC-016]
+accettazione: [CA-ARC-016-01]
+riferimenti:
+  - HCM-02 REQ-ARC-016 (adattatori nel monolite, timeout/retry/backoff/circuit breaker, alert costi, nessun cutoff automatico)
+  - HCM-05 §9 ARC-DES-021; §18 ARCH-VAL-017 (Routes giù: alert, degrado selettivo, nessuna conferma con dati insufficienti)
+perimetro_scrittura: [backend/, infrastructure/observability/, docs/m02/, HANDOFF.md]
+prove_previste:
+  - routes giù: stima ETA assente (funzione degradata), email continua a funzionare, metrica di disponibilità per servizio
+  - circuito aperto dopo errori consecutivi: nessuna chiamata al provider; riprova dopo il periodo di riapertura
+  - timeout ed errori transitori ritentati in numero limitato; errore permanente non ritentato
+  - costi 5 volte maggiori su 200 chiamate: misurati, nessuna chiamata bloccata
+  - conferma dipendente da stima: DatiInsufficienti se assente o scaduta
+  - promtool: ProviderNonDisponibile e ProviderCostiInAumento
+tbd_bloccanti: []
+rischi: [politiche (timeout, tentativi, soglie, validità stima) provvisorie, da tarare con termini e misure dei provider (TBD-25)]
+piano:
+  - integrazioni.py: Adattatore (un solo provider per servizio), CircuitBreaker, Politica, metriche di chiamate/costi/disponibilità
+  - stima_percorrenza e stima_valida per il degrado selettivo dell'ETA
+  - regole di allarme e test promtool
+```
+
+Nessuna nuova libreria, nessun file di governance: PR unibile dall'agente con CI verde (DEC-14).
+
+### Evidenze locali, 2026-12-02
+
+Backend 64 passed con PostgreSQL e RabbitMQ reali (7 nuovi test di W-ARC-016); test promtool delle regole SUCCESS. Una prima esecuzione subito dopo l'avvio dei container ha dato 1 fallimento non riprodotto nelle tre successive (broker ancora in avvio).
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| Adattatori reali (Google Routes/Geocoding, email, FCM, storage, GPS) e test contrattuali | Nessuna chiave né fornitore attivo (TBD-25, DEC-09); HCM-08 dettaglierà i contratti | Con l'attivazione di ciascun provider |
+| Credenziali centralizzate nella gestione segreti | Arriva con W-SEC-014 | W-SEC-014 |
+| Metriche dei provider chiamati dai worker | Metriche multiprocesso nei worker (residuo W-ARC-012) | M03 |
+| Soglie di costo e di allarme definitive | Dipendono da quote e prezzi reali | Con il provider |
