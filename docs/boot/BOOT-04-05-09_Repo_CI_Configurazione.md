@@ -34,15 +34,21 @@ Nessun PASS fittizio: ogni esito sotto è stato osservato, oppure è dichiarato 
 | Gitleaks 8.30.1 sul working tree | PASS | nessun segreto |
 | Gitleaks pre-commit su segreto sintetico | Bloccato | vedi sotto, §Prove pre-commit |
 | pip-audit 2.10.1 su requirements-dev | PASS | nessuna vulnerabilità nota |
-| OSV-Scanner 2.7.1 | NOT_RUN | api.osv.dev non raggiungibile dal container; gira in CI |
+| OSV-Scanner 2.7.1 | NOT_RUN in locale | api.osv.dev non raggiungibile dal container; PASS in CI |
 
 Il Python della CI è 3.12; il locale era 3.13. Gli esiti della CI vanno registrati separatamente.
 
-## Da completare (NOT_RUN)
-1. Esecuzione della CI su GitHub per la PR di bootstrap (attesa: verde).
-2. Prova a secco in CI: PR `boot/dryrun-rls-defect` con tabella tenant senza RLS (attesa: `rls-postgres` e `ci-ok` rossi). Dopo l'osservazione la PR si chiude senza unire.
-3. Caricamento effettivo in una sessione Claude Code aperta sul repo: hook HK-01/HK-02 attivi, subagent e skill visibili, plugin pyright-lsp caricato. Rientra nello smoke test del passo 6.
-4. Fissare il digest dell'immagine `postgres:16`.
+## Esiti in CI (GitHub Actions)
+| Controllo | Esito | Evidenza |
+|---|---|---|
+| PR #1 `boot/harness-ci`, commit 7dbaac7 | PASS, 6/6 job verdi | run 46774317126; PostgreSQL 16.16; 17 test RLS passati; OSV: 3 pacchetti, nessuna vulnerabilità |
+| PR #2 `boot/dryrun-rls-defect`, commit 4a0c22e (difetto voluto) | Bloccata come atteso: `rls-postgres` e `ci-ok` rossi, gli altri verdi | run 46774321609; il test di inventario segnala `fixture.operator_shift` senza RLS, FORCE e policy. PR chiusa senza unire |
+
+Limite: senza branch protection il merge della PR #2 era tecnicamente possibile. Il blocco è dato dalla regola, non dal server (vedi HT-15 in BOOT-10-11).
+
+## Correzioni dopo la prima CI
+- Immagine `postgres:16` fissata al digest osservato in CI (`sha256:ce811508…`, 16.16).
+- Id del plugin corretto in `pyright-lsp@anthropic-plugin-directory` (vedi BOOT-10-11, Rilievo 2).
 
 ## Limiti noti
 - HK-02 è feedback, non isolamento: il confine vero è il container cloud, la CI e la review del titolare.
