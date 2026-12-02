@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~12:45 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, ondata 3 chiusa, W-ARC-011 unito, W-ARC-016 in review). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~12:45 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, ondata 3 chiusa, W-ARC-011 e W-ARC-016 uniti, W-ARC-008 in review). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-016          # M02 ondata 4, issue #32; W-ARC-011 unito (PR #31)
+work_key: W-ARC-008          # M02 ondata 4, issue #34; W-ARC-016 unito (PR #33)
 milestone: M02
-baseline_commit: 046bad2     # main dopo PR #31
+baseline_commit: fa13b6e     # main dopo PR #33
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-016]
-acceptance: [CA-ARC-016-01]
-implementation_state: IN_REVIEW   # nessun file di governance: unibile dall'agente con CI verde
-verification_state: NOT_RUN       # locale: 64 passed, promtool SUCCESS
-changed_files: [backend/src/hcm_backend/integrazioni.py, backend/tests/test_integrazioni.py, infrastructure/observability/prometheus/*, docs/m02/README.md, HANDOFF.md]
+requirements: [REQ-ARC-008]
+acceptance: [CA-ARC-008-01]
+implementation_state: IN_REVIEW   # nuova libreria websockets: la unisce il titolare
+verification_state: NOT_RUN       # locale: 70 passed, compose PASS
+changed_files: [backend/*, project/dependencies.toml, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [backend 64 passed locale, promtool test rules, ruff, mypy strict]
-  not_run: [CI della PR]
+  executed: [backend 70 passed locale, compose_smoke PASS, ruff, mypy strict, contratto OpenAPI rigenerato, registro 52 voci]
+  not_run: [CI della PR (Scorecard di websockets)]
   failed: []
 blocking_tbd: []
 open_decisions: []
-next_action: "Dopo W-ARC-016: W-ARC-008 (tempo reale, probabile nuova libreria websockets: PR del titolare), poi W-ARC-010."
+next_action: "Dopo il merge del titolare di W-ARC-008: W-ARC-010 (allegati: storage S3 locale e antivirus, immagini nuove)."
 ```
 
 ## Stato M01
