@@ -462,6 +462,7 @@ ambito = "runtime"
 funzione = "Suggerimenti nella riga di comando di Celery (transitiva)"
 alternative = "nessuna: richiesta da Celery"
 approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; dipendenza obbligatoria di Celery, usata solo dalla riga di comando dei worker, mai dall'API"
 
 [[pacchetto]]
 nome = "click-plugins"
@@ -472,6 +473,7 @@ ambito = "runtime"
 funzione = "Plugin della riga di comando di Celery (transitiva)"
 alternative = "nessuna: richiesta da Celery"
 approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Scorecard 2.2 (2026-12-02): dipendenza obbligatoria di Celery, usata solo dalla riga di comando dei worker; progetto archiviato e stabile, codice minimo; hash bloccato"
 
 [[pacchetto]]
 nome = "click-repl"
@@ -482,6 +484,7 @@ ambito = "runtime"
 funzione = "Shell interattiva di Celery (transitiva)"
 alternative = "nessuna: richiesta da Celery"
 approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; dipendenza obbligatoria di Celery, shell interattiva mai avviata in produzione"
 
 [[pacchetto]]
 nome = "kombu"
@@ -502,6 +505,7 @@ ambito = "runtime"
 funzione = "Terminale interattivo per click-repl (transitiva)"
 alternative = "nessuna: transitiva"
 approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Scorecard 4.7 (2026-12-02): richiesto da click-repl (Celery), usato solo dalla shell interattiva mai avviata in produzione"
 
 [[pacchetto]]
 nome = "python-dateutil"
@@ -522,6 +526,7 @@ ambito = "runtime"
 funzione = "Compatibilità Python 2/3 per python-dateutil (transitiva)"
 alternative = "nessuna: transitiva"
 approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Scorecard 3.7 (2026-12-02): richiesto da python-dateutil (Celery); modulo maturo e stabile, un solo file; hash bloccato"
 
 [[pacchetto]]
 nome = "tzlocal"
@@ -532,6 +537,7 @@ ambito = "runtime"
 funzione = "Fuso orario locale per Celery (transitiva)"
 alternative = "nessuna: richiesta da Celery"
 approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Scorecard 3.3 (2026-12-02): dipendenza obbligatoria di Celery per il fuso orario locale; piccolo e stabile; hash bloccato"
 
 [[pacchetto]]
 nome = "vine"

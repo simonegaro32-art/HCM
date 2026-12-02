@@ -79,3 +79,8 @@ Scelta sulla scheda: "Sostituisco httpx2 + controllo in CI".
 - **Non presenti nella scansione Scorecard (12):** fastapi, starlette, uvicorn, click, pydantic-core, typing-inspection, annotated-doc, ruff, iniconfig, pathspec, librt, ast-serialize (8 di questi hanno la firma di provenienza verificata).
 
 Scorecard misura le pratiche di sviluppo del progetto (revisioni, protezioni dei rami, rilasci firmati), non la presenza di codice malevolo. Per le 18 voci senza punteggio sufficiente il registro contiene un'eccezione motivata (`eccezione_scorecard`), approvata dal titolare con il merge della PR. Un peggioramento futuro o una nuova libreria sotto soglia farà fallire la CI.
+
+## Librerie di Celery (W-ARC-007, PR #25, run 46867718261)
+
+- **≥ 5.0 (7):** celery 7.1, kombu 6.6, python-dateutil 6.6, billiard 6.5, vine 5.9, amqp 5.8, wcwidth 5.2.
+- **Sotto 5.0 o senza punteggio (6), con eccezione motivata:** click-plugins 2.2, tzlocal 3.3, six 3.7, prompt-toolkit 4.7; click-didyoumean e click-repl non presenti nella scansione. Sono dipendenze obbligatorie di Celery; quattro servono solo alla riga di comando interattiva dei worker. Nessuna è firmata. Le approva il titolare con il merge della PR #25.
