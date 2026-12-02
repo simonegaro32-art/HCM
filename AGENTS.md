@@ -9,6 +9,7 @@ Fonte unica delle istruzioni condivise (HCM-16 §16.8). `CLAUDE.md` la importa s
 
 ## Fonti e precedenze
 - Baseline in `docs/baseline-1.1/` (sola lettura, integrità in `SHA256SUMS.txt`).
+- Deroghe alla baseline approvate dal titolare: `docs/DECISIONI.md`. Prevalgono sulla baseline nei punti che citano; `docs/consegna/` è solo archivio.
 - Requisiti: HCM-02 v1.0.0-draft.2. Decisioni e precedenze: HCM-12. Link e stati: HCM-13. Prove: HCM-14. Milestone: HCM-15. Harness: HCM-16.
 - Non caricare interi documenti nel contesto: cerca per ID con `scripts/hcm_find_id.py <ID> [--def] [--doc HCM-xx]` e leggi solo le sezioni pertinenti.
 - Se una fonte necessaria manca o un TBD è bloccante, fermati e registralo; non ricostruire decisioni a memoria e non inventare valori.
