@@ -218,6 +218,60 @@ jobs:
 
   # W-ARC-013 (CA-ARC-013-01 parte locale/CI; ARCH-VAL-022; TST-020). Filtro dichiarato: sulle PR
   # gira solo se cambiano backend/, infrastructure/, scripts/ci/ o i workflow; altrimenti termina verde.
+  # Hub web (W-ARC-003, CA-ARC-003-01; piano CI M01: frontend-static + frontend-unit). Node fissato per SHA-256.
+  # Catena di fornitura npm: nessuna vulnerabilità nota (dirette e indirette), firme del registro di ogni
+  # pacchetto, licenze di ogni pacchetto ammesse; tipi allineati al contratto OpenAPI; build della SPA.
+  frontend:
+    name: frontend-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE" HEAD | grep -qE '^(frontend/|packages/|backend/openapi\.json|scripts/|project/dependencies\.toml|\.github/workflows/)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "Nessun file dell'hub cambiato: job non applicabile"
+          fi
+      - name: Node fissato con verifica SHA-256
+        if: steps.changed.outputs.run == 'true'
+        run: scripts/ci/installa_node.sh
+      - name: Installazione dal lockfile, senza script dei pacchetti
+        if: steps.changed.outputs.run == 'true'
+        working-directory: frontend
+        run: npm ci --ignore-scripts --no-audit
+      - name: Vulnerabilità note (tutte le dipendenze, nessuna ammessa)
+        if: steps.changed.outputs.run == 'true'
+        working-directory: frontend
+        run: npm audit --audit-level=low
+      - name: Firme del registro npm di ogni pacchetto installato
+        if: steps.changed.outputs.run == 'true'
+        working-directory: frontend
+        run: npm audit signatures
+      - name: Licenze di ogni pacchetto npm
+        if: steps.changed.outputs.run == 'true'
+        run: python3 scripts/check_npm_licenses.py frontend
+      - name: Tipi TypeScript strict
+        if: steps.changed.outputs.run == 'true'
+        working-directory: frontend
+        run: npm run verifica-tipi
+      - name: Test unitari (tipi allineati al contratto, caricamento a richiesta, permessi dal backend)
+        if: steps.changed.outputs.run == 'true'
+        working-directory: frontend
+        run: npm test
+      - name: Build della SPA
+        if: steps.changed.outputs.run == 'true'
+        working-directory: frontend
+        run: npm run build
+
   compose:
     name: compose-integration
     runs-on: ubuntu-24.04
@@ -237,7 +291,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if git diff --name-only "$BASE" HEAD | grep -qE '^(backend/|infrastructure/|scripts/ci/|\.github/workflows/)'; then
+          if git diff --name-only "$BASE" HEAD | grep -qE '^(backend/|infrastructure/|scripts/ci/|frontend/|packages/|\.github/workflows/)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"; echo "Nessun file di backend/infrastruttura cambiato: job non applicabile"
@@ -255,6 +309,9 @@ jobs:
       - name: Scansione immagine (vulnerabilità critiche con correzione disponibile bloccano)
         if: steps.changed.outputs.run == 'true'
         run: ./trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "hcm-backend:${HCM_IMAGE_TAG}"
+      - name: Node fissato con verifica SHA-256 (prova del client dell'hub contro l'API)
+        if: steps.changed.outputs.run == 'true'
+        run: scripts/ci/installa_node.sh
       - name: Prova compose (avvio, persistenza, worker scalati, ambienti separati, porte)
         if: steps.changed.outputs.run == 'true'
         run: scripts/ci/compose_smoke.sh
@@ -262,7 +319,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [baseline, harness, rls, secrets, deps, licenses, backend, compose]
+    needs: [baseline, harness, rls, secrets, deps, licenses, backend, frontend, compose]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

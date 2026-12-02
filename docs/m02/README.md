@@ -634,3 +634,46 @@ Backend 102 passed (3 nuovi test di W-SEC-013). Prova compose: tutte le verifich
 | Riconciliazione della coda offline dell'app dopo un ripristino | App Android | W-ARC-004 / M03 |
 | Metrica di ritardo dell'archivio WAL e allarme dedicato | Da aggiungere a `metriche` con un ruolo di sola lettura | M03 |
 | Prova di ripristino periodica automatica | Cadenza mensile candidata (INF-026), da pianificare in staging | Staging |
+
+## W-ARC-003 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-003
+requisiti: [REQ-ARC-003]
+accettazione: [CA-ARC-003-01]
+riferimenti:
+  - HCM-02 REQ-ARC-003 (React + TypeScript + Vite SPA, tipi da OpenAPI, lazy loading, backend autoritativo, niente SSR)
+  - DoR M02 (docs/m01/05_DoR_M02.md r.34: nessuna schermata funzionale prima di M04); piano CI M01 (frontend-static + frontend-unit)
+perimetro_scrittura: [frontend/, packages/api-types/, scripts/ci/, scripts/check_*.py, .github/workflows/ci.yml, project/dependencies.toml, docs/m02/, HANDOFF.md]
+prove_previste:
+  - tipi committati identici a quelli generati ora da backend/openapi.json (il contratto non può divergere)
+  - pagina caricata a richiesta in un pezzo separato del bundle
+  - 401/403 del backend: accesso negato e nessun dato mostrato; dati mostrati solo come li restituisce il backend
+  - client generato contro l'API vera (prova compose passo 10): senza ticket o con ticket falso il backend risponde 401
+  - CI: TypeScript strict, test, build; npm audit senza vulnerabilità, firme del registro di ogni pacchetto, licenze di ogni pacchetto
+tbd_bloccanti: []
+rischi:
+  - librerie npm: dirette nel registro con provenienza e Scorecard, indirette controllate dalla CI (scelta proposta al titolare)
+  - ESLint non incluso: typescript-eslint dipende oggi da minimatch 10 con una vulnerabilità moderata senza correzione; con la regola "nessuna vulnerabilità nota" non entra. Si aggiunge quando c'è una versione corretta
+piano:
+  - frontend/: Vite + React 19 + TypeScript 5.9 strict; client openapi-fetch tipizzato; pagina di prova lazy
+  - packages/api-types/schema.d.ts generato con openapi-typescript (npm run genera-tipi)
+  - registro: ecosistema npm, package.json controllato; check_supply_chain con provenienza npm; check_npm_licenses.py
+  - CI: job frontend-checks (Node 22 fissato per SHA-256), Node anche nella prova compose
+```
+
+Nessuna libreria UI (MUI ecc.), routing, query o grafici: si scelgono con le prime schermate (M04), quando servono.
+
+### Evidenze locali, 2026-12-02
+
+Hub: tipi strict OK, 5 test unitari passati, build con la pagina in un pezzo separato (`Eventi-*.js`). npm audit: 0 vulnerabilità su 117 pacchetti; licenze: 120 pacchetti, 0 difformità (aggiunte alle ammesse Python-2.0 e BlueOak-1.0.0, permissive OSI). Provenienza npm verificata per le 9 dirette firmate, prova negativa con repository sbagliato rifiutata. Prova compose: tutte le verifiche PASS, incluso il passo 10. `npm audit signatures` non eseguibile qui (proxy dell'ambiente): lo esegue la CI.
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| ESLint con regole React e TypeScript | Vulnerabilità senza correzione nella catena di typescript-eslint | Appena esce una versione corretta |
+| Libreria UI, routing, gestione delle query, design system | Nessuna schermata prima di M04 | M04 |
+| Login e ticket reali, permessi per ruolo e sede | Account in M03 | M03 |
+| Servire la SPA dietro lo stesso dominio dell'API (CSP, intestazioni) | Edge e hosting di staging | Staging |

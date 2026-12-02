@@ -6,10 +6,14 @@ project/dependencies.toml deve essere registrato con la stessa versione e una li
 Con --installed: confronta anche la licenza dichiarata nei metadati dei pacchetti installati
 nell'ambiente corrente (solo quelli registrati), se i metadati la esprimono in SPDX.
 La licenza può essere un'espressione SPDX: ogni identificatore deve essere ammesso.
+Voci npm (`ecosistema = "npm"`, hub web W-ARC-003): ogni dipendenza diretta dei package.json elencati in
+`package_json` deve essere registrata con la stessa versione esatta; le indirette le controlla la CI del
+frontend (npm audit, npm audit signatures, scripts/check_npm_licenses.py).
 Nessuna rete. Exit 0 = conforme, 1 = difformità, 2 = registro illeggibile.
 """
 from __future__ import annotations
 
+import json
 import re
 import sys
 import tomllib
@@ -61,7 +65,9 @@ def check(root: Path, reg: dict) -> list[str]:
         )
         if bad:
             errors.append(f"registro: {label} licenza '{', '.join(bad)}' non ammessa")
-        key = norm(e["nome"])
+        if e.get("ecosistema", "pypi") not in ("pypi", "npm"):
+            errors.append(f"registro: {label} ecosistema '{e['ecosistema']}' non valido (pypi | npm)")
+        key = norm(e["nome"]) if e.get("ecosistema", "pypi") == "pypi" else f"npm:{e['nome']}"
         if key in entries:
             errors.append(f"registro: {label} registrato due volte")
         entries[key] = e
@@ -76,6 +82,19 @@ def check(root: Path, reg: dict) -> list[str]:
                 errors.append(f"{rel}:{line}: {name}=={version} non registrato in project/dependencies.toml")
             elif e["versione"] != version:
                 errors.append(f"{rel}:{line}: {name}=={version} ma il registro dice {e['versione']}")
+    for pattern in reg.get("package_json") or []:
+        for f in sorted(root.glob(pattern)):
+            rel = f.relative_to(root).as_posix()
+            pkg = json.loads(f.read_text(encoding="utf-8"))
+            for sezione in ("dependencies", "devDependencies"):
+                for name, version in (pkg.get(sezione) or {}).items():
+                    e = entries.get(f"npm:{name}")
+                    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+                        errors.append(f"{rel}: {name} '{version}' non è una versione esatta")
+                    elif e is None:
+                        errors.append(f"{rel}: {name}@{version} non registrato in project/dependencies.toml")
+                    elif e["versione"] != version:
+                        errors.append(f"{rel}: {name}@{version} ma il registro dice {e['versione']}")
     return errors
 
 
@@ -87,6 +106,8 @@ def spdx_of(dist: metadata.Distribution) -> str | None:
 def check_installed(reg: dict) -> list[str]:
     errors = []
     for e in reg.get("pacchetto") or []:
+        if e.get("ecosistema", "pypi") != "pypi":
+            continue
         try:
             dist = metadata.distribution(e["nome"])
         except metadata.PackageNotFoundError:
