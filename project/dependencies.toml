@@ -39,6 +39,7 @@ ambito = "runtime"
 funzione = "Driver PostgreSQL: test RLS e backend (W-ARC-002)"
 alternative = "asyncpg (Apache-2.0)"
 approvazione = "bootstrap (H0, DEC-05)"
+eccezione_scorecard = "Scorecard 3.9 (2026-12-02): driver PostgreSQL di riferimento, già usato nei test RLS; alternativa asyncpg da rivalutare se il punteggio non migliora"
 
 [[pacchetto]]
 nome = "psycopg-binary"
@@ -49,6 +50,7 @@ ambito = "runtime"
 funzione = "Binari precompilati di psycopg"
 alternative = "compilazione locale di psycopg"
 approvazione = "bootstrap (H0, DEC-05)"
+eccezione_scorecard = "Scorecard 3.9 (2026-12-02): binari di psycopg, stessa valutazione"
 
 # --- Backend (W-ARC-002). Lockfile: backend/requirements.lock, backend/requirements-dev.lock
 
@@ -61,6 +63,7 @@ ambito = "runtime"
 funzione = "Framework REST/OpenAPI delle API (HCM-05 §4, vigente)"
 alternative = "Litestar; Flask senza OpenAPI nativo"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard (repository spostato); framework vigente della baseline (HCM-05 §4), hash bloccato"
 
 [[pacchetto]]
 nome = "starlette"
@@ -72,6 +75,7 @@ ambito = "runtime"
 funzione = "Base ASGI di FastAPI (transitiva)"
 alternative = "nessuna: richiesta da FastAPI"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; firma di provenienza verificata; richiesto da FastAPI"
 
 [[pacchetto]]
 nome = "pydantic"
@@ -93,6 +97,7 @@ ambito = "runtime"
 funzione = "Nucleo compilato di Pydantic (transitiva)"
 alternative = "nessuna: richiesta da Pydantic"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; nucleo compilato di Pydantic (Pydantic: Scorecard 6.8, firmato)"
 
 [[pacchetto]]
 nome = "annotated-types"
@@ -113,6 +118,7 @@ ambito = "runtime"
 funzione = "Documentazione nei tipi per FastAPI (transitiva)"
 alternative = "nessuna: richiesta da FastAPI"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; piccolo modulo del progetto FastAPI, solo annotazioni"
 
 [[pacchetto]]
 nome = "typing-inspection"
@@ -124,6 +130,7 @@ ambito = "runtime"
 funzione = "Ispezione dei tipi per Pydantic (transitiva)"
 alternative = "nessuna: richiesta da Pydantic"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; progetto Pydantic, firma verificata"
 
 [[pacchetto]]
 nome = "typing-extensions"
@@ -178,6 +185,7 @@ ambito = "runtime"
 funzione = "Server ASGI delle API (candidato HCM-05)"
 alternative = "Hypercorn, Granian"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; firma di provenienza verificata; server candidato della baseline"
 
 [[pacchetto]]
 nome = "h11"
@@ -188,6 +196,7 @@ ambito = "runtime"
 funzione = "Protocollo HTTP/1.1 di Uvicorn (transitiva)"
 alternative = "nessuna: transitiva"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Scorecard 4.4 (2026-12-02): richiesto da uvicorn; piccolo, stabile, versione con correzione 2025"
 
 [[pacchetto]]
 nome = "click"
@@ -199,6 +208,7 @@ ambito = "runtime"
 funzione = "Riga di comando di Uvicorn (transitiva)"
 alternative = "nessuna: transitiva"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; progetto Pallets, firma di provenienza verificata"
 
 [[pacchetto]]
 nome = "sqlalchemy"
@@ -220,6 +230,7 @@ ambito = "runtime"
 funzione = "Supporto asincrono di SQLAlchemy (transitiva)"
 alternative = "nessuna: richiesta da sqlalchemy[asyncio]"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Scorecard 4.7 (2026-12-02): richiesto da SQLAlchemy asincrono; progetto attivo dal 2006"
 
 [[pacchetto]]
 nome = "iniconfig"
@@ -231,6 +242,7 @@ ambito = "dev"
 funzione = "Configurazione di pytest (transitiva)"
 alternative = "nessuna: transitiva"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; progetto pytest-dev, firma verificata; solo test"
 
 [[pacchetto]]
 nome = "packaging"
@@ -273,6 +285,7 @@ ambito = "dev"
 funzione = "Lint e formato (L01, piano CI M01)"
 alternative = "flake8+black+isort"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; strumento Astral usato solo per i controlli in CI, non nell'applicazione"
 
 [[pacchetto]]
 nome = "mypy"
@@ -304,6 +317,7 @@ ambito = "dev"
 funzione = "Filtri di percorso di mypy (transitiva)"
 alternative = "nessuna: transitiva"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; firma di provenienza verificata; solo controlli in CI"
 
 [[pacchetto]]
 nome = "librt"
@@ -315,6 +329,7 @@ ambito = "dev"
 funzione = "Runtime compilato di mypy (transitiva)"
 alternative = "nessuna: transitiva"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; firma di provenienza verificata dal repository mypyc (mypy); solo controlli in CI"
 
 [[pacchetto]]
 nome = "ast-serialize"
@@ -326,6 +341,7 @@ ambito = "dev"
 funzione = "Serializzazione AST di mypy (transitiva)"
 alternative = "nessuna: transitiva"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; firma di provenienza verificata dal repository mypyc (mypy); solo controlli in CI"
 
 [[pacchetto]]
 nome = "setuptools"
@@ -336,6 +352,7 @@ ambito = "dev"
 funzione = "Build del pacchetto backend"
 alternative = "hatchling, flit-core"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Scorecard 4.7 (2026-12-02): progetto PyPA, solo per costruire il pacchetto"
 
 [[pacchetto]]
 nome = "httpx"
@@ -356,6 +373,7 @@ ambito = "dev"
 funzione = "Trasporto di httpx (transitiva)"
 alternative = "nessuna: transitiva"
 approvazione = "Controllo librerie 2026-12-02, scelta del titolare"
+eccezione_scorecard = "Scorecard 4.7 (2026-12-02): solo test, richiesto da httpx"
 
 [[pacchetto]]
 nome = "certifi"
