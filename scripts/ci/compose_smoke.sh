@@ -152,7 +152,7 @@ for svc in storage antivirus; do
     *"->"*) echo "FAIL: porta di $svc esposta"; exit 1 ;;
   esac
 done
-esito="$(dc exec -T api python - < scripts/ci/allegati_smoke.py)" || { echo "FAIL: prova allegati"; echo "$esito"; exit 1; }
+esito="$(dc exec -T api python - < scripts/ci/allegati_smoke.py)" || { echo "FAIL: prova allegati"; echo "$esito"; dc logs --tail 40 storage antivirus; exit 1; }
 echo "$esito" | grep '^PASS'
 url() { echo "$esito" | grep "^$1 " | cut -d' ' -f2; }
 codice() { curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18000$1"; }
