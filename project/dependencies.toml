@@ -28,8 +28,8 @@ approvazione = "bootstrap (H0, DEC-05)"
 nome = "psycopg"
 versione = "3.3.9"
 licenza = "LGPL-3.0-only"
-ambito = "dev"
-funzione = "Driver PostgreSQL per i test RLS"
+ambito = "runtime"
+funzione = "Driver PostgreSQL: test RLS e backend (W-ARC-002)"
 alternative = "asyncpg (Apache-2.0)"
 approvazione = "bootstrap (H0, DEC-05)"
 
@@ -37,7 +37,279 @@ approvazione = "bootstrap (H0, DEC-05)"
 nome = "psycopg-binary"
 versione = "3.3.9"
 licenza = "LGPL-3.0-only"
-ambito = "dev"
+ambito = "runtime"
 funzione = "Binari precompilati di psycopg"
 alternative = "compilazione locale di psycopg"
 approvazione = "bootstrap (H0, DEC-05)"
+
+# --- Backend (W-ARC-002). Lockfile: backend/requirements.lock, backend/requirements-dev.lock
+
+[[pacchetto]]
+nome = "fastapi"
+versione = "0.163.1"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Framework REST/OpenAPI delle API (HCM-05 §4, vigente)"
+alternative = "Litestar; Flask senza OpenAPI nativo"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "starlette"
+versione = "1.10.0"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Base ASGI di FastAPI (transitiva)"
+alternative = "nessuna: richiesta da FastAPI"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "pydantic"
+versione = "2.14.3"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Validazione e schemi dei contratti (candidato HCM-05)"
+alternative = "attrs+cattrs, msgspec"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "pydantic-core"
+versione = "2.50.4"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Nucleo compilato di Pydantic (transitiva)"
+alternative = "nessuna: richiesta da Pydantic"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "annotated-types"
+versione = "0.8.0"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Vincoli sui tipi per Pydantic (transitiva)"
+alternative = "nessuna: richiesta da Pydantic"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "annotated-doc"
+versione = "0.0.6"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Documentazione nei tipi per FastAPI (transitiva)"
+alternative = "nessuna: richiesta da FastAPI"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "typing-inspection"
+versione = "0.4.5"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Ispezione dei tipi per Pydantic (transitiva)"
+alternative = "nessuna: richiesta da Pydantic"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "typing-extensions"
+versione = "4.16.0"
+licenza = "PSF-2.0"
+ambito = "runtime"
+funzione = "Retrocompatibilità dei tipi (transitiva)"
+alternative = "nessuna: richiesta da più pacchetti"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "opentelemetry-api"
+versione = "1.45.2"
+licenza = "Apache-2.0"
+ambito = "runtime"
+funzione = "API di tracciamento usata da FastAPI (transitiva); coerente con HCM-10 INF-023"
+alternative = "nessuna: richiesta da FastAPI"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "anyio"
+versione = "4.16.0"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "I/O asincrono di Starlette (transitiva)"
+alternative = "nessuna: richiesta da Starlette"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "idna"
+versione = "3.20"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Nomi di dominio internazionali (transitiva di anyio)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "uvicorn"
+versione = "0.54.0"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Server ASGI delle API (candidato HCM-05)"
+alternative = "Hypercorn, Granian"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "h11"
+versione = "0.16.0"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Protocollo HTTP/1.1 di Uvicorn (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "click"
+versione = "8.5.1"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Riga di comando di Uvicorn (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "sqlalchemy"
+versione = "2.1.8"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Accesso al database e base per Alembic (candidato HCM-05)"
+alternative = "SQL diretto con psycopg; SQLModel"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "greenlet"
+versione = "3.5.6"
+licenza = "MIT AND PSF-2.0"
+ambito = "runtime"
+funzione = "Supporto asincrono di SQLAlchemy (transitiva)"
+alternative = "nessuna: richiesta da sqlalchemy[asyncio]"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "iniconfig"
+versione = "2.3.1"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Configurazione di pytest (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "packaging"
+versione = "26.3"
+licenza = "Apache-2.0 OR BSD-2-Clause"
+ambito = "dev"
+funzione = "Versioni dei pacchetti per pytest (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "pluggy"
+versione = "1.7.0"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Plugin di pytest (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "pygments"
+versione = "2.21.0"
+licenza = "BSD-2-Clause"
+ambito = "dev"
+funzione = "Colori nei report di pytest (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "httpx2"
+versione = "2.16.0"
+licenza = "BSD-3-Clause"
+ambito = "dev"
+funzione = "Client HTTP del TestClient di Starlette (httpx è deprecato da Starlette 1.x)"
+alternative = "httpx 0.28 (deprecato)"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "httpcore2"
+versione = "2.16.0"
+licenza = "BSD-3-Clause"
+ambito = "dev"
+funzione = "Trasporto di httpx2 (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "truststore"
+versione = "0.10.5"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Certificati di sistema per httpx2 (transitiva)"
+alternative = "certifi"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "ruff"
+versione = "0.17.5"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Lint e formato (L01, piano CI M01)"
+alternative = "flake8+black+isort"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "mypy"
+versione = "2.4.1"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Controllo dei tipi (scelto al posto di pyright CLI, DEC-13)"
+alternative = "pyright (richiede Node.js)"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "mypy-extensions"
+versione = "1.2.0"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Estensioni di mypy (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "pathspec"
+versione = "1.1.1"
+licenza = "MPL-2.0"
+ambito = "dev"
+funzione = "Filtri di percorso di mypy (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "librt"
+versione = "0.16.0"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Runtime compilato di mypy (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "ast-serialize"
+versione = "0.13.1"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Serializzazione AST di mypy (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "setuptools"
+versione = "84.2.1"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Build del pacchetto backend"
+alternative = "hatchling, flit-core"
+approvazione = "W-ARC-002, PR del titolare"

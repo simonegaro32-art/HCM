@@ -15,7 +15,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | Ondata | W | Issue | Stato implementazione | Stato verifica |
 |---|---|---|---|---|
 | 1 | W-ARC-014 Continuous Delivery | [#15](https://github.com/simonegaro32-art/hcm/issues/15) | IMPLEMENTED (PR #16, unita dal titolare) | PASS per la parte CI; residui sotto |
-| 1 | W-ARC-002 Stack backend | — | NOT_STARTED | NOT_RUN |
+| 1 | W-ARC-002 Stack backend | [#18](https://github.com/simonegaro32-art/hcm/issues/18) | IN_REVIEW | NOT_RUN |
 | 2–6 | Altri 13 W | — | NOT_STARTED | NOT_RUN |
 
 ## Rivalutazione hook nei thread (DEC-12), 2026-12-02
@@ -78,3 +78,46 @@ Prove a vuoto con `workflow_dispatch`, versione `0.1.0`, nessun tag e nessuna pu
 | Release con test fallito voluto | `67108e2` (`tests/harness/test_prova_release_rossa.py`, poi rimosso) | [46857718946](https://github.com/simonegaro32-art/hcm/actions/runs/46857718946) | `harness-tests` rosso → `ci-ok` rosso → `release-gate` rosso, release bloccata | PASS: release bloccata |
 
 Verifica di W-ARC-014: **PASS** per gate G1–G3 e blocco della release in CI; **residui** per staging, approvazione su ambiente protetto e migrazione/rollback (tabella sopra). Il job `backend-checks` è verde come "non applicabile": la prova reale arriva con W-ARC-002.
+
+## W-ARC-002 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-002
+requisiti: [REQ-ARC-002]
+accettazione: [CA-ARC-002-01]
+riferimenti:
+  - HCM-02 r.1313 (REQ-ARC-002)
+  - HCM-05 §4 r.98-118 (stack, ARC-DES-004), ARC-DES-001 (API e worker), r.410 ARCH-VAL-025
+  - contratto del job backend-checks (W-ARC-014, sopra)
+perimetro_scrittura: [backend/, project/dependencies.toml, scripts/check_dependency_registry.py, tests/harness/,
+  docs/m02/, HANDOFF.md, .gitignore]
+prove_previste:
+  - backend-checks in CI: Ruff, mypy strict, Pytest, contratto OpenAPI invariato
+  - dependency-registry: 33 voci, licenze effettive dei pacchetti installati
+  - dependency-audit: pip-audit e OSV sui lockfile del backend
+tbd_bloccanti: []
+rischi:
+  - versioni recenti: lock risolto escludendo le uscite successive al 2026-11-15 (almeno due settimane)
+  - accesso DB reale non provato in CI fino al job PostgreSQL di W-ARC-017
+piano:
+  - backend/ con pacchetto hcm_backend (src layout), FastAPI create_app, /health/live e /health/ready
+  - accesso PostgreSQL con SQLAlchemy asincrono e psycopg 3; nessun DSN nel codice (HCM_DATABASE_URL)
+  - worker come processo separato (python -m hcm_backend.worker), senza code: arrivano con W-ARC-007
+  - openapi.json registrato e controllato; la versione dell'app è esclusa dal confronto
+  - lockfile con hash (uv pip compile, Python 3.12, linux x86_64); registro dipendenze aggiornato
+```
+
+### Scelte
+
+- **Elenco librerie**: registro `project/dependencies.toml` al posto di `docs/m02/dipendenze.md` previsto dalla DoR: è leggibile dalla CI, che lo impone. Approvazione del titolare = merge della PR (DEC-16).
+- **httpx2** invece di httpx per i test: Starlette 1.x dichiara deprecato httpx nel suo client di prova.
+- **uv** solo come strumento locale per generare i lockfile; non entra nel repository né nella CI.
+- **SQLAlchemy asincrono** (`sqlalchemy[asyncio]`, porta `greenlet`): I/O asincrono per le API come da REQ-ARC-002.
+
+### Residui attesi
+
+| Parte di CA-ARC-002-01 | Motivo | Quando |
+|---|---|---|
+| Accesso DB su PostgreSQL reale in CI | Il job backend non ha ancora un servizio PostgreSQL; `test_ping_true_on_real_postgres` è SKIPPED = NOT_RUN | W-ARC-017 (job `db-migrations`) |
+| Versioni validate registrate in HCM-05/HCM-08 | La baseline è in sola lettura: le versioni validate stanno nel registro, citato dal record di M02 | Riesame baseline (titolare) |

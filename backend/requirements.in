@@ -1,0 +1,5 @@
+# Dipendenze dirette di runtime del backend (W-ARC-002). Lock: requirements.lock (uv pip compile).
+fastapi
+uvicorn
+sqlalchemy[asyncio]
+psycopg[binary]
