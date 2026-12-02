@@ -14,7 +14,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 
 | Ondata | W | Issue | Stato implementazione | Stato verifica |
 |---|---|---|---|---|
-| 1 | W-ARC-014 Continuous Delivery | [#15](https://github.com/simonegaro32-art/hcm/issues/15) | IN_REVIEW | NOT_RUN |
+| 1 | W-ARC-014 Continuous Delivery | [#15](https://github.com/simonegaro32-art/hcm/issues/15) | IMPLEMENTED (PR #16, unita dal titolare) | PASS per la parte CI; residui sotto |
 | 1 | W-ARC-002 Stack backend | — | NOT_STARTED | NOT_RUN |
 | 2–6 | Altri 13 W | — | NOT_STARTED | NOT_RUN |
 
@@ -67,3 +67,14 @@ piano:
 |---|---|---|
 | Staging e approvazione su ambiente protetto | Nessun provider (DEC-17), nessun ambiente protetto su Free | Scelta provider (TBD-25), prima di M11 |
 | Migrazione e rollback con app precedente | Alembic arriva con W-ARC-017; app Android con W-ARC-004 | Ondate 2 e 6; prova completa su staging |
+
+### Evidenze TV-ARC-014 (parte CI), 2026-12-02
+
+Prove a vuoto con `workflow_dispatch`, versione `0.1.0`, nessun tag e nessuna pubblicazione.
+
+| Prova | Revisione | Run | Esito atteso | Esito |
+|---|---|---|---|---|
+| Release con tutti i controlli verdi | `c61b0e8` (main dopo PR #16) | [46857694285](https://github.com/simonegaro32-art/hcm/actions/runs/46857694285) | `release-gate` verde, evidenza `release-evidence.json` (`published: false`) | PASS: 9 job verdi, artefatto `release-evidence` |
+| Release con test fallito voluto | `67108e2` (`tests/harness/test_prova_release_rossa.py`, poi rimosso) | [46857718946](https://github.com/simonegaro32-art/hcm/actions/runs/46857718946) | `harness-tests` rosso → `ci-ok` rosso → `release-gate` rosso, release bloccata | PASS: release bloccata |
+
+Verifica di W-ARC-014: **PASS** per gate G1–G3 e blocco della release in CI; **residui** per staging, approvazione su ambiente protetto e migrazione/rollback (tabella sopra). Il job `backend-checks` è verde come "non applicabile": la prova reale arriva con W-ARC-002.
