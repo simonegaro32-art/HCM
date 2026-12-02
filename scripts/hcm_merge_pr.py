@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Merge controllato di una PR da parte dell'agente principale (DEC-14).
+"""Merge controllato di una PR da parte dell'agente principale (DEC-14, esteso da DEC-20).
 
 Unico modo ammesso per un agente di unire una PR. Unisce solo se:
 - la PR è aperta, non è una bozza, punta a `main` e GitHub la dichiara unibile senza conflitti;
 - il check `ci-ok` è completato con esito `success` sullo SHA di testa;
-- la PR non modifica file di governance (quelli protetti da HK-02): quelle PR le unisce il titolare.
+- la PR non modifica la baseline (`docs/baseline-1.1/`, sola lettura).
+Le PR che toccano file di governance (quelli protetti da HK-02) si uniscono anch'esse (DEC-20): lo script
+le elenca nell'esito, così restano tracciate.
 Il merge usa lo SHA verificato, così un push arrivato dopo il controllo fa fallire il merge.
 Rilasci, tag e pubblicazione finale restano vietati agli agenti (HK-02).
 
@@ -37,6 +39,9 @@ PROTECTED = (
 )
 
 
+BASELINE = "docs/baseline-1.1/"
+
+
 def is_protected(path: str) -> bool:
     return any(path == p.rstrip("/") or (p.endswith("/") and path.startswith(p)) for p in PROTECTED)
 
@@ -57,9 +62,9 @@ def problems(pr: dict, check_runs: list[dict], files: list[str]) -> list[str]:
         out.append("check ci-ok assente sullo SHA di testa")
     elif any(c.get("status") != "completed" or c.get("conclusion") != "success" for c in ci):
         out.append("check ci-ok non verde sullo SHA di testa")
-    gov = [f for f in files if is_protected(f)]
-    if gov:
-        out.append("modifica file di governance, la unisce il titolare: " + ", ".join(gov[:5]))
+    base = [f for f in files if f.startswith(BASELINE)]
+    if base:
+        out.append("modifica la baseline (sola lettura): " + ", ".join(base[:5]))
     if not files:
         out.append("elenco dei file della PR vuoto o non leggibile")
     return out
@@ -102,7 +107,9 @@ def main(argv: list[str]) -> int:
     except RuntimeError as exc:
         print(f"hcm_merge_pr: merge della PR #{n} rifiutato da GitHub ({exc})", file=sys.stderr)
         return 1
-    print(f"hcm_merge_pr: PR #{n} unita ({(res or {}).get('sha', '?')[:7]})")
+    gov = [f for f in files if is_protected(f)]
+    nota = f"; file di governance (DEC-20): {', '.join(gov)}" if gov else ""
+    print(f"hcm_merge_pr: PR #{n} unita ({(res or {}).get('sha', '?')[:7]}){nota}")
     return 0
 
 
