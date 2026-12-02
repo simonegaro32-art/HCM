@@ -575,3 +575,62 @@ Backend 99 passed con PostgreSQL e RabbitMQ reali (18 nuovi test di W-SEC-014). 
 | Controllo password deboli o compromesse, rate limit del login | Account e login arrivano in M03 (TBD-22) | M03 |
 | Keystore Android | App Android | W-ARC-004 / M03 |
 | Ruoli distinti per outbox, scanner, backup, restore, monitoraggio | Oggi API e worker condividono hcm_app; separazione quando quei processi avranno credenziali proprie | W-SEC-013 / M03 |
+
+## W-SEC-013 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-SEC-013
+requisiti: [REQ-SEC-013]
+accettazione: [CA-SEC-013-01]
+riferimenti:
+  - HCM-02 REQ-SEC-013 (backup completi + PITR, isolati, monitorati, test di ripristino; nessun dato cancellato che riappare)
+  - HCM-10 INF-025 (strategia delle copie), INF-026 (RPO 5 min / RTO 2 h preliminari, misure), INF-027 (runbook DR), INF-010 (ruolo backup distinto)
+  - HCM-07 DAT-022; HCM-14 TV-SEC-013; DoR M02 (docs/m01/05_DoR_M02.md r.37: staging e geografia al provider)
+perimetro_scrittura: [backend/, infrastructure/compose/, scripts/ci/, docs/m02/, HANDOFF.md]
+prove_previste:
+  - backup completo verificato con pg_verifybackup; archivio WAL continuo (archive_timeout 60 s)
+  - errore logico e perdita del volume del database; ripristino al punto scelto; righe fino al punto presenti, errore annullato, RLS intatta
+  - RPO e RTO misurati e confrontati con gli obiettivi preliminari
+  - allegati: copia con manifest, copia alterata rifiutata, coerenza DB ↔ storage (mancanti, orfani, alterati), perdita dello storage rilevata e ripristinata
+  - esito del backup esposto alle metriche (allarmi BackupFallito e BackupScaduto già provati in W-ARC-012)
+tbd_bloccanti: []
+rischi:
+  - staging, copie in area separata SEE, immutabilità e cifratura delle copie richiedono il provider (TBD-13, TBD-25, DEC-17): residui
+  - coda offline dell'app e registro delle cancellazioni legittime arrivano con app e dominio (M03+)
+piano:
+  - ruolo hcm_backup (solo REPLICATION, solo TLS); archive_mode e archivio WAL in un volume dedicato
+  - servizi one-shot backup (pg_basebackup + pg_verifybackup + retention + pulizia WAL) e ripristino (PITR su volume vuoto)
+  - backup_oggetti.py (copia, ripristino verificato, coerenza) e servizio backup-oggetti; esegui_backup.sh registra l'esito
+  - prova compose passo 9; runbook locale
+```
+
+### Runbook di ripristino (dev/CI, da HCM-10 INF-027)
+
+Solo un tecnico autorizzato, mai dall'hub. Con `F` = file env e `C` = `docker compose -f infrastructure/compose/compose.yaml --env-file F`:
+
+1. Fermare le scritture: `C stop api worker worker-urgente metriche`. Annotare l'ora dell'incidente.
+2. Scegliere il punto di recupero (UTC), subito prima dell'errore. Per una perdita fisica: senza argomento si recupera fino all'ultimo WAL archiviato.
+3. Database: `C stop db`, `C rm -f db`, eliminare il volume `<progetto>_pgdata` (o usarne uno nuovo), poi `C run --rm --no-deps ripristino "AAAA-MM-GG hh:mm:ss+00"` e `C up -d --wait db`. Attendere `select pg_is_in_recovery()` = `f`, poi `ALTER SYSTEM RESET` di `restore_command`, `recovery_target_time`, `recovery_target_action` e `select pg_reload_conf()`.
+4. Verifiche prima di riaprire: conteggi, `pg_policies`, ruoli; allegati con `C run --rm -T backup-oggetti verifica` passando su stdin `copy (select tenant_id, id, stato, sha256 from tec_allegato) to stdout with csv` (come amministratore). Gli allegati "mancanti" possono essere rimozioni legittime successive al punto: vanno segnati come rimossi, non ripubblicati. Se lo storage è perso: `C run --rm backup-oggetti ripristina` e nuova verifica.
+5. Outbox e job: il relay ripubblica gli eventi non marcati; i client deduplicano per id e recuperano col cursore (W-ARC-008). Nessun replay manuale.
+6. Riattivare `api`, `worker`, `worker-urgente`, `metriche`; controllare `/health/ready`.
+7. Misurare RPO (incidente − ultimo dato recuperato) e RTO (indisponibilità − API pronta) e registrarli.
+
+Backup ordinario: `infrastructure/compose/esegui_backup.sh F` (cron giornaliero), che registra l'esito per gli allarmi.
+
+### Evidenze locali, 2026-12-02
+
+Backend 102 passed (3 nuovi test di W-SEC-013). Prova compose: tutte le verifiche PASS, incluso il passo 9. Misura locale con dati sintetici minimi: RPO 1 s (punto scelto subito prima dell'errore logico), RTO 14 s dalla perdita del volume all'API pronta. Non sono valori di produzione: con dati reali l'RTO cresce con la dimensione del database, e per una perdita fisica l'RPO è limitato dall'archivio WAL (archive_timeout 60 s).
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| Prova in staging con misura RPO/RTO su volume rappresentativo | Nessuno staging senza provider (DEC-17, TBD-25) | Staging, prima di M11 |
+| Copie cifrate, in area separata SEE, con immutabilità limitata | Servizi del provider (KMS, object lock) | Staging |
+| Copia continua degli allegati (versioni/replica) invece della copia giornaliera | Strategia del provider | Staging |
+| Registro delle cancellazioni legittime per non farle riapparire dopo un ripristino | Arriva con le funzioni di dominio che cancellano dati | M03+ |
+| Riconciliazione della coda offline dell'app dopo un ripristino | App Android | W-ARC-004 / M03 |
+| Metrica di ritardo dell'archivio WAL e allarme dedicato | Da aggiungere a `metriche` con un ruolo di sola lettura | M03 |
+| Prova di ripristino periodica automatica | Cadenza mensile candidata (INF-026), da pianificare in staging | Staging |
