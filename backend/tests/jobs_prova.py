@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from hcm_backend import jobs
+from hcm_backend import jobs, osservabilita
 
 
 def _traccia(par: dict[str, Any]) -> int:
@@ -57,3 +57,10 @@ def proposta(par: dict[str, Any]) -> dict[str, Any]:
     time.sleep(float(par.get("secondi", 0)))
     _traccia(par)
     return {"risorsa_id": par["risorsa_id"], "inizio": par["inizio"], "fine": par["fine"]}
+
+
+@jobs.registra("prova.correlazione")
+def correlazione(par: dict[str, Any]) -> dict[str, Any]:
+    """Restituisce il correlation ID visto dal worker (W-ARC-012)."""
+    _traccia(par)
+    return {"correlation_id": osservabilita.correlazione_corrente()}

@@ -5,3 +5,5 @@ sqlalchemy[asyncio]
 psycopg[binary]
 alembic  # migrazioni versionate (W-ARC-017, HCM-10 INF-021)
 celery  # code dei job con RabbitMQ (W-ARC-007, HCM-05 ARC-DES-012)
+structlog  # log strutturati JSON con correlation ID (W-ARC-012, HCM-10 INF-023)
+prometheus-client  # metriche Prometheus (W-ARC-012, HCM-10 INF-023)

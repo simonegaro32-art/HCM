@@ -1,0 +1,51 @@
+# Allarmi tecnici (W-ARC-012, CA-ARC-012-01). Soglie e durate provvisorie (TBD-25), da tarare con le misure.
+# Le etichette e le descrizioni contengono solo nomi di coda e valori numerici, mai dati personali.
+groups:
+  - name: hcm-code
+    rules:
+      - alert: CodaBloccata
+        expr: hcm_coda_messaggi > 0 and hcm_coda_consumatori == 0
+        for: 1m
+        labels: {severita: critica}
+        annotations:
+          riepilogo: "Coda {{ $labels.coda }}: {{ $value }} messaggi in attesa e nessun worker collegato"
+      - alert: CodaUrgenteInRitardo
+        expr: hcm_coda_messaggi{coda="p1"} > 5
+        for: 2m
+        labels: {severita: critica}
+        annotations:
+          riepilogo: "Coda urgente p1: {{ $value }} messaggi in attesa da oltre 2 minuti"
+      - alert: BrokerNonRaggiungibile
+        expr: hcm_broker_raggiungibile == 0
+        for: 1m
+        labels: {severita: critica}
+        annotations:
+          riepilogo: "Il broker delle code non risponde"
+  - name: hcm-backup
+    rules:
+      - alert: BackupFallito
+        expr: hcm_backup_ultimo_esito == 0
+        labels: {severita: critica}
+        annotations:
+          riepilogo: "L'ultimo backup è fallito"
+      - alert: BackupScaduto
+        expr: time() - hcm_backup_ultimo_successo_timestamp_secondi > 26 * 3600
+        labels: {severita: alta}
+        annotations:
+          riepilogo: "Nessun backup riuscito nelle ultime 26 ore"
+  - name: hcm-servizi
+    rules:
+      - alert: MetricheNonRaccolte
+        expr: up == 0
+        for: 2m
+        labels: {severita: alta}
+        annotations:
+          riepilogo: "Il servizio {{ $labels.job }} non espone metriche"
+      - alert: ApiErrori5xx
+        expr: >
+          sum(rate(hcm_api_durata_secondi_count{classe="5xx"}[5m]))
+          / sum(rate(hcm_api_durata_secondi_count[5m])) > 0.05
+        for: 5m
+        labels: {severita: alta}
+        annotations:
+          riepilogo: "Più del 5% delle richieste API termina con errore 5xx"
