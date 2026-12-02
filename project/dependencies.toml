@@ -705,6 +705,7 @@ ambito = "runtime"
 funzione = "Interfaccia dell'hub web (HCM-05 REQ-ARC-003)"
 alternative = "Preact (MIT), compatibilità parziale"
 approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard (spostato da facebook/react); provenienza SLSA verificata; libreria richiesta dalla baseline (REQ-ARC-003)"
 
 [[pacchetto]]
 nome = "react-dom"
@@ -717,6 +718,7 @@ ambito = "runtime"
 funzione = "Rendering di React nel browser"
 alternative = "nessuna separata: segue react"
 approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard (spostato da facebook/react); provenienza SLSA verificata; segue react"
 
 [[pacchetto]]
 nome = "openapi-fetch"
@@ -729,6 +731,7 @@ ambito = "runtime"
 funzione = "Client HTTP tipizzato dai tipi OpenAPI, sopra fetch"
 alternative = "fetch nativo con tipi scritti a mano"
 approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; provenienza SLSA verificata; client minimo sopra fetch, tipi da OpenAPI richiesti dalla baseline"
 
 [[pacchetto]]
 nome = "vite"
@@ -809,6 +812,7 @@ ambito = "dev"
 funzione = "Genera i tipi dell'hub da backend/openapi.json (CA-ARC-003-01)"
 alternative = "orval (MIT), genera anche il client, più dipendenze"
 approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; provenienza SLSA verificata; solo sviluppo (generazione dei tipi)"
 
 [[pacchetto]]
 nome = "vitest"
@@ -821,6 +825,7 @@ ambito = "dev"
 funzione = "Test unitari e di integrazione dell'hub"
 alternative = "jest (MIT), configurazione separata da Vite"
 approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; provenienza SLSA verificata; solo test, non entra nella SPA"
 
 [[pacchetto]]
 nome = "jsdom"
@@ -845,3 +850,4 @@ ambito = "dev"
 funzione = "Test dei componenti come li usa una persona"
 alternative = "enzyme, non più mantenuto"
 approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Scorecard 3.7 (2026-12-02): solo test, non entra nella SPA; provenienza SLSA verificata; alternativa: test con react-dom senza libreria"
