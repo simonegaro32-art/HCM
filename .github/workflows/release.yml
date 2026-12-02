@@ -1,0 +1,89 @@
+# Release controllata (W-ARC-014, REQ-ARC-014; HCM-05 ARC-DES-031; HCM-10 INF-020 gate G1-G3, G6).
+# Continuous Delivery, non deployment: questo workflow NON pubblica, non distribuisce e non
+# crea release GitHub. Verifica che la revisione superi tutta la CI e registra l'evidenza.
+# - Tag vX.Y.Z: li crea solo il titolare (DEC-14, bloccato agli agenti da HK-02). Il tag è
+#   l'approvazione umana; un test fallito rende rosso release-gate e la release è bloccata.
+# - workflow_dispatch: prova a vuoto su qualunque ramo, senza tag e senza pubblicazione.
+# Staging, ambiente protetto con revisori e migrazione/rollback reali: residui (DEC-17).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versione SemVer da provare a vuoto (es. 0.1.0); deve coincidere con VERSION"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  semver:
+    name: semver-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      mode: ${{ steps.v.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT" = "push" ]; then v="${REF_NAME#v}"; mode=tag; else v="$INPUT_VERSION"; mode=dry-run; fi
+          re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
+          [[ "$v" =~ $re ]] || { echo "Versione '$v' non conforme a SemVer"; exit 1; }
+          file="$(tr -d '[:space:]' < VERSION)"
+          [ "$v" = "$file" ] || { echo "Versione '$v' diversa dal file VERSION ('$file')"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"; echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: ci
+    needs: semver
+    uses: ./.github/workflows/ci.yml
+
+  release-gate:
+    name: release-gate
+    if: always()
+    needs: [semver, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Tutti i controlli devono essere verdi
+        env:
+          SEMVER: ${{ needs.semver.result }}
+          CI: ${{ needs.ci.result }}
+        run: |
+          echo "semver=$SEMVER ci=$CI"
+          [ "$SEMVER" = success ] && [ "$CI" = success ] || { echo "Release BLOCCATA: controlli non verdi"; exit 1; }
+      - name: Evidenza della revisione (nessuna pubblicazione)
+        env:
+          VERSION: ${{ needs.semver.outputs.version }}
+          MODE: ${{ needs.semver.outputs.mode }}
+          SHA: ${{ github.sha }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '{"version":"%s","mode":"%s","sha":"%s","run":"%s","actor":"%s","published":false}\n' \
+            "$VERSION" "$MODE" "$SHA" "$RUN" "$ACTOR" | tee release-evidence.json
+          {
+            echo "### Release $VERSION ($MODE): controlli verdi"
+            echo "Revisione \`$SHA\`. Nessuna pubblicazione: promozione e deployment restano del titolare."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-evidence
+          path: release-evidence.json
+          retention-days: 90
