@@ -6,5 +6,5 @@
 - Prima di dichiarare un task completo usa `hcm-verify`; a fine sessione o prima di interrompere usa `hcm-handoff`.
 - Subagent disponibili: `domain-architect` (sola lettura, requisiti e impatto) e `backend-data` (implementazione backend/DB in worktree). Invocali solo se pertinenti, uno alla volta, con perimetro e risultato verificabile. Niente Agent Teams, niente deleghe a cascata.
 - Gli hook di progetto (`.claude/settings.json`) mostrano il contesto all'avvio e bloccano scritture fuori perimetro: se un hook blocca, non cercare scorciatoie; spiega il blocco nel report.
-- Strumenti ammessi: `project/tools-register.yaml`. Nessun server MCP. Plugin: solo `pyright-lsp`.
+- Strumenti ammessi: `project/tools-register.yaml`. Nessun server MCP. Nessun plugin (pyright-lsp revocato, DEC-13).
 - Per GitHub usa `gh` solo per leggere stato, aprire PR e leggere la CI. Mai merge.

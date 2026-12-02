@@ -12,9 +12,6 @@
     ]
   },
   "enableAllProjectMcpServers": false,
-  "enabledPlugins": {
-    "pyright-lsp@anthropic-plugin-directory": true
-  },
   "hooks": {
     "SessionStart": [
       {

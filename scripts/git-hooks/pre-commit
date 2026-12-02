@@ -18,6 +18,9 @@ scripts/check_baseline.sh >/dev/null
 # 2. Segreti nei file in stage.
 GITLEAKS="$(command -v gitleaks || true)"
 [[ -z "$GITLEAKS" && -x .tools/bin/gitleaks ]] && GITLEAKS=.tools/bin/gitleaks
+# In un worktree degli agenti (.tools/ è ignorato da Git) usa il binario verificato della cartella principale.
+MAIN="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+[[ -z "$GITLEAKS" && -x "$MAIN/.tools/bin/gitleaks" ]] && GITLEAKS="$MAIN/.tools/bin/gitleaks"
 if [[ -z "$GITLEAKS" ]]; then
   echo "pre-commit: gitleaks non disponibile. Esegui scripts/install_gitleaks.sh e riprova." >&2
   exit 1
