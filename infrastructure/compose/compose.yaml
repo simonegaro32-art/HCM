@@ -161,7 +161,9 @@ services:
   # Storage compatibile S3 per gli allegati (W-ARC-010). Credenziali dal file env, nessuna porta pubblicata.
   storage:
     image: chrislusf/seaweedfs@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d # 4.56
-    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-master.volumeSizeLimitMB=1024"]
+    # Volumi da 64 MB (allegati max 20 MB): SeaweedFS ricava i posti volume da spazio libero / dimensione
+    # del volume; con 1 GB su un disco piccolo (runner CI) il secondo bucket restava senza volume.
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-master.volumeSizeLimitMB=64"]
     environment:
       AWS_ACCESS_KEY_ID: ${HCM_S3_ACCESS_KEY:?imposta HCM_S3_ACCESS_KEY nel file env}
       AWS_SECRET_ACCESS_KEY: ${HCM_S3_SECRET_KEY:?imposta HCM_S3_SECRET_KEY nel file env}
