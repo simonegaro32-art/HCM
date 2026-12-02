@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~12:10 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, W-ARC-007 in review). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~12:45 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, W-ARC-007 unito, W-ARC-001 in review). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-007          # M02 ondata 3, issue #24; ondate 1-2 chiuse (PR #16-#23)
+work_key: W-ARC-001          # M02 ondata 3, issue #26; W-ARC-007 unito (PR #25)
 milestone: M02
-baseline_commit: f64d833     # main dopo PR #23
+baseline_commit: 0a67f3c     # main dopo PR #25
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-007]
-acceptance: [CA-ARC-007-01]
-implementation_state: IN_REVIEW   # 13 nuove librerie e ci.yml: la unisce il titolare
-verification_state: NOT_RUN       # locale: 36 passed con RabbitMQ e PostgreSQL, compose 5/5
-changed_files: [backend/*, infrastructure/compose/*, scripts/ci/compose_smoke.sh, .github/workflows/ci.yml, project/dependencies.toml, project/tools-register.yaml, docs/m02/README.md, HANDOFF.md]
+requirements: [REQ-ARC-001]
+acceptance: [CA-ARC-001-01]
+implementation_state: IN_REVIEW   # nessun file di governance: unibile dall'agente con CI verde
+verification_state: NOT_RUN       # locale: 39 passed con RabbitMQ e PostgreSQL, compose PASS
+changed_files: [infrastructure/compose/*, scripts/ci/compose_smoke.sh, backend/tests/*, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [backend 36 passed locale, compose_smoke 5/5, ruff, mypy strict, contratto invariato, registro 49 voci]
-  not_run: [CI della PR (Scorecard delle 13 librerie: possibili eccezioni da registrare)]
+  executed: [backend 39 passed locale, compose_smoke PASS, ruff, mypy strict]
+  not_run: [CI della PR]
   failed: []
 blocking_tbd: []
 open_decisions: []
-next_action: "Dopo il merge del titolare di W-ARC-007: W-ARC-001 (lavoro pesante non blocca le API, worker scalabili), poi W-ARC-012 (osservabilità)."
+next_action: "Dopo il merge di W-ARC-001: W-ARC-012 (osservabilità), poi ondata 4."
 ```
 
 ## Stato M01
