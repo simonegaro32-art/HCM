@@ -465,3 +465,47 @@ Backend 70 passed con PostgreSQL e RabbitMQ reali (6 nuovi test di W-ARC-008 con
 | Push FCM in turno (ARCH-VAL-014) | Nessun account Firebase (TBD-25); solo adattatore finto | Con il provider |
 | Limiti di connessioni e messaggi, backpressure | Valori da misurare (TBD-25) | Prove di carico M06 |
 | Invalidazione automatica della cache dagli eventi (residuo W-ARC-011) | Collegamento Hub → CacheLocale quando la cache servirà dati reali | M03 |
+
+## W-ARC-010 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-010
+requisiti: [REQ-ARC-010]
+accettazione: [CA-ARC-010-01]
+riferimenti:
+  - HCM-02 REQ-ARC-010 (S3 compatibile, metadati PostgreSQL, URL firmati, quarantena e antivirus, limiti, rimozione coordinata)
+  - HCM-05 ARCH-VAL-015; HCM-14 TV-ARC-010
+perimetro_scrittura: [backend/, infrastructure/compose/, scripts/ci/, env.example, project/dependencies.toml, project/tools-register.yaml, docs/m02/, HANDOFF.md]
+prove_previste:
+  - file valido pubblicato, file di test EICAR rilevato e trattenuto nel bucket di quarantena (ClamAV reale in compose)
+  - antivirus non disponibile: il file resta in quarantena (fail-closed)
+  - formato controllato sul contenuto, file vuoto e oltre 20 MB rifiutati
+  - link firmato: scaduto, scadenza alterata o altro tenant rifiutati (403); infetto o rimosso 404
+  - rimozione coordinata: indice svuotato nella stessa transazione, oggetto rimosso o riconciliato se lo storage non risponde
+tbd_bloccanti: []
+rischi:
+  - immagini nuove (SeaweedFS, ClamAV) e libreria boto3: PR del titolare (DEC-16)
+piano:
+  - migrazione 0004: tec_allegato e tec_indice_allegato con RLS forzata
+  - antivirus.py: client clamd INSTREAM; allegati.py: quarantena → scansione → pubblicazione, link HMAC, ricerca, rimozione e riconciliazione
+  - API GET /api/v1/allegati/{id}/contenuto (proxy, nosniff, no-store)
+  - compose: servizi storage e antivirus senza porte esposte, con limiti; prova compose passo 7
+```
+
+Scelta del titolare (2026-12-02): SeaweedFS e ClamAV veri in locale e in CI. Nuove librerie `boto3` (con `botocore`, `s3transfer`, `jmespath`, `urllib3`) e immagini `chrislusf/seaweedfs` 4.56 e `clamav/clamav` 1.5.5: PR del titolare.
+
+### Evidenze locali, 2026-12-02
+
+Backend 81 passed con PostgreSQL e RabbitMQ reali (11 nuovi test di W-ARC-010 con storage e antivirus finti). Prova compose: tutte le verifiche PASS, incluso il passo 7 con SeaweedFS e ClamAV reali (EICAR rilevato come `Eicar-Test-Signature`, via API link valido 200, scaduto/alterato 403, infetto/rimosso 404).
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| Ruolo applicativo non superuser in compose (RLS effettiva anche lì) | Separazione dei ruoli DB | W-SEC-014 |
+| Caricamento via API, autorizzazione per ruolo e sede | Account e ruoli arrivano in M03 | M03 |
+| Scansione come job Celery e creazione dei bucket all'avvio | Oggi la chiama il servizio; il collegamento serve col primo caricamento reale | M03 |
+| Cifratura a riposo, retention, report temporanei, backup dello storage | TBD-17, TBD-26, TBD-27 | Staging/M06 |
+| OCR e indice dei PDF e immagini | Oggi solo testo semplice nell'indice | Con il primo caso d'uso |
+| Aggiornamento delle firme ClamAV in produzione | In CI firme fissate nell'immagine per riproducibilità | Staging |

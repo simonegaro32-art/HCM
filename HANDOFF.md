@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~12:45 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, ondata 3 chiusa, W-ARC-011 e W-ARC-016 uniti, W-ARC-008 in review). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~17:30 (Roma), sessione cloud Claude Code (M02: ondate 1-3 chiuse, W-ARC-011, W-ARC-016 e W-ARC-008 uniti, W-ARC-010 in review). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-008          # M02 ondata 4, issue #34; W-ARC-016 unito (PR #33)
+work_key: W-ARC-010          # M02 ondata 4, issue #36; W-ARC-008 unito (PR #35)
 milestone: M02
-baseline_commit: fa13b6e     # main dopo PR #33
+baseline_commit: 2e22b1c     # main dopo PR #35
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-008]
-acceptance: [CA-ARC-008-01]
-implementation_state: IN_REVIEW   # nuova libreria websockets: la unisce il titolare
-verification_state: NOT_RUN       # locale: 70 passed, compose PASS
-changed_files: [backend/*, project/dependencies.toml, docs/m02/README.md, HANDOFF.md]
+requirements: [REQ-ARC-010]
+acceptance: [CA-ARC-010-01]
+implementation_state: IN_REVIEW   # nuova libreria boto3 e immagini SeaweedFS/ClamAV: la unisce il titolare
+verification_state: NOT_RUN       # locale: 81 passed, compose PASS (passo 7 con storage e antivirus reali)
+changed_files: [backend/*, infrastructure/compose/compose.yaml, env.example, scripts/ci/*, project/dependencies.toml, project/tools-register.yaml, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [backend 70 passed locale, compose_smoke PASS, ruff, mypy strict, contratto OpenAPI rigenerato, registro 52 voci]
-  not_run: [CI della PR (Scorecard di websockets)]
+  executed: [backend 81 passed locale, compose_smoke PASS, ruff, mypy strict, harness 100 passed, contratto OpenAPI rigenerato, registro 57 voci]
+  not_run: [CI della PR (Scorecard delle nuove librerie)]
   failed: []
 blocking_tbd: []
 open_decisions: []
-next_action: "Dopo il merge del titolare di W-ARC-008: W-ARC-010 (allegati: storage S3 locale e antivirus, immagini nuove)."
+next_action: "Dopo il merge del titolare di W-ARC-010: ondata 5 (W-SEC-014, W-SEC-013), poi ondata 6 (W-ARC-003, W-ARC-004) e report G-M02."
 ```
 
 ## Stato M01
