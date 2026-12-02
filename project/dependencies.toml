@@ -1,0 +1,43 @@
+# Registro delle dipendenze fissate (ARC-DES-004, DEC-16). File di governance: ogni modifica
+# la approva e la unisce il titolare. Controllo in CI: scripts/check_dependency_registry.py
+# (job dependency-registry). Ogni pacchetto con versione esatta in un lockfile deve comparire
+# qui con la stessa versione e una licenza ammessa.
+#
+# Campi di ogni voce: nome, versione, licenza (SPDX), ambito (dev | runtime), funzione,
+# alternative, approvazione (PR o decisione).
+
+# Licenze open source senza costi ammesse (DEC-09, DEC-16). LGPL solo come libreria collegata.
+licenze_ammesse = [
+  "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "PSF-2.0", "MPL-2.0",
+  "LGPL-3.0-only", "LGPL-3.0-or-later",
+]
+
+# File controllati: requirements-dev.txt dell'harness e i lockfile del backend.
+lockfile = ["requirements-dev.txt", "backend/requirements*.lock"]
+
+[[pacchetto]]
+nome = "pytest"
+versione = "9.2.0"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Test dell'harness e dei controlli RLS"
+alternative = "unittest (stdlib), meno espressivo"
+approvazione = "bootstrap (H0, DEC-05)"
+
+[[pacchetto]]
+nome = "psycopg"
+versione = "3.3.9"
+licenza = "LGPL-3.0-only"
+ambito = "dev"
+funzione = "Driver PostgreSQL per i test RLS"
+alternative = "asyncpg (Apache-2.0)"
+approvazione = "bootstrap (H0, DEC-05)"
+
+[[pacchetto]]
+nome = "psycopg-binary"
+versione = "3.3.9"
+licenza = "LGPL-3.0-only"
+ambito = "dev"
+funzione = "Binari precompilati di psycopg"
+alternative = "compilazione locale di psycopg"
+approvazione = "bootstrap (H0, DEC-05)"

@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~10:55 (Roma), sessione cloud Claude Code (M01: consegne 1-4 unite, G-M01 firmato PASS con residui).
+Ultimo aggiornamento: 2026-12-02 ~11:30 (Roma), sessione cloud Claude Code (M02 avviata: W-ARC-014 in review). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-020          # unico pacchetto di M01, issue #9
-milestone: M01
-baseline_commit: 3cce1db     # main dopo PR #13
-branch: claude/project-thread-n53jq5
+work_key: W-ARC-014          # M02 ondata 1, issue #15
+milestone: M02
+baseline_commit: 8d3ee5d     # main dopo PR #14
+branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-020]
-acceptance: [CA-ARC-020-01]
-implementation_state: IMPLEMENTED   # consegne 1-5; G-M01 firmato dal titolare il 2026-12-02
-verification_state: PASS            # CA-ARC-020-01 per il perimetro M01; HT-13 PASS, HT-21 PASS; GX-ARC-020 NOT_RUN (G-M02)
-changed_files: [docs/m01/*, docs/DECISIONI.md, HANDOFF.md]
+requirements: [REQ-ARC-014]
+acceptance: [CA-ARC-014-01]
+implementation_state: IN_REVIEW   # PR di governance: la unisce il titolare
+verification_state: NOT_RUN       # prove release (verde/rossa) dopo il merge
+changed_files: [.github/workflows/*, VERSION, project/dependencies.toml, project/tools-register.yaml, scripts/check_dependency_registry.py, .claude/hooks/pre_tool_use.py, scripts/hcm_merge_pr.py, tests/harness/*, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [check_baseline OK, pytest tests/harness 81 passed, CI verde su PR #10-#13, HT-13, HT-21]
-  not_run: [GX-ARC-020 (al primo gate con codice)]
+  executed: [check_baseline OK, pytest tests/harness 92 passed, hook nei thread ancora non caricati (DEC-12, docs/m02/README.md)]
+  not_run: [release a vuoto verde e rossa (dopo il merge), backend-checks (non applicabile fino a W-ARC-002)]
   failed: []
 blocking_tbd: []
 open_decisions: []
-next_action: "M02 ondata 1 (W-ARC-014 pipeline, W-ARC-002 scheletro backend) con hcm-plan, un pacchetto alla volta; prima rivalutare gli hook nei thread (DEC-12)."
+next_action: "Dopo il merge del titolare della PR W-ARC-014: prove a vuoto della release (verde e con test fallito), evidenze in docs/m02/README.md; poi W-ARC-002 con hcm-plan."
 ```
 
 ## Stato M01
