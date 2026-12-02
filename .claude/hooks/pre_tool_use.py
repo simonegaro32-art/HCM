@@ -7,6 +7,7 @@ Contratto (HCM-16 §16.7.1):
 - nessuna rete, nessun eval, nessun segreto nell'output.
 
 Non è una sandbox: è feedback rapido. Il gate vero resta la CI e la review umana.
+Merge: solo tramite scripts/hcm_merge_pr.py (DEC-14). Rilasci e tag: solo il titolare.
 Le modifiche ai file di governance richiedono HCM_ALLOW_GOVERNANCE_EDIT=1 impostata
 dal titolare all'avvio della sessione (non dall'agente).
 """
@@ -31,6 +32,7 @@ PROTECTED = (
     "tests/rls/",
     "scripts/git-hooks/",
     "scripts/check_baseline.sh",
+    "scripts/hcm_merge_pr.py",
     "requirements-dev.txt",
     "project/tools-register.yaml",
 )
@@ -41,8 +43,13 @@ BASH_RULES = (
     (re.compile(r"--no-verify\b"), "bypass degli hook Git (--no-verify) non ammesso"),
     (re.compile(r"\bgit\s+push\b[^\n;&|]*(\s-f\b|--force\b|--force-with-lease\b|\s\+\S)"), "push forzato non ammesso"),
     (re.compile(r"\bgit\s+push\b[^\n;&|]*\b(origin\s+)?(HEAD:)?(refs/heads/)?main\b"), "push diretto su main non ammesso: usa una PR"),
-    (re.compile(r"\bgh\s+pr\s+merge\b"), "merge di PR riservato al titolare"),
-    (re.compile(r"\bgh\s+api\b.*\b(pulls/\d+/merge|/merges)\b"), "merge via API riservato al titolare"),
+    # Merge solo tramite scripts/hcm_merge_pr.py, che verifica ci-ok e governance (DEC-14).
+    (re.compile(r"\bgh\s+pr\s+merge\b"), "merge diretto non ammesso: usa scripts/hcm_merge_pr.py (DEC-14)"),
+    (re.compile(r"\bgh\s+api\b.*\b(pulls/\d+/merge|/merges)\b"), "merge via API diretto non ammesso: usa scripts/hcm_merge_pr.py (DEC-14)"),
+    # Pubblicazione finale riservata al titolare (DEC-14): niente release, tag remoti o deployment.
+    (re.compile(r"\bgh\s+release\b"), "rilascio riservato al titolare (DEC-14)"),
+    (re.compile(r"\bgh\s+api\b.*/(releases|deployments)\b"), "rilascio o deployment riservato al titolare (DEC-14)"),
+    (re.compile(r"\bgit\s+push\b[^\n;&|]*(--tags\b|--follow-tags\b|\brefs/tags/)"), "push di tag riservato al titolare (DEC-14)"),
     (re.compile(r"\bgit\s+config\b[^\n;&|]*core\.hooksPath"), "modifica di core.hooksPath non ammessa (la imposta SessionStart)"),
     (re.compile(r"\bgit\s+(commit|merge|rebase)\b[^\n;&|]*\s-n\b"), "bypass degli hook Git (-n) non ammesso"),
 )
