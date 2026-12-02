@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~12:45 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, W-ARC-007 e W-ARC-001 uniti, W-ARC-012 in review). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~12:45 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, ondata 3 chiusa, W-ARC-011 in review). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-012          # M02 ondata 3, issue #28; W-ARC-001 unito (PR #27)
+work_key: W-ARC-011          # M02 ondata 4, issue #30; ondata 3 chiusa (PR #25, #27, #29)
 milestone: M02
-baseline_commit: 51b7da6     # main dopo PR #27
+baseline_commit: a70b2ca     # main dopo PR #29
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-012]
-acceptance: [CA-ARC-012-01]
-implementation_state: IN_REVIEW   # 2 librerie e 2 immagini nuove: la unisce il titolare
-verification_state: NOT_RUN       # locale: 52 passed, compose PASS con allarmi
-changed_files: [backend/*, infrastructure/compose/*, infrastructure/observability/*, scripts/ci/compose_smoke.sh, project/dependencies.toml, project/tools-register.yaml, docs/m02/README.md, HANDOFF.md]
+requirements: [REQ-ARC-011]
+acceptance: [CA-ARC-011-01]
+implementation_state: IN_REVIEW   # nessun file di governance: unibile dall'agente con CI verde
+verification_state: NOT_RUN       # locale: 57 passed con PostgreSQL e RabbitMQ
+changed_files: [backend/src/hcm_backend/cache.py, backend/src/hcm_backend/integrity.py, backend/tests/test_cache.py, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [backend 52 passed locale, compose_smoke PASS, promtool, ruff, mypy strict, contratto invariato, registro 51 voci]
-  not_run: [CI della PR (Scorecard di structlog e prometheus-client)]
+  executed: [backend 57 passed locale, ruff, mypy strict]
+  not_run: [CI della PR]
   failed: []
 blocking_tbd: []
-open_decisions: [portata W-ARC-012 (scheda posta; procedo con la consigliata)]
-next_action: "Dopo il merge del titolare di W-ARC-012: ondata 4 (W-ARC-008, W-ARC-010, W-ARC-011, W-ARC-016)."
+open_decisions: []
+next_action: "Dopo W-ARC-011: W-ARC-016 (adattatori, solo mock), poi W-ARC-008 e W-ARC-010."
 ```
 
 ## Stato M01
