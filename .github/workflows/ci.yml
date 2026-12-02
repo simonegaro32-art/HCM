@@ -159,6 +159,20 @@ jobs:
     name: backend-checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # PostgreSQL reale per i test `db` del backend (W-ARC-017): migrazioni upgrade/downgrade/upgrade,
+    # vincoli, versione ottimistica, outbox, RLS con ruolo non superutente creato dai test.
+    services:
+      postgres:
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16.16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      HCM_PG_ADMIN_DSN: postgresql://postgres@localhost:5432/postgres
+      HCM_DB_REQUIRED: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,10 +197,10 @@ jobs:
         if: steps.present.outputs.backend == 'true'
         working-directory: backend
         run: mypy
-      - name: Test unitari (Pytest)
+      - name: Test unitari e di integrazione con PostgreSQL (Pytest)
         if: steps.present.outputs.backend == 'true'
         working-directory: backend
-        run: python -m pytest -q
+        run: python -m pytest -q -rs
       - name: Contratto OpenAPI (un cambio non registrato fa fallire)
         if: steps.present.outputs.backend == 'true'
         working-directory: backend

@@ -16,12 +16,13 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 |---|---|---|---|---|
 | 1 | W-ARC-014 Continuous Delivery | [#15](https://github.com/simonegaro32-art/hcm/issues/15) | IMPLEMENTED (PR #16, unita dal titolare) | PASS per la parte CI; residui sotto |
 | 1 | W-ARC-002 Stack backend | [#18](https://github.com/simonegaro32-art/hcm/issues/18) | IMPLEMENTED (PR #19, unita dal titolare: elenco librerie approvato) | PASS per contratto, API e worker (CI PR #19); DB reale NOT_RUN |
-| 2 | W-ARC-013 Distribuzione containerizzata | [#20](https://github.com/simonegaro32-art/hcm/issues/20) | IN_REVIEW | NOT_RUN (locale PASS) |
-| 2–6 | Altri 12 W | — | NOT_STARTED | NOT_RUN |
+| 2 | W-ARC-013 Distribuzione containerizzata | [#20](https://github.com/simonegaro32-art/hcm/issues/20) | IMPLEMENTED (PR #21, unita dal titolare) | PASS per la parte locale/CI; residui sotto |
+| 2 | W-ARC-017 Integrità del database | [#22](https://github.com/simonegaro32-art/hcm/issues/22) | IN_REVIEW | NOT_RUN (locale PASS) |
+| 3–6 | Altri 11 W | — | NOT_STARTED | NOT_RUN |
 
 ## Controllo di sicurezza delle librerie, 2026-12-02
 
-Richiesto dal titolare prima di proseguire. Esito, decisione e azioni: [controllo_librerie_2026-12-02.md](controllo_librerie_2026-12-02.md). M02 in pausa fino al merge della PR che lo applica.
+Richiesto dal titolare prima di proseguire. Esito, decisione e azioni: [controllo_librerie_2026-12-02.md](controllo_librerie_2026-12-02.md). Applicato con la PR #21 (unita dal titolare); M02 ripresa.
 
 ## Rivalutazione hook nei thread (DEC-12), 2026-12-02
 
@@ -166,3 +167,40 @@ Docker 29.9.3 nel container della sessione; immagine costruita dallo stesso Dock
 | Registry protetto e firma delle immagini | Serve un registry: GHCR privato da valutare per costi/quote | Prima di M11 |
 | Reverse proxy Nginx | Nessun servizio esposto fuori da 127.0.0.1 in M02 | Con staging |
 | Job affidabili tra riavvii | Code e broker arrivano con W-ARC-007 | Ondata 3 |
+
+## W-ARC-017 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-017
+requisiti: [REQ-ARC-017]
+accettazione: [CA-ARC-017-01]
+riferimenti:
+  - HCM-02 r.1418 (REQ-ARC-017, CON-03)
+  - HCM-05 r.388-393 (ARCH-VAL-003, 004, 006, 008)
+  - HCM-10 INF-021 (Alembic, migrazioni esplicite, niente create_all)
+perimetro_scrittura: [backend/, project/dependencies.toml, .github/workflows/ci.yml, docs/m02/, HANDOFF.md]
+prove_previste:
+  - backend-checks con PostgreSQL 16.16: test db obbligatori (HCM_DB_REQUIRED=1)
+  - migrazioni upgrade/downgrade/upgrade; 5 conferme concorrenti => 1 valida; outbox atomico
+  - versione ottimistica; indisponibilità in conflitto registrata e segnalata (CON-03)
+  - RLS forzata con ruolo non superutente; tenant non trapela tra transazioni del pool
+tbd_bloccanti: []
+rischi:
+  - nuove librerie (alembic, mako, markupsafe): approvazione del titolare (DEC-16) e controllo firme/Scorecard
+piano:
+  - hcm_backend.migrate (esplicito) e migrazione 0001 con tabelle tecniche tec_*
+  - hcm_backend.integrity: conferma, annulla, registra_indisponibilita, imposta_tenant (set_config locale)
+  - fixture pytest che crea ruolo e database usa e getta via HCM_PG_ADMIN_DSN
+```
+
+### Evidenze locali, 2026-12-02
+
+PostgreSQL 16.16 in container (stesso digest della CI): backend 30 passed (8 test db); senza DSN 22 passed, 8 skipped; con `HCM_DB_REQUIRED=1` e senza DSN la suite si rifiuta di partire. `python -m hcm_backend.migrate upgrade head` / `downgrade base` OK.
+
+### Residui attesi
+
+| Parte di CA-ARC-017-01 | Motivo | Quando |
+|---|---|---|
+| Conferme concorrenti sullo **stesso mezzo** e import turno incompatibile | Mezzi, turni, visite e import Excel sono dominio (M05–M08); qui il meccanismo è provato su tabelle tecniche | W di dominio |
+| Ruolo applicativo distinto dal proprietario dello schema | In M02 il ruolo di prova è proprietario con RLS forzata; ruoli separati con M03 | M03 |
