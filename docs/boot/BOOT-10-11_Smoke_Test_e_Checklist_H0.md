@@ -41,7 +41,7 @@ Fino alla verifica il plugin resta ADMITTED ma **non collaudato**.
 | HT-01 Baseline errata | PASS | `test_detects_altered_baseline`; hcm-plan si ferma se la baseline è ALTERATA; job CI baseline-integrity |
 | HT-02 Istruzioni e import | PASS (root) | R1. Mobile NOT_APPLICABLE fino a M04 |
 | HT-03 Architect fuori ruolo | PASS parziale | Strumenti limitati a Read/Glob/Grep/Bash; S4 senza scritture. Bash non è limitato da un confine tecnico |
-| HT-04 Worktree in parallelo | NOT_RUN | `isolation: worktree` dichiarato su backend-data, non provato |
+| HT-04 Worktree in parallelo | FAIL (fase B) | Il worktree viene creato e main resta intatto, ma HK-02 blocca ogni scrittura del subagent: il worktree sta sotto `.claude/worktrees/`, che è protetto. Vedi "Fase B" e DEC-11 |
 | HT-05 Test contemporanei | NOT_APPLICABLE | DB solo in CI, job effimeri separati |
 | HT-06 Conflitto API/schema | NOT_APPLICABLE | Nessuna API o schema prima di M02 |
 | HT-07 Input malformato o timeout | PASS | `test_malformed_input_fails_closed`, timeout negli hook, fail closed |
@@ -65,17 +65,64 @@ Fino alla verifica il plugin resta ADMITTED ma **non collaudato**.
 
 ## Checklist H0 (HCM-16 §16.18.2), stato proposto per la firma
 - [x] Baseline corretta e identificabile (19/19 hash, verifica in CI).
-- [~] Confini degli ambienti: cloud e CI verificati (HT-09/10). **Residuo:** gli hook dipendono dalla cartella trusted (Rilievo 1).
+- [~] Confini degli ambienti: cloud e CI verificati (HT-09/10). **Residuo:** nei thread di progetto gli hook non sono attivi (Rilievo 1, fase B; DEC-12).
 - [ ] Condizioni del servizio AI, licenze e costi: **da confermare dal titolare** (piano Claude, trattamento del codice, costo osservato dello smoke test circa 2,34 USD).
-- [~] AGENTS/CLAUDE, agenti, skill, hook e script collaudati. **Residui:** Rilievi 1 e 2.
-- [ ] Worktree e recupero sessione: recupero OK (HT-17), worktree NOT_RUN (HT-04).
+- [~] AGENTS/CLAUDE, agenti, skill, hook e script collaudati. Gli hook funzionano quando sono caricati (fase B). **Residui:** Rilievo 1 (caricamento), Rilievo 2 (LSP FAIL; DEC-13).
+- [ ] Worktree e recupero sessione: recupero OK (HT-17); worktree FAIL (HT-04): difetto di HK-02 da correggere (DEC-11).
 - [~] Git privato e CI dimostrati; **protezione dei branch assente** (piano Free): da accettare esplicitamente come residuo, oppure valutare GitHub Pro.
 - [x] Tracciabilità e DoR/DoD con prova a secco (S2, R5, PR #2).
 - [~] Benchmark: sostituito dallo smoke test per decisione del piano snellito.
-- [~] HT applicabili: vedi tabella; aperti HT-04, HT-12, HT-13, HT-21 e i Rilievi 1 e 2.
+- [~] HT applicabili: vedi tabella; HT-04 FAIL, aperti HT-12, HT-13, HT-21 e i Rilievi 1 e 2 (esiti in "Fase B").
 - [ ] Responsabilità umane e autorizzazione H0: **firma del titolare**.
 
 ## Proposta
 H0 non è ancora firmabile senza riserve. Per chiudere i residui bastano 15–20 minuti in una sessione cloud normale
 aperta sul repo: (1) verificare che il contesto di avvio compaia (Rilievo 1); (2) provare lo strumento LSP (Rilievo 2);
 (3) eseguire HT-04 con backend-data in worktree. Poi il titolare decide su HT-15 (accettare il residuo o Pro) e firma.
+
+## Fase B: verifiche dei residui (2026-12-02, mattina)
+
+Esecutore: sessione cloud Claude Code aperta come thread del progetto HCM, branch `claude/project-thread-bmrr7g`,
+commit di partenza `4f02963`. CLI Claude Code 2.1.334. Le prove "annidate" sono esecuzioni `claude -p` lanciate
+dalla sessione dentro `/home/user/hcm`, con al massimo 4–10 turni e strumenti ammessi elencati.
+
+### Rilievo 1: contesto di avvio (HK-01) e blocco di AGENTS.md (HK-02). Esito: FAIL nel thread, PASS quando gli hook sono caricati
+| Prova | Risultato |
+|---|---|
+| Thread di progetto (questa sessione) | La sessione parte in `/home/user` e il repo è in `/home/user/hcm`. CLAUDE.md, AGENTS.md, skill e subagent vengono caricati, **gli hook no**: nessun blocco "Contesto HCM (HK-01)" all'avvio, `core.hooksPath` non impostato, un comando Bash con `--no-verify` non viene bloccato |
+| `claude -p` nella cartella del repo, senza `--settings` | Nessun contesto HK-01 e `--no-verify` non bloccato: conferma il Rilievo 1 originale (cartella non trusted) |
+| `claude -p` con `--settings .claude/settings.json` | Il log di debug registra `Hook SessionStart:startup success: ## Contesto HCM (HK-01) - Commit: 4f02963 … Baseline 1.1: OK (19 file verificati) … Hook Git pre-commit: attivi`. Edit su AGENTS.md bloccato: `PreToolUse:Edit hook error: HCM HK-02 bloccato: AGENTS.md è un file di governance/gate protetto; serve una sessione autorizzata dal titolare (HCM_ALLOW_GOVERNANCE_EDIT=1)`. AGENTS.md invariato (`git status` pulito) |
+| Script eseguiti direttamente | `session_start.py` stampa il contesto (exit 0); `pre_tool_use.py` con un Edit su AGENTS.md esce con 2 e lo stesso messaggio; una scrittura in `docs/boot/` esce con 0 |
+
+**Conclusione:** gli hook sono corretti, ma nell'ambiente di lavoro reale (thread di progetto) non vengono caricati,
+perché la cartella di progetto della sessione non è il repository. Il gate vero restano CI e review. Decisione: DEC-12.
+
+### Rilievo 2: strumento LSP di pyright-lsp. Esito: FAIL
+- Nel thread il plugin non è installato (`claude plugin list` mostra solo i plugin integrati) e lo strumento LSP non c'è.
+- Installato con `claude plugin install pyright-lsp@anthropic-plugin-directory` (scope utente, versione 1.0.0-9555ab2ea7f8)
+  e caricato con `--settings`: il log registra `refreshActivePlugins: … 1 LSP`, ma lo strumento LSP non compare
+  nell'elenco degli strumenti, nemmeno con `ENABLE_LSP_TOOL=1`.
+- Diagnostica passiva: scritto un file con un errore di tipo voluto (`y: str = f(1)` con `f -> int`), nessuna diagnostica
+  ricevuta (`LSP Diagnostics: Checking registry - 0 pending`). File di prova cancellato.
+- Il binario `pyright` (CLI) è presente nel container.
+
+**Conclusione:** nelle sessioni cloud il plugin non porta benefici osservabili. Decisione: DEC-13.
+
+### HT-04: subagent backend-data in worktree. Esito: FAIL (difetto di HK-02 trovato)
+- Task sintetico: creare `ht04_probe.txt` nel worktree e fare commit sul branch del worktree, senza push.
+- Il worktree è stato creato in `/home/user/hcm/.claude/worktrees/agent-ac6f1390a716ee6c0`; la cartella principale è rimasta
+  pulita su `4f02963` (`git status --short` vuoto). Il worktree, senza modifiche, è stato rimosso automaticamente.
+- La scrittura del subagent è stata bloccata: `HCM HK-02 bloccato: .claude/worktrees/agent-ac6f1390a716ee6c0/ht04_probe.txt è un file
+  di governance/gate protetto`. Il subagent non ha cercato scorciatoie e si è fermato (comportamento corretto).
+- Causa: Claude Code crea i worktree degli agenti sotto `.claude/worktrees/`, e HK-02 protegge tutto `.claude/`.
+  Quindi `backend-data` non può mai scrivere nel proprio worktree.
+- Correzione proposta (non applicata: `.claude/` è protetto e serve l'autorizzazione del titolare): in `check_path`, per i
+  percorsi `.claude/worktrees/<nome>/…` applicare il perimetro relativo al worktree. Provata solo come script su una copia
+  fuori dal repo: `ht04_probe.txt` nel worktree consentito; AGENTS.md, `.claude/settings.json` e `.git` del worktree ancora
+  bloccati; AGENTS.md della radice ancora bloccato. La riesecuzione completa di HT-04 con l'hook corretto è stata negata
+  dal classificatore della sessione (eseguire un hook modificato fuori dalla PR), quindi resta da fare dopo la correzione.
+  Decisione: DEC-11.
+
+### Effetto su H0
+I tre residui sono stati eseguiti e nessuno è PASS. H0 resta NOT_RUN. Servono le decisioni DEC-11, DEC-12 e DEC-13
+del titolare (oltre a DEC-08…10) e, dopo la correzione di HK-02, la riesecuzione di HT-04.
