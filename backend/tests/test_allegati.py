@@ -55,10 +55,10 @@ class ScannerFinto:
 
 
 @pytest.fixture(scope="module")
-def migrated(app_dsn: str) -> Iterator[str]:
-    migrate.run(app_dsn, "upgrade", "head")
+def migrated(owner_dsn: str, app_dsn: str) -> Iterator[str]:
+    migrate.run(owner_dsn, "upgrade", "head")
     yield app_dsn
-    migrate.run(app_dsn, "downgrade", "base")
+    migrate.run(owner_dsn, "downgrade", "base")
 
 
 @pytest.fixture
@@ -184,3 +184,25 @@ def test_download_endpoint(servizio: tuple[al.Allegati, ArchivioMemoria, Scanner
 def test_short_secret_rejected(migrated: str) -> None:
     with pytest.raises(ValueError):
         al.Allegati(migrated, ArchivioMemoria(), ScannerFinto(), b"corto")
+
+
+def test_signing_key_rotation_without_data_loss(migrated: str) -> None:
+    vecchio, nuovo = b"v" * 32, b"n" * 32
+    archivio, scanner = ArchivioMemoria(), ScannerFinto()
+    prima = al.Allegati(migrated, archivio, scanner, vecchio)
+    tenant = uuid.uuid4()
+    a = prima.carica(tenant, "application/pdf", PDF)
+    prima.scansiona(tenant, a)
+    link_vecchio = prima.link(tenant, a)
+    # Rotazione: il nuovo segreto firma, il vecchio verifica ancora i link già emessi.
+    durante = al.Allegati(migrated, archivio, scanner, nuovo, [vecchio])
+    assert durante.scarica(tenant, a, link_vecchio.scade, link_vecchio.firma) == ("application/pdf", PDF)
+    link_nuovo = durante.link(tenant, a)
+    assert link_nuovo.firma != link_vecchio.firma
+    # Fine rotazione: il vecchio segreto è tolto, i suoi link non valgono più, i dati restano.
+    dopo = al.Allegati(migrated, archivio, scanner, nuovo)
+    with pytest.raises(al.LinkNonValido):
+        dopo.scarica(tenant, a, link_vecchio.scade, link_vecchio.firma)
+    assert dopo.scarica(tenant, a, link_nuovo.scade, link_nuovo.firma) == ("application/pdf", PDF)
+    with pytest.raises(ValueError):
+        al.Allegati(migrated, archivio, scanner, nuovo, [b"corto"])

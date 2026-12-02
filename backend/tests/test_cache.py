@@ -76,10 +76,10 @@ def test_cache_failure_falls_back_to_source() -> None:
 
 
 @pytest.fixture(scope="module")
-def migrated(app_dsn: str) -> Iterator[str]:
-    migrate.run(app_dsn, "upgrade", "head")
+def migrated(owner_dsn: str, app_dsn: str) -> Iterator[str]:
+    migrate.run(owner_dsn, "upgrade", "head")
     yield app_dsn
-    migrate.run(app_dsn, "downgrade", "base")
+    migrate.run(owner_dsn, "downgrade", "base")
 
 
 @pytest.mark.db

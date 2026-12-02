@@ -67,6 +67,7 @@ def create_app(
     allegati: Allegati | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
+    settings.verifica()  # fail-closed: configurazione non sicura, l'API non parte (W-SEC-014)
     engine: AsyncEngine | None = db.make_engine(settings.database_url) if settings.database_url else None
     # Senza account reali (M03) nessun ticket è valido: il WebSocket e il recupero eventi rifiutano tutti.
     autorizzazione = autorizzazione or realtime.NessunaAutorizzazione()
