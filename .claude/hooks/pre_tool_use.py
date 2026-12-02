@@ -37,6 +37,7 @@ PROTECTED = (
     "project/tools-register.yaml",
     "project/dependencies.toml",
     "scripts/check_dependency_registry.py",
+    "scripts/check_supply_chain.py",
     "VERSION",
 )
 ALWAYS_DENIED = (".git/",)

@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~11:15 (Roma), sessione cloud Claude Code (M02: W-ARC-014 chiuso, W-ARC-002 in review). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~11:40 (Roma), sessione cloud Claude Code (M02: ondata 1 chiusa, W-ARC-013 in review). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-002          # M02 ondata 1, issue #18; W-ARC-014 chiuso (PR #16-#17)
+work_key: W-ARC-013          # M02 ondata 2, issue #20; ondata 1 chiusa (W-ARC-014 PR #16-#17, W-ARC-002 PR #19)
 milestone: M02
-baseline_commit: b62dd25     # main dopo PR #17
+baseline_commit: f7388b1     # main dopo PR #19
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-002]
-acceptance: [CA-ARC-002-01]
-implementation_state: IN_REVIEW   # PR di governance (registro dipendenze): la unisce il titolare
-verification_state: NOT_RUN
-changed_files: [backend/*, project/dependencies.toml, scripts/check_dependency_registry.py, tests/harness/test_dependency_registry.py, docs/m02/README.md, HANDOFF.md, .gitignore]
+requirements: [REQ-ARC-013]
+acceptance: [CA-ARC-013-01]
+implementation_state: IN_REVIEW   # tocca .github/: la unisce il titolare
+verification_state: NOT_RUN       # locale: compose_smoke 5/5 PASS; CI e Trivy da vedere sulla PR
+changed_files: [backend/Dockerfile, backend/.dockerignore, backend/requirements-build.*, backend/src/hcm_backend/worker.py, backend/tests/test_worker.py, infrastructure/compose/*, scripts/ci/compose_smoke.sh, .github/workflows/ci.yml, project/tools-register.yaml, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [W-ARC-014 release a vuoto verde (run 46857694285) e rossa (run 46857718946), backend locale: ruff, mypy strict, pytest 19 passed 1 skipped, contratto OpenAPI invariato, registro 33 voci conforme, harness 93 passed]
-  not_run: [accesso DB su PostgreSQL reale (W-ARC-017)]
+  executed: [compose_smoke locale 5/5 PASS, backend pytest 22 passed 1 skipped, ruff, mypy strict, contratto invariato]
+  not_run: [Trivy (solo CI), accesso DB del backend in pytest (W-ARC-017)]
   failed: []
 blocking_tbd: []
 open_decisions: []
-next_action: "Merge del titolare della PR W-ARC-002, poi ondata 2: W-ARC-013 (Compose) e W-ARC-017 (integrità DB, job PostgreSQL per il backend)."
+next_action: "M02 IN PAUSA su richiesta del titolare fino al merge della PR #21 (W-ARC-013 + controllo librerie: httpx al posto di httpx2, scripts/check_supply_chain.py). Poi W-ARC-017 (Alembic, job PostgreSQL per il backend, meccanismi di integrità su tabelle tecniche)."
 ```
 
 ## Stato M01

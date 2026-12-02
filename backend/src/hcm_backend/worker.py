@@ -7,8 +7,11 @@ Code, priorità e RabbitMQ arrivano con W-ARC-007; scalatura e isolamento con W-
 from __future__ import annotations
 
 import argparse
+import signal
 import sys
+import threading
 from collections.abc import Callable
+from types import FrameType
 
 from hcm_backend import __version__
 
@@ -31,11 +34,37 @@ def run(name: str) -> str:
     return job()
 
 
+def loop(name: str, every: float, stop: threading.Event) -> int:
+    """Esegue il job ogni `every` secondi finché `stop` non è impostato; restituisce le esecuzioni."""
+    runs = 0
+    while not stop.is_set():
+        print(run(name), flush=True)
+        runs += 1
+        stop.wait(every)
+    return runs
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Worker HCM (scheletro)")
-    parser.add_argument("--once", required=True, choices=sorted(JOBS), help="esegue un job e termina")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--once", choices=sorted(JOBS), help="esegue un job e termina")
+    mode.add_argument("--loop", choices=sorted(JOBS), help="ripete un job fino a SIGTERM/SIGINT")
+    parser.add_argument("--every", type=float, default=30.0, help="secondi tra due esecuzioni (--loop)")
     args = parser.parse_args(argv)
-    print(run(args.once))
+    if args.once:
+        print(run(args.once))
+        return 0
+    if args.every <= 0:
+        parser.error("--every deve essere positivo")
+    stop = threading.Event()
+
+    def _stop(_signum: int, _frame: FrameType | None) -> None:
+        stop.set()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    loop(args.loop, args.every, stop)
+    print("worker arrestato", flush=True)
     return 0
 
 

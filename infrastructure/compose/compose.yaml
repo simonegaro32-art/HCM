@@ -1,0 +1,59 @@
+# Distribuzione containerizzata, ambiente dev/CI (W-ARC-013, REQ-ARC-013; HCM-05 ARC-DES-030).
+# Uso: docker compose -f infrastructure/compose/compose.yaml --env-file <file env> up -d --build
+# - dati PostgreSQL in un volume con nome: sopravvivono alla ricreazione dei container;
+# - API e worker dalla stessa immagine; il worker è scalabile (--scale worker=N);
+# - nessuna porta del database esposta; API solo su 127.0.0.1;
+# - nessun segreto qui: la password arriva da un file env non versionato (vedi env.example).
+# Staging e produzione: residui finché non c'è un provider (DEC-17).
+name: hcm-${HCM_ENVIRONMENT:-dev}
+
+x-app: &app
+  build:
+    context: ../../backend
+  image: hcm-backend:${HCM_IMAGE_TAG:-dev}
+  environment:
+    HCM_ENVIRONMENT: ${HCM_ENVIRONMENT:-dev}
+    HCM_DATABASE_URL: postgresql://hcm:${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}@db:5432/hcm
+  depends_on:
+    db:
+      condition: service_healthy
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  networks: [interna]
+
+services:
+  db:
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16.16
+    environment:
+      POSTGRES_DB: hcm
+      POSTGRES_USER: hcm
+      POSTGRES_PASSWORD: ${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hcm -d hcm"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    networks: [interna]
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:${HCM_API_PORT:-8000}:8000"
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "hcm_backend.worker", "--loop", "heartbeat", "--every", "30"]
+    healthcheck:
+      disable: true
+
+volumes:
+  pgdata:
+
+networks:
+  interna:

@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "project" / "dependencies.toml"
 PIN = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*==\s*([^\s;\\#]+)")
-FIELDS = ("nome", "versione", "licenza", "ambito", "funzione", "alternative", "approvazione")
+FIELDS = ("nome", "versione", "repository", "licenza", "ambito", "funzione", "alternative", "approvazione")
 
 
 def license_ids(expr: str) -> list[str]:
