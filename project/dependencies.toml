@@ -580,3 +580,15 @@ ambito = "runtime"
 funzione = "Metriche Prometheus di API, code e backup (HCM-10 INF-023)"
 alternative = "OpenTelemetry SDK con esportatore Prometheus (molte più dipendenze)"
 approvazione = "W-ARC-012, stack della baseline (HCM-05 ARC-DES-029), PR del titolare"
+
+# --- W-ARC-008 (aggiornamenti in tempo reale)
+[[pacchetto]]
+nome = "websockets"
+versione = "17.4"
+repository = "github.com/python-websockets/websockets"
+firmata = true
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Protocollo WebSocket per uvicorn (/api/v1/ws, HCM-08 API-023); client nei test"
+alternative = "wsproto (implementazione alternativa supportata da uvicorn)"
+approvazione = "W-ARC-008, WebSocket previsto dalla baseline (HCM-05 ARC-DES-015), PR del titolare"
