@@ -1,0 +1,72 @@
+# Registro strumenti dell'harness (HCM-16 §16.12, scheda leggera approvata nel piano snellito).
+# Stati: ADMITTED (attivo), CANDIDATE (spento, da valutare quando serve), REJECTED.
+# Ogni cambio passa da PR. Data registro: 2026-12-02.
+
+ambiente_agenti:
+  scelta: sessioni cloud Claude Code   # decisione del titolare, 2026-12-02
+  note: il Mac serve solo per supervisione, review e Android; nessuna VM locale.
+
+plugin:
+  - id: PLG-01
+    nome: pyright-lsp
+    fonte: marketplace Anthropic integrato (anthropic-plugin-directory); 'claude-plugins-official' non lo contiene nella CLI 2.1.334 del cloud
+    stato: ADMITTED
+    attivazione: .claude/settings.json enabledPlugins
+    verifica: FAIL nello smoke test headless (strumento LSP assente, binario pyright presente); da ripetere in una sessione cloud normale — vedi docs/boot/BOOT-10-11
+  - id: PLG-02
+    nome: typescript-lsp
+    stato: CANDIDATE
+    motivo: nessun codice TypeScript prima di M04
+  - id: PLG-03
+    nome: security-guidance
+    stato: CANDIDATE
+  - id: PLG-04
+    nome: pr-review-toolkit
+    stato: CANDIDATE
+  - id: PLG-05
+    nome: claude-security
+    stato: CANDIDATE
+    motivo: previsto prima delle release (M12)
+  - nome: superpowers
+    stato: REJECTED
+    motivo: si sovrappone alle skill HCM (parere del 2026-12-01)
+
+mcp: []   # nessun server MCP ammesso
+
+subagent:
+  ammessi: [domain-architect, backend-data]
+  candidati: [frontend-mobile (M04), optimization (M06)]
+
+skill:
+  ammesse: [hcm-plan, hcm-verify, hcm-handoff]
+  candidate: [hcm-implement, hcm-benchmark, hcm-release-check (M12)]
+
+hook:
+  - {id: HK-01, evento: SessionStart, script: .claude/hooks/session_start.py, test: tests/harness/test_session_start.py}
+  - {id: HK-02, evento: PreToolUse, script: .claude/hooks/pre_tool_use.py, test: tests/harness/test_pre_tool_use.py}
+  - {id: HK-04, evento: git pre-commit, script: scripts/git-hooks/pre-commit, attivazione: core.hooksPath impostato da HK-01}
+
+ci:
+  github_actions:
+    - {nome: actions/checkout, versione: v7.0.1, sha: 3d3c42e5aac5ba805825da76410c181273ba90b1}
+    - {nome: actions/setup-python, versione: v7.1.0, sha: 6d4fd22b20465ccc0f7354476588e8df7c9ca0e0}
+  immagini:
+    - {nome: postgres, tag: "16", digest: "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a", versione_osservata: "16.16"}
+  scanner:
+    - nome: gitleaks
+      versione: 8.30.1
+      sha256_linux_x64: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      dati_inviati: nessuno (locale)
+    - nome: pip-audit
+      versione: 2.10.1
+      dati_inviati: nomi e versioni dei pacchetti a PyPI/OSV
+    - nome: osv-scanner
+      versione: 2.7.1
+      sha256_linux_amd64: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+      dati_inviati: nomi e versioni dei pacchetti a api.osv.dev (risoluzione transitiva disattivata)
+  python: "3.12"
+
+github:
+  piano: Free (senza Pro)
+  branch_protection: NON APPLICATA (non disponibile su repo privato con piano Free)
+  regola_compensativa: nessuna PR si unisce con il check ci-ok rosso; merge solo del titolare

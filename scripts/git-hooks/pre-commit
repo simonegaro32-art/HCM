@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# HK-04 — pre-commit Git: baseline intatta, nessun segreto nello staged, sintassi Python.
+# Fail closed: se un controllo non può essere eseguito, il commit si ferma.
+# La CI ripete tutti i controlli: questo hook è solo feedback rapido.
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+# 1. La baseline non si modifica con un commit ordinario.
+if git diff --cached --name-only | grep -q '^docs/baseline-1.1/'; then
+  if [[ "${HCM_ALLOW_GOVERNANCE_EDIT:-}" != "1" ]]; then
+    echo "pre-commit: modifica a docs/baseline-1.1/ non ammessa senza revisione autorizzata" >&2
+    exit 1
+  fi
+fi
+scripts/check_baseline.sh >/dev/null
+
+# 2. Segreti nei file in stage.
+GITLEAKS="$(command -v gitleaks || true)"
+[[ -z "$GITLEAKS" && -x .tools/bin/gitleaks ]] && GITLEAKS=.tools/bin/gitleaks
+if [[ -z "$GITLEAKS" ]]; then
+  echo "pre-commit: gitleaks non disponibile. Esegui scripts/install_gitleaks.sh e riprova." >&2
+  exit 1
+fi
+"$GITLEAKS" git --staged --redact --no-banner --exit-code 1 .
+
+# 3. Sintassi dei file Python in stage.
+mapfile -t PY < <(git diff --cached --name-only --diff-filter=ACM -- '*.py')
+if (( ${#PY[@]} )); then
+  python3 -m py_compile "${PY[@]}"
+fi
+echo "pre-commit: OK"
