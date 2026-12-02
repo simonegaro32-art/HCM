@@ -18,11 +18,10 @@ Stati: APPROVATA, APERTA (in attesa del titolare), SUPERATA (indicare da cosa).
 | DEC-11 | 2026-12-02 | HK-02 applica il perimetro **relativo al worktree** per `.claude/worktrees/<nome>/`: il subagent scrive nel proprio worktree, i file di governance del worktree restano protetti. Il pre-commit nei worktree usa il gitleaks verificato della cartella principale | Nessuna (correzione di HK-02, HCM-16 §16.7.1) | APPROVATA | Risposta "si" del titolare in chat; BOOT-10-11 fase B/C |
 | DEC-12 | 2026-12-02 | Nei thread di progetto gli hook HK-01/HK-02 non si caricano (la sessione parte fuori dal repo): accettato come **residuo per H0**. Gli hook restano un aiuto; il controllo vero sono CI e review. Caricarli dall'ambiente cloud è da rivalutare prima di M02 | HCM-16 §16.7 (hook attivi in ogni sessione) | APPROVATA | Idem |
 | DEC-13 | 2026-12-02 | Plugin **pyright-lsp revocato**: nelle sessioni cloud non espone lo strumento LSP né diagnostiche. `pyright` da riga di comando in CI da valutare in M02 | DEC-05 (scheda leggera per i plugin LSP) | APPROVATA | Idem; `project/tools-register.yaml` |
+| DEC-08 | 2026-12-02 | Si resta su **GitHub Free**: la mancanza di branch protection (HT-15) è un residuo accettato. Vale la regola di DEC-03 (merge solo con `ci-ok` verde, solo il titolare). Da rivalutare con altri collaboratori o prima di M12 | HCM-16 §16.14, HT-15 | APPROVATA | Scheda di decisione del titolare in chat |
+| DEC-09 | 2026-12-02 | Servizio AI: impostazione dell'account sull'uso delle conversazioni per l'addestramento **spenta**; spesa limitata all'**abbonamento mensile Claude, nessun credito extra** (lavoro a consumo da evitare o chiedere prima) | HCM-16 HTBD-01 | APPROVATA | Risposte del titolare in chat ("spento"; "rimanere nell'abbonamento mensile, non usare crediti extra") |
+| DEC-10 | 2026-12-02 | Ruoli umani: il **titolare** è revisore, responsabile sicurezza e responsabile rilascio. Gli agenti non ricoprono questi ruoli | HCM-16 HTBD-09 | APPROVATA | Risposta del titolare in chat |
 
 ## Decisioni aperte (prima della firma H0)
 
-| ID | Domanda | Raccomandazione |
-|---|---|---|
-| DEC-08 | HT-15: accettare la mancanza di branch protection come residuo, oppure GitHub Pro (circa 4 USD/mese)? | Accettare; rivalutare con altri collaboratori o prima di M12 |
-| DEC-09 | Condizioni del servizio AI: piano Claude, impostazione sull'uso del codice per l'addestramento, tetto di spesa mensile (HTBD-01) | Verificare l'impostazione privacy dell'account e fissare un tetto |
-| DEC-10 | Ruoli umani (HTBD-09): il titolare è revisore, responsabile sicurezza e responsabile rilascio | Accettare e riportarlo nel verbale H0 |
+Nessuna. Resta solo la firma H0 del titolare.
