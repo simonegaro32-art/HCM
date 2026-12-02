@@ -1,11 +1,15 @@
 #!/bin/sh
-# Certificati TLS di PostgreSQL per dev/CI (W-SEC-014; HCM-10 INF-009). Eseguito una volta dal servizio
+# Preparazione dev/CI: certificati TLS di PostgreSQL (W-SEC-014; HCM-10 INF-009) e permessi dei volumi di backup. Eseguito una volta dal servizio
 # one-shot "certificati" con l'immagine postgres (contiene openssl). Una CA locale firma il certificato del
 # server (nome "db"); la chiave della CA viene cancellata subito dopo: nessun altro certificato potrà
 # essere firmato. Il server riceve chiave e certificato (volume tls), le applicazioni solo il certificato
 # della CA (volume tlsca) per verificare il server (sslmode=verify-full). In staging/produzione certificati
 # e rotazione li gestisce il provider (residuo, TBD-25).
 set -eu
+# Cartelle dei backup (W-SEC-013): archivio WAL scritto da PostgreSQL (999), copie complete dal servizio
+# backup (999), copie degli allegati dal servizio backup-oggetti (10001, utente dell'immagine backend).
+chown 999:999 /wal /backup && chmod 700 /wal /backup
+chown 10001:10001 /backup-oggetti && chmod 700 /backup-oggetti
 if [ -s /tls/server.key ] && [ -s /tlsca/ca.crt ]; then
   echo "certificati già presenti"; exit 0
 fi
