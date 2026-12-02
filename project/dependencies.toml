@@ -980,6 +980,7 @@ ambito = "runtime"
 funzione = "Schermate native per la navigazione"
 alternative = "nessuna equivalente con React Navigation native-stack"
 approvazione = "W-ARC-004, delega del titolare DEC-20"
+eccezione_scorecard = "Scorecard 4.9 (2026-12-02): richiesto da React Navigation native-stack; Software Mansion, provenienza SLSA verificata"
 
 [[pacchetto]]
 nome = "react-native-safe-area-context"
@@ -992,6 +993,7 @@ ambito = "runtime"
 funzione = "Margini sicuri (notch, barre di sistema)"
 alternative = "SafeAreaView di react-native (solo iOS)"
 approvazione = "W-ARC-004, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; richiesto da React Navigation; provenienza SLSA verificata"
 
 [[pacchetto]]
 nome = "@react-navigation/native"
