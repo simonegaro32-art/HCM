@@ -19,11 +19,11 @@ Record datato richiesto da HCM-15 §9 (r.340). Si aggiorna a ogni consegna. Stat
 
 | # | Consegna | Documento | Stato |
 |---|---|---|---|
-| 1 | Riesame baseline e TBD | [01_Riesame_baseline_TBD.md](01_Riesame_baseline_TBD.md) | IN_REVIEW |
-| 1 | Metodo di stima | [02_Metodo_di_stima.md](02_Metodo_di_stima.md) | IN_REVIEW |
-| 1 | Piano di lavoro Git | [03_Piano_lavoro_Git.md](03_Piano_lavoro_Git.md) | IN_REVIEW |
-| 1 | Registro dei rischi | [04_Registro_rischi.md](04_Registro_rischi.md) | IN_REVIEW |
-| 2 | DoR e contratti dei 15 W di M02 | — | NOT_STARTED |
+| 1 | Riesame baseline e TBD | [01_Riesame_baseline_TBD.md](01_Riesame_baseline_TBD.md) | IMPLEMENTED (PR #10) |
+| 1 | Metodo di stima | [02_Metodo_di_stima.md](02_Metodo_di_stima.md) | IMPLEMENTED (PR #10) |
+| 1 | Piano di lavoro Git | [03_Piano_lavoro_Git.md](03_Piano_lavoro_Git.md) | IMPLEMENTED (PR #10) |
+| 1 | Registro dei rischi | [04_Registro_rischi.md](04_Registro_rischi.md) | IMPLEMENTED (PR #10) |
+| 2 | DoR e contratti dei 15 W di M02 | [05_DoR_M02.md](05_DoR_M02.md) | IN_REVIEW |
 | 3 | Piano CI (L01, L12) e dati sintetici | — | NOT_STARTED |
 | 4 | Prove harness HT-13 e HT-21 | — | NOT_STARTED (verifica NOT_RUN) |
 | 5 | Report di gate G-M01 e firma del titolare | — | NOT_STARTED |
@@ -34,7 +34,7 @@ Record datato richiesto da HCM-15 §9 (r.340). Si aggiorna a ogni consegna. Stat
 |---|---|---|
 | Baseline revisionata | Consegna 1, documento 01 | IN_REVIEW |
 | Configurazione Harness verificata | Evidenze BOOT/H0 + consegna 4 (HT-13, HT-21) | IN_PROGRESS |
-| Contratti pertinenti e DoR | Consegna 2 | NOT_STARTED |
+| Contratti pertinenti e DoR | Consegna 2, documento 05 | IN_REVIEW |
 | CI plan | Consegna 3 | NOT_STARTED |
 | Registro rischi | Consegna 1, documento 04 | IN_REVIEW |
 
