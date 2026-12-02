@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~19:45 (Roma), sessione cloud Claude Code (M02: ondate 1-4 chiuse, W-SEC-014 in review; DEC-20: l'agente unisce tutte le PR con CI verde). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~20:10 (Roma), sessione cloud Claude Code (M02: ondate 1-4 chiuse, W-SEC-014 unito, W-SEC-013 in review; DEC-20: l'agente unisce tutte le PR con CI verde). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-SEC-014          # M02 ondata 5, issue #38; W-ARC-010 unito (PR #37)
+work_key: W-SEC-013          # M02 ondata 5, issue #40; W-SEC-014 unito (PR #39)
 milestone: M02
-baseline_commit: 95ed45c     # main dopo PR #37
+baseline_commit: 3443038     # main dopo PR #39
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-SEC-014]
-acceptance: [CA-SEC-014-01]
+requirements: [REQ-SEC-013]
+acceptance: [CA-SEC-013-01]
 implementation_state: IN_REVIEW   # merge dell'agente con CI verde (DEC-20)
-verification_state: NOT_RUN       # locale: 99 passed, compose PASS (passo 8 TLS/ruoli/rotazione)
-changed_files: [backend/*, infrastructure/compose/*, scripts/ci/*, project/dependencies.toml, docs/m02/README.md, HANDOFF.md]
+verification_state: NOT_RUN       # locale: 102 passed, compose PASS (passo 9: PITR, RPO 1 s, RTO 14 s)
+changed_files: [backend/*, infrastructure/compose/*, scripts/ci/compose_smoke.sh, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [backend 99 passed locale, compose_smoke PASS, ruff, mypy strict, harness 101 passed, registro 61 voci]
-  not_run: [CI della PR (Scorecard di argon2-cffi e dipendenze)]
+  executed: [backend 102 passed locale, compose_smoke PASS, ruff, mypy strict, harness 101 passed]
+  not_run: [CI della PR]
   failed: []
 blocking_tbd: []
 open_decisions: []
-next_action: "Dopo il merge di W-SEC-014: W-SEC-013 (backup e ripristino locale/CI), poi ondata 6 (W-ARC-003, W-ARC-004) e report G-M02."
+next_action: "Dopo il merge di W-SEC-013: ondata 6 (W-ARC-003 hub, W-ARC-004 Android), poi report G-M02 da far firmare al titolare."
 ```
 
 ## Stato M01
