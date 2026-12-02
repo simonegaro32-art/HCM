@@ -1,29 +1,39 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~10:25 (Roma), sessione cloud Claude Code (fase C: DEC-08…13 decise, PR #5 unita).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md`. Piano d'azione approvato il 2026-12-02: fasi A riordino (fatta), B residui H0 (fatta, PR #4), C decisioni e firma H0 (fatta), D M01.
+Ultimo aggiornamento: 2026-12-02 ~10:45 (Roma), sessione cloud Claude Code (M01 avviata, consegna 1 in PR #10).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md`. Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: BOOT passo 6 completato: H0 firmato (PASS) il 2026-12-02
-baseline_commit: 3b603f5        # commit iniziale su main
-branch: claude/project-thread-bmrr7g   # PR delle decisioni DEC-08…10; partenza da main 1a06ff0 (PR #5 unita)
+work_key: W-ARC-020          # unico pacchetto di M01, issue #9
+milestone: M01
+baseline_commit: ab1489a     # main dopo H0 (PR #8)
+branch: claude/project-thread-n53jq5
 worktree: null
-requirements: []                # nessun REQ applicativo ancora (M01 non avviata)
-acceptance: []
-read_specs: [HCM-16 §16.3/16.7.1/16.18]
-implementation_state: IN_REVIEW
-verification_state: PASS        # 81 test harness verdi; HT-04 PASS (PR #5)
-changed_files: [AGENTS.md, CLAUDE.md, README.md, HANDOFF.md, docs/DECISIONI.md, project/tools-register.yaml, .claude/hooks/pre_tool_use.py, .claude/hooks/session_start.py, .claude/agents/backend-data.md, scripts/hcm_merge_pr.py, tests/harness/test_pre_tool_use.py, tests/harness/test_merge_pr.py]
-last_verified_commit: b1d24d0   # HT-04 rieseguito su questo commit
+requirements: [REQ-ARC-020]
+acceptance: [CA-ARC-020-01]
+read_specs: [HCM-15 §4/§6/§7/§8/§10, HCM-12 §7, HCM-14 §15/§16, HCM-16 §16.13]
+implementation_state: IN_PROGRESS   # consegna 1 IN_REVIEW (PR #10), consegne 2-5 NOT_STARTED
+verification_state: NOT_RUN
+changed_files: [docs/m01/*, HANDOFF.md]
 checks:
-  executed: [pytest tests/harness 66 passed, nuovi test falliscono senza la correzione (3), HT-04 con backend-data in worktree PASS, HT-12 revoca plugin PASS]
-  not_run: [HT-13, HT-21]   # da eseguire entro la chiusura di M01
+  executed: [check_baseline OK, pytest tests/harness 81 passed]
+  not_run: [tests/rls in locale (manca PostgreSQL, gira in CI), HT-13, HT-21]
   failed: []
 blocking_tbd: []
-open_decisions: []            # DEC-08…13 decise il 2026-12-02 (docs/DECISIONI.md)
-next_action: "Fase D: avviare M01 con hcm-plan sul primo pacchetto W; eseguire HT-13 e HT-21 entro la chiusura di M01."
+open_decisions: []
+next_action: "Unire PR #10 con ci-ok verde (hcm_merge_pr.py); poi consegna 2: DoR e contratti dei 15 W di M02."
 ```
+
+## Piano M01 (approvato dal titolare il 2026-12-02)
+
+| # | Consegna | Stato |
+|---|---|---|
+| 1 | Record, riesame baseline/TBD, metodo di stima, piano Git, registro rischi | IN_REVIEW (PR #10) |
+| 2 | DoR e contratti dei 15 W di M02 | NOT_STARTED |
+| 3 | Piano CI (L01, L12) e dati sintetici | NOT_STARTED |
+| 4 | HT-13 e HT-21 con verbale | NOT_STARTED |
+| 5 | Report G-M01 firmato dal titolare | NOT_STARTED |
 
 ## Stato BOOT (piano snellito in 6 passi)
 
