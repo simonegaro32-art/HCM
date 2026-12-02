@@ -24,8 +24,8 @@ Record datato richiesto da HCM-15 §9 (r.340). Si aggiorna a ogni consegna. Stat
 | 1 | Piano di lavoro Git | [03_Piano_lavoro_Git.md](03_Piano_lavoro_Git.md) | IMPLEMENTED (PR #10) |
 | 1 | Registro dei rischi | [04_Registro_rischi.md](04_Registro_rischi.md) | IMPLEMENTED (PR #10) |
 | 2 | DoR e contratti dei 15 W di M02 | [05_DoR_M02.md](05_DoR_M02.md) | IMPLEMENTED (PR #11); decisioni DEC-15…18 approvate |
-| 3 | Piano CI (L01, L12) e dati sintetici | [06_Piano_CI_dati_sintetici.md](06_Piano_CI_dati_sintetici.md) | IN_REVIEW |
-| 4 | Prove harness HT-13 e HT-21 | — | NOT_STARTED (verifica NOT_RUN) |
+| 3 | Piano CI (L01, L12) e dati sintetici | [06_Piano_CI_dati_sintetici.md](06_Piano_CI_dati_sintetici.md) | IMPLEMENTED (PR #12); DEC-15…19 |
+| 4 | Prove harness HT-13 e HT-21 | [07_Verbale_HT-13_HT-21.md](07_Verbale_HT-13_HT-21.md) | IN_REVIEW; verifica HT-13 PASS, HT-21 PASS (campione singolo) |
 | 5 | Report di gate G-M01 e firma del titolare | — | NOT_STARTED |
 
 ## Gate G-M01 (HCM-15 r.101) — copertura prevista
@@ -33,7 +33,7 @@ Record datato richiesto da HCM-15 §9 (r.340). Si aggiorna a ogni consegna. Stat
 | Elemento del gate | Dove si dimostra | Stato |
 |---|---|---|
 | Baseline revisionata | Consegna 1, documento 01 | IN_REVIEW |
-| Configurazione Harness verificata | Evidenze BOOT/H0 + consegna 4 (HT-13, HT-21) | IN_PROGRESS |
+| Configurazione Harness verificata | Evidenze BOOT/H0 + consegna 4 (HT-13, HT-21) | IN_REVIEW |
 | Contratti pertinenti e DoR | Consegna 2, documento 05 | IN_REVIEW |
 | CI plan | Consegna 3, documento 06 | IN_REVIEW |
 | Registro rischi | Consegna 1, documento 04 | IN_REVIEW |
