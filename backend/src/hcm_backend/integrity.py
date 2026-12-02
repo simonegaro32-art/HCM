@@ -136,3 +136,21 @@ async def registra_indisponibilita(
                 {"t": tenant_id, "a": pid, "p": json.dumps({"motivo": "indisponibilita"})},
             )
         return conflitti
+
+
+async def risorsa_libera(
+    engine: AsyncEngine, tenant_id: uuid.UUID, risorsa_id: uuid.UUID, inizio: datetime, fine: datetime
+) -> bool:
+    """Lettura di disponibilità (può finire in cache). Non autorizza nulla: decide solo conferma()."""
+    async with engine.begin() as conn:
+        await imposta_tenant(conn, tenant_id)
+        occupata = (
+            await conn.execute(
+                text(
+                    "SELECT EXISTS (SELECT 1 FROM tec_prenotazione WHERE risorsa_id = :r "
+                    "AND stato = 'confermata' AND periodo && tstzrange(:i, :f, '[)'))"
+                ),
+                {"r": risorsa_id, "i": inizio, "f": fine},
+            )
+        ).scalar_one()
+        return not bool(occupata)
