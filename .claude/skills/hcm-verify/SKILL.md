@@ -1,0 +1,32 @@
+---
+name: hcm-verify
+description: Verifica un diff HCM contro CA e prove HCM-14 ed emette un report con esiti eseguiti, non eseguiti e falliti separati. Usare prima di dichiarare completo un task o aprire una PR.
+---
+
+# hcm-verify
+
+Non sostituisce i test reali e non produce PASS per prove non eseguite.
+
+1. Identifica commit e diff (`git diff --stat <base>...HEAD`). Ogni modifica successiva ai test invalida le evidenze precedenti.
+2. Esegui i controlli locali pertinenti e registra comando + esito reale:
+   - `scripts/check_baseline.sh`
+   - `python -m pytest -q tests/harness`
+   - `python -m pytest -q tests/rls` (senza PostgreSQL = NOT_RUN, verrà eseguito dalla CI)
+   - test specifici del task.
+3. Review del diff: tenant/RLS, autorizzazioni, segreti, input non validato, migrazioni e rollback, perimetro rispettato,
+   nessuna modifica a gate/test negativi/baseline.
+4. Confronta con ogni CA: comportamento coperto da un test? Se no, è un residuo, non un PASS.
+5. Dopo il push, leggi la CI (`gh api repos/{owner}/{repo}/commits/<sha>/check-runs`). Il check `ci-ok` deve essere verde;
+   se è rosso la PR non si unisce.
+
+Formato di uscita:
+
+```yaml
+commit: <sha>
+eseguiti: [{controllo: ..., esito: PASS|FAIL, evidenza: ...}]
+non_eseguiti: [{controllo: ..., motivo: ...}]
+falliti: []
+review: [osservazioni]
+ca_scoperti: []
+verdetto: PASS | FAIL | BLOCKED   # PASS solo se nessun fallito e nessun controllo critico non eseguito
+```
