@@ -296,6 +296,7 @@ ambito = "dev"
 funzione = "Controllo dei tipi (scelto al posto di pyright CLI, DEC-13)"
 alternative = "pyright (richiede Node.js)"
 approvazione = "W-ARC-002, PR del titolare"
+eccezione_scorecard = "Scorecard non sempre restituito dal servizio (6.8 e poi assente il 2026-12-02); strumento usato solo per i controlli in CI"
 
 [[pacchetto]]
 nome = "mypy-extensions"
@@ -385,3 +386,37 @@ ambito = "dev"
 funzione = "Certificati radice per httpx (transitiva)"
 alternative = "truststore"
 approvazione = "Controllo librerie 2026-12-02, scelta del titolare"
+
+# --- W-ARC-017 (integrità DB, migrazioni)
+
+[[pacchetto]]
+nome = "alembic"
+versione = "1.20.1"
+repository = "github.com/sqlalchemy/alembic"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Migrazioni versionate dello schema (HCM-05 §4 candidato, HCM-10 INF-021)"
+alternative = "SQL versionato a mano; yoyo-migrations"
+approvazione = "W-ARC-017, PR del titolare"
+
+[[pacchetto]]
+nome = "mako"
+versione = "1.4.3"
+repository = "github.com/sqlalchemy/mako"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Modelli dei file di migrazione di Alembic (transitiva)"
+alternative = "nessuna: richiesta da Alembic"
+approvazione = "W-ARC-017, PR del titolare"
+eccezione_scorecard = "Scorecard 4.8 (2026-12-02): richiesto da Alembic, stesso progetto SQLAlchemy (Alembic 6.2); usato solo per generare i file di migrazione"
+
+[[pacchetto]]
+nome = "markupsafe"
+versione = "3.0.4"
+repository = "github.com/pallets/markupsafe"
+firmata = true
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Escape dei testi per Mako (transitiva)"
+alternative = "nessuna: richiesta da Mako"
+approvazione = "W-ARC-017, PR del titolare"

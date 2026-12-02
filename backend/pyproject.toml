@@ -33,4 +33,4 @@ mypy_path = "src"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
-markers = ["db: richiede PostgreSQL (HCM_PG_APP_DSN); senza DB risulta SKIPPED = NOT_RUN"]
+markers = ["db: richiede PostgreSQL (HCM_PG_ADMIN_DSN); senza DB risulta SKIPPED = NOT_RUN"]
