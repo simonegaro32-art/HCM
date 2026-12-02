@@ -558,3 +558,25 @@ ambito = "runtime"
 funzione = "Larghezza dei caratteri per prompt-toolkit (transitiva)"
 alternative = "nessuna: transitiva"
 approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+
+# --- W-ARC-012 (osservabilità di base: log strutturati e metriche; scelta di portata 2026-12-02)
+[[pacchetto]]
+nome = "structlog"
+versione = "26.1.0"
+repository = "github.com/hynek/structlog"
+firmata = true
+licenza = "MIT OR Apache-2.0"
+ambito = "runtime"
+funzione = "Log JSON con correlation ID e rimozione delle chiavi vietate (HCM-10 INF-023)"
+alternative = "logging della libreria standard con formattatore JSON scritto a mano"
+approvazione = "W-ARC-012, stack della baseline (HCM-05 ARC-DES-029), PR del titolare"
+
+[[pacchetto]]
+nome = "prometheus-client"
+versione = "0.26.0"
+repository = "github.com/prometheus/client_python"
+licenza = "Apache-2.0 AND BSD-2-Clause"
+ambito = "runtime"
+funzione = "Metriche Prometheus di API, code e backup (HCM-10 INF-023)"
+alternative = "OpenTelemetry SDK con esportatore Prometheus (molte più dipendenze)"
+approvazione = "W-ARC-012, stack della baseline (HCM-05 ARC-DES-029), PR del titolare"

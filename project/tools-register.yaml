@@ -55,6 +55,8 @@ ci:
   immagini:
     - {nome: postgres, tag: "16", digest: "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a", versione_osservata: "16.16"}
     - {nome: rabbitmq, tag: "4.1", digest: "sha256:262303a19da42685096e394502f658642b030d4f30359f4c6b8b1241c8241bab", versione_osservata: "4.1.8", uso: broker delle code (W-ARC-007), licenza: MPL-2.0}
+    - {nome: prom/prometheus, tag: "v3.16.0", digest: "sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06", uso: metriche e regole di allarme (W-ARC-012), licenza: Apache-2.0}
+    - {nome: prom/alertmanager, tag: "v0.35.0", digest: "sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c", uso: raccolta degli allarmi, nessun canale esterno (W-ARC-012), licenza: Apache-2.0}
     - {nome: python, tag: "3.12-slim-bookworm", digest: "sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64", uso: base immagine backend (W-ARC-013), licenza: PSF-2.0 + pacchetti Debian}
   scanner:
     - nome: gitleaks

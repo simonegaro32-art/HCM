@@ -18,10 +18,12 @@ RUN /opt/build/bin/pip wheel --no-deps --no-build-isolation -w /wheels . \
 
 FROM ${PYTHON_IMAGE}
 ENV PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin hcm
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin hcm \
+ && mkdir -p /var/lib/hcm-stato && chown 10001 /var/lib/hcm-stato   # stato dei backup (W-ARC-012)
 COPY --from=build /opt/venv /opt/venv
 USER 10001
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 \
   CMD ["python", "-c", "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"]
-CMD ["uvicorn", "hcm_backend.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-server-header"]
+# Log di accesso di uvicorn disattivato: il middleware registra la rotta modello, mai il percorso con gli ID (W-ARC-012).
+CMD ["uvicorn", "hcm_backend.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--no-access-log"]

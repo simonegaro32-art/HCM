@@ -1,0 +1,49 @@
+# Prove delle regole con promtool (W-ARC-012): coda bloccata, coda servita, backup fallito e scaduto.
+rule_files: [regole.yml]
+evaluation_interval: 15s
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'hcm_coda_messaggi{coda="p1"}'
+        values: '3x10'
+      - series: 'hcm_coda_consumatori{coda="p1"}'
+        values: '0x10'
+      - series: 'hcm_coda_messaggi{coda="p2"}'
+        values: '3x10'
+      - series: 'hcm_coda_consumatori{coda="p2"}'
+        values: '2x10'
+      - series: 'hcm_backup_ultimo_esito'
+        values: '1 1 0x8'
+      - series: 'hcm_backup_ultimo_successo_timestamp_secondi'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: CodaBloccata
+        exp_alerts: []
+      - eval_time: 90s
+        alertname: CodaBloccata
+        exp_alerts:
+          - exp_labels: {severita: critica, coda: p1}
+            exp_annotations:
+              riepilogo: "Coda p1: 3 messaggi in attesa e nessun worker collegato"
+      - eval_time: 15s
+        alertname: BackupFallito
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: BackupFallito
+        exp_alerts:
+          - exp_labels: {severita: critica}
+            exp_annotations: {riepilogo: "L'ultimo backup è fallito"}
+  - interval: 1h
+    input_series:
+      - series: 'hcm_backup_ultimo_successo_timestamp_secondi'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: BackupScaduto
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: BackupScaduto
+        exp_alerts:
+          - exp_labels: {severita: alta}
+            exp_annotations: {riepilogo: "Nessun backup riuscito nelle ultime 26 ore"}

@@ -6,6 +6,8 @@
 # 4. ambienti separati: un secondo progetto (ci-b) non vede il volume del primo.
 # W-ARC-001 (CA-ARC-001-01, INF-006): scalare il worker non riavvia API né pool urgente;
 # ogni container ha limiti di CPU, memoria e processi.
+# W-ARC-012 (CA-ARC-012-01): coda bloccata e backup fallito generano allarmi in Alertmanager;
+# log JSON con correlation ID e senza password.
 # Uso: HCM_IMAGE_TAG=ci scripts/ci/compose_smoke.sh   (richiede Docker con il plugin compose)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -69,12 +71,15 @@ curl -fsS http://127.0.0.1:18000/health/ready >/dev/null || { echo "FAIL: API no
 echo "PASS: worker scalato senza riavviare API e pool urgente"
 
 echo "== 3b. limiti di risorse"
-for id in $(dc ps -q); do
-  read -r name cpu mem pids < <(docker inspect -f '{{.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$id")
-  if [ "$cpu" -le 0 ] || [ "$mem" -le 0 ] || [ "${pids:-0}" = "<nil>" ] || [ "${pids:-0}" -le 0 ]; then
-    echo "FAIL: $name senza limiti (cpu=$cpu mem=$mem pids=$pids)"; exit 1
-  fi
-done
+check_limits() {
+  for id in $(dc ps -q); do
+    read -r name cpu mem pids < <(docker inspect -f '{{.Name}} {{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.PidsLimit}}' "$id")
+    if [ "$cpu" -le 0 ] || [ "$mem" -le 0 ] || [ "${pids:-0}" = "<nil>" ] || [ "${pids:-0}" -le 0 ]; then
+      echo "FAIL: $name senza limiti (cpu=$cpu mem=$mem pids=$pids)"; exit 1
+    fi
+  done
+}
+check_limits
 echo "PASS: ogni container ha limiti di CPU, memoria e processi"
 
 echo "== 4. ambienti separati"
@@ -95,4 +100,43 @@ case "$(dc ps api --format '{{.Ports}}')" in
   *) echo "FAIL: API non limitata a 127.0.0.1"; exit 1 ;;
 esac
 echo "PASS: database e broker non esposti, API solo su 127.0.0.1"
+echo "== 6. monitoraggio: regole, coda bloccata, backup fallito, log"
+dc run --rm --no-deps --entrypoint promtool prometheus test rules /etc/prometheus/test_regole.yml
+dc run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+dc up -d metriche prometheus alertmanager
+check_limits
+for svc in metriche prometheus alertmanager; do
+  case "$(dc ps "$svc" --format '{{.Ports}}')" in
+    *"->"*) echo "FAIL: porta di $svc esposta"; exit 1 ;;
+  esac
+done
+# Coda bloccata: si ferma il pool urgente e si mette un messaggio su p1 (id casuali, nessun dato).
+dc stop worker-urgente
+dc exec -T api python -c "import uuid; from hcm_backend import jobs; jobs.pubblica(uuid.uuid4(), uuid.uuid4(), jobs.Priorita.P1)"
+dc exec -T metriche python -m hcm_backend.metriche backup --esito fallito
+allarmi=""
+for _ in $(seq 1 60); do
+  allarmi="$(dc exec -T alertmanager wget -qO- http://127.0.0.1:9093/api/v2/alerts || true)"
+  if grep -q '"alertname":"CodaBloccata"' <<<"$allarmi" && grep -q '"alertname":"BackupFallito"' <<<"$allarmi"; then break; fi
+  sleep 5
+done
+grep -q '"alertname":"CodaBloccata"' <<<"$allarmi" || { echo "FAIL: allarme CodaBloccata assente"; echo "$allarmi"; exit 1; }
+grep -q '"alertname":"BackupFallito"' <<<"$allarmi" || { echo "FAIL: allarme BackupFallito assente"; echo "$allarmi"; exit 1; }
+grep -q '"coda":"p1"' <<<"$allarmi" || { echo "FAIL: CodaBloccata non indica la coda p1"; exit 1; }
+echo "PASS: coda bloccata e backup fallito arrivano ad Alertmanager"
+dc start worker-urgente
+# Correlation ID e minimizzazione dei log.
+curl -s -o /dev/null http://127.0.0.1:18000/percorso/0f0f0f0f-1111-2222-3333-444444444444 || true
+hdr="$(curl -fsS -D - -o /dev/null -H 'X-Correlation-ID: prova-smoke-0001' http://127.0.0.1:18000/health/ready)"
+grep -qi '^x-correlation-id: prova-smoke-0001' <<<"$hdr" || { echo "FAIL: correlation ID non restituito"; exit 1; }
+sleep 1
+api_logs="$(dc logs --no-log-prefix api)"
+grep -q '"correlation_id": "prova-smoke-0001"' <<<"$api_logs" || { echo "FAIL: correlation ID assente nei log API"; exit 1; }
+if grep -q '0f0f0f0f-1111' <<<"$api_logs"; then echo "FAIL: percorso con ID nei log API"; exit 1; fi
+tutti_logs="$(dc logs --no-log-prefix api worker worker-urgente metriche prometheus alertmanager)$allarmi"
+for var in HCM_DB_PASSWORD HCM_BROKER_PASSWORD; do
+  segreto="$(grep "^$var=" "$ENV_FILE" | cut -d= -f2)"
+  if grep -qF "$segreto" <<<"$tutti_logs"; then echo "FAIL: $var presente nei log o negli allarmi"; exit 1; fi
+done
+echo "PASS: correlation ID nei log, nessuna password nei log e negli allarmi"
 echo "Prova compose: tutte le verifiche PASS"
