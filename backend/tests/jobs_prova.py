@@ -38,3 +38,22 @@ def transitorio(par: dict[str, Any]) -> dict[str, Any]:
 def permanente(par: dict[str, Any]) -> dict[str, Any]:
     _traccia(par)
     raise ValueError("dato non valido sintetico")
+
+
+@jobs.registra("prova.calcolo")
+def calcolo(par: dict[str, Any]) -> dict[str, Any]:
+    """Calcolo CPU puro per `secondi` (simula un solver): registra inizio e fine."""
+    inizio = time.time()
+    n = 0
+    while time.time() - inizio < float(par["secondi"]):
+        n += sum(i * i for i in range(1000))
+    _traccia(par)
+    return {"inizio": inizio, "fine": time.time(), "iterazioni": n}
+
+
+@jobs.registra("prova.proposta")
+def proposta(par: dict[str, Any]) -> dict[str, Any]:
+    """Restituisce una proposta di prenotazione senza scriverla: la conferma è un passo separato."""
+    time.sleep(float(par.get("secondi", 0)))
+    _traccia(par)
+    return {"risorsa_id": par["risorsa_id"], "inizio": par["inizio"], "fine": par["fine"]}

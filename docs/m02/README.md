@@ -18,8 +18,9 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 1 | W-ARC-002 Stack backend | [#18](https://github.com/simonegaro32-art/hcm/issues/18) | IMPLEMENTED (PR #19, unita dal titolare: elenco librerie approvato) | PASS per contratto, API e worker (CI PR #19); DB reale NOT_RUN |
 | 2 | W-ARC-013 Distribuzione containerizzata | [#20](https://github.com/simonegaro32-art/hcm/issues/20) | IMPLEMENTED (PR #21, unita dal titolare) | PASS per la parte locale/CI; residui sotto |
 | 2 | W-ARC-017 Integrità del database | [#22](https://github.com/simonegaro32-art/hcm/issues/22) | IMPLEMENTED (PR #23, unita dal titolare) | PASS nel perimetro M02 (CI: 30 passed, 8 su PostgreSQL) |
-| 3 | W-ARC-007 Code e priorità dei job | [#24](https://github.com/simonegaro32-art/hcm/issues/24) | IN_REVIEW | NOT_RUN (locale PASS) |
-| 3–6 | Altri 10 W | — | NOT_STARTED | NOT_RUN |
+| 3 | W-ARC-007 Code e priorità dei job | [#24](https://github.com/simonegaro32-art/hcm/issues/24) | IMPLEMENTED (PR #25, unita dal titolare: 13 librerie e 6 eccezioni Scorecard) | PASS (CI PR #25 con RabbitMQ e PostgreSQL reali) |
+| 3 | W-ARC-001 Monolite modulare e worker | [#26](https://github.com/simonegaro32-art/hcm/issues/26) | IN_REVIEW | NOT_RUN (locale PASS) |
+| 3–6 | Altri 9 W | — | NOT_STARTED | NOT_RUN |
 
 ## Controllo di sicurezza delle librerie, 2026-12-02
 
@@ -246,3 +247,44 @@ RabbitMQ 4.1.8 e PostgreSQL 16.16 in container: backend 36 passed (6 test delle 
 | Soglie di capacità e numero di slot definitivi | Valori provvisori (TBD-17), da calibrare con carichi reali | Benchmark dopo M03 / M06 |
 | Riconciliazione di tutti i tenant in un solo passaggio | Con la RLS forzata serve un ruolo di manutenzione dedicato | M03 |
 | Pubblicazione tramite outbox con relay | Oggi il job si pubblica dopo il commit e la riconciliazione recupera le pubblicazioni perse | W-ARC-008 (outbox e realtime) |
+
+## W-ARC-001 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-001
+requisiti: [REQ-ARC-001]
+accettazione: [CA-ARC-001-01]
+riferimenti:
+  - HCM-02 REQ-ARC-001 (monolite modulare, worker separati, limiti risorse, conferme rivalidate)
+  - HCM-05 §2 ARC-DES-001; §18 ARCH-VAL-001, ARCH-VAL-022
+  - HCM-10 INF-006 (limiti CPU/RAM/PID), INF-014 (la proposta del worker non scrive una conferma), INF-016
+perimetro_scrittura: [infrastructure/compose/, scripts/ci/compose_smoke.sh, backend/tests/, docs/m02/, HANDOFF.md]
+prove_previste:
+  - API reale (uvicorn) misurata mentre due calcoli CPU da 4 s occupano il worker: p95 sotto 500 ms
+  - proposta del worker superata da un'altra conferma: nessuna scrittura del worker, conferma respinta dal DB
+  - solo integrity.py scrive tec_prenotazione (controllo statico)
+  - Compose: scalare il worker non riavvia API e pool urgente; ogni container ha limiti CPU, memoria e processi
+tbd_bloccanti: []
+rischi:
+  - valori dei limiti provvisori (TBD-25): 1 CPU, 512m-1g, configurabili da file env
+  - p95 misurato in locale/CI, non su infrastruttura definitiva (target preliminare REQ-ARC-019)
+piano:
+  - limiti cpus/mem_limit/pids_limit su db, broker, api, worker-urgente, worker
+  - compose_smoke: confronto avvio API/pool urgente prima e dopo la scala; verifica limiti con docker inspect
+  - test_architettura.py con handler sintetici prova.calcolo e prova.proposta
+```
+
+Nessuna nuova libreria, nessun file di governance: PR unibile dall'agente con CI verde (DEC-14).
+
+### Evidenze locali, 2026-12-02
+
+Backend 39 passed con PostgreSQL e RabbitMQ reali (3 nuovi test di W-ARC-001). Prova compose: tutte le verifiche PASS, compresi scala senza riavvii e limiti su ogni container.
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| Valori definitivi dei limiti di risorse | Dimensionamento TBD-25, dopo le misure | Benchmark M06 / staging |
+| Misura con carico concorrente realistico e solver vero | Oggi calcolo sintetico e richieste sequenziali | M06 (motore) e prove di carico HCM-14 |
+| Scala in staging (ARCH-VAL-022 completo) | Nessun provider in M02 (DEC-17) | M08 |
