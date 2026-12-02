@@ -1,19 +1,15 @@
 """Accesso al database coerente (CA-ARC-002-01).
 
-I test marcati `db` richiedono PostgreSQL reale (HCM_PG_APP_DSN): senza DB risultano
-SKIPPED = NOT_RUN, mai PASS. Il job CI con PostgreSQL arriva con W-ARC-017.
+I test marcati `db` usano PostgreSQL reale tramite la fixture `app_dsn` (tests/conftest.py).
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 
 import pytest
 
 from hcm_backend import db
-
-DSN = os.environ.get("HCM_PG_APP_DSN")
 
 
 @pytest.mark.parametrize(
@@ -45,12 +41,9 @@ def test_ping_false_when_unreachable() -> None:
 
 
 @pytest.mark.db
-@pytest.mark.skipif(not DSN, reason="HCM_PG_APP_DSN assente: NOT_RUN")
-def test_ping_true_on_real_postgres() -> None:
-    assert DSN is not None
-
+def test_ping_true_on_real_postgres(app_dsn: str) -> None:
     async def go() -> bool:
-        engine = db.make_engine(DSN)
+        engine = db.make_engine(app_dsn)
         try:
             return await db.ping(engine)
         finally:

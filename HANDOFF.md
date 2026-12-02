@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~11:40 (Roma), sessione cloud Claude Code (M02: ondata 1 chiusa, W-ARC-013 in review). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~11:50 (Roma), sessione cloud Claude Code (M02: W-ARC-013 chiuso, W-ARC-017 in review). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-013          # M02 ondata 2, issue #20; ondata 1 chiusa (W-ARC-014 PR #16-#17, W-ARC-002 PR #19)
+work_key: W-ARC-017          # M02 ondata 2, issue #22; W-ARC-013 chiuso (PR #21, con controllo librerie)
 milestone: M02
-baseline_commit: f7388b1     # main dopo PR #19
+baseline_commit: 5f042da     # main dopo PR #21
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-013]
-acceptance: [CA-ARC-013-01]
-implementation_state: IN_REVIEW   # tocca .github/: la unisce il titolare
-verification_state: NOT_RUN       # locale: compose_smoke 5/5 PASS; CI e Trivy da vedere sulla PR
-changed_files: [backend/Dockerfile, backend/.dockerignore, backend/requirements-build.*, backend/src/hcm_backend/worker.py, backend/tests/test_worker.py, infrastructure/compose/*, scripts/ci/compose_smoke.sh, .github/workflows/ci.yml, project/tools-register.yaml, docs/m02/README.md, HANDOFF.md]
+requirements: [REQ-ARC-017]
+acceptance: [CA-ARC-017-01]
+implementation_state: IN_REVIEW   # nuove librerie e ci.yml: la unisce il titolare
+verification_state: NOT_RUN       # locale: 30 passed con PostgreSQL 16.16
+changed_files: [backend/*, project/dependencies.toml, .github/workflows/ci.yml, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [compose_smoke locale 5/5 PASS, backend pytest 22 passed 1 skipped, ruff, mypy strict, contratto invariato]
-  not_run: [Trivy (solo CI), accesso DB del backend in pytest (W-ARC-017)]
+  executed: [backend 30 passed con PostgreSQL locale, ruff, mypy strict, contratto invariato, migrate upgrade/downgrade]
+  not_run: [CI della PR]
   failed: []
 blocking_tbd: []
 open_decisions: []
-next_action: "M02 IN PAUSA su richiesta del titolare fino al merge della PR #21 (W-ARC-013 + controllo librerie: httpx al posto di httpx2, scripts/check_supply_chain.py). Poi W-ARC-017 (Alembic, job PostgreSQL per il backend, meccanismi di integrità su tabelle tecniche)."
+next_action: "Dopo il merge del titolare di W-ARC-017: ondata 3 (W-ARC-007 code e priorità con RabbitMQ, W-ARC-001 worker, W-ARC-012 osservabilità), un W alla volta."
 ```
 
 ## Stato M01

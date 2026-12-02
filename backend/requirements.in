@@ -3,3 +3,4 @@ fastapi
 uvicorn
 sqlalchemy[asyncio]
 psycopg[binary]
+alembic  # migrazioni versionate (W-ARC-017, HCM-10 INF-021)
