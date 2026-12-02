@@ -1,7 +1,7 @@
 # HCM — HomeCare Management 2.0 (laboratorio di bootstrap)
 
 Repository privato del progetto ripartito sulla **baseline 1.1** (`docs/baseline-1.1/`).
-Fase attuale: bootstrap dell'harness agentico. **Nessun codice applicativo prima del gate H0.**
+Fase attuale: **M01**. Gate H0 firmato dal titolare il 2026-12-02 ([verbale](docs/boot/H0_Verbale_Firma.md)). Nessuna pubblicazione senza il titolare.
 
 Questo repository è l'**unica fonte** del progetto: quello che non è qui non vale.
 
