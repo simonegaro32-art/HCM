@@ -9,12 +9,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # Riusata dal workflow di release (W-ARC-014): la release passa dagli stessi controlli.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # github.workflow distingue l'esecuzione diretta da quella chiamata dalla release.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -108,18 +111,89 @@ jobs:
       # Invia a PyPI/OSV solo nomi e versioni dei pacchetti, mai sorgente.
       - run: python -m pip install --disable-pip-version-check pip-audit==2.10.1
       - run: pip-audit --strict --progress-spinner off -r requirements-dev.txt
+      - name: pip-audit sui lockfile del backend (se presenti)
+        run: |
+          shopt -s nullglob
+          for f in backend/requirements*.lock; do
+            pip-audit --strict --progress-spinner off --require-hashes --disable-pip -r "$f"
+          done
       - name: OSV-Scanner fissato con verifica SHA-256
         run: |
           curl -fsSL --proto '=https' -o osv-scanner \
             "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64"
           echo "${OSV_SHA256}  osv-scanner" | sha256sum -c --quiet -
           chmod +x osv-scanner
-          ./osv-scanner scan source --no-resolve --lockfile requirements.txt:requirements-dev.txt
+          args=(--lockfile requirements.txt:requirements-dev.txt)
+          shopt -s nullglob
+          for f in backend/requirements*.lock; do args+=(--lockfile "requirements.txt:$f"); done
+          ./osv-scanner scan source --no-resolve "${args[@]}"
+
+  # G3 (HCM-10 INF-020): ogni dipendenza fissata è nel registro con versione e licenza ammessa (DEC-16).
+  licenses:
+    name: dependency-registry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Lockfile contro registro (versioni e licenze dichiarate)
+        run: python3 scripts/check_dependency_registry.py
+      - name: Licenze effettive dei pacchetti installati (se esiste il backend)
+        run: |
+          shopt -s nullglob
+          locks=(backend/requirements*.lock)
+          if [ ${#locks[@]} -eq 0 ]; then echo "Nessun lockfile backend: controllo licenze installate non applicabile"; exit 0; fi
+          python -m venv /tmp/lic && . /tmp/lic/bin/activate
+          for f in "${locks[@]}"; do pip install --disable-pip-version-check --require-hashes --no-deps -r "$f"; done
+          python3 scripts/check_dependency_registry.py --installed
+
+  # G1/G2 e contratto (HCM-10 INF-020, HCM-05 ARCH-VAL-025). Filtro dichiarato: senza
+  # backend/pyproject.toml (prima di W-ARC-002) il job lo dice e termina verde.
+  backend:
+    name: backend-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: present
+        run: |
+          if [ -f backend/pyproject.toml ]; then echo "backend=true" >> "$GITHUB_OUTPUT"
+          else echo "backend=false" >> "$GITHUB_OUTPUT"; echo "Nessun backend/pyproject.toml: job non applicabile (prima di W-ARC-002)"; fi
+      - if: steps.present.outputs.backend == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Installa dipendenze dal lockfile (hash verificati)
+        if: steps.present.outputs.backend == 'true'
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --no-deps -r backend/requirements-dev.lock
+          python -m pip install --disable-pip-version-check --no-deps --no-build-isolation -e backend
+      - name: Lint e formato (Ruff)
+        if: steps.present.outputs.backend == 'true'
+        run: ruff check backend && ruff format --check backend
+      - name: Tipi (mypy)
+        if: steps.present.outputs.backend == 'true'
+        working-directory: backend
+        run: mypy
+      - name: Test unitari (Pytest)
+        if: steps.present.outputs.backend == 'true'
+        working-directory: backend
+        run: python -m pytest -q
+      - name: Contratto OpenAPI (un cambio non registrato fa fallire)
+        if: steps.present.outputs.backend == 'true'
+        working-directory: backend
+        run: python -m hcm_backend.openapi --check openapi.json
 
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [baseline, harness, rls, secrets, deps]
+    needs: [baseline, harness, rls, secrets, deps, licenses, backend]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

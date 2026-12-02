@@ -46,9 +46,12 @@ hook:
   - {id: HK-04, evento: git pre-commit, script: scripts/git-hooks/pre-commit, attivazione: core.hooksPath impostato da HK-01}
 
 ci:
+  workflow: [.github/workflows/ci.yml, .github/workflows/release.yml (W-ARC-014, nessuna pubblicazione)]
+  registro_dipendenze: project/dependencies.toml (DEC-16, job dependency-registry)
   github_actions:
     - {nome: actions/checkout, versione: v7.0.1, sha: 3d3c42e5aac5ba805825da76410c181273ba90b1}
     - {nome: actions/setup-python, versione: v7.1.0, sha: 6d4fd22b20465ccc0f7354476588e8df7c9ca0e0}
+    - {nome: actions/upload-artifact, versione: v7.0.1, sha: 043fb46d1a93c77aae656e7c1c64a875d1fc6a0a, uso: evidenza della release (W-ARC-014)}
   immagini:
     - {nome: postgres, tag: "16", digest: "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a", versione_osservata: "16.16"}
   scanner:
