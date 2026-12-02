@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Controllo del registro dipendenze (W-ARC-014, ARC-DES-004, DEC-16).
+
+Senza opzioni: ogni pacchetto fissato (`nome==versione`) nei lockfile elencati in
+project/dependencies.toml deve essere registrato con la stessa versione e una licenza ammessa.
+Con --installed: confronta anche la licenza dichiarata nei metadati dei pacchetti installati
+nell'ambiente corrente (solo quelli registrati), se i metadati la esprimono in SPDX.
+Nessuna rete. Exit 0 = conforme, 1 = difformità, 2 = registro illeggibile.
+"""
+from __future__ import annotations
+
+import re
+import sys
+import tomllib
+from importlib import metadata
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+REGISTRY = ROOT / "project" / "dependencies.toml"
+PIN = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*==\s*([^\s;\\#]+)")
+FIELDS = ("nome", "versione", "licenza", "ambito", "funzione", "alternative", "approvazione")
+
+
+def norm(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def pins(path: Path) -> list[tuple[str, str, int]]:
+    out = []
+    for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        m = PIN.match(line)
+        if m:
+            out.append((norm(m.group(1)), m.group(2), i))
+    return out
+
+
+def load(root: Path) -> dict:
+    return tomllib.loads((root / "project" / "dependencies.toml").read_text(encoding="utf-8"))
+
+
+def check(root: Path, reg: dict) -> list[str]:
+    errors: list[str] = []
+    allowed = set(reg.get("licenze_ammesse") or [])
+    entries: dict[str, dict] = {}
+    for e in reg.get("pacchetto") or []:
+        missing = [f for f in FIELDS if not str(e.get(f, "")).strip()]
+        label = e.get("nome", "?")
+        if missing:
+            errors.append(f"registro: voce {label} senza {', '.join(missing)}")
+            continue
+        if e["ambito"] not in ("dev", "runtime"):
+            errors.append(f"registro: {label} ambito '{e['ambito']}' non valido (dev | runtime)")
+        if e["licenza"] not in allowed:
+            errors.append(f"registro: {label} licenza '{e['licenza']}' non ammessa")
+        key = norm(e["nome"])
+        if key in entries:
+            errors.append(f"registro: {label} registrato due volte")
+        entries[key] = e
+    files: list[Path] = []
+    for pattern in reg.get("lockfile") or []:
+        files.extend(sorted(root.glob(pattern)))
+    for f in files:
+        rel = f.relative_to(root).as_posix()
+        for name, version, line in pins(f):
+            e = entries.get(name)
+            if e is None:
+                errors.append(f"{rel}:{line}: {name}=={version} non registrato in project/dependencies.toml")
+            elif e["versione"] != version:
+                errors.append(f"{rel}:{line}: {name}=={version} ma il registro dice {e['versione']}")
+    return errors
+
+
+def spdx_of(dist: metadata.Distribution) -> str | None:
+    expr = dist.metadata.get("License-Expression")
+    return expr.strip() if expr else None
+
+
+def check_installed(reg: dict) -> list[str]:
+    errors = []
+    for e in reg.get("pacchetto") or []:
+        try:
+            dist = metadata.distribution(e["nome"])
+        except metadata.PackageNotFoundError:
+            continue
+        if dist.version != e["versione"]:
+            errors.append(f"installato {e['nome']} {dist.version}, registro {e['versione']}")
+        spdx = spdx_of(dist)
+        if spdx and spdx != e["licenza"]:
+            errors.append(f"{e['nome']}: metadati License-Expression '{spdx}', registro '{e['licenza']}'")
+        print(f"  {e['nome']} {dist.version}: registro {e['licenza']}, metadati {spdx or 'non SPDX'}")
+    return errors
+
+
+def main(argv: list[str]) -> int:
+    try:
+        reg = load(ROOT)
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        print(f"Registro dipendenze illeggibile: {exc}", file=sys.stderr)
+        return 2
+    errors = check(ROOT, reg)
+    if "--installed" in argv:
+        errors += check_installed(reg)
+    for e in errors:
+        print(f"ERRORE {e}")
+    if errors:
+        print(f"Registro dipendenze: {len(errors)} difformità. Aggiorna project/dependencies.toml in una PR del titolare.")
+        return 1
+    print(f"Registro dipendenze: conforme ({len(reg.get('pacchetto') or [])} voci).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

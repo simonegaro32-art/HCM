@@ -30,6 +30,9 @@ PROTECTED = (
     "scripts/hcm_merge_pr.py",
     "requirements-dev.txt",
     "project/tools-register.yaml",
+    "project/dependencies.toml",
+    "scripts/check_dependency_registry.py",
+    "VERSION",
 )
 
 
