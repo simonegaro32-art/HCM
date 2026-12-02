@@ -71,3 +71,11 @@ Scelta sulla scheda: "Sostituisco httpx2 + controllo in CI".
 - Registro: ogni voce ha ora il campo `repository`; le 17 voci con firma verificata hanno `firmata = true`.
 - Nuovo controllo in CI `scripts/check_supply_chain.py` (job `dependency-registry`): firma di provenienza obbligatoria e dal repository registrato per le voci firmate; segnala le nuove firme; OpenSSF Scorecard ≥ 5.0 oppure eccezione motivata registrata. Errori di rete fanno fallire il job.
 - Verifica locale delle firme: 33/33 coerenti con il registro. Scorecard: esito dalla prima esecuzione in CI.
+
+## Esito Scorecard (prima esecuzione in CI, run 46861584682)
+
+- **≥ 5.0 (15):** idna 8.7, packaging 8.8, typing-extensions 8.7, opentelemetry-api 8.0, pytest 7.9, pluggy 7.4, mypy 6.8, pydantic 6.8, certifi 6.7, mypy-extensions 6.2, httpx 5.6, anyio 5.4, annotated-types 5.2, pygments 5.2, sqlalchemy 5.2.
+- **Sotto 5.0 (6):** psycopg e psycopg-binary 3.9, h11 4.4, greenlet 4.7, httpcore 4.7, setuptools 4.7.
+- **Non presenti nella scansione Scorecard (12):** fastapi, starlette, uvicorn, click, pydantic-core, typing-inspection, annotated-doc, ruff, iniconfig, pathspec, librt, ast-serialize (8 di questi hanno la firma di provenienza verificata).
+
+Scorecard misura le pratiche di sviluppo del progetto (revisioni, protezioni dei rami, rilasci firmati), non la presenza di codice malevolo. Per le 18 voci senza punteggio sufficiente il registro contiene un'eccezione motivata (`eccezione_scorecard`), approvata dal titolare con il merge della PR. Un peggioramento futuro o una nuova libreria sotto soglia farà fallire la CI.
