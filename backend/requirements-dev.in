@@ -1,7 +1,7 @@
 # Dipendenze dirette di sviluppo/CI del backend (W-ARC-002). Lock: requirements-dev.lock.
 -r requirements.in
 pytest
-httpx2  # client HTTP per il TestClient di Starlette
+httpx  # client HTTP del TestClient (httpx2 scartato: giovane e senza firma, controllo 2026-12-02)
 ruff
 mypy
 setuptools

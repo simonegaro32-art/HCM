@@ -32,7 +32,7 @@ def test_running_or_missing_ci_refused():
 def test_governance_files_refused():
     for f in ["AGENTS.md", "CLAUDE.md", ".claude/settings.json", ".github/workflows/ci.yml",
               "tests/rls/x.sql", "scripts/hcm_merge_pr.py", "project/tools-register.yaml",
-              "project/dependencies.toml", "scripts/check_dependency_registry.py", "VERSION"]:
+              "project/dependencies.toml", "scripts/check_dependency_registry.py", "scripts/check_supply_chain.py", "VERSION"]:
         assert any("governance" in r for r in mp.problems(PR, GREEN, DOCS + [f])), f
 
 

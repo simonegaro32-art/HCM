@@ -142,6 +142,8 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Lockfile contro registro (versioni e licenze dichiarate)
         run: python3 scripts/check_dependency_registry.py
+      - name: Firme di provenienza (PyPI) e punteggi OpenSSF Scorecard
+        run: python3 scripts/check_supply_chain.py
       - name: Licenze effettive dei pacchetti installati (se esiste il backend)
         run: |
           shopt -s nullglob
@@ -190,10 +192,53 @@ jobs:
         working-directory: backend
         run: python -m hcm_backend.openapi --check openapi.json
 
+  # W-ARC-013 (CA-ARC-013-01 parte locale/CI; ARCH-VAL-022; TST-020). Filtro dichiarato: sulle PR
+  # gira solo se cambiano backend/, infrastructure/, scripts/ci/ o i workflow; altrimenti termina verde.
+  compose:
+    name: compose-integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TRIVY_VERSION: "0.69.3"
+      TRIVY_SHA256: 1816b632dfe529869c740c0913e36bd1629cb7688bd5634f4a858c1d57c88b75
+      HCM_IMAGE_TAG: ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$BASE" HEAD | grep -qE '^(backend/|infrastructure/|scripts/ci/|\.github/workflows/)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"; echo "Nessun file di backend/infrastruttura cambiato: job non applicabile"
+          fi
+      - name: Build immagine backend
+        if: steps.changed.outputs.run == 'true'
+        run: docker build -t "hcm-backend:${HCM_IMAGE_TAG}" backend
+      - name: Trivy fissato con verifica SHA-256
+        if: steps.changed.outputs.run == 'true'
+        run: |
+          curl -fsSL --proto '=https' -o trivy.tgz \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c --quiet -
+          tar -xzf trivy.tgz trivy
+      - name: Scansione immagine (vulnerabilità critiche con correzione disponibile bloccano)
+        if: steps.changed.outputs.run == 'true'
+        run: ./trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "hcm-backend:${HCM_IMAGE_TAG}"
+      - name: Prova compose (avvio, persistenza, worker scalati, ambienti separati, porte)
+        if: steps.changed.outputs.run == 'true'
+        run: scripts/ci/compose_smoke.sh
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [baseline, harness, rls, secrets, deps, licenses, backend]
+    needs: [baseline, harness, rls, secrets, deps, licenses, backend, compose]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
