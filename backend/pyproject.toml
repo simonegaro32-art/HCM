@@ -40,7 +40,7 @@ markers = [
 
 # Celery e Kombu non pubblicano tipi: confine non tipato limitato al modulo dei job.
 [[tool.mypy.overrides]]
-module = ["celery", "celery.*", "kombu", "kombu.*"]
+module = ["celery", "celery.*", "kombu", "kombu.*", "boto3", "boto3.*", "botocore", "botocore.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

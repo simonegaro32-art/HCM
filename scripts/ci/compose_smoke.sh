@@ -8,6 +8,8 @@
 # ogni container ha limiti di CPU, memoria e processi.
 # W-ARC-012 (CA-ARC-012-01): coda bloccata e backup fallito generano allarmi in Alertmanager;
 # log JSON con correlation ID e senza password.
+# W-ARC-010 (CA-ARC-010-01): file pulito pubblicato, file EICAR in quarantena, link scaduto o alterato
+# rifiutato, rimozione coordinata di indice e storage (SeaweedFS e ClamAV veri).
 # Uso: HCM_IMAGE_TAG=ci scripts/ci/compose_smoke.sh   (richiede Docker con il plugin compose)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -21,6 +23,9 @@ trap 'docker compose -f "$FILE" --env-file "$ENV_FILE" down -v >/dev/null 2>&1 |
 rnd() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 printf 'HCM_ENVIRONMENT=ci\nHCM_DB_PASSWORD=%s\nHCM_BROKER_PASSWORD=%s\nHCM_API_PORT=18000\n' "$(rnd)" "$(rnd)" > "$ENV_FILE"
 printf 'HCM_ENVIRONMENT=ci-b\nHCM_DB_PASSWORD=%s\nHCM_BROKER_PASSWORD=%s\nHCM_API_PORT=18001\n' "$(rnd)" "$(rnd)" > "$ENV_B"
+for f in "$ENV_FILE" "$ENV_B"; do
+  printf 'HCM_S3_ACCESS_KEY=%s\nHCM_S3_SECRET_KEY=%s\nHCM_FIRMA_ALLEGATI=%s\n' "$(rnd)" "$(rnd)" "$(rnd)" >> "$f"
+done
 dc() { docker compose -f "$FILE" --env-file "$ENV_FILE" "$@"; }
 psql_q() { dc exec -T db psql -U hcm -d hcm -tAc "$1"; }
 
@@ -139,4 +144,22 @@ for var in HCM_DB_PASSWORD HCM_BROKER_PASSWORD; do
   if grep -qF "$segreto" <<<"$tutti_logs"; then echo "FAIL: $var presente nei log o negli allarmi"; exit 1; fi
 done
 echo "PASS: correlation ID nei log, nessuna password nei log e negli allarmi"
+echo "== 7. allegati: quarantena, antivirus, link firmati, rimozione coordinata"
+dc up -d storage antivirus
+check_limits
+for svc in storage antivirus; do
+  case "$(dc ps "$svc" --format '{{.Ports}}')" in
+    *"->"*) echo "FAIL: porta di $svc esposta"; exit 1 ;;
+  esac
+done
+esito="$(dc exec -T api python - < scripts/ci/allegati_smoke.py)" || { echo "FAIL: prova allegati"; echo "$esito"; exit 1; }
+echo "$esito" | grep '^PASS'
+url() { echo "$esito" | grep "^$1 " | cut -d' ' -f2; }
+codice() { curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18000$1"; }
+[ "$(codice "$(url VALIDO)")" = "200" ] || { echo "FAIL: download con link valido"; exit 1; }
+[ "$(codice "$(url SCADUTO)")" = "403" ] || { echo "FAIL: link scaduto accettato"; exit 1; }
+[ "$(codice "$(url ALTERATO)")" = "403" ] || { echo "FAIL: link alterato accettato"; exit 1; }
+[ "$(codice "$(url INFETTO)")" = "404" ] || { echo "FAIL: file infetto scaricabile"; exit 1; }
+[ "$(codice "$(url RIMOSSO)")" = "404" ] || { echo "FAIL: allegato rimosso scaricabile"; exit 1; }
+echo "PASS: via API link valido 200, scaduto/alterato 403, infetto/rimosso 404"
 echo "Prova compose: tutte le verifiche PASS"

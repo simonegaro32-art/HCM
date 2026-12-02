@@ -57,6 +57,8 @@ ci:
     - {nome: rabbitmq, tag: "4.1", digest: "sha256:262303a19da42685096e394502f658642b030d4f30359f4c6b8b1241c8241bab", versione_osservata: "4.1.8", uso: broker delle code (W-ARC-007), licenza: MPL-2.0}
     - {nome: prom/prometheus, tag: "v3.16.0", digest: "sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06", uso: metriche e regole di allarme (W-ARC-012), licenza: Apache-2.0}
     - {nome: prom/alertmanager, tag: "v0.35.0", digest: "sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c", uso: raccolta degli allarmi, nessun canale esterno (W-ARC-012), licenza: Apache-2.0}
+    - {nome: chrislusf/seaweedfs, tag: "4.56", digest: "sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d", uso: storage oggetti S3 per gli allegati (W-ARC-010), licenza: Apache-2.0}
+    - {nome: clamav/clamav, tag: "1.5.5", digest: "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56", uso: antivirus degli allegati, servizio separato via rete (W-ARC-010), licenza: GPL-2.0 (servizio separato, non collegato al codice)}
     - {nome: python, tag: "3.12-slim-bookworm", digest: "sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64", uso: base immagine backend (W-ARC-013), licenza: PSF-2.0 + pacchetti Debian}
   scanner:
     - nome: gitleaks
