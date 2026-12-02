@@ -9,9 +9,8 @@ Il bootstrap segue il piano snellito ([DEC-02](../DECISIONI.md)). Stato corrente
 | 3 Repo e CI | BOOT-04, BOOT-09 | [BOOT-04-05-09](BOOT-04-05-09_Repo_CI_Configurazione.md) | PASS; residuo HT-15 |
 | 4 Configurazione minima | BOOT-05, BOOT-06, BOOT-07 | [BOOT-04-05-09](BOOT-04-05-09_Repo_CI_Configurazione.md) | PASS con residui (Rilievi 1 e 2) |
 | 5 Prova a secco difetto RLS | BOOT-08, BOOT-09 | [BOOT-04-05-09](BOOT-04-05-09_Repo_CI_Configurazione.md) | PASS (PR #2 bloccata) |
-| 6 Smoke test + H0 | BOOT-10, BOOT-11 | [BOOT-10-11](BOOT-10-11_Smoke_Test_e_Checklist_H0.md) | Smoke 5/6; fase B: residui FAIL; H0 NOT_RUN |
+| 6 Smoke test + H0 | BOOT-10, BOOT-11 | [BOOT-10-11](BOOT-10-11_Smoke_Test_e_Checklist_H0.md) | Smoke 5/6; HT-04 PASS dopo DEC-11; H0 NOT_RUN |
 
-Fase B eseguita il 2026-12-02 (sezione "Fase B" di [BOOT-10-11](BOOT-10-11_Smoke_Test_e_Checklist_H0.md)):
-Rilievo 1 FAIL nei thread di progetto (hook non caricati, ma corretti quando caricati), Rilievo 2 FAIL (LSP assente),
-HT-04 FAIL (HK-02 blocca i worktree in `.claude/worktrees/`). Prima della firma H0 restano le decisioni aperte DEC-08…13
-e la riesecuzione di HT-04 dopo la correzione di HK-02. La firma H0 sarà registrata in un verbale dedicato in questa cartella.
+Fase B eseguita il 2026-12-02 (Rilievi 1 e 2 e HT-04 FAIL). Il titolare ha approvato DEC-11…13: HK-02 corretto, HT-04 ora PASS,
+pyright-lsp revocato, hook nei thread accettati come residuo (sezioni "Fase B" e "Fase C" di [BOOT-10-11](BOOT-10-11_Smoke_Test_e_Checklist_H0.md)).
+Prima della firma H0 restano le decisioni DEC-08…10. La firma H0 sarà registrata in un verbale dedicato in questa cartella.
