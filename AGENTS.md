@@ -20,7 +20,7 @@ Fonte unica delle istruzioni condivise (HCM-16 §16.8). `CLAUDE.md` la importa s
 - Nessun dato reale, nessuna credenziale, nessun servizio non autorizzato. Mai segreti nel repository.
 - Cambi sostanziali (GOV-03) richiedono approvazione umana documentata prima dell'implementazione.
 - Lavora su branch dedicato e apri una PR; mai push su `main`, mai push forzato.
-- Merge (DEC-14): solo l'agente principale, solo con `python3 scripts/hcm_merge_pr.py <n>` (verifica `ci-ok` verde e assenza di file di governance). Le PR che toccano file di governance le unisce il titolare. I subagent non uniscono mai.
+- Merge (DEC-14, DEC-20): solo l'agente principale, solo con `python3 scripts/hcm_merge_pr.py <n>` (verifica `ci-ok` verde e baseline intatta). Dal 2026-12-02 l'agente unisce anche le PR di governance (nuove librerie, CI, configurazione), sempre e solo con CI verde. I subagent non uniscono mai.
 - Pubblicazione finale (release, tag, deployment, store) solo del titolare: gli agenti non la fanno mai.
 - Non modificare gate, test negativi, policy RLS, workflow CI, baseline o questa configurazione per far passare un test.
 - Non dichiarare PASS senza prova riproducibile: usa NOT_STARTED/IN_PROGRESS/IN_REVIEW/IMPLEMENTED/BLOCKED/NOT_APPLICABLE per l'implementazione e NOT_RUN/PASS/FAIL/BLOCKED/NOT_APPLICABLE per la verifica (HCM-15 §6).
