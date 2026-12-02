@@ -1,7 +1,7 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~10:55 (Roma), sessione cloud Claude Code (M01: consegne 1-4 unite, report G-M01 in attesa di firma).
+Ultimo aggiornamento: 2026-12-02 ~10:55 (Roma), sessione cloud Claude Code (M01: consegne 1-4 unite, G-M01 firmato PASS con residui).
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
@@ -12,7 +12,7 @@ branch: claude/project-thread-n53jq5
 worktree: null
 requirements: [REQ-ARC-020]
 acceptance: [CA-ARC-020-01]
-implementation_state: IMPLEMENTED   # consegne 1-5; gate in attesa di firma
+implementation_state: IMPLEMENTED   # consegne 1-5; G-M01 firmato dal titolare il 2026-12-02
 verification_state: PASS            # CA-ARC-020-01 per il perimetro M01; HT-13 PASS, HT-21 PASS; GX-ARC-020 NOT_RUN (G-M02)
 changed_files: [docs/m01/*, docs/DECISIONI.md, HANDOFF.md]
 checks:
@@ -20,8 +20,8 @@ checks:
   not_run: [GX-ARC-020 (al primo gate con codice)]
   failed: []
 blocking_tbd: []
-open_decisions: [firma G-M01 del titolare]
-next_action: "Dopo la firma di G-M01: M02 ondata 1 (W-ARC-014 pipeline, W-ARC-002 scheletro backend) con hcm-plan, un pacchetto alla volta; prima rivalutare gli hook nei thread (DEC-12)."
+open_decisions: []
+next_action: "M02 ondata 1 (W-ARC-014 pipeline, W-ARC-002 scheletro backend) con hcm-plan, un pacchetto alla volta; prima rivalutare gli hook nei thread (DEC-12)."
 ```
 
 ## Stato M01
@@ -32,7 +32,7 @@ next_action: "Dopo la firma di G-M01: M02 ondata 1 (W-ARC-014 pipeline, W-ARC-00
 | 2 | DoR e contratti dei 15 W di M02 | IMPLEMENTED (PR #11) |
 | 3 | Piano CI e dati sintetici; DEC-15…19 | IMPLEMENTED (PR #12) |
 | 4 | HT-13 e HT-21 | PASS (PR #13) |
-| 5 | Report G-M01 | In attesa di firma del titolare |
+| 5 | Report G-M01 | PASS con residui, firmato dal titolare il 2026-12-02 (PR #14) |
 
 ## Stato BOOT (piano snellito in 6 passi)
 
