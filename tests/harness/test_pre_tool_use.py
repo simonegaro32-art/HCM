@@ -45,6 +45,7 @@ def test_allowed_writes(path):
         "tests/rls/fixture_schema.sql",
         "scripts/git-hooks/pre-commit",
         ".git/config",
+        "scripts/hcm_merge_pr.py",
         "/etc/passwd",
         "../fuori.txt",
         "backend/../.github/workflows/x.yml",
@@ -139,6 +140,12 @@ def test_write_without_path_blocked():
         "gh api -X PUT repos/o/r/pulls/3/merge",
         "git config core.hooksPath /dev/null",
         "echo ok && git push --force",
+        "gh release create v1.0.0",
+        "gh api -X POST repos/o/r/releases -f tag_name=v1",
+        "gh api -X POST repos/o/r/deployments -f ref=main",
+        "git push --tags",
+        "git push origin --follow-tags",
+        "git push origin refs/tags/v1.0.0",
     ],
 )
 def test_blocked_bash(cmd):
@@ -147,7 +154,14 @@ def test_blocked_bash(cmd):
 
 @pytest.mark.parametrize(
     "cmd",
-    ["git status", "git push -u origin feat/maintenance", "pytest -q tests", "gh api repos/o/r/pulls", "git log main..HEAD"],
+    [
+        "git status",
+        "git push -u origin feat/maintenance",
+        "pytest -q tests",
+        "gh api repos/o/r/pulls",
+        "git log main..HEAD",
+        "python3 scripts/hcm_merge_pr.py 7",
+    ],
 )
 def test_allowed_bash(cmd):
     assert run(bash(cmd)).returncode == 0

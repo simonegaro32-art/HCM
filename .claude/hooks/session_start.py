@@ -66,7 +66,7 @@ def main() -> int:
     print(f"- Hook Git pre-commit: {'attivi' if hooks_ok else 'NON attivi — non committare finché non risolto'}")
     print("- Strumenti ammessi: vedi project/tools-register.yaml (solo stato ADMITTED). Nessun MCP.")
     print(f"- Prossima azione (HANDOFF.md): {next_action()}")
-    print("- Regola: nessun codice applicativo prima del gate H0; niente merge; niente PR con CI rossa.")
+    print("- Regola: nessun codice applicativo prima del gate H0; merge solo con scripts/hcm_merge_pr.py e CI verde; niente rilasci (DEC-14).")
     return 0
 
 

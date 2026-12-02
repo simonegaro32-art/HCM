@@ -68,4 +68,4 @@ ci:
 github:
   piano: Free (senza Pro)
   branch_protection: NON APPLICATA (non disponibile su repo privato con piano Free)
-  regola_compensativa: nessuna PR si unisce con il check ci-ok rosso; merge solo del titolare
+  regola_compensativa: nessuna PR si unisce con il check ci-ok rosso; l'agente principale unisce solo tramite scripts/hcm_merge_pr.py (ci-ok verde, nessun file di governance), il resto e la pubblicazione finale sono del titolare (DEC-14)
