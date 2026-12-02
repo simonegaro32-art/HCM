@@ -20,8 +20,9 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 2 | W-ARC-017 Integrità del database | [#22](https://github.com/simonegaro32-art/hcm/issues/22) | IMPLEMENTED (PR #23, unita dal titolare) | PASS nel perimetro M02 (CI: 30 passed, 8 su PostgreSQL) |
 | 3 | W-ARC-007 Code e priorità dei job | [#24](https://github.com/simonegaro32-art/hcm/issues/24) | IMPLEMENTED (PR #25, unita dal titolare: 13 librerie e 6 eccezioni Scorecard) | PASS (CI PR #25 con RabbitMQ e PostgreSQL reali) |
 | 3 | W-ARC-001 Monolite modulare e worker | [#26](https://github.com/simonegaro32-art/hcm/issues/26) | IMPLEMENTED (PR #27, unita dall'agente, DEC-14) | PASS nel perimetro M02 (CI PR #27) |
-| 3 | W-ARC-012 Osservabilità | [#28](https://github.com/simonegaro32-art/hcm/issues/28) | IN_REVIEW | NOT_RUN (locale PASS) |
-| 4–6 | Altri 8 W | — | NOT_STARTED | NOT_RUN |
+| 3 | W-ARC-012 Osservabilità | [#28](https://github.com/simonegaro32-art/hcm/issues/28) | IMPLEMENTED (PR #29, unita dal titolare: 2 librerie, 2 immagini) | PASS nel perimetro M02 (CI PR #29) |
+| 4 | W-ARC-011 Cache selettiva | [#30](https://github.com/simonegaro32-art/hcm/issues/30) | IN_REVIEW | NOT_RUN (locale PASS) |
+| 4–6 | Altri 7 W | — | NOT_STARTED | NOT_RUN |
 
 ## Controllo di sicurezza delle librerie, 2026-12-02
 
@@ -335,3 +336,42 @@ Backend 52 passed con PostgreSQL e RabbitMQ reali. Prova compose: tutte le verif
 | Metriche dei job nei worker (durata, esiti per tipo) | Servono metriche multiprocesso; oggi lo stato dei job è in `tec_job` e nei log | M03 |
 | Overhead e cardinalità sotto stress (ARCH-VAL-020 completo) | Prove di carico HCM-14 | M06 |
 | Soglie, intervalli, retention definitivi | TBD-25 | Dopo le misure |
+
+## W-ARC-011 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-011
+requisiti: [REQ-ARC-011]
+accettazione: [CA-ARC-011-01]
+riferimenti:
+  - HCM-02 REQ-ARC-011 (cache locale, invalidazione via eventi, isolamento, controlli aggiornati in conferma, fallback)
+  - HCM-05 §4 (Valkey solo con benchmark); §18 ARCH-VAL-016
+  - HCM-10 INF-013 (chiavi con tenant, invalidazione su commit, limiti dimensione e TTL; la cache non è autorità)
+perimetro_scrittura: [backend/, docs/m02/, HANDOFF.md]
+prove_previste:
+  - cache obsoleta ("libera") dopo prenotazione concorrente: conferma respinta dal DB (Conflitto)
+  - evento dell'outbox: invalidazione dell'ambito del solo tenant interessato, lettura successiva aggiornata
+  - cache guasta in lettura e scrittura: valore dalla fonte
+  - isolamento per tenant, TTL e numero massimo di voci
+tbd_bloccanti: []
+rischi: [TTL e dimensione provvisori (TBD-25)]
+piano:
+  - cache.py (CacheLocale in memoria, LRU + TTL, invalidazione per evento, fallback su guasto)
+  - integrity.risorsa_libera: lettura di disponibilità che può finire in cache; la conferma resta su integrity.conferma
+```
+
+Nessuna nuova libreria, nessun file di governance: PR unibile dall'agente con CI verde (DEC-14).
+
+### Evidenze locali, 2026-12-02
+
+Backend 57 passed con PostgreSQL e RabbitMQ reali (5 nuovi test di W-ARC-011).
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| Consumo automatico degli eventi dell'outbox per invalidare la cache | Il relay dell'outbox arriva con W-ARC-008 | W-ARC-008 |
+| Cache UI (TanStack Query) | Nessuna interfaccia prima di W-ARC-003 / M04 | W-ARC-003 |
+| Cache dei dati dei provider mappe nei limiti dei termini | Nessun provider attivo (TBD-25) | Con l'adattatore mappe |
+| TTL e dimensioni definitivi; valutazione Valkey | Servono misure (TBD-25) | Benchmark M06 |
