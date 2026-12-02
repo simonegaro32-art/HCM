@@ -1,8 +1,8 @@
 # Distribuzione containerizzata, ambiente dev/CI (W-ARC-013, REQ-ARC-013; HCM-05 ARC-DES-030).
 # Uso: docker compose -f infrastructure/compose/compose.yaml --env-file <file env> up -d --build
 # - dati PostgreSQL in un volume con nome: sopravvivono alla ricreazione dei container;
-# - API e worker dalla stessa immagine; il worker è scalabile (--scale worker=N);
-# - nessuna porta del database esposta; API solo su 127.0.0.1;
+# - API e worker dalla stessa immagine; broker RabbitMQ; il worker ordinario è scalabile (--scale worker=N);
+# - nessuna porta di database o broker esposta; API solo su 127.0.0.1;
 # - nessun segreto qui: la password arriva da un file env non versionato (vedi env.example).
 # Staging e produzione: residui finché non c'è un provider (DEC-17).
 name: hcm-${HCM_ENVIRONMENT:-dev}
@@ -14,8 +14,11 @@ x-app: &app
   environment:
     HCM_ENVIRONMENT: ${HCM_ENVIRONMENT:-dev}
     HCM_DATABASE_URL: postgresql://hcm:${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}@db:5432/hcm
+    HCM_BROKER_URL: amqp://hcm:${HCM_BROKER_PASSWORD:?imposta HCM_BROKER_PASSWORD nel file env}@broker:5672//
   depends_on:
     db:
+      condition: service_healthy
+    broker:
       condition: service_healthy
   read_only: true
   tmpfs: [/tmp]
@@ -41,19 +44,45 @@ services:
     restart: unless-stopped
     networks: [interna]
 
+  broker:
+    image: rabbitmq:4.1@sha256:262303a19da42685096e394502f658642b030d4f30359f4c6b8b1241c8241bab # 4.1.8
+    environment:
+      RABBITMQ_DEFAULT_USER: hcm
+      RABBITMQ_DEFAULT_PASS: ${HCM_BROKER_PASSWORD:?imposta HCM_BROKER_PASSWORD nel file env}
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    restart: unless-stopped
+    networks: [interna]
+
   api:
     <<: *app
     ports:
       - "127.0.0.1:${HCM_API_PORT:-8000}:8000"
 
+  # Pool riservato alle urgenze (W-ARC-007): consuma solo p1, non viene mai occupato da P2-P4.
+  worker-urgente:
+    <<: *app
+    command: ["celery", "-A", "hcm_backend.jobs", "worker", "-Q", "p1", "-c", "2", "-P", "threads",
+              "-n", "urgente@%h", "--without-gossip", "--without-mingle", "--loglevel", "INFO"]
+    healthcheck:
+      disable: true
+
+  # Pool ordinario, scalabile (--scale worker=N): consuma p2, p3, p4 insieme (nessuna coda affamata).
   worker:
     <<: *app
-    command: ["python", "-m", "hcm_backend.worker", "--loop", "heartbeat", "--every", "30"]
+    command: ["celery", "-A", "hcm_backend.jobs", "worker", "-Q", "p2,p3,p4", "-c", "2", "-P", "threads",
+              "-n", "ordinario@%h", "--without-gossip", "--without-mingle", "--loglevel", "INFO"]
     healthcheck:
       disable: true
 
 volumes:
   pgdata:
+  rabbitmqdata:
 
 networks:
   interna:

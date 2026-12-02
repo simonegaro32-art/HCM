@@ -18,19 +18,23 @@ import pytest
 from psycopg import sql
 
 ADMIN_DSN = os.environ.get("HCM_PG_ADMIN_DSN")
+BROKER_URL = os.environ.get("HCM_BROKER_URL")
+NEEDS = {
+    "db": (ADMIN_DSN, "HCM_DB_REQUIRED", "HCM_PG_ADMIN_DSN"),
+    "broker": (BROKER_URL, "HCM_BROKER_REQUIRED", "HCM_BROKER_URL"),
+}
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if ADMIN_DSN:
-        return
-    required = os.environ.get("HCM_DB_REQUIRED") == "1"
-    for item in items:
-        if "db" in item.keywords:
-            if required:
-                raise pytest.UsageError(
-                    "HCM_DB_REQUIRED=1 ma HCM_PG_ADMIN_DSN assente: test DB non eseguibili"
-                )
-            item.add_marker(pytest.mark.skip(reason="HCM_PG_ADMIN_DSN assente: NOT_RUN"))
+    for marker, (value, required_var, name) in NEEDS.items():
+        if value:
+            continue
+        required = os.environ.get(required_var) == "1"
+        for item in items:
+            if marker in item.keywords:
+                if required:
+                    raise pytest.UsageError(f"{required_var}=1 ma {name} assente: test non eseguibili")
+                item.add_marker(pytest.mark.skip(reason=f"{name} assente: NOT_RUN"))
 
 
 @pytest.fixture(scope="session")

@@ -17,8 +17,9 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 1 | W-ARC-014 Continuous Delivery | [#15](https://github.com/simonegaro32-art/hcm/issues/15) | IMPLEMENTED (PR #16, unita dal titolare) | PASS per la parte CI; residui sotto |
 | 1 | W-ARC-002 Stack backend | [#18](https://github.com/simonegaro32-art/hcm/issues/18) | IMPLEMENTED (PR #19, unita dal titolare: elenco librerie approvato) | PASS per contratto, API e worker (CI PR #19); DB reale NOT_RUN |
 | 2 | W-ARC-013 Distribuzione containerizzata | [#20](https://github.com/simonegaro32-art/hcm/issues/20) | IMPLEMENTED (PR #21, unita dal titolare) | PASS per la parte locale/CI; residui sotto |
-| 2 | W-ARC-017 Integrità del database | [#22](https://github.com/simonegaro32-art/hcm/issues/22) | IN_REVIEW | NOT_RUN (locale PASS) |
-| 3–6 | Altri 11 W | — | NOT_STARTED | NOT_RUN |
+| 2 | W-ARC-017 Integrità del database | [#22](https://github.com/simonegaro32-art/hcm/issues/22) | IMPLEMENTED (PR #23, unita dal titolare) | PASS nel perimetro M02 (CI: 30 passed, 8 su PostgreSQL) |
+| 3 | W-ARC-007 Code e priorità dei job | [#24](https://github.com/simonegaro32-art/hcm/issues/24) | IN_REVIEW | NOT_RUN (locale PASS) |
+| 3–6 | Altri 10 W | — | NOT_STARTED | NOT_RUN |
 
 ## Controllo di sicurezza delle librerie, 2026-12-02
 
@@ -204,3 +205,44 @@ PostgreSQL 16.16 in container (stesso digest della CI): backend 30 passed (8 tes
 |---|---|---|
 | Conferme concorrenti sullo **stesso mezzo** e import turno incompatibile | Mezzi, turni, visite e import Excel sono dominio (M05–M08); qui il meccanismo è provato su tabelle tecniche | W di dominio |
 | Ruolo applicativo distinto dal proprietario dello schema | In M02 il ruolo di prova è proprietario con RLS forzata; ruoli separati con M03 | M03 |
+
+## W-ARC-007 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-007
+requisiti: [REQ-ARC-007]
+accettazione: [CA-ARC-007-01]
+riferimenti:
+  - HCM-02 REQ-ARC-007 (P1 urgenze ... P4 statistiche)
+  - HCM-05 §8 ARC-DES-012 (Celery/RabbitMQ, stato in PostgreSQL, pool dedicati), ARC-DES-013 (semantica job)
+  - HCM-05 r.387 ARCH-VAL-002, r.394 ARCH-VAL-009
+perimetro_scrittura: [backend/, infrastructure/compose/, scripts/ci/, .github/workflows/ci.yml,
+  project/dependencies.toml, project/tools-register.yaml, docs/m02/, HANDOFF.md]
+prove_previste:
+  - 16 job P4 in corso, P1 completato in meno di 2 s; P2 completato prima della fine dei P4; tutti i P4 completati
+  - stessa chiave due volte e due consegne duplicate: un solo job, una sola esecuzione
+  - errori transitori ritentati fino al successo o al massimo; errore permanente non ritentato
+  - job di un worker caduto (lease scaduta) ripreso una sola volta da riconcilia()
+tbd_bloccanti: []
+rischi:
+  - 13 librerie di Celery senza firma di provenienza (scelta del titolare, eccezioni Scorecard da registrare)
+  - soglie di capacità provvisorie (TBD-17): 2 slot urgenti e 2 ordinari per istanza in Compose
+piano:
+  - migrazione 0002 tec_job (RLS forzata, deduplica per tenant/tipo/chiave, lease)
+  - hcm_backend.jobs: invia, pubblica, esegui (presa atomica), riconcilia; il messaggio porta solo id e tenant
+  - Compose: broker RabbitMQ, worker-urgente (p1) e worker ordinario scalabile (p2,p3,p4)
+  - CI: RabbitMQ nel job backend-checks, test broker obbligatori
+```
+
+### Evidenze locali, 2026-12-02
+
+RabbitMQ 4.1.8 e PostgreSQL 16.16 in container: backend 36 passed (6 test delle code con worker Celery reali in processi separati, come in produzione). Prova compose 5/5 PASS con broker e due pool di worker.
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| Soglie di capacità e numero di slot definitivi | Valori provvisori (TBD-17), da calibrare con carichi reali | Benchmark dopo M03 / M06 |
+| Riconciliazione di tutti i tenant in un solo passaggio | Con la RLS forzata serve un ruolo di manutenzione dedicato | M03 |
+| Pubblicazione tramite outbox con relay | Oggi il job si pubblica dopo il commit e la riconciliazione recupera le pubblicazioni perse | W-ARC-008 (outbox e realtime) |

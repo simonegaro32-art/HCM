@@ -420,3 +420,141 @@ ambito = "runtime"
 funzione = "Escape dei testi per Mako (transitiva)"
 alternative = "nessuna: richiesta da Mako"
 approvazione = "W-ARC-017, PR del titolare"
+
+# --- W-ARC-007 (code dei job: Celery e dipendenze; scelta del titolare 2026-12-02)
+
+[[pacchetto]]
+nome = "amqp"
+versione = "5.4.2"
+repository = "github.com/celery/py-amqp"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Client AMQP di Kombu (transitiva)"
+alternative = "nessuna: richiesta da Kombu"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+
+[[pacchetto]]
+nome = "billiard"
+versione = "4.3.2"
+repository = "github.com/celery/billiard"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Pool di processi di Celery (transitiva)"
+alternative = "nessuna: richiesta da Celery"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+
+[[pacchetto]]
+nome = "celery"
+versione = "5.7.0"
+repository = "github.com/celery/celery"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Code dei job con RabbitMQ (HCM-05 ARC-DES-012, vigente)"
+alternative = "coda su PostgreSQL scritta in casa (scartata dal titolare il 2026-12-02); Dramatiq"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+
+[[pacchetto]]
+nome = "click-didyoumean"
+versione = "0.3.1"
+repository = "github.com/click-contrib/click-didyoumean"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Suggerimenti nella riga di comando di Celery (transitiva)"
+alternative = "nessuna: richiesta da Celery"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; dipendenza obbligatoria di Celery, usata solo dalla riga di comando dei worker, mai dall'API"
+
+[[pacchetto]]
+nome = "click-plugins"
+versione = "1.1.1.2"
+repository = "github.com/click-contrib/click-plugins"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Plugin della riga di comando di Celery (transitiva)"
+alternative = "nessuna: richiesta da Celery"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Scorecard 2.2 (2026-12-02): dipendenza obbligatoria di Celery, usata solo dalla riga di comando dei worker; progetto archiviato e stabile, codice minimo; hash bloccato"
+
+[[pacchetto]]
+nome = "click-repl"
+versione = "0.4.1"
+repository = "github.com/click-contrib/click-repl"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Shell interattiva di Celery (transitiva)"
+alternative = "nessuna: richiesta da Celery"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; dipendenza obbligatoria di Celery, shell interattiva mai avviata in produzione"
+
+[[pacchetto]]
+nome = "kombu"
+versione = "5.7.0"
+repository = "github.com/celery/kombu"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Messaggistica di Celery verso RabbitMQ (transitiva)"
+alternative = "nessuna: richiesta da Celery"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+
+[[pacchetto]]
+nome = "prompt-toolkit"
+versione = "3.0.53"
+repository = "github.com/prompt-toolkit/python-prompt-toolkit"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Terminale interattivo per click-repl (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Scorecard 4.7 (2026-12-02): richiesto da click-repl (Celery), usato solo dalla shell interattiva mai avviata in produzione"
+
+[[pacchetto]]
+nome = "python-dateutil"
+versione = "2.9.0.post0"
+repository = "github.com/dateutil/dateutil"
+licenza = "Apache-2.0 AND BSD-3-Clause"
+ambito = "runtime"
+funzione = "Date e fusi orari per Celery (transitiva)"
+alternative = "nessuna: richiesta da Celery"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+
+[[pacchetto]]
+nome = "six"
+versione = "1.17.0"
+repository = "github.com/benjaminp/six"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Compatibilità Python 2/3 per python-dateutil (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Scorecard 3.7 (2026-12-02): richiesto da python-dateutil (Celery); modulo maturo e stabile, un solo file; hash bloccato"
+
+[[pacchetto]]
+nome = "tzlocal"
+versione = "5.4.5"
+repository = "github.com/regebro/tzlocal"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Fuso orario locale per Celery (transitiva)"
+alternative = "nessuna: richiesta da Celery"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+eccezione_scorecard = "Scorecard 3.3 (2026-12-02): dipendenza obbligatoria di Celery per il fuso orario locale; piccolo e stabile; hash bloccato"
+
+[[pacchetto]]
+nome = "vine"
+versione = "5.1.0"
+repository = "github.com/celery/vine"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Promesse asincrone di Celery/Kombu (transitiva)"
+alternative = "nessuna: richiesta da Celery"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"
+
+[[pacchetto]]
+nome = "wcwidth"
+versione = "0.9.4"
+repository = "github.com/jquast/wcwidth"
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Larghezza dei caratteri per prompt-toolkit (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "W-ARC-007, scelta Celery del titolare (scheda 2026-12-02), PR del titolare"

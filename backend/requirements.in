@@ -4,3 +4,4 @@ uvicorn
 sqlalchemy[asyncio]
 psycopg[binary]
 alembic  # migrazioni versionate (W-ARC-017, HCM-10 INF-021)
+celery  # code dei job con RabbitMQ (W-ARC-007, HCM-05 ARC-DES-012)
