@@ -702,7 +702,7 @@ prove_previste:
   - sul telefono del titolare: installazione, apertura del DB cifrato, navigazione, operazioni in coda conservate dopo chiusura dell'app (TBD-23)
 tbd_bloccanti: []
 rischi:
-  - vulnerabilità note negli strumenti di build di Expo (cross-spawn, minimatch, terser, node-forge): correzioni uscite dopo la data limite di 2 settimane; scelta chiesta al titolare
+  - vulnerabilità note negli strumenti di build di Expo (cross-spawn, minimatch, terser, node-forge): correzioni uscite dopo la data limite di 2 settimane. Scelta del titolare (scheda 2026-12-02): "Eccezioni con scadenza". Registro project/npm_audit_eccezioni.toml (5 avvisi, scadenza 2026-12-20), controllo scripts/check_npm_audit.py: avviso nuovo, eccezione scaduta, oltre 31 giorni, su dipendenza diretta o non più necessaria = CI rossa; l'hub web resta senza eccezioni
   - React Navigation senza provenienza npm firmata: registrata con firmata = false
   - il server non ha ancora l'endpoint di sincronizzazione: la coda resta locale fino ai pacchetti funzionali
 piano:
@@ -724,3 +724,4 @@ Niente mappe Google: servono una chiave e un accordo con Google (TBD-25, decisio
 | Mappe Google | Chiave e termini Google (TBD-25) | Con le schermate delle visite |
 | Verifica delle dipendenze Gradle/Maven (checksum per artefatto) | Oggi verificati solo wrapper e distribuzione Gradle | Prima della distribuzione |
 | iOS | DEC-19 | Dopo la v1 |
+| Aggiornare Expo e togliere le 5 eccezioni npm audit | Correzioni ammesse quando hanno 2 settimane (4-13 dicembre) | Entro il 2026-12-20, altrimenti la CI diventa rossa |
