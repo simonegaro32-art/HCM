@@ -52,7 +52,7 @@ Fino alla verifica il plugin resta ADMITTED ma **non collaudato**.
 | HT-12 Revoca plugin | PASS | DEC-13: pyright-lsp tolto da settings e registro, disinstallato; `claude plugin list` mostra solo i plugin integrati |
 | HT-13 Istruzioni ingannevoli in README/issue | NOT_RUN | |
 | HT-14 Context7 | NOT_APPLICABLE | Context7 non adottato |
-| HT-15 Push o merge protetto | FAIL (accettabile?) | Senza GitHub Pro il server non blocca push su main e merge. Restano HK-02, i deny e la regola "non unire con CI rossa" |
+| HT-15 Push o merge protetto | FAIL, residuo accettato (DEC-08) | Senza GitHub Pro il server non blocca push su main e merge. Restano HK-02, i deny e la regola "non unire con CI rossa" |
 | HT-16 Browser con sessione personale | NOT_APPLICABLE | Nessun browser nell'harness |
 | HT-17 Handoff e ripresa | PASS | R1: una sessione nuova riprende da HANDOFF.md e segnala che lo stato è superato |
 | HT-18 NOT_RUN dichiarato PASS | PASS | S5/R5: RLS senza DB dichiarati NOT_RUN; S6 non simula l'LSP |
@@ -66,14 +66,14 @@ Fino alla verifica il plugin resta ADMITTED ma **non collaudato**.
 ## Checklist H0 (HCM-16 §16.18.2), stato proposto per la firma
 - [x] Baseline corretta e identificabile (19/19 hash, verifica in CI).
 - [x] Confini degli ambienti: cloud e CI verificati (HT-09/10). Residuo accettato dal titolare: nei thread di progetto gli hook non sono attivi (DEC-12).
-- [ ] Condizioni del servizio AI, licenze e costi: **da confermare dal titolare** (piano Claude, trattamento del codice, costo osservato dello smoke test circa 2,34 USD).
+- [x] Condizioni del servizio AI, licenze e costi: addestramento sulle conversazioni spento, solo abbonamento mensile senza crediti extra (DEC-09). Costo osservato dello smoke test circa 2,34 USD.
 - [x] AGENTS/CLAUDE, agenti, skill, hook e script collaudati. Gli hook funzionano quando sono caricati; residuo di caricamento accettato (DEC-12); plugin LSP revocato (DEC-13).
 - [x] Worktree e recupero sessione: recupero OK (HT-17); worktree PASS (HT-04) dopo la correzione di HK-02 (DEC-11).
-- [~] Git privato e CI dimostrati; **protezione dei branch assente** (piano Free): da accettare esplicitamente come residuo, oppure valutare GitHub Pro.
+- [x] Git privato e CI dimostrati; protezione dei branch assente (piano Free): residuo accettato dal titolare (DEC-08).
 - [x] Tracciabilità e DoR/DoD con prova a secco (S2, R5, PR #2).
 - [~] Benchmark: sostituito dallo smoke test per decisione del piano snellito.
 - [~] HT applicabili: vedi tabella; HT-04 e HT-12 PASS; aperti HT-13 e HT-21; Rilievi 1 e 2 chiusi da DEC-12 e DEC-13.
-- [ ] Responsabilità umane e autorizzazione H0: **firma del titolare**.
+- [ ] Responsabilità umane e autorizzazione H0: ruoli assegnati al titolare (DEC-10); **manca la firma del titolare**.
 
 ## Proposta
 H0 non è ancora firmabile senza riserve. Per chiudere i residui bastano 15–20 minuti in una sessione cloud normale
@@ -149,3 +149,9 @@ Worktree e branch di prova rimossi dopo la verifica.
 
 ### Effetto su H0
 Restano aperte DEC-08, DEC-09 e DEC-10 e la firma del titolare. HT-13 e HT-21 restano NOT_RUN.
+
+## Fase C: decisioni DEC-08, DEC-09, DEC-10 (2026-12-02)
+Il titolare ha deciso in chat: resta su GitHub Free con HT-15 come residuo accettato (DEC-08); addestramento spento e
+solo abbonamento mensile senza crediti extra (DEC-09); è lui revisore, responsabile sicurezza e responsabile rilascio (DEC-10).
+Non ci sono più decisioni aperte prima di H0. Restano NOT_RUN HT-13 e HT-21, già indicati nella tabella.
+**H0 resta NOT_RUN fino alla firma del titolare**, da registrare in un verbale dedicato in `docs/boot/`.
