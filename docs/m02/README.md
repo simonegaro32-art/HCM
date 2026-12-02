@@ -22,8 +22,9 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-ARC-001 Monolite modulare e worker | [#26](https://github.com/simonegaro32-art/hcm/issues/26) | IMPLEMENTED (PR #27, unita dall'agente, DEC-14) | PASS nel perimetro M02 (CI PR #27) |
 | 3 | W-ARC-012 Osservabilità | [#28](https://github.com/simonegaro32-art/hcm/issues/28) | IMPLEMENTED (PR #29, unita dal titolare: 2 librerie, 2 immagini) | PASS nel perimetro M02 (CI PR #29) |
 | 4 | W-ARC-011 Cache selettiva | [#30](https://github.com/simonegaro32-art/hcm/issues/30) | IMPLEMENTED (PR #31, unita dall'agente, DEC-14) | PASS nel perimetro M02 (CI PR #31) |
-| 4 | W-ARC-016 Adattatori integrazioni | [#32](https://github.com/simonegaro32-art/hcm/issues/32) | IN_REVIEW | NOT_RUN (locale PASS) |
-| 4–6 | Altri 6 W | — | NOT_STARTED | NOT_RUN |
+| 4 | W-ARC-016 Adattatori integrazioni | [#32](https://github.com/simonegaro32-art/hcm/issues/32) | IMPLEMENTED (PR #33, unita dall'agente, DEC-14) | PASS nel perimetro M02 (CI PR #33) |
+| 4 | W-ARC-008 Aggiornamenti in tempo reale | [#34](https://github.com/simonegaro32-art/hcm/issues/34) | IN_REVIEW | NOT_RUN (locale PASS) |
+| 4–6 | Altri 5 W | — | NOT_STARTED | NOT_RUN |
 
 ## Controllo di sicurezza delle librerie, 2026-12-02
 
@@ -417,3 +418,50 @@ Backend 64 passed con PostgreSQL e RabbitMQ reali (7 nuovi test di W-ARC-016); t
 | Credenziali centralizzate nella gestione segreti | Arriva con W-SEC-014 | W-SEC-014 |
 | Metriche dei provider chiamati dai worker | Metriche multiprocesso nei worker (residuo W-ARC-012) | M03 |
 | Soglie di costo e di allarme definitive | Dipendono da quote e prezzi reali | Con il provider |
+
+## W-ARC-008 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-008
+requisiti: [REQ-ARC-008]
+accettazione: [CA-ARC-008-01]
+riferimenti:
+  - HCM-02 REQ-ARC-008 (REST, WebSocket, outbox, catch-up REST, canali autorizzati, dedup e revoche)
+  - HCM-05 §7 ARC-DES-015 (fan-out a tutte le repliche, handshake autenticato, Origin, autorizzazione per sottoscrizione); §18 ARCH-VAL-008/010
+  - HCM-08 API-022 (outbox, dedup per id, nessun ordine globale), API-023 (/api/v1/ws, subscribed/event/scope_changed/resync_required/error)
+perimetro_scrittura: [backend/, project/dependencies.toml, docs/m02/, HANDOFF.md]
+prove_previste:
+  - WebSocket chiuso mentre arrivano due conferme; riconnessione con cursore: i due eventi mancanti, in ordine, nessun duplicato
+  - relay caduto dopo la pubblicazione (righe ripubblicate): nessun duplicato al client
+  - recupero REST con cursore; 401 senza ticket, 403 per ambito non autorizzato
+  - altro tenant non riceve eventi; messaggio pubblico senza payload
+  - ambito revocato: scope_changed e nessun altro evento; sessione revocata: canale chiuso, ticket rifiutato
+  - handshake: Origin estraneo e ticket mancante rifiutati
+  - fan-out: due repliche ricevono entrambe lo stesso evento (code esclusive su scambio fanout)
+tbd_bloccanti: []
+rischi:
+  - nessun account reale prima di M03: l'autorizzazione predefinita rifiuta tutto, i test usano un'autorizzazione di prova
+  - relay per tenant (come riconcilia): il passaggio su tutti i tenant richiede il ruolo di manutenzione (M03)
+piano:
+  - migrazione 0003: ambito e indice cursore su tec_outbox
+  - realtime.py: Evento pubblico senza payload, relay outbox→broker con conferma, Ricevitore fanout per replica, Hub con dedup e autorizzazione rivalutata a ogni consegna
+  - API: /api/v1/ws e GET /api/v1/eventi (contratto OpenAPI aggiornato)
+  - libreria websockets 17.4 (firmata) per uvicorn, implementazione sans-I/O
+```
+
+Nuova libreria `websockets` e registro dipendenze: PR del titolare (DEC-16).
+
+### Evidenze locali, 2026-12-02
+
+Backend 70 passed con PostgreSQL e RabbitMQ reali (6 nuovi test di W-ARC-008 con API uvicorn reale e client WebSocket). Prova compose: tutte le verifiche PASS.
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| Ticket e ambiti reali (sede, operatore), audience_policy | Account, ruoli e sedi arrivano in M03 | M03 |
+| Relay eseguito di continuo su tutti i tenant | Serve il ruolo di manutenzione (come riconcilia) | M03 |
+| Push FCM in turno (ARCH-VAL-014) | Nessun account Firebase (TBD-25); solo adattatore finto | Con il provider |
+| Limiti di connessioni e messaggi, backpressure | Valori da misurare (TBD-25) | Prove di carico M06 |
+| Invalidazione automatica della cache dagli eventi (residuo W-ARC-011) | Collegamento Hub → CacheLocale quando la cache servirà dati reali | M03 |
