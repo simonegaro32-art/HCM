@@ -1,0 +1,257 @@
+"""Aggiornamenti in tempo reale (W-ARC-008, REQ-ARC-008; HCM-05 ARC-DES-015; HCM-08 API-022/023).
+
+Flusso: scrittura di dominio + riga di outbox nello stesso commit → relay (pubblica sul broker con
+conferma, poi segna la riga) → scambio fanout "hcm.eventi" (ogni replica API riceve tutto) → Hub della
+replica → WebSocket dei client autorizzati per quel tenant e ambito.
+
+- PostgreSQL resta l'autorità: il client che perde la connessione recupera con il cursore (id
+  dell'outbox), via WebSocket (`subscribe` con `dopo`) o REST. Nessun ordine globale garantito.
+- Deduplica: un evento già inviato su una connessione (id ≤ ultimo inviato) non si rinvia; un relay
+  caduto dopo la pubblicazione e prima della marcatura produce solo duplicati innocui.
+- Autorizzazione rivalutata a ogni consegna: con ambito revocato arriva `scope_changed` e nessun
+  altro evento; con sessione revocata la connessione si chiude.
+- Il messaggio pubblico non contiene payload: solo id, tipo, aggregato, versione e ora.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Protocol
+
+from kombu.connection import Connection
+from kombu.entity import Exchange, Queue
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.ext.asyncio import AsyncEngine
+from starlette.websockets import WebSocket
+
+from hcm_backend import osservabilita
+from hcm_backend.db import sync_url
+
+SCAMBIO = Exchange("hcm.eventi", type="fanout", durable=True)
+LIMITE_RECUPERO = 500
+
+
+@dataclass(frozen=True)
+class Evento:
+    id: int
+    tenant_id: uuid.UUID
+    ambito: str
+    tipo: str
+    aggregato_id: uuid.UUID
+    versione: int | None
+    creato_il: datetime
+
+    def pubblico(self) -> dict[str, Any]:
+        return {
+            "kind": "event",
+            "event_id": str(self.id),
+            "event_type": self.tipo,
+            "aggregate_id": str(self.aggregato_id),
+            "aggregate_version": self.versione,
+            "occurred_at": self.creato_il.isoformat(),
+        }
+
+    def messaggio(self) -> dict[str, Any]:
+        return {**self.pubblico(), "tenant_id": str(self.tenant_id), "ambito": self.ambito}
+
+    @classmethod
+    def da_messaggio(cls, m: dict[str, Any]) -> Evento:
+        return cls(
+            id=int(m["event_id"]),
+            tenant_id=uuid.UUID(m["tenant_id"]),
+            ambito=str(m["ambito"]),
+            tipo=str(m["event_type"]),
+            aggregato_id=uuid.UUID(m["aggregate_id"]),
+            versione=m.get("aggregate_version"),
+            creato_il=datetime.fromisoformat(m["occurred_at"]),
+        )
+
+    @classmethod
+    def da_riga(cls, r: Any) -> Evento:
+        payload = r.payload if isinstance(r.payload, dict) else json.loads(r.payload)
+        return cls(r.id, r.tenant_id, r.ambito, r.tipo, r.aggregato_id, payload.get("versione"), r.creato_il)
+
+
+_COLONNE = "id, tenant_id, ambito, tipo, aggregato_id, payload, creato_il"
+
+
+async def eventi_dopo(
+    engine: AsyncEngine, tenant_id: uuid.UUID, ambito: str, dopo: int, limite: int = LIMITE_RECUPERO
+) -> list[Evento]:
+    """Eventi committati del tenant e dell'ambito con id maggiore del cursore (recupero)."""
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": str(tenant_id)})
+        rows = await conn.execute(
+            text(f"SELECT {_COLONNE} FROM tec_outbox WHERE ambito = :a AND id > :d ORDER BY id LIMIT :l"),  # noqa: S608
+            {"a": ambito, "d": dopo, "l": limite},
+        )
+        return [Evento.da_riga(r) for r in rows]
+
+
+# --- Relay: outbox → broker ---------------------------------------------------------------------
+
+_ENGINES: dict[str, Engine] = {}
+
+
+def _engine(dsn: str) -> Engine:
+    if dsn not in _ENGINES:
+        _ENGINES[dsn] = create_engine(sync_url(dsn), pool_pre_ping=True)
+    return _ENGINES[dsn]
+
+
+def relay(dsn: str, tenant_id: uuid.UUID, broker_url: str, limite: int = 100) -> int:
+    """Pubblica gli eventi non ancora pubblicati del tenant e li segna. Restituisce quanti.
+
+    Pubblicazione con conferma del broker dentro la transazione: se il broker rifiuta, nulla è segnato;
+    se il processo cade dopo la pubblicazione, l'evento si ripubblica e i consumatori lo deduplicano.
+    """
+    with _engine(dsn).begin() as conn:
+        conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": str(tenant_id)})
+        rows = conn.execute(
+            text(
+                f"SELECT {_COLONNE} FROM tec_outbox WHERE pubblicato_il IS NULL "  # noqa: S608
+                "ORDER BY id LIMIT :l FOR UPDATE SKIP LOCKED"
+            ),
+            {"l": limite},
+        ).all()
+        if not rows:
+            return 0
+        eventi = [Evento.da_riga(r) for r in rows]
+        with Connection(broker_url, transport_options={"confirm_publish": True}) as broker:
+            producer = broker.Producer(serializer="json")
+            for e in eventi:
+                producer.publish(e.messaggio(), exchange=SCAMBIO, declare=[SCAMBIO], retry=True)
+        conn.execute(
+            text("UPDATE tec_outbox SET pubblicato_il = now() WHERE id = ANY(:ids)"),
+            {"ids": [e.id for e in eventi]},
+        )
+    osservabilita.log().info("realtime.relay", pubblicati=len(eventi))
+    return len(eventi)
+
+
+# --- Ricevitore: broker → Hub di questa replica ---------------------------------------------------
+
+
+class Ricevitore(threading.Thread):
+    """Consuma lo scambio fanout con una coda esclusiva per replica: ogni replica riceve ogni evento."""
+
+    def __init__(self, broker_url: str, callback: Callable[[dict[str, Any]], None]) -> None:
+        super().__init__(daemon=True, name="hcm-ricevitore-eventi")
+        self.broker_url, self.callback = broker_url, callback
+        self.coda = Queue(f"hcm.eventi.{uuid.uuid4().hex}", SCAMBIO, exclusive=True, auto_delete=True)
+        self.pronto = threading.Event()
+        self._stop = threading.Event()
+
+    def _ricevuto(self, body: Any, message: Any) -> None:
+        try:
+            self.callback(body)
+        finally:
+            message.ack()
+
+    def run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                with (
+                    Connection(self.broker_url) as conn,
+                    conn.Consumer([self.coda], callbacks=[self._ricevuto]),
+                ):
+                    self.pronto.set()
+                    while not self._stop.is_set():
+                        try:
+                            conn.drain_events(timeout=0.5)
+                        except TimeoutError:
+                            continue
+            except Exception as exc:  # broker giù: si riprova; gli eventi persi si recuperano col cursore
+                osservabilita.log().warning("realtime.ricevitore_errore", errore=exc.__class__.__name__)
+                self._stop.wait(1)
+
+    def ferma(self) -> None:
+        self._stop.set()
+
+
+# --- Autorizzazione e Hub ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Sessione:
+    id: str
+    tenant_id: uuid.UUID
+
+
+class Autorizzazione(Protocol):
+    def verifica_ticket(self, ticket: str) -> Sessione | None: ...
+
+    def consentito(self, sessione: Sessione, ambito: str) -> bool: ...
+
+
+class NessunaAutorizzazione:
+    """Predefinita finché non esistono account e ambiti reali (M03): rifiuta tutto."""
+
+    def verifica_ticket(self, ticket: str) -> Sessione | None:
+        return None
+
+    def consentito(self, sessione: Sessione, ambito: str) -> bool:
+        return False
+
+
+@dataclass(eq=False)
+class Connessione:
+    websocket: WebSocket
+    sessione: Sessione
+    ambiti: dict[str, int] = field(default_factory=dict)  # ambito → ultimo id inviato
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+class Hub:
+    def __init__(self, autorizzazione: Autorizzazione) -> None:
+        self.autorizzazione = autorizzazione
+        self.connessioni: set[Connessione] = set()
+
+    def aggiungi(self, websocket: WebSocket, sessione: Sessione) -> Connessione:
+        c = Connessione(websocket, sessione)
+        self.connessioni.add(c)
+        return c
+
+    def rimuovi(self, c: Connessione) -> None:
+        self.connessioni.discard(c)
+
+    async def invia(self, c: Connessione, evento: Evento) -> None:
+        """Chiamare con c.lock acquisito. Rivaluta l'autorizzazione e scarta i duplicati."""
+        if evento.ambito not in c.ambiti:
+            return
+        if not self.autorizzazione.consentito(c.sessione, evento.ambito):
+            del c.ambiti[evento.ambito]
+            await c.websocket.send_json({"kind": "scope_changed", "ambito": evento.ambito})
+            return
+        if evento.id <= c.ambiti[evento.ambito]:
+            return
+        await c.websocket.send_json(evento.pubblico())
+        c.ambiti[evento.ambito] = evento.id
+
+    async def consegna(self, evento: Evento) -> None:
+        for c in list(self.connessioni):
+            if c.sessione.tenant_id != evento.tenant_id or evento.ambito not in c.ambiti:
+                continue
+            try:
+                async with c.lock:
+                    await self.invia(c, evento)
+            except Exception:  # client già disconnesso: recupererà col cursore
+                self.rimuovi(c)
+
+    async def revoca(self, sessione_id: str) -> int:
+        chiuse = 0
+        for c in [c for c in self.connessioni if c.sessione.id == sessione_id]:
+            self.rimuovi(c)
+            try:
+                await c.websocket.send_json({"kind": "session_revoked"})
+                await c.websocket.close(code=1008)
+            except Exception:  # noqa: S110 (già chiusa)
+                pass
+            chiuse += 1
+        return chiuse

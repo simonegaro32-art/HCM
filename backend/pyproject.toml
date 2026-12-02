@@ -44,6 +44,6 @@ module = ["celery", "celery.*", "kombu", "kombu.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-module = ["hcm_backend.jobs", "hcm_backend.metriche"]
+module = ["hcm_backend.jobs", "hcm_backend.metriche", "hcm_backend.realtime"]
 disallow_untyped_calls = false
 disallow_untyped_decorators = false

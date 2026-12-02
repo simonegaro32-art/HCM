@@ -1,6 +1,66 @@
 {
   "components": {
     "schemas": {
+      "EventoPubblico": {
+        "description": "Evento senza payload (HCM-08 API-022/023): il client ricarica il dato autorevole via REST.",
+        "properties": {
+          "aggregate_id": {
+            "title": "Aggregate Id",
+            "type": "string"
+          },
+          "aggregate_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aggregate Version"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "kind": {
+            "const": "event",
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "event_id",
+          "event_type",
+          "aggregate_id",
+          "aggregate_version",
+          "occurred_at"
+        ],
+        "title": "EventoPubblico",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
       "Health": {
         "description": "Esito di un controllo di salute, senza dettagli interni.",
         "properties": {
@@ -23,6 +83,72 @@
         ],
         "title": "Health",
         "type": "object"
+      },
+      "PaginaEventi": {
+        "properties": {
+          "completo": {
+            "title": "Completo",
+            "type": "boolean"
+          },
+          "cursore": {
+            "title": "Cursore",
+            "type": "integer"
+          },
+          "eventi": {
+            "items": {
+              "$ref": "#/components/schemas/EventoPubblico"
+            },
+            "title": "Eventi",
+            "type": "array"
+          }
+        },
+        "required": [
+          "eventi",
+          "cursore",
+          "completo"
+        ],
+        "title": "PaginaEventi",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
       }
     }
   },
@@ -32,6 +158,82 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/eventi": {
+      "get": {
+        "description": "Recupero dopo una riconnessione: eventi dell'ambito con id maggiore del cursore.",
+        "operationId": "eventi_recupero",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ambito",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "title": "Ambito",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dopo",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Dopo",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaEventi"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Ticket non valido"
+          },
+          "403": {
+            "description": "Ambito non autorizzato"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Eventi",
+        "tags": [
+          "realtime"
+        ]
+      }
+    },
     "/health/live": {
       "get": {
         "description": "Il processo risponde.",
