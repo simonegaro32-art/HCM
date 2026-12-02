@@ -1,12 +1,13 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~01:10 (Roma), sessione cloud Claude Code.
+Ultimo aggiornamento: 2026-12-02 ~10:00 (Roma), sessione cloud Claude Code (riordino documentazione).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md`. Piano d'azione approvato il 2026-12-02: fasi A riordino, B residui H0, C decisioni e firma H0, D M01.
 
 ```yaml
-work_key: BOOT passi 3-6 del piano snellito
+work_key: BOOT passo 6 + fase A del piano d'azione (riordino documentazione)
 baseline_commit: 3b603f5        # commit iniziale su main
-branch: boot/harness-ci         # PR #1, da unire dal titolare se ci-ok è verde
+branch: claude/project-thread-djek2a   # PR di riordino; PR #1 (boot/harness-ci) da unire prima
 worktree: null
 requirements: []                # bootstrap: nessun REQ applicativo
 acceptance: []
@@ -20,10 +21,11 @@ checks:
   not_run: [HT-04 worktree, HT-12, HT-13, HT-21]
   failed: [S6 strumento LSP non disponibile, S1/S3 hook non eseguiti in una cartella non trusted]
 blocking_tbd: []
-open_decisions:
-  - HT-15 senza branch protection (piano Free): accettare il residuo o valutare GitHub Pro
-  - Condizioni del servizio AI e costi (smoke test circa 2,34 USD)
-next_action: "Il titolare rivede e unisce la PR #1 se ci-ok è verde. Poi, in una sessione cloud normale sul repo: verifica del contesto di avvio (Rilievo 1), strumento LSP (Rilievo 2) e HT-04; infine decisione su HT-15 e firma H0 (docs/boot/BOOT-10-11_Smoke_Test_e_Checklist_H0.md)."
+open_decisions:               # dettaglio in docs/DECISIONI.md
+  - DEC-08 HT-15 senza branch protection (piano Free): accettare il residuo o valutare GitHub Pro
+  - DEC-09 Condizioni del servizio AI, privacy dell'account e tetto di spesa (smoke test circa 2,34 USD)
+  - DEC-10 Ruoli umani (HTBD-09): titolare revisore, sicurezza e rilascio
+next_action: "Il titolare unisce la PR #1 e poi la PR di riordino (fase A). Poi (fase B), in una sessione cloud normale sul repo: verifica del contesto di avvio (Rilievo 1), strumento LSP (Rilievo 2) e HT-04; infine (fase C) decisioni DEC-08…10 e firma H0 (docs/boot/BOOT-10-11_Smoke_Test_e_Checklist_H0.md)."
 ```
 
 ## Stato BOOT (piano snellito in 6 passi)
@@ -38,6 +40,6 @@ next_action: "Il titolare rivede e unisce la PR #1 se ci-ok è verde. Poi, in un
 | 6 | Smoke test + firma H0 | Smoke test eseguito (5/6 PASS); checklist H0 pronta; firma del titolare NOT_RUN |
 
 ## Come riprendere
-1. Leggi questo file, `docs/boot/BOOT-04-05-09_Repo_CI_Configurazione.md` e `docs/boot/BOOT-10-11_Smoke_Test_e_Checklist_H0.md`.
+1. Leggi questo file, `docs/DECISIONI.md`, `docs/boot/BOOT-04-05-09_Repo_CI_Configurazione.md` e `docs/boot/BOOT-10-11_Smoke_Test_e_Checklist_H0.md`.
 2. Controlla PR aperte e CI: `gh api repos/simonegaro32-art/hcm/pulls?state=open`.
 3. Nessuna PR si unisce con `ci-ok` rosso. Il merge è del titolare.
