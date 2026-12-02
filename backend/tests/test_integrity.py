@@ -23,10 +23,10 @@ H = timedelta(hours=1)
 
 
 @pytest.fixture(scope="module")
-def migrated(app_dsn: str) -> Iterator[str]:
-    migrate.run(app_dsn, "upgrade", "head")
+def migrated(owner_dsn: str, app_dsn: str) -> Iterator[str]:
+    migrate.run(owner_dsn, "upgrade", "head")
     yield app_dsn
-    migrate.run(app_dsn, "downgrade", "base")
+    migrate.run(owner_dsn, "downgrade", "base")
 
 
 def with_engine[R](dsn: str, fn: Callable[[AsyncEngine], Awaitable[R]]) -> R:
@@ -53,13 +53,13 @@ def outbox_count(dsn: str, tenant: uuid.UUID, aggregato: uuid.UUID | None = None
         return int(row[0])
 
 
-def test_migrations_upgrade_downgrade_upgrade(app_dsn: str) -> None:
-    migrate.run(app_dsn, "upgrade", "head")
-    migrate.run(app_dsn, "downgrade", "base")
-    migrate.run(app_dsn, "upgrade", "head")
+def test_migrations_upgrade_downgrade_upgrade(owner_dsn: str, app_dsn: str) -> None:
+    migrate.run(owner_dsn, "upgrade", "head")
+    migrate.run(owner_dsn, "downgrade", "base")
+    migrate.run(owner_dsn, "upgrade", "head")
     with psycopg.connect(app_dsn) as conn:
         row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-    assert row == ("0004",)  # ultima migrazione
+    assert row == ("0005",)  # ultima migrazione
 
 
 def test_concurrent_confirmations_at_most_one_valid(migrated: str) -> None:

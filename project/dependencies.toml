@@ -11,6 +11,7 @@
 licenze_ammesse = [
   "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "PSF-2.0", "MPL-2.0",
   "LGPL-3.0-only", "LGPL-3.0-or-later",
+  "MIT-0",  # MIT senza obbligo di attribuzione, più permissiva della MIT (cffi, W-SEC-014)
 ]
 
 # Soglia OpenSSF Scorecard (0-10) sotto la quale serve eccezione_scorecard (scripts/check_supply_chain.py).
@@ -643,3 +644,45 @@ ambito = "runtime"
 funzione = "Client HTTP di botocore"
 alternative = "nessuna separata: segue boto3"
 approvazione = "W-ARC-010, dipendenza di boto3, PR del titolare"
+
+[[pacchetto]]
+nome = "argon2-cffi"
+versione = "25.1.0"
+repository = "github.com/hynek/argon2-cffi"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Hash delle password Argon2id (W-SEC-014; HCM-04 SEC-POL-008, Argon2id candidato)"
+alternative = "hashlib.scrypt (stdlib), algoritmo diverso da quello indicato dalla baseline"
+approvazione = "W-SEC-014, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "argon2-cffi-bindings"
+versione = "26.2.0"
+repository = "github.com/hynek/argon2-cffi-bindings"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Libreria C di riferimento Argon2 usata da argon2-cffi"
+alternative = "nessuna separata: segue argon2-cffi"
+approvazione = "W-SEC-014, dipendenza di argon2-cffi, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "cffi"
+versione = "2.1.1"
+repository = "github.com/python-cffi/cffi"
+licenza = "MIT-0"
+ambito = "runtime"
+funzione = "Interfaccia verso codice C per argon2-cffi-bindings"
+alternative = "nessuna separata: segue argon2-cffi"
+approvazione = "W-SEC-014, dipendenza di argon2-cffi, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "pycparser"
+versione = "3.12"
+repository = "github.com/eliben/pycparser"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Parser C usato da cffi"
+alternative = "nessuna separata: segue argon2-cffi"
+approvazione = "W-SEC-014, dipendenza di cffi, delega del titolare DEC-20"

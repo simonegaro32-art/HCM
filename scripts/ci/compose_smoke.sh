@@ -10,6 +10,8 @@
 # log JSON con correlation ID e senza password.
 # W-ARC-010 (CA-ARC-010-01): file pulito pubblicato, file EICAR in quarantena, link scaduto o alterato
 # rifiutato, rimozione coordinata di indice e storage (SeaweedFS e ClamAV veri).
+# W-SEC-014 (CA-SEC-014-01, parte locale/CI): PostgreSQL solo via TLS verificato, connessioni in chiaro o
+# verso un nome sbagliato rifiutate; runtime senza privilegi; rotazione della password senza perdita di dati.
 # Uso: HCM_IMAGE_TAG=ci scripts/ci/compose_smoke.sh   (richiede Docker con il plugin compose)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -25,9 +27,10 @@ printf 'HCM_ENVIRONMENT=ci\nHCM_DB_PASSWORD=%s\nHCM_BROKER_PASSWORD=%s\nHCM_API_
 printf 'HCM_ENVIRONMENT=ci-b\nHCM_DB_PASSWORD=%s\nHCM_BROKER_PASSWORD=%s\nHCM_API_PORT=18001\n' "$(rnd)" "$(rnd)" > "$ENV_B"
 for f in "$ENV_FILE" "$ENV_B"; do
   printf 'HCM_S3_ACCESS_KEY=%s\nHCM_S3_SECRET_KEY=%s\nHCM_FIRMA_ALLEGATI=%s\n' "$(rnd)" "$(rnd)" "$(rnd)" >> "$f"
+  printf 'HCM_DB_ADMIN_PASSWORD=%s\nHCM_DB_MIGRATOR_PASSWORD=%s\n' "$(rnd)" "$(rnd)" >> "$f"
 done
 dc() { docker compose -f "$FILE" --env-file "$ENV_FILE" "$@"; }
-psql_q() { dc exec -T db psql -U hcm -d hcm -tAc "$1"; }
+psql_q() { dc exec -T db psql -U postgres -d hcm -tAc "$1"; }
 
 wait_ready() {
   local port="$1"
@@ -40,6 +43,7 @@ wait_ready() {
 
 echo "== 1. avvio"
 dc up -d --wait db broker
+dc run --rm migrazioni
 dc up -d api worker worker-urgente
 wait_ready 18000
 echo "PASS: API pronta con database"
@@ -89,7 +93,7 @@ echo "PASS: ogni container ha limiti di CPU, memoria e processi"
 
 echo "== 4. ambienti separati"
 docker compose -f "$FILE" --env-file "$ENV_B" up -d --wait db
-found="$(docker compose -f "$FILE" --env-file "$ENV_B" exec -T db psql -U hcm -d hcm -tAc \
+found="$(docker compose -f "$FILE" --env-file "$ENV_B" exec -T db psql -U postgres -d hcm -tAc \
   "select count(*) from information_schema.tables where table_name = 'prova_persistenza'")"
 [ "$found" = "0" ] || { echo "FAIL: l'ambiente ci-b vede i dati di ci"; exit 1; }
 echo "PASS: l'ambiente ci-b ha un volume proprio"
@@ -139,7 +143,8 @@ api_logs="$(dc logs --no-log-prefix api)"
 grep -q '"correlation_id": "prova-smoke-0001"' <<<"$api_logs" || { echo "FAIL: correlation ID assente nei log API"; exit 1; }
 if grep -q '0f0f0f0f-1111' <<<"$api_logs"; then echo "FAIL: percorso con ID nei log API"; exit 1; fi
 tutti_logs="$(dc logs --no-log-prefix api worker worker-urgente metriche prometheus alertmanager)$allarmi"
-for var in HCM_DB_PASSWORD HCM_BROKER_PASSWORD; do
+for var in HCM_DB_PASSWORD HCM_DB_ADMIN_PASSWORD HCM_DB_MIGRATOR_PASSWORD HCM_BROKER_PASSWORD \
+           HCM_S3_SECRET_KEY HCM_FIRMA_ALLEGATI; do
   segreto="$(grep "^$var=" "$ENV_FILE" | cut -d= -f2)"
   if grep -qF "$segreto" <<<"$tutti_logs"; then echo "FAIL: $var presente nei log o negli allarmi"; exit 1; fi
 done
@@ -162,4 +167,30 @@ codice() { curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18000$1"; }
 [ "$(codice "$(url INFETTO)")" = "404" ] || { echo "FAIL: file infetto scaricabile"; exit 1; }
 [ "$(codice "$(url RIMOSSO)")" = "404" ] || { echo "FAIL: allegato rimosso scaricabile"; exit 1; }
 echo "PASS: via API link valido 200, scaduto/alterato 403, infetto/rimosso 404"
+echo "== 8. cifratura e segreti: TLS PostgreSQL, ruoli, rotazione della password"
+esito="$(dc exec -T api python - < scripts/ci/sicurezza_smoke.py)" || { echo "FAIL: prova sicurezza"; echo "$esito"; exit 1; }
+echo "$esito" | grep '^PASS'
+# Rotazione della password di hcm_app: nuova password nel DB e nel file env, API ricreata, dati intatti.
+prima="$(psql_q 'select count(*) from tec_allegato')"
+[ "$prima" -gt 0 ] || { echo "FAIL: nessun dato da conservare nella rotazione"; exit 1; }
+vecchia="$(grep '^HCM_DB_PASSWORD=' "$ENV_FILE" | cut -d= -f2)"
+nuova="$(rnd)"
+psql_q "alter role hcm_app password '$nuova'" >/dev/null
+sed -i "s/^HCM_DB_PASSWORD=.*/HCM_DB_PASSWORD=$nuova/" "$ENV_FILE"
+dc up -d api worker worker-urgente metriche   # tutti i servizi che usano hcm_app ricevono la nuova password
+wait_ready 18000
+[ "$(psql_q 'select count(*) from tec_allegato')" = "$prima" ] || { echo "FAIL: dati cambiati dopo la rotazione"; exit 1; }
+dc exec -T -e HCM_VECCHIA="$vecchia" api python -c '
+import os, psycopg
+from urllib.parse import urlsplit
+u = urlsplit(os.environ["HCM_DATABASE_URL"])
+vecchia = os.environ["HCM_VECCHIA"]
+url = u._replace(netloc=f"{u.username}:{vecchia}@{u.hostname}:{u.port}").geturl()
+try:
+    psycopg.connect(url, connect_timeout=5).close()
+except psycopg.OperationalError:
+    raise SystemExit(0)
+raise SystemExit("vecchia password ancora valida")
+' || { echo "FAIL: la vecchia password di hcm_app funziona ancora"; exit 1; }
+echo "PASS: password di hcm_app ruotata, API di nuovo pronta, dati intatti, vecchia password rifiutata"
 echo "Prova compose: tutte le verifiche PASS"
