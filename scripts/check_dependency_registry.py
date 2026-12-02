@@ -5,6 +5,7 @@ Senza opzioni: ogni pacchetto fissato (`nome==versione`) nei lockfile elencati i
 project/dependencies.toml deve essere registrato con la stessa versione e una licenza ammessa.
 Con --installed: confronta anche la licenza dichiarata nei metadati dei pacchetti installati
 nell'ambiente corrente (solo quelli registrati), se i metadati la esprimono in SPDX.
+La licenza può essere un'espressione SPDX: ogni identificatore deve essere ammesso.
 Nessuna rete. Exit 0 = conforme, 1 = difformità, 2 = registro illeggibile.
 """
 from __future__ import annotations
@@ -19,6 +20,11 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "project" / "dependencies.toml"
 PIN = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*==\s*([^\s;\\#]+)")
 FIELDS = ("nome", "versione", "licenza", "ambito", "funzione", "alternative", "approvazione")
+
+
+def license_ids(expr: str) -> list[str]:
+    """Identificatori SPDX di un'espressione (es. "MIT AND PSF-2.0", "(Apache-2.0 OR BSD-2-Clause)")."""
+    return [t for t in re.split(r"[\s()]+", expr) if t and t not in ("AND", "OR", "WITH")]
 
 
 def norm(name: str) -> str:
@@ -50,8 +56,11 @@ def check(root: Path, reg: dict) -> list[str]:
             continue
         if e["ambito"] not in ("dev", "runtime"):
             errors.append(f"registro: {label} ambito '{e['ambito']}' non valido (dev | runtime)")
-        if e["licenza"] not in allowed:
-            errors.append(f"registro: {label} licenza '{e['licenza']}' non ammessa")
+        bad = [lic for lic in license_ids(e["licenza"]) if lic not in allowed] or (
+            [] if license_ids(e["licenza"]) else [e["licenza"]]
+        )
+        if bad:
+            errors.append(f"registro: {label} licenza '{', '.join(bad)}' non ammessa")
         key = norm(e["nome"])
         if key in entries:
             errors.append(f"registro: {label} registrato due volte")
