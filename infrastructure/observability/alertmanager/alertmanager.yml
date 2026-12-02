@@ -1,0 +1,11 @@
+# Alertmanager per dev/CI (W-ARC-012). Nessun canale di notifica esterno: il ricevitore reale
+# (email, chat) è una scelta del titolare da fare con il provider (DEC-17). Gli allarmi restano
+# consultabili dall'API di Alertmanager sulla rete interna.
+route:
+  receiver: nessuno
+  group_by: [alertname, coda]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+receivers:
+  - name: nessuno

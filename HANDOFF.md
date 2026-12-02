@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~12:45 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, W-ARC-007 unito, W-ARC-001 in review). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~12:45 (Roma), sessione cloud Claude Code (M02: ondate 1-2 chiuse, W-ARC-007 e W-ARC-001 uniti, W-ARC-012 in review). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-001          # M02 ondata 3, issue #26; W-ARC-007 unito (PR #25)
+work_key: W-ARC-012          # M02 ondata 3, issue #28; W-ARC-001 unito (PR #27)
 milestone: M02
-baseline_commit: 0a67f3c     # main dopo PR #25
+baseline_commit: 51b7da6     # main dopo PR #27
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-001]
-acceptance: [CA-ARC-001-01]
-implementation_state: IN_REVIEW   # nessun file di governance: unibile dall'agente con CI verde
-verification_state: NOT_RUN       # locale: 39 passed con RabbitMQ e PostgreSQL, compose PASS
-changed_files: [infrastructure/compose/*, scripts/ci/compose_smoke.sh, backend/tests/*, docs/m02/README.md, HANDOFF.md]
+requirements: [REQ-ARC-012]
+acceptance: [CA-ARC-012-01]
+implementation_state: IN_REVIEW   # 2 librerie e 2 immagini nuove: la unisce il titolare
+verification_state: NOT_RUN       # locale: 52 passed, compose PASS con allarmi
+changed_files: [backend/*, infrastructure/compose/*, infrastructure/observability/*, scripts/ci/compose_smoke.sh, project/dependencies.toml, project/tools-register.yaml, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [backend 39 passed locale, compose_smoke PASS, ruff, mypy strict]
-  not_run: [CI della PR]
+  executed: [backend 52 passed locale, compose_smoke PASS, promtool, ruff, mypy strict, contratto invariato, registro 51 voci]
+  not_run: [CI della PR (Scorecard di structlog e prometheus-client)]
   failed: []
 blocking_tbd: []
-open_decisions: []
-next_action: "Dopo il merge di W-ARC-001: W-ARC-012 (osservabilità), poi ondata 4."
+open_decisions: [portata W-ARC-012 (scheda posta; procedo con la consigliata)]
+next_action: "Dopo il merge del titolare di W-ARC-012: ondata 4 (W-ARC-008, W-ARC-010, W-ARC-011, W-ARC-016)."
 ```
 
 ## Stato M01

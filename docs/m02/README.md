@@ -19,8 +19,9 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 2 | W-ARC-013 Distribuzione containerizzata | [#20](https://github.com/simonegaro32-art/hcm/issues/20) | IMPLEMENTED (PR #21, unita dal titolare) | PASS per la parte locale/CI; residui sotto |
 | 2 | W-ARC-017 Integrità del database | [#22](https://github.com/simonegaro32-art/hcm/issues/22) | IMPLEMENTED (PR #23, unita dal titolare) | PASS nel perimetro M02 (CI: 30 passed, 8 su PostgreSQL) |
 | 3 | W-ARC-007 Code e priorità dei job | [#24](https://github.com/simonegaro32-art/hcm/issues/24) | IMPLEMENTED (PR #25, unita dal titolare: 13 librerie e 6 eccezioni Scorecard) | PASS (CI PR #25 con RabbitMQ e PostgreSQL reali) |
-| 3 | W-ARC-001 Monolite modulare e worker | [#26](https://github.com/simonegaro32-art/hcm/issues/26) | IN_REVIEW | NOT_RUN (locale PASS) |
-| 3–6 | Altri 9 W | — | NOT_STARTED | NOT_RUN |
+| 3 | W-ARC-001 Monolite modulare e worker | [#26](https://github.com/simonegaro32-art/hcm/issues/26) | IMPLEMENTED (PR #27, unita dall'agente, DEC-14) | PASS nel perimetro M02 (CI PR #27) |
+| 3 | W-ARC-012 Osservabilità | [#28](https://github.com/simonegaro32-art/hcm/issues/28) | IN_REVIEW | NOT_RUN (locale PASS) |
+| 4–6 | Altri 8 W | — | NOT_STARTED | NOT_RUN |
 
 ## Controllo di sicurezza delle librerie, 2026-12-02
 
@@ -288,3 +289,49 @@ Backend 39 passed con PostgreSQL e RabbitMQ reali (3 nuovi test di W-ARC-001). P
 | Valori definitivi dei limiti di risorse | Dimensionamento TBD-25, dopo le misure | Benchmark M06 / staging |
 | Misura con carico concorrente realistico e solver vero | Oggi calcolo sintetico e richieste sequenziali | M06 (motore) e prove di carico HCM-14 |
 | Scala in staging (ARCH-VAL-022 completo) | Nessun provider in M02 (DEC-17) | M08 |
+
+## W-ARC-012 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-012
+requisiti: [REQ-ARC-012]
+accettazione: [CA-ARC-012-01]
+riferimenti:
+  - HCM-02 REQ-ARC-012 (stack OpenTelemetry/Prometheus/Grafana/Loki/Tempo/Alertmanager/Structlog; logging minimizzato)
+  - HCM-05 §15 ARC-DES-029 (correlation ID, niente contenuti personali, cardinalità controllata); §18 ARCH-VAL-020
+  - HCM-10 INF-023 (stack di riferimento), INF-006 (limiti, nessun endpoint tecnico pubblico)
+perimetro_scrittura: [backend/, infrastructure/compose/, infrastructure/observability/, scripts/ci/compose_smoke.sh,
+  project/dependencies.toml, project/tools-register.yaml, docs/m02/, HANDOFF.md]
+prove_previste:
+  - promtool: regole CodaBloccata, BackupFallito, BackupScaduto verificate su serie sintetiche
+  - Compose: pool urgente fermo + messaggio su p1 => allarme CodaBloccata (coda p1) in Alertmanager
+  - Compose: backup registrato come fallito => allarme BackupFallito in Alertmanager
+  - log JSON con correlation ID (API e job), rotta modello e non percorso con ID, nessuna password nei log e negli allarmi
+  - test: chiavi vietate rimosse, credenziali negli URL mascherate, ID di correlazione non validi sostituiti
+tbd_bloccanti: []
+rischi:
+  - soglie, intervalli e retention provvisori (TBD-25)
+  - nessun canale di notifica esterno: scelta del titolare con il provider (DEC-17)
+piano:
+  - osservabilita.py (structlog, minimizzazione, correlation ID); middleware API; intestazione di correlazione nei job
+  - metriche.py: durata API, code dal broker, stato dei backup; esportatore come servizio Compose
+  - Prometheus e Alertmanager in Compose con regole e test promtool
+```
+
+Portata scelta (scheda 2026-12-02, consigliata): base ora (structlog, prometheus-client, Prometheus, Alertmanager); Grafana, Loki, Tempo e SDK OpenTelemetry con lo staging.
+
+### Evidenze locali, 2026-12-02
+
+Backend 52 passed con PostgreSQL e RabbitMQ reali. Prova compose: tutte le verifiche PASS, compreso il passo 6 (regole promtool, allarmi CodaBloccata e BackupFallito in Alertmanager, correlation ID nei log, nessuna password né percorso con ID nei log).
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| Grafana, Loki, Tempo, SDK OpenTelemetry e tracce | Portata scelta: arrivano con lo staging | M08 |
+| Canale di notifica degli allarmi (email/chat) | Scelta del titolare con il provider (DEC-17) | M08 |
+| Backup reale che scrive il proprio esito | Oggi l'esito si registra con il comando `metriche backup`; il backup arriva con W-SEC-013 | W-SEC-013 |
+| Metriche dei job nei worker (durata, esiti per tipo) | Servono metriche multiprocesso; oggi lo stato dei job è in `tec_job` e nei log | M03 |
+| Overhead e cardinalità sotto stress (ARCH-VAL-020 completo) | Prove di carico HCM-14 | M06 |
+| Soglie, intervalli, retention definitivi | TBD-25 | Dopo le misure |

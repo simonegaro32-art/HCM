@@ -18,7 +18,7 @@ from typing import Any
 import psycopg
 import pytest
 
-from hcm_backend import jobs, migrate
+from hcm_backend import jobs, migrate, osservabilita
 from tests.conftest import BROKER_URL
 
 pytestmark = [pytest.mark.db, pytest.mark.broker]
@@ -177,3 +177,17 @@ def test_crashed_worker_job_recovered_once(ambiente: str, traccia: Path) -> None
     time.sleep(1.0)
     assert esecuzioni(traccia) == 1 and s[1] == 2
     assert jobs.riconcilia(ambiente, tenant) == []
+
+
+def test_correlation_id_travels_from_sender_to_job(ambiente: str, traccia: Path) -> None:
+    """W-ARC-012: il correlation ID di chi invia arriva al job, senza passare dai parametri."""
+    tenant = uuid.uuid4()
+    osservabilita.lega_correlazione("prova-correlazione-0001")
+    try:
+        j = jobs.invia(
+            ambiente, tenant, "prova.correlazione", jobs.Priorita.P2, "c", {"traccia": str(traccia)}
+        )
+    finally:
+        osservabilita.sciogli_correlazione()
+    s = attendi(ambiente, tenant, j.job_id, {"completato"})
+    assert s[2] == {"correlation_id": "prova-correlazione-0001"}

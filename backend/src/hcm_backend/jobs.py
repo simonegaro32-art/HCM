@@ -8,6 +8,8 @@
 - Deduplica per (tenant, tipo, chiave); esecuzione idempotente con "presa" atomica del job;
   errori transitori ritentati con backoff fino a max_tentativi; errori permanenti non ritentati.
 - Un job pubblicato ma non partito, o con lease scaduta, si ripubblica con riconcilia().
+- Il correlation ID (W-ARC-012) viaggia in un'intestazione del messaggio e finisce nei log del job;
+  i log non contengono parametri, esiti o testo degli errori, solo tipo, stato e classe dell'errore.
 """
 
 from __future__ import annotations
@@ -15,19 +17,23 @@ from __future__ import annotations
 import json
 import os
 import random
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any
 
-from celery import Celery
+from celery import Celery, Task
+from celery.signals import worker_init
 from kombu.entity import Queue
 from sqlalchemy import Engine, create_engine, text
 
+from hcm_backend import osservabilita
 from hcm_backend.db import sync_url
 
 LEASE_SECONDI = 300
+INTESTAZIONE_CORRELAZIONE = "hcm_correlazione"
 
 
 class Priorita(IntEnum):
@@ -142,13 +148,34 @@ def invia(
 
 
 def pubblica(tenant_id: uuid.UUID, job_id: uuid.UUID, priorita: Priorita, ritardo: float = 0) -> None:
-    esegui.apply_async(args=[str(tenant_id), str(job_id)], queue=priorita.coda, countdown=ritardo)
+    cid = osservabilita.correlazione_corrente() or osservabilita.nuovo_id()
+    esegui.apply_async(
+        args=[str(tenant_id), str(job_id)],
+        queue=priorita.coda,
+        countdown=ritardo,
+        headers={INTESTAZIONE_CORRELAZIONE: cid},
+    )
 
 
-@app.task(name="hcm.esegui_job")
-def esegui(tenant: str, job: str) -> str:
+@worker_init.connect
+def _log_worker(**_: Any) -> None:
+    osservabilita.configura("worker")
+
+
+@app.task(name="hcm.esegui_job", bind=True)
+def esegui(self: Task, tenant: str, job: str) -> str:
     """Esegue un job una sola volta anche se il messaggio arriva più volte."""
+    cid = osservabilita.id_valido(self.request.get(INTESTAZIONE_CORRELAZIONE))
+    osservabilita.lega_correlazione(cid)
+    try:
+        return _esegui(tenant, job)
+    finally:
+        osservabilita.sciogli_correlazione()
+
+
+def _esegui(tenant: str, job: str) -> str:
     engine = _engine()
+    inizio = time.monotonic()
     with engine.begin() as conn:
         conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": tenant})
         claimed = conn.execute(
@@ -161,21 +188,33 @@ def esegui(tenant: str, job: str) -> str:
             {"id": job, "lease": LEASE_SECONDI},
         ).one_or_none()
     if claimed is None:
+        osservabilita.log().info("job.duplicato", job_id=job)
         return "duplicato"
-    stato, esito, errore, ripubblica = "completato", None, None, False
+    osservabilita.lega_job(job, claimed.tipo)
+    stato, esito, errore, ripubblica, classe_errore = "completato", None, None, False, None
     try:
         handler = HANDLERS.get(claimed.tipo)
         if handler is None:
             raise LookupError(f"tipo di job sconosciuto: {claimed.tipo}")
         esito = handler(dict(claimed.parametri))
     except ErroreTransitorio as exc:
-        errore = f"transitorio: {exc}"
+        errore, classe_errore = f"transitorio: {exc}", exc.__class__.__name__
         if claimed.tentativi < claimed.max_tentativi:
             stato, ripubblica = "in_coda", True
         else:
             stato = "fallito"
     except Exception as exc:  # errore permanente: nessun retry cieco (ARC-DES-013)
         stato, errore = "fallito", f"permanente: {exc.__class__.__name__}: {exc}"
+        classe_errore = exc.__class__.__name__
+    # Nel log solo dati tecnici: niente parametri, esito o testo dell'errore (ARC-DES-029).
+    osservabilita.log().info(
+        "job.eseguito",
+        stato=stato,
+        tentativo=claimed.tentativi,
+        priorita=claimed.priorita,
+        classe_errore=classe_errore,
+        durata_ms=round((time.monotonic() - inizio) * 1000),
+    )
     with engine.begin() as conn:
         conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": tenant})
         conn.execute(
