@@ -12,6 +12,9 @@ licenze_ammesse = [
   "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "PSF-2.0", "MPL-2.0",
   "LGPL-3.0-only", "LGPL-3.0-or-later",
   "MIT-0",  # MIT senza obbligo di attribuzione, più permissiva della MIT (cffi, W-SEC-014)
+  # Permissive approvate OSI, senza costi, trovate tra le dipendenze indirette dell'hub web (W-ARC-003):
+  "Python-2.0",      # licenza della Python Software Foundation (argparse, via openapi-typescript)
+  "BlueOak-1.0.0",   # Blue Oak Model License, permissiva tipo MIT (lru-cache, via jsdom)
 ]
 
 # Soglia OpenSSF Scorecard (0-10) sotto la quale serve eccezione_scorecard (scripts/check_supply_chain.py).
@@ -19,6 +22,10 @@ scorecard_minimo = 5.0
 
 # File controllati: requirements-dev.txt dell'harness e i lockfile del backend.
 lockfile = ["requirements-dev.txt", "backend/requirements*.lock"]
+# Hub web (W-ARC-003): dipendenze dirette npm, versioni esatte, registrate con ecosistema = "npm".
+# Le indirette (package-lock.json) le controlla il job frontend-checks: npm audit, npm audit signatures,
+# scripts/check_npm_licenses.py.
+package_json = ["frontend/package.json"]
 
 [[pacchetto]]
 nome = "pytest"
@@ -686,3 +693,161 @@ ambito = "runtime"
 funzione = "Parser C usato da cffi"
 alternative = "nessuna separata: segue argon2-cffi"
 approvazione = "W-SEC-014, dipendenza di cffi, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "react"
+versione = "19.3.1"
+ecosistema = "npm"
+repository = "github.com/react/react"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Interfaccia dell'hub web (HCM-05 REQ-ARC-003)"
+alternative = "Preact (MIT), compatibilità parziale"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard (spostato da facebook/react); provenienza SLSA verificata; libreria richiesta dalla baseline (REQ-ARC-003)"
+
+[[pacchetto]]
+nome = "react-dom"
+versione = "19.3.1"
+ecosistema = "npm"
+repository = "github.com/react/react"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Rendering di React nel browser"
+alternative = "nessuna separata: segue react"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard (spostato da facebook/react); provenienza SLSA verificata; segue react"
+
+[[pacchetto]]
+nome = "openapi-fetch"
+versione = "0.17.0"
+ecosistema = "npm"
+repository = "github.com/openapi-ts/openapi-typescript"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Client HTTP tipizzato dai tipi OpenAPI, sopra fetch"
+alternative = "fetch nativo con tipi scritti a mano"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; provenienza SLSA verificata; client minimo sopra fetch, tipi da OpenAPI richiesti dalla baseline"
+
+[[pacchetto]]
+nome = "vite"
+versione = "8.3.8"
+ecosistema = "npm"
+repository = "github.com/vitejs/vite"
+firmata = true
+licenza = "MIT"
+ambito = "dev"
+funzione = "Build e server di sviluppo della SPA (REQ-ARC-003)"
+alternative = "webpack (MIT), più lento e complesso"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "@vitejs/plugin-react"
+versione = "6.3.0"
+ecosistema = "npm"
+repository = "github.com/vitejs/vite-plugin-react"
+firmata = true
+licenza = "MIT"
+ambito = "dev"
+funzione = "Supporto React/JSX in Vite"
+alternative = "nessuna separata: segue vite"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "typescript"
+versione = "5.9.3"
+ecosistema = "npm"
+repository = "github.com/microsoft/TypeScript"
+licenza = "Apache-2.0"
+ambito = "dev"
+funzione = "Controllo dei tipi (strict) dell'hub"
+alternative = "nessuna: richiesto da REQ-ARC-003; 6.x/7.x non ancora supportate da openapi-typescript"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "@types/react"
+versione = "19.3.0"
+ecosistema = "npm"
+repository = "github.com/DefinitelyTyped/DefinitelyTyped"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Tipi TypeScript di React"
+alternative = "nessuna separata"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "@types/react-dom"
+versione = "19.3.0"
+ecosistema = "npm"
+repository = "github.com/DefinitelyTyped/DefinitelyTyped"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Tipi TypeScript di react-dom"
+alternative = "nessuna separata"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "@types/node"
+versione = "22.20.5"
+ecosistema = "npm"
+repository = "github.com/DefinitelyTyped/DefinitelyTyped"
+licenza = "MIT"
+ambito = "dev"
+funzione = "Tipi di Node per configurazione e test"
+alternative = "nessuna separata"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "openapi-typescript"
+versione = "7.13.0"
+ecosistema = "npm"
+repository = "github.com/openapi-ts/openapi-typescript"
+firmata = true
+licenza = "MIT"
+ambito = "dev"
+funzione = "Genera i tipi dell'hub da backend/openapi.json (CA-ARC-003-01)"
+alternative = "orval (MIT), genera anche il client, più dipendenze"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; provenienza SLSA verificata; solo sviluppo (generazione dei tipi)"
+
+[[pacchetto]]
+nome = "vitest"
+versione = "5.1.0"
+ecosistema = "npm"
+repository = "github.com/vitest-dev/vitest"
+firmata = true
+licenza = "MIT"
+ambito = "dev"
+funzione = "Test unitari e di integrazione dell'hub"
+alternative = "jest (MIT), configurazione separata da Vite"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; provenienza SLSA verificata; solo test, non entra nella SPA"
+
+[[pacchetto]]
+nome = "jsdom"
+versione = "31.0.1"
+ecosistema = "npm"
+repository = "github.com/jsdom/jsdom"
+firmata = true
+licenza = "MIT"
+ambito = "dev"
+funzione = "DOM simulato per i test dei componenti"
+alternative = "happy-dom (MIT)"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "@testing-library/react"
+versione = "16.3.3"
+ecosistema = "npm"
+repository = "github.com/testing-library/react-testing-library"
+firmata = true
+licenza = "MIT"
+ambito = "dev"
+funzione = "Test dei componenti come li usa una persona"
+alternative = "enzyme, non più mantenuto"
+approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Scorecard 3.7 (2026-12-02): solo test, non entra nella SPA; provenienza SLSA verificata; alternativa: test con react-dom senza libreria"
