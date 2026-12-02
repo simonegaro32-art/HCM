@@ -1,6 +1,6 @@
 # Verbale del gate H0: autorizzazione a iniziare il codice applicativo
 
-Stato: **IN ATTESA DI FIRMA**. H0 resta NOT_RUN finché il titolare non firma.
+Stato: **FIRMATO**. Gate H0: **PASS** (2026-12-02).
 Preparato il 2026-12-02 da una sessione cloud Claude Code, su richiesta del titolare. Il verbale riassume; le prove sono nei documenti citati.
 
 ## Cosa autorizza la firma
@@ -19,7 +19,7 @@ un pacchetto W alla volta, con le regole di `AGENTS.md`. La firma **non** autori
 | 7 | Tracciabilità e DoR/DoD con prova a secco | PASS | S2, R5, PR #2 |
 | 8 | Benchmark | NOT_APPLICABLE prima di H0 | Sostituito dallo smoke test, benchmark dopo M03 (DEC-04) |
 | 9 | Test dell'harness (HT) applicabili | PASS con voci NOT_RUN | Tabella HT in BOOT-10-11. NOT_RUN: HT-13 (istruzioni ingannevoli), HT-21 (task ASS/SUP), da eseguire entro M01 |
-| 10 | Responsabilità umane e autorizzazione | In attesa | Ruoli al titolare (DEC-10); firma qui sotto |
+| 10 | Responsabilità umane e autorizzazione | PASS | Ruoli al titolare (DEC-10); firma qui sotto |
 
 ## Residui accettati dal titolare
 - **DEC-08 / HT-15:** GitHub non impedisce tecnicamente un merge con CI rossa. Compensazione: script di merge con controlli e regola `ci-ok` verde (DEC-14).
@@ -32,6 +32,7 @@ un pacchetto W alla volta, con le regole di `AGENTS.md`. La firma **non** autori
 - Nessun dato reale, nessuna credenziale; spesa entro l'abbonamento mensile (DEC-09).
 
 ## Firma del titolare
-- Titolare: _(da compilare alla firma)_
-- Data: _(da compilare alla firma)_
-- Dichiarazione: _(da compilare alla firma)_
+- Titolare: simone (GitHub `simonegaro32-art`)
+- Data: 2026-12-02, 10:31 (Roma)
+- Dichiarazione: "Sì, firmo H0", scelta dal titolare nella scheda di decisione "Firmi il gate H0 e autorizzi l'inizio di M01?" nel thread del progetto HCM
+- Conferma: il merge di questa PR da parte del titolare

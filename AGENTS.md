@@ -3,8 +3,8 @@
 Fonte unica delle istruzioni condivise (HCM-16 §16.8). `CLAUDE.md` la importa senza duplicarla.
 
 ## Stato del progetto
-- Fase: **bootstrap dell'harness**. Gate **H0 NOT_RUN**: nessun codice applicativo prima dell'approvazione del titolare.
-- Il repository contiene solo configurazione dell'harness, CI, script di controllo e fixture sintetiche.
+- Fase: **M01**. Gate **H0 PASS** (firmato dal titolare il 2026-12-02, `docs/boot/H0_Verbale_Firma.md`): codice applicativo ammesso, un pacchetto W alla volta. HT-13 e HT-21 da eseguire entro la chiusura di M01.
+- Il repository contiene configurazione dell'harness, CI, script di controllo e fixture sintetiche; il codice applicativo arriva da M01.
 - Stato corrente e prossima azione: `HANDOFF.md` (unica fonte di stato insieme alle issue GitHub).
 
 ## Fonti e precedenze
