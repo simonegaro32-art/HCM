@@ -54,6 +54,7 @@ ci:
     - {nome: actions/upload-artifact, versione: v7.0.1, sha: 043fb46d1a93c77aae656e7c1c64a875d1fc6a0a, uso: evidenza della release (W-ARC-014)}
   immagini:
     - {nome: postgres, tag: "16", digest: "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a", versione_osservata: "16.16"}
+    - {nome: rabbitmq, tag: "4.1", digest: "sha256:262303a19da42685096e394502f658642b030d4f30359f4c6b8b1241c8241bab", versione_osservata: "4.1.8", uso: broker delle code (W-ARC-007), licenza: MPL-2.0}
     - {nome: python, tag: "3.12-slim-bookworm", digest: "sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64", uso: base immagine backend (W-ARC-013), licenza: PSF-2.0 + pacchetti Debian}
   scanner:
     - nome: gitleaks
