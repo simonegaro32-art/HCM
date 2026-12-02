@@ -509,3 +509,69 @@ Backend 81 passed con PostgreSQL e RabbitMQ reali (11 nuovi test di W-ARC-010 co
 | Cifratura a riposo, retention, report temporanei, backup dello storage | TBD-17, TBD-26, TBD-27 | Staging/M06 |
 | OCR e indice dei PDF e immagini | Oggi solo testo semplice nell'indice | Con il primo caso d'uso |
 | Aggiornamento delle firme ClamAV in produzione | In CI firme fissate nell'immagine per riproducibilità | Staging |
+
+## W-SEC-014 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-SEC-014
+requisiti: [REQ-SEC-014]
+accettazione: [CA-SEC-014-01]
+riferimenti:
+  - HCM-02 REQ-SEC-014 (cifratura in transito e a riposo, KMS, rotazione, segreti, hash password, IAM minimo privilegio)
+  - HCM-04 SEC-POL-008 (Argon2id candidato), SV-30 (nessun segreto in codice o log)
+  - HCM-10 INF-007 (inventario segreti, fail-closed), INF-009 (TLS anche interno), INF-010 (ruoli tecnici distinti, runtime senza DDL né BYPASSRLS)
+  - HCM-07 DAT-022; HCM-14 TV-SEC-014; DoR M02 (docs/m01/05_DoR_M02.md r.36)
+perimetro_scrittura: [backend/, infrastructure/compose/, scripts/ci/, project/dependencies.toml, docs/m02/, HANDOFF.md]
+prove_previste:
+  - runtime non superutente, senza BYPASSRLS, non proprietario, nessun DDL né TRUNCATE, nessuna migrazione; RLS applicata
+  - connessione API → PostgreSQL in TLS 1.3 con verifica del certificato; in chiaro e nome sbagliato rifiutati
+  - Argon2id con sale, verifica, limiti di lunghezza, parametri vecchi da ricalcolare, password mai nei messaggi
+  - rotazione del segreto dei link: vecchi link validi durante la rotazione, rifiutati dopo, dati intatti
+  - rotazione della password di hcm_app: API di nuovo pronta, dati intatti, vecchia password rifiutata
+  - avvio rifiutato in staging/produzione senza TLS su DB, broker e storage o con segreti corti
+  - nessuna password o chiave nei log e negli allarmi
+tbd_bloccanti: []
+rischi:
+  - KMS cloud, cifratura a riposo gestita e certificati del provider richiedono un fornitore (TBD-25, DEC-17): residui
+  - nuova libreria argon2-cffi (+ argon2-cffi-bindings, cffi, pycparser); licenza MIT-0 di cffi aggiunta alle ammesse
+piano:
+  - migrazione 0005: DML a hcm_runtime, privilegi predefiniti per le tabelle future; fixture di test con migrator e runtime separati
+  - password.py (Argon2id); rotazione del segreto dei link (HCM_FIRMA_ALLEGATI_PRECEDENTI); Settings.verifica fail-closed
+  - compose: servizio certificati (CA locale, chiave della CA cancellata), PostgreSQL ssl=on TLS 1.3, pg_hba solo hostssl SCRAM, ruoli hcm_migrator e hcm_app, servizio migrazioni
+  - prova compose passo 8
+```
+
+### Inventario dei segreti (HCM-10 INF-007)
+
+Tutti obbligatori in compose (il servizio non parte senza), tutti da file env non versionato, mai nei log.
+
+| Variabile | Usata da | Scopo | Rotazione |
+|---|---|---|---|
+| `HCM_DB_ADMIN_PASSWORD` | db | superutente `postgres`, solo amministrazione dal socket interno | a mano, `ALTER ROLE postgres PASSWORD` |
+| `HCM_DB_MIGRATOR_PASSWORD` | db, migrazioni | `hcm_migrator`, proprietario dello schema | `ALTER ROLE hcm_migrator PASSWORD`, poi file env |
+| `HCM_DB_PASSWORD` | db, api, worker, metriche | `hcm_app`, solo DML, soggetto alla RLS | `ALTER ROLE hcm_app PASSWORD`, file env, `up -d` dei servizi (provata nel passo 8) |
+| `HCM_BROKER_PASSWORD` | broker, api, worker, metriche | utente RabbitMQ | `rabbitmqctl change_password`, file env, `up -d` |
+| `HCM_S3_ACCESS_KEY`, `HCM_S3_SECRET_KEY` | storage, api, worker | credenziali dello storage | nuove chiavi, file env, `up -d` |
+| `HCM_FIRMA_ALLEGATI` (+ `_PRECEDENTI`) | api, worker | firma dei link di download (≥ 32 byte) | nuovo segreto attivo, vecchio in `_PRECEDENTI` finché i link non scadono (provata nei test) |
+
+I certificati TLS di PostgreSQL non sono segreti versionati: li crea il servizio `certificati` nei volumi `tls` (chiave del server) e `tlsca` (solo certificato della CA, in sola lettura per le applicazioni).
+
+### Avvio locale dopo W-SEC-014
+
+Il volume del database va ricreato (i ruoli si creano solo alla prima inizializzazione): `down -v`, poi le tre righe d'uso in testa a `compose.yaml` (avvio di db e broker, `run --rm migrazioni`, avvio del resto). Il file env deve avere le due nuove password.
+
+### Evidenze locali, 2026-12-02
+
+Backend 99 passed con PostgreSQL e RabbitMQ reali (18 nuovi test di W-SEC-014). Prova compose: tutte le verifiche PASS, incluso il passo 8 (TLS 1.3 verificato, in chiaro e nome sbagliato rifiutati, ruolo applicativo senza privilegi, rotazione della password senza perdita di dati).
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| KMS controllato dall'organizzazione, cifratura a riposo gestita di DB, storage e backup, audit degli accessi alle chiavi | Servono il provider e i suoi servizi (TBD-25, DEC-17) | Staging, prima di M11 |
+| TLS interno verso broker e storage | Rete interna isolata in dev/CI; in staging/produzione l'avvio lo impone (`Settings.verifica`) | Staging |
+| Certificati e rinnovo automatico del provider | La CA locale vale solo per dev/CI | Staging |
+| Controllo password deboli o compromesse, rate limit del login | Account e login arrivano in M03 (TBD-22) | M03 |
+| Keystore Android | App Android | W-ARC-004 / M03 |
+| Ruoli distinti per outbox, scanner, backup, restore, monitoraggio | Oggi API e worker condividono hcm_app; separazione quando quei processi avranno credenziali proprie | W-SEC-013 / M03 |

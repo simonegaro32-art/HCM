@@ -1,12 +1,16 @@
 # Distribuzione containerizzata, ambiente dev/CI (W-ARC-013, REQ-ARC-013; HCM-05 ARC-DES-030).
-# Uso: docker compose -f infrastructure/compose/compose.yaml --env-file <file env> up -d --build
+# Uso: docker compose -f infrastructure/compose/compose.yaml --env-file <file env> up -d --wait db broker
+#      docker compose -f infrastructure/compose/compose.yaml --env-file <file env> run --rm migrazioni
+#      docker compose -f infrastructure/compose/compose.yaml --env-file <file env> up -d --build
 # - dati PostgreSQL in un volume con nome: sopravvivono alla ricreazione dei container;
 # - API e worker dalla stessa immagine; broker RabbitMQ; il worker ordinario è scalabile (--scale worker=N);
 # - nessuna porta di database o broker esposta; API solo su 127.0.0.1;
 # - ogni servizio ha limiti di CPU, memoria e processi (INF-006); il calcolo gira nei worker, mai nell'API;
 # - monitoraggio (W-ARC-012): metriche, Prometheus e Alertmanager sulla rete interna, nessuna porta pubblicata;
 # - allegati (W-ARC-010): storage S3 (SeaweedFS) e antivirus (ClamAV) solo sulla rete interna;
-# - nessun segreto qui: la password arriva da un file env non versionato (vedi env.example).
+# - PostgreSQL solo via TLS con verifica del certificato; ruoli separati: hcm_migrator (migrazioni, servizio
+#   "migrazioni" lanciato a mano) e hcm_app (API e worker, solo DML, soggetto alla RLS) (W-SEC-014);
+# - nessun segreto qui: le password arrivano da un file env non versionato (vedi env.example).
 # Staging e produzione: residui finché non c'è un provider (DEC-17).
 name: hcm-${HCM_ENVIRONMENT:-dev}
 
@@ -16,7 +20,7 @@ x-app: &app
   image: hcm-backend:${HCM_IMAGE_TAG:-dev}
   environment:
     HCM_ENVIRONMENT: ${HCM_ENVIRONMENT:-dev}
-    HCM_DATABASE_URL: postgresql://hcm:${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}@db:5432/hcm
+    HCM_DATABASE_URL: postgresql://hcm_app:${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
     HCM_BROKER_URL: amqp://hcm:${HCM_BROKER_PASSWORD:?imposta HCM_BROKER_PASSWORD nel file env}@broker:5672//
     HCM_METRICS_PORT: "9101"   # metriche dell'API su porta interna, non pubblicata (W-ARC-012)
     HCM_STATO_DIR: /var/lib/hcm-stato
@@ -26,6 +30,9 @@ x-app: &app
     HCM_S3_SECRET_KEY: ${HCM_S3_SECRET_KEY:?imposta HCM_S3_SECRET_KEY nel file env}
     HCM_CLAMAV: antivirus:3310
     HCM_FIRMA_ALLEGATI: ${HCM_FIRMA_ALLEGATI:?imposta HCM_FIRMA_ALLEGATI nel file env (almeno 32 caratteri)}
+    HCM_FIRMA_ALLEGATI_PRECEDENTI: ${HCM_FIRMA_ALLEGATI_PRECEDENTI:-}
+  volumes:
+    - tlsca:/run/hcm-tls:ro   # solo il certificato della CA, per verificare il server PostgreSQL
   depends_on:
     db:
       condition: service_healthy
@@ -39,16 +46,41 @@ x-app: &app
   networks: [interna]
 
 services:
+  # Certificati TLS di PostgreSQL (W-SEC-014): one-shot, crea CA locale e certificato del server se mancano.
+  certificati:
+    image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16.16
+    entrypoint: ["/bin/sh", "/script/certificati.sh"]
+    volumes:
+      - ./postgres/certificati.sh:/script/certificati.sh:ro
+      - tls:/tls
+      - tlsca:/tlsca
+    network_mode: none
+    restart: "no"
+    cpus: 0.5
+    mem_limit: 128m
+    pids_limit: 32
+
   db:
     image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16.16
+    command: ["postgres", "-c", "ssl=on", "-c", "ssl_cert_file=/tls/server.crt", "-c", "ssl_key_file=/tls/server.key",
+              "-c", "ssl_min_protocol_version=TLSv1.3", "-c", "hba_file=/etc/hcm/pg_hba.conf",
+              "-c", "password_encryption=scram-sha-256"]
     environment:
       POSTGRES_DB: hcm
-      POSTGRES_USER: hcm
-      POSTGRES_PASSWORD: ${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${HCM_DB_ADMIN_PASSWORD:?imposta HCM_DB_ADMIN_PASSWORD nel file env}
+      HCM_DB_MIGRATOR_PASSWORD: ${HCM_DB_MIGRATOR_PASSWORD:?imposta HCM_DB_MIGRATOR_PASSWORD nel file env}
+      HCM_DB_APP_PASSWORD: ${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - tls:/tls:ro
+      - ./postgres/pg_hba.conf:/etc/hcm/pg_hba.conf:ro
+      - ./postgres/01_ruoli.sh:/docker-entrypoint-initdb.d/01_ruoli.sh:ro
+    depends_on:
+      certificati:
+        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hcm -d hcm"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d hcm"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -77,6 +109,25 @@ services:
     cpus: ${HCM_BROKER_CPUS:-1.0}
     mem_limit: ${HCM_BROKER_MEM:-512m}
     pids_limit: 512
+
+  # Migrazioni (HCM-10 INF-021): singleton lanciato a mano, mai all'avvio, col ruolo proprietario.
+  #   docker compose ... run --rm migrazioni
+  migrazioni:
+    <<: *app
+    profiles: [strumenti]
+    command: ["python", "-m", "hcm_backend.migrate", "upgrade", "head"]
+    environment:
+      HCM_ENVIRONMENT: ${HCM_ENVIRONMENT:-dev}
+      HCM_DATABASE_URL: postgresql://hcm_migrator:${HCM_DB_MIGRATOR_PASSWORD:?imposta HCM_DB_MIGRATOR_PASSWORD nel file env}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    healthcheck:
+      disable: true
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 64
 
   api:
     <<: *app
@@ -117,6 +168,7 @@ services:
     command: ["python", "-m", "hcm_backend.metriche", "serve", "--porta", "9100"]
     volumes:
       - statobackup:/var/lib/hcm-stato
+      - tlsca:/run/hcm-tls:ro
     healthcheck:
       disable: true
     # Limiti di risorse (INF-006): valori provvisori per dev/CI, il dimensionamento resta TBD-25.
@@ -200,6 +252,8 @@ volumes:
   statobackup:
   prometheusdata:
   alertmanagerdata:
+  tls:      # chiave e certificato del server PostgreSQL (solo db e certificati)
+  tlsca:    # certificato della CA locale, in sola lettura per API e worker
 
 networks:
   interna:

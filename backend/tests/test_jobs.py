@@ -40,8 +40,8 @@ def avvia_worker(nome: str, code: list[str], slot: int, dsn: str) -> subprocess.
 
 
 @pytest.fixture(scope="module")
-def ambiente(app_dsn: str) -> Iterator[str]:
-    migrate.run(app_dsn, "upgrade", "head")
+def ambiente(owner_dsn: str, app_dsn: str) -> Iterator[str]:
+    migrate.run(owner_dsn, "upgrade", "head")
     jobs.app.conf.broker_url = BROKER_URL
     with jobs.app.connection_for_write() as conn:
         for q in jobs.app.conf.task_queues:
@@ -60,7 +60,7 @@ def ambiente(app_dsn: str) -> Iterator[str]:
             w.terminate()
         for w in workers:
             w.wait(timeout=30)
-        migrate.run(app_dsn, "downgrade", "base")
+        migrate.run(owner_dsn, "downgrade", "base")
 
 
 @pytest.fixture

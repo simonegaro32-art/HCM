@@ -19,7 +19,7 @@ import hmac
 import json
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -132,11 +132,25 @@ class Link:
 
 
 class Allegati:
-    def __init__(self, dsn: str, archivio: Archivio, scanner: Scanner, segreto: bytes) -> None:
-        if len(segreto) < 32:
+    def __init__(
+        self,
+        dsn: str,
+        archivio: Archivio,
+        scanner: Scanner,
+        segreto: bytes,
+        precedenti: Sequence[bytes] = (),
+    ) -> None:
+        """`segreto` firma i nuovi link; `precedenti` li verifica soltanto (rotazione, W-SEC-014).
+
+        Rotazione senza interruzioni: il nuovo segreto diventa attivo e il vecchio passa tra i precedenti
+        finché i link già emessi non scadono (minuti), poi si toglie. Gli allegati non sono cifrati con
+        questo segreto, quindi la rotazione non tocca i dati.
+        """
+        if any(len(s) < 32 for s in (segreto, *precedenti)):
             raise ValueError("segreto di firma troppo corto (minimo 32 byte)")
         self.engine: Engine = create_engine(sync_url(dsn), pool_pre_ping=True)
         self.archivio, self.scanner, self._segreto = archivio, scanner, segreto
+        self._verifica = (segreto, *precedenti)
 
     @contextmanager
     def _tx(self, tenant_id: uuid.UUID) -> Iterator[Connection]:
@@ -216,9 +230,11 @@ class Allegati:
 
     # --- link firmati e download ---
 
-    def _firma(self, tenant_id: uuid.UUID, allegato_id: uuid.UUID, scade: int) -> str:
+    def _firma(
+        self, tenant_id: uuid.UUID, allegato_id: uuid.UUID, scade: int, segreto: bytes | None = None
+    ) -> str:
         msg = f"{tenant_id}|{allegato_id}|{scade}".encode()
-        return hmac.new(self._segreto, msg, hashlib.sha256).hexdigest()
+        return hmac.new(segreto or self._segreto, msg, hashlib.sha256).hexdigest()
 
     def link(
         self, tenant_id: uuid.UUID, allegato_id: uuid.UUID, durata: int = 300, ora: float | None = None
@@ -230,8 +246,10 @@ class Allegati:
     def scarica(
         self, tenant_id: uuid.UUID, allegato_id: uuid.UUID, scade: int, firma: str, ora: float | None = None
     ) -> tuple[str, bytes]:
-        attesa = self._firma(tenant_id, allegato_id, scade)
-        if not hmac.compare_digest(attesa, firma) or scade < (time.time() if ora is None else ora):
+        valida = False
+        for segreto in self._verifica:  # tutti confrontati: il tempo non rivela quale chiave combacia
+            valida |= hmac.compare_digest(self._firma(tenant_id, allegato_id, scade, segreto), firma)
+        if not valida or scade < (time.time() if ora is None else ora):
             raise LinkNonValido()
         with self._tx(tenant_id) as conn:
             riga = conn.execute(

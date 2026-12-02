@@ -13,7 +13,6 @@ import uuid
 from urllib.parse import urlencode
 
 from hcm_backend import allegati as al
-from hcm_backend import migrate
 from hcm_backend.config import Settings
 
 EICAR = ("X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + "EICAR-STANDARD-ANTIVIRUS-" + "TEST-FILE!$H+H*").encode()
@@ -27,7 +26,7 @@ def fallisci(msg: str) -> None:
 
 settings = Settings.from_env()
 assert settings.database_url
-migrate.run(settings.database_url, "upgrade", "head")
+# Migrazioni già eseguite dal servizio "migrazioni" (ruolo proprietario): il runtime non può farle.
 servizio = settings.servizio_allegati()
 if servizio is None:
     fallisci("allegati non configurati nel container")
