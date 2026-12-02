@@ -48,6 +48,7 @@ def test_allowed_writes(path):
         "scripts/hcm_merge_pr.py",
         "project/dependencies.toml",
         "scripts/check_dependency_registry.py",
+        "scripts/check_supply_chain.py",
         "VERSION",
         "/etc/passwd",
         "../fuori.txt",

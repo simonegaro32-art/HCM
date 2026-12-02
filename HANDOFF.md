@@ -21,7 +21,7 @@ checks:
   failed: []
 blocking_tbd: []
 open_decisions: []
-next_action: "Dopo il merge del titolare di W-ARC-013: W-ARC-017 (Alembic, job PostgreSQL per il backend, meccanismi di integrità su tabelle tecniche)."
+next_action: "M02 IN PAUSA su richiesta del titolare fino al merge della PR #21 (W-ARC-013 + controllo librerie: httpx al posto di httpx2, scripts/check_supply_chain.py). Poi W-ARC-017 (Alembic, job PostgreSQL per il backend, meccanismi di integrità su tabelle tecniche)."
 ```
 
 ## Stato M01

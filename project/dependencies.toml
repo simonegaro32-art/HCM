@@ -3,8 +3,9 @@
 # (job dependency-registry). Ogni pacchetto con versione esatta in un lockfile deve comparire
 # qui con la stessa versione e una licenza ammessa.
 #
-# Campi di ogni voce: nome, versione, licenza (SPDX), ambito (dev | runtime), funzione,
-# alternative, approvazione (PR o decisione).
+# Campi di ogni voce: nome, versione, repository (sorgente), licenza (SPDX), ambito (dev | runtime),
+# funzione, alternative, approvazione (PR o decisione). Facoltativi: firmata (true se PyPI pubblica
+# una firma di provenienza da quel repository), eccezione_scorecard (motivo se sotto la soglia).
 
 # Licenze open source senza costi ammesse (DEC-09, DEC-16). LGPL solo come libreria collegata.
 licenze_ammesse = [
@@ -12,12 +13,17 @@ licenze_ammesse = [
   "LGPL-3.0-only", "LGPL-3.0-or-later",
 ]
 
+# Soglia OpenSSF Scorecard (0-10) sotto la quale serve eccezione_scorecard (scripts/check_supply_chain.py).
+scorecard_minimo = 5.0
+
 # File controllati: requirements-dev.txt dell'harness e i lockfile del backend.
 lockfile = ["requirements-dev.txt", "backend/requirements*.lock"]
 
 [[pacchetto]]
 nome = "pytest"
 versione = "9.2.0"
+repository = "github.com/pytest-dev/pytest"
+firmata = true
 licenza = "MIT"
 ambito = "dev"
 funzione = "Test dell'harness e dei controlli RLS"
@@ -27,6 +33,7 @@ approvazione = "bootstrap (H0, DEC-05)"
 [[pacchetto]]
 nome = "psycopg"
 versione = "3.3.9"
+repository = "github.com/psycopg/psycopg"
 licenza = "LGPL-3.0-only"
 ambito = "runtime"
 funzione = "Driver PostgreSQL: test RLS e backend (W-ARC-002)"
@@ -36,6 +43,7 @@ approvazione = "bootstrap (H0, DEC-05)"
 [[pacchetto]]
 nome = "psycopg-binary"
 versione = "3.3.9"
+repository = "github.com/psycopg/psycopg"
 licenza = "LGPL-3.0-only"
 ambito = "runtime"
 funzione = "Binari precompilati di psycopg"
@@ -47,6 +55,7 @@ approvazione = "bootstrap (H0, DEC-05)"
 [[pacchetto]]
 nome = "fastapi"
 versione = "0.163.1"
+repository = "github.com/fastapi/fastapi"
 licenza = "MIT"
 ambito = "runtime"
 funzione = "Framework REST/OpenAPI delle API (HCM-05 §4, vigente)"
@@ -56,6 +65,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "starlette"
 versione = "1.10.0"
+repository = "github.com/Kludex/starlette"
+firmata = true
 licenza = "BSD-3-Clause"
 ambito = "runtime"
 funzione = "Base ASGI di FastAPI (transitiva)"
@@ -65,6 +76,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "pydantic"
 versione = "2.14.3"
+repository = "github.com/pydantic/pydantic"
+firmata = true
 licenza = "MIT"
 ambito = "runtime"
 funzione = "Validazione e schemi dei contratti (candidato HCM-05)"
@@ -74,6 +87,7 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "pydantic-core"
 versione = "2.50.4"
+repository = "github.com/pydantic/pydantic-core"
 licenza = "MIT"
 ambito = "runtime"
 funzione = "Nucleo compilato di Pydantic (transitiva)"
@@ -83,6 +97,7 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "annotated-types"
 versione = "0.8.0"
+repository = "github.com/annotated-types/annotated-types"
 licenza = "MIT"
 ambito = "runtime"
 funzione = "Vincoli sui tipi per Pydantic (transitiva)"
@@ -92,6 +107,7 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "annotated-doc"
 versione = "0.0.6"
+repository = "github.com/fastapi/annotated-doc"
 licenza = "MIT"
 ambito = "runtime"
 funzione = "Documentazione nei tipi per FastAPI (transitiva)"
@@ -101,6 +117,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "typing-inspection"
 versione = "0.4.5"
+repository = "github.com/pydantic/typing-inspection"
+firmata = true
 licenza = "MIT"
 ambito = "runtime"
 funzione = "Ispezione dei tipi per Pydantic (transitiva)"
@@ -110,6 +128,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "typing-extensions"
 versione = "4.16.0"
+repository = "github.com/python/typing_extensions"
+firmata = true
 licenza = "PSF-2.0"
 ambito = "runtime"
 funzione = "Retrocompatibilità dei tipi (transitiva)"
@@ -119,6 +139,7 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "opentelemetry-api"
 versione = "1.45.2"
+repository = "github.com/open-telemetry/opentelemetry-python"
 licenza = "Apache-2.0"
 ambito = "runtime"
 funzione = "API di tracciamento usata da FastAPI (transitiva); coerente con HCM-10 INF-023"
@@ -128,6 +149,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "anyio"
 versione = "4.16.0"
+repository = "github.com/agronholm/anyio"
+firmata = true
 licenza = "MIT"
 ambito = "runtime"
 funzione = "I/O asincrono di Starlette (transitiva)"
@@ -137,6 +160,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "idna"
 versione = "3.20"
+repository = "github.com/kjd/idna"
+firmata = true
 licenza = "BSD-3-Clause"
 ambito = "runtime"
 funzione = "Nomi di dominio internazionali (transitiva di anyio)"
@@ -146,6 +171,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "uvicorn"
 versione = "0.54.0"
+repository = "github.com/Kludex/uvicorn"
+firmata = true
 licenza = "BSD-3-Clause"
 ambito = "runtime"
 funzione = "Server ASGI delle API (candidato HCM-05)"
@@ -155,6 +182,7 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "h11"
 versione = "0.16.0"
+repository = "github.com/python-hyper/h11"
 licenza = "MIT"
 ambito = "runtime"
 funzione = "Protocollo HTTP/1.1 di Uvicorn (transitiva)"
@@ -164,6 +192,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "click"
 versione = "8.5.1"
+repository = "github.com/pallets/click"
+firmata = true
 licenza = "BSD-3-Clause"
 ambito = "runtime"
 funzione = "Riga di comando di Uvicorn (transitiva)"
@@ -173,6 +203,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "sqlalchemy"
 versione = "2.1.8"
+repository = "github.com/sqlalchemy/sqlalchemy"
+firmata = true
 licenza = "MIT"
 ambito = "runtime"
 funzione = "Accesso al database e base per Alembic (candidato HCM-05)"
@@ -182,6 +214,7 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "greenlet"
 versione = "3.5.6"
+repository = "github.com/python-greenlet/greenlet"
 licenza = "MIT AND PSF-2.0"
 ambito = "runtime"
 funzione = "Supporto asincrono di SQLAlchemy (transitiva)"
@@ -191,6 +224,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "iniconfig"
 versione = "2.3.1"
+repository = "github.com/pytest-dev/iniconfig"
+firmata = true
 licenza = "MIT"
 ambito = "dev"
 funzione = "Configurazione di pytest (transitiva)"
@@ -200,6 +235,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "packaging"
 versione = "26.3"
+repository = "github.com/pypa/packaging"
+firmata = true
 licenza = "Apache-2.0 OR BSD-2-Clause"
 ambito = "dev"
 funzione = "Versioni dei pacchetti per pytest (transitiva)"
@@ -209,6 +246,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "pluggy"
 versione = "1.7.0"
+repository = "github.com/pytest-dev/pluggy"
+firmata = true
 licenza = "MIT"
 ambito = "dev"
 funzione = "Plugin di pytest (transitiva)"
@@ -218,6 +257,7 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "pygments"
 versione = "2.21.0"
+repository = "github.com/pygments/pygments"
 licenza = "BSD-2-Clause"
 ambito = "dev"
 funzione = "Colori nei report di pytest (transitiva)"
@@ -225,35 +265,9 @@ alternative = "nessuna: transitiva"
 approvazione = "W-ARC-002, PR del titolare"
 
 [[pacchetto]]
-nome = "httpx2"
-versione = "2.16.0"
-licenza = "BSD-3-Clause"
-ambito = "dev"
-funzione = "Client HTTP del TestClient di Starlette (httpx è deprecato da Starlette 1.x)"
-alternative = "httpx 0.28 (deprecato)"
-approvazione = "W-ARC-002, PR del titolare"
-
-[[pacchetto]]
-nome = "httpcore2"
-versione = "2.16.0"
-licenza = "BSD-3-Clause"
-ambito = "dev"
-funzione = "Trasporto di httpx2 (transitiva)"
-alternative = "nessuna: transitiva"
-approvazione = "W-ARC-002, PR del titolare"
-
-[[pacchetto]]
-nome = "truststore"
-versione = "0.10.5"
-licenza = "MIT"
-ambito = "dev"
-funzione = "Certificati di sistema per httpx2 (transitiva)"
-alternative = "certifi"
-approvazione = "W-ARC-002, PR del titolare"
-
-[[pacchetto]]
 nome = "ruff"
 versione = "0.17.5"
+repository = "github.com/astral-sh/ruff"
 licenza = "MIT"
 ambito = "dev"
 funzione = "Lint e formato (L01, piano CI M01)"
@@ -263,6 +277,7 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "mypy"
 versione = "2.4.1"
+repository = "github.com/python/mypy"
 licenza = "MIT"
 ambito = "dev"
 funzione = "Controllo dei tipi (scelto al posto di pyright CLI, DEC-13)"
@@ -272,6 +287,7 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "mypy-extensions"
 versione = "1.2.0"
+repository = "github.com/python/mypy_extensions"
 licenza = "MIT"
 ambito = "dev"
 funzione = "Estensioni di mypy (transitiva)"
@@ -281,6 +297,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "pathspec"
 versione = "1.1.1"
+repository = "github.com/cpburnz/python-pathspec"
+firmata = true
 licenza = "MPL-2.0"
 ambito = "dev"
 funzione = "Filtri di percorso di mypy (transitiva)"
@@ -290,6 +308,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "librt"
 versione = "0.16.0"
+repository = "github.com/mypyc/librt"
+firmata = true
 licenza = "MIT"
 ambito = "dev"
 funzione = "Runtime compilato di mypy (transitiva)"
@@ -299,6 +319,8 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "ast-serialize"
 versione = "0.13.1"
+repository = "github.com/mypyc/ast_serialize"
+firmata = true
 licenza = "MIT"
 ambito = "dev"
 funzione = "Serializzazione AST di mypy (transitiva)"
@@ -308,8 +330,40 @@ approvazione = "W-ARC-002, PR del titolare"
 [[pacchetto]]
 nome = "setuptools"
 versione = "84.2.1"
+repository = "github.com/pypa/setuptools"
 licenza = "MIT"
 ambito = "dev"
 funzione = "Build del pacchetto backend"
 alternative = "hatchling, flit-core"
 approvazione = "W-ARC-002, PR del titolare"
+
+[[pacchetto]]
+nome = "httpx"
+versione = "0.28.1"
+repository = "github.com/encode/httpx"
+licenza = "BSD-3-Clause"
+ambito = "dev"
+funzione = "Client HTTP del TestClient di Starlette"
+alternative = "httpx2 (scartato il 2026-12-02: pubblicato nel 2026 e senza firma di provenienza)"
+approvazione = "Controllo librerie 2026-12-02, scelta del titolare"
+
+[[pacchetto]]
+nome = "httpcore"
+versione = "1.0.9"
+repository = "github.com/encode/httpcore"
+licenza = "BSD-3-Clause"
+ambito = "dev"
+funzione = "Trasporto di httpx (transitiva)"
+alternative = "nessuna: transitiva"
+approvazione = "Controllo librerie 2026-12-02, scelta del titolare"
+
+[[pacchetto]]
+nome = "certifi"
+versione = "2026.10.23"
+repository = "github.com/certifi/python-certifi"
+firmata = true
+licenza = "MPL-2.0"
+ambito = "dev"
+funzione = "Certificati radice per httpx (transitiva)"
+alternative = "truststore"
+approvazione = "Controllo librerie 2026-12-02, scelta del titolare"

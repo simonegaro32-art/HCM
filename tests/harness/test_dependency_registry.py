@@ -12,7 +12,7 @@ spec = importlib.util.spec_from_file_location("check_dependency_registry", SCRIP
 cdr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cdr)
 
-ENTRY = {"nome": "Foo_Bar", "versione": "1.2.3", "licenza": "MIT", "ambito": "runtime",
+ENTRY = {"nome": "Foo_Bar", "versione": "1.2.3", "repository": "github.com/org/foo", "licenza": "MIT", "ambito": "runtime",
          "funzione": "prova", "alternative": "nessuna", "approvazione": "test"}
 
 

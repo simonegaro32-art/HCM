@@ -19,6 +19,10 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 2 | W-ARC-013 Distribuzione containerizzata | [#20](https://github.com/simonegaro32-art/hcm/issues/20) | IN_REVIEW | NOT_RUN (locale PASS) |
 | 2–6 | Altri 12 W | — | NOT_STARTED | NOT_RUN |
 
+## Controllo di sicurezza delle librerie, 2026-12-02
+
+Richiesto dal titolare prima di proseguire. Esito, decisione e azioni: [controllo_librerie_2026-12-02.md](controllo_librerie_2026-12-02.md). M02 in pausa fino al merge della PR che lo applica.
+
 ## Rivalutazione hook nei thread (DEC-12), 2026-12-02
 
 Prova nel thread "Sviluppare M02 Fondazioni": un comando contenente `gh release` (bloccato da HK-02) è stato eseguito senza blocco e `CLAUDE_PROJECT_DIR` era vuota. La sessione del thread parte da `/home/user`, fuori dal repository, quindi `.claude/settings.json` non viene caricato: HK-01 e HK-02 **non sono attivi** nei thread.

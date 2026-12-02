@@ -142,6 +142,8 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       - name: Lockfile contro registro (versioni e licenze dichiarate)
         run: python3 scripts/check_dependency_registry.py
+      - name: Firme di provenienza (PyPI) e punteggi OpenSSF Scorecard
+        run: python3 scripts/check_supply_chain.py
       - name: Licenze effettive dei pacchetti installati (se esiste il backend)
         run: |
           shopt -s nullglob
