@@ -7,7 +7,7 @@ Decisioni e deroghe alla baseline: `docs/DECISIONI.md`. Piano d'azione approvato
 ```yaml
 work_key: BOOT passo 6 + fase A del piano d'azione (riordino documentazione)
 baseline_commit: 3b603f5        # commit iniziale su main
-branch: claude/project-thread-djek2a   # PR di riordino; PR #1 (boot/harness-ci) da unire prima
+branch: claude/project-thread-djek2a   # PR di riordino; PR #1 unita su main il 2026-12-02
 worktree: null
 requirements: []                # bootstrap: nessun REQ applicativo
 acceptance: []
@@ -25,7 +25,7 @@ open_decisions:               # dettaglio in docs/DECISIONI.md
   - DEC-08 HT-15 senza branch protection (piano Free): accettare il residuo o valutare GitHub Pro
   - DEC-09 Condizioni del servizio AI, privacy dell'account e tetto di spesa (smoke test circa 2,34 USD)
   - DEC-10 Ruoli umani (HTBD-09): titolare revisore, sicurezza e rilascio
-next_action: "Il titolare unisce la PR #1 e poi la PR di riordino (fase A). Poi (fase B), in una sessione cloud normale sul repo: verifica del contesto di avvio (Rilievo 1), strumento LSP (Rilievo 2) e HT-04; infine (fase C) decisioni DEC-08…10 e firma H0 (docs/boot/BOOT-10-11_Smoke_Test_e_Checklist_H0.md)."
+next_action: "Il titolare unisce la PR di riordino (fase A; PR #1 già unita). Poi (fase B), in una sessione cloud normale sul repo: verifica del contesto di avvio (Rilievo 1), strumento LSP (Rilievo 2) e HT-04; infine (fase C) decisioni DEC-08…10 e firma H0 (docs/boot/BOOT-10-11_Smoke_Test_e_Checklist_H0.md)."
 ```
 
 ## Stato BOOT (piano snellito in 6 passi)
