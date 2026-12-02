@@ -13,7 +13,7 @@
   },
   "enableAllProjectMcpServers": false,
   "enabledPlugins": {
-    "pyright-lsp@claude-plugins-official": true
+    "pyright-lsp@anthropic-plugin-directory": true
   },
   "hooks": {
     "SessionStart": [

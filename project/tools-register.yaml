@@ -9,10 +9,10 @@ ambiente_agenti:
 plugin:
   - id: PLG-01
     nome: pyright-lsp
-    fonte: marketplace ufficiale claude-plugins-official
+    fonte: marketplace Anthropic integrato (anthropic-plugin-directory); 'claude-plugins-official' non lo contiene nella CLI 2.1.334 del cloud
     stato: ADMITTED
     attivazione: .claude/settings.json enabledPlugins
-    verifica: DA_FARE — confermare che la sessione cloud carichi il plugin e che il binario pyright sia disponibile (prova nel passo 6)
+    verifica: FAIL nello smoke test headless (strumento LSP assente, binario pyright presente); da ripetere in una sessione cloud normale — vedi docs/boot/BOOT-10-11
   - id: PLG-02
     nome: typescript-lsp
     stato: CANDIDATE
@@ -51,7 +51,7 @@ ci:
     - {nome: actions/checkout, versione: v7.0.1, sha: 3d3c42e5aac5ba805825da76410c181273ba90b1}
     - {nome: actions/setup-python, versione: v7.1.0, sha: 6d4fd22b20465ccc0f7354476588e8df7c9ca0e0}
   immagini:
-    - {nome: postgres, tag: "16", nota: "tag di major, non digest: fissare il digest come residuo"}
+    - {nome: postgres, tag: "16", digest: "sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a", versione_osservata: "16.16"}
   scanner:
     - nome: gitleaks
       versione: 8.30.1
