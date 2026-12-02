@@ -70,3 +70,10 @@ def test_installed_check_reports_version_mismatch():
     reg = registry({**ENTRY, "nome": "pytest", "versione": "0.0.1", "licenza": "MIT"})
     errs = cdr.check_installed(reg)
     assert any("installato pytest" in e for e in errs)
+
+
+def test_spdx_expressions(tmp_path):
+    ok = registry({**ENTRY, "licenza": "(MIT OR Apache-2.0)"}, licenses=("MIT", "Apache-2.0"))
+    assert cdr.check(tmp_path, ok) == []
+    bad = registry({**ENTRY, "licenza": "MIT AND GPL-3.0-only"}, licenses=("MIT",))
+    assert any("GPL-3.0-only" in e for e in cdr.check(tmp_path, bad))

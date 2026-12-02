@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hcm-backend"
+version = "0.1.0"  # uguale al file VERSION della radice (test_version.py)
+description = "HomeCare Management 2.0 - backend (API e worker)"
+requires-python = ">=3.12,<3.13"
+# Dipendenze reali e fissate: requirements.lock / requirements-dev.lock (registro project/dependencies.toml).
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["db: richiede PostgreSQL (HCM_PG_APP_DSN); senza DB risulta SKIPPED = NOT_RUN"]
