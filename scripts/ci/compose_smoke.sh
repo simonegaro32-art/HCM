@@ -14,6 +14,7 @@
 # verso un nome sbagliato rifiutate; runtime senza privilegi; rotazione della password senza perdita di dati.
 # W-SEC-013 (CA-SEC-013-01, parte locale/CI): backup completo verificato e allegati copiati; errore logico e
 # perdita del volume del database; ripristino al punto scelto; dati, RLS e allegati coerenti; RPO/RTO misurati.
+# W-ARC-003 (CA-ARC-003-01): il client dell'hub generato dal contratto parla con l'API vera; permessi dal backend.
 # Uso: HCM_IMAGE_TAG=ci scripts/ci/compose_smoke.sh   (richiede Docker con il plugin compose)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -256,4 +257,9 @@ if dc run --rm -T backup-oggetti verifica <<<"$righe" >/dev/null; then echo "FAI
 dc run --rm backup-oggetti ripristina
 coerenza="$(dc run --rm -T backup-oggetti verifica <<<"$righe")" || { echo "FAIL: allegati incoerenti dopo il ripristino"; echo "$coerenza"; exit 1; }
 echo "PASS: allegati coerenti con il database; perdita dello storage rilevata e ripristinata dalla copia"
+echo "== 10. hub: client tipizzato contro l'API vera (W-ARC-003)"
+command -v npm >/dev/null || { echo "FAIL: npm assente, prova dell'hub non eseguibile"; exit 1; }
+(cd frontend && npm ci --ignore-scripts --no-audit --silent && HCM_API_URL=http://127.0.0.1:18000 npm run -s test:integrazione) \
+  || { echo "FAIL: client dell'hub contro l'API"; exit 1; }
+echo "PASS: client generato dal contratto: API pronta, eventi senza ticket o con ticket falso rifiutati dal backend (401)"
 echo "Prova compose: tutte le verifiche PASS"

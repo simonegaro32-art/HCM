@@ -1,27 +1,27 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~20:10 (Roma), sessione cloud Claude Code (M02: ondate 1-4 chiuse, W-SEC-014 unito, W-SEC-013 in review; DEC-20: l'agente unisce tutte le PR con CI verde). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-02 ~20:45 (Roma), sessione cloud Claude Code (M02: ondate 1-5 chiuse, W-ARC-003 in review; DEC-20: l'agente unisce tutte le PR con CI verde). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…19). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-SEC-013          # M02 ondata 5, issue #40; W-SEC-014 unito (PR #39)
+work_key: W-ARC-003          # M02 ondata 6, issue #42; W-SEC-013 unito (PR #41)
 milestone: M02
-baseline_commit: 3443038     # main dopo PR #39
+baseline_commit: 332c5ff     # main dopo PR #41
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-SEC-013]
-acceptance: [CA-SEC-013-01]
+requirements: [REQ-ARC-003]
+acceptance: [CA-ARC-003-01]
 implementation_state: IN_REVIEW   # merge dell'agente con CI verde (DEC-20)
-verification_state: NOT_RUN       # locale: 102 passed, compose PASS (passo 9: PITR, RPO 1 s, RTO 14 s)
-changed_files: [backend/*, infrastructure/compose/*, scripts/ci/compose_smoke.sh, docs/m02/README.md, HANDOFF.md]
+verification_state: NOT_RUN       # locale: hub 5 test, build, compose PASS (passo 10)
+changed_files: [frontend/*, packages/api-types/*, scripts/ci/*, scripts/check_*.py, .github/workflows/ci.yml, project/dependencies.toml, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [backend 102 passed locale, compose_smoke PASS, ruff, mypy strict, harness 101 passed]
-  not_run: [CI della PR]
+  executed: [tsc strict, vitest 5 passed, vite build, npm audit 0, licenze npm 0 difformità, registro 74 voci, harness 101 passed, compose_smoke PASS]
+  not_run: [npm audit signatures (proxy locale), Scorecard npm, CI della PR]
   failed: []
 blocking_tbd: []
-open_decisions: []
-next_action: "Dopo il merge di W-SEC-013: ondata 6 (W-ARC-003 hub, W-ARC-004 Android), poi report G-M02 da far firmare al titolare."
+open_decisions: [politica di controllo delle librerie npm (scheda al titolare, raccomandata: dirette a registro, tutte in CI)]
+next_action: "Dopo il merge di W-ARC-003: W-ARC-004 (scheletro Android, Expo/React Native), poi report G-M02 da far firmare al titolare."
 ```
 
 ## Stato M01
