@@ -5,6 +5,7 @@
 # - nessuna porta di database o broker esposta; API solo su 127.0.0.1;
 # - ogni servizio ha limiti di CPU, memoria e processi (INF-006); il calcolo gira nei worker, mai nell'API;
 # - monitoraggio (W-ARC-012): metriche, Prometheus e Alertmanager sulla rete interna, nessuna porta pubblicata;
+# - allegati (W-ARC-010): storage S3 (SeaweedFS) e antivirus (ClamAV) solo sulla rete interna;
 # - nessun segreto qui: la password arriva da un file env non versionato (vedi env.example).
 # Staging e produzione: residui finché non c'è un provider (DEC-17).
 name: hcm-${HCM_ENVIRONMENT:-dev}
@@ -19,6 +20,12 @@ x-app: &app
     HCM_BROKER_URL: amqp://hcm:${HCM_BROKER_PASSWORD:?imposta HCM_BROKER_PASSWORD nel file env}@broker:5672//
     HCM_METRICS_PORT: "9101"   # metriche dell'API su porta interna, non pubblicata (W-ARC-012)
     HCM_STATO_DIR: /var/lib/hcm-stato
+    # Allegati (W-ARC-010): storage S3 interno, antivirus, segreto per i link firmati.
+    HCM_S3_URL: http://storage:8333
+    HCM_S3_ACCESS_KEY: ${HCM_S3_ACCESS_KEY:?imposta HCM_S3_ACCESS_KEY nel file env}
+    HCM_S3_SECRET_KEY: ${HCM_S3_SECRET_KEY:?imposta HCM_S3_SECRET_KEY nel file env}
+    HCM_CLAMAV: antivirus:3310
+    HCM_FIRMA_ALLEGATI: ${HCM_FIRMA_ALLEGATI:?imposta HCM_FIRMA_ALLEGATI nel file env (almeno 32 caratteri)}
   depends_on:
     db:
       condition: service_healthy
@@ -151,8 +158,44 @@ services:
     mem_limit: 128m
     pids_limit: 64
 
+  # Storage compatibile S3 per gli allegati (W-ARC-010). Credenziali dal file env, nessuna porta pubblicata.
+  storage:
+    image: chrislusf/seaweedfs@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d # 4.56
+    # Volumi da 64 MB (allegati max 20 MB): SeaweedFS ricava i posti volume da spazio libero / dimensione
+    # del volume; con 1 GB su un disco piccolo (runner CI) il secondo bucket restava senza volume.
+    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-master.volumeSizeLimitMB=64"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${HCM_S3_ACCESS_KEY:?imposta HCM_S3_ACCESS_KEY nel file env}
+      AWS_SECRET_ACCESS_KEY: ${HCM_S3_SECRET_KEY:?imposta HCM_S3_SECRET_KEY nel file env}
+    volumes:
+      - storagedata:/data
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE] # l'entrypoint passa all'utente seaweed con su-exec
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    networks: [interna]
+    cpus: 0.5
+    mem_limit: 512m
+    pids_limit: 256
+
+  # Antivirus (W-ARC-010): firme incluse nell'immagine fissata per digest, aggiornamento automatico spento
+  # (riproducibile in CI, nessun contatto esterno). In produzione l'aggiornamento delle firme va riattivato.
+  antivirus:
+    image: clamav/clamav@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56 # 1.5.5
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    networks: [interna]
+    cpus: 1.0
+    mem_limit: 2g
+    pids_limit: 128
+
 volumes:
   pgdata:
+  storagedata:
   rabbitmqdata:
   statobackup:
   prometheusdata:

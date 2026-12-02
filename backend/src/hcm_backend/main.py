@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any, Literal
@@ -30,6 +31,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from hcm_backend import __version__, db, metriche, osservabilita, realtime
+from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
 from hcm_backend.config import Settings
 
 API_TITLE = "HomeCare Management API"
@@ -60,13 +62,16 @@ class PaginaEventi(BaseModel):
 
 
 def create_app(
-    settings: Settings | None = None, autorizzazione: realtime.Autorizzazione | None = None
+    settings: Settings | None = None,
+    autorizzazione: realtime.Autorizzazione | None = None,
+    allegati: Allegati | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     engine: AsyncEngine | None = db.make_engine(settings.database_url) if settings.database_url else None
     # Senza account reali (M03) nessun ticket è valido: il WebSocket e il recupero eventi rifiutano tutti.
     autorizzazione = autorizzazione or realtime.NessunaAutorizzazione()
     hub = realtime.Hub(autorizzazione)
+    servizio_allegati = allegati or settings.servizio_allegati()
 
     osservabilita.configura("api")
 
@@ -163,6 +168,42 @@ def create_app(
             eventi=[EventoPubblico(**e.pubblico()) for e in lista],
             cursore=lista[-1].id if lista else dopo,
             completo=len(lista) < realtime.LIMITE_RECUPERO,
+        )
+
+    @app.get(
+        "/api/v1/allegati/{allegato_id}/contenuto",
+        tags=["allegati"],
+        operation_id="allegato_contenuto",
+        response_class=Response,
+        responses={
+            200: {"content": {"application/octet-stream": {}}, "description": "Contenuto dell'allegato"},
+            403: {"description": "Link scaduto o non valido"},
+            404: {"description": "Allegato non disponibile"},
+        },
+    )
+    def allegato_contenuto(
+        allegato_id: uuid.UUID,
+        t: uuid.UUID,
+        scade: int,
+        firma: str = Query(max_length=128),
+    ) -> Response:
+        """Download con link firmato a scadenza (W-ARC-010). Mai dal bucket direttamente."""
+        if servizio_allegati is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "allegati non configurati")
+        try:
+            tipo, dati = servizio_allegati.scarica(t, allegato_id, scade, firma)
+        except LinkNonValido:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "link non valido") from None
+        except NonDisponibile:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "allegato non disponibile") from None
+        return Response(
+            dati,
+            media_type=tipo,
+            headers={
+                "Content-Disposition": "attachment",
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
         )
 
     @app.websocket("/api/v1/ws")
