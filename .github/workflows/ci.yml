@@ -170,9 +170,19 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      # RabbitMQ per i test delle code (W-ARC-007): priorità, deduplica, retry, recupero.
+      rabbitmq:
+        image: rabbitmq:4.1@sha256:262303a19da42685096e394502f658642b030d4f30359f4c6b8b1241c8241bab # 4.1.8
+        ports: ["5672:5672"]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s --health-timeout 10s --health-retries 12
     env:
       HCM_PG_ADMIN_DSN: postgresql://postgres@localhost:5432/postgres
       HCM_DB_REQUIRED: "1"
+      # Credenziali predefinite del broker usa e getta del job, raggiungibile solo dal runner.
+      HCM_BROKER_URL: amqp://guest:guest@localhost:5672//
+      HCM_BROKER_REQUIRED: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

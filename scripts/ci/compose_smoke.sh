@@ -14,8 +14,9 @@ trap 'docker compose -f "$FILE" --env-file "$ENV_FILE" down -v >/dev/null 2>&1 |
       docker compose -f "$FILE" --env-file "$ENV_B" down -v >/dev/null 2>&1 || true;
       rm -f "$ENV_FILE" "$ENV_B"' EXIT
 # Password casuale e usa e getta: nessun segreto versionato o stampato.
-printf 'HCM_ENVIRONMENT=ci\nHCM_DB_PASSWORD=%s\nHCM_API_PORT=18000\n' "$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$ENV_FILE"
-printf 'HCM_ENVIRONMENT=ci-b\nHCM_DB_PASSWORD=%s\nHCM_API_PORT=18001\n' "$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$ENV_B"
+rnd() { head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+printf 'HCM_ENVIRONMENT=ci\nHCM_DB_PASSWORD=%s\nHCM_BROKER_PASSWORD=%s\nHCM_API_PORT=18000\n' "$(rnd)" "$(rnd)" > "$ENV_FILE"
+printf 'HCM_ENVIRONMENT=ci-b\nHCM_DB_PASSWORD=%s\nHCM_BROKER_PASSWORD=%s\nHCM_API_PORT=18001\n' "$(rnd)" "$(rnd)" > "$ENV_B"
 dc() { docker compose -f "$FILE" --env-file "$ENV_FILE" "$@"; }
 psql_q() { dc exec -T db psql -U hcm -d hcm -tAc "$1"; }
 
@@ -29,8 +30,8 @@ wait_ready() {
 }
 
 echo "== 1. avvio"
-dc up -d --wait db
-dc up -d api worker
+dc up -d --wait db broker
+dc up -d api worker worker-urgente
 wait_ready 18000
 echo "PASS: API pronta con database"
 
@@ -38,8 +39,8 @@ echo "== 2. persistenza"
 psql_q "create table if not exists prova_persistenza (id int primary key, nota text);
         insert into prova_persistenza values (1, 'dato sintetico') on conflict do nothing;"
 dc down                                # rimuove i container, non il volume
-dc up -d --wait db
-dc up -d api worker
+dc up -d --wait db broker
+dc up -d api worker worker-urgente
 wait_ready 18000
 [ "$(psql_q 'select nota from prova_persistenza where id = 1')" = "dato sintetico" ] \
   || { echo "FAIL: dato perso dopo la ricreazione"; exit 1; }
@@ -51,9 +52,13 @@ sleep 3
 running="$(dc ps --status running --format '{{.Service}}' | grep -c '^worker$' || true)"
 [ "$running" = "2" ] || { echo "FAIL: worker in esecuzione = $running, attesi 2"; dc logs worker; exit 1; }
 # Log letti prima del grep: con pipefail, grep -q chiude la pipe e "compose logs" fallirebbe per SIGPIPE.
-worker_logs="$(dc logs worker)"
-grep -q "ok" <<<"$worker_logs" || { echo "FAIL: nessun heartbeat dai worker"; exit 1; }
-echo "PASS: 2 worker in esecuzione"
+for _ in $(seq 1 30); do
+  worker_logs="$(dc logs worker worker-urgente)"
+  [ "$(grep -c "ready" <<<"$worker_logs" || true)" -ge 3 ] && break
+  sleep 2
+done
+[ "$(grep -c "ready" <<<"$worker_logs" || true)" -ge 3 ] || { echo "FAIL: worker Celery non pronti"; echo "$worker_logs" | tail -20; exit 1; }
+echo "PASS: 2 worker ordinari e 1 urgente collegati al broker"
 
 echo "== 4. ambienti separati"
 docker compose -f "$FILE" --env-file "$ENV_B" up -d --wait db
@@ -63,12 +68,14 @@ found="$(docker compose -f "$FILE" --env-file "$ENV_B" exec -T db psql -U hcm -d
 echo "PASS: l'ambiente ci-b ha un volume proprio"
 
 echo "== 5. porte"
-case "$(dc ps db --format '{{.Ports}}')" in
-  *"->"*) echo "FAIL: porta del database esposta"; exit 1 ;;
-esac
+for svc in db broker; do
+  case "$(dc ps "$svc" --format '{{.Ports}}')" in
+    *"->"*) echo "FAIL: porta di $svc esposta"; exit 1 ;;
+  esac
+done
 case "$(dc ps api --format '{{.Ports}}')" in
   *"127.0.0.1:18000->"*) ;;
   *) echo "FAIL: API non limitata a 127.0.0.1"; exit 1 ;;
 esac
-echo "PASS: database non esposto, API solo su 127.0.0.1"
+echo "PASS: database e broker non esposti, API solo su 127.0.0.1"
 echo "Prova compose: tutte le verifiche PASS"
