@@ -1,0 +1,2 @@
+# Solo per costruire il pacchetto nell'immagine (backend/Dockerfile). Lock: requirements-build.lock.
+setuptools
