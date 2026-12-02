@@ -15,4 +15,4 @@ Questo repository è l'**unica fonte** del progetto: quello che non è qui non v
 | Strumenti ammessi | [`project/tools-register.yaml`](project/tools-register.yaml) |
 | Istruzioni di consegna originali (archivio, in parte superate) | [`docs/consegna/`](docs/consegna/) |
 
-Regola di merge (piano GitHub Free, senza branch protection): **nessuna PR si unisce con la CI rossa**, e il merge lo fa solo il titolare.
+Regola di merge (piano GitHub Free, senza branch protection): **nessuna PR si unisce con la CI rossa**. L'agente principale può unire con `scripts/hcm_merge_pr.py` le PR verdi che non toccano file di governance; le altre e la pubblicazione finale restano del titolare (DEC-14).
