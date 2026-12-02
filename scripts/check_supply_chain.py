@@ -6,6 +6,9 @@ Per ogni voce di project/dependencies.toml:
    pubblicato di quella versione deve avere una firma il cui repository coincide con `repository`.
    Una firma sparita o di un altro repository fa fallire (pacchetto sostituito o progetto dirottato).
    Le voci non firmate che ora hanno una firma vengono segnalate per aggiornare il registro.
+   Voci con `ecosistema = "npm"` (hub web, W-ARC-003): attestazione SLSA del registro npm, il cui
+   repository di build deve coincidere con `repository`; le firme del registro di TUTTI i pacchetti npm
+   (anche indiretti) le verifica `npm audit signatures` nel job frontend.
 2. OpenSSF Scorecard del repository: sotto `scorecard_minimo`, o assente, serve `eccezione_scorecard`.
 
 Richiede rete verso pypi.org e api.securityscorecards.dev (in CI). Errori di rete => fallimento.
@@ -13,6 +16,7 @@ Exit 0 = conforme, 1 = difformità, 2 = registro illeggibile.
 """
 from __future__ import annotations
 
+import base64
 import concurrent.futures as cf
 import json
 import sys
@@ -80,6 +84,28 @@ def check_provenance(e: dict) -> tuple[list[str], list[str]]:
     return errors, notes
 
 
+def check_provenance_npm(e: dict) -> tuple[list[str], list[str]]:
+    name, version, repo = e["nome"], e["versione"], e["repository"].lower()
+    meta = get_json(f"https://registry.npmjs.org/{urllib.parse.quote(name, safe='@')}/{version}")
+    url = (meta.get("dist") or {}).get("attestations", {}).get("url")
+    repos: set[str] = set()
+    if url:
+        for att in get_json(url).get("attestations") or []:
+            if att.get("predicateType") != "https://slsa.dev/provenance/v1":
+                continue
+            payload = json.loads(base64.b64decode(att["bundle"]["dsseEnvelope"]["payload"]))
+            wf = payload["predicate"]["buildDefinition"]["externalParameters"]["workflow"]
+            repos.add(wf["repository"].lower().removeprefix("https://"))
+    errors, notes = [], []
+    if repos and repo not in repos:
+        errors.append(f"{name} {version}: provenienza da un repository diverso da {repo}: {sorted(repos)}")
+    if e.get("firmata") and not repos:
+        errors.append(f"{name} {version}: registrato come firmato ma senza attestazione di provenienza")
+    if not e.get("firmata") and repo in repos:
+        notes.append(f"{name} {version}: ora ha provenienza da {repo}: aggiungere firmata = true")
+    return errors, notes
+
+
 def check_scorecard(e: dict, minimum: float) -> tuple[list[str], list[str]]:
     repo = e["repository"]
     try:
@@ -96,7 +122,7 @@ def check_scorecard(e: dict, minimum: float) -> tuple[list[str], list[str]]:
 
 def run(entry: dict, minimum: float) -> tuple[list[str], list[str]]:
     try:
-        e1, n1 = check_provenance(entry)
+        e1, n1 = check_provenance_npm(entry) if entry.get("ecosistema") == "npm" else check_provenance(entry)
         e2, n2 = check_scorecard(entry, minimum)
     except Exception as exc:  # rete o formato: fail closed
         return [f"{entry['nome']}: controllo non eseguito ({exc.__class__.__name__}: {exc})"], []
