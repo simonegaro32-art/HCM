@@ -1,0 +1,40 @@
+# Piano di ripresa e consegna operativa
+Data: 1 dicembre 2026. Derivato da HCM-16 §§16.17–18, BOOT-02 v1.1 §§7–10, HCM-10 §19, HCM-15 §12 e audit v1.1. Non è una seconda specifica dell'Harness: consultare quelle fonti per il dettaglio. Le convenzioni dei verbali qui proposte sono organizzative.
+
+## 1. Percorso critico immediato
+1. Risolvere o valutare documentatamente gli avvertimenti ENV-W01–04. TLS è un blocco per download e installazioni non affidabili. Usare fonti ufficiali e non bypassare le verifiche di certificato. Aggiornamenti e modifiche di sistema restano sotto controllo umano. Rilevare disco e versioni dopo gli interventi.
+2. Chiudere il prerequisito BOOT-02: valutare Colima (candidato) e alternative, licenza, compatibilità ARM64, footprint e risorse; avviare un profilo minimo, senza immagini pesanti non necessarie. Misurare RAM, swap, pressione memoria, spazio e prestazioni. Non imporre una quantità fissa prima delle misure. Tenere Android Studio/emulatore e benchmark intensivi fuori dal profilo locale se eccedono le risorse. Se l'isolamento o risorse falliscono, sospendere quel percorso e usare solo fallback remoto verificato e autorizzato.
+3. Predisporre workspace lab isolato, utente non root, rete limitata, nessun accesso host/prod, nessun socket Docker host; l'host umano avvia i servizi Compose autorizzati o soluzione isolata validata. Usare canary sintetici, prove filesystem/egress e profili distinti. Verificare LPOC-02 prima di avviare plugin/agentica. Le prove che necessitano CLI, CI o agenti si completano nei BOOT successivi, non richiedere H0 anticipatamente.
+4. Verificare account/piano/condizioni AI e trattamento del codice, installare CLI ufficiale nella piattaforma ammessa con metodo corrente verificato, autenticazione eseguita dal titolare, nessun plugin/MCP iniziale, versioni e permessi registrati. La shell del Mac è per supervisione/preparazione, non ambiente agentico nativo. Non replicare automaticamente configurazioni personali.
+
+## 2. Deliverable per fase
+| BOOT | Deliverable da produrre e verificare da Claude | Fonte prevalente | Condizione di chiusura |
+|---|---|---|---|
+| 01 | Verbale di integrità, fonti, limiti e precedenze | Audit 1.1; HCM-02/12/13/14 | Hash corretti, fonte canonica, residui espliciti |
+| 02 | Inventario aggiornato, decisione runtime, configurazione isolata riproducibile, POC/LPOC | BOOT-02 §§4–10; HCM-10 §19 | Confine e risorse verificati, nessun bypass; prove progressivamente completate |
+| 03 | Verbale toolchain e CLI, autenticazione/permessi senza segreti, versioni, aggiornamenti | HCM-16 §§16.11–12/17 | Provenienza, compatibilità, condizioni e prova CLI nell'ambiente ammesso |
+| 04 | Repo privato lab, policy Git, identità minime, protezioni e costi | HCM-16 §§16.13–14/17 | Review/check protetti, nessun bypass; accesso limitato al repo autorizzato |
+| 05 | AGENTS.md, CLAUDE.md, Rules scoped e 4 subagent | HCM-16 §§16.3/8/9 | Caricamento effettivo, scope e limitazioni testati |
+| 06 | 6 skills, script deterministici e hook validati | HCM-16 §§16.5/7 | Test su successi, errori, timeout, input malformato; gate fail closed |
+| 07 | Registro PA-01–10 per ciascun strumento e piattaforma | HCM-16 §§16.4/6/12 | Solo componenti ammessi attivi; non necessari disattivati |
+| 08 | Worktree, branch, risorse test separate, handoff, prova tracciabilità | HCM-16 §§16.9–10/13 | Conflitto e ripresa controllati, main intatto, evidenze W/REQ/CA |
+| 09 | CI lab, required checks, test negativi fixture, policy merge | HCM-16 §16.14; HCM-14 §18 | Prova di blocco effettiva, non aggirabile dagli agenti; ripristino branch test |
+| 10 | Corpus/benchmark A/B, registro run, confronto profili | HCM-16 §§16.15–16/17.2 | Budget autorizzato, risultati reali, scelta motivata |
+| 11 | Checklist H0, verbali HT/POC/LPOC, residui e autorizzazione umana | HCM-16 §16.18 | Tutte le condizioni applicabili, blocchi risolti, H0 approvato dal titolare |
+
+Non creare verbali con esiti fittizi. BOOT-01–02 possono essere integrati con evidenze operative senza riscrivere i file canonici; non chiamare BOOT-02 completo in assenza dei gate. Conservare output/log sanificati in una cartella di evidenze del laboratorio. Proposta nomi per verbali nuovi: `BOOT-03_Configurazione_Claude_Code.md` fino a `BOOT-11_Gate_H0.md`; scriverli quando si esegue il passo, non tutti in anticipo.
+
+## 3. Configurazione da preservare
+Orchestratore Claude Code; quattro subagent: `domain-architect` (Opus candidato, sola lettura per default), `backend-data` (Sonnet), `frontend-mobile` (Sonnet), `optimization` (Opus). Modelli/versioni da verificare; invocazione selettiva, niente Agent Teams obbligatori, non tutti gli agenti per ogni task. Nessun quinto auditor permanente: revisione, DevOps, qualità e sicurezza sono compiti dell'orchestrazione, strumenti ammessi, CI e revisori umani.
+
+Sei skills canoniche: `/hcm-plan`, `/hcm-implement`, `/hcm-verify`, `/hcm-benchmark`, `/hcm-governance`, `/hcm-release-check`. L'ultima non fa deployment. AGENTS.md fonte comune, CLAUDE.md importa senza duplicazione, istruzioni specifiche per mobile. Verificare sintassi e caricamento sulla versione effettiva. Non copiare template candidati come configurazione pronta senza prove.
+
+Plugin candidati: PLG-01 `pyright-lsp`, PLG-02 `typescript-lsp`, PLG-03 `security-guidance`, PLG-04 `pr-review-toolkit`, PLG-05 `claude-security`. Nessuno ammesso ora. Per Security Guidance le variabili indicate in HCM-16 sono da verificare; se non è possibile disattivare review AI aggiuntive, lasciarlo disabilitato. Claude Security su richiesta prima di release/cambi critici se ammesso, non sostituisce test o pentest. Strumenti complementari: gh CLI, Context7 CLI/skill con sole query pubbliche e limiti egress, Playwright CLI su browser lab, Expo Skills selettive in fase mobile; MCP facoltativi, nessun EAS cloud obbligatorio. Superpowers isolato sperimentale; wshobson/agents, Spec Kit e OpenSpec solo riferimenti. Nessun auto-update incontrollato o plugin attivo prima di PA-01–10.
+
+## 4. Architettura, sicurezza e benchmark
+Local-first ibrido adattivo: sviluppo leggero e Harness in ambiente isolato locale; Anthropic Cloud complementare su branch/task separati dopo verifica specifica; GitHub Actions per required checks e carichi integrati/build; test fisici Android sul Mac/dispositivo; produzione separata, non decisa. Non assumere che il cloud carichi plugin/hook/MCP o che Remote Control funzioni a Mac spento. Nessun trasferimento di segreti o DB tra sessioni. RLS su PostgreSQL reale, ruolo non proprietario/no BYPASSRLS, prove positive e negative per lettura/scrittura, scope, pool, storage, job, WS e altri confini. In bootstrap provare la CI su fixture, in M02/M03 verificare il sistema applicativo reale. L'AI non è il gate.
+
+A/B come HCM-16 §16.16: profilo A minimo disciplinato e B bilanciato con strumenti ammessi; 16 task, 3 repliche, 96 run pianificate previa approvazione del budget. C opzionale aggiunge 48 run. Stesso commit/fixture, modello effettivo, effort, limiti e ambiente, ordine bilanciato, sessioni e DB puliti. Registrare qualità, violazioni, token, costo, tempo e interventi separatamente, mediana/dispersione; nessuna somma di unità incompatibili. Confronto locale/cloud separato e controllato; se differenze non isolabili, risultati osservazionali. Non sostenere costi automaticamente. La scelta del profilo non può sacrificare sicurezza e correttezza.
+
+## 5. H0 e precedenze
+Usare esclusivamente HCM-02 draft.2 e baseline 1.1. I 340 scenari HCM-13 sono catalogo documentale; HCM-14 §16 completa i 80 link in precedenza mancanti; nessun test applicativo dichiarato eseguito. Rilievi AUD-R05–09 e HTBD-01–10 restano da gestire. H0 precede M01, poi G-M01 prima di M02. Il laboratorio può contenere soltanto fixture e strumenti di bootstrap autorizzati. Non implementare funzionalità produttive durante BOOT. HCM-16 §16.18.2 contiene la checklist H0 effettiva, da riportare nel verbale con prove. L'autorizzazione H0 è umana, non una decisione unilaterale di Claude.
