@@ -49,3 +49,22 @@ groups:
         labels: {severita: alta}
         annotations:
           riepilogo: "Più del 5% delle richieste API termina con errore 5xx"
+  # W-ARC-016 (CA-ARC-016-01): provider esterni. Solo allarmi: nessuna regola spegne un servizio
+  # o cambia fornitore; le decisioni restano a una persona.
+  - name: hcm-provider
+    rules:
+      - alert: ProviderNonDisponibile
+        expr: hcm_provider_disponibile == 0
+        for: 2m
+        labels: {severita: alta}
+        annotations:
+          riepilogo: "Provider {{ $labels.servizio }} non disponibile: funzioni collegate degradate"
+      - alert: ProviderCostiInAumento
+        expr: >
+          increase(hcm_provider_unita_costo_total[1h])
+          > 2 * (increase(hcm_provider_unita_costo_total[1d] offset 1h) / 24)
+          and increase(hcm_provider_unita_costo_total[1h]) > 100
+        labels: {severita: media}
+        annotations:
+          riepilogo: "Consumo del provider {{ $labels.servizio }} nell'ultima ora oltre il doppio della media"
+
