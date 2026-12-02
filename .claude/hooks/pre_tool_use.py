@@ -70,6 +70,11 @@ def check_path(raw: str, root: Path) -> str | None:
         rel = resolved.relative_to(root).as_posix()
     except ValueError:
         return f"scrittura fuori dal repository ({resolved})"
+    # Worktree degli agenti (.claude/worktrees/<nome>/, isolation: worktree): il perimetro si applica
+    # relativo al worktree, così i file di governance del worktree restano protetti (DEC-11).
+    m = re.match(r"^\.claude/worktrees/[^/]+/(.+)$", rel)
+    if m:
+        rel = m.group(1)
     for prefix in ALWAYS_DENIED:
         if rel == prefix.rstrip("/") or rel.startswith(prefix):
             return f"scrittura in {prefix} non ammessa"
