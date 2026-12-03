@@ -4,7 +4,7 @@ HCM-04 SEC-POL-005, HCM-08 API-002, HCM-07 DAT-019; HCM-05 ARCH-VAL-005/015.
 
 - Il tenant arriva sempre dall'identità autenticata lato server (una `Sessione`, un job già
   rivalidato, il ciclo di manutenzione): mai dal JSON, dai parametri o dalle intestazioni del client.
-  Qui si accetta un `uuid.UUID` o un oggetto con `tenant_id` (principal); una stringa è rifiutata.
+  Qui si accetta un `uuid.UUID` o un `PrincipalServer` (tipo nominale); stringhe e duck typing sono rifiutati.
 - Il valore vale solo nella transazione corrente (`set_config(..., true)`): a commit o rollback sparisce,
   quindi una connessione riusata dal pool non lo eredita. Fuori da una transazione l'helper rifiuta
   di operare (il valore verrebbe perso o, peggio, resterebbe in una sessione condivisa) e lo verifica
@@ -20,7 +20,6 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
-from typing import Protocol
 
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -30,6 +29,7 @@ from hcm_backend import osservabilita
 VARIABILE = "hcm.tenant_id"
 _IMPOSTA = text("SELECT set_config('hcm.tenant_id', :t, true)")
 _LEGGI = text("SELECT current_setting('hcm.tenant_id', true)")
+_E_MANUTENZIONE = text("SELECT pg_has_role(current_user, 'hcm_maintenance', 'member')")
 _ELENCO = text("SELECT id FROM tenant ORDER BY id")
 
 
@@ -41,22 +41,30 @@ class FuoriTransazione(ErroreContestoTenant):
     """Il contesto tenant richiede una transazione aperta: fuori, non si opera."""
 
 
-class Principal(Protocol):
-    """Identità autenticata lato server: espone solo il tenant di appartenenza (es. `Sessione`)."""
+class PrincipalServer:
+    """Base nominale delle identità autenticate lato server (es. `realtime.Sessione`).
 
-    @property
-    def tenant_id(self) -> uuid.UUID: ...
+    Solo le sottoclassi dichiarate nel codice del server sono accettate come origine del tenant: niente
+    duck typing, quindi un modello costruito da input del client (anche con un campo `tenant_id`) è rifiutato.
+    """
+
+    tenant_id: uuid.UUID
 
 
-def tenant_di(origine: uuid.UUID | Principal) -> uuid.UUID:
-    """Estrae e valida il tenant. Solo UUID veri: niente stringhe, niente UUID nullo."""
-    tenant = origine if isinstance(origine, uuid.UUID) else getattr(origine, "tenant_id", None)
+def tenant_di(origine: uuid.UUID | PrincipalServer) -> uuid.UUID:
+    """Estrae e valida il tenant. Solo UUID o PrincipalServer: niente stringhe, niente UUID nullo."""
+    if isinstance(origine, uuid.UUID):
+        tenant: object = origine
+    elif isinstance(origine, PrincipalServer):
+        tenant = origine.tenant_id
+    else:
+        raise ErroreContestoTenant("origine del tenant non ammessa")
     if not isinstance(tenant, uuid.UUID) or tenant.int == 0:
         raise ErroreContestoTenant("tenant non valido")
     return tenant
 
 
-def imposta_sync(conn: Connection, origine: uuid.UUID | Principal) -> uuid.UUID:
+def imposta_sync(conn: Connection, origine: uuid.UUID | PrincipalServer) -> uuid.UUID:
     """Imposta il tenant nella transazione già aperta di `conn`; rifiuta se non c'è."""
     tenant = tenant_di(origine)
     if not conn.in_transaction():
@@ -67,7 +75,7 @@ def imposta_sync(conn: Connection, origine: uuid.UUID | Principal) -> uuid.UUID:
     return tenant
 
 
-async def imposta(conn: AsyncConnection, origine: uuid.UUID | Principal) -> uuid.UUID:
+async def imposta(conn: AsyncConnection, origine: uuid.UUID | PrincipalServer) -> uuid.UUID:
     """Versione asincrona di `imposta_sync`."""
     tenant = tenant_di(origine)
     if not conn.in_transaction():
@@ -79,7 +87,7 @@ async def imposta(conn: AsyncConnection, origine: uuid.UUID | Principal) -> uuid
 
 
 @contextmanager
-def transazione(engine: Engine, origine: uuid.UUID | Principal) -> Iterator[Connection]:
+def transazione(engine: Engine, origine: uuid.UUID | PrincipalServer) -> Iterator[Connection]:
     """Apre la transazione (commit in uscita, rollback su errore) con il contesto tenant impostato."""
     with engine.begin() as conn:
         imposta_sync(conn, origine)
@@ -88,7 +96,7 @@ def transazione(engine: Engine, origine: uuid.UUID | Principal) -> Iterator[Conn
 
 @asynccontextmanager
 async def transazione_async(
-    engine: AsyncEngine, origine: uuid.UUID | Principal
+    engine: AsyncEngine, origine: uuid.UUID | PrincipalServer
 ) -> AsyncIterator[AsyncConnection]:
     async with engine.begin() as conn:
         await imposta(conn, origine)
@@ -104,6 +112,8 @@ def tenant_registrati(engine: Engine) -> list[uuid.UUID]:
     Col ruolo runtime, o senza grant, l'elenco è vuoto o vietato: nessuna fuga dell'elenco delle aziende.
     """
     with engine.begin() as conn:
+        if conn.execute(_E_MANUTENZIONE).scalar() is not True:
+            raise ErroreContestoTenant("l'elenco dei tenant è riservato al ruolo di manutenzione")
         return [r.id for r in conn.execute(_ELENCO)]
 
 

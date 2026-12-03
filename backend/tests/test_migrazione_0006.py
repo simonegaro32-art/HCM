@@ -17,6 +17,7 @@ from hcm_backend import migrate
 from tests.conftest import nuovo_tenant
 
 pytestmark = pytest.mark.db
+SENZA_FORCE = "SELECT X FROM pg_class WHERE relname ~ '^tec_' AND relkind = 'r' AND NOT relforcerowsecurity"
 
 
 @pytest.fixture
@@ -75,9 +76,14 @@ def test_downgrade_conserva_i_dati_e_ripristina_la_struttura(base: str) -> None:
         migrate.run(base, "upgrade", "head")
     assert versione(base) == "0005"
     assert not esiste(base, "tenant") and not esiste(base, "site")
+    with psycopg.connect(base) as c:  # la migrazione fallita non lascia FORCE tolto (transazione annullata)
+        senza_force = c.execute(SENZA_FORCE.replace("X", "relname")).fetchall()
+        assert senza_force == []
     with psycopg.connect(base) as c:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
         c.execute("DELETE FROM tec_allegato WHERE tenant_id = %s", (tenant,))  # cascata sull'indice
         c.commit()
     migrate.run(base, "upgrade", "head")
     assert versione(base) == "0006"
+    with psycopg.connect(base) as c:
+        assert c.execute(SENZA_FORCE.replace("X", "count(*)")).fetchone() == (0,)

@@ -13,6 +13,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from pydantic import BaseModel
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
@@ -23,8 +24,25 @@ A = uuid.UUID("aaaaaaaa-0000-4000-8000-0000000000a1")
 
 
 @dataclass(frozen=True)
-class PrincipalProva:
+class PrincipalProva(contesto.PrincipalServer):
     tenant_id: uuid.UUID
+
+
+class ModelloClient(BaseModel):
+    """Come un corpo JSON del client: ha un `tenant_id`, ma non è un'identità del server."""
+
+    tenant_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class FintoPrincipal:  # duck typing: stessa forma, nessuna base nominale
+    tenant_id: uuid.UUID
+
+
+def test_solo_tipi_nominali_del_server() -> None:
+    for estraneo in (ModelloClient(tenant_id=A), FintoPrincipal(A), {"tenant_id": A}):
+        with pytest.raises(contesto.ErroreContestoTenant):
+            contesto.tenant_di(estraneo)  # type: ignore[arg-type]
 
 
 def test_tenant_di_accetta_uuid_e_principal() -> None:
@@ -122,7 +140,8 @@ def test_contesto_non_sopravvive_a_commit_rollback_ed_errore(schema: Any, engine
 def test_manutenzione_legge_solo_elenco_id(schema: Any, engine_maint: Engine, engine_app: Engine) -> None:
     attesi = {a.id for a in schema.aziende}
     assert set(contesto.tenant_registrati(engine_maint)) == attesi
-    assert contesto.tenant_registrati(engine_app) == [], "il runtime senza contesto non vede le aziende"
+    with pytest.raises(contesto.ErroreContestoTenant, match="manutenzione"):
+        contesto.tenant_registrati(engine_app)  # il runtime non è membro di hcm_maintenance
     with engine_maint.begin() as conn:
         for colonna in ("name", "code", "status"):
             with pytest.raises(Exception, match=r"(?i)permission denied"), conn.begin_nested():

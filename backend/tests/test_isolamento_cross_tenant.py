@@ -403,13 +403,16 @@ def test_api_nessun_parametro_o_corpo_dichiara_il_tenant() -> None:
 
 def test_un_solo_punto_imposta_il_contesto_tenant() -> None:
     """L'helper `contesto` è l'unico a scrivere `hcm.tenant_id`: nessun set_config sparso nei moduli."""
-    fuori = [
-        p.name
-        for p in SRC.glob("*.py")
-        if p.name != "contesto.py"
-        and re.search(r"set_config\s*\(\s*['\"]hcm\.tenant_id", p.read_text("utf-8"))
-    ]
-    assert fuori == []
+    fuori, set_sql = [], []
+    for p in SRC.rglob("*.py"):
+        if p.name == "contesto.py" or "migrations" in p.relative_to(SRC).parts:
+            continue
+        testo = p.read_text("utf-8")
+        if re.search(r"hcm\.tenant_id", testo):
+            fuori.append(str(p.relative_to(SRC)))
+        if re.search(r"\bSET\s+(SESSION\s+|LOCAL\s+)?hcm\.", testo, re.IGNORECASE):
+            set_sql.append(str(p.relative_to(SRC)))
+    assert fuori == [] and set_sql == []
     for modulo in ("integrity", "jobs", "realtime", "allegati"):
         assert "contesto." in (SRC / f"{modulo}.py").read_text("utf-8"), modulo
 
@@ -478,8 +481,7 @@ def test_job_messaggio_alterato_verso_altro_tenant_non_viene_eseguito(
 def test_job_messaggio_malformato_rifiutato_senza_effetti(
     mondo: Mondo, worker: list[dict[str, Any]], tenant: str, job: str
 ) -> None:
-    risultato = jobs._esegui(tenant, job)
-    assert risultato in {"rifiutato", "duplicato"}
+    assert jobs._esegui(tenant, job) == "rifiutato"
     assert worker == []
 
 
@@ -508,7 +510,9 @@ def test_riconcilia_rispetta_il_tenant_e_la_manutenzione_li_itera(
     assert pubblicati == [(ta, ja)], "il runtime riconcilia solo il tenant richiesto"
     pubblicati.clear()
     # Il runtime non può iterare le aziende: l'elenco, senza contesto, è vuoto.
-    assert jobs.riconcilia_tutti(mondo.dsn).per_tenant == {} and pubblicati == []
+    with pytest.raises(contesto.ErroreContestoTenant):
+        jobs.riconcilia_tutti(mondo.dsn)
+    assert pubblicati == []
     # Ruolo di manutenzione: itera tutte le aziende, ciascuna col proprio contesto, senza incroci.
     r = jobs.riconcilia_tutti(mondo.maint)
     assert r.completo and r.per_tenant[ta] == [ja] and r.per_tenant[tb] == [jb]
@@ -603,8 +607,8 @@ def test_hub_consegna_solo_alle_connessioni_del_tenant_dell_evento() -> None:
 
 @db_
 def test_relay_tutti_senza_manutenzione_non_vede_aziende(mondo: Mondo) -> None:
-    risultato = realtime.relay_tutti(mondo.dsn, "amqp://guest:guest@127.0.0.1:1//")
-    assert risultato.per_tenant == {} and risultato.errori == {}
+    with pytest.raises(contesto.ErroreContestoTenant):
+        realtime.relay_tutti(mondo.dsn, "amqp://guest:guest@127.0.0.1:1//")
 
 
 @db_
