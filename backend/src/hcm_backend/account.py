@@ -457,6 +457,7 @@ class ServizioAccount:
             audit.EventoAudit(
                 action_code=f"account.{azione}",
                 actor_ref=attore.account_id,
+                tenant_ref=attore.tenant_id,
                 target_ref=target,
                 scope_site_id=_sede(sedi),
                 outcome=esito,

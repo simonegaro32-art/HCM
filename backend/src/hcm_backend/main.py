@@ -318,6 +318,7 @@ def create_app(
                 audit.EventoAudit(
                     action_code=f"account.{azioni_audit.get(operazione, operazione)}",
                     actor_ref=sessione.account_id,
+                    tenant_ref=sessione.tenant_id,  # dall'identita, mai dal percorso
                     target_ref=None,
                     scope_site_id=None,
                     outcome="negato",
