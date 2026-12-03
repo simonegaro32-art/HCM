@@ -1,28 +1,28 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-03 ~14:20 (Roma), sessione cloud Claude Code (M03 avviata: DoR dei 22 W). Record di M03: `docs/m03/README.md`; di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-03 ~14:20 (Roma), sessione cloud Claude Code (M03: DoR, W-ARC-005 unita, DEC-27…30). Record di M03: `docs/m03/README.md`; di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…20). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: M03-DoR             # DoR dei 22 W e piano di W-ARC-005 (docs/m03/)
+work_key: W-SEC-002             # ondata 1 di M03; W-ARC-005 unita (PR #54)
 milestone: M03
-baseline_commit: 4632a77     # main dopo PR #51
+baseline_commit: 1aeb997     # main dopo PR #54
 branch: claude/project-thread-1chm0h
 worktree: null
-requirements: [HCM-15 §M03, REQ-ARC-005]
+requirements: [REQ-SEC-002]
 acceptance: []
 implementation_state: NOT_STARTED
 verification_state: NOT_RUN
-changed_files: [docs/m03/README.md, docs/m03/01_DoR_M03.md, HANDOFF.md]
+changed_files: [docs/DECISIONI.md, docs/m03/*, HANDOFF.md]
 checks:
   executed: [G-M02 firmato; CA-ARC-004-01 PASS sull'emulatore del titolare (APK PR #50)]
   not_run: [prova su telefono Android fisico (il titolare non ne ha uno), staging (DEC-17)]
   failed: []
 blocking_tbd: []
-open_decisions: [D-M03-01 ambiente senza provider, D-M03-02 durata offline, D-M03-03 visita in corso alla scadenza, D-M03-04 attività non inviate dopo revoca/wipe]
+open_decisions: []   # D-M03-01…04 chiuse: DEC-27…30
 deadlines: ["2026-12-20: scadono le 5 eccezioni npm audit dell'app (project/npm_audit_eccezioni.toml): aggiornare Expo tra il 4 e il 20 dicembre (promemoria il 14/12)"]
-next_action: "Unire la PR del DoR M03; poi W-ARC-005 (piano in docs/m03/README.md) con backend-data in worktree e revisione di domain-architect."
+next_action: "W-SEC-002 (account): hcm-plan, poi backend-data in worktree e revisione domain-architect. Residui W-ARC-005 in docs/m03/README.md."
 ```
 
 ## Stato M01

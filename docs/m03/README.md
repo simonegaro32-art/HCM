@@ -7,21 +7,22 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | Milestone | M03 — Sicurezza e multitenancy (HCM-15 §M03, r.121–133) |
 | Prerequisiti | G-M02 firmato il 2026-12-03 |
 | Avvio | 2026-12-03, ondata 1 (W-ARC-005) |
-| Ambiente | Solo locale e CI, nessun provider (D-M03-01, consigliata; in attesa di conferma del titolare) |
+| Ambiente | Solo locale e CI, nessun provider (DEC-27) |
+| Decisioni del titolare | DEC-27…30 (D-M03-01…04), tutte sull'opzione consigliata, 2026-12-03 |
 | Revisione baseline | 1.1, integrità OK sul commit `4632a77` |
 
 ## Pacchetti
 
 | Ondata | W | Issue | Stato implementazione | Stato verifica |
 |---|---|---|---|---|
-| 1 | W-ARC-005 Isolamento multi-tenant | #53 | IN_REVIEW | NOT_RUN (locale PASS, CI e revisione indipendente da fare) |
+| 1 | W-ARC-005 Isolamento multi-tenant | #53 | IMPLEMENTED (PR #54, unita dall'agente) | PASS nel perimetro M03-ondata 1 (CI PR #54; revisione indipendente: 11 rilievi corretti; prova difetto PR #55 rossa). API con sessioni vere da ripetere dopo W-SEC-004 |
 | 1 | W-SEC-002 Account | — | NOT_STARTED | NOT_RUN |
 | 1 | W-SEC-001 RBAC e permessi individuali | — | NOT_STARTED | NOT_RUN |
 | 1 | W-LIF-007 Ruoli e autorizzazioni | — | NOT_STARTED | NOT_RUN |
 | 2 | W-SEC-003, W-SEC-004, W-SEC-006, W-SEC-005 | — | NOT_STARTED | NOT_RUN |
 | 3 | W-SEC-009, W-LIF-008, W-HIS-001 | — | NOT_STARTED | NOT_RUN |
 | 4 | W-HUB-016 | — | NOT_STARTED | NOT_RUN |
-| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | — | NOT_STARTED (attende D-M03-02…04) | NOT_RUN |
+| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | — | NOT_STARTED (decisioni DEC-28…30 prese) | NOT_RUN |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
 ## W-ARC-005 — piano (hcm-plan)
