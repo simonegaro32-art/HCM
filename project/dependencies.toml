@@ -399,6 +399,7 @@ ambito = "dev"
 funzione = "Certificati radice per httpx (transitiva)"
 alternative = "truststore"
 approvazione = "Controllo librerie 2026-12-02, scelta del titolare"
+eccezione_scorecard = "Sopra soglia fino al 2026-12-02, dal 2026-12-03 l'API risponde in modo intermittente senza punteggio; provenienza firmata verificata; solo sviluppo (certificati per httpx nei test)"
 
 # --- W-ARC-017 (integrità DB, migrazioni)
 
