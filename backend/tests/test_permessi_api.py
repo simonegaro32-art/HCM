@@ -241,8 +241,8 @@ def test_sostituzione_e_un_diff_idempotente_con_audit_per_voce(env: Env) -> None
     ]
     assert sorted(eventi) == sorted(
         [
-            ("permessi.eccezione.concessa", CH, "deny", amm, az.id),
-            ("permessi.eccezione.concessa", "operativo.slot.consultare", "deny", amm, az.id),
+            ("permessi.eccezione.concessa", f"{CH}:deny", "", amm, az.id),
+            ("permessi.eccezione.concessa", "operativo.slot.consultare:deny", "", amm, az.id),
         ]
     )
     versione = env.versione(az, amm)
@@ -252,7 +252,7 @@ def test_sostituzione_e_un_diff_idempotente_con_audit_per_voce(env: Env) -> None
     assert ripetuta.headers["etag"] == f'"{versione}"'
     r = sostituisci(env, az, hd, amm, "eccezioni", [deny("operativo.slot.consultare", None)])
     assert [e.action_code for e in env.audit.eventi] == ["permessi.eccezione.revocata"]
-    assert env.audit.eventi[0].object_code == CH and env.audit.eventi[0].scope_site_id == az.s1
+    assert env.audit.eventi[0].object_code == f"{CH}:deny" and env.audit.eventi[0].scope_site_id == az.s1
     assert attive(env, az, "permission_exception", amm) == 1 and r.json()["exceptions"][0]["site_id"] is None
     storico = stato_db(env, az, "SELECT count(*) FROM permission_exception WHERE account_id = %s", amm)
     assert storico == [(2,)], "la voce revocata resta nello storico"
@@ -759,3 +759,115 @@ def test_matrice_catalogo_per_ruolo_stato_e_sede(env: Env) -> None:
     # Sospeso e disattivato: 401 su REST.
     for nome in ("sospeso", "disattivato"):
         assert env.client.get(env.url(az), headers=env.intestazioni(az, mondo[nome][1])).status_code == 401
+
+
+# Valori scritti a mano da HCM-04 (colonne D, A, O), indipendenti dal catalogo: C, P, S, A* e Dg (m-h).
+ATTESI_A_MANO = [
+    # chiave, D, A, A delegato, O
+    ("operativo.slot.consultare", True, True, True, False),  # PER-023: D A*, A S, O -
+    ("operativo.piano.confermare", True, True, True, False),  # PER-024: D A*, A C
+    ("operativo.esecuzione.confermare", False, False, False, True),  # PER-034: solo O (P)
+    ("configurazione.parametri", True, False, True, False),  # PER-053: D S, A Dg
+    ("statistiche.consultare", True, False, False, False),  # PER-057: D S, non delegabile
+    ("gdpr.ricerca_export", True, False, True, False),  # PER-061: D C, A Dg
+]
+
+
+def test_matrice_valori_attesi_scritti_a_mano(env: Env) -> None:
+    mondo = _mondo(env)
+    az = mondo["D"][0]
+    nomi = ("D", "A", "A delegato", "O")
+    attori = {n: attore_db(env, az, mondo[n][1]) for n in nomi}
+    for chiave, *attesi in ATTESI_A_MANO:
+        for nome, atteso in zip(nomi, attesi, strict=True):
+            attore = attori[nome]
+            assert attore is not None
+            assert permessi.consentito(attore, chiave, az.s1) is atteso, (chiave, nome)
+
+
+# ===== I1: un deny su una sede fuori dal mandato non si tocca =====
+
+
+def _togli_s2(env: Env, az: Azienda, h: dict[str, str], amm: uuid.UUID) -> None:
+    r = env.client.patch(env.url(az, amm), headers={**h, **env.se(az, amm)}, json={"site_ids": [str(az.s1)]})
+    assert r.status_code == 200, r.text
+
+
+def test_deny_su_sede_tolta_non_si_revoca_senza_mandato(env: Env) -> None:
+    az = env.azienda()
+    _, h1 = env.utente(az, D, [az.s1, az.s2])
+    _, h2 = env.utente(az, D, [az.s1])
+    amm, _ = env.utente(az, A, [az.s1, az.s2])
+    assert sostituisci(env, az, h1, amm, "eccezioni", [deny(CH, az.s2)]).status_code == 200
+    _togli_s2(env, az, h1, amm)
+    assert attive(env, az, "permission_exception", amm) == 1, "il deny sulla sede tolta resta"
+    # D2 (solo S1) non lo vede ne lo tocca: PUT [] non revoca nulla e non cambia la versione
+    versione = env.versione(az, amm)
+    assert vista(env, az, h2, amm).json()["exceptions"] == []
+    assert sostituisci(env, az, h2, amm, "eccezioni", []).status_code == 200
+    assert attive(env, az, "permission_exception", amm) == 1 and env.versione(az, amm) == versione
+    # riassegnata S2, il deny e ancora attivo
+    r = env.client.patch(
+        env.url(az, amm), headers={**h1, **env.se(az, amm)}, json={"site_ids": [str(az.s1), str(az.s2)]}
+    )
+    assert r.status_code == 200
+    a = attore_db(env, az, amm)
+    assert a is not None and not permessi.consentito(a, CH, az.s2), "il deny e ancora attivo"
+    assert permessi.consentito(a, CH, az.s1), "positivo: S1 non e toccata"
+
+
+def test_d1_rinvia_il_corpo_del_get_con_deny_su_sede_tolta_200_senza_cambi(env: Env) -> None:
+    az = env.azienda()
+    _, h1 = env.utente(az, D, [az.s1, az.s2])
+    amm, _ = env.utente(az, A, [az.s1, az.s2])
+    assert sostituisci(env, az, h1, amm, "eccezioni", [deny(CH, az.s2)]).status_code == 200
+    _togli_s2(env, az, h1, amm)
+    corpo = vista(env, az, h1, amm).json()
+    assert [e["permission_key"] for e in corpo["exceptions"]] == [CH]
+    versione = env.versione(az, amm)
+    env.audit.eventi.clear()
+    voci = [
+        {"permission_key": e["permission_key"], "site_id": e["site_id"], "effect": e["effect"]}
+        for e in corpo["exceptions"]
+    ]
+    r = sostituisci(env, az, h1, amm, "eccezioni", voci)
+    assert r.status_code == 200, r.text
+    assert env.versione(az, amm) == versione and env.audit.eventi == [], "nessun cambio"
+
+
+# ===== m-a: il permesso della chiave vale anche con corpo vuoto e per le deleghe che si revocano =====
+
+
+def _senza(monkeypatch: pytest.MonkeyPatch, chiavi: set[str]) -> None:
+    originale = permessi.consentito
+
+    def filtrato(attore: Attore, chiave: str, sede: uuid.UUID | None = None) -> bool:
+        return chiave not in chiavi and originale(attore, chiave, sede)
+
+    monkeypatch.setattr(permessi, "consentito", filtrato)
+
+
+def test_put_vuoto_di_eccezioni_richiede_il_permesso_di_gestirle(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    az = env.azienda()
+    _, hd = env.utente(az, D, [az.s1])
+    amm, _ = env.utente(az, A, [az.s1])
+    assert sostituisci(env, az, hd, amm, "eccezioni", [deny(CH, az.s1)]).status_code == 200
+    _senza(monkeypatch, {permessi.CH_ECCEZIONI})
+    r = sostituisci(env, az, hd, amm, "eccezioni", [])
+    assert r.status_code == 403 and env.audit.eventi[-1].reason_code == "permesso_negato"
+    assert attive(env, az, "permission_exception", amm) == 1, "nessuna revoca"
+
+
+def test_revoca_di_una_delega_richiede_il_permesso_della_sua_chiave(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    az = env.azienda()
+    _, hd = env.utente(az, D, [az.s1])
+    amm, _ = env.utente(az, A, [az.s1])
+    assert sostituisci(env, az, hd, amm, "deleghe", [delega("gdpr", az.s1)]).status_code == 200
+    _senza(monkeypatch, {permessi.CH_DELEGA["gdpr"]})
+    r = sostituisci(env, az, hd, amm, "deleghe", [])
+    assert r.status_code == 403 and env.audit.eventi[-1].reason_code == "permesso_negato"
+    assert attive(env, az, "delegation", amm) == 1, "nessuna revoca"
