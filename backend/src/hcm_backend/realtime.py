@@ -190,7 +190,7 @@ class Ricevitore(threading.Thread):
 
 
 @dataclass(frozen=True)
-class Sessione(contesto.PrincipalServer):
+class Sessione:
     id: str
     tenant_id: uuid.UUID
 
