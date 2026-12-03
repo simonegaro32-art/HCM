@@ -10,7 +10,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | Ambiente | Solo locale e CI, nessun provider (DEC-17) |
 | Revisione baseline | 1.1, integrità OK sul commit `8d3ee5d` |
 
-Report di gate: [G-M02_Report_Gate.md](G-M02_Report_Gate.md) (da firmare dal titolare).
+Report di gate: [G-M02_Report_Gate.md](G-M02_Report_Gate.md): **PASS con residui, firmato dal titolare il 2026-12-03**.
 
 ## Pacchetti
 
@@ -30,7 +30,7 @@ Report di gate: [G-M02_Report_Gate.md](G-M02_Report_Gate.md) (da firmare dal tit
 | 5 | W-SEC-014 Cifratura e segreti | [#38](https://github.com/simonegaro32-art/hcm/issues/38) | IMPLEMENTED (PR #39) | PASS nel perimetro M02 (CI PR #39) |
 | 5 | W-SEC-013 Backup e ripristino | [#40](https://github.com/simonegaro32-art/hcm/issues/40) | IMPLEMENTED (PR #41) | PASS nel perimetro M02 (CI PR #41) |
 | 6 | W-ARC-003 Scheletro hub web | [#42](https://github.com/simonegaro32-art/hcm/issues/42) | IMPLEMENTED (PR #43, unita dall'agente, DEC-20) | PASS nel perimetro M02 (CI PR #43) |
-| 6 | W-ARC-004 Scheletro app Android | [#44](https://github.com/simonegaro32-art/hcm/issues/44) | IMPLEMENTED (PR #45, unita dall'agente, DEC-20) | PASS in CI (APK standalone, run 46997930960); prova sul telefono NOT_RUN |
+| 6 | W-ARC-004 Scheletro app Android | [#44](https://github.com/simonegaro32-art/hcm/issues/44) | IMPLEMENTED (PR #45, unita dall'agente, DEC-20) | PASS: CI (APK standalone) e prova del titolare sull'emulatore Android Studio, 2026-12-03 (APK della PR #50) |
 
 ## Controllo di sicurezza delle librerie, 2026-12-02
 
@@ -718,6 +718,10 @@ piano:
 ### Evidenze, 2026-12-03
 
 CI PR #45 (run [46997930960](https://github.com/simonegaro32-art/hcm/actions/runs/46997930960)): `android-build` verde. Tipi strict, 18 test vitest, firme npm, licenze (511 pacchetti), prebuild dal modello fissato, wrapper e distribuzione Gradle verificati, SQLCipher attivo e `allowBackup=false` nel progetto generato, APK release standalone (SHA-256 `675af7af…53e7`), `check_npm_audit.py` con 5 avvisi coperti da eccezioni a scadenza. Harness 116 test. Prova sul telefono: guida in [Installare_APK_Android.md](Installare_APK_Android.md), NOT_RUN fino alla prova del titolare.
+
+### Prova del titolare, 2026-12-03
+
+Dispositivo: emulatore Android Studio sul Mac del titolare (nessun telefono Android disponibile; vale come dispositivo di prova). APK della PR #50 (run 47098941670, SHA-256 `8ea323c5…470d`). Le 6 prove di [Installare_APK_Android.md](Installare_APK_Android.md) sono andate "esattamente come dice la tabella" (titolare, 13:17). Esito: PASS.
 
 ### Difetto trovato dal titolare, 2026-12-03
 

@@ -32,7 +32,8 @@ def attendi(adb: str, testo: str, secondi: float) -> ET.Element:
         elenco = nodi(adb)
         visti = testi(elenco)
         for n in elenco:
-            if testo in n.get("text", ""):
+            # Android mostra i pulsanti in maiuscolo: confronto senza distinguere maiuscole e minuscole.
+            if testo.casefold() in n.get("text", "").casefold():
                 print(f"OK: {testo!r}")
                 return n
         time.sleep(1)

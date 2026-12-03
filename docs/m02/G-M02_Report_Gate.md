@@ -1,6 +1,6 @@
 # M02 — Report di gate G-M02
 
-Data 2026-12-03 (bozza dell'agente, da firmare dal titolare). Milestone M02 "Fondazioni". Baseline 1.1 integra. Riferimenti: HCM-15 §M02 (r.107-115 e tabella r.352), record di milestone [README.md](README.md), decisioni DEC-17 (M02 solo locale e CI), DEC-19 (Android senza store), DEC-20 (merge dell'agente con CI verde).
+Data 2026-12-03, aggiornato alle 13:20 (firmato dal titolare). Milestone M02 "Fondazioni". Baseline 1.1 integra. Riferimenti: HCM-15 §M02 (r.107-115 e tabella r.352), record di milestone [README.md](README.md), decisioni DEC-17 (M02 solo locale e CI), DEC-19 (Android senza store), DEC-20 (merge dell'agente con CI verde).
 
 ## 1. Pacchetti W (15 di 15)
 
@@ -22,7 +22,7 @@ Tutte le PR sono state unite con `ci-ok` verde tramite `scripts/hcm_merge_pr.py`
 | W-SEC-014 Cifratura e segreti | REQ-SEC-014 / CA-SEC-014-01 | #39 | IMPLEMENTED | PASS locale/CI; KMS residuo (DEC-17) |
 | W-SEC-013 Backup e ripristino | REQ-SEC-013 / CA-SEC-013-01 | #41 | IMPLEMENTED | PASS locale/CI (RPO 1 s, RTO 14-15 s su dati sintetici minimi); staging residuo |
 | W-ARC-003 Stack hub | REQ-ARC-003 / CA-ARC-003-01 | #43 | IMPLEMENTED | PASS nel perimetro M02 |
-| W-ARC-004 Stack Android | REQ-ARC-004 / CA-ARC-004-01 | #45 | IMPLEMENTED | PASS in CI (APK standalone); **prova sul telefono del titolare NOT_RUN** |
+| W-ARC-004 Stack Android | REQ-ARC-004 / CA-ARC-004-01 | #45 | IMPLEMENTED | PASS: CI (APK standalone) e prova del titolare sull'emulatore Android Studio (2026-12-03, dopo la correzione della PR #50) |
 
 ## 2. Criteri del gate (HCM-15 r.115)
 
@@ -50,7 +50,7 @@ Rinviato da G-M01 al primo gate con codice. Eseguito in M02 con due prove reali:
 | # | Residuo | Owner | Quando |
 |---|---|---|---|
 | 1 | Staging, KMS, copie cifrate in area separata, prova RPO/RTO su volume rappresentativo, registry protetto (DEC-17, TBD-25) | titolare (scelta del provider) | Prima di M11 |
-| 2 | Prova dell'APK sul telefono del titolare (CA-ARC-004-01 "dispositivi supportati", TBD-23) | titolare | Appena possibile: guida in [Installare_APK_Android.md](Installare_APK_Android.md) |
+| 2 | Prova su un telefono Android fisico (oggi solo emulatore: il titolare non ha un telefono Android; TBD-23) | titolare | Prima dell'uso con operatori |
 | 3 | 5 eccezioni npm audit negli strumenti di build Expo, scadenza 2026-12-20 | agente | Aggiornare Expo tra il 4 e il 20 dicembre |
 | 4 | ESLint nell'hub (vulnerabilità senza correzione nella catena) | agente | Alla correzione |
 | 5 | Ruoli DB per processo, account e login, ticket reali, permessi per ruolo e sede | agente | M03 |
@@ -63,10 +63,10 @@ L'elenco completo per pacchetto è nelle sezioni "Residui attesi" di [README.md]
 
 ## 5. Esito proposto
 
-**G-M02: PASS con residui.** Nessun residuo blocca l'ingresso in M03 (sicurezza e multitenancy), che si basa su DB, pipeline e identità tecnica già disponibili. Il residuo 2 (prova sul telefono) va chiuso dal titolare; finché non è fatto, CA-ARC-004-01 resta PASS solo per la parte CI.
+**G-M02: PASS con residui.** Nessun residuo blocca l'ingresso in M03 (sicurezza e multitenancy), che si basa su DB, pipeline e identità tecnica già disponibili. CA-ARC-004-01 è PASS sull'emulatore del titolare (2026-12-03), dopo la correzione del difetto che lui stesso ha trovato (PR #50); manca solo la prova su un telefono fisico (residuo 2).
 
 Il passaggio di M02 **non** autorizza acquisti, servizi a pagamento, pubblicazioni, staging o modifiche sostanziali (HCM-15).
 
 ## 6. Firma del titolare
 
-Da firmare. Firma con la scheda nel thread di progetto.
+**G-M02 PASS con residui**, firmato dal titolare il 2026-12-03 alle 13:17 (Roma) con la scheda "Sì, firmo G-M02" nel thread di progetto di M02. M02 è chiusa; M03 (sicurezza e multitenancy) può partire, un pacchetto W alla volta. La firma non autorizza spese, staging o pubblicazioni.
