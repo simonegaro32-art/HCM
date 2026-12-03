@@ -1,27 +1,28 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-02 ~21:00 (Roma), sessione cloud Claude Code (M02: ondate 1-5 chiuse, W-ARC-003 unito, W-ARC-004 in corso; DEC-20: l'agente unisce tutte le PR con CI verde). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-03 ~01:15 (Roma), sessione cloud Claude Code (M02: 15/15 W unite; report G-M02 pronto, da firmare dal titolare). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…20). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-ARC-004          # M02 ondata 6, issue #44; W-ARC-003 unito (PR #43)
+work_key: G-M02              # report di gate M02; W-ARC-004 unito (PR #45)
 milestone: M02
-baseline_commit: 4fc1fc2     # main dopo PR #43
+baseline_commit: 80d94df     # main dopo PR #45
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [REQ-ARC-004]
-acceptance: [CA-ARC-004-01]
-implementation_state: IN_PROGRESS
-verification_state: NOT_RUN       # locale: 18 test vitest, tsc strict, prebuild OK; APK solo in CI (niente SDK Android qui)
-changed_files: [mobile/*, scripts/ci/android_build.sh, scripts/check_dependency_registry.py, tests/harness/test_dependency_registry.py, .github/workflows/ci.yml, project/dependencies.toml, docs/m02/README.md, HANDOFF.md]
+requirements: [tutti i REQ di M02, HCM-15 §M02]
+acceptance: [criteri G-M02 HCM-15 r.115, GX-ARC-020]
+implementation_state: IMPLEMENTED   # 15/15 pacchetti W uniti con ci-ok verde
+verification_state: IN_REVIEW       # report docs/m02/G-M02_Report_Gate.md: PASS con residui proposto, firma del titolare
+changed_files: [docs/m02/G-M02_Report_Gate.md, docs/m02/Installare_APK_Android.md, docs/m02/README.md, HANDOFF.md]
 checks:
-  executed: [tsc strict, vitest 18 passed, expo prebuild dal modello fissato, licenze npm 0 difformità, registro 87 voci, harness 105 passed, baseline OK]
-  not_run: [npm audit signatures (proxy locale), Scorecard npm, build APK (CI), prova sul telefono del titolare]
-  failed: [npm audit: 7 avvisi negli strumenti di build di Expo (1 critico cross-spawn) in attesa della scelta del titolare]
+  executed: [CI PR #45 tutta verde (android-build con APK), GX-ARC-020 (release rossa bloccata; merge PR #45 rifiutato con CI rossa)]
+  not_run: [prova APK sul telefono del titolare, staging (DEC-17)]
+  failed: []
 blocking_tbd: []
-open_decisions: [vulnerabilità degli strumenti di build Expo (scheda al titolare: eccezioni con scadenza raccomandate)]
-next_action: "Applicare la scelta del titolare su npm audit dell'app, CI verde, merge; poi il titolare prova l'APK sul telefono; poi report G-M02."
+open_decisions: [firma G-M02 (titolare)]
+deadlines: ["2026-12-20: scadono le 5 eccezioni npm audit dell'app (project/npm_audit_eccezioni.toml): aggiornare Expo tra il 4 e il 20 dicembre"]
+next_action: "Il titolare prova l'APK (docs/m02/Installare_APK_Android.md) e firma G-M02; poi M03 (sicurezza e multitenancy): DoR e piano del primo W."
 ```
 
 ## Stato M01
