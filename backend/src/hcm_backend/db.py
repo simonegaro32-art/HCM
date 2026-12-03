@@ -23,7 +23,9 @@ def sync_url(url: str) -> str:
 
 
 def make_engine(url: str) -> AsyncEngine:
-    return create_async_engine(async_url(url), pool_pre_ping=True, pool_size=5, max_overflow=5)
+    return create_async_engine(
+        async_url(url), pool_pre_ping=True, pool_size=5, max_overflow=5, hide_parameters=True
+    )
 
 
 async def ping(engine: AsyncEngine) -> bool:
