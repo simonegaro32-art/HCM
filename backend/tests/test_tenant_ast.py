@@ -1,0 +1,189 @@
+"""Il tenant arriva solo dall'identita: controlli AST su tutto `src/hcm_backend/` (W-SEC-001, minore m6).
+
+Estende `test_tenant_percorso.py` (che vigila su `main.py`) a ogni modulo del pacchetto. Regole:
+1. nessun `Path`, `Query`, `Header`, `Cookie`, `Body`, `Form` con nome o alias tenant, azienda o company, e
+   nessun parametro di un gestore con quel nome, tranne il parametro di percorso di
+   `main.sessione_tenant` (DEC-31);
+2. nessun accesso a `path_params`, `query_params`, `headers`, `cookies` con una chiave che indichi il tenant;
+3. nessun modello di input (`BaseModel`) con campi tenant/azienda/company;
+4. `set_config` e `hcm.tenant_id` solo in `contesto.py`;
+5. `contesto.transazione*` e `contesto.imposta*` ricevono una `Sessione` o un `Attore`, oppure il loro
+   `.tenant_id` (moduli di identita: main, account, permessi, identita); negli altri moduli (job, integrita,
+   realtime, allegati: il tenant arriva da un chiamante gia autenticato o dal ciclo di manutenzione) un nome
+   semplice di parametro, mai un'espressione ricavata dalla richiesta.
+Il controllo e esso stesso provato: su frammenti difettosi segnala la violazione.
+Dati sintetici: nessuno.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+import pytest
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "hcm_backend"
+NOME_TENANT = re.compile(r"tenant|azienda|company", re.IGNORECASE)
+PARAMETRI = {"Path", "Query", "Header", "Cookie", "Body", "Form"}
+CONTENITORI = {"path_params", "query_params", "headers", "cookies"}
+MODULI_IDENTITA = {"main.py", "account.py", "permessi.py", "identita.py"}
+IDENTITA = {"sessione", "attore", "s"}
+NOMI_CHIAMANTE = {"tenant_id", "tenant", "t", "origine"}
+CONSENTITO_FUNZIONE = {("main.py", "sessione_tenant")}
+
+
+def moduli() -> list[Path]:
+    trovati = sorted(p for p in SRC.rglob("*.py") if "migrations" not in p.parts)
+    assert len(trovati) >= 20, "il controllo non e vuoto"
+    return trovati
+
+
+def padri(albero: ast.AST) -> dict[ast.AST, ast.AST]:
+    mappa: dict[ast.AST, ast.AST] = {}
+    for nodo in ast.walk(albero):
+        for figlio in ast.iter_child_nodes(nodo):
+            mappa[figlio] = nodo
+    return mappa
+
+
+def funzione_di(nodo: ast.AST, mappa: dict[ast.AST, ast.AST]) -> str | None:
+    while nodo in mappa:
+        nodo = mappa[nodo]
+        if isinstance(nodo, ast.FunctionDef | ast.AsyncFunctionDef):
+            return nodo.name
+    return None
+
+
+def nome_chiamata(nodo: ast.Call) -> str | None:
+    f = nodo.func
+    return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+
+
+def stringhe(nodo: ast.AST) -> list[str]:
+    return [n.value for n in ast.walk(nodo) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+
+
+def violazioni(nome_file: str, testo: str) -> list[str]:
+    albero = ast.parse(testo)
+    mappa = padri(albero)
+    trovate: list[str] = []
+    for nodo in ast.walk(albero):
+        riga = getattr(nodo, "lineno", 0)
+        dove = f"{nome_file}:{riga}"
+        # 1. parametri con nome tenant
+        if isinstance(nodo, ast.arg) and NOME_TENANT.search(nodo.arg):
+            funzione = funzione_di(nodo, mappa)
+            nel_main = nome_file == "main.py"
+            if nel_main and (nome_file, funzione) not in CONSENTITO_FUNZIONE:
+                trovate.append(f"{dove}: parametro {nodo.arg} in un gestore di main")
+        if isinstance(nodo, ast.Call) and nome_chiamata(nodo) in PARAMETRI:
+            funzione = funzione_di(nodo, mappa)
+            if (nome_file, funzione) in CONSENTITO_FUNZIONE:
+                continue
+            testi = stringhe(nodo)
+            genitore = mappa.get(nodo)
+            nome_param = ""
+            if isinstance(genitore, ast.arguments):  # default del parametro
+                posizione = (genitore.defaults + genitore.kw_defaults).index(nodo)
+                tutti = genitore.args[len(genitore.args) - len(genitore.defaults) :] + genitore.kwonlyargs
+                nome_param = tutti[posizione].arg if posizione < len(tutti) else ""
+            if any(NOME_TENANT.search(t) for t in testi) or NOME_TENANT.search(nome_param):
+                trovate.append(f"{dove}: {nome_chiamata(nodo)}() con nome tenant")
+        # 2. accesso a contenitori della richiesta con chiave tenant
+        if isinstance(nodo, ast.Subscript | ast.Call):
+            base = nodo.value if isinstance(nodo, ast.Subscript) else nodo.func
+            if isinstance(nodo, ast.Call) and isinstance(base, ast.Attribute):
+                base = base.value  # request.headers.get("x") -> request.headers
+            contenitore = base.attr if isinstance(base, ast.Attribute) else None
+            if contenitore in CONTENITORI | {"scope"}:
+                if any(NOME_TENANT.search(t) for t in stringhe(nodo)):
+                    trovate.append(f"{dove}: accesso a {contenitore} con chiave tenant")
+        # 3. modelli di input con campi tenant
+        if isinstance(nodo, ast.ClassDef) and any(
+            (isinstance(b, ast.Name) and b.id == "BaseModel") for b in nodo.bases
+        ):
+            for campo in nodo.body:
+                if (
+                    isinstance(campo, ast.AnnAssign)
+                    and isinstance(campo.target, ast.Name)
+                    and NOME_TENANT.search(campo.target.id)
+                ):
+                    trovate.append(f"{dove}: campo {campo.target.id} nel modello {nodo.name}")
+        # 4. set_config / hcm.tenant_id solo in contesto.py
+        if (
+            nome_file != "contesto.py"
+            and isinstance(nodo, ast.Constant)
+            and isinstance(nodo.value, str)
+            and ("set_config" in nodo.value or "hcm.tenant_id" in nodo.value)
+            and not isinstance(mappa.get(nodo), ast.Expr)  # i docstring non sono codice
+        ):
+            trovate.append(f"{dove}: set_config o hcm.tenant_id fuori da contesto.py")
+        # 5. argomento del contesto
+        if (
+            isinstance(nodo, ast.Call)
+            and isinstance(nodo.func, ast.Attribute)
+            and isinstance(nodo.func.value, ast.Name)
+            and nodo.func.value.id == "contesto"
+            and nodo.func.attr in {"transazione", "transazione_async", "imposta", "imposta_sync"}
+        ):
+            argomento = nodo.args[1] if len(nodo.args) > 1 else nodo.args[0] if nodo.args else None
+            if nodo.func.attr in {"imposta", "imposta_sync"}:
+                argomento = nodo.args[1] if len(nodo.args) > 1 else None
+            if argomento is None:
+                trovate.append(f"{dove}: contesto senza origine")
+            elif nome_file in MODULI_IDENTITA:
+                ok = (isinstance(argomento, ast.Name) and argomento.id in IDENTITA) or (
+                    isinstance(argomento, ast.Attribute)
+                    and argomento.attr == "tenant_id"
+                    and isinstance(argomento.value, ast.Name)
+                    and argomento.value.id in IDENTITA
+                )
+                if not ok:
+                    trovate.append(f"{dove}: origine del contesto non e un'identita")
+            elif not (isinstance(argomento, ast.Name) and argomento.id in NOMI_CHIAMANTE | IDENTITA):
+                trovate.append(f"{dove}: origine del contesto non e un parametro semplice")
+    return trovate
+
+
+@pytest.mark.parametrize("percorso", moduli(), ids=lambda p: p.name)
+def test_modulo_senza_tenant_da_input(percorso: Path) -> None:
+    assert violazioni(percorso.name, percorso.read_text(encoding="utf-8")) == []
+
+
+def test_il_controllo_rileva_i_difetti() -> None:
+    cattivi = {
+        "main.py": [
+            "def g(tenant: str): pass",
+            "def g(x=Query(alias='tenant')): pass",
+            "def g(azienda_id=Header()): pass",
+            "def g(request):\n    return request.path_params['tenant_id']",
+            "def g(request):\n    return request.headers.get('x-tenant-id')",
+            "def g(request):\n    return request.query_params.get('company')",
+            "def g(sessione):\n    contesto.transazione_async(engine, request.tenant)",
+        ],
+        "account.py": [
+            "class M(BaseModel):\n    tenant_id: str",
+            "class M(BaseModel):\n    azienda: str",
+            "def f(x):\n    return text(\"SELECT set_config('hcm.tenant_id', 'x', true)\")",
+            "def f(dati):\n    contesto.transazione_async(engine, dati.tenant_id)",
+            "def f(x):\n    contesto.transazione(engine, x)",
+        ],
+        "jobs.py": ["def f(m):\n    contesto.transazione(engine, m['tenant'])"],
+    }
+    for nome, frammenti in cattivi.items():
+        for frammento in frammenti:
+            assert violazioni(nome, frammento), (nome, frammento)
+    buoni = {
+        "main.py": [
+            "def sessione_tenant(request, tenant_id: uuid.UUID, authorization=None): pass",
+            "def g(sessione):\n    contesto.transazione_async(engine, sessione)",
+            "def g(sessione):\n    contesto.transazione_async(engine, sessione.tenant_id)",
+            "def g(request):\n    return request.headers.get('authorization')",
+        ],
+        "jobs.py": ["def f(tenant_id):\n    contesto.transazione(engine, tenant_id)"],
+        "contesto.py": ["X = \"SELECT set_config('hcm.tenant_id', :t, true)\""],
+    }
+    for nome, frammenti in buoni.items():
+        for frammento in frammenti:
+            assert violazioni(nome, frammento) == [], (nome, frammento)

@@ -263,12 +263,14 @@ def test_i5_audit_negato_tenant_diverso_e_bersaglio_fuori_ambito(env: Env) -> No
     assert len(env.audit.eventi) == n
     # Codici fissi per le altre negazioni.
     direttore, _ = env.utente(alfa, D)
-    env.client.post(
+    r = env.client.post(
         env.url(alfa, direttore, "suspend"),
         headers={**ha, **env.se(alfa, direttore)},
         json={"reason_code": "prova"},
     )
-    assert env.audit.eventi[-1].reason_code == "ruolo_non_consentito"
+    # Minore m4 (piu restrittivo): un D non e gestibile da A, quindi per lui non esiste (404, non 403).
+    assert r.status_code == 404
+    assert env.audit.eventi[-1].reason_code == "bersaglio_non_gestibile"
     multi, _ = env.utente(alfa, O, [alfa.s1, alfa.s2])
     env.client.post(
         env.url(alfa, multi, "suspend"), headers={**ha, **env.se(alfa, multi)}, json={"reason_code": "prova"}

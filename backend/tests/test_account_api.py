@@ -383,24 +383,35 @@ def test_ultimo_direzione_gara_tra_due_sospensioni_incrociate(env: Env) -> None:
 
 
 def test_a_non_gestisce_i_direzione(env: Env) -> None:
+    """Minore m4 (cambio deliberato, piu restrittivo): per A un D non esiste, 404 uniforme (prima 403)."""
     az = env.azienda()
     _, ha = env.utente(az, A)
     direttore, _ = env.utente(az, D)
     prima = env.stato(az, direttore)
-    for url, corpo in (
-        (env.url(az, direttore), None),
-        (env.url(az, direttore, "suspend"), {"reason_code": "prova"}),
-        (env.url(az, direttore, "deactivate"), {"reason_code": "prova"}),
-        (env.url(az, direttore, "reactivate"), None),
-    ):
-        r = env.client.request(
-            "PATCH" if url.endswith(str(direttore)) else "POST",
-            url,
-            headers={**ha, **env.se(az, direttore)},
-            json=corpo or {"display_name": "x"},
+    ignoto = env.client.get(env.url(az, uuid.uuid4()), headers=ha)
+    assert ignoto.status_code == 404
+    env.audit.eventi.clear()
+    richieste = (
+        ("GET", env.url(az, direttore), None),
+        ("PATCH", env.url(az, direttore), {"display_name": "x"}),
+        ("POST", env.url(az, direttore, "suspend"), {"reason_code": "prova"}),
+        ("POST", env.url(az, direttore, "deactivate"), {"reason_code": "prova"}),
+        ("POST", env.url(az, direttore, "reactivate"), None),
+    )
+    for metodo, url, corpo in richieste:
+        r = env.client.request(metodo, url, headers={**ha, **env.se(az, direttore)}, json=corpo)
+        assert r.status_code == 404, (metodo, url)
+        assert senza_correlazione(r.json()) == senza_correlazione(ignoto.json()), (
+            "stesso corpo di un id ignoto"
         )
-        assert r.status_code == 403
     assert env.stato(az, direttore) == prima
+    negati = [e for e in env.audit.eventi if e.outcome == "negato"]
+    assert [e.reason_code for e in negati] == ["bersaglio_non_gestibile"] * len(richieste)
+    assert all(e.target_ref == direttore for e in negati)
+    # Positivo: D gestisce D, e A crea ancora un D con 403 (non 404).
+    _, hd = env.utente(az, D)
+    assert env.client.get(env.url(az, direttore), headers=hd).status_code == 200
+    assert env.crea(az, ha, D, [az.s1]).status_code == 403
 
 
 # =============================== transizioni, versione, precondizioni ================================
@@ -591,12 +602,15 @@ def test_sospensione_ha_effetto_subito_sessione_e_websocket(env: Env) -> None:
     operatore, _ = env.utente(az, O)
     ticket = env.auth.emetti(az.id, operatore, 1)
     ho = {"Authorization": f"Bearer {ticket}"}
-    eventi = {"ambito": "tenant", "dopo": 0}
+    # W-SEC-001: un O ottiene solo l'ambito del proprio account (`tenant` e riservato a D): stesso test di
+    # revoca, ambito aggiornato alla grammatica dei permessi.
+    ambito = f"account:{operatore}"
+    eventi = {"ambito": ambito, "dopo": 0}
     assert env.client.get("/api/v1/eventi", params=eventi, headers=ho).status_code == 200, "positivo: prima"
     with env.client.websocket_connect(
         f"/api/v1/ws?ticket={ticket}", headers={"origin": "https://hub.prova"}
     ) as ws:
-        ws.send_json({"tipo": "subscribe", "ambito": "tenant"})
+        ws.send_json({"tipo": "subscribe", "ambito": ambito})
         assert ws.receive_json()["kind"] == "subscribed"
         r = env.client.post(
             env.url(az, operatore, "suspend"),
@@ -778,15 +792,18 @@ def test_audit_successi_e_negazioni_senza_dati_personali(env: Env) -> None:
     esiti = [(e.action_code, e.outcome) for e in env.audit.eventi]
     assert ("account.read", "consentito") in esiti and ("account.update", "negato") in esiti
     for e in env.audit.eventi:
-        assert e.actor_ref == admin
+        assert e.actor_ref == admin and e.tenant_ref == az.id
         assert set(vars(e)) == {
             "action_code",
             "actor_ref",
+            "tenant_ref",
             "target_ref",
             "scope_site_id",
             "outcome",
             "correlation_id",
             "reason_code",
+            "attore_verificato",
+            "object_code",
         }
         assert e.correlation_id
     assert env.audit.eventi[0].scope_site_id == az.s1

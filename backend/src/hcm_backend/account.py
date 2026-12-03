@@ -33,11 +33,12 @@ import secrets
 import string
 import unicodedata
 import uuid
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
 from argon2 import extract_parameters
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -46,7 +47,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import audit, contesto, errori, identita, osservabilita, password
+from hcm_backend import audit, contesto, errori, identita, osservabilita, password, permessi
 from hcm_backend.identita import AMMINISTRATIVO, DIREZIONE, OPERATORE, Attore
 from hcm_backend.realtime import Sessione
 
@@ -73,13 +74,32 @@ def adesso_utc() -> datetime:
 
 
 class ErroreAccount(Exception):
-    """Errore di dominio con stato HTTP e voce stabile: nessun testo libero, nessun dato in ingresso."""
+    """Errore di dominio con stato HTTP e voce stabile: nessun testo libero, nessun dato in ingresso.
+
+    `motivo` (codice fisso), `target` e `sedi` servono solo all'audit della negazione, che si registra dopo
+    l'annullamento della transazione (W-SEC-001, minore m3): mai nel corpo della risposta.
+    """
 
     status = 500
     voce: tuple[str, str] | None = None
 
+    def __init__(
+        self,
+        motivo: str = "",
+        target: uuid.UUID | None = None,
+        sedi: frozenset[uuid.UUID] | set[uuid.UUID] | None = None,
+        oggetto: str = "",
+    ) -> None:
+        super().__init__(motivo)
+        self.motivo = motivo
+        self.target = target
+        self.sedi: frozenset[uuid.UUID] = frozenset(sedi or ())
+        self.oggetto = oggetto  # chiave di permesso o tipo di delega dal catalogo, mai testo libero
+
 
 class NonAutenticato(ErroreAccount):
+    """Attore non attivo, assente o con revisione diversa: l'audit usa l'attore del ticket, non verificato."""
+
     status = 401
 
 
@@ -89,6 +109,23 @@ class NonConsentito(ErroreAccount):
 
 class NonTrovato(ErroreAccount):
     status = 404
+
+
+class RichiestaNonValida(ErroreAccount):
+    """422 semantico (non di forma): il campo indicato e un nome fisso, mai il valore ricevuto."""
+
+    status = 422
+
+    def __init__(
+        self,
+        motivo: str = "",
+        target: uuid.UUID | None = None,
+        sedi: frozenset[uuid.UUID] | set[uuid.UUID] | None = None,
+        oggetto: str = "",
+        campo: str = "sconosciuto",
+    ) -> None:
+        super().__init__(motivo, target, sedi, oggetto)
+        self.campo = campo
 
 
 class ConflittoRisorsa(ErroreAccount):
@@ -429,6 +466,81 @@ def _sede(sedi: frozenset[uuid.UUID] | set[uuid.UUID] | list[uuid.UUID]) -> uuid
     return next(iter(sedi)) if len(set(sedi)) == 1 else None
 
 
+def evento_audit(
+    origine: Attore | Sessione,
+    action_code: str,
+    esito: audit.Esito,
+    target: uuid.UUID | None,
+    sedi: frozenset[uuid.UUID] | set[uuid.UUID] | list[uuid.UUID],
+    motivo: str = "",
+    *,
+    verificato: bool = True,
+    oggetto: str = "",
+) -> audit.EventoAudit | None:
+    """Evento di audit dall'identita (`Attore` o `Sessione`): azienda e attore mai dal percorso o dall'input.
+    None se non c'e un account da registrare (sessione tecnica)."""
+    if origine.account_id is None:
+        return None
+    return audit.EventoAudit(
+        action_code=action_code,
+        actor_ref=origine.account_id,
+        tenant_ref=origine.tenant_id,
+        target_ref=target,
+        scope_site_id=_sede(sedi),
+        outcome=esito,
+        correlation_id=osservabilita.correlazione_corrente() or "",
+        reason_code=motivo,
+        attore_verificato=verificato,
+        object_code=oggetto,
+    )
+
+
+async def esegui_protetto(
+    conn: AsyncConnection, istruzione: Any, parametri: dict[str, Any], target: uuid.UUID
+) -> Any:
+    """Esegue una scrittura mappando il rifiuto dei trigger di 0008 (23514), la seconda barriera: HINT
+    `concedente_non_attivo` (chi concede o revoca non e piu un D attivo) -> 401 come ogni sessione non piu
+    valida; ogni altra invariante (bersaglio disattivato, sede tolta nel frattempo) -> 409 `stato_cambiato`.
+    Mai 500. Il rollback e quello dell'`async with` che racchiude la transazione."""
+    try:
+        return await conn.execute(istruzione, parametri)
+    except IntegrityError as exc:
+        if getattr(exc.orig, "sqlstate", None) != "23514":
+            raise
+        if getattr(getattr(exc.orig, "diag", None), "message_hint", None) == "concedente_non_attivo":
+            raise NonAutenticato("sessione_non_valida") from exc
+        raise TransizioneNonValida("stato_cambiato", target) from exc
+
+
+@asynccontextmanager
+async def registra_negazioni(
+    registro: audit.RegistroAudit, sessione: Sessione, action_code: str
+) -> AsyncIterator[None]:
+    """Registra l'audit di ogni negazione (401, 403, 404, 409, 412, 422) dopo il rollback.
+
+    Va aperto PRIMA della transazione (`async with registra_negazioni(..), contesto.transazione_async(..)`):
+    cosi l'evento esce dal perimetro annullato, e un futuro audit su database non verrebbe perso con il
+    rollback (W-SEC-009). Gli errori senza motivo (428, 503) non sono negazioni.
+    """
+    try:
+        yield
+    except ErroreAccount as exc:
+        if exc.motivo:
+            evento = evento_audit(
+                sessione,
+                action_code,
+                "negato",
+                exc.target,
+                exc.sedi,
+                exc.motivo,
+                verificato=not isinstance(exc, NonAutenticato),
+                oggetto=exc.oggetto,
+            )
+            if evento is not None:
+                registro.registra(evento)
+        raise
+
+
 class ServizioAccount:
     def __init__(
         self,
@@ -446,44 +558,59 @@ class ServizioAccount:
 
     def _audit(
         self,
-        attore: Attore,
+        attore: Attore | Sessione,
         azione: str,
         esito: audit.Esito,
         target: uuid.UUID | None,
         sedi: frozenset[uuid.UUID] | set[uuid.UUID] | list[uuid.UUID],
         motivo: str = "",
+        *,
+        verificato: bool = True,
     ) -> None:
-        self.registro.registra(
-            audit.EventoAudit(
-                action_code=f"account.{azione}",
-                actor_ref=attore.account_id,
-                target_ref=target,
-                scope_site_id=_sede(sedi),
-                outcome=esito,
-                correlation_id=osservabilita.correlazione_corrente() or "",
-                reason_code=motivo,
-            )
-        )
+        """Registra un evento `account.<azione>`. `attore` e un `Attore` (verificato) o la `Sessione` del
+        ticket (non verificato: 401). Azienda e attore vengono sempre dall'identita, mai dal percorso."""
+        evento = evento_audit(attore, f"account.{azione}", esito, target, sedi, motivo, verificato=verificato)
+        if evento is not None:
+            self.registro.registra(evento)
 
+    def _negazioni(self, sessione: Sessione, azione: str) -> AbstractAsyncContextManager[None]:
+        """Audit di ogni negazione, dopo il rollback (vedi `registra_negazioni`)."""
+        return registra_negazioni(self.registro, sessione, f"account.{azione}")
+
+    @staticmethod
     def _nega(
-        self,
-        attore: Attore,
-        azione: str,
         target: uuid.UUID | None,
         sedi: frozenset[uuid.UUID] | set[uuid.UUID] | list[uuid.UUID],
         motivo: str,
     ) -> NonConsentito:
-        self._audit(attore, azione, "negato", target, sedi, motivo)
-        return NonConsentito()
+        """Costruisce il 403: l'audit lo scrive `_negazioni` all'uscita dalla transazione."""
+        return NonConsentito(motivo, target, frozenset(sedi))
+
+    @staticmethod
+    def _chiave_consentita(attore: Attore, ruolo_bersaglio: str, sedi: frozenset[uuid.UUID]) -> bool:
+        """La chiave di gestione del ruolo del bersaglio e consentita all'attore su tutte le sedi coinvolte
+        (deny, delega e catalogo: `permessi.consentito`). Per D e A sulle sedi dell'ambito e sempre vera
+        salvo un deny: un A con deny su `account.ordinari.gestire` non gestisce nessuno (W-SEC-001)."""
+        chiave = permessi.chiave_gestione_account(ruolo_bersaglio)
+        return bool(sedi) and all(permessi.consentito(attore, chiave, s) for s in sedi)
 
     async def _attore(self, conn: AsyncConnection, sessione: Sessione) -> Attore:
         attore = await identita.carica_attore(conn, sessione)
         if attore is None:
-            raise NonAutenticato  # account assente, non attivo o di altra azienda: stessa risposta
+            # Account assente, non attivo, di altra azienda o con revisione diversa: stessa risposta. L'audit
+            # (`sessione_non_valida`) usa l'attore del ticket, marcato non verificato.
+            raise NonAutenticato("sessione_non_valida")
+        if attore.ruolo in (DIREZIONE, AMMINISTRATIVO) and attore.site_ids:
+            # Un deny sulla chiave di gestione toglie le sedi corrispondenti dall'ambito di gestione; senza
+            # alcuna sede abilitata (A con deny su tutte le sedi) ogni rotta account e negata (403).
+            abilitate = permessi.sedi_abilitate(attore, permessi.CH_ORDINARI)
+            if not abilitate:
+                raise NonConsentito("permesso_negato")
+            attore = replace(attore, site_ids=abilitate)
         return attore
 
     async def _bersaglio(
-        self, conn: AsyncConnection, attore: Attore, account_id: uuid.UUID, azione: str, *, blocca: bool
+        self, conn: AsyncConnection, attore: Attore, account_id: uuid.UUID, *, blocca: bool
     ) -> Bersaglio:
         riga = (
             await conn.execute(
@@ -494,8 +621,11 @@ class ServizioAccount:
             raise NonTrovato
         b = Bersaglio.da_riga(tuple(riga))
         if not b.site_ids & attore.site_ids:  # fuori ambito: non esiste, come un id inesistente
-            self._audit(attore, azione, "negato", b.id, set(), "bersaglio_fuori_ambito")
-            raise NonTrovato
+            raise NonTrovato("bersaglio_fuori_ambito", b.id)
+        if b.ruolo not in _GESTIBILI.get(attore.ruolo, frozenset()):
+            # Ruolo non gestibile dall'attore (A verso D): per lui non esiste, come nell'elenco (minore m4).
+            # Piu restrittivo di W-SEC-002 (lettura e mutazioni davano 403); creare un D resta 403.
+            raise NonTrovato("bersaglio_non_gestibile", b.id)
         return b
 
     # -- letture ---------------------------------------------------------------------------------
@@ -509,10 +639,13 @@ class ServizioAccount:
         limite: int,
     ) -> PaginaAccount:
         limite = max(1, min(limite, LIMITE_PAGINA))
-        async with contesto.transazione_async(self.engine, sessione) as conn:
+        async with (
+            self._negazioni(sessione, "list"),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
             attore = await self._attore(conn, sessione)
             if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
-                raise self._nega(attore, "list", None, set(), "ruolo_non_consentito")
+                raise self._nega(None, set(), "ruolo_non_consentito")
             if sede is not None and sede not in attore.site_ids:
                 # Filtro su una sede fuori ambito: pagina vuota, indistinguibile da una sede senza account.
                 self._audit(attore, "list", "consentito", None, set())
@@ -541,11 +674,14 @@ class ServizioAccount:
         )
 
     async def leggi(self, sessione: Sessione, account_id: uuid.UUID) -> AccountPubblico:
-        async with contesto.transazione_async(self.engine, sessione) as conn:
+        async with (
+            self._negazioni(sessione, "read"),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
             attore = await self._attore(conn, sessione)
             if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
-                raise self._nega(attore, "read", None, set(), "ruolo_non_consentito")
-            b = await self._bersaglio(conn, attore, account_id, "read", blocca=False)
+                raise self._nega(None, set(), "ruolo_non_consentito")
+            b = await self._bersaglio(conn, attore, account_id, blocca=False)
         self._audit(attore, "read", "consentito", b.id, b.site_ids & attore.site_ids)
         return b.pubblico(attore.site_ids)
 
@@ -557,18 +693,21 @@ class ServizioAccount:
         adesso = self.orologio()
         scade = adesso + VALIDITA_PASSWORD_TEMPORANEA
         nuovo = uuid.uuid4()
-        async with contesto.transazione_async(self.engine, sessione) as conn:
+        async with (
+            self._negazioni(sessione, "create"),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
             attore = await self._attore(conn, sessione)
             if not autorizza(
                 attore.ruolo, Azione.CREA, dati.role_code, scope_attore=attore.site_ids, scope_bersaglio=sedi
             ):
                 raise self._nega(
-                    attore,
-                    "create",
                     None,
                     sedi,
                     motivo_negazione(attore.ruolo, dati.role_code, attore.site_ids, sedi, False),
                 )
+            if not self._chiave_consentita(attore, dati.role_code, sedi):
+                raise self._nega(None, sedi, "permesso_negato")
             hash_password = await asyncio.to_thread(password.calcola_hash, in_chiaro)
             p = {"t": attore.tenant_id, "id": nuovo, "now": adesso, "actor": attore.account_id}
             try:
@@ -585,7 +724,7 @@ class ServizioAccount:
                     getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
                     == "account_tenant_username_key"
                 ):
-                    raise ConflittoRisorsa from None  # non si riflette lo username
+                    raise ConflittoRisorsa("username_duplicato") from None  # non si riflette lo username
                 raise
             for sede in sorted(sedi):
                 await conn.execute(
@@ -642,17 +781,69 @@ class ServizioAccount:
             },
         )
 
+    async def _revoca_per_sede(
+        self,
+        conn: AsyncConnection,
+        attore: Attore,
+        account_id: uuid.UUID,
+        sedi: list[uuid.UUID],
+    ) -> list[audit.EventoAudit]:
+        """Togliere una sede revoca nella stessa transazione le deleghe e le eccezioni `allow` su quella sede
+        (W-SEC-001): riassegnarla non le fa rivivere. I `deny` NON si revocano: sono restrizioni e restano
+        attivi, cosi riassegnare la sede non cancella un limite imposto dalla Direzione (scelta piu
+        restrittiva del piano: il D puo toglierli con la sostituzione dell'insieme). Gli eventi si registrano
+        dopo il commit."""
+        parametri = {
+            "actor": attore.account_id,
+            "t": attore.tenant_id,
+            "id": account_id,
+            "sedi": sedi,
+        }
+        eventi: list[audit.EventoAudit] = []
+        voci = (
+            (
+                "permessi.eccezione.revocata",
+                "UPDATE permission_exception SET revoked_at = now(), revoked_by = :actor "
+                "WHERE tenant_id = :t AND account_id = :id AND revoked_at IS NULL AND effect = 'allow' "
+                "AND scope_site_id = ANY(:sedi) RETURNING permission_key, scope_site_id",
+            ),
+            (
+                "permessi.delega.revocata",
+                "UPDATE delegation SET revoked_at = now(), revoked_by = :actor "
+                "WHERE tenant_id = :t AND account_id = :id AND revoked_at IS NULL "
+                "AND site_id = ANY(:sedi) RETURNING kind, site_id",
+            ),
+        )
+        for codice, istruzione in voci:
+            for oggetto, sede in (await esegui_protetto(conn, text(istruzione), parametri, account_id)).all():
+                evento = evento_audit(
+                    attore,
+                    codice,
+                    "consentito",
+                    account_id,
+                    {sede},
+                    "sede_rimossa",
+                    # come il PUT: `<chiave>:<allow|deny>` per le eccezioni (qui sempre allow)
+                    oggetto=f"{oggetto}:allow" if codice.startswith("permessi.eccezione") else str(oggetto),
+                )
+                if evento is not None:
+                    eventi.append(evento)
+        return eventi
+
     # -- modifica --------------------------------------------------------------------------------
 
     async def modifica(
         self, sessione: Sessione, account_id: uuid.UUID, dati: ModificaAccount, versione: int
     ) -> AccountPubblico:
         adesso = self.orologio()
-        async with contesto.transazione_async(self.engine, sessione) as conn:
+        async with (
+            self._negazioni(sessione, "update"),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
             attore = await self._attore(conn, sessione)
             if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
-                raise self._nega(attore, "update", None, set(), "ruolo_non_consentito")
-            b = await self._bersaglio(conn, attore, account_id, "update", blocca=True)
+                raise self._nega(None, set(), "ruolo_non_consentito")
+            b = await self._bersaglio(conn, attore, account_id, blocca=True)
             nuove = frozenset(dati.site_ids) if dati.site_ids is not None else None
             coinvolte = b.site_ids | (nuove or frozenset())
             consentito = autorizza(
@@ -673,13 +864,19 @@ class ServizioAccount:
                     b.id == attore.account_id,
                     nuove is not None,
                 )
-                raise self._nega(attore, "update", b.id, b.site_ids & attore.site_ids, motivo)
-            if dati.role_code is not None:  # il ruolo non cambia via PATCH
-                raise self._nega(attore, "update", b.id, b.site_ids & attore.site_ids, "ruolo_immutabile")
+                raise self._nega(b.id, b.site_ids & attore.site_ids, motivo)
+            if not self._chiave_consentita(attore, b.ruolo, coinvolte):
+                raise self._nega(b.id, b.site_ids & attore.site_ids, "permesso_negato")
+            if dati.role_code is not None:  # il ruolo non cambia via PATCH (DEC-33, `permessi`)
+                motivo_ruolo = (
+                    "ruolo_immutabile" if not permessi.CAMBIO_RUOLO_AMMESSO else "cambio_ruolo_assente"
+                )
+                raise self._nega(b.id, b.site_ids & attore.site_ids, motivo_ruolo)
             if b.versione != versione:
-                raise VersioneDiversa
+                raise VersioneDiversa("versione_diversa", b.id, b.site_ids & attore.site_ids)
             if b.stato == "disattivato":
-                raise TransizioneNonValida  # terminale: nemmeno l'anagrafica cambia
+                # Terminale: nemmeno l'anagrafica cambia.
+                raise TransizioneNonValida("transizione_non_valida", b.id, b.site_ids & attore.site_ids)
             nome = dati.display_name if dati.display_name is not None else b.display_name
             aumento = (
                 1 if nuove is not None and nuove != b.site_ids else 0
@@ -702,6 +899,7 @@ class ServizioAccount:
                 )
             ).scalar_one()
             sedi_finali = b.site_ids
+            revocate: list[audit.EventoAudit] = []
             if nuove is not None:
                 sedi_finali = nuove
                 if b.site_ids - nuove:
@@ -719,6 +917,8 @@ class ServizioAccount:
                             "rimosse": sorted(b.site_ids - nuove),
                         },
                     )
+                if b.site_ids - nuove:
+                    revocate = await self._revoca_per_sede(conn, attore, b.id, sorted(b.site_ids - nuove))
                 for sede in sorted(nuove - b.site_ids):
                     await conn.execute(
                         text(
@@ -734,6 +934,8 @@ class ServizioAccount:
                         },
                     )
         self._audit(attore, "update", "consentito", b.id, sedi_finali & attore.site_ids)
+        for evento in revocate:  # permessi legati alla sede tolta, revocati nella stessa transazione
+            self.registro.registra(evento)
         aggiornato = Bersaglio(
             b.id, b.username, nome, b.ruolo, b.stato, int(nuova_versione), b.creato, adesso, sedi_finali
         )
@@ -759,18 +961,21 @@ class ServizioAccount:
             raise ValueError("azione di stato non valida")
         riduce = azione is not Azione.RIATTIVA
         adesso = self.orologio()
-        async with contesto.transazione_async(self.engine, sessione) as conn:
+        async with (
+            self._negazioni(sessione, azione.value),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
             # Prima si legge l'attore senza lock e si respinge chi non e D o A: un O non prende alcun lock.
             attore = await self._attore(conn, sessione)
             if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
-                raise self._nega(attore, azione.value, None, set(), "ruolo_non_consentito")
+                raise self._nega(None, set(), "ruolo_non_consentito")
             direzioni: list[uuid.UUID] = []
             if riduce:
                 direzioni = [r[0] for r in await conn.execute(_BLOCCA_DIREZIONI, {"t": sessione.tenant_id})]
                 attore = await self._attore(conn, sessione)  # rilettura dopo il lock: stato aggiornato
                 if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
-                    raise self._nega(attore, azione.value, None, set(), "ruolo_non_consentito")
-            b = await self._bersaglio(conn, attore, account_id, azione.value, blocca=True)
+                    raise self._nega(None, set(), "ruolo_non_consentito")
+            b = await self._bersaglio(conn, attore, account_id, blocca=True)
             consentito = autorizza(
                 attore.ruolo,
                 azione,
@@ -783,23 +988,28 @@ class ServizioAccount:
                 motivo_neg = motivo_negazione(
                     attore.ruolo, b.ruolo, attore.site_ids, b.site_ids, b.id == attore.account_id
                 )
-                raise self._nega(attore, azione.value, b.id, b.site_ids & attore.site_ids, motivo_neg)
+                raise self._nega(b.id, b.site_ids & attore.site_ids, motivo_neg)
+            if not self._chiave_consentita(attore, b.ruolo, b.site_ids):
+                raise self._nega(b.id, b.site_ids & attore.site_ids, "permesso_negato")
             if b.versione != versione:
-                raise VersioneDiversa
+                raise VersioneDiversa("versione_diversa", b.id, b.site_ids & attore.site_ids)
             da_cambiare = True
             if azione is Azione.RIATTIVA:
                 riga = (await conn.execute(_CREDENZIALE, {"t": attore.tenant_id, "id": b.id})).one_or_none()
                 da_cambiare = True if riga is None else bool(riga[0])  # senza credenziale: fail closed
             nuovo = prossimo_stato(azione, b.stato, da_cambiare)
-            if nuovo is None or (riduce and b.id == attore.account_id):
-                raise TransizioneNonValida
+            sedi_audit = b.site_ids & attore.site_ids
+            if riduce and b.id == attore.account_id:
+                raise TransizioneNonValida("auto_riduzione", b.id, sedi_audit)
+            if nuovo is None:
+                raise TransizioneNonValida("transizione_non_valida", b.id, sedi_audit)
             if (
                 riduce
                 and b.ruolo == DIREZIONE
                 and b.stato == "attivo"
                 and not [d for d in direzioni if d != b.id]
             ):
-                raise TransizioneNonValida  # ultimo D attivo
+                raise TransizioneNonValida("ultimo_direzione", b.id, sedi_audit)
             nuova_versione = (
                 await conn.execute(
                     text(

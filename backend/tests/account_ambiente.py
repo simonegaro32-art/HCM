@@ -105,7 +105,9 @@ class AutenticatoreProva:
         return self.tickets.get(ticket)
 
     def consentito(self, sessione: realtime.Sessione, ambito: str) -> bool:
-        return ambito == "tenant"
+        # Solo identita: l'autorizzazione degli ambiti e `permessi.ambito_consentito` sull'attore riletto dal
+        # database (W-SEC-001). Qui basta che l'ambito abbia la forma della grammatica.
+        return ambito == "tenant" or ambito.startswith(("site:", "account:"))
 
 
 @dataclass
