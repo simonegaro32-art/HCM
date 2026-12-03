@@ -27,6 +27,7 @@ _ATTORE = text(
     "WHERE s.tenant_id = a.tenant_id AND s.account_id = a.id AND s.revoked_at IS NULL), '{}') "
     "FROM account a WHERE a.tenant_id = :t AND a.id = :a"
 )
+_SEDI_AZIENDA = text("SELECT id FROM site WHERE tenant_id = :t")
 # Eccezioni e deleghe attive (W-SEC-001): rilette a ogni richiesta, nessuna cache.
 _ECCEZIONI = text(
     "SELECT permission_key, scope_site_id, effect FROM permission_exception "
@@ -63,6 +64,10 @@ class Attore:
     site_ids: frozenset[uuid.UUID]
     eccezioni: frozenset[EccezioneAttiva] = frozenset()
     deleghe: frozenset[DelegaAttiva] = frozenset()
+    revisione: int | None = None  # `auth_revision` attuale dell'account (None se non caricata)
+    # Tutte le sedi dell'azienda (m-d): serve all'ambito `tenant`, riservato a chi le copre tutte. None =
+    # non caricate: l'ambito `tenant` e negato (fail closed).
+    sedi_azienda: frozenset[uuid.UUID] | None = None
 
 
 async def _completa(
@@ -73,7 +78,8 @@ async def _completa(
         EccezioneAttiva(str(r[0]), r[1], str(r[2])) for r in await conn.execute(_ECCEZIONI, parametri)
     )
     deleghe = frozenset(DelegaAttiva(str(r[0]), r[1]) for r in await conn.execute(_DELEGHE, parametri))
-    return replace(base, eccezioni=eccezioni, deleghe=deleghe)
+    sedi = frozenset(r[0] for r in await conn.execute(_SEDI_AZIENDA, {"t": tenant_id}))
+    return replace(base, eccezioni=eccezioni, deleghe=deleghe, sedi_azienda=sedi)
 
 
 async def carica_attore(conn: AsyncConnection, sessione: Sessione) -> Attore | None:
@@ -92,7 +98,9 @@ async def carica_attore(conn: AsyncConnection, sessione: Sessione) -> Attore | N
     # riattivazione (o un cambio di ambiti) invalida cosi i ticket emessi prima (HCM-08 API-006).
     if sessione.auth_revision is None or sessione.auth_revision != riga[2]:
         return None
-    base = Attore(sessione.account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]))
+    base = Attore(
+        sessione.account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]), revisione=int(riga[2])
+    )
     return await _completa(conn, sessione.tenant_id, sessione.account_id, base)
 
 
@@ -108,5 +116,5 @@ async def carica_attore_corrente(
     riga = (await conn.execute(_ATTORE, {"t": sessione.tenant_id, "a": account_id})).one_or_none()
     if riga is None or riga[1] != ATTIVO or riga[0] not in RUOLI:
         return None
-    base = Attore(account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]))
+    base = Attore(account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]), revisione=int(riga[2]))
     return await _completa(conn, sessione.tenant_id, account_id, base)

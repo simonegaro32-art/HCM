@@ -245,7 +245,9 @@ class ServizioPermessi:
         self, b: Bersaglio, attore: Attore, dati: SostituisciDeleghe, attuali: list[_Riga]
     ) -> None:
         desiderate = {(v.kind, v.site_id) for v in dati.delegations}
-        for riga in attuali:  # anche le deleghe che si revocano richiedono il permesso della loro chiave (m-a)
+        for (
+            riga
+        ) in attuali:  # anche le deleghe che si revocano richiedono il permesso della loro chiave (m-a)
             if riga.sede in attore.site_ids and (riga.chiave, riga.sede) not in desiderate:
                 if not permessi.consentito(attore, permessi.CH_DELEGA[riga.chiave], riga.sede):
                     raise NonConsentito("permesso_negato", b.id, {riga.sede}, oggetto=riga.chiave)

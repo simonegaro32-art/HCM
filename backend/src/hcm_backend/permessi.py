@@ -234,10 +234,15 @@ def _uuid_canonico(valore: str) -> uuid.UUID | None:
 def ambito_consentito(attore: Attore, ambito: str) -> bool:
     """Grammatica `tenant | site:<uuid> | account:<uuid>`; tutto il resto e negato.
 
-    `tenant`: solo D. `site:`: D e A con quella sede fra gli ambiti attivi (mai O). `account:`: il proprio.
+    `tenant`: solo il D che copre TUTTE le sedi dell'azienda (m-d); un D con mandato parziale non osserva
+    l'intera azienda. `site:`: D e A con quella sede fra gli ambiti attivi (mai O). `account:`: il proprio.
     """
     if ambito == "tenant":
-        return attore.ruolo == DIREZIONE
+        return (
+            attore.ruolo == DIREZIONE
+            and attore.sedi_azienda is not None
+            and attore.sedi_azienda <= attore.site_ids
+        )
     tipo, separatore, valore = ambito.partition(":")
     ref = _uuid_canonico(valore) if separatore else None
     if ref is None:

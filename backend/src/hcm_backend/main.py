@@ -268,7 +268,10 @@ def create_app(
             async with contesto.transazione_async(engine, sessione) as conn:
                 attore = await identita.carica_attore_corrente(conn, sessione, account_id)
             valuta = None if attore is None else (lambda ambito: permessi.ambito_consentito(attore, ambito))
-            await hub.rivaluta_account(sessione.tenant_id, account_id, valuta)
+            # le connessioni con ticket di una revisione precedente si chiudono (il ticket non vale piu)
+            await hub.rivaluta_account(
+                sessione.tenant_id, account_id, valuta, None if attore is None else attore.revisione
+            )
         except Exception as exc:
             osservabilita.log().warning("permessi.rivaluta_ws_fallita", errore=exc.__class__.__name__)
 
@@ -647,6 +650,12 @@ def create_app(
                     continue
                 dopo = msg.get("dopo")
                 async with c.lock:  # gli eventi in diretta aspettano la fine del recupero
+                    # I2: nuova verifica sotto il lock, subito prima di aggiungere. `rivaluta_account` prende lo
+                    # stesso lock dopo il commit di una riduzione: o questa verifica vede la riduzione, o la
+                    # rivalutazione vede l'ambito appena aggiunto (nessuna finestra fra controllo e aggiunta).
+                    if not await ambito_ammesso(sessione, ambito):
+                        await websocket.send_json({"kind": "error", "codice": "sottoscrizione_rifiutata"})
+                        continue
                     c.ambiti[ambito] = int(dopo) if isinstance(dopo, int) and dopo >= 0 else 0
                     await websocket.send_json({"kind": "subscribed", "ambito": ambito})
                     if isinstance(dopo, int) and engine is not None:
