@@ -788,6 +788,7 @@ def test_audit_successi_e_negazioni_senza_dati_personali(env: Env) -> None:
             "outcome",
             "correlation_id",
             "reason_code",
+            "attore_verificato",
         }
         assert e.correlation_id
     assert env.audit.eventi[0].scope_site_id == az.s1

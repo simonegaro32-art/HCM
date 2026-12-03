@@ -31,6 +31,9 @@ class EventoAudit:
     outcome: Esito
     correlation_id: str
     reason_code: str = ""  # codice fisso del motivo (mai testo libero); per le negazioni e sempre valorizzato
+    # False solo per il 401 "sessione non valida": l'attore e quello indicato dal ticket e non e stato
+    # verificato nel database (account non attivo, assente o con revisione diversa).
+    attore_verificato: bool = True
 
 
 class RegistroAudit(Protocol):
@@ -51,4 +54,5 @@ class RegistroAuditLog:
             outcome=evento.outcome,
             correlation_id=evento.correlation_id,
             reason_code=evento.reason_code or None,
+            attore_verificato=evento.attore_verificato,
         )
