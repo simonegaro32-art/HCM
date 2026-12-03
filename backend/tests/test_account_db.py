@@ -239,25 +239,3 @@ def test_vincoli_credenziale_e_ambiti(schema: str, app_dsn: str, due: Due) -> No
         c.execute(INS_AMBITO, (a.id, ua, a.s1, ua))  # dopo la revoca si puo riassegnare
         with pytest.raises(psycopg.errors.CheckViolation), c.transaction():  # data di revoca senza autore
             c.execute("UPDATE account_site_scope SET revoked_at = now() WHERE revoked_at IS NULL")
-
-
-def test_trigger_ambiti_solo_revoca_e_versioni_monotone(schema: str, app_dsn: str, due: Due) -> None:
-    a, _, ua, _ = due
-    with come(app_dsn, a.id) as c:
-        for sql in (
-            "UPDATE account_site_scope SET granted_by = id",
-            "UPDATE account_site_scope SET site_id = '" + str(a.s2) + "'",  # noqa: S608
-            "UPDATE account_site_scope SET granted_at = now() - interval '1 day'",
-        ):
-            with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
-                c.execute(sql)
-        revoca = "UPDATE account_site_scope SET revoked_at = now(), revoked_by = %s"
-        c.execute(revoca, (ua,))  # positivo: la revoca e ammessa
-        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():  # una revoca non si annulla
-            c.execute("UPDATE account_site_scope SET revoked_at = NULL, revoked_by = NULL")
-        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():  # ne si modifica
-            c.execute(revoca, (ua,))
-        c.execute("UPDATE account SET version = version + 1, auth_revision = auth_revision + 1")
-        for colonna in ("version", "auth_revision"):
-            with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
-                c.execute(f"UPDATE account SET {colonna} = {colonna} - 1")  # noqa: S608

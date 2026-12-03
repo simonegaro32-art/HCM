@@ -386,42 +386,17 @@ def test_api_websocket_recupero_solo_del_proprio_tenant(mondo: Mondo, api: Api) 
 
 
 def test_api_nessun_parametro_o_corpo_dichiara_il_tenant() -> None:
-    """API-002: il contratto non espone un tenant dichiarabile dal client, salvo `t` del link firmato.
-
-    Eccezione (DEC-31, HCM-08 API-002: `T` = `/tenants/{tenant_id}`): `tenant_id` come parametro di percorso,
-    obbligatorio, di formato uuid, una sola volta e solo nel prefisso `/api/v1/tenants/{tenant_id}/`.
-    Il server lo confronta con l'identita (diverso: 404) e non lo usa mai per scegliere il contesto.
-    Resta vietato come query, intestazione, cookie, corpo, proprieta di uno schema e altrove; restano vietati
-    `tenant`, `azienda`, `company`, `x-tenant-id` ovunque.
-    """
+    """API-002: il contratto non espone un tenant dichiarabile dal client, salvo `t` del link firmato."""
     spec = create_app(Settings(database_url=None, environment="contract")).openapi()
     vietati = {"tenant", "tenant_id", "azienda", "company", "x-tenant-id"}
-    prefisso = "/api/v1/tenants/{tenant_id}/"
     for percorso, operazioni in spec["paths"].items():
-        parametri_percorso = operazioni.get("parameters", [])
-        for metodo, op in operazioni.items():
-            if metodo == "parameters":
-                continue
-            for p in [*parametri_percorso, *op.get("parameters", [])]:
+        for op in operazioni.values():
+            for p in op.get("parameters", []):
                 if p["name"].lower() in vietati:
-                    ammesso = (
-                        p["name"] == "tenant_id"
-                        and p["in"] == "path"
-                        and p.get("required") is True
-                        and p["schema"].get("format") == "uuid"
-                        and percorso.startswith(prefisso)
-                        and percorso.count("{tenant_id}") == 1
-                    )
-                    if not ammesso:
-                        pytest.fail(f"{percorso}: parametro tenant dichiarabile ({p['name']} in {p['in']})")
+                    pytest.fail(f"{percorso}: parametro tenant dichiarabile ({p['name']})")
                 if p["name"] == "t":
                     nomi = {q["name"] for q in op["parameters"]}
                     assert {"firma", "scade"} <= nomi, "`t` ammesso solo con firma HMAC del server"
-            # Il segmento {tenant_id} nel percorso richiede il parametro dichiarato, e viceversa.
-            dichiara = any(p["name"] == "tenant_id" for p in [*parametri_percorso, *op.get("parameters", [])])
-            assert dichiara == ("{tenant_id}" in percorso), f"{percorso}: parametro e segmento non coincidono"
-        if "{tenant_id}" in percorso:
-            assert percorso.startswith(prefisso) and percorso.count("{tenant_id}") == 1, percorso
     for nome, schema in spec.get("components", {}).get("schemas", {}).items():
         assert not vietati & set(schema.get("properties", {})), f"{nome}: tenant nel corpo"
 

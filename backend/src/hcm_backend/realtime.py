@@ -100,7 +100,7 @@ _ENGINES: dict[str, Engine] = {}
 
 def _engine(dsn: str) -> Engine:
     if dsn not in _ENGINES:
-        _ENGINES[dsn] = create_engine(sync_url(dsn), pool_pre_ping=True, hide_parameters=True)
+        _ENGINES[dsn] = create_engine(sync_url(dsn), pool_pre_ping=True)
     return _ENGINES[dsn]
 
 
@@ -196,9 +196,6 @@ class Sessione:
     # Account autenticato (W-SEC-002). Opzionale per le sessioni tecniche e i test precedenti; i comandi
     # sugli account lo richiedono. Ruolo e stato non stanno qui: si rileggono dal database a ogni richiesta.
     account_id: uuid.UUID | None = None
-    # Revisione di autenticazione dell'account al momento dell'emissione (W-SEC-002): se nel database e
-    # diversa (sospensione, riattivazione, cambio di ambiti) la sessione non vale piu.
-    auth_revision: int | None = None
 
 
 class Autorizzazione(Protocol):

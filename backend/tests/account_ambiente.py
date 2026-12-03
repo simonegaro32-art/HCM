@@ -13,7 +13,6 @@ from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
-from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from hcm_backend import account, audit, realtime
@@ -96,9 +95,9 @@ class AutenticatoreProva:
 
     tickets: dict[str, realtime.Sessione] = field(default_factory=dict)
 
-    def emetti(self, tenant: uuid.UUID, account_id: uuid.UUID | None, auth_revision: int | None = 1) -> str:
+    def emetti(self, tenant: uuid.UUID, account_id: uuid.UUID | None) -> str:
         ticket = uuid.uuid4().hex
-        self.tickets[ticket] = realtime.Sessione(uuid.uuid4().hex, tenant, account_id, auth_revision)
+        self.tickets[ticket] = realtime.Sessione(uuid.uuid4().hex, tenant, account_id)
         return ticket
 
     def verifica_ticket(self, ticket: str) -> realtime.Sessione | None:
@@ -143,73 +142,3 @@ class Orologio:
 
 def senza_correlazione(corpo: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in corpo.items() if k != "correlation_id"}
-
-
-class Env:
-    def __init__(self, owner: str, dsn: str, client: TestClient) -> None:
-        self.owner, self.dsn, self.client = owner, dsn, client
-        self.auth, self.audit, self.impatti, self.orologio = (
-            AutenticatoreProva(),
-            CatturaAudit(),
-            ImpattiFinti(),
-            Orologio(),
-        )
-
-    def azienda(self) -> Azienda:
-        return azienda_nuova(self.owner)
-
-    def utente(
-        self, az: Azienda, ruolo: str, sedi: list[uuid.UUID] | None = None, stato: str = "attivo"
-    ) -> tuple[uuid.UUID, dict[str, str]]:
-        """Account sintetico attivo (ambito S1 se non indicato) e le sue intestazioni di accesso."""
-        sedi = sedi if sedi is not None else [az.s1]
-        account_id = inserisci(self.owner, az, ruolo, sedi, stato)
-        return account_id, self.intestazioni(az, account_id)
-
-    def intestazioni(self, az: Azienda, account_id: uuid.UUID | None, **extra: str) -> dict[str, str]:
-        revisione = 1
-        if account_id is not None:  # come una sessione vera: la revisione corrente all'emissione
-            r = riga(self.owner, az, "SELECT auth_revision FROM account WHERE id = %s", account_id)
-            revisione = int(r[0]) if r else 1
-        return {"Authorization": f"Bearer {self.auth.emetti(az.id, account_id, revisione)}", **extra}
-
-    def url(self, az: Azienda | uuid.UUID, *parti: Any) -> str:
-        tenant = az.id if isinstance(az, Azienda) else az
-        return "/".join([f"/api/v1/tenants/{tenant}/accounts", *map(str, parti)]).rstrip("/")
-
-    def versione(self, az: Azienda, account_id: uuid.UUID) -> int:
-        r = riga(self.owner, az, "SELECT version FROM account WHERE id = %s", account_id)
-        assert r is not None
-        return int(r[0])
-
-    def stato(self, az: Azienda, account_id: uuid.UUID) -> tuple[Any, ...]:
-        r = riga(
-            self.owner,
-            az,
-            "SELECT status, version, auth_revision, display_name FROM account WHERE id = %s",
-            account_id,
-        )
-        assert r is not None
-        return r
-
-    def crea(
-        self,
-        az: Azienda | uuid.UUID,
-        h: dict[str, str],
-        ruolo: str,
-        sedi: list[uuid.UUID],
-        nome: str | None = None,
-    ) -> Any:
-        return self.client.post(
-            self.url(az),
-            headers=h,
-            json={
-                "username": f"nuovo-{uuid.uuid4().hex[:10]}",
-                "display_name": nome or "Nome sintetico",
-                "role_code": ruolo,
-                "site_ids": [str(s) for s in sedi],
-            },
-        )
-
-    def se(self, az: Azienda, account_id: uuid.UUID) -> dict[str, str]:
-        return {"If-Match": f'"{self.versione(az, account_id)}"'}
