@@ -29,7 +29,7 @@ from celery.signals import worker_init
 from kombu.entity import Queue
 from sqlalchemy import Engine, create_engine, text
 
-from hcm_backend import osservabilita
+from hcm_backend import contesto, osservabilita
 from hcm_backend.db import sync_url
 
 LEASE_SECONDI = 300
@@ -120,8 +120,7 @@ def invia(
     max_tentativi: int = 3,
 ) -> Invio:
     """Crea il job (o restituisce quello esistente con la stessa chiave) e lo pubblica se nuovo."""
-    with _engine(dsn).begin() as conn:
-        conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": str(tenant_id)})
+    with contesto.transazione(_engine(dsn), tenant_id) as conn:
         row = conn.execute(
             text(
                 "INSERT INTO tec_job (tenant_id, tipo, priorita, chiave_dedup, parametri, max_tentativi) "
@@ -176,8 +175,14 @@ def esegui(self: Task, tenant: str, job: str) -> str:
 def _esegui(tenant: str, job: str) -> str:
     engine = _engine()
     inizio = time.monotonic()
-    with engine.begin() as conn:
-        conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": tenant})
+    try:
+        tenant_id = contesto.tenant_di(uuid.UUID(tenant))
+        uuid.UUID(job)
+    except (ValueError, contesto.ErroreContestoTenant):
+        # Messaggio malformato o alterato: non si esegue e non si ritenta (nessun dato nel log).
+        osservabilita.log().warning("job.messaggio_non_valido")
+        return "rifiutato"
+    with contesto.transazione(engine, tenant_id) as conn:
         claimed = conn.execute(
             text(
                 "UPDATE tec_job SET stato = 'in_esecuzione', tentativi = tentativi + 1, "
@@ -215,8 +220,7 @@ def _esegui(tenant: str, job: str) -> str:
         classe_errore=classe_errore,
         durata_ms=round((time.monotonic() - inizio) * 1000),
     )
-    with engine.begin() as conn:
-        conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": tenant})
+    with contesto.transazione(engine, tenant_id) as conn:
         conn.execute(
             text(
                 "UPDATE tec_job SET stato = :s, esito = CAST(:e AS jsonb), errore = :err, lease_fino = NULL, "
@@ -226,7 +230,7 @@ def _esegui(tenant: str, job: str) -> str:
         )
     if ripubblica:
         backoff = min(30.0, 0.2 * 2 ** (claimed.tentativi - 1)) * (1 + random.random() / 2)  # noqa: S311
-        pubblica(uuid.UUID(tenant), uuid.UUID(job), Priorita(claimed.priorita), backoff)
+        pubblica(tenant_id, uuid.UUID(job), Priorita(claimed.priorita), backoff)
     return stato
 
 
@@ -235,8 +239,7 @@ def riconcilia(dsn: str, tenant_id: uuid.UUID, piu_vecchi_di_secondi: float = 60
 
     Duplicati innocui: l'esecuzione prende il job una sola volta.
     """
-    with _engine(dsn).begin() as conn:
-        conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": str(tenant_id)})
+    with contesto.transazione(_engine(dsn), tenant_id) as conn:
         rows = conn.execute(
             text(
                 "SELECT id, priorita FROM tec_job WHERE "
@@ -248,3 +251,16 @@ def riconcilia(dsn: str, tenant_id: uuid.UUID, piu_vecchi_di_secondi: float = 60
     for r in rows:
         pubblica(tenant_id, r.id, Priorita(r.priorita))
     return [r.id for r in rows]
+
+
+def riconcilia_tutti(
+    dsn_manutenzione: str, piu_vecchi_di_secondi: float = 60
+) -> contesto.RisultatoManutenzione[list[uuid.UUID]]:
+    """Riconcilia i job di tutti i tenant con il ruolo di manutenzione (residuo M02, W-ARC-005).
+
+    Il ruolo non bypassa la RLS: legge l'elenco degli id e, per ciascun tenant, imposta il contesto
+    con lo stesso helper dei percorsi normali. Il guasto di un tenant non ferma gli altri.
+    """
+    return contesto.per_ogni_tenant(
+        _engine(dsn_manutenzione), lambda t: riconcilia(dsn_manutenzione, t, piu_vecchi_di_secondi)
+    )

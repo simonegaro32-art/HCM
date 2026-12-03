@@ -78,6 +78,9 @@ services:
       HCM_DB_MIGRATOR_PASSWORD: ${HCM_DB_MIGRATOR_PASSWORD:?imposta HCM_DB_MIGRATOR_PASSWORD nel file env}
       HCM_DB_APP_PASSWORD: ${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}
       HCM_DB_BACKUP_PASSWORD: ${HCM_DB_BACKUP_PASSWORD:?imposta HCM_DB_BACKUP_PASSWORD nel file env}
+      # Login hcm_maint del ruolo di manutenzione (W-ARC-005): facoltativo finché relay e riconcilia su tutte le aziende
+      # non hanno un processo dedicato; se vuoto lo script crea solo il ruolo di gruppo hcm_maintenance.
+      HCM_DB_MAINT_PASSWORD: ${HCM_DB_MAINT_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - walarchivio:/wal

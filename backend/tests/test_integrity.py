@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from hcm_backend import db, integrity, migrate
+from tests.conftest import nuovo_tenant
 
 pytestmark = pytest.mark.db
 T0 = datetime(2030, 1, 7, 8, 0, tzinfo=UTC)
@@ -59,12 +60,12 @@ def test_migrations_upgrade_downgrade_upgrade(owner_dsn: str, app_dsn: str) -> N
     migrate.run(owner_dsn, "upgrade", "head")
     with psycopg.connect(app_dsn) as conn:
         row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-    assert row == ("0005",)  # ultima migrazione
+    assert row == ("0006",)  # ultima migrazione
 
 
 def test_concurrent_confirmations_at_most_one_valid(migrated: str) -> None:
     """ARCH-VAL-003: conferme concorrenti sulla stessa risorsa e periodo, al più una valida."""
-    tenant, risorsa = uuid.uuid4(), uuid.uuid4()
+    tenant, risorsa = nuovo_tenant(), uuid.uuid4()
 
     async def race(engine: AsyncEngine) -> list[object]:
         jobs = [
@@ -83,7 +84,7 @@ def test_concurrent_confirmations_at_most_one_valid(migrated: str) -> None:
 
 
 def test_adjacent_and_other_resources_allowed(migrated: str) -> None:
-    tenant, risorsa = uuid.uuid4(), uuid.uuid4()
+    tenant, risorsa = nuovo_tenant(), uuid.uuid4()
 
     async def go(engine: AsyncEngine) -> None:
         await integrity.conferma(engine, tenant, risorsa, T0, T0 + H)
@@ -96,7 +97,7 @@ def test_adjacent_and_other_resources_allowed(migrated: str) -> None:
 
 
 def test_cancelled_booking_frees_the_slot_and_version_is_optimistic(migrated: str) -> None:
-    tenant, risorsa = uuid.uuid4(), uuid.uuid4()
+    tenant, risorsa = nuovo_tenant(), uuid.uuid4()
 
     async def go(engine: AsyncEngine) -> None:
         first = await integrity.conferma(engine, tenant, risorsa, T0, T0 + H)
@@ -111,7 +112,7 @@ def test_cancelled_booking_frees_the_slot_and_version_is_optimistic(migrated: st
 
 def test_unavailability_recorded_despite_conflict(migrated: str) -> None:
     """CON-03 / ARCH-VAL-004: indisponibilità registrata, conferma conservata, conflitto segnalato."""
-    tenant, risorsa = uuid.uuid4(), uuid.uuid4()
+    tenant, risorsa = nuovo_tenant(), uuid.uuid4()
 
     async def go(engine: AsyncEngine) -> tuple[integrity.Prenotazione, list[uuid.UUID]]:
         booked = await integrity.conferma(engine, tenant, risorsa, T0, T0 + H)
@@ -133,7 +134,7 @@ def test_unavailability_recorded_despite_conflict(migrated: str) -> None:
 
 
 def test_rls_isolates_tenants_and_refuses_missing_tenant(migrated: str) -> None:
-    tenant_a, tenant_b, risorsa = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    tenant_a, tenant_b, risorsa = nuovo_tenant(), nuovo_tenant(), uuid.uuid4()
 
     async def go(engine: AsyncEngine) -> None:
         await integrity.conferma(engine, tenant_a, risorsa, T0, T0 + H)
@@ -157,7 +158,7 @@ def test_rls_isolates_tenants_and_refuses_missing_tenant(migrated: str) -> None:
 
 def test_tenant_does_not_leak_across_pooled_transactions(migrated: str) -> None:
     """ARCH-VAL-006: dopo rollback la stessa connessione del pool non conserva il tenant precedente."""
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
 
     async def go(engine: AsyncEngine) -> tuple[object, object, object]:
         await integrity.conferma(engine, tenant, uuid.uuid4(), T0, T0 + H)

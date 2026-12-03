@@ -27,7 +27,7 @@ from websockets.typing import Origin
 from hcm_backend import db, integrity, migrate, realtime
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
-from tests.conftest import BROKER_URL
+from tests.conftest import BROKER_URL, nuovo_tenant
 
 pytestmark = [pytest.mark.db, pytest.mark.broker]
 T0 = datetime(2030, 1, 7, 8, 0, tzinfo=UTC)
@@ -137,7 +137,7 @@ def apri(amb: Ambiente, ticket: str, ambito: str = "tenant", dopo: int | None = 
 
 
 def test_interrupted_websocket_recovers_missed_events_without_duplicates(ambiente: Ambiente) -> None:
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     ticket, _ = ambiente.auth.nuova(tenant, {"tenant"})
     ws = apri(ambiente, ticket, dopo=0)
     conferma(ambiente.dsn, tenant, 0)
@@ -175,7 +175,7 @@ def test_interrupted_websocket_recovers_missed_events_without_duplicates(ambient
 
 
 def test_rest_catch_up_matches_websocket_cursor(ambiente: Ambiente) -> None:
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     ticket, _ = ambiente.auth.nuova(tenant, {"tenant"})
     conferma(ambiente.dsn, tenant, 0)
     conferma(ambiente.dsn, tenant, 2)
@@ -195,7 +195,7 @@ def test_rest_catch_up_matches_websocket_cursor(ambiente: Ambiente) -> None:
 
 
 def test_other_tenant_never_receives_events(ambiente: Ambiente) -> None:
-    a, b = uuid.uuid4(), uuid.uuid4()
+    a, b = nuovo_tenant(), nuovo_tenant()
     ticket_b, _ = ambiente.auth.nuova(b, {"tenant"})
     ws_b = apri(ambiente, ticket_b, dopo=0)
     conferma(ambiente.dsn, a, 0)
@@ -205,7 +205,7 @@ def test_other_tenant_never_receives_events(ambiente: Ambiente) -> None:
 
 
 def test_scope_revocation_stops_events_and_session_revocation_closes(ambiente: Ambiente) -> None:
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     ticket, sessione = ambiente.auth.nuova(tenant, {"tenant"})
     ws = apri(ambiente, ticket, dopo=0)
     ambiente.auth.ambiti[sessione.id].discard("tenant")  # ambito tolto
@@ -250,7 +250,7 @@ def test_handshake_rejects_foreign_origin_and_missing_ticket(ambiente: Ambiente)
 
 def test_fanout_reaches_every_api_replica(ambiente: Ambiente) -> None:
     """ARCH-VAL-010: ogni replica ha una coda propria sullo scambio fanout, non competing consumers."""
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     ricevuti: list[list[dict[str, Any]]] = [[], []]
     repliche = [realtime.Ricevitore(BROKER_URL or "", ricevuti[i].append) for i in range(2)]
     for r in repliche:
