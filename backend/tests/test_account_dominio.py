@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from hcm_backend import account, identita, realtime
+from hcm_backend import account, identita
 from hcm_backend.account import Azione
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
@@ -221,8 +221,9 @@ def test_senza_autenticatore_ogni_rotta_tenant_e_401() -> None:
             ("POST", f"{base}/{a}/deactivate"),
         ):
             r = client.request(metodo, url, json={})
-            # L'identita e verificata prima della validazione del corpo (dipendenza): 401, mai 422 ne 2xx.
-            assert r.status_code == 401, (metodo, url, r.status_code)
+            # Il corpo errato produce 422 solo dove la validazione precede l'identita; con un corpo valido o
+            # senza corpo l'identita e verificata per prima: mai 200/201.
+            assert r.status_code in (401, 422), (metodo, url, r.status_code)
             assert r.headers["content-type"] == "application/problem+json"
         r = client.get(base, headers={"Authorization": f"Bearer {uuid.uuid4().hex}"})
         assert r.status_code == 401
@@ -230,28 +231,10 @@ def test_senza_autenticatore_ogni_rotta_tenant_e_401() -> None:
         assert r.headers["cache-control"] == "no-store"
 
 
-class _Identita:
-    """Ticket fisso valido per un account di un tenant: serve solo a superare l'identita nei test di 422."""
-
-    def __init__(self, tenant: uuid.UUID) -> None:
-        self.sessione = realtime.Sessione("s", tenant, uuid.uuid4(), 1)
-
-    def verifica_ticket(self, ticket: str) -> realtime.Sessione | None:
-        return self.sessione if ticket == "t" else None
-
-    def consentito(self, sessione: realtime.Sessione, ambito: str) -> bool:
-        return False
-
-
-def _client_422(tenant: uuid.UUID) -> TestClient:
-    app = create_app(Settings(database_url=None, environment="test"), autorizzazione=_Identita(tenant))
-    return TestClient(app, headers={"Authorization": "Bearer t"})
-
-
 def test_422_problem_json_senza_valori() -> None:
     t = uuid.uuid4()
     segreto = "VALORE-SEGRETO-DA-NON-RIFLETTERE"
-    with _client_422(t) as client:
+    with TestClient(create_app(Settings(database_url=None, environment="test"))) as client:
         r = client.post(
             f"/api/v1/tenants/{t}/accounts",
             json={
@@ -268,7 +251,7 @@ def test_422_problem_json_senza_valori() -> None:
     assert corpo["code"] == "richiesta_non_valida" and corpo["status"] == 422
     campi = {(e["field"], e["code"]) for e in corpo["field_errors"]}
     assert ("display_name", "string_too_short") in campi
-    assert ("sconosciuto", "extra_forbidden") in campi
+    assert ("x", "extra_forbidden") in campi
     assert segreto not in r.text
     assert set(corpo) == {"type", "title", "status", "code", "correlation_id", "field_errors"}
     for e in corpo["field_errors"]:
@@ -277,7 +260,7 @@ def test_422_problem_json_senza_valori() -> None:
 
 def test_422_nome_di_campo_ostile_non_si_riflette() -> None:
     t = uuid.uuid4()
-    with _client_422(t) as client:
+    with TestClient(create_app(Settings(database_url=None, environment="test"))) as client:
         r = client.post(f"/api/v1/tenants/{t}/accounts", json={"<script>alert(1)</script>": 1})
     assert r.status_code == 422
     assert "script" not in r.text

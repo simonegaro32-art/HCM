@@ -332,6 +332,11 @@ export interface components {
         ModificaAccount: {
             /** Display Name */
             display_name?: string | null;
+            /**
+             * Role Code
+             * @description Immutabile: se presente la richiesta e rifiutata (403)
+             */
+            role_code?: string | null;
             /** Site Ids */
             site_ids?: string[] | null;
         };
@@ -606,15 +611,6 @@ export interface operations {
                     "application/json": components["schemas"]["Problema"];
                 };
             };
-            /** @description Database non configurato o analisi impatti fallita */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problema"];
-                };
-            };
         };
     };
     account_crea: {
@@ -637,10 +633,6 @@ export interface operations {
             /** @description Successful Response */
             201: {
                 headers: {
-                    /** @description Versione dell'account */
-                    ETag?: string;
-                    /** @description Percorso dell'account creato */
-                    Location?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -710,15 +702,6 @@ export interface operations {
                     "application/json": components["schemas"]["Problema"];
                 };
             };
-            /** @description Database non configurato o analisi impatti fallita */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problema"];
-                };
-            };
         };
     };
     account_dettaglio: {
@@ -728,8 +711,8 @@ export interface operations {
                 authorization?: string | null;
             };
             path: {
-                account_id: string;
                 tenant_id: string;
+                account_id: string;
             };
             cookie?: never;
         };
@@ -738,8 +721,6 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
-                    /** @description Versione dell'account */
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -802,15 +783,6 @@ export interface operations {
             };
             /** @description If-Match obbligatorio */
             428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problema"];
-                };
-            };
-            /** @description Database non configurato o analisi impatti fallita */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -823,13 +795,13 @@ export interface operations {
     account_modifica: {
         parameters: {
             query?: never;
-            header: {
-                "if-match": string | null;
+            header?: {
                 authorization?: string | null;
+                "if-match"?: string | null;
             };
             path: {
-                account_id: string;
                 tenant_id: string;
+                account_id: string;
             };
             cookie?: never;
         };
@@ -842,8 +814,6 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
-                    /** @description Versione dell'account */
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -913,27 +883,18 @@ export interface operations {
                     "application/json": components["schemas"]["Problema"];
                 };
             };
-            /** @description Database non configurato o analisi impatti fallita */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problema"];
-                };
-            };
         };
     };
     account_disattiva: {
         parameters: {
             query?: never;
-            header: {
-                "if-match": string | null;
+            header?: {
                 authorization?: string | null;
+                "if-match"?: string | null;
             };
             path: {
-                account_id: string;
                 tenant_id: string;
+                account_id: string;
             };
             cookie?: never;
         };
@@ -946,8 +907,6 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
-                    /** @description Versione dell'account */
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1010,15 +969,6 @@ export interface operations {
             };
             /** @description If-Match obbligatorio */
             428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problema"];
-                };
-            };
-            /** @description Database non configurato o analisi impatti fallita */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1031,13 +981,13 @@ export interface operations {
     account_riattiva: {
         parameters: {
             query?: never;
-            header: {
-                "if-match": string | null;
+            header?: {
                 authorization?: string | null;
+                "if-match"?: string | null;
             };
             path: {
-                account_id: string;
                 tenant_id: string;
+                account_id: string;
             };
             cookie?: never;
         };
@@ -1046,8 +996,6 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
-                    /** @description Versione dell'account */
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1110,15 +1058,6 @@ export interface operations {
             };
             /** @description If-Match obbligatorio */
             428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problema"];
-                };
-            };
-            /** @description Database non configurato o analisi impatti fallita */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1131,13 +1070,13 @@ export interface operations {
     account_sospendi: {
         parameters: {
             query?: never;
-            header: {
-                "if-match": string | null;
+            header?: {
                 authorization?: string | null;
+                "if-match"?: string | null;
             };
             path: {
-                account_id: string;
                 tenant_id: string;
+                account_id: string;
             };
             cookie?: never;
         };
@@ -1150,8 +1089,6 @@ export interface operations {
             /** @description Successful Response */
             200: {
                 headers: {
-                    /** @description Versione dell'account */
-                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -1214,15 +1151,6 @@ export interface operations {
             };
             /** @description If-Match obbligatorio */
             428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problema"];
-                };
-            };
-            /** @description Database non configurato o analisi impatti fallita */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };

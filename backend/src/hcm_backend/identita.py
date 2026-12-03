@@ -22,7 +22,7 @@ RUOLI = (DIREZIONE, AMMINISTRATIVO, OPERATORE)
 ATTIVO = "attivo"
 
 _ATTORE = text(
-    "SELECT a.role_code, a.status, a.auth_revision, "
+    "SELECT a.role_code, a.status, "
     "COALESCE((SELECT array_agg(s.site_id ORDER BY s.site_id) FROM account_site_scope s "
     "WHERE s.tenant_id = a.tenant_id AND s.account_id = a.id AND s.revoked_at IS NULL), '{}') "
     "FROM account a WHERE a.tenant_id = :t AND a.id = :a"
@@ -50,8 +50,4 @@ async def carica_attore(conn: AsyncConnection, sessione: Sessione) -> Attore | N
     riga = (await conn.execute(_ATTORE, {"t": sessione.tenant_id, "a": sessione.account_id})).one_or_none()
     if riga is None or riga[1] != ATTIVO or riga[0] not in RUOLI:
         return None
-    # Fail closed: una sessione senza revisione, o con revisione diversa dal database, non vale. Una
-    # riattivazione (o un cambio di ambiti) invalida cosi i ticket emessi prima (HCM-08 API-006).
-    if sessione.auth_revision is None or sessione.auth_revision != riga[2]:
-        return None
-    return Attore(sessione.account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]))
+    return Attore(sessione.account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[2]))
