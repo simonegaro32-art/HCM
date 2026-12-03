@@ -17,6 +17,7 @@ from hcm_backend import migrate
 from hcm_backend.antivirus import AntivirusNonDisponibile, Esito
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
+from tests.conftest import nuovo_tenant
 
 pytestmark = pytest.mark.db
 EICAR = ("X5O!P%@AP[4\\PZX54(P^)7CC)7}$" + "EICAR-STANDARD-ANTIVIRUS-" + "TEST-FILE!$H+H*").encode()
@@ -71,7 +72,7 @@ def test_clean_file_released_and_eicar_kept_in_quarantine(
     servizio: tuple[al.Allegati, ArchivioMemoria, ScannerFinto],
 ) -> None:
     s, archivio, _ = servizio
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     buono = s.carica(tenant, "application/pdf", PDF)
     cattivo = s.carica(tenant, "text/plain", EICAR)
     assert s.scansiona(tenant, buono) == "pulito"
@@ -88,7 +89,7 @@ def test_antivirus_down_keeps_file_in_quarantine(
     servizio: tuple[al.Allegati, ArchivioMemoria, ScannerFinto],
 ) -> None:
     s, _, scanner = servizio
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     scanner.giu = True
     a = s.carica(tenant, "application/pdf", PDF)
     assert s.scansiona(tenant, a) == "in_quarantena"
@@ -126,7 +127,7 @@ def test_signed_links_expire_and_are_bound_to_tenant(
     servizio: tuple[al.Allegati, ArchivioMemoria, ScannerFinto],
 ) -> None:
     s, _, _ = servizio
-    tenant, altro = uuid.uuid4(), uuid.uuid4()
+    tenant, altro = nuovo_tenant(), nuovo_tenant()
     a = s.carica(tenant, "application/pdf", PDF)
     s.scansiona(tenant, a)
     link = s.link(tenant, a, durata=60, ora=1000)
@@ -146,7 +147,7 @@ def test_coordinated_removal_of_index_and_storage(
     servizio: tuple[al.Allegati, ArchivioMemoria, ScannerFinto],
 ) -> None:
     s, archivio, _ = servizio
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     a = s.carica(tenant, "text/plain", b"verbale sintetico di prova")
     s.scansiona(tenant, a)
     assert s.cerca(tenant, "sintetico") == [a]
@@ -165,7 +166,7 @@ def test_coordinated_removal_of_index_and_storage(
 
 def test_download_endpoint(servizio: tuple[al.Allegati, ArchivioMemoria, ScannerFinto]) -> None:
     s, _, _ = servizio
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     a = s.carica(tenant, "application/pdf", PDF)
     s.scansiona(tenant, a)
     client = TestClient(create_app(Settings(database_url=None, environment="test"), allegati=s))
@@ -190,7 +191,7 @@ def test_signing_key_rotation_without_data_loss(migrated: str) -> None:
     vecchio, nuovo = b"v" * 32, b"n" * 32
     archivio, scanner = ArchivioMemoria(), ScannerFinto()
     prima = al.Allegati(migrated, archivio, scanner, vecchio)
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     a = prima.carica(tenant, "application/pdf", PDF)
     prima.scansiona(tenant, a)
     link_vecchio = prima.link(tenant, a)

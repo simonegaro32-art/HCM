@@ -26,6 +26,7 @@ import psycopg
 import pytest
 
 from hcm_backend import db, integrity, jobs
+from tests.conftest import nuovo_tenant
 from tests.test_jobs import BACKEND, ambiente, attendi
 
 pytestmark = [pytest.mark.db, pytest.mark.broker]
@@ -81,7 +82,7 @@ def p95(valori: list[float]) -> float:
 
 def test_heavy_work_in_workers_does_not_block_api(ambiente: str, api: str, tmp_path: Path) -> None:
     """ARCH-VAL-001: con i worker saturi di calcolo CPU, l'API resta entro il target p95."""
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     par = {"traccia": str(tmp_path / "t"), "secondi": 4}
     calcoli = [
         jobs.invia(ambiente, tenant, "prova.calcolo", jobs.Priorita.P4, f"calcolo-{i}", par) for i in range(2)
@@ -99,7 +100,7 @@ def test_heavy_work_in_workers_does_not_block_api(ambiente: str, api: str, tmp_p
 
 def test_worker_proposal_is_revalidated_by_db_at_confirmation(ambiente: str, tmp_path: Path) -> None:
     """INF-014: la proposta del worker non è una conferma; la conferma successiva la rivalida sul DB."""
-    tenant, risorsa = uuid.uuid4(), uuid.uuid4()
+    tenant, risorsa = nuovo_tenant(), uuid.uuid4()
     t0 = datetime(2030, 1, 7, 8, 0, tzinfo=UTC)
     par = {
         "traccia": str(tmp_path / "t"),

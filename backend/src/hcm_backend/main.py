@@ -30,7 +30,7 @@ from fastapi import (
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from hcm_backend import __version__, db, metriche, osservabilita, realtime
+from hcm_backend import __version__, db, errori, metriche, osservabilita, realtime
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
 from hcm_backend.config import Settings
 
@@ -98,6 +98,7 @@ def create_app(
             await engine.dispose()
 
     app = FastAPI(title=API_TITLE, version=__version__, lifespan=lifespan)
+    errori.installa(app)
 
     @app.middleware("http")
     async def correlazione(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
@@ -183,6 +184,7 @@ def create_app(
         },
     )
     def allegato_contenuto(
+        request: Request,
         allegato_id: uuid.UUID,
         t: uuid.UUID,
         scade: int,
@@ -194,9 +196,10 @@ def create_app(
         try:
             tipo, dati = servizio_allegati.scarica(t, allegato_id, scade, firma)
         except LinkNonValido:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "link non valido") from None
+            return errori.risposta(request, status.HTTP_403_FORBIDDEN, errori.LINK_NON_VALIDO)
         except NonDisponibile:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "allegato non disponibile") from None
+            # Inesistente, in quarantena, rimosso o di un altro tenant (la RLS lo nasconde): stessa risposta.
+            raise HTTPException(status.HTTP_404_NOT_FOUND) from None
         return Response(
             dati,
             media_type=tipo,
