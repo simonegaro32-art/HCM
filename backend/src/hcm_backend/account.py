@@ -770,7 +770,6 @@ class ServizioAccount:
         attore: Attore,
         account_id: uuid.UUID,
         sedi: list[uuid.UUID],
-        adesso: datetime,
     ) -> list[audit.EventoAudit]:
         """Togliere una sede revoca nella stessa transazione le deleghe e le eccezioni `allow` su quella sede
         (W-SEC-001): riassegnarla non le fa rivivere. I `deny` NON si revocano: sono restrizioni e restano
@@ -778,7 +777,6 @@ class ServizioAccount:
         restrittiva del piano: il D puo toglierli con la sostituzione dell'insieme). Gli eventi si registrano
         dopo il commit."""
         parametri = {
-            "now": adesso,
             "actor": attore.account_id,
             "t": attore.tenant_id,
             "id": account_id,
@@ -788,13 +786,13 @@ class ServizioAccount:
         voci = (
             (
                 "permessi.eccezione.revocata",
-                "UPDATE permission_exception SET revoked_at = :now, revoked_by = :actor "
+                "UPDATE permission_exception SET revoked_at = now(), revoked_by = :actor "
                 "WHERE tenant_id = :t AND account_id = :id AND revoked_at IS NULL AND effect = 'allow' "
                 "AND scope_site_id = ANY(:sedi) RETURNING permission_key, scope_site_id",
             ),
             (
                 "permessi.delega.revocata",
-                "UPDATE delegation SET revoked_at = :now, revoked_by = :actor "
+                "UPDATE delegation SET revoked_at = now(), revoked_by = :actor "
                 "WHERE tenant_id = :t AND account_id = :id AND revoked_at IS NULL "
                 "AND site_id = ANY(:sedi) RETURNING kind, site_id",
             ),
@@ -902,9 +900,7 @@ class ServizioAccount:
                         },
                     )
                 if b.site_ids - nuove:
-                    revocate = await self._revoca_per_sede(
-                        conn, attore, b.id, sorted(b.site_ids - nuove), adesso
-                    )
+                    revocate = await self._revoca_per_sede(conn, attore, b.id, sorted(b.site_ids - nuove))
                 for sede in sorted(nuove - b.site_ids):
                     await conn.execute(
                         text(

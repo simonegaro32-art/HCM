@@ -74,6 +74,10 @@ ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     428: {"model": errori.Problema, "description": "If-Match obbligatorio"},
     503: {"model": errori.Problema, "description": "Database non configurato o analisi impatti fallita"},
 }
+# La lettura dei permessi non ha If-Match ne transizioni di stato: niente 409, 412, 428 (m-i).
+ERRORI_LETTURA: dict[int | str, dict[str, Any]] = {
+    codice: voce for codice, voce in ERRORI_ACCOUNT.items() if codice not in (409, 412, 428)
+}
 
 
 class Health(BaseModel):
@@ -376,15 +380,24 @@ def create_app(
 
         FastAPI valida corpo e formato del percorso prima delle dipendenze: senza questo gestore un JSON
         malformato o un `tenant_id` non UUID darebbero 422 anche senza ticket. Qui: nessun ticket valido
-        -> 401; ticket valido e `tenant_id` malformato -> 404 uniforme con audit `tenant_diverso`. Nessun
-        accesso al database."""
+        -> 401; ticket valido e `tenant_id` diverso da quello del ticket o malformato -> 404 uniforme con
+        audit `tenant_diverso`, anche con JSON malformato. Residuo dichiarato: un ticket di revisione
+        precedente o di un account sospeso con tenant uguale e corpo malformato riceve 422 (il database non
+        si legge qui). Nessun accesso al database."""
         if not request.url.path.startswith("/api/v1/tenants/"):
             return None
         ticket = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         sessione = autorizzazione.verifica_ticket(ticket) if ticket else None
         if sessione is None or sessione.account_id is None:
             return errori.risposta(request, status.HTTP_401_UNAUTHORIZED)
-        if any(tuple(e["loc"][:2]) == ("path", "tenant_id") for e in exc.errors()):
+        # Tenant del percorso diverso da quello del ticket, o malformato: 404 uniforme e audit, anche con
+        # un corpo JSON malformato (m-c). Lo stesso confronto di `sessione_tenant`, ma sul segmento grezzo.
+        segmento = request.url.path.split("/")[4] if request.url.path.count("/") >= 4 else ""
+        try:
+            diverso = uuid.UUID(segmento) != sessione.tenant_id
+        except ValueError:
+            diverso = True
+        if diverso or any(tuple(e["loc"][:2]) == ("path", "tenant_id") for e in exc.errors()):
             registra_tenant_diverso(request, sessione, sessione.account_id)
             return errori.risposta(request, status.HTTP_404_NOT_FOUND)
         return None
@@ -567,7 +580,7 @@ def create_app(
         response_model=permessi.VistaPermessi,
         tags=["permessi"],
         operation_id="permessi_lettura",
-        responses=ERRORI_ACCOUNT,
+        responses=ERRORI_LETTURA,
     )
     async def permessi_lettura(
         account_id: uuid.UUID,
@@ -650,9 +663,9 @@ def create_app(
                     continue
                 dopo = msg.get("dopo")
                 async with c.lock:  # gli eventi in diretta aspettano la fine del recupero
-                    # I2: nuova verifica sotto il lock, subito prima di aggiungere. `rivaluta_account` prende lo
+                    # I2: nuova verifica sotto il lock, subito prima di aggiungere. `rivaluta_account` ha lo
                     # stesso lock dopo il commit di una riduzione: o questa verifica vede la riduzione, o la
-                    # rivalutazione vede l'ambito appena aggiunto (nessuna finestra fra controllo e aggiunta).
+                    # rivalutazione vede l'ambito appena aggiunto (nessuna finestra fra le due).
                     if not await ambito_ammesso(sessione, ambito):
                         await websocket.send_json({"kind": "error", "codice": "sottoscrizione_rifiutata"})
                         continue

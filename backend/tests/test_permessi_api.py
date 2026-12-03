@@ -19,6 +19,7 @@ import pytest
 
 from hcm_backend import contesto, db, identita, permessi, realtime
 from hcm_backend.identita import Attore
+from hcm_backend.permessi_servizio import ServizioPermessi
 from tests.account_ambiente import Azienda, Env, riga, righe, senza_correlazione
 
 pytestmark = pytest.mark.db
@@ -932,3 +933,42 @@ def test_gara_riduzione_fra_controllo_e_aggiunta_dell_ambito(env: Env) -> None:
     finally:
         env.auth.consentito = originale  # type: ignore[method-assign]
     assert len(chiamate) >= 2, "il controllo e stato ripetuto sotto il lock"
+
+
+# ===== m-g: il rifiuto del trigger (concedente non piu D attivo) non e un 500 =====
+
+
+def test_concedente_sospeso_fra_lettura_e_scrittura_401_e_nessuna_voce(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    az = env.azienda()
+    d, hd = env.utente(az, D, [az.s1])
+    amm, _ = env.utente(az, A, [az.s1])
+    originale = ServizioPermessi._attore_direzione
+
+    async def con_gancio(conn: Any, sessione: realtime.Sessione) -> Attore:
+        attore = await originale(conn, sessione)
+        with psycopg.connect(env.owner) as c:  # il D viene sospeso dopo la lettura dell'attore
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            c.execute("UPDATE account SET status = 'sospeso' WHERE id = %s", (d,))
+        return attore
+
+    monkeypatch.setattr(ServizioPermessi, "_attore_direzione", staticmethod(con_gancio))
+    for cosa, voci in (("eccezioni", [deny(CH, az.s1)]), ("deleghe", [delega("gdpr", az.s1)])):
+        env.audit.eventi.clear()
+        r = sostituisci(env, az, hd, amm, cosa, voci)
+        assert r.status_code == 401, (cosa, r.text)
+        assert r.headers["content-type"].startswith("application/problem+json")
+        assert attive(env, az, "permission_exception", amm) == 0 and attive(env, az, "delegation", amm) == 0
+        with psycopg.connect(env.owner) as c:  # ripristina per la prova successiva
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            c.execute("UPDATE account SET status = 'attivo' WHERE id = %s", (d,))
+
+
+def test_nuovo_deny_su_sede_tolta_al_bersaglio_403_ma_quello_attivo_si_rinvia(env: Env) -> None:
+    az = env.azienda()
+    _, h1 = env.utente(az, D, [az.s1, az.s2])
+    amm, _ = env.utente(az, A, [az.s1])
+    r = sostituisci(env, az, h1, amm, "eccezioni", [deny(CH, az.s2)])
+    assert r.status_code == 403 and env.audit.eventi[-1].reason_code == "ambito_insufficiente"
+    assert attive(env, az, "permission_exception", amm) == 0

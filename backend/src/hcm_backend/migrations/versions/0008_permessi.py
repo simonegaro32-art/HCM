@@ -16,10 +16,14 @@ SEC-POL-003 (limiti non delegabili); HCM-07 DAT-003 (FK composte), DAT-019 (RLS 
   CHECK di coerenza di `revoked_at`/`revoked_by`, CHECK `granted_by <> account_id` (nessuno concede a se
   stesso).
 - Trigger (difesa in profondita: il backend non e l'unica barriera): all'INSERT il bersaglio deve essere un
-  amministrativo (per le eccezioni anche un operatore, mai un D) e chi concede un D attivo; all'UPDATE e
-  ammessa solo la revoca (`revoked_at` e `revoked_by` da NULL a un valore, nient'altro cambia). Nessuna
-  funzione SECURITY DEFINER: i trigger leggono `account` col ruolo e il contesto del chiamante, quindi senza
-  contesto tenant non trovano il bersaglio e rifiutano (fail closed).
+  amministrativo (per le eccezioni anche un operatore, mai un D), non disattivato, con la sede fra i suoi
+  ambiti attivi (se indicata), e chi concede un D attivo; all'UPDATE e ammessa solo la revoca (`revoked_at`
+  e `revoked_by` da NULL a un valore, nient'altro cambia), con `revoked_by` un D attivo oppure un A attivo
+  e `revoked_at` non nel futuro. L'A compare solo perche togliere una sede a un account revoca nella stessa
+  transazione allow e deleghe di quella sede (riduzione dei soli permessi): il trigger non distingue il
+  motivo, quindi all'A ammette solo la revoca di una riduzione (delega o `allow`, mai un `deny`), mai a un O.
+  Nessuna funzione SECURITY DEFINER: i trigger leggono `account` col ruolo e il contesto del chiamante,
+  quindi senza contesto tenant non trovano il bersaglio e rifiutano (fail closed).
 - Il runtime non cancella (REVOKE DELETE sopra i privilegi predefiniti di 0005): la revoca e un UPDATE.
 
 Rollback: `downgrade` elimina le due tabelle e le due funzioni dei trigger e quindi eccezioni e deleghe
@@ -51,21 +55,32 @@ def _protezione(tabella: str) -> None:
     )
 
 
-def _funzione(tabella: str, ruoli_bersaglio: str, colonne: str) -> None:
+def _funzione(tabella: str, ruoli_bersaglio: str, colonne: str, sede: str, riduzione_a: str) -> None:
     """Trigger BEFORE INSERT OR UPDATE: bersaglio ammesso e concedente D attivo; poi solo la revoca."""
     op.execute(
         f"""
         CREATE FUNCTION {tabella}_invarianti() RETURNS trigger LANGUAGE plpgsql AS $$
         DECLARE
             ruolo_bersaglio text;
+            stato_bersaglio text;
             ruolo_concedente text;
             stato_concedente text;
         BEGIN
             IF TG_OP = 'INSERT' THEN
-                SELECT role_code INTO ruolo_bersaglio FROM account
+                SELECT role_code, status INTO ruolo_bersaglio, stato_bersaglio FROM account
                     WHERE tenant_id = NEW.tenant_id AND id = NEW.account_id;
                 IF ruolo_bersaglio IS NULL OR ruolo_bersaglio NOT IN ({ruoli_bersaglio}) THEN
                     RAISE EXCEPTION '{tabella}: bersaglio non ammesso' USING ERRCODE = '23514';
+                END IF;
+                IF stato_bersaglio = 'disattivato' THEN
+                    RAISE EXCEPTION '{tabella}: bersaglio disattivato' USING ERRCODE = '23514';
+                END IF;
+                IF NEW.{sede} IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM account_site_scope
+                    WHERE tenant_id = NEW.tenant_id AND account_id = NEW.account_id
+                      AND site_id = NEW.{sede} AND revoked_at IS NULL
+                ) THEN
+                    RAISE EXCEPTION '{tabella}: sede fuori dagli ambiti' USING ERRCODE = '23514';
                 END IF;
                 SELECT role_code, status INTO ruolo_concedente, stato_concedente FROM account
                     WHERE tenant_id = NEW.tenant_id AND id = NEW.granted_by;
@@ -87,6 +102,18 @@ def _funzione(tabella: str, ruoli_bersaglio: str, colonne: str) -> None:
                   to_jsonb(OLD) - 'revoked_at' - 'revoked_by'
             THEN
                 RAISE EXCEPTION '{tabella}: solo la revoca e ammessa' USING ERRCODE = '23514';
+            END IF;
+            SELECT role_code, status INTO ruolo_concedente, stato_concedente FROM account
+                WHERE tenant_id = NEW.tenant_id AND id = NEW.revoked_by;
+            IF stato_concedente IS DISTINCT FROM 'attivo'
+               OR ruolo_concedente IS NULL
+               OR NOT (ruolo_concedente = 'direzione'
+                       OR (ruolo_concedente = 'amministrativo' AND {riduzione_a}))
+            THEN
+                RAISE EXCEPTION '{tabella}: revoca non ammessa a questo account' USING ERRCODE = '23514';
+            END IF;
+            IF NEW.revoked_at > now() THEN
+                RAISE EXCEPTION '{tabella}: nessuna revoca futura' USING ERRCODE = '23514';
             END IF;
             RETURN NEW;
         END
@@ -142,7 +169,13 @@ def upgrade() -> None:
         "WHERE revoked_at IS NULL"
     )
     _protezione("permission_exception")
-    _funzione("permission_exception", "'amministrativo', 'operatore'", "effective_from")
+    _funzione(
+        "permission_exception",
+        "'amministrativo', 'operatore'",
+        "effective_from",
+        "scope_site_id",
+        "OLD.effect = 'allow'",
+    )
 
     op.execute(
         """
@@ -177,7 +210,7 @@ def upgrade() -> None:
         "CREATE INDEX delegation_account_idx ON delegation (tenant_id, account_id) WHERE revoked_at IS NULL"
     )
     _protezione("delegation")
-    _funzione("delegation", "'amministrativo'", "granted_at")
+    _funzione("delegation", "'amministrativo'", "granted_at", "site_id", "true")
 
     # I privilegi predefiniti di 0005 darebbero DML completo al runtime: le voci non si cancellano mai, si
     # revocano (UPDATE, ristretto dal trigger).
