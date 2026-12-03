@@ -31,8 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 UA = {"Accept": "application/json", "User-Agent": "hcm-supply-chain-check"}
 
 
-SCORECARD_TENTATIVI_404 = 3
-SCORECARD_ATTESA_404 = 5.0
+SCORECARD_TENTATIVI_404 = 4
+SCORECARD_ATTESA_404 = 10.0
 
 
 class NotFound(Exception):
