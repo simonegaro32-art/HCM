@@ -202,6 +202,9 @@ class ServizioPermessi:
 
     @staticmethod
     def _valida_eccezioni(b: Bersaglio, attore: Attore, dati: SostituisciEccezioni) -> None:
+        # il permesso di gestire le eccezioni vale anche per un corpo vuoto (m-a)
+        if not all(permessi.consentito(attore, permessi.CH_ECCEZIONI, s) for s in b.site_ids):
+            raise NonConsentito("permesso_negato", b.id)
         for voce in dati.exceptions:
             chiave, sede = voce.permission_key, voce.site_id
             if chiave in permessi.NON_DELEGABILI:  # qualunque effetto
@@ -210,10 +213,10 @@ class ServizioPermessi:
                 raise NonConsentito("eccezione_non_ammessa", b.id, oggetto=chiave)
             if voce.effect == DENY and not permessi.deny_ammesso(b.ruolo, chiave):
                 raise RichiestaNonValida("deny_non_ammesso", b.id, oggetto=chiave, campo="permission_key")
-            if sede is not None and not ({sede} <= b.site_ids and {sede} <= attore.site_ids):
+            # un deny su una sede ormai tolta al bersaglio ma nell'ambito del D e ammesso: il corpo del GET
+            # si puo rinviare tale e quale (I1); l'ambito del D resta il limite
+            if sede is not None and sede not in attore.site_ids:
                 raise NonConsentito("ambito_insufficiente", b.id, {sede}, oggetto=chiave)
-            if not all(permessi.consentito(attore, permessi.CH_ECCEZIONI, s) for s in b.site_ids):
-                raise NonConsentito("permesso_negato", b.id, oggetto=chiave)
 
     async def sostituisci_eccezioni(
         self, sessione: Sessione, account_id: uuid.UUID, dati: SostituisciEccezioni, versione: int
@@ -238,7 +241,14 @@ class ServizioPermessi:
         self._registra_voci(attore, b, esito.eventi)
         return EsitoPermessi(vista, esito.ridotto)
 
-    def _valida_deleghe(self, b: Bersaglio, attore: Attore, dati: SostituisciDeleghe) -> None:
+    def _valida_deleghe(
+        self, b: Bersaglio, attore: Attore, dati: SostituisciDeleghe, attuali: list[_Riga]
+    ) -> None:
+        desiderate = {(v.kind, v.site_id) for v in dati.delegations}
+        for riga in attuali:  # anche le deleghe che si revocano richiedono il permesso della loro chiave (m-a)
+            if riga.sede in attore.site_ids and (riga.chiave, riga.sede) not in desiderate:
+                if not permessi.consentito(attore, permessi.CH_DELEGA[riga.chiave], riga.sede):
+                    raise NonConsentito("permesso_negato", b.id, {riga.sede}, oggetto=riga.chiave)
         for voce in dati.delegations:
             if voce.site_id not in b.site_ids or voce.site_id not in attore.site_ids:
                 raise NonConsentito("ambito_insufficiente", b.id, {voce.site_id}, oggetto=voce.kind)
@@ -254,13 +264,12 @@ class ServizioPermessi:
         ):
             attore = await self._attore_direzione(conn, sessione)
             b = await self._bersaglio_modificabile(conn, attore, account_id, versione, ruoli={AMMINISTRATIVO})
-            self._valida_deleghe(b, attore, dati)
+            attuali = await self._righe(conn, attore, b.id, False)
+            self._valida_deleghe(b, attore, dati, attuali)
             desiderate: dict[tuple[str, uuid.UUID | None], str] = {
                 (v.kind, v.site_id): "" for v in dati.delegations
             }
-            esito = await self._applica(
-                conn, attore, b, await self._righe(conn, attore, b.id, False), desiderate, eccezioni=False
-            )
+            esito = await self._applica(conn, attore, b, attuali, desiderate, eccezioni=False)
             versione_nuova = await self._versione(conn, attore, b, esito.ridotto, esito.cambiato)
             vista = await self._vista(conn, attore, b, versione_nuova)
         self._registra_voci(attore, b, esito.eventi)
@@ -279,7 +288,9 @@ class ServizioPermessi:
         eccezioni: bool,
     ) -> _Diff:
         """Revoca cio che manca o cambia effetto, poi inserisce cio che e nuovo (stessa transazione)."""
-        per_chiave = {(r.chiave, r.sede): r for r in attuali}
+        # solo le righe senza sede o nell'ambito del D: le altre (es. un deny su una sede tolta al bersaglio
+        # che il D non copre) non si toccano mai (I1)
+        per_chiave = {(r.chiave, r.sede): r for r in attuali if r.sede is None or r.sede in attore.site_ids}
         tipo = "eccezione" if eccezioni else "delega"
         eventi: list[tuple[str, str, uuid.UUID | None, str]] = []
         ridotto = False
@@ -330,8 +341,9 @@ class ServizioPermessi:
                 "consentito",
                 b.id,
                 {sede} if sede else set(),
-                effetto,  # allow/deny per le eccezioni; vuoto per le deleghe
-                oggetto=oggetto,
+                # l'effetto non e un motivo (m-e): `object_code` composto `<chiave>:<allow|deny>` per le
+                # eccezioni; la sola chiave per le deleghe; `reason_code` resta vuoto
+                oggetto=f"{oggetto}:{effetto}" if effetto else oggetto,
             )
             if evento is not None:
                 self.registro.registra(evento)
