@@ -275,7 +275,7 @@ jobs:
   android:
     name: android-build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -320,6 +320,9 @@ jobs:
       - name: Build APK standalone (senza Expo Go)
         if: steps.changed.outputs.run == 'true'
         run: scripts/ci/android_build.sh
+      - name: Prova su emulatore (avvio, DB cifrato, coda conservata dopo il riavvio)
+        if: steps.changed.outputs.run == 'true'
+        run: scripts/ci/android_emulatore.sh mobile/android/app/build/outputs/apk/release/app-release.apk
       - name: APK di prova come artefatto della CI
         if: steps.changed.outputs.run == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
