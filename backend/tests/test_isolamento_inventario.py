@@ -32,7 +32,10 @@ ATTESE = {
 }
 RUOLI_GRUPPO = ("hcm_runtime", "hcm_maintenance")
 # Privilegi di tabella della manutenzione: solo quanto serve a relay (outbox) e riconcilia (job).
-PRIVILEGI_MANUTENZIONE = {"tec_outbox": {"SELECT", "UPDATE"}, "tec_job": {"SELECT"}}
+PRIVILEGI_MANUTENZIONE = {"tec_outbox": {"SELECT"}, "tec_job": set()}  # a livello di tabella; colonne sotto
+COLONNE_UPDATE_MANUTENZIONE = {("tec_outbox", "pubblicato_il")}
+COLONNE_SELECT_JOB = {"id", "priorita", "stato", "aggiornato_il", "lease_fino"}
+ESPRESSIONE = "(tenant_id = (NULLIF(current_setting('hcm.tenant_id'::text, true), ''::text))::uuid)"
 TUTTI = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
 
 
@@ -70,20 +73,23 @@ def difetti_rls(c: psycopg.Connection[Any]) -> list[str]:
             problemi.append(f"{nome}: FORCE ROW LEVEL SECURITY assente")
         policy = c.execute(
             "SELECT polname, polcmd, polpermissive, pg_get_expr(polqual, polrelid), "
-            "pg_get_expr(polwithcheck, polrelid) FROM pg_policy WHERE polrelid = %s",
+            "pg_get_expr(polwithcheck, polrelid), polroles::oid[] FROM pg_policy WHERE polrelid = %s",
             (oid,),
         ).fetchall()
         if not policy:
             problemi.append(f"{nome}: nessuna policy")
-        for pol, cmd, permissiva, usando, con_check in policy:
+        elif len(policy) != 1:
+            problemi.append(f"{nome}: attesa esattamente una policy, trovate {len(policy)}")
+        for pol, cmd, permissiva, usando, con_check, ruoli in policy:
             if not permissiva:
                 problemi.append(f"{nome}.{pol}: policy restrittiva non attesa")
             if cmd != "*":  # sullo schema reale ogni tabella ha una policy unica per tutti i comandi
                 problemi.append(f"{nome}.{pol}: comando {cmd} non coperto da USING e WITH CHECK")
-                continue
+            if list(ruoli) != [0]:
+                problemi.append(f"{nome}.{pol}: ruoli diversi da PUBLIC")
             for espressione in (usando, con_check):
-                if not espressione or "tenant_id" not in espressione or "hcm.tenant_id" not in espressione:
-                    problemi.append(f"{nome}.{pol}: espressione non vincolata a tenant_id")
+                if " ".join((espressione or "").split()) != ESPRESSIONE:
+                    problemi.append(f"{nome}.{pol}: espressione diversa da quella attesa")
         fk_tenant = c.execute(
             """
             SELECT count(*) FROM pg_constraint k
@@ -202,6 +208,40 @@ def test_manutenzione_ha_solo_i_privilegi_minimi(conn: psycopg.Connection[Any]) 
             == (True,)
         }
         assert concessi == PRIVILEGI_MANUTENZIONE.get(tabella, set()), tabella
+    # Privilegi di colonna (has_column_privilege include quelli di tabella): solo quelli attesi.
+    for tabella in tutte:
+        colonne = [
+            r[0]
+            for r in conn.execute(
+                "SELECT attname FROM pg_attribute "
+                "WHERE attrelid = %s::regclass AND attnum > 0 AND NOT attisdropped",
+                (tabella,),
+            )
+        ]
+        for col in colonne:
+            for priv in ("INSERT", "UPDATE", "REFERENCES"):
+                ha = conn.execute(
+                    "SELECT has_column_privilege('hcm_maintenance', %s, %s, %s)", (tabella, col, priv)
+                ).fetchone() == (True,)
+                assert ha == (priv == "UPDATE" and (tabella, col) in COLONNE_UPDATE_MANUTENZIONE), (
+                    tabella,
+                    col,
+                    priv,
+                )
+    assert conn.execute(
+        "SELECT has_column_privilege('hcm_maintenance', 'tec_outbox', 'payload', 'UPDATE')"
+    ).fetchone() == (False,)
+    selezionabili = {
+        r[0]
+        for r in conn.execute(
+            "SELECT attname FROM pg_attribute WHERE attrelid = 'tec_job'::regclass AND attnum > 0"
+        )
+        if conn.execute(
+            "SELECT has_column_privilege('hcm_maintenance', 'tec_job', %s, 'SELECT')", (r[0],)
+        ).fetchone()
+        == (True,)
+    }
+    assert selezionabili == COLONNE_SELECT_JOB
     assert conn.execute(
         "SELECT has_column_privilege('hcm_maintenance', 'tenant', 'id', 'SELECT')"
     ).fetchone() == (True,)
@@ -209,9 +249,18 @@ def test_manutenzione_ha_solo_i_privilegi_minimi(conn: psycopg.Connection[Any]) 
         assert conn.execute(
             "SELECT has_column_privilege('hcm_maintenance', 'tenant', %s, 'SELECT')", (colonna,)
         ).fetchone() == (False,), colonna
-    assert conn.execute(
-        "SELECT has_column_privilege('hcm_maintenance', 'tenant', 'id', 'UPDATE')"
-    ).fetchone() == (False,)
+
+
+def test_nessun_login_membro_di_entrambi_i_ruoli_di_gruppo(conn: psycopg.Connection[Any]) -> None:
+    doppi = conn.execute(
+        """
+        SELECT r.rolname FROM pg_roles r
+        WHERE r.rolcanlogin AND NOT r.rolsuper
+          AND pg_has_role(r.oid, 'hcm_runtime', 'member')
+          AND pg_has_role(r.oid, 'hcm_maintenance', 'member')
+        """
+    ).fetchall()
+    assert doppi == []
 
 
 # --- L'inventario rileva i difetti (equivalente locale della PR sintetica che toglie una policy) -----
@@ -228,7 +277,7 @@ def test_manutenzione_ha_solo_i_privilegi_minimi(conn: psycopg.Connection[Any]) 
         ("ALTER TABLE tec_allegato DISABLE ROW LEVEL SECURITY", "tec_allegato: RLS non abilitata"),
         (
             "ALTER POLICY tec_prenotazione_tenant ON tec_prenotazione USING (true)",
-            "tec_prenotazione.tec_prenotazione_tenant: espressione non vincolata",
+            "tec_prenotazione.tec_prenotazione_tenant: espressione diversa",
         ),
         (
             "DROP POLICY site_tenant ON site; CREATE POLICY site_tenant ON site FOR SELECT "
@@ -243,6 +292,19 @@ def test_manutenzione_ha_solo_i_privilegi_minimi(conn: psycopg.Connection[Any]) 
             "ALTER TABLE tec_indice_allegato DROP CONSTRAINT tec_indice_allegato_allegato_fk; "
             "ALTER TABLE tec_indice_allegato ADD FOREIGN KEY (allegato_id) REFERENCES tec_allegato (id)",
             "tec_indice_allegato -> tec_allegato: FK senza tenant_id",
+        ),
+        (
+            "ALTER POLICY tec_job_tenant ON tec_job USING ((tenant_id = "
+            "NULLIF(current_setting('hcm.tenant_id', true), '')::uuid) OR true)",
+            "tec_job.tec_job_tenant: espressione diversa",
+        ),
+        (
+            "CREATE POLICY seconda ON tec_job USING (true)",
+            "tec_job: attesa esattamente una policy",
+        ),
+        (
+            "ALTER POLICY tec_job_tenant ON tec_job TO hcm_runtime",
+            "tec_job.tec_job_tenant: ruoli diversi da PUBLIC",
         ),
         (
             "CREATE TABLE intrusa (id int, tenant_id uuid NOT NULL)",

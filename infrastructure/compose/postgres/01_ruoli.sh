@@ -6,7 +6,8 @@
 # - hcm_maintenance: ruolo di gruppo NOLOGIN (W-ARC-005, alternativa A) per relay e riconciliazione su tutte le
 #   aziende: NOBYPASSRLS, nessun DDL, legge solo l'elenco degli id azienda e imposta il contesto di ciascuna
 #   (privilegi minimi concessi dalla migrazione 0006). Il login hcm_maint nasce solo se la password
-#   HCM_DB_MAINT_PASSWORD è nell'ambiente (il cablaggio in compose/env è da fare, vedi docs/m03/README.md);
+#   HCM_DB_MAINT_PASSWORD è nell'ambiente (facoltativa, cablata in compose/env); manca ancora il processo
+#   che chiama relay_tutti e riconcilia_tutti (vedi docs/m03/README.md);
 # - hcm_backup: solo REPLICATION per pg_basebackup (W-SEC-013), nessun accesso SQL ai dati.
 # Nessuno dei due è superutente o ha BYPASSRLS. Le password arrivano dal file env, mai dal repository.
 set -eu
