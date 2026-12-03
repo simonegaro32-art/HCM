@@ -158,3 +158,49 @@ def carica_aziende(owner_dsn: str) -> Any:
     with psycopg.connect(owner_dsn) as conn:
         sintetici.carica(conn, dataset)
     return dataset
+
+
+@pytest.fixture(scope="module")
+def env(owner_dsn: str, app_dsn: str) -> Iterator[Any]:
+    from fastapi.testclient import TestClient
+
+    from hcm_backend import account, migrate, realtime
+    from hcm_backend.config import Settings
+    from hcm_backend.main import create_app
+    from tests.account_ambiente import Env
+
+    migrate.run(owner_dsn, "upgrade", "head")
+    holder: dict[str, Env] = {}
+
+    class Ponte:
+        """Inoltra a Env, creato dopo l'app (servono auth, audit e impatti gia legati all'app)."""
+
+        def verifica_ticket(self, ticket: str) -> realtime.Sessione | None:
+            return holder["e"].auth.verifica_ticket(ticket)
+
+        def consentito(self, sessione: realtime.Sessione, ambito: str) -> bool:
+            return holder["e"].auth.consentito(sessione, ambito)
+
+        def registra(self, evento: Any) -> None:
+            holder["e"].audit.registra(evento)
+
+        async def analizza(
+            self, conn: Any, tenant_id: uuid.UUID, account_id: uuid.UUID
+        ) -> list[account.Impatto]:
+            return await holder["e"].impatti.analizza(conn, tenant_id, account_id)
+
+        def __call__(self) -> Any:
+            return holder["e"].orologio()
+
+    ponte = Ponte()
+    app = create_app(
+        Settings(database_url=app_dsn, environment="test", origini_ws=("https://hub.prova",)),
+        autorizzazione=ponte,
+        registro_audit=ponte,
+        impatti=ponte,
+        orologio=ponte,
+    )
+    with TestClient(app) as client:
+        holder["e"] = Env(owner_dsn, app_dsn, client)
+        yield holder["e"]
+    migrate.run(owner_dsn, "downgrade", "base")
