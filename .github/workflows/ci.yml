@@ -322,6 +322,7 @@ jobs:
         run: scripts/ci/android_build.sh
       - name: Prova su emulatore (avvio, DB cifrato, coda conservata dopo il riavvio)
         if: steps.changed.outputs.run == 'true'
+        timeout-minutes: 20
         run: scripts/ci/android_emulatore.sh mobile/android/app/build/outputs/apk/release/app-release.apk
       - name: APK di prova come artefatto della CI
         if: steps.changed.outputs.run == 'true'

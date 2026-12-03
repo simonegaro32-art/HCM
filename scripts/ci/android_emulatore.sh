@@ -9,6 +9,7 @@ API=34
 IMMAGINE="system-images;android-${API};default;x86_64"
 PACCHETTO="it.hcm.mobile"
 QUI="$(cd "$(dirname "$0")" && pwd)"
+export ANDROID_SDK_ROOT="$ANDROID_HOME" ANDROID_AVD_HOME="$HOME/.android/avd"
 
 # Spazio disco: dopo la build Gradle il runner è quasi pieno. Si liberano le cache della build
 # (l'APK resta in app/build/outputs) e strumenti preinstallati che questo job non usa.
@@ -27,12 +28,16 @@ SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
 yes | "$SDKM" --licenses >/dev/null || true
 "$SDKM" --install "emulator" "platform-tools" "$IMMAGINE" >/dev/null
-echo no | "$AVDM" create avd -n hcm -k "$IMMAGINE" -d pixel_6 --force >/dev/null
+echo no | "$AVDM" create avd -n hcm -k "$IMMAGINE" -d pixel_6 --force
+"$ANDROID_HOME/emulator/emulator" -list-avds
 ADB="$ANDROID_HOME/platform-tools/adb"
 
 "$ANDROID_HOME/emulator/emulator" -avd hcm -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
   -camera-back none -camera-front none >/tmp/emulatore.log 2>&1 &
-"$ADB" wait-for-device
+"$ANDROID_HOME/emulator/emulator" -accel-check || true
+if ! timeout 300 "$ADB" wait-for-device; then
+  echo "emulatore non raggiungibile in 5 minuti"; tail -80 /tmp/emulatore.log; exit 1
+fi
 for _ in $(seq 1 120); do
   [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
   sleep 2
