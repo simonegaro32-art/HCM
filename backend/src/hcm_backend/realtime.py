@@ -289,3 +289,38 @@ class Hub:
         for c in da_chiudere:
             await self._chiudi(c)
         return len(da_chiudere)
+
+    async def rivaluta_account(
+        self, tenant_id: uuid.UUID, account_id: uuid.UUID, consentito: Callable[[str], bool] | None
+    ) -> int:
+        """Rivaluta gli ambiti delle connessioni di un account dopo una riduzione dei permessi (W-SEC-001).
+
+        `consentito(ambito)` esprime l'autorizzazione ATTUALE dell'account, riletta dal DB dopo il commit
+        (`permessi.ambito_consentito` sull'attore corrente); `None` se l'account non e piu attivo: le
+        connessioni si chiudono. Per ogni ambito non piu consentito si toglie la sottoscrizione e si invia
+        `scope_changed`: da quel momento nessun altro evento di quell'ambito arriva alla connessione.
+        Vale per le connessioni di questa replica; le altre rivalutano a ogni richiesta REST e al nuovo
+        collegamento, e a ogni consegna (residuo: revoca distribuita in W-SEC-004). Restituisce quante
+        connessioni sono state toccate.
+        """
+        toccate = 0
+        connessioni = [
+            c
+            for c in list(self.connessioni)
+            if c.sessione.account_id == account_id and c.sessione.tenant_id == tenant_id
+        ]
+        for c in connessioni:
+            if consentito is None:
+                await self._chiudi(c)
+                toccate += 1
+                continue
+            try:
+                async with c.lock:  # gli eventi in diretta aspettano la fine della rivalutazione
+                    persi = [a for a in list(c.ambiti) if not consentito(a)]
+                    for ambito in persi:
+                        del c.ambiti[ambito]
+                        await c.websocket.send_json({"kind": "scope_changed", "ambito": ambito})
+                    toccate += bool(persi)
+            except Exception:  # client gia disconnesso: recupera col cursore, la connessione non vale piu
+                self.rimuovi(c)
+        return toccate

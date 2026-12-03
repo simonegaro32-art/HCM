@@ -34,6 +34,8 @@ class EventoAudit:
     # False solo per il 401 "sessione non valida": l'attore e quello indicato dal ticket e non e stato
     # verificato nel database (account non attivo, assente o con revisione diversa).
     attore_verificato: bool = True
+    # Chiave di permesso o tipo di delega del catalogo (codice fisso, mai testo libero); vuoto se n/a.
+    object_code: str = ""
 
 
 class RegistroAudit(Protocol):
@@ -55,4 +57,5 @@ class RegistroAuditLog:
             correlation_id=evento.correlation_id,
             reason_code=evento.reason_code or None,
             attore_verificato=evento.attore_verificato,
+            object_code=evento.object_code or None,
         )

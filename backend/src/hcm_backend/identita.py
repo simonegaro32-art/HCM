@@ -8,7 +8,7 @@ nella transazione del comando: una sospensione ha effetto dalla richiesta succes
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -27,6 +27,30 @@ _ATTORE = text(
     "WHERE s.tenant_id = a.tenant_id AND s.account_id = a.id AND s.revoked_at IS NULL), '{}') "
     "FROM account a WHERE a.tenant_id = :t AND a.id = :a"
 )
+# Eccezioni e deleghe attive (W-SEC-001): rilette a ogni richiesta, nessuna cache.
+_ECCEZIONI = text(
+    "SELECT permission_key, scope_site_id, effect FROM permission_exception "
+    "WHERE tenant_id = :t AND account_id = :a AND revoked_at IS NULL ORDER BY permission_key, scope_site_id"
+)
+_DELEGHE = text(
+    "SELECT kind, site_id FROM delegation "
+    "WHERE tenant_id = :t AND account_id = :a AND revoked_at IS NULL ORDER BY kind, site_id"
+)
+
+
+@dataclass(frozen=True)
+class EccezioneAttiva:
+    """Eccezione individuale attiva: `sede` None = tutte le sedi (solo `deny`)."""
+
+    chiave: str
+    sede: uuid.UUID | None
+    effetto: str
+
+
+@dataclass(frozen=True)
+class DelegaAttiva:
+    tipo: str
+    sede: uuid.UUID
 
 
 @dataclass(frozen=True)
@@ -37,13 +61,27 @@ class Attore:
     tenant_id: uuid.UUID
     ruolo: str
     site_ids: frozenset[uuid.UUID]
+    eccezioni: frozenset[EccezioneAttiva] = frozenset()
+    deleghe: frozenset[DelegaAttiva] = frozenset()
+
+
+async def _completa(
+    conn: AsyncConnection, tenant_id: uuid.UUID, account_id: uuid.UUID, base: Attore
+) -> Attore:
+    parametri = {"t": tenant_id, "a": account_id}
+    eccezioni = frozenset(
+        EccezioneAttiva(str(r[0]), r[1], str(r[2])) for r in await conn.execute(_ECCEZIONI, parametri)
+    )
+    deleghe = frozenset(DelegaAttiva(str(r[0]), r[1]) for r in await conn.execute(_DELEGHE, parametri))
+    return replace(base, eccezioni=eccezioni, deleghe=deleghe)
 
 
 async def carica_attore(conn: AsyncConnection, sessione: Sessione) -> Attore | None:
     """Attore attivo della sessione, o None (account assente, di altra azienda, non attivo, senza account).
 
     Il contesto tenant deve essere gia impostato dal modulo `contesto` nella stessa transazione: l'account di
-    un'altra azienda non e visibile (RLS) e produce lo stesso None di un account inesistente.
+    un'altra azienda non e visibile (RLS) e produce lo stesso None di un account inesistente. Ruolo, ambiti,
+    eccezioni e deleghe si rileggono a ogni richiesta (nessuna cache): una revoca ha effetto subito.
     """
     if sessione.account_id is None:
         return None
@@ -54,4 +92,21 @@ async def carica_attore(conn: AsyncConnection, sessione: Sessione) -> Attore | N
     # riattivazione (o un cambio di ambiti) invalida cosi i ticket emessi prima (HCM-08 API-006).
     if sessione.auth_revision is None or sessione.auth_revision != riga[2]:
         return None
-    return Attore(sessione.account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]))
+    base = Attore(sessione.account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]))
+    return await _completa(conn, sessione.tenant_id, sessione.account_id, base)
+
+
+async def carica_attore_corrente(
+    conn: AsyncConnection, sessione: Sessione, account_id: uuid.UUID
+) -> Attore | None:
+    """Stato attuale di un account della stessa azienda, senza controllo della revisione del ticket.
+
+    Serve a rivalutare gli ambiti dei WebSocket di un account dopo una riduzione dei suoi permessi (la
+    revisione e appena avanzata: il suo ticket non vale piu per nuove richieste, ma la connessione aperta va
+    ridotta, non solo ignorata). Il tenant viene dalla sessione dell'attore che ha eseguito il comando.
+    """
+    riga = (await conn.execute(_ATTORE, {"t": sessione.tenant_id, "a": account_id})).one_or_none()
+    if riga is None or riga[1] != ATTIVO or riga[0] not in RUOLI:
+        return None
+    base = Attore(account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]))
+    return await _completa(conn, sessione.tenant_id, account_id, base)

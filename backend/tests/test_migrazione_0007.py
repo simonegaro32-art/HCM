@@ -38,7 +38,7 @@ def versione(dsn: str) -> str:
 
 
 def test_upgrade_downgrade_e_risalita(base: str) -> None:
-    migrate.run(base, "upgrade", "head")
+    migrate.run(base, "upgrade", "0007")  # non "head": dopo 0007 ci sono migrazioni successive
     assert versione(base) == "0007" and all(esiste(base, t) for t in NUOVE)
     az = azienda_nuova(base)
     inserisci(base, az, "direzione", [az.s1])
@@ -52,7 +52,7 @@ def test_upgrade_downgrade_e_risalita(base: str) -> None:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
         assert c.execute("SELECT count(*) FROM site").fetchone() == (2,), "le sedi di 0006 restano"
         assert c.execute("SELECT count(*) FROM tenant").fetchone() == (1,), "le aziende di 0006 restano"
-    migrate.run(base, "upgrade", "head")
+    migrate.run(base, "upgrade", "0007")  # non "head": dopo 0007 ci sono migrazioni successive
     assert versione(base) == "0007"
     with psycopg.connect(base) as c:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
