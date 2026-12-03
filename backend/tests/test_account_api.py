@@ -383,24 +383,35 @@ def test_ultimo_direzione_gara_tra_due_sospensioni_incrociate(env: Env) -> None:
 
 
 def test_a_non_gestisce_i_direzione(env: Env) -> None:
+    """Minore m4 (cambio deliberato, piu restrittivo): per A un D non esiste, 404 uniforme (prima 403)."""
     az = env.azienda()
     _, ha = env.utente(az, A)
     direttore, _ = env.utente(az, D)
     prima = env.stato(az, direttore)
-    for url, corpo in (
-        (env.url(az, direttore), None),
-        (env.url(az, direttore, "suspend"), {"reason_code": "prova"}),
-        (env.url(az, direttore, "deactivate"), {"reason_code": "prova"}),
-        (env.url(az, direttore, "reactivate"), None),
-    ):
-        r = env.client.request(
-            "PATCH" if url.endswith(str(direttore)) else "POST",
-            url,
-            headers={**ha, **env.se(az, direttore)},
-            json=corpo or {"display_name": "x"},
+    ignoto = env.client.get(env.url(az, uuid.uuid4()), headers=ha)
+    assert ignoto.status_code == 404
+    env.audit.eventi.clear()
+    richieste = (
+        ("GET", env.url(az, direttore), None),
+        ("PATCH", env.url(az, direttore), {"display_name": "x"}),
+        ("POST", env.url(az, direttore, "suspend"), {"reason_code": "prova"}),
+        ("POST", env.url(az, direttore, "deactivate"), {"reason_code": "prova"}),
+        ("POST", env.url(az, direttore, "reactivate"), None),
+    )
+    for metodo, url, corpo in richieste:
+        r = env.client.request(metodo, url, headers={**ha, **env.se(az, direttore)}, json=corpo)
+        assert r.status_code == 404, (metodo, url)
+        assert senza_correlazione(r.json()) == senza_correlazione(ignoto.json()), (
+            "stesso corpo di un id ignoto"
         )
-        assert r.status_code == 403
     assert env.stato(az, direttore) == prima
+    negati = [e for e in env.audit.eventi if e.outcome == "negato"]
+    assert [e.reason_code for e in negati] == ["bersaglio_non_gestibile"] * len(richieste)
+    assert all(e.target_ref == direttore for e in negati)
+    # Positivo: D gestisce D, e A crea ancora un D con 403 (non 404).
+    _, hd = env.utente(az, D)
+    assert env.client.get(env.url(az, direttore), headers=hd).status_code == 200
+    assert env.crea(az, ha, D, [az.s1]).status_code == 403
 
 
 # =============================== transizioni, versione, precondizioni ================================

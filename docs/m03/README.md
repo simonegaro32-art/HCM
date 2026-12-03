@@ -168,7 +168,7 @@ Stato: implementazione IN_REVIEW; verifica NOT_RUN finché non girano la CI (`ci
 - `Cache-Control: no-store` su tutto `/api/v1/tenants/`. ETag = versione; `If-Match` obbligatorio su PATCH e cambi di stato (428 se assente o illeggibile, `*` non ammesso; 412 se diverso). Prova di concorrenza: 4 PATCH con la stessa versione, una sola riesce.
 - Il 422 di validazione ora è problem+json con `field_errors` (solo nome campo e codice, nomi fuori forma sostituiti): chiude il residuo 422 di W-ARC-005 per tutte le rotte; il contratto OpenAPI documenta i corpi di errore solo per le nuove rotte (con media type `application/json`, limite di FastAPI: la risposta reale è `application/problem+json`).
 - `account_site_scope` ha in più `revoked_by` (CHECK di coerenza con `revoked_at`): la revoca conserva chi l'ha fatta.
-- Elenco = account gestibili (API-006): l'elenco filtra per i ruoli che l'attore può gestire (A non vede i D); gli account multisede coperti solo in parte restano visibili ma non gestibili. La lettura per id resta per ambito: un A può leggere un D che condivide una sede (non agire: 403); da riconsiderare in W-SEC-001.
+- Elenco = account gestibili (API-006): l'elenco filtra per i ruoli che l'attore può gestire (A non vede i D); gli account multisede coperti solo in parte restano visibili ma non gestibili. La lettura per id restava per ambito (un A leggeva un D che condivide una sede e non poteva agire: 403): corretto in W-SEC-001 (m4), vedi sotto.
 - Ultimo D e proprietà degli account: regola provvisoria, HCM-08:84 le lascia "da formalizzare prima del rilascio".
 
 ### Prove eseguite in locale (PostgreSQL 16 e RabbitMQ locali)
