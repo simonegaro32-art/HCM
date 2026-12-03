@@ -15,6 +15,9 @@ licenze_ammesse = [
   # Permissive approvate OSI, senza costi, trovate tra le dipendenze indirette dell'hub web (W-ARC-003):
   "Python-2.0",      # licenza della Python Software Foundation (argparse, via openapi-typescript)
   "BlueOak-1.0.0",   # Blue Oak Model License, permissiva tipo MIT (lru-cache, via jsdom)
+  "0BSD",            # Zero-Clause BSD, permissiva senza obblighi (modello Expo del progetto Android, W-ARC-004)
+  "Unlicense",       # dominio pubblico, approvata OSI (big-integer, stream-buffers: strumenti di build Android)
+  "CC-BY-4.0",       # solo dati con attribuzione, non codice (caniuse-lite: tabelle di compatibilità per la build)
 ]
 
 # Soglia OpenSSF Scorecard (0-10) sotto la quale serve eccezione_scorecard (scripts/check_supply_chain.py).
@@ -25,7 +28,9 @@ lockfile = ["requirements-dev.txt", "backend/requirements*.lock"]
 # Hub web (W-ARC-003): dipendenze dirette npm, versioni esatte, registrate con ecosistema = "npm".
 # Le indirette (package-lock.json) le controlla il job frontend-checks: npm audit, npm audit signatures,
 # scripts/check_npm_licenses.py.
-package_json = ["frontend/package.json"]
+# App Android (W-ARC-004): stesse regole, job android-build. Un pacchetto può avere voci con versioni
+# diverse se i due progetti lo richiedono (react: l'app segue la versione di react-native).
+package_json = ["frontend/package.json", "mobile/package.json"]
 
 [[pacchetto]]
 nome = "pytest"
@@ -851,3 +856,165 @@ funzione = "Test dei componenti come li usa una persona"
 alternative = "enzyme, non più mantenuto"
 approvazione = "W-ARC-003, delega del titolare DEC-20"
 eccezione_scorecard = "Scorecard 3.7 (2026-12-02): solo test, non entra nella SPA; provenienza SLSA verificata; alternativa: test con react-dom senza libreria"
+
+# --- App Android (W-ARC-004): Expo SDK 58, React Native 0.88 ---
+
+[[pacchetto]]
+nome = "react"
+versione = "19.3.0"
+ecosistema = "npm"
+repository = "github.com/react/react"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "React per l'app Android: versione esatta richiesta dal renderer di react-native 0.88.1"
+alternative = "nessuna: vincolata da react-native"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard (spostato da facebook/react); provenienza SLSA verificata; richiesta dalla baseline (REQ-ARC-004)"
+
+[[pacchetto]]
+nome = "react-native"
+versione = "0.88.1"
+ecosistema = "npm"
+repository = "github.com/react/react-native"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Framework dell'app Android (REQ-ARC-004)"
+alternative = "Kotlin nativo (riscrittura per iOS futuro, contro REQ-ARC-004)"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard (spostato da facebook/react-native); provenienza SLSA verificata; richiesto dalla baseline (REQ-ARC-004)"
+
+[[pacchetto]]
+nome = "expo"
+versione = "58.0.25"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "SDK Expo: moduli nativi e build senza Expo Go (REQ-ARC-004)"
+alternative = "React Native senza Expo (più configurazione nativa a mano)"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "expo-sqlite"
+versione = "58.0.17"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "DB locale cifrato con SQLCipher (plugin useSQLCipher)"
+alternative = "op-sqlite con SQLCipher; react-native-quick-sqlite"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "expo-secure-store"
+versione = "58.0.3"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Chiave del DB nel portachiavi protetto dall'Android Keystore"
+alternative = "react-native-keychain"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "expo-crypto"
+versione = "58.0.8"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Casualità crittografica per chiave del DB e ID delle operazioni offline"
+alternative = "react-native-get-random-values"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "expo-network"
+versione = "58.0.5"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Stato della rete per la sincronizzazione offline"
+alternative = "@react-native-community/netinfo"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "expo-status-bar"
+versione = "58.0.5"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Barra di stato del sistema"
+alternative = "StatusBar di react-native"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "expo-template-bare-minimum"
+versione = "58.0.34"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "0BSD"
+ambito = "dev"
+funzione = "Modello del progetto Android generato da expo prebuild, fissato invece di scaricarlo a ogni build"
+alternative = "progetto Android scritto a mano nel repository"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "react-native-screens"
+versione = "4.30.1"
+ecosistema = "npm"
+repository = "github.com/software-mansion/react-native-screens"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Schermate native per la navigazione"
+alternative = "nessuna equivalente con React Navigation native-stack"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+eccezione_scorecard = "Scorecard 4.9 (2026-12-02): richiesto da React Navigation native-stack; Software Mansion, provenienza SLSA verificata"
+
+[[pacchetto]]
+nome = "react-native-safe-area-context"
+versione = "5.11.1"
+ecosistema = "npm"
+repository = "github.com/appandflow/react-native-safe-area-context"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Margini sicuri (notch, barre di sistema)"
+alternative = "SafeAreaView di react-native (solo iOS)"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; richiesto da React Navigation; provenienza SLSA verificata"
+
+[[pacchetto]]
+nome = "@react-navigation/native"
+versione = "7.5.1"
+ecosistema = "npm"
+repository = "github.com/react-navigation/react-navigation"
+firmata = false
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Navigazione tra le schermate dell'app"
+alternative = "expo-router (basato su React Navigation)"
+approvazione = "W-ARC-004, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "@react-navigation/native-stack"
+versione = "7.21.0"
+ecosistema = "npm"
+repository = "github.com/react-navigation/react-navigation"
+firmata = false
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Pila di schermate con transizioni native"
+alternative = "@react-navigation/stack (JS, meno prestazioni)"
+approvazione = "W-ARC-004, delega del titolare DEC-20"

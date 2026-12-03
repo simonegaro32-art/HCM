@@ -77,3 +77,40 @@ def test_spdx_expressions(tmp_path):
     assert cdr.check(tmp_path, ok) == []
     bad = registry({**ENTRY, "licenza": "MIT AND GPL-3.0-only"}, licenses=("MIT",))
     assert any("GPL-3.0-only" in e for e in cdr.check(tmp_path, bad))
+
+
+NPM = {**ENTRY, "nome": "react", "versione": "19.3.1", "ecosistema": "npm"}
+
+
+def npm_registry(*entries):
+    return {**registry(*entries), "package_json": ["*/package.json"]}
+
+
+def package_json(tmp_path, cartella, deps):
+    (tmp_path / cartella).mkdir(exist_ok=True)
+    (tmp_path / cartella / "package.json").write_text(
+        '{"dependencies": {%s}}' % ", ".join(f'"{n}": "{v}"' for n, v in deps.items()), encoding="utf-8")
+
+
+def test_npm_same_package_two_versions_in_two_projects(tmp_path):
+    package_json(tmp_path, "frontend", {"react": "19.3.1"})
+    package_json(tmp_path, "mobile", {"react": "19.3.0"})
+    assert cdr.check(tmp_path, npm_registry(NPM, {**NPM, "versione": "19.3.0"})) == []
+
+
+def test_npm_unregistered_version_fails(tmp_path):
+    package_json(tmp_path, "mobile", {"react": "19.3.0"})
+    errs = cdr.check(tmp_path, npm_registry(NPM))
+    assert len(errs) == 1 and "registro dice 19.3.1" in errs[0]
+
+
+def test_npm_unregistered_or_inexact_fails(tmp_path):
+    package_json(tmp_path, "mobile", {"expo": "58.0.25", "react": "^19.3.1"})
+    errs = cdr.check(tmp_path, npm_registry(NPM))
+    assert any("expo@58.0.25 non registrato" in e for e in errs)
+    assert any("non è una versione esatta" in e for e in errs)
+
+
+def test_npm_duplicate_name_and_version_fails(tmp_path):
+    errs = cdr.check(tmp_path, npm_registry(NPM, dict(NPM)))
+    assert any("due volte" in e for e in errs)
