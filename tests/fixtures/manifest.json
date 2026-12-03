@@ -1,0 +1,15 @@
+{
+  "aziende": 2,
+  "dati_reali": false,
+  "nomi_omonimi_fra_aziende": [
+    "Risorsa omonima 01",
+    "Risorsa omonima 02"
+  ],
+  "risorse": 8,
+  "sedi_per_azienda": [
+    2
+  ],
+  "seme": 20261203,
+  "sha256_seed": "e08ea9417ee6069a62fc3fb1bcd623169843400a4973149f9fd06313c6fd2686",
+  "versione": 1
+}

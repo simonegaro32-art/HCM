@@ -19,7 +19,7 @@ import psycopg
 import pytest
 
 from hcm_backend import jobs, migrate, osservabilita
-from tests.conftest import BROKER_URL
+from tests.conftest import BROKER_URL, nuovo_tenant
 
 pytestmark = [pytest.mark.db, pytest.mark.broker]
 BACKEND = Path(__file__).resolve().parents[1]
@@ -96,7 +96,7 @@ def attendi(
 
 def test_p1_served_while_p4_saturated_and_p4_not_starved(ambiente: str, tmp_path: Path) -> None:
     """ARCH-VAL-002: P4 saturata, P1 servita subito, P2 non attende la fine di P4, P4 completata."""
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     par = {"traccia": str(tmp_path / "t"), "secondi": 0.4}
     p4 = [jobs.invia(ambiente, tenant, "prova.attesa", jobs.Priorita.P4, f"p4-{i}", par) for i in range(16)]
     time.sleep(0.5)
@@ -113,7 +113,7 @@ def test_p1_served_while_p4_saturated_and_p4_not_starved(ambiente: str, tmp_path
 
 
 def test_dedup_and_duplicate_delivery_execute_once(ambiente: str, traccia: Path) -> None:
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     par = {"traccia": str(traccia), "secondi": 0.2}
     first = jobs.invia(ambiente, tenant, "prova.attesa", jobs.Priorita.P3, "stessa-chiave", par)
     second = jobs.invia(ambiente, tenant, "prova.attesa", jobs.Priorita.P3, "stessa-chiave", par)
@@ -126,7 +126,7 @@ def test_dedup_and_duplicate_delivery_execute_once(ambiente: str, traccia: Path)
 
 
 def test_transient_errors_retried_then_completed(ambiente: str, traccia: Path) -> None:
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     j = jobs.invia(
         ambiente,
         tenant,
@@ -140,7 +140,7 @@ def test_transient_errors_retried_then_completed(ambiente: str, traccia: Path) -
 
 
 def test_transient_errors_stop_at_max_attempts(ambiente: str, traccia: Path) -> None:
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     par = {"traccia": str(traccia), "fallimenti": 9}
     j = jobs.invia(ambiente, tenant, "prova.transitorio", jobs.Priorita.P2, "t", par, max_tentativi=2)
     s = attendi(ambiente, tenant, j.job_id, {"fallito"})
@@ -150,7 +150,7 @@ def test_transient_errors_stop_at_max_attempts(ambiente: str, traccia: Path) -> 
 
 
 def test_permanent_error_not_retried(ambiente: str, traccia: Path) -> None:
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     j = jobs.invia(ambiente, tenant, "prova.permanente", jobs.Priorita.P3, "x", {"traccia": str(traccia)})
     s = attendi(ambiente, tenant, j.job_id, {"fallito"})
     assert s[1] == 1 and "permanente" in s[3]
@@ -160,7 +160,7 @@ def test_permanent_error_not_retried(ambiente: str, traccia: Path) -> None:
 
 def test_crashed_worker_job_recovered_once(ambiente: str, traccia: Path) -> None:
     """ARCH-VAL-009: job preso da un worker caduto (lease scaduta) viene ripreso una sola volta."""
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     with psycopg.connect(ambiente) as conn:
         conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
         row = conn.execute(
@@ -181,7 +181,7 @@ def test_crashed_worker_job_recovered_once(ambiente: str, traccia: Path) -> None
 
 def test_correlation_id_travels_from_sender_to_job(ambiente: str, traccia: Path) -> None:
     """W-ARC-012: il correlation ID di chi invia arriva al job, senza passare dai parametri."""
-    tenant = uuid.uuid4()
+    tenant = nuovo_tenant()
     osservabilita.lega_correlazione("prova-correlazione-0001")
     try:
         j = jobs.invia(

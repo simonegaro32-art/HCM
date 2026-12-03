@@ -16,6 +16,7 @@ import pytest
 
 from hcm_backend import db, integrity, migrate
 from hcm_backend.cache import CacheLocale, Evento
+from tests.conftest import nuovo_tenant
 
 T0 = datetime(2030, 1, 7, 8, 0, tzinfo=UTC)
 H = timedelta(hours=1)
@@ -85,7 +86,7 @@ def migrated(owner_dsn: str, app_dsn: str) -> Iterator[str]:
 @pytest.mark.db
 def test_stale_cache_does_not_allow_conflicting_confirmation(migrated: str) -> None:
     """ARCH-VAL-016: cache dice 'libera', il DB sa che non lo è più; la conferma viene respinta."""
-    tenant, risorsa = uuid.uuid4(), uuid.uuid4()
+    tenant, risorsa = nuovo_tenant(), uuid.uuid4()
 
     async def scenario(cache: CacheLocale) -> None:
         engine = db.make_engine(migrated)

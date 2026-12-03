@@ -30,7 +30,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.websockets import WebSocket
 
-from hcm_backend import osservabilita
+from hcm_backend import contesto, osservabilita
 from hcm_backend.db import sync_url
 
 SCAMBIO = Exchange("hcm.eventi", type="fanout", durable=True)
@@ -85,8 +85,7 @@ async def eventi_dopo(
     engine: AsyncEngine, tenant_id: uuid.UUID, ambito: str, dopo: int, limite: int = LIMITE_RECUPERO
 ) -> list[Evento]:
     """Eventi committati del tenant e dell'ambito con id maggiore del cursore (recupero)."""
-    async with engine.begin() as conn:
-        await conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": str(tenant_id)})
+    async with contesto.transazione_async(engine, tenant_id) as conn:
         rows = await conn.execute(
             text(f"SELECT {_COLONNE} FROM tec_outbox WHERE ambito = :a AND id > :d ORDER BY id LIMIT :l"),  # noqa: S608
             {"a": ambito, "d": dopo, "l": limite},
@@ -111,8 +110,7 @@ def relay(dsn: str, tenant_id: uuid.UUID, broker_url: str, limite: int = 100) ->
     Pubblicazione con conferma del broker dentro la transazione: se il broker rifiuta, nulla è segnato;
     se il processo cade dopo la pubblicazione, l'evento si ripubblica e i consumatori lo deduplicano.
     """
-    with _engine(dsn).begin() as conn:
-        conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": str(tenant_id)})
+    with contesto.transazione(_engine(dsn), tenant_id) as conn:
         rows = conn.execute(
             text(
                 f"SELECT {_COLONNE} FROM tec_outbox WHERE pubblicato_il IS NULL "  # noqa: S608
@@ -133,6 +131,19 @@ def relay(dsn: str, tenant_id: uuid.UUID, broker_url: str, limite: int = 100) ->
         )
     osservabilita.log().info("realtime.relay", pubblicati=len(eventi))
     return len(eventi)
+
+
+def relay_tutti(
+    dsn_manutenzione: str, broker_url: str, limite: int = 100
+) -> contesto.RisultatoManutenzione[int]:
+    """Relay su tutti i tenant con il ruolo di manutenzione (residuo M02, W-ARC-005).
+
+    Stesso percorso di `relay` per ciascun tenant: contesto impostato dall'helper unico, nessuna policy
+    speciale. Il guasto di un tenant (o del broker) non segna eventi come pubblicati né ferma gli altri.
+    """
+    return contesto.per_ogni_tenant(
+        _engine(dsn_manutenzione), lambda t: relay(dsn_manutenzione, t, broker_url, limite)
+    )
 
 
 # --- Ricevitore: broker → Hub di questa replica ---------------------------------------------------

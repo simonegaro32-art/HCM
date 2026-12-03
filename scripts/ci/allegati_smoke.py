@@ -1,12 +1,14 @@
 """Prova allegati con SeaweedFS e ClamAV veri (W-ARC-010, CA-ARC-010-01; ARCH-VAL-015).
 
 Eseguito dentro il container api dalla prova compose: `docker compose exec -T api python - < questo file`.
-Usa la configurazione del container (variabili d'ambiente), dati sintetici e un tenant casuale.
+Usa la configurazione del container (variabili d'ambiente), dati sintetici e l'azienda sintetica registrata dalla
+prova compose (HCM_SMOKE_TENANT, registro aziende della migrazione 0006).
 Stampa righe "PASS ..." e le URL di download da verificare via HTTP ("VALIDO <url>", ...).
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 import uuid
@@ -42,7 +44,7 @@ for _ in range(60):  # SeaweedFS in avvio
 else:
     fallisci("storage S3 non raggiungibile")
 
-tenant = uuid.uuid4()
+tenant = uuid.UUID(os.environ["HCM_SMOKE_TENANT"])
 buono = servizio.carica(tenant, "application/pdf", PDF)
 cattivo = servizio.carica(tenant, "text/plain", EICAR)
 testo = servizio.carica(tenant, "text/plain", "verbale sintetico da rimuovere".encode())

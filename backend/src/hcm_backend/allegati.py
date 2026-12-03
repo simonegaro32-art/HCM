@@ -26,7 +26,7 @@ from typing import Any, Protocol
 
 from sqlalchemy import Connection, Engine, create_engine, text
 
-from hcm_backend import osservabilita
+from hcm_backend import contesto, osservabilita
 from hcm_backend.antivirus import AntivirusNonDisponibile, Esito
 from hcm_backend.db import sync_url
 
@@ -154,14 +154,16 @@ class Allegati:
 
     @contextmanager
     def _tx(self, tenant_id: uuid.UUID) -> Iterator[Connection]:
-        with self.engine.begin() as conn:
-            conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": str(tenant_id)})
+        with contesto.transazione(self.engine, tenant_id) as conn:
             yield conn
 
     # --- caricamento e scansione ---
 
     def carica(self, tenant_id: uuid.UUID, tipo_mime: str, dati: bytes) -> uuid.UUID:
         """Mette il file in quarantena. Non è scaricabile finché la scansione non lo dichiara pulito."""
+        tenant_id = contesto.tenant_di(
+            tenant_id
+        )  # prima di toccare lo storage: nessun oggetto con tenant invalido
         verifica_formato(tipo_mime, dati)
         allegato_id = uuid.uuid4()
         self.archivio.metti(QUARANTENA, f"{tenant_id}/{allegato_id}", dati)

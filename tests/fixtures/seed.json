@@ -1,0 +1,88 @@
+{
+  "aziende": [
+    {
+      "code": "alfa",
+      "id": "09344314-c6f2-5bf4-a6a7-f68ffa305986",
+      "name": "Azienda Sintetica Alfa",
+      "risorse": [
+        {
+          "id": "3d3cec9c-af45-5741-9adc-54760ff3c51d",
+          "nome": "Risorsa omonima 01",
+          "sede_id": "4e2a46a1-9270-51fd-8701-a56fd462756a"
+        },
+        {
+          "id": "76a695bc-6979-52c7-ad58-fe158d01eb3e",
+          "nome": "Risorsa omonima 02",
+          "sede_id": "4e2a46a1-9270-51fd-8701-a56fd462756a"
+        },
+        {
+          "id": "e278a2f0-4800-5b85-b037-25bb22a569f0",
+          "nome": "Risorsa omonima 01",
+          "sede_id": "9f53064f-bce5-5846-9288-84e2eef6e84b"
+        },
+        {
+          "id": "ae5ff396-2260-5344-bb16-7969957ceed3",
+          "nome": "Risorsa omonima 02",
+          "sede_id": "9f53064f-bce5-5846-9288-84e2eef6e84b"
+        }
+      ],
+      "sedi": [
+        {
+          "address": "Via Fittizia 1",
+          "code": "S1",
+          "id": "4e2a46a1-9270-51fd-8701-a56fd462756a",
+          "name": "Sede Centro"
+        },
+        {
+          "address": "Via Fittizia 2",
+          "code": "S2",
+          "id": "9f53064f-bce5-5846-9288-84e2eef6e84b",
+          "name": "Sede Nord"
+        }
+      ]
+    },
+    {
+      "code": "beta",
+      "id": "9b91b661-b5cb-50b2-800a-6e3a53c6be21",
+      "name": "Azienda Sintetica Beta",
+      "risorse": [
+        {
+          "id": "b4a7b2f9-7e5e-57b6-b4bd-ac39d9c7860f",
+          "nome": "Risorsa omonima 01",
+          "sede_id": "dd837dc1-99e7-50c7-8eaf-47ab52fd4d59"
+        },
+        {
+          "id": "230a7b41-6dd8-5913-9edf-d60aed2f0ad3",
+          "nome": "Risorsa omonima 02",
+          "sede_id": "dd837dc1-99e7-50c7-8eaf-47ab52fd4d59"
+        },
+        {
+          "id": "abc65cce-fbab-583e-b7b0-85691e6ec358",
+          "nome": "Risorsa omonima 01",
+          "sede_id": "69953a03-5a02-5d76-b796-4c16c59f432c"
+        },
+        {
+          "id": "35199b93-ad78-5382-954a-5facb2b9d5d7",
+          "nome": "Risorsa omonima 02",
+          "sede_id": "69953a03-5a02-5d76-b796-4c16c59f432c"
+        }
+      ],
+      "sedi": [
+        {
+          "address": "Via Fittizia 1",
+          "code": "S1",
+          "id": "dd837dc1-99e7-50c7-8eaf-47ab52fd4d59",
+          "name": "Sede Centro"
+        },
+        {
+          "address": "Via Fittizia 2",
+          "code": "S2",
+          "id": "69953a03-5a02-5d76-b796-4c16c59f432c",
+          "name": "Sede Nord"
+        }
+      ]
+    }
+  ],
+  "seme": 20261203,
+  "versione": 1
+}
