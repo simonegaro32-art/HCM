@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import text
 
 from hcm_backend import account, identita
-from tests.account_ambiente import Env, inserisci, riga
+from tests.account_ambiente import Env, inserisci, riga, senza_correlazione
 
 pytestmark = pytest.mark.db
 D, A, O = identita.DIREZIONE, identita.AMMINISTRATIVO, identita.OPERATORE  # noqa: E741
@@ -171,3 +171,29 @@ def test_m3_la_negazione_si_registra_dopo_l_annullamento_della_transazione(
     )
     assert r.status_code == 412
     assert in_uso == [0], "l'evento negato e registrato con la connessione gia restituita (rollback fatto)"
+
+
+def _richiesta(env: Env, az: Any, operazione: str, bersaglio: uuid.UUID, h: dict[str, str]) -> Any:
+    se = {**h, "If-Match": '"1"'}  # la versione e irrilevante: l'esito arriva prima del confronto (404)
+    corpo = {"reason_code": "prova"}
+    return {
+        "read": lambda: env.client.get(env.url(az, bersaglio), headers=se),
+        "update": lambda: env.client.patch(env.url(az, bersaglio), headers=se, json={"display_name": "x"}),
+        "suspend": lambda: env.client.post(env.url(az, bersaglio, "suspend"), headers=se, json=corpo),
+        "deactivate": lambda: env.client.post(env.url(az, bersaglio, "deactivate"), headers=se, json=corpo),
+        "reactivate": lambda: env.client.post(env.url(az, bersaglio, "reactivate"), headers=se),
+    }[operazione]()
+
+
+@pytest.mark.parametrize("operazione", ["read", "update", "suspend", "deactivate", "reactivate"])
+def test_m4_bersaglio_non_gestibile_404_uniforme_per_lettura_e_mutazioni(env: Env, operazione: str) -> None:
+    az = env.azienda()
+    _, ha = env.utente(az, A)
+    direttore, _ = env.utente(az, D)
+    sul_direttore = _richiesta(env, az, operazione, direttore, ha)
+    ignoto = _richiesta(env, az, operazione, uuid.uuid4(), ha)
+    assert (sul_direttore.status_code, ignoto.status_code) == (404, 404)
+    assert senza_correlazione(sul_direttore.json()) == senza_correlazione(ignoto.json())
+    negato = [e for e in env.audit.eventi if e.reason_code == "bersaglio_non_gestibile"]
+    assert len(negato) == 1 and negato[0].target_ref == direttore
+    assert env.stato(az, direttore)[0] == "attivo"

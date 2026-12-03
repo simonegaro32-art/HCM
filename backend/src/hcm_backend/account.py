@@ -545,6 +545,10 @@ class ServizioAccount:
         b = Bersaglio.da_riga(tuple(riga))
         if not b.site_ids & attore.site_ids:  # fuori ambito: non esiste, come un id inesistente
             raise NonTrovato("bersaglio_fuori_ambito", b.id)
+        if b.ruolo not in _GESTIBILI.get(attore.ruolo, frozenset()):
+            # Ruolo non gestibile dall'attore (A verso D): per lui non esiste, come nell'elenco (minore m4).
+            # Piu restrittivo di W-SEC-002 (lettura e mutazioni davano 403); creare un D resta 403.
+            raise NonTrovato("bersaglio_non_gestibile", b.id)
         return b
 
     # -- letture ---------------------------------------------------------------------------------
