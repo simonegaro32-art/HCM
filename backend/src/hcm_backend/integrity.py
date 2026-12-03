@@ -70,6 +70,13 @@ async def _conferma_una_volta(
     try:
         async with engine.begin() as conn:
             await imposta_tenant(conn, tenant_id)
+            # Conferme sulla stessa risorsa in fila, una alla volta, fino alla fine della transazione:
+            # senza, gli inserimenti concorrenti sul vincolo di esclusione si bloccano a vicenda (40P01)
+            # e possono ripetersi in stallo. Il vincolo resta l'arbitro; risorse diverse non si attendono.
+            await conn.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))"),
+                {"chiave": f"tec_prenotazione:{tenant_id}:{risorsa_id}"},
+            )
             row = (
                 await conn.execute(
                     text(

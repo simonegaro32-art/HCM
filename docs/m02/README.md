@@ -719,6 +719,10 @@ piano:
 
 CI PR #45 (run [46997930960](https://github.com/simonegaro32-art/hcm/actions/runs/46997930960)): `android-build` verde. Tipi strict, 18 test vitest, firme npm, licenze (511 pacchetti), prebuild dal modello fissato, wrapper e distribuzione Gradle verificati, SQLCipher attivo e `allowBackup=false` nel progetto generato, APK release standalone (SHA-256 `675af7af…53e7`), `check_npm_audit.py` con 5 avvisi coperti da eccezioni a scadenza. Harness 116 test. Prova sul telefono: guida in [Installare_APK_Android.md](Installare_APK_Android.md), NOT_RUN fino alla prova del titolare.
 
+### Difetto trovato dal titolare, 2026-12-03
+
+Prova sull'emulatore Android Studio del titolare (Mac): l'app si apriva con "Database non disponibile: file is not a database". Causa: la migrazione usava `withExclusiveTransactionAsync`, che in expo-sqlite apre una seconda connessione al file **senza** `PRAGMA key`; sul file cifrato la lettura fallisce. La CI costruiva l'APK ma non lo avviava, quindi non poteva accorgersene. Correzione: transazione sulla stessa connessione con la chiave; test che vieta le API che aprono connessioni nuove; prova su emulatore (`scripts/ci/android_emulatore.sh`, da attivare in CI con una PR separata: il primo tentativo non avviava l'emulatore sul runner): avvio, DB cifrato, operazione in coda, riavvio dell'app, operazione ancora presente, file del DB non leggibile come SQLite in chiaro. L'APK contiene ora anche x86_64 per l'emulatore della CI.
+
 Niente mappe Google: servono una chiave e un accordo con Google (TBD-25, decisione del titolare); arrivano con le schermate delle visite.
 
 ### Residui attesi
