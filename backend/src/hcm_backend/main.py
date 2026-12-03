@@ -17,6 +17,7 @@ from typing import Annotated, Any, Literal
 
 import structlog
 from fastapi import (
+    Depends,
     FastAPI,
     Header,
     HTTPException,
@@ -126,6 +127,7 @@ def create_app(
             await engine.dispose()
 
     app = FastAPI(title=API_TITLE, version=__version__, lifespan=lifespan)
+    app.state.engine = engine  # per le prove (conteggio delle query), mai usato dai gestori
     errori.installa(app)
 
     ritoccato: list[bool] = []
@@ -292,16 +294,29 @@ def create_app(
 
     # --- Gestione account (W-SEC-002; HCM-08 API-006): il tenant del percorso si confronta con l'identita ---
 
-    def sessione_account(
-        tenant_id: uuid.UUID, authorization: str | None, azione: str
-    ) -> tuple[realtime.Sessione, account.ServizioAccount]:
+    azioni_audit = {
+        "account_elenco": "list",
+        "account_crea": "create",
+        "account_dettaglio": "read",
+        "account_modifica": "update",
+        "account_sospendi": "suspend",
+        "account_riattiva": "reactivate",
+        "account_disattiva": "deactivate",
+    }
+
+    def sessione_tenant(
+        request: Request, tenant_id: uuid.UUID, authorization: Annotated[str | None, Header()] = None
+    ) -> realtime.Sessione:
+        """Unico punto che legge `tenant_id` dal percorso (DEC-31): lo confronta con l'identita e restituisce
+        la sola `Sessione`. Nessun handler, servizio, contesto RLS o query vede il valore del percorso."""
         sessione = sessione_da_header(authorization)
         if sessione.account_id is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
-        if sessione.tenant_id != tenant_id:  # il percorso non sceglie il tenant: diverso = non disponibile
+        if sessione.tenant_id != tenant_id:  # diverso = non disponibile, prima di ogni accesso al database
+            operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
             registro.registra(
                 audit.EventoAudit(
-                    action_code=f"account.{azione}",
+                    action_code=f"account.{azioni_audit.get(operazione, operazione)}",
                     actor_ref=sessione.account_id,
                     target_ref=None,
                     scope_site_id=None,
@@ -311,9 +326,16 @@ def create_app(
                 )
             )
             raise HTTPException(status.HTTP_404_NOT_FOUND)
+        return sessione
+
+    def servizio_o_503() -> account.ServizioAccount:
         if servizio_account is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
-        return sessione, servizio_account
+        return servizio_account
+
+    # Le annotazioni sono stringhe (from __future__): FastAPI le risolve nel modulo, non fra i locali.
+    # Per questo la dipendenza e il valore predefinito e non un alias di Annotated.
+    identita_tenant = Depends(sessione_tenant)
 
     def con_etag(response: Response, a: account.AccountPubblico) -> None:
         response.headers["ETag"] = f'"{a.version}"'
@@ -326,15 +348,14 @@ def create_app(
         responses=ERRORI_ACCOUNT,
     )
     async def account_elenco(
-        tenant_id: uuid.UUID,
         stato: Annotated[account.Stato | None, Query(alias="status")] = None,
         site_id: uuid.UUID | None = None,
         cursor: uuid.UUID | None = None,
         limit: int = Query(default=50, ge=1, le=account.LIMITE_PAGINA),
-        authorization: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
     ) -> account.PaginaAccount:
         """Account visibili all'attore (D o A), filtrabili per stato e sede; mai credenziali."""
-        sessione, servizio = sessione_account(tenant_id, authorization, "list")
+        servizio = servizio_o_503()
         return await servizio.elenca(sessione, stato, site_id, cursor, limit)
 
     @app.post(
@@ -346,16 +367,15 @@ def create_app(
         responses=ERRORI_ACCOUNT,
     )
     async def account_crea(
-        tenant_id: uuid.UUID,
         dati: account.CreaAccount,
         response: Response,
-        authorization: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
     ) -> account.CreazioneAccount:
         """Creazione manuale: password temporanea mostrata una sola volta, nessun invito automatico."""
-        sessione, servizio = sessione_account(tenant_id, authorization, "create")
+        servizio = servizio_o_503()
         creato = await servizio.crea(sessione, dati)
         con_etag(response, creato.account)
-        response.headers["Location"] = f"/api/v1/tenants/{tenant_id}/accounts/{creato.account.id}"
+        response.headers["Location"] = f"/api/v1/tenants/{sessione.tenant_id}/accounts/{creato.account.id}"
         return creato
 
     @app.get(
@@ -366,12 +386,11 @@ def create_app(
         responses=ERRORI_ACCOUNT,
     )
     async def account_dettaglio(
-        tenant_id: uuid.UUID,
         account_id: uuid.UUID,
         response: Response,
-        authorization: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
     ) -> account.AccountPubblico:
-        sessione, servizio = sessione_account(tenant_id, authorization, "read")
+        servizio = servizio_o_503()
         trovato = await servizio.leggi(sessione, account_id)
         con_etag(response, trovato)
         return trovato
@@ -384,30 +403,28 @@ def create_app(
         responses=ERRORI_ACCOUNT,
     )
     async def account_modifica(
-        tenant_id: uuid.UUID,
         account_id: uuid.UUID,
         dati: account.ModificaAccount,
         response: Response,
-        authorization: str | None = Header(default=None),
         if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
     ) -> account.AccountPubblico:
         """Nome e sedi; If-Match obbligatorio. Il ruolo non si cambia (403)."""
-        sessione, servizio = sessione_account(tenant_id, authorization, "update")
+        servizio = servizio_o_503()
         versione = account.versione_da_if_match(if_match)
         modificato = await servizio.modifica(sessione, account_id, dati, versione)
         con_etag(response, modificato)
         return modificato
 
     async def cambia_stato(
-        tenant_id: uuid.UUID,
+        sessione: realtime.Sessione,
         account_id: uuid.UUID,
         azione: account.Azione,
         motivo: account.MotivoStato | None,
         response: Response,
-        authorization: str | None,
         if_match: str | None,
     ) -> account.EsitoStato:
-        sessione, servizio = sessione_account(tenant_id, authorization, azione.value)
+        servizio = servizio_o_503()
         versione = account.versione_da_if_match(if_match)
         esito = await servizio.cambia_stato(sessione, account_id, azione, versione, motivo)
         con_etag(response, esito.account)
@@ -426,17 +443,14 @@ def create_app(
         responses=ERRORI_ACCOUNT,
     )
     async def account_sospendi(
-        tenant_id: uuid.UUID,
         account_id: uuid.UUID,
         motivo: account.MotivoStato,
         response: Response,
-        authorization: str | None = Header(default=None),
         if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
     ) -> account.EsitoStato:
         """Sospensione con motivo: revoca gli accessi dalla richiesta successiva e analizza gli impatti."""
-        return await cambia_stato(
-            tenant_id, account_id, account.Azione.SOSPENDI, motivo, response, authorization, if_match
-        )
+        return await cambia_stato(sessione, account_id, account.Azione.SOSPENDI, motivo, response, if_match)
 
     @app.post(
         "/api/v1/tenants/{tenant_id}/accounts/{account_id}/reactivate",
@@ -446,16 +460,13 @@ def create_app(
         responses=ERRORI_ACCOUNT,
     )
     async def account_riattiva(
-        tenant_id: uuid.UUID,
         account_id: uuid.UUID,
         response: Response,
-        authorization: str | None = Header(default=None),
         if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
     ) -> account.EsitoStato:
         """Riattivazione di un account sospeso: non riabilita le sessioni precedenti."""
-        return await cambia_stato(
-            tenant_id, account_id, account.Azione.RIATTIVA, None, response, authorization, if_match
-        )
+        return await cambia_stato(sessione, account_id, account.Azione.RIATTIVA, None, response, if_match)
 
     @app.post(
         "/api/v1/tenants/{tenant_id}/accounts/{account_id}/deactivate",
@@ -465,17 +476,14 @@ def create_app(
         responses=ERRORI_ACCOUNT,
     )
     async def account_disattiva(
-        tenant_id: uuid.UUID,
         account_id: uuid.UUID,
         motivo: account.MotivoStato,
         response: Response,
-        authorization: str | None = Header(default=None),
         if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
     ) -> account.EsitoStato:
         """Disattivazione con motivo: terminale, conserva lo storico."""
-        return await cambia_stato(
-            tenant_id, account_id, account.Azione.DISATTIVA, motivo, response, authorization, if_match
-        )
+        return await cambia_stato(sessione, account_id, account.Azione.DISATTIVA, motivo, response, if_match)
 
     @app.websocket("/api/v1/ws")
     async def ws(websocket: WebSocket) -> None:
