@@ -6,9 +6,18 @@
 set -euo pipefail
 APK="$1"
 API=34
-IMMAGINE="system-images;android-${API};google_apis;x86_64"
+IMMAGINE="system-images;android-${API};default;x86_64"
 PACCHETTO="it.hcm.mobile"
 QUI="$(cd "$(dirname "$0")" && pwd)"
+
+# Spazio disco: dopo la build Gradle il runner è quasi pieno. Si liberano le cache della build
+# (l'APK resta in app/build/outputs) e strumenti preinstallati che questo job non usa.
+df -h / | tail -1
+rm -rf "$HOME/.gradle/caches" mobile/android/app/build/intermediates mobile/android/app/.cxx \
+  mobile/android/build mobile/node_modules/.cache 2>/dev/null || true
+sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL \
+  /usr/local/lib/node_modules /usr/share/swift 2>/dev/null || true
+df -h / | tail -1
 
 # KVM per l'emulatore accelerato sul runner Linux.
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
