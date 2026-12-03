@@ -26,6 +26,8 @@ ATTESE = {
     "account_site_scope",
     "account_status_event",
     "credential",
+    "delegation",
+    "permission_exception",
     "site",
     "tec_allegato",
     "tec_indice_allegato",

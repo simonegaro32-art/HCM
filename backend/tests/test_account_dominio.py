@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from hcm_backend import account, identita, realtime
+from hcm_backend import account, audit, identita, realtime
 from hcm_backend.account import Azione
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
@@ -221,7 +221,8 @@ def test_senza_autenticatore_ogni_rotta_tenant_e_401() -> None:
             ("POST", f"{base}/{a}/deactivate"),
         ):
             r = client.request(metodo, url, json={})
-            # L'identita e verificata prima della validazione del corpo (dipendenza): 401, mai 422 ne 2xx.
+            # L'identita precede la validazione (dipendenza, e gestore `prima` per gli errori che FastAPI
+            # produce prima delle dipendenze: JSON malformato, tenant_id non UUID): 401, mai 422 ne 2xx.
             assert r.status_code == 401, (metodo, url, r.status_code)
             assert r.headers["content-type"] == "application/problem+json"
         r = client.get(base, headers={"Authorization": f"Bearer {uuid.uuid4().hex}"})
@@ -246,6 +247,97 @@ class _Identita:
 def _client_422(tenant: uuid.UUID) -> TestClient:
     app = create_app(Settings(database_url=None, environment="test"), autorizzazione=_Identita(tenant))
     return TestClient(app, headers={"Authorization": "Bearer t"})
+
+
+class _Cattura:
+    def __init__(self) -> None:
+        self.eventi: list[audit.EventoAudit] = []
+
+    def registra(self, evento: audit.EventoAudit) -> None:
+        self.eventi.append(evento)
+
+
+def test_m1_senza_ticket_json_malformato_e_tenant_non_uuid_sono_401() -> None:
+    """Minore m1: l'identita precede la validazione; nessun 422 per chi non e autenticato."""
+    t = uuid.uuid4()
+    with TestClient(create_app(Settings(database_url=None, environment="test"))) as client:
+        for url, metodo, corpo in (
+            (f"/api/v1/tenants/{t}/accounts", "POST", b"{non json"),
+            (f"/api/v1/tenants/{t}/accounts/{uuid.uuid4()}", "PATCH", b"[1,"),
+            ("/api/v1/tenants/abc/accounts", "GET", None),
+            ("/api/v1/tenants/abc/accounts", "POST", b"{}"),
+            (f"/api/v1/tenants/{t}/accounts/xyz", "GET", None),
+        ):
+            r = client.request(metodo, url, content=corpo, headers={"Content-Type": "application/json"})
+            assert r.status_code == 401, (metodo, url, r.status_code)
+            assert r.headers["content-type"] == "application/problem+json"
+            assert r.json()["code"] == "non_autenticato"
+        # Controllo positivo: fuori da /api/v1/tenants/ la validazione resta quella di prima.
+        assert client.get("/api/v1/eventi").status_code == 422
+
+
+def test_m1_con_ticket_tenant_malformato_404_uniforme_con_audit_e_senza_database() -> None:
+    t = uuid.uuid4()
+    cattura = _Cattura()
+    app = create_app(
+        Settings(database_url=None, environment="test"),
+        autorizzazione=_Identita(t),
+        registro_audit=cattura,
+    )
+    with TestClient(app, headers={"Authorization": "Bearer t"}) as client:
+        diverso = client.get(f"/api/v1/tenants/{uuid.uuid4()}/accounts")
+        malformato = client.get("/api/v1/tenants/abc/accounts")
+        malformato_json = client.post("/api/v1/tenants/abc/accounts", content=b"{rotto")
+        for r in (diverso, malformato, malformato_json):
+            assert r.status_code == 404, r.text
+            assert r.headers["content-type"] == "application/problem+json"
+        corpi = [{k: v for k, v in r.json().items() if k != "correlation_id"} for r in (diverso, malformato)]
+        assert corpi[0] == corpi[1] and corpi[0]["code"] == "risorsa_non_disponibile"
+        assert "abc" not in malformato.text
+        # Con il proprio tenant e un corpo non valido, il 422 di prima (positivo: il gestore non copre tutto).
+        assert client.post(f"/api/v1/tenants/{t}/accounts", json={}).status_code == 422
+    negati = [e for e in cattura.eventi if e.reason_code == "tenant_diverso"]
+    assert len(negati) == 3 and all(e.tenant_ref == t and e.outcome == "negato" for e in negati)
+
+
+def test_mc_tenant_diverso_con_json_malformato_404_con_audit_e_proprio_tenant_422() -> None:
+    """m-c: con ticket valido e tenant del percorso diverso, 404 anche con corpo JSON malformato."""
+    t, altro = uuid.uuid4(), uuid.uuid4()
+    cattura = _Cattura()
+    app = create_app(
+        Settings(database_url=None, environment="test"),
+        autorizzazione=_Identita(t),
+        registro_audit=cattura,
+    )
+    intestazioni = {"Content-Type": "application/json"}
+    with TestClient(app, headers={"Authorization": "Bearer t"}) as client:
+        for metodo, url in (
+            ("POST", f"/api/v1/tenants/{altro}/accounts"),
+            ("PATCH", f"/api/v1/tenants/{altro}/accounts/{uuid.uuid4()}"),
+            ("PUT", f"/api/v1/tenants/{altro}/accounts/{uuid.uuid4()}/permission-exceptions"),
+            ("PUT", f"/api/v1/tenants/{altro}/accounts/{uuid.uuid4()}/delegations"),
+        ):
+            r = client.request(metodo, url, content=b"{rotto", headers=intestazioni)
+            assert r.status_code == 404 and r.json()["code"] == "risorsa_non_disponibile", (url, r.text)
+        # positivo: stesso corpo malformato sul proprio tenant, la validazione resta 422
+        assert (
+            client.post(f"/api/v1/tenants/{t}/accounts", content=b"{rotto", headers=intestazioni).status_code
+            == 422
+        )
+    negati = [e for e in cattura.eventi if e.reason_code == "tenant_diverso"]
+    assert len(negati) == 4 and all(e.tenant_ref == t and e.outcome == "negato" for e in negati)
+
+
+def test_m1_il_parametro_tenant_id_resta_uuid_nel_contratto() -> None:
+    schema = create_app(Settings(database_url=None, environment="test")).openapi()
+    for percorso, operazioni in schema["paths"].items():
+        if "{tenant_id}" not in percorso:
+            continue
+        for operazione in operazioni.values():
+            tenant = [p for p in operazione["parameters"] if p["name"] == "tenant_id"]
+            assert [(p["in"], p["required"], p["schema"]) for p in tenant] == [
+                ("path", True, {"type": "string", "format": "uuid", "title": "Tenant Id"})
+            ]
 
 
 def test_422_problem_json_senza_valori() -> None:
