@@ -1,6 +1,6 @@
 # M02 — Report di gate G-M02
 
-Data 2026-12-03, aggiornato alle 13:20 (bozza dell'agente, da firmare dal titolare). Milestone M02 "Fondazioni". Baseline 1.1 integra. Riferimenti: HCM-15 §M02 (r.107-115 e tabella r.352), record di milestone [README.md](README.md), decisioni DEC-17 (M02 solo locale e CI), DEC-19 (Android senza store), DEC-20 (merge dell'agente con CI verde).
+Data 2026-12-03, aggiornato alle 13:20 (firmato dal titolare). Milestone M02 "Fondazioni". Baseline 1.1 integra. Riferimenti: HCM-15 §M02 (r.107-115 e tabella r.352), record di milestone [README.md](README.md), decisioni DEC-17 (M02 solo locale e CI), DEC-19 (Android senza store), DEC-20 (merge dell'agente con CI verde).
 
 ## 1. Pacchetti W (15 di 15)
 
@@ -69,4 +69,4 @@ Il passaggio di M02 **non** autorizza acquisti, servizi a pagamento, pubblicazio
 
 ## 6. Firma del titolare
 
-Da firmare. Firma con la scheda nel thread di progetto.
+**G-M02 PASS con residui**, firmato dal titolare il 2026-12-03 alle 13:17 (Roma) con la scheda "Sì, firmo G-M02" nel thread di progetto di M02. M02 è chiusa; M03 (sicurezza e multitenancy) può partire, un pacchetto W alla volta. La firma non autorizza spese, staging o pubblicazioni.
