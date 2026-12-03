@@ -778,10 +778,11 @@ def test_audit_successi_e_negazioni_senza_dati_personali(env: Env) -> None:
     esiti = [(e.action_code, e.outcome) for e in env.audit.eventi]
     assert ("account.read", "consentito") in esiti and ("account.update", "negato") in esiti
     for e in env.audit.eventi:
-        assert e.actor_ref == admin
+        assert e.actor_ref == admin and e.tenant_ref == az.id
         assert set(vars(e)) == {
             "action_code",
             "actor_ref",
+            "tenant_ref",
             "target_ref",
             "scope_site_id",
             "outcome",

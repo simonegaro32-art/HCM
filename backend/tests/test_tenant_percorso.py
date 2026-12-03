@@ -99,6 +99,8 @@ def test_dinamico_ogni_rotta_con_il_tenant_di_un_altro_e_404_uniforme_senza_effe
     assert len(negati) == len(risposte) and all(
         e.outcome == "negato" and e.target_ref is None for e in negati
     )
+    # m5: l'azienda dell'evento e quella dell'identita (A), mai quella del percorso (B).
+    assert all(e.tenant_ref == a.id != b.id for e in negati)
     azioni = {e.action_code for e in negati}
     assert {
         f"account.{x}" for x in ("list", "create", "read", "update", "suspend", "reactivate", "deactivate")
