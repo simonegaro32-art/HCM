@@ -761,6 +761,7 @@ ambito = "dev"
 funzione = "Supporto React/JSX in Vite"
 alternative = "nessuna separata: segue vite"
 approvazione = "W-ARC-003, delega del titolare DEC-20"
+eccezione_scorecard = "Scorecard 7.3 il 2026-12-02, dal 2026-12-03 assente dall'API (repository non più nella scansione); provenienza SLSA verificata; solo sviluppo, non entra nella SPA"
 
 [[pacchetto]]
 nome = "typescript"
