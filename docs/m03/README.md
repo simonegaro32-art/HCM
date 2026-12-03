@@ -130,7 +130,7 @@ Stato: implementazione IN_REVIEW; verifica NOT_RUN finché non girano la CI (`ci
 
 | Residuo | Motivo | Owner |
 |---|---|---|
-| Cablaggio del login di manutenzione in compose (`HCM_DB_MAINT_PASSWORD` in `compose.yaml` ed `env.example`; processo che chiama `relay_tutti` e `riconcilia_tutti`) | File fuori dal perimetro di W-ARC-005. Lo script crea il ruolo di gruppo `hcm_maintenance` sempre e il login `hcm_maint` solo con la password nell'ambiente. Volumi già creati: il ruolo di gruppo va creato a mano prima di applicare 0006 | agente principale (PR di governance) |
+| Cablaggio del login di manutenzione in compose (`HCM_DB_MAINT_PASSWORD` in `compose.yaml` ed `env.example`; processo che chiama `relay_tutti` e `riconcilia_tutti`) | Password facoltativa cablata in `compose.yaml` ed `env.example` dall'agente principale nella stessa PR. Resta da fare il processo che chiama `relay_tutti` e `riconcilia_tutti` (worker). Volumi già creati: il ruolo di gruppo va creato a mano prima di applicare 0006 | W successivo che collega il worker (ondata 2) |
 | Documentare nell'OpenAPI i corpi problem+json e sostituire il 422 predefinito di FastAPI (che riflette l'input) | Cambia `backend/openapi.json` e quindi `packages/api-types/schema.d.ts`, controllato dal job frontend (`frontend/test/unit/tipi.test.ts`): fuori perimetro | agente principale / `frontend-mobile` |
 | Errori 500 non gestiti restano in formato predefinito | Un handler su `Exception` farebbe rilanciare l'eccezione al client di test e non cambia l'isolamento | W-SEC-004 |
 | API completa con sessioni vere | L'autenticatore di prova sta sul server; le sessioni arrivano con W-SEC-004; da ripetere allora (HCM-14 TST-019) | W-SEC-004 |
