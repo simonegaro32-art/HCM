@@ -15,6 +15,13 @@ Non sostituisce i test reali e non produce PASS per prove non eseguite.
    - test specifici del task.
 3. Review del diff: tenant/RLS, autorizzazioni, segreti, input non validato, migrazioni e rollback, perimetro rispettato,
    nessuna modifica a gate/test negativi/baseline.
+   Per ogni diff con codice applicativo, CI o configurazione esegui anche le due revisioni integrate di Claude Code
+   (DEC-21, nessuna installazione, nessun costo extra):
+   - `/code-review` sul diff del branch (livello `medium`; `high` per RLS, autenticazione, migrazioni);
+   - `/security-review` sulle modifiche del branch.
+   Ogni rilievo va corretto o motivato nel report. Le revisioni sono un aiuto: non sostituiscono test, CI né la review
+   del titolare. Se non sono disponibili nella sessione, registrale in `non_eseguiti`. Per diff di sola documentazione
+   sono NOT_APPLICABLE.
 4. Confronta con ogni CA: comportamento coperto da un test? Se no, è un residuo, non un PASS.
 5. Dopo il push, leggi la CI (`gh api repos/{owner}/{repo}/commits/<sha>/check-runs`). Il check `ci-ok` deve essere verde;
    se è rosso la PR non si unisce.
@@ -27,6 +34,7 @@ eseguiti: [{controllo: ..., esito: PASS|FAIL, evidenza: ...}]
 non_eseguiti: [{controllo: ..., motivo: ...}]
 falliti: []
 review: [osservazioni]
+revisioni_integrate: {code_review: <n. rilievi, corretti/motivati | NOT_RUN | NOT_APPLICABLE>, security_review: <idem>}
 ca_scoperti: []
 verdetto: PASS | FAIL | BLOCKED   # PASS solo se nessun fallito e nessun controllo critico non eseguito
 ```
