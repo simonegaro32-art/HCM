@@ -81,10 +81,7 @@ def upgrade() -> None:
     )
     op.execute("ALTER TABLE site ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE site FORCE ROW LEVEL SECURITY")
-    op.execute(
-        "CREATE POLICY site_tenant ON site "
-        f"USING (tenant_id = {CONTESTO}) WITH CHECK (tenant_id = {CONTESTO})"
-    )
+    # PROVA DIFETTO (HCM-14:671): policy di site rimossa deliberatamente. NON UNIRE.
 
     # Con FORCE RLS anche il proprietario vede solo le righe del proprio contesto: la validazione delle FK
     # non vedrebbe i tenant_id orfani e passerebbe in silenzio. Per la sola durata di questa transazione di
