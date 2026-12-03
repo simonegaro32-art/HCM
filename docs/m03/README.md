@@ -16,7 +16,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | Ondata | W | Issue | Stato implementazione | Stato verifica |
 |---|---|---|---|---|
 | 1 | W-ARC-005 Isolamento multi-tenant | #53 | IMPLEMENTED (PR #54, unita dall'agente) | PASS nel perimetro M03-ondata 1 (CI PR #54; revisione indipendente: 11 rilievi corretti; prova difetto PR #55 rossa). API con sessioni vere da ripetere dopo W-SEC-004 |
-| 1 | W-SEC-002 Account | — | NOT_STARTED | NOT_RUN |
+| 1 | W-SEC-002 Account | #57 | IN_REVIEW (branch `claude/w-sec-002-account`, nessuna PR) | NOT_RUN (1 test di guardia rosso in attesa di decisione, vedi sotto) |
 | 1 | W-SEC-001 RBAC e permessi individuali | — | NOT_STARTED | NOT_RUN |
 | 1 | W-LIF-007 Ruoli e autorizzazioni | — | NOT_STARTED | NOT_RUN |
 | 2 | W-SEC-003, W-SEC-004, W-SEC-006, W-SEC-005 | — | NOT_STARTED | NOT_RUN |
@@ -139,3 +139,69 @@ Stato: implementazione IN_REVIEW; verifica NOT_RUN finché non girano la CI (`ci
 | Allegati: oggetto in quarantena orfano se il tenant non è nel registro | `carica` scrive prima lo storage e poi il database (comportamento invariato); il tenant inesistente è respinto dalla FK solo dopo | W-SEC-004 / W-ARC-010 |
 | `relay_tutti` e `riconcilia_tutti` non sono ancora collegati al worker | Fuori dal perimetro (`worker.py` è lo scheletro); funzioni e test pronti | agente principale |
 | PR sintetica senza una policy (CI rossa, chiusa senza unire) | Passo 9 del piano, a carico dell'agente principale | agente principale |
+
+## W-SEC-002 — evidenze e residui (branch `claude/w-sec-002-account`)
+
+Stato: implementazione IN_REVIEW; verifica NOT_RUN finché non girano la CI (`ci-ok`), `/security-review` e la revisione di `domain-architect` (DEC-26). REQ-SEC-002, CA-SEC-002-01, TV-SEC-002, issue #57. Gli esiti locali non sostituiscono la CI.
+
+### Cosa è stato fatto
+
+| Voce | Dove |
+|---|---|
+| Migrazione 0007: `account`, `account_site_scope`, `credential`, `account_status_event` (RLS forzata, una policy FOR ALL con USING e WITH CHECK, UNIQUE (tenant_id, id), FK composte, REVOKE DELETE su account/ambiti/credenziali, REVOKE UPDATE e DELETE sullo storico, trigger di invarianti, downgrade provato) | `backend/src/hcm_backend/migrations/versions/0007_account.py` |
+| Dominio: `autorizza` (funzione pura, default nega), transizioni, username NFKC+casefold, password temporanea 72 h, servizio con lock sui D | `backend/src/hcm_backend/account.py` |
+| Identità dell'attore ricaricata dal DB a ogni richiesta | `backend/src/hcm_backend/identita.py` |
+| Audit con protocollo `RegistroAudit` e sink log `audit.sicurezza` (provvisorio) | `backend/src/hcm_backend/audit.py` |
+| 7 rotte sotto `/api/v1/tenants/{tenant_id}/accounts`, 422 problem+json senza valori, codici 409/412/428, `Hub.revoca_account`, `Sessione.account_id` | `main.py`, `errori.py`, `realtime.py` |
+| Contratto e tipi rigenerati | `backend/openapi.json`, `packages/api-types/schema.d.ts` |
+| Prove | `backend/tests/test_account_dominio.py`, `test_account_api.py`, `test_account_db.py`, `test_migrazione_0007.py`, `account_ambiente.py`; aggiunte a `test_isolamento_inventario.py` (solo `ATTESE`) |
+
+### Scelte tecniche
+
+- Regole (HCM-04 SV-02/03/09/12, HCM-08 API-006): D gestisce D, A, O; A gestisce A e O (mai D, nemmeno crearlo: 403); O nessuno (403 anche in lettura). Le sedi assegnate e quelle dell'account gestito stanno dentro gli ambiti attivi dell'attore: per modifiche e cambi di stato su un account multisede l'attore deve coprire tutte le sedi, altrimenti 403 (API-T05). D è limitato ai propri ambiti (provvisorio restrittivo, API-TBD-03). Un account senza sedi in comune con l'attore non esiste per lui (assente dall'elenco, 404 uniforme su id, stesso corpo di un id inesistente).
+- Nessuna auto-escalation: ambito e ruolo propri non si modificano (403), non ci si riattiva (403), non ci si sospende né disattiva (409 `transizione_non_valida`). `role_code` in PATCH è dichiarato solo per rifiutarlo (403); i campi sconosciuti danno 422 (`extra="forbid"`). Il ruolo e `disattivato` sono immutabili anche a livello DB (trigger `account_invarianti`).
+- Ultimo D: le righe dei D attivi si bloccano in ordine (`FOR UPDATE`) prima di rileggere l'attore. Due D che si sospendono a vicenda in parallelo: uno riesce, l'altro riceve 401 (attore ormai sospeso) o 409; mai zero D attivi (6 ripetizioni; provato che senza il lock il test diventa rosso).
+- Identità: il ticket porta `(sessione, tenant, account)`; ruolo, stato e ambiti si leggono dal DB sotto RLS nella transazione del comando. Stato diverso da `attivo`, account assente o di altra azienda: stesso 401 `non_autenticato`. `/api/v1/eventi` e il WebSocket applicano lo stesso controllo alle sessioni con account. Nessuna classe `*Prova` in `src/` (test di architettura); senza autenticatore ogni rotta tenant risponde 401.
+- Tenant del percorso: solo confrontato con quello dell'identità (diverso: 404 `risorsa_non_disponibile`, stesso corpo di ogni altra non disponibilità). Il contesto RLS arriva solo da `contesto.transazione_async`.
+- Sospensione e disattivazione: nella stessa transazione stato, `auth_revision`+1, `version`+1 e riga di storico; poi `AnalisiImpattiSospensione.analizza` (default `NessunaVisita`, visite in M06); se solleva, 503 e tutto annullato. Dopo il commit `Hub.revoca_account(tenant, account)` chiude i WebSocket di quell'account (filtra anche per tenant). La riattivazione incrementa `auth_revision` e porta a `in_attesa` se la password temporanea non è mai stata cambiata.
+- Password temporanea (TBD-22 provvisorio): `secrets`, 20 caratteri senza ambigui, Argon2id, `must_change`, scadenza a 72 h (orologio iniettabile; valida a 72 h esatte, scaduta a 72 h + 1 s). Mostrata una sola volta nella risposta 201 (`no-store`); provato che né password né hash compaiono in log, audit, storico, risposte successive e uscita standard.
+- `Cache-Control: no-store` su tutto `/api/v1/tenants/`. ETag = versione; `If-Match` obbligatorio su PATCH e cambi di stato (428 se assente o illeggibile, `*` non ammesso; 412 se diverso). Prova di concorrenza: 4 PATCH con la stessa versione, una sola riesce.
+- Il 422 di validazione ora è problem+json con `field_errors` (solo nome campo e codice, nomi fuori forma sostituiti): chiude il residuo 422 di W-ARC-005 per tutte le rotte; il contratto OpenAPI documenta i corpi di errore solo per le nuove rotte (con media type `application/json`, limite di FastAPI: la risposta reale è `application/problem+json`).
+- `account_site_scope` ha in più `revoked_by` (CHECK di coerenza con `revoked_at`): la revoca conserva chi l'ha fatta.
+- Visibilità in lettura: A vede anche gli account D che condividono una sede (la visibilità è per ambito, come da piano); non può però agire su di essi (403). Da riconsiderare in W-SEC-001.
+
+### Prove eseguite in locale (PostgreSQL 16 e RabbitMQ locali)
+
+| Comando | Esito |
+|---|---|
+| `ruff check .` e `ruff format --check .` (da `backend/`) | PASS |
+| `mypy` | PASS (64 file) |
+| `python -m pytest -q` con `HCM_PG_ADMIN_DSN`, `HCM_BROKER_URL`, `HCM_DB_REQUIRED=1`, `HCM_BROKER_REQUIRED=1` | 325 PASS, 1 FAIL: `test_isolamento_cross_tenant.py::test_api_nessun_parametro_o_corpo_dichiara_il_tenant` (vedi sotto) |
+| `python -m hcm_backend.openapi --write openapi.json` poi `--check openapi.json` | PASS |
+| Node 22.23.5 fissato, `npm ci --ignore-scripts`, `npm run genera-tipi`, `npm run verifica-tipi`, `npm test` (unit) | PASS (5 test) |
+| `python -m pytest -q tests/rls` (`HCM_RLS_REQUIRED=1`) | PASS, 17 test |
+| `python -m pytest -q tests/harness`, `scripts/check_baseline.sh` | PASS, 118 test; baseline OK |
+| Mutazione locale: lock sui D tolto | `test_ultimo_direzione_gara_tra_due_sospensioni_incrociate` rosso, poi ripristinato |
+
+### Decisione richiesta al titolare/agente principale
+
+`test_api_nessun_parametro_o_corpo_dichiara_il_tenant` (W-ARC-005, API-002) vieta qualsiasi parametro `tenant_id` nel contratto. Le rotte di W-SEC-002 sono `/tenants/{tenant_id}/accounts` (HCM-08 API-002: `T` = `/tenants/{tenant_id}`), con il tenant del percorso solo confrontato con l'identità. Il test non è stato modificato (regola: non indebolire test esistenti). Per chiudere serve autorizzare una deroga mirata: ammettere `tenant_id` solo come parametro di percorso sotto il prefisso `/api/v1/tenants/{tenant_id}/`, restando vietato come query, intestazione, cookie, corpo e fuori dal prefisso. Fino ad allora la CI di questo branch è rossa per quel solo test. Sono stati toccati altri due test esistenti senza cambiarne il significato: `test_integrity.py` (versione dell'ultima migrazione 0006 -> 0007) e `test_migrazione_0006.py` (risale a `0006` invece di `head`).
+
+### Residui (non PASS)
+
+| Residuo | Owner |
+|---|---|
+| Visite impattate reali (oggi `NessunaVisita`); proposta di gestione delle visite confermate (SV-12 completo) | M06 |
+| `operator_id` e anagrafica operatore | M05 |
+| Email verificata (nessun invito email, REQ-SEC-002) | W-SEC-005 |
+| Primo login, cambio password, scadenza applicata al login (qui solo la regola `credenziale_utilizzabile`); `in_attesa` -> `attivo`; reset password | W-SEC-003 |
+| Sessioni persistenti, revoca WebSocket distribuita fra repliche (oggi solo la replica che serve la richiesta; le altre rivalutano a ogni richiesta REST e al nuovo collegamento) | W-SEC-004 |
+| Negazione di permessi, eccezioni e deleghe sugli endpoint relativi | W-SEC-001 |
+| Audit protetto e append-only (oggi sink su log) | W-SEC-009 |
+| Evento outbox di sospensione per i client (solo ambito tenant oggi) | W-SEC-001 / W-HUB-016 / M06 |
+| Primo D di ogni azienda inserito da fixture col migrator (provisioning da GP) | M04 (REQ-CFG-001) |
+| Catalogo dei codici motivo (oggi pattern `[a-z_]{3,40}`), L13 col titolare, Idempotency-Key sulle POST | M04 e successivi (API-TBD-01) |
+| Ruolo DB separato per `credential` | W-SEC-003 |
+| Ultimo D, ownership degli account multisede, riattivazione di disattivati (oggi terminali), accesso D alle operazioni di A | TBD-22 / API-TBD-03, prima del rilascio |
+| Un A può dedurre l'esistenza di uno username in sede non propria (409 su duplicato; l'unicità è per azienda) | W-SEC-001 |
+| Media type dei corpi di errore nel contratto OpenAPI (`application/json` invece di `application/problem+json`) | agente principale / `frontend-mobile` |

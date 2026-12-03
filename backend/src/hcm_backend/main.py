@@ -13,7 +13,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import structlog
 from fastapi import (
@@ -30,11 +30,31 @@ from fastapi import (
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from hcm_backend import __version__, db, errori, metriche, osservabilita, realtime
+from hcm_backend import (
+    __version__,
+    account,
+    audit,
+    contesto,
+    db,
+    errori,
+    identita,
+    metriche,
+    osservabilita,
+    realtime,
+)
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
 from hcm_backend.config import Settings
 
 API_TITLE = "HomeCare Management API"
+ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
+    401: {"model": errori.Problema, "description": "Non autenticato"},
+    403: {"model": errori.Problema, "description": "Operazione non consentita"},
+    404: {"model": errori.Problema, "description": "Risorsa non disponibile"},
+    409: {"model": errori.Problema, "description": "Conflitto o transizione di stato non valida"},
+    412: {"model": errori.Problema, "description": "Versione diversa da If-Match"},
+    422: {"model": errori.ProblemaValidazione, "description": "Richiesta non valida"},
+    428: {"model": errori.Problema, "description": "If-Match obbligatorio"},
+}
 
 
 class Health(BaseModel):
@@ -65,6 +85,9 @@ def create_app(
     settings: Settings | None = None,
     autorizzazione: realtime.Autorizzazione | None = None,
     allegati: Allegati | None = None,
+    registro_audit: audit.RegistroAudit | None = None,
+    impatti: account.AnalisiImpattiSospensione | None = None,
+    orologio: account.Orologio = account.adesso_utc,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     settings.verifica()  # fail-closed: configurazione non sicura, l'API non parte (W-SEC-014)
@@ -73,6 +96,11 @@ def create_app(
     autorizzazione = autorizzazione or realtime.NessunaAutorizzazione()
     hub = realtime.Hub(autorizzazione)
     servizio_allegati = allegati or settings.servizio_allegati()
+    servizio_account = (
+        account.ServizioAccount(engine, registro_audit or audit.RegistroAuditLog(), impatti, orologio)
+        if engine is not None
+        else None
+    )
 
     osservabilita.configura("api")
 
@@ -100,6 +128,10 @@ def create_app(
     app = FastAPI(title=API_TITLE, version=__version__, lifespan=lifespan)
     errori.installa(app)
 
+    @app.exception_handler(account.ErroreAccount)
+    async def errore_account(request: Request, exc: account.ErroreAccount) -> Response:
+        return errori.risposta(request, exc.status, exc.voce)
+
     @app.middleware("http")
     async def correlazione(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         cid = osservabilita.id_valido(request.headers.get(osservabilita.INTESTAZIONE))
@@ -119,6 +151,8 @@ def create_app(
                 durata_ms=round(durata * 1000, 1),
             )
         response.headers[osservabilita.INTESTAZIONE] = cid
+        if request.url.path.startswith("/api/v1/tenants/"):
+            response.headers["Cache-Control"] = "no-store"  # dati di gestione e credenziali: mai in cache
         return response
 
     @app.get("/health/live", response_model=Health, tags=["health"], operation_id="health_live")
@@ -147,6 +181,15 @@ def create_app(
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "ticket non valido")
         return sessione
 
+    async def account_attivo(sessione: realtime.Sessione) -> bool:
+        """Una sessione con account vale solo finche l'account e attivo nel database (W-SEC-002)."""
+        if sessione.account_id is None:
+            return True
+        if engine is None:
+            return False
+        async with contesto.transazione_async(engine, sessione) as conn:
+            return await identita.carica_attore(conn, sessione) is not None
+
     @app.get(
         "/api/v1/eventi",
         response_model=PaginaEventi,
@@ -161,6 +204,8 @@ def create_app(
     ) -> PaginaEventi:
         """Recupero dopo una riconnessione: eventi dell'ambito con id maggiore del cursore."""
         sessione = sessione_da_header(authorization)
+        if not await account_attivo(sessione):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "ticket non valido")
         if not autorizzazione.consentito(sessione, ambito):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "ambito non autorizzato")
         if engine is None:
@@ -210,12 +255,188 @@ def create_app(
             },
         )
 
+    # --- Gestione account (W-SEC-002; HCM-08 API-006): il tenant del percorso si confronta con l'identita ---
+
+    def sessione_account(
+        tenant_id: uuid.UUID, authorization: str | None
+    ) -> tuple[realtime.Sessione, account.ServizioAccount]:
+        sessione = sessione_da_header(authorization)
+        if sessione.account_id is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED)
+        if sessione.tenant_id != tenant_id:  # il percorso non sceglie il tenant: diverso = non disponibile
+            raise HTTPException(status.HTTP_404_NOT_FOUND)
+        if servizio_account is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return sessione, servizio_account
+
+    def con_etag(response: Response, a: account.AccountPubblico) -> None:
+        response.headers["ETag"] = f'"{a.version}"'
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/accounts",
+        response_model=account.PaginaAccount,
+        tags=["account"],
+        operation_id="account_elenco",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_elenco(
+        tenant_id: uuid.UUID,
+        stato: Annotated[account.Stato | None, Query(alias="status")] = None,
+        site_id: uuid.UUID | None = None,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=account.LIMITE_PAGINA),
+        authorization: str | None = Header(default=None),
+    ) -> account.PaginaAccount:
+        """Account visibili all'attore (D o A), filtrabili per stato e sede; mai credenziali."""
+        sessione, servizio = sessione_account(tenant_id, authorization)
+        return await servizio.elenca(sessione, stato, site_id, cursor, limit)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts",
+        response_model=account.CreazioneAccount,
+        status_code=status.HTTP_201_CREATED,
+        tags=["account"],
+        operation_id="account_crea",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_crea(
+        tenant_id: uuid.UUID,
+        dati: account.CreaAccount,
+        response: Response,
+        authorization: str | None = Header(default=None),
+    ) -> account.CreazioneAccount:
+        """Creazione manuale: password temporanea mostrata una sola volta, nessun invito automatico."""
+        sessione, servizio = sessione_account(tenant_id, authorization)
+        creato = await servizio.crea(sessione, dati)
+        con_etag(response, creato.account)
+        response.headers["Location"] = f"/api/v1/tenants/{tenant_id}/accounts/{creato.account.id}"
+        return creato
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}",
+        response_model=account.AccountPubblico,
+        tags=["account"],
+        operation_id="account_dettaglio",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_dettaglio(
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        response: Response,
+        authorization: str | None = Header(default=None),
+    ) -> account.AccountPubblico:
+        sessione, servizio = sessione_account(tenant_id, authorization)
+        trovato = await servizio.leggi(sessione, account_id)
+        con_etag(response, trovato)
+        return trovato
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}",
+        response_model=account.AccountPubblico,
+        tags=["account"],
+        operation_id="account_modifica",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_modifica(
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        dati: account.ModificaAccount,
+        response: Response,
+        authorization: str | None = Header(default=None),
+        if_match: str | None = Header(default=None),
+    ) -> account.AccountPubblico:
+        """Nome e sedi; If-Match obbligatorio. Il ruolo non si cambia (403)."""
+        sessione, servizio = sessione_account(tenant_id, authorization)
+        versione = account.versione_da_if_match(if_match)
+        modificato = await servizio.modifica(sessione, account_id, dati, versione)
+        con_etag(response, modificato)
+        return modificato
+
+    async def cambia_stato(
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        azione: account.Azione,
+        motivo: account.MotivoStato | None,
+        response: Response,
+        authorization: str | None,
+        if_match: str | None,
+    ) -> account.EsitoStato:
+        sessione, servizio = sessione_account(tenant_id, authorization)
+        versione = account.versione_da_if_match(if_match)
+        esito = await servizio.cambia_stato(sessione, account_id, azione, versione, motivo)
+        con_etag(response, esito.account)
+        if azione is not account.Azione.RIATTIVA:  # dopo il commit: i WebSocket dell'account si chiudono
+            await hub.revoca_account(sessione.tenant_id, account_id)
+        return esito
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/suspend",
+        response_model=account.EsitoStato,
+        tags=["account"],
+        operation_id="account_sospendi",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_sospendi(
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        motivo: account.MotivoStato,
+        response: Response,
+        authorization: str | None = Header(default=None),
+        if_match: str | None = Header(default=None),
+    ) -> account.EsitoStato:
+        """Sospensione con motivo: revoca gli accessi dalla richiesta successiva e analizza gli impatti."""
+        return await cambia_stato(
+            tenant_id, account_id, account.Azione.SOSPENDI, motivo, response, authorization, if_match
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/reactivate",
+        response_model=account.EsitoStato,
+        tags=["account"],
+        operation_id="account_riattiva",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_riattiva(
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        response: Response,
+        authorization: str | None = Header(default=None),
+        if_match: str | None = Header(default=None),
+    ) -> account.EsitoStato:
+        """Riattivazione di un account sospeso: non riabilita le sessioni precedenti."""
+        return await cambia_stato(
+            tenant_id, account_id, account.Azione.RIATTIVA, None, response, authorization, if_match
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/deactivate",
+        response_model=account.EsitoStato,
+        tags=["account"],
+        operation_id="account_disattiva",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_disattiva(
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        motivo: account.MotivoStato,
+        response: Response,
+        authorization: str | None = Header(default=None),
+        if_match: str | None = Header(default=None),
+    ) -> account.EsitoStato:
+        """Disattivazione con motivo: terminale, conserva lo storico."""
+        return await cambia_stato(
+            tenant_id, account_id, account.Azione.DISATTIVA, motivo, response, authorization, if_match
+        )
+
     @app.websocket("/api/v1/ws")
     async def ws(websocket: WebSocket) -> None:
         """WebSocket (HCM-08 API-023): ticket nell'URL, Origin verificato, sottoscrizioni autorizzate."""
         origine = websocket.headers.get("origin")
         sessione = autorizzazione.verifica_ticket(websocket.query_params.get("ticket", ""))
         if (origine is not None and origine not in settings.origini_ws) or sessione is None:
+            await websocket.close(code=1008)
+            return
+        if not await account_attivo(sessione):
             await websocket.close(code=1008)
             return
         await websocket.accept()

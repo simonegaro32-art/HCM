@@ -193,6 +193,9 @@ class Ricevitore(threading.Thread):
 class Sessione:
     id: str
     tenant_id: uuid.UUID
+    # Account autenticato (W-SEC-002). Opzionale per le sessioni tecniche e i test precedenti; i comandi
+    # sugli account lo richiedono. Ruolo e stato non stanno qui: si rileggono dal database a ogni richiesta.
+    account_id: uuid.UUID | None = None
 
 
 class Autorizzazione(Protocol):
@@ -255,14 +258,31 @@ class Hub:
             except Exception:  # client già disconnesso: recupererà col cursore
                 self.rimuovi(c)
 
+    async def _chiudi(self, c: Connessione) -> None:
+        self.rimuovi(c)
+        try:
+            await c.websocket.send_json({"kind": "session_revoked"})
+            await c.websocket.close(code=1008)
+        except Exception:  # noqa: S110 (già chiusa)
+            pass
+
     async def revoca(self, sessione_id: str) -> int:
-        chiuse = 0
-        for c in [c for c in self.connessioni if c.sessione.id == sessione_id]:
-            self.rimuovi(c)
-            try:
-                await c.websocket.send_json({"kind": "session_revoked"})
-                await c.websocket.close(code=1008)
-            except Exception:  # noqa: S110 (già chiusa)
-                pass
-            chiuse += 1
-        return chiuse
+        da_chiudere = [c for c in self.connessioni if c.sessione.id == sessione_id]
+        for c in da_chiudere:
+            await self._chiudi(c)
+        return len(da_chiudere)
+
+    async def revoca_account(self, tenant_id: uuid.UUID, account_id: uuid.UUID) -> int:
+        """Chiude i WebSocket dell'account (sospensione, disattivazione). Solo di questo tenant e account.
+
+        Vale per le connessioni di questa replica; le altre repliche rivalutano all'evento successivo
+        (residuo: sessioni persistenti e revoca distribuita in W-SEC-004).
+        """
+        da_chiudere = [
+            c
+            for c in self.connessioni
+            if c.sessione.account_id == account_id and c.sessione.tenant_id == tenant_id
+        ]
+        for c in da_chiudere:
+            await self._chiudi(c)
+        return len(da_chiudere)
