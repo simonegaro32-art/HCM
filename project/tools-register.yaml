@@ -55,8 +55,8 @@ strumenti_integrati:   # inclusi in Claude Code, nessuna installazione (DEC-21)
 mcp: []   # nessun server MCP ammesso
 
 subagent:
-  ammessi: [domain-architect, backend-data]
-  candidati: [frontend-mobile (M04), optimization (M06)]
+  ammessi: [domain-architect, backend-data, frontend-mobile]   # frontend-mobile anticipato a M03, domain-architect anche revisore (DEC-26)
+  candidati: [optimization (M06)]
 
 skill:
   ammesse: [hcm-plan, hcm-verify, hcm-handoff, hcm-design]   # hcm-design: DEC-22
