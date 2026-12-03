@@ -59,7 +59,7 @@ subagent:
   candidati: [frontend-mobile (M04), optimization (M06)]
 
 skill:
-  ammesse: [hcm-plan, hcm-verify, hcm-handoff]
+  ammesse: [hcm-plan, hcm-verify, hcm-handoff, hcm-design]   # hcm-design: DEC-22
   candidate: [hcm-implement, hcm-benchmark, hcm-release-check (M12)]
 
 hook:
