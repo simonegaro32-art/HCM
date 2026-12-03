@@ -160,7 +160,10 @@ for svc in storage antivirus; do
     *"->"*) echo "FAIL: porta di $svc esposta"; exit 1 ;;
   esac
 done
-esito="$(dc exec -T api python - < scripts/ci/allegati_smoke.py)" || { echo "FAIL: prova allegati"; echo "$esito"; dc logs --tail 40 storage antivirus; exit 1; }
+# Dalla migrazione 0006 ogni tenant_id deve esistere nel registro aziende (FK): l'azienda sintetica la registra
+# l'amministratore, perché il runtime ha il registro in sola lettura (W-ARC-005).
+tenant_smoke="$(psql_q "insert into tenant (code, name) values ('smoke-allegati', 'Azienda sintetica smoke') returning id" | head -n1)"
+esito="$(dc exec -T -e HCM_SMOKE_TENANT="$tenant_smoke" api python - < scripts/ci/allegati_smoke.py)" || { echo "FAIL: prova allegati"; echo "$esito"; dc logs --tail 40 storage antivirus; exit 1; }
 echo "$esito" | grep '^PASS'
 url() { echo "$esito" | grep "^$1 " | cut -d' ' -f2; }
 codice() { curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18000$1"; }
