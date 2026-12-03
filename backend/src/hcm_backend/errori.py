@@ -2,8 +2,10 @@
 
 Il 422 di validazione (W-SEC-002) e problem+json con `field_errors`: solo nome del campo e codice
 dell'errore, mai il valore ricevuto (il 422 predefinito di FastAPI lo rifletterebbe); i campi non previsti
-sono sempre "sconosciuto". La validazione del corpo precede l'identita: una richiesta malformata riceve 422
-anche senza ticket (nessun dato esce, il corpo non contiene valori). Gli errori imprevisti (500) hanno corpo
+sono sempre "sconosciuto". Sulle rotte degli account l'identita (ticket e tenant del percorso) e una
+dipendenza
+risolta prima del corpo: senza ticket valido si ha 401, mai 422. Altrove la validazione puo precedere
+l'identita (nessun dato esce, il corpo non contiene valori). Gli errori imprevisti (500) hanno corpo
 fisso e si registra la sola classe dell'eccezione (mai testo o parametri SQL). Le rotte degli account
 documentano i corpi problem+json nel contratto OpenAPI; le rotte precedenti restano come prima.
 
