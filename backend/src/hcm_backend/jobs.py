@@ -100,7 +100,7 @@ def _engine(dsn: str | None = None) -> Engine:
     if not dsn:
         raise RuntimeError("HCM_DATABASE_URL non impostata per il worker")
     if dsn not in _ENGINES:
-        _ENGINES[dsn] = create_engine(sync_url(dsn), pool_pre_ping=True)
+        _ENGINES[dsn] = create_engine(sync_url(dsn), pool_pre_ping=True, hide_parameters=True)
     return _ENGINES[dsn]
 
 

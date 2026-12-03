@@ -10,27 +10,19 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
 import pytest
 import structlog
-from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from hcm_backend import account, db, identita, migrate, realtime
-from hcm_backend.config import Settings
-from hcm_backend.main import create_app
+from hcm_backend import account, db, identita, realtime
 from tests.account_ambiente import (
     HASH_SINTETICO,
     T0,
-    AutenticatoreProva,
     Azienda,
-    CatturaAudit,
-    ImpattiFinti,
-    Orologio,
-    azienda_nuova,
+    Env,
     inserisci,
     riga,
     righe,
@@ -39,111 +31,6 @@ from tests.account_ambiente import (
 
 pytestmark = pytest.mark.db
 D, A, O = identita.DIREZIONE, identita.AMMINISTRATIVO, identita.OPERATORE  # noqa: E741
-
-
-class Env:
-    def __init__(self, owner: str, dsn: str, client: TestClient) -> None:
-        self.owner, self.dsn, self.client = owner, dsn, client
-        self.auth, self.audit, self.impatti, self.orologio = (
-            AutenticatoreProva(),
-            CatturaAudit(),
-            ImpattiFinti(),
-            Orologio(),
-        )
-
-    def azienda(self) -> Azienda:
-        return azienda_nuova(self.owner)
-
-    def utente(
-        self, az: Azienda, ruolo: str, sedi: list[uuid.UUID] | None = None, stato: str = "attivo"
-    ) -> tuple[uuid.UUID, dict[str, str]]:
-        """Account sintetico attivo (ambito S1 se non indicato) e le sue intestazioni di accesso."""
-        sedi = sedi if sedi is not None else [az.s1]
-        account_id = inserisci(self.owner, az, ruolo, sedi, stato)
-        return account_id, self.intestazioni(az, account_id)
-
-    def intestazioni(self, az: Azienda, account_id: uuid.UUID | None, **extra: str) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.auth.emetti(az.id, account_id)}", **extra}
-
-    def url(self, az: Azienda | uuid.UUID, *parti: Any) -> str:
-        tenant = az.id if isinstance(az, Azienda) else az
-        return "/".join([f"/api/v1/tenants/{tenant}/accounts", *map(str, parti)]).rstrip("/")
-
-    def versione(self, az: Azienda, account_id: uuid.UUID) -> int:
-        r = riga(self.owner, az, "SELECT version FROM account WHERE id = %s", account_id)
-        assert r is not None
-        return int(r[0])
-
-    def stato(self, az: Azienda, account_id: uuid.UUID) -> tuple[Any, ...]:
-        r = riga(
-            self.owner,
-            az,
-            "SELECT status, version, auth_revision, display_name FROM account WHERE id = %s",
-            account_id,
-        )
-        assert r is not None
-        return r
-
-    def crea(
-        self,
-        az: Azienda | uuid.UUID,
-        h: dict[str, str],
-        ruolo: str,
-        sedi: list[uuid.UUID],
-        nome: str | None = None,
-    ) -> Any:
-        return self.client.post(
-            self.url(az),
-            headers=h,
-            json={
-                "username": f"nuovo-{uuid.uuid4().hex[:10]}",
-                "display_name": nome or "Nome sintetico",
-                "role_code": ruolo,
-                "site_ids": [str(s) for s in sedi],
-            },
-        )
-
-    def se(self, az: Azienda, account_id: uuid.UUID) -> dict[str, str]:
-        return {"If-Match": f'"{self.versione(az, account_id)}"'}
-
-
-@pytest.fixture(scope="module")
-def env(owner_dsn: str, app_dsn: str) -> Iterator[Env]:
-    migrate.run(owner_dsn, "upgrade", "head")
-    holder: dict[str, Env] = {}
-
-    class Ponte:
-        """Inoltra a Env, creato dopo l'app (servono auth, audit e impatti gia legati all'app)."""
-
-        def verifica_ticket(self, ticket: str) -> realtime.Sessione | None:
-            return holder["e"].auth.verifica_ticket(ticket)
-
-        def consentito(self, sessione: realtime.Sessione, ambito: str) -> bool:
-            return holder["e"].auth.consentito(sessione, ambito)
-
-        def registra(self, evento: Any) -> None:
-            holder["e"].audit.registra(evento)
-
-        async def analizza(
-            self, conn: Any, tenant_id: uuid.UUID, account_id: uuid.UUID
-        ) -> list[account.Impatto]:
-            return await holder["e"].impatti.analizza(conn, tenant_id, account_id)
-
-        def __call__(self) -> Any:
-            return holder["e"].orologio()
-
-    ponte = Ponte()
-    app = create_app(
-        Settings(database_url=app_dsn, environment="test", origini_ws=("https://hub.prova",)),
-        autorizzazione=ponte,
-        registro_audit=ponte,
-        impatti=ponte,
-        orologio=ponte,
-    )
-    with TestClient(app) as client:
-        holder["e"] = Env(owner_dsn, app_dsn, client)
-        yield holder["e"]
-    migrate.run(owner_dsn, "downgrade", "base")
 
 
 @pytest.fixture(autouse=True)
@@ -467,7 +354,7 @@ def test_ultimo_direzione_gara_tra_due_sospensioni_incrociate(env: Env) -> None:
         motivo = account.MotivoStato(reason_code="prova")
 
         async def una(chi: uuid.UUID, chi_sospende: uuid.UUID) -> str:
-            sessione = realtime.Sessione(uuid.uuid4().hex, az.id, chi)
+            sessione = realtime.Sessione(uuid.uuid4().hex, az.id, chi, 1)
             try:
                 await servizio.cambia_stato(
                     sessione, chi_sospende, account.Azione.SOSPENDI, env.versione(az, chi_sospende), motivo
@@ -637,7 +524,7 @@ def test_modifica_concorrente_una_sola_vince(env: Env) -> None:
         from hcm_backend.audit import RegistroAuditLog
 
         servizio = account.ServizioAccount(engine, RegistroAuditLog())
-        sessione = realtime.Sessione(uuid.uuid4().hex, az.id, direttore)
+        sessione = realtime.Sessione(uuid.uuid4().hex, az.id, direttore, 1)
 
         async def una(nome: str) -> str:
             try:
@@ -702,7 +589,7 @@ def test_sospensione_ha_effetto_subito_sessione_e_websocket(env: Env) -> None:
     az = env.azienda()
     direttore, hd = env.utente(az, D)
     operatore, _ = env.utente(az, O)
-    ticket = env.auth.emetti(az.id, operatore)
+    ticket = env.auth.emetti(az.id, operatore, 1)
     ho = {"Authorization": f"Bearer {ticket}"}
     eventi = {"ambito": "tenant", "dopo": 0}
     assert env.client.get("/api/v1/eventi", params=eventi, headers=ho).status_code == 200, "positivo: prima"
@@ -731,11 +618,18 @@ def test_sospensione_ha_effetto_subito_sessione_e_websocket(env: Env) -> None:
     # Anche un attore sospeso mentre ha il ticket non puo piu agire sugli account.
     assert env.client.get(env.url(az), headers={"Authorization": f"Bearer {ticket}"}).status_code == 401
     assert env.client.get(env.url(az), headers=hd).status_code == 200
-    # La riattivazione non riabilita la sessione precedente? Il ticket e di prova: lo stato torna attivo,
-    # ma la revisione di autenticazione e avanzata (le sessioni persistenti la useranno: W-SEC-004).
+    # I2: la riattivazione non riabilita il vecchio ticket (revisione di autenticazione avanzata).
     r = env.client.post(env.url(az, operatore, "reactivate"), headers={**hd, **env.se(az, operatore)})
     assert r.status_code == 200
     assert riga(env.owner, az, "SELECT auth_revision FROM account WHERE id = %s", operatore) == (3,)
+    assert env.client.get("/api/v1/eventi", params=eventi, headers=ho).status_code == 401
+    with (
+        pytest.raises(WebSocketDisconnect),
+        env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers={"origin": "https://hub.prova"}),
+    ):
+        pass
+    nuovo = env.intestazioni(az, operatore)  # un nuovo accesso (revisione corrente) funziona
+    assert env.client.get("/api/v1/eventi", params=eventi, headers=nuovo).status_code == 200
     assert direttore
 
 
@@ -892,7 +786,10 @@ def test_audit_successi_e_negazioni_senza_dati_personali(env: Env) -> None:
             "scope_site_id",
             "outcome",
             "correlation_id",
+            "reason_code",
         }
         assert e.correlation_id
     assert env.audit.eventi[0].scope_site_id == az.s1
+    negato = [e for e in env.audit.eventi if e.outcome == "negato"]
+    assert [e.reason_code for e in negato] == ["ruolo_immutabile"], "ogni negazione ha il suo codice"
     assert HASH_SINTETICO not in repr(env.audit.eventi)
