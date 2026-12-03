@@ -28,7 +28,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from hcm_backend import contesto, identita, permessi
@@ -40,6 +39,7 @@ from hcm_backend.account import (
     ServizioAccount,
     TransizioneNonValida,
     VersioneDiversa,
+    esegui_protetto,
     evento_audit,
     registra_negazioni,
 )
@@ -113,19 +113,8 @@ class _Riga:
 
 
 async def _esegui(conn: AsyncConnection, istruzione: Any, parametri: dict[str, Any], b: Bersaglio) -> Any:
-    """Esegue una scrittura mappando il rifiuto dei trigger di 0008 (23514), che sono la seconda barriera:
-    il concedente non e piu un D attivo (sospeso o disattivato dopo la lettura) -> 401 come ogni sessione non
-    piu valida; ogni altra invariante (es. bersaglio disattivato o sede tolta nel frattempo) -> 409. Mai 500
-    (m-g). Il rollback e quello dell'`async with` che racchiude la transazione."""
-    try:
-        return await conn.execute(istruzione, parametri)
-    except IntegrityError as exc:
-        if getattr(exc.orig, "sqlstate", None) != "23514":
-            raise
-        messaggio = str(getattr(getattr(exc.orig, "diag", None), "message_primary", ""))
-        if "solo un D attivo" in messaggio:
-            raise NonAutenticato("sessione_non_valida") from exc
-        raise TransizioneNonValida("stato_cambiato", b.id) from exc
+    """Mappatura dei rifiuti dei trigger (m-g): vedi `account.esegui_protetto`."""
+    return await esegui_protetto(conn, istruzione, parametri, b.id)
 
 
 class ServizioPermessi:

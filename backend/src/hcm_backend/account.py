@@ -38,7 +38,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
 from argon2 import extract_parameters
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -495,6 +495,23 @@ def evento_audit(
     )
 
 
+async def esegui_protetto(
+    conn: AsyncConnection, istruzione: Any, parametri: dict[str, Any], target: uuid.UUID
+) -> Any:
+    """Esegue una scrittura mappando il rifiuto dei trigger di 0008 (23514), la seconda barriera: HINT
+    `concedente_non_attivo` (chi concede o revoca non e piu un D attivo) -> 401 come ogni sessione non piu
+    valida; ogni altra invariante (bersaglio disattivato, sede tolta nel frattempo) -> 409 `stato_cambiato`.
+    Mai 500. Il rollback e quello dell'`async with` che racchiude la transazione."""
+    try:
+        return await conn.execute(istruzione, parametri)
+    except IntegrityError as exc:
+        if getattr(exc.orig, "sqlstate", None) != "23514":
+            raise
+        if getattr(getattr(exc.orig, "diag", None), "message_hint", None) == "concedente_non_attivo":
+            raise NonAutenticato("sessione_non_valida") from exc
+        raise TransizioneNonValida("stato_cambiato", target) from exc
+
+
 @asynccontextmanager
 async def registra_negazioni(
     registro: audit.RegistroAudit, sessione: Sessione, action_code: str
@@ -798,7 +815,7 @@ class ServizioAccount:
             ),
         )
         for codice, istruzione in voci:
-            for oggetto, sede in (await conn.execute(text(istruzione), parametri)).all():
+            for oggetto, sede in (await esegui_protetto(conn, text(istruzione), parametri, account_id)).all():
                 evento = evento_audit(
                     attore,
                     codice,
@@ -806,7 +823,8 @@ class ServizioAccount:
                     account_id,
                     {sede},
                     "sede_rimossa",
-                    oggetto=str(oggetto),
+                    # come il PUT: `<chiave>:<allow|deny>` per le eccezioni (qui sempre allow)
+                    oggetto=f"{oggetto}:allow" if codice.startswith("permessi.eccezione") else str(oggetto),
                 )
                 if evento is not None:
                     eventi.append(evento)
