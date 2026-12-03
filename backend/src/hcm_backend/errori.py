@@ -1,9 +1,8 @@
 """Errori uniformi `application/problem+json` (HCM-08 API-004; W-ARC-005, ST-01).
 
-Copertura: gli errori HTTP (HTTPException di Starlette) escono in problem+json. Residui noti: il 422 di
-validazione resta quello predefinito di FastAPI (riflette l'input) e i 500 non gestiti restano nel formato
-predefinito; il contratto OpenAPI non descrive ancora i corpi problem+json. Correggerli cambia
-backend/openapi.json e packages/api-types/schema.d.ts (fuori dal perimetro di W-ARC-005): residuo in docs/m03.
+Contratto OpenAPI: le risposte restano descritte come prima (solo descrizione); la documentazione dei
+corpi problem+json e la sostituzione del 422 predefinito di FastAPI richiedono di rigenerare
+packages/api-types/schema.d.ts (fuori dal perimetro di W-ARC-005): residuo registrato in docs/m03.
 
 Ogni errore HTTP ha `type`, `title`, `status`, `code` stabile e `correlation_id`. Una risorsa che non
 esiste e una risorsa di un altro tenant producono la stessa risposta, byte per byte a parte il

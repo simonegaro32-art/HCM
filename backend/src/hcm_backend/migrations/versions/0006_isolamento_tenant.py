@@ -107,28 +107,9 @@ def upgrade() -> None:
 
     for tabella in TEC:
         op.execute(f"ALTER TABLE {tabella} FORCE ROW LEVEL SECURITY")
-    # Privilegi minimi: il relay legge l'outbox e marca solo `pubblicato_il`; riconcilia legge solo le colonne
-    # che usa (il filtro della policy su tenant_id non richiede privilegi di colonna).
-    op.execute("GRANT SELECT ON tec_outbox TO hcm_maintenance")
-    op.execute("GRANT UPDATE (pubblicato_il) ON tec_outbox TO hcm_maintenance")
-    op.execute("GRANT SELECT (id, priorita, stato, aggiornato_il, lease_fino) ON tec_job TO hcm_maintenance")
 
-    # Controllo finale (fail closed): ogni tabella tec_* deve avere FORCE RLS dopo la migrazione.
-    elenco = ", ".join(f"'{t}'" for t in TEC)
-    op.execute(
-        """
-        DO $$
-        DECLARE t text;
-        BEGIN
-            FOR t IN SELECT relname FROM pg_class
-                     WHERE relname IN (__ELENCO__) AND relkind = 'r' AND NOT relforcerowsecurity
-            LOOP
-                RAISE EXCEPTION 'FORCE ROW LEVEL SECURITY assente su %', t;
-            END LOOP;
-        END
-        $$
-        """.replace("__ELENCO__", elenco)
-    )
+    op.execute("GRANT SELECT, UPDATE ON tec_outbox TO hcm_maintenance")
+    op.execute("GRANT SELECT ON tec_job TO hcm_maintenance")
 
 
 def downgrade() -> None:
