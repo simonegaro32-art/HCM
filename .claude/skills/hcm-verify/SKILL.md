@@ -23,6 +23,8 @@ Non sostituisce i test reali e non produce PASS per prove non eseguite.
    del titolare. Se non sono disponibili nella sessione, registrale in `non_eseguiti`. Per diff di sola documentazione
    sono NOT_APPLICABLE.
    Se il diff tocca `frontend/` o `mobile/`, applica la checklist §7 di `hcm-design`.
+   Se il diff tocca RLS, permessi, autenticazione, sessioni, migrazioni, audit o dati personali, chiedi la revisione
+   indipendente al subagent `domain-architect` (DEC-26) e riporta ogni rilievo come corretto o motivato.
 4. Confronta con ogni CA: comportamento coperto da un test? Se no, è un residuo, non un PASS.
 5. Dopo il push, leggi la CI (`gh api repos/{owner}/{repo}/commits/<sha>/check-runs`). Il check `ci-ok` deve essere verde;
    se è rosso la PR non si unisce.
@@ -35,7 +37,7 @@ eseguiti: [{controllo: ..., esito: PASS|FAIL, evidenza: ...}]
 non_eseguiti: [{controllo: ..., motivo: ...}]
 falliti: []
 review: [osservazioni]
-revisioni_integrate: {code_review: <n. rilievi, corretti/motivati | NOT_RUN | NOT_APPLICABLE>, security_review: <idem>}
+revisioni_integrate: {code_review: <n. rilievi, corretti/motivati | NOT_RUN | NOT_APPLICABLE>, security_review: <idem>, revisione_architect: <idem>}
 ca_scoperti: []
 verdetto: PASS | FAIL | BLOCKED   # PASS solo se nessun fallito e nessun controllo critico non eseguito
 ```
