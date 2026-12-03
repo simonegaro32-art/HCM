@@ -275,3 +275,56 @@ def test_migrazione_0008_su_giu_e_risalita_con_dati(owner_dsn: str, app_dsn: str
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(m.az.id),))
         assert c.execute("SELECT count(*) FROM permission_exception").fetchone() == (0,)
         assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0008",)
+
+
+def test_trigger_revoca_solo_da_d_attivo_o_da_a_per_le_riduzioni_e_mai_nel_futuro(
+    app_dsn: str, due: tuple[Mondo, Mondo]
+) -> None:
+    a, _ = due
+    t = a.az.id
+    revoca = "UPDATE {} SET revoked_at = {}, revoked_by = %s"
+    with come(app_dsn, t) as c:
+        for tabella in ("permission_exception", "delegation"):
+            for chi in (a.o,):  # un O non revoca mai
+                with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+                    c.execute(revoca.format(tabella, "now()"), (chi,))
+            with pytest.raises(psycopg.errors.CheckViolation), c.transaction():  # revoca nel futuro
+                c.execute(revoca.format(tabella, "now() + interval '1 hour'"), (a.d,))
+        # un A non toglie un deny (sarebbe un'estensione dei permessi)...
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute(revoca.format("permission_exception", "now()"), (a.a,))
+        # ...ma revoca una delega (riduzione, come quando una sede e tolta all'account)
+        assert c.execute(revoca.format("delegation", "now()"), (a.a,)).rowcount == 1
+        # un D sospeso non revoca piu (la modifica di stato si annulla con il savepoint)
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute("UPDATE account SET status = 'sospeso' WHERE id = %s", (a.d,))
+            c.execute(revoca.format("permission_exception", "now()"), (a.d,))
+        # positivo: un D attivo revoca il deny
+        assert c.execute(revoca.format("permission_exception", "now()"), (a.d,)).rowcount == 1
+
+
+def test_trigger_inserimento_bersaglio_disattivato_e_sede_fuori_dagli_ambiti(
+    app_dsn: str, due: tuple[Mondo, Mondo]
+) -> None:
+    a, _ = due
+    t = a.az.id
+    with come(app_dsn, t) as c:
+        # sede non fra gli ambiti attivi del bersaglio (a.o ha solo S1)
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute(INS_ECC, (t, a.o, CHIAVE, a.az.s2, "deny", a.d))
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute(INS_DEL, (t, a.a, "configurazione", a.az.s2, a.d))
+        # positivo: sede fra gli ambiti, e "tutte le sedi" (NULL) per un deny
+        c.execute(INS_ECC, (t, a.o, CHIAVE, a.az.s1, "deny", a.d))
+        c.execute(INS_ECC, (t, a.o, "operativo.slot.consultare", None, "deny", a.d))
+        # ambito revocato: la sede non e piu fra quelli attivi
+        c.execute(
+            "UPDATE account_site_scope SET revoked_at = now(), revoked_by = %s WHERE account_id = %s",
+            (a.d, a.a),
+        )
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute(INS_DEL, (t, a.a, "configurazione", a.az.s1, a.d))
+        # bersaglio disattivato
+        c.execute("UPDATE account SET status = 'disattivato' WHERE id = %s", (a.o,))
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute(INS_ECC, (t, a.o, "operativo.viste.salvare", None, "deny", a.d))

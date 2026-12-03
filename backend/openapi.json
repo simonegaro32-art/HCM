@@ -2227,26 +2227,6 @@
             },
             "description": "Risorsa non disponibile"
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            },
-            "description": "Conflitto o transizione di stato non valida"
-          },
-          "412": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            },
-            "description": "Versione diversa da If-Match"
-          },
           "422": {
             "content": {
               "application/json": {
@@ -2256,16 +2236,6 @@
               }
             },
             "description": "Richiesta non valida"
-          },
-          "428": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problema"
-                }
-              }
-            },
-            "description": "If-Match obbligatorio"
           },
           "503": {
             "content": {

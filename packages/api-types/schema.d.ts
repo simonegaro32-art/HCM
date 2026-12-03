@@ -1458,24 +1458,6 @@ export interface operations {
                     "application/json": components["schemas"]["Problema"];
                 };
             };
-            /** @description Conflitto o transizione di stato non valida */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problema"];
-                };
-            };
-            /** @description Versione diversa da If-Match */
-            412: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problema"];
-                };
-            };
             /** @description Richiesta non valida */
             422: {
                 headers: {
@@ -1483,15 +1465,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemaValidazione"];
-                };
-            };
-            /** @description If-Match obbligatorio */
-            428: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Problema"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

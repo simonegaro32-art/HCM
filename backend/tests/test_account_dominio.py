@@ -300,6 +300,34 @@ def test_m1_con_ticket_tenant_malformato_404_uniforme_con_audit_e_senza_database
     assert len(negati) == 3 and all(e.tenant_ref == t and e.outcome == "negato" for e in negati)
 
 
+def test_mc_tenant_diverso_con_json_malformato_404_con_audit_e_proprio_tenant_422() -> None:
+    """m-c: con ticket valido e tenant del percorso diverso, 404 anche con corpo JSON malformato."""
+    t, altro = uuid.uuid4(), uuid.uuid4()
+    cattura = _Cattura()
+    app = create_app(
+        Settings(database_url=None, environment="test"),
+        autorizzazione=_Identita(t),
+        registro_audit=cattura,
+    )
+    intestazioni = {"Content-Type": "application/json"}
+    with TestClient(app, headers={"Authorization": "Bearer t"}) as client:
+        for metodo, url in (
+            ("POST", f"/api/v1/tenants/{altro}/accounts"),
+            ("PATCH", f"/api/v1/tenants/{altro}/accounts/{uuid.uuid4()}"),
+            ("PUT", f"/api/v1/tenants/{altro}/accounts/{uuid.uuid4()}/permission-exceptions"),
+            ("PUT", f"/api/v1/tenants/{altro}/accounts/{uuid.uuid4()}/delegations"),
+        ):
+            r = client.request(metodo, url, content=b"{rotto", headers=intestazioni)
+            assert r.status_code == 404 and r.json()["code"] == "risorsa_non_disponibile", (url, r.text)
+        # positivo: stesso corpo malformato sul proprio tenant, la validazione resta 422
+        assert (
+            client.post(f"/api/v1/tenants/{t}/accounts", content=b"{rotto", headers=intestazioni).status_code
+            == 422
+        )
+    negati = [e for e in cattura.eventi if e.reason_code == "tenant_diverso"]
+    assert len(negati) == 4 and all(e.tenant_ref == t and e.outcome == "negato" for e in negati)
+
+
 def test_m1_il_parametro_tenant_id_resta_uuid_nel_contratto() -> None:
     schema = create_app(Settings(database_url=None, environment="test")).openapi()
     for percorso, operazioni in schema["paths"].items():

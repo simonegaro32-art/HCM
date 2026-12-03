@@ -25,8 +25,10 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from typing import Any
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from hcm_backend import contesto, identita, permessi
@@ -108,6 +110,22 @@ class _Riga:
     chiave: str  # permission_key oppure kind
     sede: uuid.UUID | None
     effetto: str  # allow/deny; per le deleghe vuoto
+
+
+async def _esegui(conn: AsyncConnection, istruzione: Any, parametri: dict[str, Any], b: Bersaglio) -> Any:
+    """Esegue una scrittura mappando il rifiuto dei trigger di 0008 (23514), che sono la seconda barriera:
+    il concedente non e piu un D attivo (sospeso o disattivato dopo la lettura) -> 401 come ogni sessione non
+    piu valida; ogni altra invariante (es. bersaglio disattivato o sede tolta nel frattempo) -> 409. Mai 500
+    (m-g). Il rollback e quello dell'`async with` che racchiude la transazione."""
+    try:
+        return await conn.execute(istruzione, parametri)
+    except IntegrityError as exc:
+        if getattr(exc.orig, "sqlstate", None) != "23514":
+            raise
+        messaggio = str(getattr(getattr(exc.orig, "diag", None), "message_primary", ""))
+        if "solo un D attivo" in messaggio:
+            raise NonAutenticato("sessione_non_valida") from exc
+        raise TransizioneNonValida("stato_cambiato", b.id) from exc
 
 
 class ServizioPermessi:
@@ -201,7 +219,10 @@ class ServizioPermessi:
         return [_Riga(r[0], r[1], r[2], "") for r in await conn.execute(_DELEGHE, p)]
 
     @staticmethod
-    def _valida_eccezioni(b: Bersaglio, attore: Attore, dati: SostituisciEccezioni) -> None:
+    def _valida_eccezioni(
+        b: Bersaglio, attore: Attore, dati: SostituisciEccezioni, attuali: list[_Riga]
+    ) -> None:
+        esistenti = {(r.chiave, r.sede) for r in attuali}
         # il permesso di gestire le eccezioni vale anche per un corpo vuoto (m-a)
         if not all(permessi.consentito(attore, permessi.CH_ECCEZIONI, s) for s in b.site_ids):
             raise NonConsentito("permesso_negato", b.id)
@@ -213,9 +234,11 @@ class ServizioPermessi:
                 raise NonConsentito("eccezione_non_ammessa", b.id, oggetto=chiave)
             if voce.effect == DENY and not permessi.deny_ammesso(b.ruolo, chiave):
                 raise RichiestaNonValida("deny_non_ammesso", b.id, oggetto=chiave, campo="permission_key")
-            # un deny su una sede ormai tolta al bersaglio ma nell'ambito del D e ammesso: il corpo del GET
-            # si puo rinviare tale e quale (I1); l'ambito del D resta il limite
-            if sede is not None and sede not in attore.site_ids:
+            # Una voce NUOVA sta fra le sedi del bersaglio e del D. Un deny gia attivo su una sede ormai tolta
+            # al bersaglio, ma nell'ambito del D, si puo rinviare tale e quale (il corpo del GET, I1).
+            if sede is not None and (
+                sede not in attore.site_ids or (sede not in b.site_ids and (chiave, sede) not in esistenti)
+            ):
                 raise NonConsentito("ambito_insufficiente", b.id, {sede}, oggetto=chiave)
 
     async def sostituisci_eccezioni(
@@ -229,13 +252,12 @@ class ServizioPermessi:
             b = await self._bersaglio_modificabile(
                 conn, attore, account_id, versione, ruoli={AMMINISTRATIVO, identita.OPERATORE}
             )
-            self._valida_eccezioni(b, attore, dati)
+            attuali = await self._righe(conn, attore, b.id, True)
+            self._valida_eccezioni(b, attore, dati, attuali)
             desiderate: dict[tuple[str, uuid.UUID | None], str] = {
                 (v.permission_key, v.site_id): v.effect for v in dati.exceptions
             }
-            esito = await self._applica(
-                conn, attore, b, await self._righe(conn, attore, b.id, True), desiderate, eccezioni=True
-            )
+            esito = await self._applica(conn, attore, b, attuali, desiderate, eccezioni=True)
             versione_nuova = await self._versione(conn, attore, b, esito.ridotto, esito.cambiato)
             vista = await self._vista(conn, attore, b, versione_nuova)
         self._registra_voci(attore, b, esito.eventi)
@@ -245,9 +267,8 @@ class ServizioPermessi:
         self, b: Bersaglio, attore: Attore, dati: SostituisciDeleghe, attuali: list[_Riga]
     ) -> None:
         desiderate = {(v.kind, v.site_id) for v in dati.delegations}
-        for (
-            riga
-        ) in attuali:  # anche le deleghe che si revocano richiedono il permesso della loro chiave (m-a)
+        # anche le deleghe che si revocano richiedono il permesso della loro chiave (m-a)
+        for riga in attuali:
             if riga.sede in attore.site_ids and (riga.chiave, riga.sede) not in desiderate:
                 if not permessi.consentito(attore, permessi.CH_DELEGA[riga.chiave], riga.sede):
                     raise NonConsentito("permesso_negato", b.id, {riga.sede}, oggetto=riga.chiave)
@@ -299,9 +320,11 @@ class ServizioPermessi:
         for voce, riga in per_chiave.items():
             if voce in desiderate and desiderate[voce] == riga.effetto:
                 continue
-            await conn.execute(
+            await _esegui(
+                conn,
                 _REVOCA_ECCEZIONE if eccezioni else _REVOCA_DELEGA,
                 {"t": attore.tenant_id, "id": riga.id, "actor": attore.account_id},
+                b,
             )
             eventi.append((f"permessi.{tipo}.revocata", riga.chiave, riga.sede, riga.effetto))
             ridotto = (
@@ -312,8 +335,11 @@ class ServizioPermessi:
             if esistente is not None and esistente.effetto == effetto:
                 continue
             p = {"t": attore.tenant_id, "a": b.id, "k": chiave, "s": sede, "actor": attore.account_id}
-            await conn.execute(
-                _NUOVA_ECCEZIONE if eccezioni else _NUOVA_DELEGA, {**p, "e": effetto} if eccezioni else p
+            await _esegui(
+                conn,
+                _NUOVA_ECCEZIONE if eccezioni else _NUOVA_DELEGA,
+                {**p, "e": effetto} if eccezioni else p,
+                b,
             )
             eventi.append((f"permessi.{tipo}.concessa", chiave, sede, effetto))
             ridotto = ridotto or (eccezioni and effetto == DENY)  # un deny riduce
