@@ -22,6 +22,7 @@ Non sostituisce i test reali e non produce PASS per prove non eseguite.
    Ogni rilievo va corretto o motivato nel report. Le revisioni sono un aiuto: non sostituiscono test, CI né la review
    del titolare. Se non sono disponibili nella sessione, registrale in `non_eseguiti`. Per diff di sola documentazione
    sono NOT_APPLICABLE.
+   Se il diff tocca `frontend/` o `mobile/`, applica la checklist §7 di `hcm-design`.
 4. Confronta con ogni CA: comportamento coperto da un test? Se no, è un residuo, non un PASS.
 5. Dopo il push, leggi la CI (`gh api repos/{owner}/{repo}/commits/<sha>/check-runs`). Il check `ci-ok` deve essere verde;
    se è rosso la PR non si unisce.
