@@ -64,31 +64,38 @@ avvia() {
   "$ADB" shell monkey -p "$PACCHETTO" -c android.intent.category.LAUNCHER 1 >/dev/null
 }
 
-esito=0
-{
-  avvia
-  ui attendi "Database locale cifrato (SQLCipher" 60
-  ui attendi "Operazioni in attesa di invio: 0" 10
-  ui tocca "Registra evento di prova"
-  ui attendi "Operazioni in attesa di invio: 1" 10
-  ui tocca "Sincronizza"
-  ui attendi "le operazioni restano in coda" 10
+prova() {
+  avvia || return 1
+  ui attendi "Database locale cifrato (SQLCipher" 60 || return 1
+  ui attendi "Operazioni in attesa di invio: 0" 10 || return 1
+  ui tocca "Registra evento di prova" || return 1
+  ui attendi "Operazioni in attesa di invio: 1" 10 || return 1
+  ui tocca "Sincronizza" || return 1
+  ui attendi "le operazioni restano in coda" 10 || return 1
   # Riavvio dell'app: la coda è nel DB cifrato e deve sopravvivere.
-  avvia
-  ui attendi "Database locale cifrato (SQLCipher" 60
-  ui attendi "Operazioni in attesa di invio: 1" 10
-  ui tocca "Vedi la coda"
-  ui attendi "prova · in_attesa · tentativi 1" 10
-} || esito=$?
+  avvia || return 1
+  ui attendi "Database locale cifrato (SQLCipher" 60 || return 1
+  ui attendi "Operazioni in attesa di invio: 1" 10 || return 1
+  ui tocca "Vedi la coda" || return 1
+  ui attendi "prova · in_attesa · tentativi 1" 10 || return 1
+}
+esito=0
+prova || esito=1
 
 if [ "$esito" -ne 0 ]; then
   echo "--- logcat (errori) ---"
   "$ADB" logcat -d '*:E' | tail -80
 fi
-# Il file del DB non deve essere leggibile come SQLite in chiaro.
-intestazione="$("$ADB" shell run-as "$PACCHETTO" sh -c 'head -c 15 files/SQLite/hcm.db' 2>/dev/null | tr -d '\0' || true)"
-if [ "$intestazione" = "SQLite format 3" ]; then
-  echo "DB in chiaro sul dispositivo"; esito=1
+# Il file del DB non deve essere leggibile come SQLite in chiaro. Su un APK release (non debuggable)
+# run-as non è permesso: allora il controllo resta quello dell'app (SQLCipher attivo, altrimenti si ferma).
+if intestazione="$("$ADB" shell run-as "$PACCHETTO" sh -c 'head -c 15 files/SQLite/hcm.db' 2>/dev/null)"; then
+  if [ "$(printf %s "$intestazione" | tr -d '\0')" = "SQLite format 3" ]; then
+    echo "DB in chiaro sul dispositivo"; esito=1
+  else
+    echo "OK: file del DB non in chiaro"
+  fi
+else
+  echo "NOTA: file del DB non leggibile da adb (APK release): cifratura verificata dall'app (SQLCipher attivo)"
 fi
 "$ADB" emu kill >/dev/null 2>&1 || true
 exit "$esito"
