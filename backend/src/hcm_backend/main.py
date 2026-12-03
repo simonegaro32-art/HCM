@@ -54,6 +54,7 @@ ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     412: {"model": errori.Problema, "description": "Versione diversa da If-Match"},
     422: {"model": errori.ProblemaValidazione, "description": "Richiesta non valida"},
     428: {"model": errori.Problema, "description": "If-Match obbligatorio"},
+    503: {"model": errori.Problema, "description": "Database non configurato o analisi impatti fallita"},
 }
 
 
@@ -96,10 +97,9 @@ def create_app(
     autorizzazione = autorizzazione or realtime.NessunaAutorizzazione()
     hub = realtime.Hub(autorizzazione)
     servizio_allegati = allegati or settings.servizio_allegati()
+    registro = registro_audit or audit.RegistroAuditLog()
     servizio_account = (
-        account.ServizioAccount(engine, registro_audit or audit.RegistroAuditLog(), impatti, orologio)
-        if engine is not None
-        else None
+        account.ServizioAccount(engine, registro, impatti, orologio) if engine is not None else None
     )
 
     osservabilita.configura("api")
@@ -128,6 +128,35 @@ def create_app(
     app = FastAPI(title=API_TITLE, version=__version__, lifespan=lifespan)
     errori.installa(app)
 
+    ritoccato: list[bool] = []
+
+    def openapi_contratto() -> dict[str, Any]:
+        """Contratto standard di FastAPI con tre precisazioni per le rotte degli account."""
+        spec = FastAPI.openapi(app)
+        if ritoccato:
+            return spec
+        ritoccato.append(True)
+        etag = {"ETag": {"description": "Versione dell'account", "schema": {"type": "string"}}}
+        for percorso, operazioni in spec["paths"].items():
+            if "/accounts" not in percorso:
+                continue
+            for metodo, op in operazioni.items():
+                for p in op.get("parameters", []):
+                    if p["in"] == "header" and p["name"] == "if-match":
+                        p["required"] = True  # se manca risponde 428 (non 422), ma il contratto lo richiede
+                elenco = metodo == "get" and percorso.endswith("/accounts")
+                for codice in ("200", "201"):
+                    if codice in op["responses"] and not elenco:
+                        op["responses"][codice].setdefault("headers", {}).update(etag)
+                if "201" in op["responses"]:
+                    op["responses"]["201"]["headers"]["Location"] = {
+                        "description": "Percorso dell'account creato",
+                        "schema": {"type": "string"},
+                    }
+        return spec
+
+    app.openapi = openapi_contratto  # type: ignore[method-assign]
+
     @app.exception_handler(account.ErroreAccount)
     async def errore_account(request: Request, exc: account.ErroreAccount) -> Response:
         return errori.risposta(request, exc.status, exc.voce)
@@ -137,7 +166,13 @@ def create_app(
         cid = osservabilita.id_valido(request.headers.get(osservabilita.INTESTAZIONE))
         inizio = time.perf_counter()
         with structlog.contextvars.bound_contextvars(correlation_id=cid):
-            response = await call_next(request)
+            try:
+                response = await call_next(request)
+            except Exception as exc:
+                # Errore imprevisto: corpo fisso e log della sola classe. Niente traceback: il testo di
+                # un errore del database potrebbe contenere valori (username, nomi, hash).
+                osservabilita.log().error("api.errore_interno", errore=exc.__class__.__name__)
+                response = errori.risposta(request, status.HTTP_500_INTERNAL_SERVER_ERROR)
             durata = time.perf_counter() - inizio
             route = request.scope.get("route")
             rotta = getattr(route, "path", "non_trovata")  # modello della rotta, mai il percorso con gli ID
@@ -258,12 +293,23 @@ def create_app(
     # --- Gestione account (W-SEC-002; HCM-08 API-006): il tenant del percorso si confronta con l'identita ---
 
     def sessione_account(
-        tenant_id: uuid.UUID, authorization: str | None
+        tenant_id: uuid.UUID, authorization: str | None, azione: str
     ) -> tuple[realtime.Sessione, account.ServizioAccount]:
         sessione = sessione_da_header(authorization)
         if sessione.account_id is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
         if sessione.tenant_id != tenant_id:  # il percorso non sceglie il tenant: diverso = non disponibile
+            registro.registra(
+                audit.EventoAudit(
+                    action_code=f"account.{azione}",
+                    actor_ref=sessione.account_id,
+                    target_ref=None,
+                    scope_site_id=None,
+                    outcome="negato",
+                    correlation_id=osservabilita.correlazione_corrente() or "",
+                    reason_code="tenant_diverso",
+                )
+            )
             raise HTTPException(status.HTTP_404_NOT_FOUND)
         if servizio_account is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
@@ -288,7 +334,7 @@ def create_app(
         authorization: str | None = Header(default=None),
     ) -> account.PaginaAccount:
         """Account visibili all'attore (D o A), filtrabili per stato e sede; mai credenziali."""
-        sessione, servizio = sessione_account(tenant_id, authorization)
+        sessione, servizio = sessione_account(tenant_id, authorization, "list")
         return await servizio.elenca(sessione, stato, site_id, cursor, limit)
 
     @app.post(
@@ -306,7 +352,7 @@ def create_app(
         authorization: str | None = Header(default=None),
     ) -> account.CreazioneAccount:
         """Creazione manuale: password temporanea mostrata una sola volta, nessun invito automatico."""
-        sessione, servizio = sessione_account(tenant_id, authorization)
+        sessione, servizio = sessione_account(tenant_id, authorization, "create")
         creato = await servizio.crea(sessione, dati)
         con_etag(response, creato.account)
         response.headers["Location"] = f"/api/v1/tenants/{tenant_id}/accounts/{creato.account.id}"
@@ -325,7 +371,7 @@ def create_app(
         response: Response,
         authorization: str | None = Header(default=None),
     ) -> account.AccountPubblico:
-        sessione, servizio = sessione_account(tenant_id, authorization)
+        sessione, servizio = sessione_account(tenant_id, authorization, "read")
         trovato = await servizio.leggi(sessione, account_id)
         con_etag(response, trovato)
         return trovato
@@ -346,7 +392,7 @@ def create_app(
         if_match: str | None = Header(default=None),
     ) -> account.AccountPubblico:
         """Nome e sedi; If-Match obbligatorio. Il ruolo non si cambia (403)."""
-        sessione, servizio = sessione_account(tenant_id, authorization)
+        sessione, servizio = sessione_account(tenant_id, authorization, "update")
         versione = account.versione_da_if_match(if_match)
         modificato = await servizio.modifica(sessione, account_id, dati, versione)
         con_etag(response, modificato)
@@ -361,12 +407,15 @@ def create_app(
         authorization: str | None,
         if_match: str | None,
     ) -> account.EsitoStato:
-        sessione, servizio = sessione_account(tenant_id, authorization)
+        sessione, servizio = sessione_account(tenant_id, authorization, azione.value)
         versione = account.versione_da_if_match(if_match)
         esito = await servizio.cambia_stato(sessione, account_id, azione, versione, motivo)
         con_etag(response, esito.account)
         if azione is not account.Azione.RIATTIVA:  # dopo il commit: i WebSocket dell'account si chiudono
-            await hub.revoca_account(sessione.tenant_id, account_id)
+            try:
+                await hub.revoca_account(sessione.tenant_id, account_id)
+            except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
+                osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
         return esito
 
     @app.post(

@@ -26,6 +26,7 @@ class EventoAudit:
     scope_site_id: uuid.UUID | None
     outcome: Esito
     correlation_id: str
+    reason_code: str = ""  # codice fisso del motivo (mai testo libero); per le negazioni e sempre valorizzato
 
 
 class RegistroAudit(Protocol):
@@ -44,4 +45,5 @@ class RegistroAuditLog:
             scope_site_id=str(evento.scope_site_id) if evento.scope_site_id else None,
             outcome=evento.outcome,
             correlation_id=evento.correlation_id,
+            reason_code=evento.reason_code or None,
         )

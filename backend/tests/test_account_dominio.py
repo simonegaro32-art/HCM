@@ -251,7 +251,7 @@ def test_422_problem_json_senza_valori() -> None:
     assert corpo["code"] == "richiesta_non_valida" and corpo["status"] == 422
     campi = {(e["field"], e["code"]) for e in corpo["field_errors"]}
     assert ("display_name", "string_too_short") in campi
-    assert ("x", "extra_forbidden") in campi
+    assert ("sconosciuto", "extra_forbidden") in campi
     assert segreto not in r.text
     assert set(corpo) == {"type", "title", "status", "code", "correlation_id", "field_errors"}
     for e in corpo["field_errors"]:

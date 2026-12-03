@@ -1,7 +1,10 @@
 """Errori uniformi `application/problem+json` (HCM-08 API-004; W-ARC-005, ST-01).
 
 Il 422 di validazione (W-SEC-002) e problem+json con `field_errors`: solo nome del campo e codice
-dell'errore, mai il valore ricevuto (il 422 predefinito di FastAPI lo rifletterebbe). Le rotte degli account
+dell'errore, mai il valore ricevuto (il 422 predefinito di FastAPI lo rifletterebbe); i campi non previsti
+sono sempre "sconosciuto". La validazione del corpo precede l'identita: una richiesta malformata riceve 422
+anche senza ticket (nessun dato esce, il corpo non contiene valori). Gli errori imprevisti (500) hanno corpo
+fisso e si registra la sola classe dell'eccezione (mai testo o parametri SQL). Le rotte degli account
 documentano i corpi problem+json nel contratto OpenAPI; le rotte precedenti restano come prima.
 
 Ogni errore HTTP ha `type`, `title`, `status`, `code` stabile e `correlation_id`. Una risorsa che non
@@ -37,6 +40,7 @@ CODICI: dict[int, tuple[str, str]] = {
     428: ("precondizione_richiesta", "Precondizione richiesta (If-Match)"),
     422: ("richiesta_non_valida", "Richiesta non valida"),
     429: ("troppe_richieste", "Troppe richieste"),
+    500: ("errore_interno", "Errore interno"),
     503: ("servizio_non_disponibile", "Servizio non disponibile"),
 }
 GENERICO = ("errore_http", "Errore")
@@ -111,7 +115,11 @@ def installa(app: FastAPI) -> None:
     async def validazione(request: Request, exc: RequestValidationError) -> JSONResponse:
         # Solo nome del campo e codice: il valore ricevuto e il testo dell'errore non escono mai.
         campi = [
-            ErroreCampo(field=_nome_campo(tuple(e["loc"])), code=str(e["type"])).model_dump()
+            ErroreCampo(
+                # Il nome di un campo non previsto e scelto dal client: non si riflette.
+                field="sconosciuto" if e["type"] == "extra_forbidden" else _nome_campo(tuple(e["loc"])),
+                code=str(e["type"]),
+            ).model_dump()
             for e in exc.errors()
         ]
         return risposta(request, 422, extra={"field_errors": campi[:20]})
