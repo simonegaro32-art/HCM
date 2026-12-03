@@ -8,16 +8,23 @@ della transazione (commit o rollback) sparisce, quindi una connessione riusata d
 
 from __future__ import annotations
 
+import asyncio
 import json
+import random
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 EXCLUSION_VIOLATION = "23P01"
+# Inserimenti concorrenti sullo stesso vincolo di esclusione possono andare in stallo fra loro:
+# PostgreSQL ne annulla uno con 40P01. La transazione si ripete da capo (al più TENTATIVI_STALLO volte);
+# al nuovo tentativo l'esito è la prenotazione o il Conflitto, mai una sovrascrittura.
+DEADLOCK = "40P01"
+TENTATIVI_STALLO = 5
 
 
 class Conflitto(Exception):
@@ -47,6 +54,19 @@ async def conferma(
     engine: AsyncEngine, tenant_id: uuid.UUID, risorsa_id: uuid.UUID, inizio: datetime, fine: datetime
 ) -> Prenotazione:
     """Conferma una prenotazione e scrive l'evento in outbox, atomicamente. Conflitto se sovrapposta."""
+    for tentativo in range(1, TENTATIVI_STALLO + 1):
+        try:
+            return await _conferma_una_volta(engine, tenant_id, risorsa_id, inizio, fine)
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) != DEADLOCK or tentativo == TENTATIVI_STALLO:
+                raise
+            await asyncio.sleep(random.uniform(0.005, 0.02) * tentativo)  # noqa: S311 (attesa casuale, non crittografia)
+    raise AssertionError("non raggiungibile")
+
+
+async def _conferma_una_volta(
+    engine: AsyncEngine, tenant_id: uuid.UUID, risorsa_id: uuid.UUID, inizio: datetime, fine: datetime
+) -> Prenotazione:
     try:
         async with engine.begin() as conn:
             await imposta_tenant(conn, tenant_id)
