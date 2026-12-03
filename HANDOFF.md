@@ -1,28 +1,35 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-03 ~14:20 (Roma), sessione cloud Claude Code (M03: DoR, W-ARC-005 unita, DEC-27…30). Record di M03: `docs/m03/README.md`; di M02: `docs/m02/README.md`.
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…20). Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-03 ~17:35 (Roma), sessione cloud Claude Code (M03: ondata 1 chiusa: W-ARC-005, W-SEC-002, W-SEC-001, W-LIF-007 unite; DEC-27…33). Record di M03: `docs/m03/README.md`; di M02: `docs/m02/README.md`.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…33). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-SEC-002             # ondata 1 di M03; W-ARC-005 unita (PR #54)
+work_key: W-SEC-003             # ondata 2 di M03; ondata 1 chiusa
 milestone: M03
-baseline_commit: 1aeb997     # main dopo PR #54
-branch: claude/project-thread-1chm0h
+baseline_commit: 7187fa8     # main dopo PR #61
+branch: null                 # ogni W su un branch dedicato claude/w-...
 worktree: null
-requirements: [REQ-SEC-002]
+requirements: [REQ-SEC-003]
 acceptance: []
 implementation_state: NOT_STARTED
 verification_state: NOT_RUN
-changed_files: [docs/DECISIONI.md, docs/m03/*, HANDOFF.md]
+last_verified_commit: 7187fa8   # ci-ok verde su PR #61
+changed_files: [HANDOFF.md]
 checks:
-  executed: [G-M02 firmato; CA-ARC-004-01 PASS sull'emulatore del titolare (APK PR #50)]
-  not_run: [prova su telefono Android fisico (il titolare non ne ha uno), staging (DEC-17)]
+  executed: ["W-ARC-005 PR #54, W-SEC-002 PR #58, W-SEC-001 PR #60, W-LIF-007 PR #61: ci-ok verde e revisione indipendente domain-architect (W-LIF-007 solo prove)", "prova a secco difetto RLS M03: PR #55 rossa, chiusa senza unire"]
+  not_run: [prova su telefono Android fisico (il titolare non ne ha uno), staging (DEC-17), revoca WebSocket fra repliche (W-SEC-004)]
   failed: []
-blocking_tbd: []
-open_decisions: []   # D-M03-01…04 chiuse: DEC-27…30
+blocking_tbd: []   # TBD-22 aperto: valori provvisori restrittivi, verifiche al massimo PASS parziale
+open_decisions: ["deny di sede che resta quando la sede viene tolta al bersaglio (chiesta al titolare il 2026-12-03, consigliata: resta; implementato così) → DEC-34"]
 deadlines: ["2026-12-20: scadono le 5 eccezioni npm audit dell'app (project/npm_audit_eccezioni.toml): aggiornare Expo tra il 4 e il 20 dicembre (promemoria il 14/12)"]
-next_action: "W-SEC-002 (account): hcm-plan, poi backend-data in worktree e revisione domain-architect. Residui W-ARC-005 in docs/m03/README.md."
+uso:
+  modello: non registrato
+  sessioni: 1 (thread M03)
+  run_ci: non misurati
+  limite_raggiunto: si   # una volta, limite delle 5 ore, ripreso dopo il reset
+  token: non misurati
+next_action: "Ondata 2: W-SEC-003 (login e password), poi W-SEC-004, W-SEC-006, W-SEC-005: hcm-plan, backend-data in worktree, revisione domain-architect, PR, ci-ok verde, merge. Residui per W in docs/m03/README.md."
 ```
 
 ## Stato M01
