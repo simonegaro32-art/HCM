@@ -1,0 +1,49 @@
+"""Registro di audit di sicurezza (W-SEC-002; HCM-04 audit append-only, completato in W-SEC-009).
+
+Provvisorio: `RegistroAuditLog` scrive un evento strutturato `audit.sicurezza` sul log (stdout). Non e
+l'audit protetto e append-only di W-SEC-009, che sostituira questa implementazione dietro lo stesso
+protocollo.
+L'evento non contiene dati personali ne credenziali: solo codici e riferimenti opachi (UUID). Si registrano
+sia i successi sia le negazioni.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from typing import Literal, Protocol
+
+from hcm_backend import osservabilita
+
+Esito = Literal["consentito", "negato"]
+
+
+@dataclass(frozen=True)
+class EventoAudit:
+    action_code: str
+    actor_ref: uuid.UUID
+    target_ref: uuid.UUID | None
+    scope_site_id: uuid.UUID | None
+    outcome: Esito
+    correlation_id: str
+    reason_code: str = ""  # codice fisso del motivo (mai testo libero); per le negazioni e sempre valorizzato
+
+
+class RegistroAudit(Protocol):
+    def registra(self, evento: EventoAudit) -> None: ...
+
+
+class RegistroAuditLog:
+    """Sink sul log strutturato: nessun campo libero, nessun valore di input."""
+
+    def registra(self, evento: EventoAudit) -> None:
+        osservabilita.log().info(
+            "audit.sicurezza",
+            action_code=evento.action_code,
+            actor_ref=str(evento.actor_ref),
+            target_ref=str(evento.target_ref) if evento.target_ref else None,
+            scope_site_id=str(evento.scope_site_id) if evento.scope_site_id else None,
+            outcome=evento.outcome,
+            correlation_id=evento.correlation_id,
+            reason_code=evento.reason_code or None,
+        )

@@ -1,8 +1,13 @@
 """Errori uniformi `application/problem+json` (HCM-08 API-004; W-ARC-005, ST-01).
 
-Contratto OpenAPI: le risposte restano descritte come prima (solo descrizione); la documentazione dei
-corpi problem+json e la sostituzione del 422 predefinito di FastAPI richiedono di rigenerare
-packages/api-types/schema.d.ts (fuori dal perimetro di W-ARC-005): residuo registrato in docs/m03.
+Il 422 di validazione (W-SEC-002) e problem+json con `field_errors`: solo nome del campo e codice
+dell'errore, mai il valore ricevuto (il 422 predefinito di FastAPI lo rifletterebbe); i campi non previsti
+sono sempre "sconosciuto". Sulle rotte degli account l'identita (ticket e tenant del percorso) e una
+dipendenza
+risolta prima del corpo: senza ticket valido si ha 401, mai 422. Altrove la validazione puo precedere
+l'identita (nessun dato esce, il corpo non contiene valori). Gli errori imprevisti (500) hanno corpo
+fisso e si registra la sola classe dell'eccezione (mai testo o parametri SQL). Le rotte degli account
+documentano i corpi problem+json nel contratto OpenAPI; le rotte precedenti restano come prima.
 
 Ogni errore HTTP ha `type`, `title`, `status`, `code` stabile e `correlation_id`. Una risorsa che non
 esiste e una risorsa di un altro tenant producono la stessa risposta, byte per byte a parte il
@@ -11,8 +16,12 @@ correlation ID: nessun metadato, nessun dettaglio dell'eccezione, nessun identif
 
 from __future__ import annotations
 
+import re
+from typing import Any
+
 import structlog
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -28,12 +37,19 @@ CODICI: dict[int, tuple[str, str]] = {
     403: ("non_consentito", "Operazione non consentita"),
     404: ("risorsa_non_disponibile", "Risorsa non disponibile"),
     405: ("metodo_non_consentito", "Metodo non consentito"),
+    409: ("conflitto_risorsa", "Conflitto con lo stato della risorsa"),
+    412: ("versione_diversa", "La versione della risorsa è cambiata"),
+    428: ("precondizione_richiesta", "Precondizione richiesta (If-Match)"),
     422: ("richiesta_non_valida", "Richiesta non valida"),
     429: ("troppe_richieste", "Troppe richieste"),
+    500: ("errore_interno", "Errore interno"),
     503: ("servizio_non_disponibile", "Servizio non disponibile"),
 }
 GENERICO = ("errore_http", "Errore")
 LINK_NON_VALIDO = ("link_non_valido", "Link non valido o scaduto")
+TRANSIZIONE_NON_VALIDA = ("transizione_non_valida", "Transizione di stato non valida")
+_CAMPO_AMMESSO = re.compile(r"[a-z_][a-z0-9_]{0,39}")
+_CAMPI_ESCLUSI = frozenset({"body", "query", "path", "header", "cookie"})
 
 
 class Problema(BaseModel):
@@ -46,6 +62,17 @@ class Problema(BaseModel):
     correlation_id: str
 
 
+class ErroreCampo(BaseModel):
+    """Un campo non valido: nome e codice dell'errore, mai il valore ricevuto."""
+
+    field: str
+    code: str
+
+
+class ProblemaValidazione(Problema):
+    field_errors: list[ErroreCampo]
+
+
 def correlation_id(request: Request) -> str:
     legato = structlog.contextvars.get_contextvars().get("correlation_id")
     if isinstance(legato, str) and legato:
@@ -53,8 +80,19 @@ def correlation_id(request: Request) -> str:
     return osservabilita.id_valido(request.headers.get(osservabilita.INTESTAZIONE))
 
 
+def _nome_campo(loc: tuple[Any, ...]) -> str:
+    """Percorso del campo senza il contenitore (body, query...); un nome fuori forma non si riflette."""
+    parti = [str(p) for p in loc if str(p) not in _CAMPI_ESCLUSI]
+    nome = ".".join(parti)
+    return nome if nome and all(_CAMPO_AMMESSO.fullmatch(p) or p.isdigit() for p in parti) else "sconosciuto"
+
+
 def risposta(
-    request: Request, status: int, voce: tuple[str, str] | None = None, headers: dict[str, str] | None = None
+    request: Request,
+    status: int,
+    voce: tuple[str, str] | None = None,
+    headers: dict[str, str] | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> JSONResponse:
     code, title = voce or CODICI.get(status, GENERICO)
     corpo = Problema(
@@ -64,7 +102,9 @@ def risposta(
         code=code,
         correlation_id=correlation_id(request),
     )
-    return JSONResponse(corpo.model_dump(), status_code=status, media_type=MEDIA_TYPE, headers=headers)
+    return JSONResponse(
+        {**corpo.model_dump(), **(extra or {})}, status_code=status, media_type=MEDIA_TYPE, headers=headers
+    )
 
 
 def installa(app: FastAPI) -> None:
@@ -72,3 +112,16 @@ def installa(app: FastAPI) -> None:
     async def http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         # Il testo dell'eccezione non esce mai: solo status e codice stabile.
         return risposta(request, exc.status_code, headers=dict(exc.headers) if exc.headers else None)
+
+    @app.exception_handler(RequestValidationError)
+    async def validazione(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # Solo nome del campo e codice: il valore ricevuto e il testo dell'errore non escono mai.
+        campi = [
+            ErroreCampo(
+                # Il nome di un campo non previsto e scelto dal client: non si riflette.
+                field="sconosciuto" if e["type"] == "extra_forbidden" else _nome_campo(tuple(e["loc"])),
+                code=str(e["type"]),
+            ).model_dump()
+            for e in exc.errors()
+        ]
+        return risposta(request, 422, extra={"field_errors": campi[:20]})
