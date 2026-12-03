@@ -320,7 +320,8 @@ class Hub:
         ]
         for c in connessioni:
             if consentito is None or (revisione is not None and c.sessione.auth_revision != revisione):
-                await self._chiudi(c)
+                async with c.lock:  # dopo una sottoscrizione o una consegna in corso, come il ramo che riduce
+                    await self._chiudi(c)
                 toccate += 1
                 continue
             try:

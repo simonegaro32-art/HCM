@@ -17,7 +17,7 @@ from typing import Any
 import psycopg
 import pytest
 
-from hcm_backend import contesto, db, identita, permessi, realtime
+from hcm_backend import account, contesto, db, identita, permessi, realtime
 from hcm_backend.identita import Attore
 from hcm_backend.permessi_servizio import ServizioPermessi
 from tests.account_ambiente import Azienda, Env, riga, righe, senza_correlazione
@@ -972,3 +972,66 @@ def test_nuovo_deny_su_sede_tolta_al_bersaglio_403_ma_quello_attivo_si_rinvia(en
     r = sostituisci(env, az, h1, amm, "eccezioni", [deny(CH, az.s2)])
     assert r.status_code == 403 and env.audit.eventi[-1].reason_code == "ambito_insufficiente"
     assert attive(env, az, "permission_exception", amm) == 0
+
+
+def _stato_account(env: Env, az: Azienda, account_id: uuid.UUID, stato: str) -> None:
+    with psycopg.connect(env.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute("UPDATE account SET status = %s WHERE id = %s", (stato, account_id))
+
+
+def test_d_sospeso_durante_un_put_di_sola_revoca_401(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    az = env.azienda()
+    d, hd = env.utente(az, D, [az.s1])
+    amm, _ = env.utente(az, A, [az.s1])
+    assert sostituisci(env, az, hd, amm, "eccezioni", [deny(CH, az.s1)]).status_code == 200
+    originale = ServizioPermessi._attore_direzione
+
+    async def con_gancio(conn: Any, sessione: realtime.Sessione) -> Attore:
+        attore = await originale(conn, sessione)
+        _stato_account(env, az, d, "sospeso")
+        return attore
+
+    monkeypatch.setattr(ServizioPermessi, "_attore_direzione", staticmethod(con_gancio))
+    r = sostituisci(env, az, hd, amm, "eccezioni", [])  # sola revoca
+    assert r.status_code == 401 and r.headers["content-type"].startswith("application/problem+json")
+    assert attive(env, az, "permission_exception", amm) == 1, "nessuna revoca"
+
+
+def test_patch_che_toglie_la_sede_con_trigger_che_rifiuta_401_mai_500(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    az = env.azienda()
+    d, hd = env.utente(az, D, [az.s1, az.s2])
+    amm, _ = env.utente(az, A, [az.s1, az.s2])
+    assert sostituisci(env, az, hd, amm, "deleghe", [delega("gdpr", az.s2)]).status_code == 200
+    originale = account.ServizioAccount._revoca_per_sede
+
+    async def con_gancio(self: Any, conn: Any, attore: Any, account_id: Any, sedi: Any) -> Any:
+        _stato_account(env, az, d, "sospeso")  # il D non e piu attivo quando parte la revoca
+        return await originale(self, conn, attore, account_id, sedi)
+
+    monkeypatch.setattr(account.ServizioAccount, "_revoca_per_sede", con_gancio)
+    r = env.client.patch(env.url(az, amm), headers={**hd, **env.se(az, amm)}, json={"site_ids": [str(az.s1)]})
+    assert r.status_code == 401 and r.headers["content-type"].startswith("application/problem+json"), r.text
+    assert attive(env, az, "delegation", amm) == 1, "tutto annullato: nessuna revoca, nessuna sede tolta"
+    sql = "SELECT count(*) FROM account_site_scope WHERE account_id = %s AND revoked_at IS NULL"
+    assert righe(env.owner, az, sql, amm) == [(2,)]
+
+
+def test_patch_eventi_di_revoca_allow_con_object_code_come_il_put(env: Env) -> None:
+    az = env.azienda()
+    d, hd = env.utente(az, D, [az.s1, az.s2])
+    amm, _ = env.utente(az, A, [az.s1, az.s2])
+    with psycopg.connect(env.owner) as c:  # allow scritto a mano (DEC-32: il PUT lo rifiuta)
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute(
+            "INSERT INTO permission_exception (tenant_id, account_id, permission_key, scope_site_id, effect, "
+            "granted_by) VALUES (%s, %s, %s, %s, 'allow', %s)",
+            (az.id, amm, CH, az.s2, d),
+        )
+    env.audit.eventi.clear()
+    r = env.client.patch(env.url(az, amm), headers={**hd, **env.se(az, amm)}, json={"site_ids": [str(az.s1)]})
+    assert r.status_code == 200, r.text
+    revocate = [e for e in env.audit.eventi if e.action_code == "permessi.eccezione.revocata"]
+    assert [(e.object_code, e.reason_code) for e in revocate] == [(f"{CH}:allow", "sede_rimossa")]

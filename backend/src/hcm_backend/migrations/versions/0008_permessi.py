@@ -20,8 +20,10 @@ SEC-POL-003 (limiti non delegabili); HCM-07 DAT-003 (FK composte), DAT-019 (RLS 
   ambiti attivi (se indicata), e chi concede un D attivo; all'UPDATE e ammessa solo la revoca (`revoked_at`
   e `revoked_by` da NULL a un valore, nient'altro cambia), con `revoked_by` un D attivo oppure un A attivo
   e `revoked_at` non nel futuro. L'A compare solo perche togliere una sede a un account revoca nella stessa
-  transazione allow e deleghe di quella sede (riduzione dei soli permessi): il trigger non distingue il
-  motivo, quindi all'A ammette solo la revoca di una riduzione (delega o `allow`, mai un `deny`), mai a un O.
+  transazione allow e deleghe di quella sede (riduzione dei soli permessi): all'A il trigger ammette solo la
+  revoca di una riduzione (delega o `allow`, mai un `deny`) e solo se il bersaglio non ha piu un ambito
+  attivo su quella sede; mai a un O. Un CHECK impone `revoked_at` >= inizio della voce. Il rifiuto per
+  "concedente o revocante non piu attivo" porta HINT `concedente_non_attivo` (il backend lo mappa a 401).
   Nessuna funzione SECURITY DEFINER: i trigger leggono `account` col ruolo e il contesto del chiamante,
   quindi senza contesto tenant non trovano il bersaglio e rifiutano (fail closed).
 - Il runtime non cancella (REVOKE DELETE sopra i privilegi predefiniti di 0005): la revoca e un UPDATE.
@@ -86,7 +88,8 @@ def _funzione(tabella: str, ruoli_bersaglio: str, colonne: str, sede: str, riduz
                     WHERE tenant_id = NEW.tenant_id AND id = NEW.granted_by;
                 IF ruolo_concedente IS DISTINCT FROM 'direzione' OR stato_concedente IS DISTINCT FROM 'attivo'
                 THEN
-                    RAISE EXCEPTION '{tabella}: solo un D attivo concede' USING ERRCODE = '23514';
+                    RAISE EXCEPTION '{tabella}: solo un D attivo concede'
+                        USING ERRCODE = '23514', HINT = 'concedente_non_attivo';
                 END IF;
                 IF NEW.revoked_at IS NOT NULL OR NEW.revoked_by IS NOT NULL THEN
                     RAISE EXCEPTION '{tabella}: si inserisce solo una voce attiva' USING ERRCODE = '23514';
@@ -105,10 +108,16 @@ def _funzione(tabella: str, ruoli_bersaglio: str, colonne: str, sede: str, riduz
             END IF;
             SELECT role_code, status INTO ruolo_concedente, stato_concedente FROM account
                 WHERE tenant_id = NEW.tenant_id AND id = NEW.revoked_by;
-            IF stato_concedente IS DISTINCT FROM 'attivo'
-               OR ruolo_concedente IS NULL
-               OR NOT (ruolo_concedente = 'direzione'
-                       OR (ruolo_concedente = 'amministrativo' AND {riduzione_a}))
+            IF stato_concedente IS DISTINCT FROM 'attivo' OR ruolo_concedente IS NULL THEN
+                RAISE EXCEPTION '{tabella}: il revocante non e attivo'
+                    USING ERRCODE = '23514', HINT = 'concedente_non_attivo';
+            END IF;
+            IF NOT (ruolo_concedente = 'direzione'
+                    OR (ruolo_concedente = 'amministrativo' AND {riduzione_a}
+                        AND NOT EXISTS (
+                            SELECT 1 FROM account_site_scope
+                            WHERE tenant_id = NEW.tenant_id AND account_id = NEW.account_id
+                              AND site_id = OLD.{sede} AND revoked_at IS NULL)))
             THEN
                 RAISE EXCEPTION '{tabella}: revoca non ammessa a questo account' USING ERRCODE = '23514';
             END IF;
@@ -154,6 +163,8 @@ def upgrade() -> None:
             CONSTRAINT permission_exception_revoca_coerente
                 CHECK ((revoked_at IS NULL) = (revoked_by IS NULL)),
             CONSTRAINT permission_exception_no_auto_concessione CHECK (granted_by <> account_id),
+            CONSTRAINT permission_exception_revoca_dopo_inizio
+                CHECK (revoked_at IS NULL OR revoked_at >= effective_from),
             CONSTRAINT permission_exception_allow_per_sede
                 CHECK (effect = 'deny' OR scope_site_id IS NOT NULL)
         )
@@ -198,7 +209,8 @@ def upgrade() -> None:
             CONSTRAINT delegation_revoked_by_fk FOREIGN KEY (tenant_id, revoked_by)
                 REFERENCES account (tenant_id, id),
             CONSTRAINT delegation_revoca_coerente CHECK ((revoked_at IS NULL) = (revoked_by IS NULL)),
-            CONSTRAINT delegation_no_auto_concessione CHECK (granted_by <> account_id)
+            CONSTRAINT delegation_no_auto_concessione CHECK (granted_by <> account_id),
+            CONSTRAINT delegation_revoca_dopo_inizio CHECK (revoked_at IS NULL OR revoked_at >= granted_at)
         )
         """
     )

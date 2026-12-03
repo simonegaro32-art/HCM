@@ -293,7 +293,14 @@ def test_trigger_revoca_solo_da_d_attivo_o_da_a_per_le_riduzioni_e_mai_nel_futur
         # un A non toglie un deny (sarebbe un'estensione dei permessi)...
         with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
             c.execute(revoca.format("permission_exception", "now()"), (a.a,))
-        # ...ma revoca una delega (riduzione, come quando una sede e tolta all'account)
+        # ...una delega non la revoca finche il bersaglio ha ancora un ambito attivo su quella sede...
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute(revoca.format("delegation", "now()"), (a.a,))
+        # ...ma la revoca una volta tolta la sede (riduzione, come la PATCH che toglie la sede)
+        c.execute(
+            "UPDATE account_site_scope SET revoked_at = now(), revoked_by = %s WHERE account_id = %s",
+            (a.d, a.a),
+        )
         assert c.execute(revoca.format("delegation", "now()"), (a.a,)).rowcount == 1
         # un D sospeso non revoca piu (la modifica di stato si annulla con il savepoint)
         with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
@@ -328,3 +335,33 @@ def test_trigger_inserimento_bersaglio_disattivato_e_sede_fuori_dagli_ambiti(
         c.execute("UPDATE account SET status = 'disattivato' WHERE id = %s", (a.o,))
         with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
             c.execute(INS_ECC, (t, a.o, "operativo.viste.salvare", None, "deny", a.d))
+
+
+def test_check_revoca_non_precede_l_inizio_della_voce(app_dsn: str, due: tuple[Mondo, Mondo]) -> None:
+    a, _ = due
+    with come(app_dsn, a.az.id) as c:
+        for tabella, inizio in (("permission_exception", "effective_from"), ("delegation", "granted_at")):
+            q = f"UPDATE {tabella} SET revoked_at = {inizio} - interval '1 day', revoked_by = %s"  # noqa: S608
+            with pytest.raises(psycopg.errors.CheckViolation) as e, c.transaction():
+                c.execute(q, (a.d,))
+            assert "revoca_dopo_inizio" in str(e.value)
+            ok = f"UPDATE {tabella} SET revoked_at = now(), revoked_by = %s"  # noqa: S608
+            assert c.execute(ok, (a.d,)).rowcount == 1, "positivo: la revoca di adesso passa"
+
+
+def test_hint_concedente_non_attivo_solo_per_chi_non_e_un_d_attivo(
+    app_dsn: str, due: tuple[Mondo, Mondo]
+) -> None:
+    a, _ = due
+    with come(app_dsn, a.az.id) as c:
+        c.execute("UPDATE account SET status = 'sospeso' WHERE id = %s", (a.d,))
+        with pytest.raises(psycopg.errors.CheckViolation) as e, c.transaction():
+            c.execute("UPDATE delegation SET revoked_at = now(), revoked_by = %s", (a.d,))
+        assert e.value.diag.message_hint == "concedente_non_attivo"
+        with pytest.raises(psycopg.errors.CheckViolation) as e, c.transaction():
+            c.execute(INS_DEL, (a.az.id, a.a, "configurazione", a.az.s1, a.d))
+        assert e.value.diag.message_hint == "concedente_non_attivo"
+        c.execute("UPDATE account SET status = 'attivo' WHERE id = %s", (a.d,))
+        with pytest.raises(psycopg.errors.CheckViolation) as e, c.transaction():  # un O: altra invariante
+            c.execute("UPDATE delegation SET revoked_at = now(), revoked_by = %s", (a.o,))
+        assert e.value.diag.message_hint is None
