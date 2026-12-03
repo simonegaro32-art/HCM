@@ -8,8 +8,11 @@ replica → WebSocket dei client autorizzati per quel tenant e ambito.
   dell'outbox), via WebSocket (`subscribe` con `dopo`) o REST. Nessun ordine globale garantito.
 - Deduplica: un evento già inviato su una connessione (id ≤ ultimo inviato) non si rinvia; un relay
   caduto dopo la pubblicazione e prima della marcatura produce solo duplicati innocui.
-- Autorizzazione rivalutata a ogni consegna: con ambito revocato arriva `scope_changed` e nessun
-  altro evento; con sessione revocata la connessione si chiude.
+- Autorizzazione di ogni consegna: l'autenticatore verifica l'identita del ticket (`consentito`); le
+  riduzioni dei permessi sono applicate alle connessioni DI QUESTA REPLICA da chi le esegue, dopo il commit
+  (`revoca_account`, `rivaluta_account`). Nessuna rilettura del database a ogni consegna e nessuna revoca fra
+  repliche: e un residuo dichiarato di W-SEC-004. Le altre repliche rivalutano a ogni richiesta REST e a ogni
+  nuovo collegamento o sottoscrizione.
 - Il messaggio pubblico non contiene payload: solo id, tipo, aggregato, versione e ora.
 """
 
@@ -291,7 +294,11 @@ class Hub:
         return len(da_chiudere)
 
     async def rivaluta_account(
-        self, tenant_id: uuid.UUID, account_id: uuid.UUID, consentito: Callable[[str], bool] | None
+        self,
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        consentito: Callable[[str], bool] | None,
+        revisione: int | None = None,
     ) -> int:
         """Rivaluta gli ambiti delle connessioni di un account dopo una riduzione dei permessi (W-SEC-001).
 
@@ -299,9 +306,11 @@ class Hub:
         (`permessi.ambito_consentito` sull'attore corrente); `None` se l'account non e piu attivo: le
         connessioni si chiudono. Per ogni ambito non piu consentito si toglie la sottoscrizione e si invia
         `scope_changed`: da quel momento nessun altro evento di quell'ambito arriva alla connessione.
-        Vale per le connessioni di questa replica; le altre rivalutano a ogni richiesta REST e al nuovo
-        collegamento, e a ogni consegna (residuo: revoca distribuita in W-SEC-004). Restituisce quante
-        connessioni sono state toccate.
+        Una connessione il cui ticket ha una `auth_revision` diversa da `revisione` (l'attuale dell'account:
+        e avanzata, quindi il ticket non vale piu) si chiude, come `revoca_account`. Vale per le connessioni
+        di questa replica; le altre rivalutano a ogni richiesta REST, collegamento e sottoscrizione (nessun
+        controllo a ogni consegna fra repliche: residuo di W-SEC-004). Restituisce quante connessioni sono
+        state toccate.
         """
         toccate = 0
         connessioni = [
@@ -310,7 +319,7 @@ class Hub:
             if c.sessione.account_id == account_id and c.sessione.tenant_id == tenant_id
         ]
         for c in connessioni:
-            if consentito is None:
+            if consentito is None or (revisione is not None and c.sessione.auth_revision != revisione):
                 await self._chiudi(c)
                 toccate += 1
                 continue

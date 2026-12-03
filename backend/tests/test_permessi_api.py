@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
+import psycopg
 import pytest
 
 from hcm_backend import contesto, db, identita, permessi, realtime
@@ -584,7 +585,7 @@ def test_ambiti_ws_ed_eventi_secondo_la_grammatica_dei_permessi(env: Env) -> Non
     a, ha = env.utente(az, A, [az.s1])
     o, ho = env.utente(az, O, [az.s1])
     attesi = {
-        "tenant": (200, 403, 403),
+        "tenant": (403, 403, 403),  # D con mandato parziale (solo S1 di due): non osserva l'azienda (m-d)
         f"site:{az.s1}": (200, 200, 403),
         f"site:{az.s2}": (403, 403, 403),
         f"site:{altra.s1}": (403, 403, 403),
@@ -605,7 +606,21 @@ def test_ambiti_ws_ed_eventi_secondo_la_grammatica_dei_permessi(env: Env) -> Non
                 assert (esito["kind"] == "subscribed") == (atteso == 200), (ambito, esito)
 
 
-def test_revoca_della_sede_riduce_il_websocket_e_chiude_recupero_e_vecchi_ticket(env: Env) -> None:
+def test_ambito_tenant_solo_al_direttore_con_tutte_le_sedi(env: Env) -> None:
+    az = env.azienda()
+    _, intero = env.utente(az, D, [az.s1, az.s2])
+    _, parziale = env.utente(az, D, [az.s1])
+    _, amm = env.utente(az, A, [az.s1, az.s2])
+    for h, atteso in ((intero, 200), (parziale, 403), (amm, 403)):
+        r = env.client.get("/api/v1/eventi", params={"ambito": "tenant", "dopo": 0}, headers=h)
+        assert r.status_code == atteso, r.text
+        ticket = h["Authorization"].removeprefix("Bearer ")
+        with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE) as ws:
+            ws.send_json({"tipo": "subscribe", "ambito": "tenant"})
+            assert (ws.receive_json()["kind"] == "subscribed") == (atteso == 200)
+
+
+def test_revoca_della_sede_chiude_il_websocket_e_il_recupero_e_i_vecchi_ticket(env: Env) -> None:
     az = env.azienda()
     _, hd = env.utente(az, D, [az.s1, az.s2])
     amm, ha = env.utente(az, A, [az.s1, az.s2])
@@ -621,14 +636,8 @@ def test_revoca_della_sede_riduce_il_websocket_e_chiude_recupero_e_vecchi_ticket
             env.url(az, amm), headers={**hd, **env.se(az, amm)}, json={"site_ids": [str(az.s2)]}
         )
         assert r.status_code == 200
-        assert ws.receive_json() == {"kind": "scope_changed", "ambito": sede}
-        pubblica(env, evento(az, sede, 2))  # nessun evento successivo dell'ambito perso
-        pubblica(env, evento(az, proprio, 3))
-        messaggio = ws.receive_json()
-        assert messaggio["kind"] == "event" and messaggio["event_id"] == "3", "l'evento di S1 non e arrivato"
-        # Una nuova sottoscrizione all'ambito perso e rifiutata.
-        ws.send_json({"tipo": "subscribe", "ambito": sede})
-        assert ws.receive_json() == {"kind": "error", "codice": "sottoscrizione_rifiutata"}
+        # la revisione e avanzata: il vecchio ticket non vale piu e la connessione si chiude (I2)
+        assert ws.receive_json() == {"kind": "session_revoked"}
     assert env.client.get("/api/v1/eventi", params={"ambito": sede, "dopo": 0}, headers=ha).status_code == 401
     nuovo = env.intestazioni(az, amm)
     assert (
@@ -871,3 +880,55 @@ def test_revoca_di_una_delega_richiede_il_permesso_della_sua_chiave(
     r = sostituisci(env, az, hd, amm, "deleghe", [])
     assert r.status_code == 403 and env.audit.eventi[-1].reason_code == "permesso_negato"
     assert attive(env, az, "delegation", amm) == 1, "nessuna revoca"
+
+
+# ===== I2: revisione e gara fra controllo e aggiunta dell'ambito =====
+
+
+def test_dopo_un_deny_la_connessione_con_il_vecchio_ticket_si_chiude(env: Env) -> None:
+    az = env.azienda()
+    _, hd = env.utente(az, D, [az.s1])
+    amm, ha = env.utente(az, A, [az.s1])
+    ticket = ha["Authorization"].removeprefix("Bearer ")
+    sede = f"site:{az.s1}"
+    with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE) as ws:
+        ws.send_json({"tipo": "subscribe", "ambito": sede})
+        assert ws.receive_json() == {"kind": "subscribed", "ambito": sede}
+        assert sostituisci(env, az, hd, amm, "eccezioni", [deny(CH, az.s1)]).status_code == 200
+        assert ws.receive_json() == {"kind": "session_revoked"}
+        pubblica(env, evento(az, sede, 1))  # nessun evento arriva piu a questa connessione
+    with pytest.raises(Exception):  # noqa: B017 (vecchio ticket: connessione rifiutata)
+        with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE):
+            pass
+
+
+def test_gara_riduzione_fra_controllo_e_aggiunta_dell_ambito(env: Env) -> None:
+    az = env.azienda()
+    amm, ha = env.utente(az, A, [az.s1])
+    ticket = ha["Authorization"].removeprefix("Bearer ")
+    sede = f"site:{az.s1}"
+    originale = env.auth.consentito
+    chiamate: list[str] = []
+
+    def con_gancio(sessione: realtime.Sessione, ambito: str) -> bool:
+        esito = originale(sessione, ambito)
+        chiamate.append(ambito)
+        if (
+            len(chiamate) == 2
+        ):  # il secondo controllo (sotto il lock, prima dell'aggiunta): la revisione avanza
+            with psycopg.connect(env.owner) as c:
+                c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+                c.execute("UPDATE account SET auth_revision = auth_revision + 1 WHERE id = %s", (amm,))
+        return esito
+
+    env.auth.consentito = con_gancio  # type: ignore[method-assign]
+    try:
+        with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE) as ws:
+            ws.send_json({"tipo": "subscribe", "ambito": sede})
+            assert ws.receive_json() == {"kind": "error", "codice": "sottoscrizione_rifiutata"}
+            pubblica(env, evento(az, sede, 1))
+            ws.send_json({"tipo": "subscribe", "ambito": sede})
+            assert ws.receive_json() == {"kind": "error", "codice": "sottoscrizione_rifiutata"}
+    finally:
+        env.auth.consentito = originale  # type: ignore[method-assign]
+    assert len(chiamate) >= 2, "il controllo e stato ripetuto sotto il lock"

@@ -93,8 +93,17 @@ def attore(
     sedi: tuple[uuid.UUID, ...] = (S1,),
     eccezioni: tuple[EccezioneAttiva, ...] = (),
     deleghe: tuple[DelegaAttiva, ...] = (),
+    sedi_azienda: tuple[uuid.UUID, ...] | None = (S1,),
 ) -> Attore:
-    return Attore(uuid.uuid4(), T, ruolo, frozenset(sedi), frozenset(eccezioni), frozenset(deleghe))
+    return Attore(
+        uuid.uuid4(),
+        T,
+        ruolo,
+        frozenset(sedi),
+        frozenset(eccezioni),
+        frozenset(deleghe),
+        sedi_azienda=None if sedi_azienda is None else frozenset(sedi_azienda),
+    )
 
 
 @pytest.mark.parametrize("ruolo", [DIREZIONE, AMMINISTRATIVO, OPERATORE])
@@ -169,6 +178,16 @@ def test_deny_ammesso_solo_su_chiavi_di_base_non_protette() -> None:
         for ruolo in (DIREZIONE, AMMINISTRATIVO, OPERATORE):
             assert not permessi.deny_ammesso(ruolo, chiave), (chiave, ruolo)
     assert not permessi.deny_ammesso(AMMINISTRATIVO, "chiave.ignota")
+
+
+def test_ambito_tenant_solo_per_il_direttore_che_copre_tutte_le_sedi() -> None:
+    assert permessi.ambito_consentito(attore(DIREZIONE, (S1, S2), sedi_azienda=(S1, S2)), "tenant")
+    assert not permessi.ambito_consentito(attore(DIREZIONE, (S1,), sedi_azienda=(S1, S2)), "tenant")
+    assert not permessi.ambito_consentito(attore(DIREZIONE, (S1,), sedi_azienda=None), "tenant"), (
+        "fail closed"
+    )
+    for ruolo in (AMMINISTRATIVO, OPERATORE):
+        assert not permessi.ambito_consentito(attore(ruolo, (S1, S2), sedi_azienda=(S1, S2)), "tenant")
 
 
 def test_ambiti_grammatica() -> None:
