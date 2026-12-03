@@ -602,12 +602,15 @@ def test_sospensione_ha_effetto_subito_sessione_e_websocket(env: Env) -> None:
     operatore, _ = env.utente(az, O)
     ticket = env.auth.emetti(az.id, operatore, 1)
     ho = {"Authorization": f"Bearer {ticket}"}
-    eventi = {"ambito": "tenant", "dopo": 0}
+    # W-SEC-001: un O ottiene solo l'ambito del proprio account (`tenant` e riservato a D): stesso test di
+    # revoca, ambito aggiornato alla grammatica dei permessi.
+    ambito = f"account:{operatore}"
+    eventi = {"ambito": ambito, "dopo": 0}
     assert env.client.get("/api/v1/eventi", params=eventi, headers=ho).status_code == 200, "positivo: prima"
     with env.client.websocket_connect(
         f"/api/v1/ws?ticket={ticket}", headers={"origin": "https://hub.prova"}
     ) as ws:
-        ws.send_json({"tipo": "subscribe", "ambito": "tenant"})
+        ws.send_json({"tipo": "subscribe", "ambito": ambito})
         assert ws.receive_json()["kind"] == "subscribed"
         r = env.client.post(
             env.url(az, operatore, "suspend"),
@@ -800,6 +803,7 @@ def test_audit_successi_e_negazioni_senza_dati_personali(env: Env) -> None:
             "correlation_id",
             "reason_code",
             "attore_verificato",
+            "object_code",
         }
         assert e.correlation_id
     assert env.audit.eventi[0].scope_site_id == az.s1

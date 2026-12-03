@@ -43,6 +43,8 @@ from hcm_backend import (
     identita,
     metriche,
     osservabilita,
+    permessi,
+    permessi_servizio,
     realtime,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
@@ -58,6 +60,9 @@ AZIONI_AUDIT = {
     "account_sospendi": "account.suspend",
     "account_riattiva": "account.reactivate",
     "account_disattiva": "account.deactivate",
+    "permessi_lettura": permessi_servizio.A_LETTURA,
+    "permessi_eccezioni_sostituisci": permessi_servizio.A_ECCEZIONI,
+    "permessi_deleghe_sostituisci": permessi_servizio.A_DELEGHE,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -113,6 +118,9 @@ def create_app(
     registro = registro_audit or audit.RegistroAuditLog()
     servizio_account = (
         account.ServizioAccount(engine, registro, impatti, orologio) if engine is not None else None
+    )
+    servizio_permessi = (
+        permessi_servizio.ServizioPermessi(servizio_account) if servizio_account is not None else None
     )
 
     osservabilita.configura("api")
@@ -171,7 +179,12 @@ def create_app(
 
     @app.exception_handler(account.ErroreAccount)
     async def errore_account(request: Request, exc: account.ErroreAccount) -> Response:
-        return errori.risposta(request, exc.status, exc.voce)
+        extra = (
+            {"field_errors": [{"field": exc.campo, "code": exc.motivo}]}
+            if isinstance(exc, account.RichiestaNonValida)
+            else None
+        )  # nome e codice fissi, mai il valore ricevuto
+        return errori.risposta(request, exc.status, exc.voce, extra=extra)
 
     @app.middleware("http")
     async def correlazione(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
@@ -228,14 +241,36 @@ def create_app(
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "ticket non valido")
         return sessione
 
-    async def account_attivo(sessione: realtime.Sessione) -> bool:
-        """Una sessione con account vale solo finche l'account e attivo nel database (W-SEC-002)."""
+    async def attore_attuale(sessione: realtime.Sessione) -> identita.Attore | None:
+        """Attore riletto dal DB (ruolo, ambiti, eccezioni, deleghe, revisione): una sessione con account
+        vale solo finche l'account e attivo (W-SEC-002) e con i permessi di adesso (W-SEC-001)."""
+        if sessione.account_id is None or engine is None:
+            return None
+        async with contesto.transazione_async(engine, sessione) as conn:
+            return await identita.carica_attore(conn, sessione)
+
+    async def ambito_ammesso(sessione: realtime.Sessione, ambito: str) -> bool:
+        """Ambito di tempo reale: l'autenticatore E, per le sessioni con account, `permessi.ambito_consentito`
+        sull'attore riletto dal database (grammatica `tenant | site:<uuid> | account:<uuid>`)."""
+        if not autorizzazione.consentito(sessione, ambito):
+            return False
         if sessione.account_id is None:
             return True
-        if engine is None:
-            return False
-        async with contesto.transazione_async(engine, sessione) as conn:
-            return await identita.carica_attore(conn, sessione) is not None
+        attore = await attore_attuale(sessione)
+        return attore is not None and permessi.ambito_consentito(attore, ambito)
+
+    async def rivaluta_ws(sessione: realtime.Sessione, account_id: uuid.UUID) -> None:
+        """Dopo il commit di una riduzione: ambiti ridotti (scope_changed) o connessioni chiuse. Mai un errore
+        verso il chiamante: lo stato e gia committato."""
+        try:
+            if engine is None:
+                return
+            async with contesto.transazione_async(engine, sessione) as conn:
+                attore = await identita.carica_attore_corrente(conn, sessione, account_id)
+            valuta = None if attore is None else (lambda ambito: permessi.ambito_consentito(attore, ambito))
+            await hub.rivaluta_account(sessione.tenant_id, account_id, valuta)
+        except Exception as exc:
+            osservabilita.log().warning("permessi.rivaluta_ws_fallita", errore=exc.__class__.__name__)
 
     @app.get(
         "/api/v1/eventi",
@@ -251,9 +286,9 @@ def create_app(
     ) -> PaginaEventi:
         """Recupero dopo una riconnessione: eventi dell'ambito con id maggiore del cursore."""
         sessione = sessione_da_header(authorization)
-        if not await account_attivo(sessione):
+        if sessione.account_id is not None and await attore_attuale(sessione) is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "ticket non valido")
-        if not autorizzazione.consentito(sessione, ambito):
+        if not await ambito_ammesso(sessione, ambito):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "ambito non autorizzato")
         if engine is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database non configurato")
@@ -358,6 +393,11 @@ def create_app(
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
         return servizio_account
 
+    def permessi_o_503() -> permessi_servizio.ServizioPermessi:
+        if servizio_permessi is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_permessi
+
     # Le annotazioni sono stringhe (from __future__): FastAPI le risolve nel modulo, non fra i locali.
     # Per questo la dipendenza e il valore predefinito e non un alias di Annotated.
     identita_tenant = Depends(sessione_tenant)
@@ -439,6 +479,10 @@ def create_app(
         versione = account.versione_da_if_match(if_match)
         modificato = await servizio.modifica(sessione, account_id, dati, versione)
         con_etag(response, modificato)
+        if (
+            dati.site_ids is not None
+        ):  # le sedi tolte riducono gli ambiti: i WebSocket dell'account si rivalutano
+            await rivaluta_ws(sessione, account_id)
         return modificato
 
     async def cambia_stato(
@@ -510,6 +554,74 @@ def create_app(
         """Disattivazione con motivo: terminale, conserva lo storico."""
         return await cambia_stato(sessione, account_id, account.Azione.DISATTIVA, motivo, response, if_match)
 
+    # --- Permessi individuali e deleghe (W-SEC-001; solo la Direzione) ---
+
+    def con_etag_versione(response: Response, versione: int) -> None:
+        response.headers["ETag"] = f'"{versione}"'
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/permissions",
+        response_model=permessi.VistaPermessi,
+        tags=["permessi"],
+        operation_id="permessi_lettura",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def permessi_lettura(
+        account_id: uuid.UUID,
+        response: Response,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> permessi.VistaPermessi:
+        """Permessi di base del ruolo, eccezioni e deleghe attive di un account, limitati alle sedi del D."""
+        vista = await permessi_o_503().leggi(sessione, account_id)
+        con_etag_versione(response, vista.version)
+        return vista
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/permission-exceptions",
+        response_model=permessi.VistaPermessi,
+        tags=["permessi"],
+        operation_id="permessi_eccezioni_sostituisci",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def permessi_eccezioni_sostituisci(
+        account_id: uuid.UUID,
+        dati: permessi.SostituisciEccezioni,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> permessi.VistaPermessi:
+        """Sostituisce l'insieme delle eccezioni attive (solo deny: DEC-32); If-Match obbligatorio."""
+        servizio = permessi_o_503()
+        versione = account.versione_da_if_match(if_match)
+        esito = await servizio.sostituisci_eccezioni(sessione, account_id, dati, versione)
+        con_etag_versione(response, esito.vista.version)
+        if esito.ridotto:  # dopo il commit: ambiti dei WebSocket ridotti
+            await rivaluta_ws(sessione, account_id)
+        return esito.vista
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/delegations",
+        response_model=permessi.VistaPermessi,
+        tags=["permessi"],
+        operation_id="permessi_deleghe_sostituisci",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def permessi_deleghe_sostituisci(
+        account_id: uuid.UUID,
+        dati: permessi.SostituisciDeleghe,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> permessi.VistaPermessi:
+        """Sostituisce l'insieme delle deleghe attive (GDPR e configurazione, per sede, solo ad A)."""
+        servizio = permessi_o_503()
+        versione = account.versione_da_if_match(if_match)
+        esito = await servizio.sostituisci_deleghe(sessione, account_id, dati, versione)
+        con_etag_versione(response, esito.vista.version)
+        if esito.ridotto:
+            await rivaluta_ws(sessione, account_id)
+        return esito.vista
+
     @app.websocket("/api/v1/ws")
     async def ws(websocket: WebSocket) -> None:
         """WebSocket (HCM-08 API-023): ticket nell'URL, Origin verificato, sottoscrizioni autorizzate."""
@@ -518,7 +630,7 @@ def create_app(
         if (origine is not None and origine not in settings.origini_ws) or sessione is None:
             await websocket.close(code=1008)
             return
-        if not await account_attivo(sessione):
+        if sessione.account_id is not None and await attore_attuale(sessione) is None:
             await websocket.close(code=1008)
             return
         await websocket.accept()
@@ -530,7 +642,7 @@ def create_app(
                 if msg.get("tipo") == "unsubscribe":
                     c.ambiti.pop(ambito, None)
                     continue
-                if msg.get("tipo") != "subscribe" or not autorizzazione.consentito(sessione, ambito):
+                if msg.get("tipo") != "subscribe" or not await ambito_ammesso(sessione, ambito):
                     await websocket.send_json({"kind": "error", "codice": "sottoscrizione_rifiutata"})
                     continue
                 dopo = msg.get("dopo")
