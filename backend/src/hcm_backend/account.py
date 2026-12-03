@@ -1,0 +1,776 @@
+"""Gestione account (W-SEC-002; REQ-SEC-002, CA-SEC-002-01; HCM-04 SEC-POL-006/007, HCM-08 API-006).
+
+Regole (funzione pura `autorizza`, tabella di verita, default nega):
+- D gestisce D, A, O; A gestisce A e O (mai D, nemmeno crearli); O non gestisce nessuno.
+- Gli ambiti (sedi) assegnati e gli account gestiti stanno dentro gli ambiti attivi dell'attore. Una modifica
+  o un cambio di stato ha effetti globali sull'account: se l'account ha sedi fuori dall'ambito dell'attore la
+  richiesta e negata (403) anche su account multisede. D e limitato ai propri ambiti (provvisorio restrittivo,
+  API-TBD-03).
+- Un account fuori dall'ambito dell'attore non esiste per lui: assente dall'elenco e 404 su id.
+- Nessuna auto-escalation: nessuno cambia il proprio ambito o riattiva se stesso; il ruolo non cambia mai.
+- Non si sospende ne disattiva se stessi, ne l'ultimo D attivo (409), con lock sulle righe D per la gara.
+- Transizioni: in_attesa o attivo -> sospeso o disattivato; sospeso -> attivo (in_attesa se la password
+  temporanea non e mai stata cambiata) o disattivato; disattivato e terminale. in_attesa -> attivo solo al
+  primo cambio password (W-SEC-003).
+
+Identita e tenant: il tenant del percorso si confronta con l'identita, il contesto RLS arriva solo da
+`contesto.transazione_async` con la sessione. Ruolo, stato e ambiti dell'attore si rileggono dal database a
+ogni richiesta (`identita.carica_attore`): una sospensione ha effetto subito.
+
+Password temporanea (TBD-22 provvisorio): generata con `secrets`, 20 caratteri senza ambigui, hash Argon2id,
+valida 72 ore; mostrata una sola volta nella risposta di creazione, mai in log, eccezioni, audit o storico.
+Nessun invito automatico (REQ-SEC-002).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import secrets
+import unicodedata
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from typing import Annotated, Literal, Protocol
+
+from argon2 import extract_parameters
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from hcm_backend import audit, contesto, errori, identita, osservabilita, password
+from hcm_backend.identita import AMMINISTRATIVO, DIREZIONE, OPERATORE, Attore
+from hcm_backend.realtime import Sessione
+
+# TBD-22 provvisorio: validita della password temporanea (HCM-04 TBD-22, API-TBD-02), da confermare.
+VALIDITA_PASSWORD_TEMPORANEA = timedelta(hours=72)
+LUNGHEZZA_PASSWORD_TEMPORANEA = 20
+# Senza caratteri ambigui (I, l, O, 0, 1): la password si detta o si copia a mano.
+ALFABETO_PASSWORD_TEMPORANEA = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"  # noqa: S105
+LIMITE_PAGINA = 100
+_USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{2,63}")
+_IF_MATCH = re.compile(r'(?:W/)?"?(\d{1,18})"?')
+_CODICE_MOTIVO = r"^[a-z][a-z_]{2,39}$"
+
+Orologio = Callable[[], datetime]
+
+
+def adesso_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+# --- Errori di dominio (mappati su problem+json in main) ----------------------------------------
+
+
+class ErroreAccount(Exception):
+    """Errore di dominio con stato HTTP e voce stabile: nessun testo libero, nessun dato in ingresso."""
+
+    status = 500
+    voce: tuple[str, str] | None = None
+
+
+class NonAutenticato(ErroreAccount):
+    status = 401
+
+
+class NonConsentito(ErroreAccount):
+    status = 403
+
+
+class NonTrovato(ErroreAccount):
+    status = 404
+
+
+class ConflittoRisorsa(ErroreAccount):
+    status = 409
+
+
+class TransizioneNonValida(ErroreAccount):
+    status = 409
+    voce = errori.TRANSIZIONE_NON_VALIDA
+
+
+class VersioneDiversa(ErroreAccount):
+    status = 412
+
+
+class PrecondizioneRichiesta(ErroreAccount):
+    status = 428
+
+
+class AnalisiImpattiFallita(ErroreAccount):
+    status = 503
+
+
+# --- Normalizzazione dello username -------------------------------------------------------------
+
+
+def normalizza_username(valore: str) -> str:
+    """NFKC, minuscolo con casefold, poi solo `[a-z0-9._-]` di 3-64 caratteri, iniziale alfanumerica.
+
+    Prima si normalizza, poi si valida: `ALICE`, `alice` e la forma a larghezza piena coincidono (stesso
+    account), mentre spazi, maiuscole residue e caratteri non ASCII dopo la normalizzazione sono rifiutati.
+    """
+    n = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", valore).casefold())
+    if not _USERNAME.fullmatch(n):
+        raise ValueError("username non ammesso")
+    return n
+
+
+# --- Regole chi-gestisce-chi --------------------------------------------------------------------
+
+
+class Azione(StrEnum):
+    CREA = "create"
+    MODIFICA = "update"
+    SOSPENDI = "suspend"
+    RIATTIVA = "reactivate"
+    DISATTIVA = "deactivate"
+
+
+_GESTIBILI: dict[str, frozenset[str]] = {
+    DIREZIONE: frozenset({DIREZIONE, AMMINISTRATIVO, OPERATORE}),
+    AMMINISTRATIVO: frozenset({AMMINISTRATIVO, OPERATORE}),
+    OPERATORE: frozenset(),
+}
+
+
+def autorizza(
+    ruolo_attore: str,
+    azione: Azione,
+    ruolo_bersaglio: str,
+    *,
+    scope_attore: frozenset[uuid.UUID],
+    scope_bersaglio: frozenset[uuid.UUID],
+    stesso_account: bool = False,
+    tocca_scope: bool = False,
+) -> bool:
+    """True solo se l'azione e consentita. `scope_bersaglio` e l'insieme delle sedi coinvolte (quelle
+    dell'account, piu quelle da assegnare). Tutto cio che non e elencato e negato."""
+    if not isinstance(azione, Azione) or ruolo_bersaglio not in _GESTIBILI.get(ruolo_attore, frozenset()):
+        return False
+    if not scope_bersaglio or not scope_bersaglio <= scope_attore:
+        return False
+    if stesso_account and (
+        azione in (Azione.CREA, Azione.RIATTIVA) or (azione is Azione.MODIFICA and tocca_scope)
+    ):
+        return False
+    return True
+
+
+def prossimo_stato(azione: Azione, stato: str, password_da_cambiare: bool) -> str | None:
+    """Stato di arrivo, o None se la transizione non e ammessa."""
+    if azione is Azione.SOSPENDI and stato in ("in_attesa", "attivo"):
+        return "sospeso"
+    if azione is Azione.DISATTIVA and stato in ("in_attesa", "attivo", "sospeso"):
+        return "disattivato"
+    if azione is Azione.RIATTIVA and stato == "sospeso":
+        return "in_attesa" if password_da_cambiare else "attivo"
+    return None
+
+
+# --- Password temporanea ------------------------------------------------------------------------
+
+
+def genera_password_temporanea() -> str:
+    return "".join(secrets.choice(ALFABETO_PASSWORD_TEMPORANEA) for _ in range(LUNGHEZZA_PASSWORD_TEMPORANEA))
+
+
+@dataclass(frozen=True)
+class StatoCredenziale:
+    must_change: bool
+    temp_expires_at: datetime | None
+
+
+def credenziale_utilizzabile(cred: StatoCredenziale, adesso: datetime) -> bool:
+    """Una password temporanea vale fino alla scadenza inclusa; senza scadenza e da cambiare si nega.
+
+    L'applicazione al login arriva con W-SEC-003: qui c'e la regola, provata a 72 h esatte e a 72 h + 1 s.
+    """
+    if not cred.must_change:
+        return True
+    return cred.temp_expires_at is not None and adesso <= cred.temp_expires_at
+
+
+def parametri_algoritmo(hash_salvato: str) -> str:
+    p = extract_parameters(hash_salvato)
+    return f"argon2id;v={p.version};t={p.time_cost};m={p.memory_cost};p={p.parallelism}"
+
+
+# --- Modelli di ingresso e uscita ---------------------------------------------------------------
+
+Ruolo = Literal["direzione", "amministrativo", "operatore"]
+Stato = Literal["in_attesa", "attivo", "sospeso", "disattivato"]
+
+
+def _nome_visualizzato(v: str) -> str:
+    v = v.strip()
+    if not v or any(unicodedata.category(c).startswith("C") for c in v):
+        raise ValueError("nome non ammesso")
+    return v
+
+
+class CreaAccount(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(max_length=128)
+    display_name: str = Field(min_length=1, max_length=120)
+    role_code: Ruolo
+    site_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+
+    @field_validator("username")
+    @classmethod
+    def _username(cls, v: str) -> str:
+        return normalizza_username(v)
+
+    @field_validator("display_name")
+    @classmethod
+    def _nome(cls, v: str) -> str:
+        return _nome_visualizzato(v)
+
+
+class ModificaAccount(BaseModel):
+    """`role_code` e dichiarato solo per rifiutarlo (403): il ruolo non cambia mai. Campi ignoti: 422."""
+
+    model_config = ConfigDict(extra="forbid")
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    site_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=50)
+    role_code: str | None = Field(
+        default=None, description="Immutabile: se presente la richiesta e rifiutata (403)"
+    )
+
+    @field_validator("display_name")
+    @classmethod
+    def _nome(cls, v: str | None) -> str | None:
+        return None if v is None else _nome_visualizzato(v)
+
+    @model_validator(mode="after")
+    def _almeno_un_campo(self) -> ModificaAccount:
+        if self.display_name is None and self.site_ids is None and self.role_code is None:
+            raise ValueError("nessun campo da modificare")
+        return self
+
+
+class MotivoStato(BaseModel):
+    """Motivo obbligatorio di sospensione e disattivazione: codice (catalogo: API-TBD-01) e nota."""
+
+    model_config = ConfigDict(extra="forbid")
+    reason_code: Annotated[str, Field(pattern=_CODICE_MOTIVO)]
+    reason_note: str | None = Field(default=None, max_length=500)
+
+
+class Impatto(BaseModel):
+    """Elemento impattato dalla sospensione (visite da riassegnare: M06). Solo riferimenti opachi."""
+
+    tipo: str = Field(max_length=40)
+    riferimento_id: uuid.UUID
+
+
+class AccountPubblico(BaseModel):
+    """Proiezione dell'account: mai credenziali, mai revisione di autenticazione."""
+
+    id: uuid.UUID
+    username: str
+    display_name: str
+    role_code: Ruolo
+    status: Stato
+    site_ids: list[uuid.UUID]
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class PaginaAccount(BaseModel):
+    items: list[AccountPubblico]
+    next_cursor: uuid.UUID | None
+    as_of: datetime
+
+
+class CreazioneAccount(BaseModel):
+    account: AccountPubblico
+    password_temporanea: str
+    temp_expires_at: datetime
+
+
+class EsitoStato(BaseModel):
+    account: AccountPubblico
+    impatti: list[Impatto]
+
+
+class AnalisiImpattiSospensione(Protocol):
+    """Aggancio per le visite impattate (M06). Eseguita nella stessa transazione dello stato."""
+
+    async def analizza(
+        self, conn: AsyncConnection, tenant_id: uuid.UUID, account_id: uuid.UUID
+    ) -> list[Impatto]: ...
+
+
+class NessunaVisita:
+    """Predefinita finche le visite non esistono (M06): nessun impatto."""
+
+    async def analizza(
+        self, conn: AsyncConnection, tenant_id: uuid.UUID, account_id: uuid.UUID
+    ) -> list[Impatto]:
+        return []
+
+
+def versione_da_if_match(valore: str | None) -> int:
+    """`If-Match: "3"` (o W/"3", o 3). Assente o illeggibile: 428. `*` non e ammesso."""
+    m = _IF_MATCH.fullmatch((valore or "").strip())
+    if not m:
+        raise PrecondizioneRichiesta
+    return int(m.group(1))
+
+
+# --- Servizio -----------------------------------------------------------------------------------
+
+_COLONNE = (
+    "a.id, a.username_normalized, a.display_name, a.role_code, a.status, a.version, a.created_at, "
+    "a.updated_at, COALESCE((SELECT array_agg(s.site_id ORDER BY s.site_id) FROM account_site_scope s "
+    "WHERE s.tenant_id = a.tenant_id AND s.account_id = a.id AND s.revoked_at IS NULL), '{}') AS site_ids"
+)
+_PER_ID = text(f"SELECT {_COLONNE} FROM account a WHERE a.tenant_id = :t AND a.id = :id")  # noqa: S608
+_PER_ID_BLOCCO = text(
+    f"SELECT {_COLONNE} FROM account a WHERE a.tenant_id = :t AND a.id = :id FOR UPDATE OF a"  # noqa: S608
+)
+_ELENCO = text(
+    f"SELECT {_COLONNE} FROM account a WHERE a.tenant_id = :t "  # noqa: S608
+    "AND EXISTS (SELECT 1 FROM account_site_scope m WHERE m.tenant_id = a.tenant_id AND m.account_id = a.id "
+    "AND m.revoked_at IS NULL AND m.site_id = ANY(:mie)) "
+    "AND (CAST(:stato AS text) IS NULL OR a.status = CAST(:stato AS text)) "
+    "AND (CAST(:sede AS uuid) IS NULL OR EXISTS (SELECT 1 FROM account_site_scope f "
+    "WHERE f.tenant_id = a.tenant_id AND f.account_id = a.id AND f.revoked_at IS NULL "
+    "AND f.site_id = CAST(:sede AS uuid))) "
+    "AND (CAST(:cursore AS uuid) IS NULL OR a.id > CAST(:cursore AS uuid)) ORDER BY a.id LIMIT :limite"
+)
+_BLOCCA_DIREZIONI = text(
+    "SELECT id FROM account WHERE tenant_id = :t AND role_code = 'direzione' AND status = 'attivo' "
+    "ORDER BY id FOR UPDATE"
+)
+_CREDENZIALE = text("SELECT must_change FROM credential WHERE tenant_id = :t AND account_id = :id")
+
+
+@dataclass(frozen=True)
+class Bersaglio:
+    id: uuid.UUID
+    username: str
+    display_name: str
+    ruolo: str
+    stato: str
+    versione: int
+    creato: datetime
+    aggiornato: datetime
+    site_ids: frozenset[uuid.UUID]
+
+    @classmethod
+    def da_riga(cls, r: tuple[object, ...]) -> Bersaglio:
+        return cls(
+            id=uuid.UUID(str(r[0])),
+            username=str(r[1]),
+            display_name=str(r[2]),
+            ruolo=str(r[3]),
+            stato=str(r[4]),
+            versione=int(str(r[5])),
+            creato=r[6],  # type: ignore[arg-type]
+            aggiornato=r[7],  # type: ignore[arg-type]
+            site_ids=frozenset(r[8]),  # type: ignore[call-overload]
+        )
+
+    def pubblico(self, visibili: frozenset[uuid.UUID]) -> AccountPubblico:
+        """Solo le sedi dell'ambito dell'attore: le altre non si rivelano."""
+        return AccountPubblico(
+            id=self.id,
+            username=self.username,
+            display_name=self.display_name,
+            role_code=self.ruolo,  # type: ignore[arg-type]
+            status=self.stato,  # type: ignore[arg-type]
+            site_ids=sorted(self.site_ids & visibili),
+            version=self.versione,
+            created_at=self.creato,
+            updated_at=self.aggiornato,
+        )
+
+
+def _sede(sedi: frozenset[uuid.UUID] | set[uuid.UUID] | list[uuid.UUID]) -> uuid.UUID | None:
+    return next(iter(sedi)) if len(set(sedi)) == 1 else None
+
+
+class ServizioAccount:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        registro: audit.RegistroAudit,
+        impatti: AnalisiImpattiSospensione | None = None,
+        orologio: Orologio = adesso_utc,
+    ) -> None:
+        self.engine = engine
+        self.registro = registro
+        self.impatti: AnalisiImpattiSospensione = impatti or NessunaVisita()
+        self.orologio = orologio
+
+    # -- utilita ---------------------------------------------------------------------------------
+
+    def _audit(
+        self,
+        attore: Attore,
+        azione: str,
+        esito: audit.Esito,
+        target: uuid.UUID | None,
+        sedi: frozenset[uuid.UUID] | set[uuid.UUID] | list[uuid.UUID],
+    ) -> None:
+        self.registro.registra(
+            audit.EventoAudit(
+                action_code=f"account.{azione}",
+                actor_ref=attore.account_id,
+                target_ref=target,
+                scope_site_id=_sede(sedi),
+                outcome=esito,
+                correlation_id=osservabilita.correlazione_corrente() or "",
+            )
+        )
+
+    def _nega(
+        self,
+        attore: Attore,
+        azione: str,
+        target: uuid.UUID | None,
+        sedi: frozenset[uuid.UUID] | set[uuid.UUID] | list[uuid.UUID],
+    ) -> NonConsentito:
+        self._audit(attore, azione, "negato", target, sedi)
+        return NonConsentito()
+
+    async def _attore(self, conn: AsyncConnection, sessione: Sessione) -> Attore:
+        attore = await identita.carica_attore(conn, sessione)
+        if attore is None:
+            raise NonAutenticato  # account assente, non attivo o di altra azienda: stessa risposta
+        return attore
+
+    async def _bersaglio(
+        self, conn: AsyncConnection, attore: Attore, account_id: uuid.UUID, *, blocca: bool
+    ) -> Bersaglio:
+        riga = (
+            await conn.execute(
+                _PER_ID_BLOCCO if blocca else _PER_ID, {"t": attore.tenant_id, "id": account_id}
+            )
+        ).one_or_none()
+        if riga is None:
+            raise NonTrovato
+        b = Bersaglio.da_riga(tuple(riga))
+        if not b.site_ids & attore.site_ids:  # fuori ambito: non esiste, come un id inesistente
+            raise NonTrovato
+        return b
+
+    # -- letture ---------------------------------------------------------------------------------
+
+    async def elenca(
+        self,
+        sessione: Sessione,
+        stato: str | None,
+        sede: uuid.UUID | None,
+        cursore: uuid.UUID | None,
+        limite: int,
+    ) -> PaginaAccount:
+        limite = max(1, min(limite, LIMITE_PAGINA))
+        async with contesto.transazione_async(self.engine, sessione) as conn:
+            attore = await self._attore(conn, sessione)
+            if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
+                raise self._nega(attore, "list", None, set())
+            righe = (
+                await conn.execute(
+                    _ELENCO,
+                    {
+                        "t": attore.tenant_id,
+                        "mie": sorted(attore.site_ids),
+                        "stato": stato,
+                        "sede": sede,
+                        "cursore": cursore,
+                        "limite": limite + 1,
+                    },
+                )
+            ).all()
+        self._audit(attore, "list", "consentito", None, set())
+        elementi = [Bersaglio.da_riga(tuple(r)) for r in righe]
+        pagina = elementi[:limite]
+        return PaginaAccount(
+            items=[b.pubblico(attore.site_ids) for b in pagina],
+            next_cursor=pagina[-1].id if len(elementi) > limite else None,
+            as_of=self.orologio(),
+        )
+
+    async def leggi(self, sessione: Sessione, account_id: uuid.UUID) -> AccountPubblico:
+        async with contesto.transazione_async(self.engine, sessione) as conn:
+            attore = await self._attore(conn, sessione)
+            if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
+                raise self._nega(attore, "read", None, set())
+            b = await self._bersaglio(conn, attore, account_id, blocca=False)
+        self._audit(attore, "read", "consentito", b.id, b.site_ids & attore.site_ids)
+        return b.pubblico(attore.site_ids)
+
+    # -- creazione -------------------------------------------------------------------------------
+
+    async def crea(self, sessione: Sessione, dati: CreaAccount) -> CreazioneAccount:
+        sedi = frozenset(dati.site_ids)
+        in_chiaro = genera_password_temporanea()
+        adesso = self.orologio()
+        scade = adesso + VALIDITA_PASSWORD_TEMPORANEA
+        nuovo = uuid.uuid4()
+        async with contesto.transazione_async(self.engine, sessione) as conn:
+            attore = await self._attore(conn, sessione)
+            if not autorizza(
+                attore.ruolo, Azione.CREA, dati.role_code, scope_attore=attore.site_ids, scope_bersaglio=sedi
+            ):
+                raise self._nega(attore, "create", None, sedi)
+            hash_password = await asyncio.to_thread(password.calcola_hash, in_chiaro)
+            p = {"t": attore.tenant_id, "id": nuovo, "now": adesso, "actor": attore.account_id}
+            try:
+                await conn.execute(
+                    text(
+                        "INSERT INTO account (id, tenant_id, username_normalized, display_name, "
+                        "role_code, status, created_at, created_by, updated_at, updated_by) "
+                        "VALUES (:id, :t, :u, :n, :r, 'in_attesa', :now, :actor, :now, :actor)"
+                    ),
+                    {**p, "u": dati.username, "n": dati.display_name, "r": dati.role_code},
+                )
+            except IntegrityError as exc:
+                if (
+                    getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+                    == "account_tenant_username_key"
+                ):
+                    raise ConflittoRisorsa from None  # non si riflette lo username
+                raise
+            for sede in sorted(sedi):
+                await conn.execute(
+                    text(
+                        "INSERT INTO account_site_scope "
+                        "(tenant_id, account_id, site_id, granted_at, granted_by) "
+                        "VALUES (:t, :id, :s, :now, :actor)"
+                    ),
+                    {**p, "s": sede},
+                )
+            await conn.execute(
+                text(
+                    "INSERT INTO credential (tenant_id, account_id, password_hash, algorithm_params, "
+                    "must_change, temp_expires_at, changed_at) VALUES (:t, :id, :h, :alg, true, :scade, :now)"
+                ),
+                {**p, "h": hash_password, "alg": parametri_algoritmo(hash_password), "scade": scade},
+            )
+            await self._evento(conn, attore, nuovo, None, "in_attesa", "creazione", None, adesso)
+        self._audit(attore, "create", "consentito", nuovo, sedi)
+        b = Bersaglio(
+            nuovo, dati.username, dati.display_name, dati.role_code, "in_attesa", 1, adesso, adesso, sedi
+        )
+        return CreazioneAccount(
+            account=b.pubblico(attore.site_ids), password_temporanea=in_chiaro, temp_expires_at=scade
+        )
+
+    async def _evento(
+        self,
+        conn: AsyncConnection,
+        attore: Attore,
+        account_id: uuid.UUID,
+        da: str | None,
+        a: str,
+        codice: str,
+        nota: str | None,
+        adesso: datetime,
+    ) -> None:
+        await conn.execute(
+            text(
+                "INSERT INTO account_status_event (tenant_id, account_id, from_status, to_status, "
+                "reason_code, reason_note, actor_account_id, recorded_at, correlation_id) "
+                "VALUES (:t, :id, :da, :a, :c, :nota, :actor, :now, :cid)"
+            ),
+            {
+                "t": attore.tenant_id,
+                "id": account_id,
+                "da": da,
+                "a": a,
+                "c": codice,
+                "nota": nota,
+                "actor": attore.account_id,
+                "now": adesso,
+                "cid": osservabilita.correlazione_corrente() or "",
+            },
+        )
+
+    # -- modifica --------------------------------------------------------------------------------
+
+    async def modifica(
+        self, sessione: Sessione, account_id: uuid.UUID, dati: ModificaAccount, versione: int
+    ) -> AccountPubblico:
+        adesso = self.orologio()
+        async with contesto.transazione_async(self.engine, sessione) as conn:
+            attore = await self._attore(conn, sessione)
+            if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
+                raise self._nega(attore, "update", None, set())
+            b = await self._bersaglio(conn, attore, account_id, blocca=True)
+            nuove = frozenset(dati.site_ids) if dati.site_ids is not None else None
+            coinvolte = b.site_ids | (nuove or frozenset())
+            consentito = autorizza(
+                attore.ruolo,
+                Azione.MODIFICA,
+                b.ruolo,
+                scope_attore=attore.site_ids,
+                scope_bersaglio=coinvolte,
+                stesso_account=b.id == attore.account_id,
+                tocca_scope=nuove is not None,
+            )
+            if not consentito or dati.role_code is not None:  # il ruolo non cambia via PATCH
+                raise self._nega(attore, "update", b.id, b.site_ids & attore.site_ids)
+            if b.versione != versione:
+                raise VersioneDiversa
+            nome = dati.display_name if dati.display_name is not None else b.display_name
+            aumento = (
+                1 if nuove is not None and nuove != b.site_ids else 0
+            )  # gli ambiti cambiano l'autorizzazione
+            nuova_versione = (
+                await conn.execute(
+                    text(
+                        "UPDATE account SET display_name = :n, version = version + 1, "
+                        "auth_revision = auth_revision + :inc, updated_at = :now, updated_by = :actor "
+                        "WHERE tenant_id = :t AND id = :id RETURNING version"
+                    ),
+                    {
+                        "n": nome,
+                        "inc": aumento,
+                        "now": adesso,
+                        "actor": attore.account_id,
+                        "t": attore.tenant_id,
+                        "id": b.id,
+                    },
+                )
+            ).scalar_one()
+            sedi_finali = b.site_ids
+            if nuove is not None:
+                sedi_finali = nuove
+                if b.site_ids - nuove:
+                    await conn.execute(
+                        text(
+                            "UPDATE account_site_scope SET revoked_at = :now, revoked_by = :actor "
+                            "WHERE tenant_id = :t AND account_id = :id AND revoked_at IS NULL "
+                            "AND site_id = ANY(:rimosse)"
+                        ),
+                        {
+                            "now": adesso,
+                            "actor": attore.account_id,
+                            "t": attore.tenant_id,
+                            "id": b.id,
+                            "rimosse": sorted(b.site_ids - nuove),
+                        },
+                    )
+                for sede in sorted(nuove - b.site_ids):
+                    await conn.execute(
+                        text(
+                            "INSERT INTO account_site_scope (tenant_id, account_id, site_id, granted_at, "
+                            "granted_by) VALUES (:t, :id, :s, :now, :actor)"
+                        ),
+                        {
+                            "t": attore.tenant_id,
+                            "id": b.id,
+                            "s": sede,
+                            "now": adesso,
+                            "actor": attore.account_id,
+                        },
+                    )
+        self._audit(attore, "update", "consentito", b.id, sedi_finali & attore.site_ids)
+        aggiornato = Bersaglio(
+            b.id, b.username, nome, b.ruolo, b.stato, int(nuova_versione), b.creato, adesso, sedi_finali
+        )
+        return aggiornato.pubblico(attore.site_ids)
+
+    # -- stati -----------------------------------------------------------------------------------
+
+    async def cambia_stato(
+        self,
+        sessione: Sessione,
+        account_id: uuid.UUID,
+        azione: Azione,
+        versione: int,
+        motivo: MotivoStato | None,
+    ) -> EsitoStato:
+        """Sospende, riattiva o disattiva in una sola transazione: stato, auth_revision, versione e storico.
+
+        Per sospendere o disattivare si bloccano prima le righe dei D attivi (ordinate: niente deadlock) e
+        solo dopo si rilegge l'attore: due richieste concorrenti non possono lasciare zero D attivi, e un
+        attore appena sospeso da un'altra richiesta e respinto (401).
+        """
+        if azione not in (Azione.SOSPENDI, Azione.RIATTIVA, Azione.DISATTIVA):
+            raise ValueError("azione di stato non valida")
+        riduce = azione is not Azione.RIATTIVA
+        adesso = self.orologio()
+        async with contesto.transazione_async(self.engine, sessione) as conn:
+            direzioni: list[uuid.UUID] = []
+            if riduce:
+                direzioni = [r[0] for r in await conn.execute(_BLOCCA_DIREZIONI, {"t": sessione.tenant_id})]
+            attore = await self._attore(conn, sessione)
+            if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
+                raise self._nega(attore, azione.value, None, set())
+            b = await self._bersaglio(conn, attore, account_id, blocca=True)
+            consentito = autorizza(
+                attore.ruolo,
+                azione,
+                b.ruolo,
+                scope_attore=attore.site_ids,
+                scope_bersaglio=b.site_ids,
+                stesso_account=b.id == attore.account_id,
+            )
+            if not consentito:
+                raise self._nega(attore, azione.value, b.id, b.site_ids & attore.site_ids)
+            if b.versione != versione:
+                raise VersioneDiversa
+            da_cambiare = True
+            if azione is Azione.RIATTIVA:
+                riga = (await conn.execute(_CREDENZIALE, {"t": attore.tenant_id, "id": b.id})).one_or_none()
+                da_cambiare = True if riga is None else bool(riga[0])  # senza credenziale: fail closed
+            nuovo = prossimo_stato(azione, b.stato, da_cambiare)
+            if nuovo is None or (riduce and b.id == attore.account_id):
+                raise TransizioneNonValida
+            if (
+                riduce
+                and b.ruolo == DIREZIONE
+                and b.stato == "attivo"
+                and not [d for d in direzioni if d != b.id]
+            ):
+                raise TransizioneNonValida  # ultimo D attivo
+            nuova_versione = (
+                await conn.execute(
+                    text(
+                        "UPDATE account SET status = :s, version = version + 1, "
+                        "auth_revision = auth_revision + 1, updated_at = :now, updated_by = :actor "
+                        "WHERE tenant_id = :t AND id = :id "
+                        "RETURNING version"
+                    ),
+                    {
+                        "s": nuovo,
+                        "now": adesso,
+                        "actor": attore.account_id,
+                        "t": attore.tenant_id,
+                        "id": b.id,
+                    },
+                )
+            ).scalar_one()
+            codice = motivo.reason_code if motivo else "riattivazione"
+            nota = motivo.reason_note if motivo else None
+            await self._evento(conn, attore, b.id, b.stato, nuovo, codice, nota, adesso)
+            impatti: list[Impatto] = []
+            if riduce:
+                try:
+                    impatti = list(await self.impatti.analizza(conn, attore.tenant_id, b.id))
+                except Exception as exc:  # annulla tutta la transazione: nulla cambia, nulla si cancella
+                    osservabilita.log().warning("account.impatti_falliti", errore=exc.__class__.__name__)
+                    raise AnalisiImpattiFallita from None
+        self._audit(attore, azione.value, "consentito", b.id, b.site_ids & attore.site_ids)
+        aggiornato = Bersaglio(
+            b.id,
+            b.username,
+            b.display_name,
+            b.ruolo,
+            nuovo,
+            int(nuova_versione),
+            b.creato,
+            adesso,
+            b.site_ids,
+        )
+        return EsitoStato(account=aggiornato.pubblico(attore.site_ids), impatti=impatti)

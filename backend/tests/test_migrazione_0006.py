@@ -79,5 +79,5 @@ def test_downgrade_conserva_i_dati_e_ripristina_la_struttura(base: str) -> None:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
         c.execute("DELETE FROM tec_allegato WHERE tenant_id = %s", (tenant,))  # cascata sull'indice
         c.commit()
-    migrate.run(base, "upgrade", "head")
+    migrate.run(base, "upgrade", "0006")
     assert versione(base) == "0006"
