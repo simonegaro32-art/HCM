@@ -201,7 +201,7 @@ Il titolare ha scelto "Come dice il progetto" (DEC-31, 2026-12-03): `tenant_id` 
 | I6 lock prima del controllo di ruolo | si legge l'attore, si respinge chi non è D/A, poi lock sui D e rilettura | `test_i6_*` (un O non attende il lock; un D sì) |
 | I7 stato della verifica | riga di stato: verifica parziale | questa tabella |
 | M1 nomi dei campi extra nel 422 | sempre `sconosciuto` | `test_422_problem_json_senza_valori` |
-| M2 422 prima del 401 | ora l'identità è una dipendenza risolta prima del corpo: 401, mai 422, senza ticket valido | `test_senza_autenticatore_ogni_rotta_tenant_e_401` |
+| M2 422 prima del 401 | l'identità è una dipendenza risolta prima del corpo. Restava un varco: FastAPI valida JSON e formato del percorso prima delle dipendenze, quindi JSON malformato o `tenant_id` non UUID davano 422 anche senza ticket. Chiuso in W-SEC-001 (m1) dal gestore `prima_della_validazione` in `main.py`: senza ticket valido 401; con ticket valido e `tenant_id` malformato 404 uniforme con audit `tenant_diverso`; nessun accesso al DB; il parametro resta `uuid` nel contratto. Limite noto: con ticket valido, tenant altrui e JSON malformato la risposta è ancora 422 (nessun dato dell'altra azienda esce) | `test_senza_autenticatore_ogni_rotta_tenant_e_401`, `test_m1_*` |
 | M3 OpenAPI | `If-Match` required, 503 documentato, `ETag` e `Location`; `role_code` fuori dallo schema ma ancora 403 esplicito | `test_m3_*` |
 | M4 PATCH su disattivato | 409 `transizione_non_valida` | `test_m4_*` |
 | M5 trigger | `account_site_scope` ammette solo la revoca; `version` e `auth_revision` non diminuiscono | `test_trigger_ambiti_solo_revoca_e_versioni_monotone` |

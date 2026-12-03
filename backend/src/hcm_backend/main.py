@@ -28,6 +28,8 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -47,6 +49,16 @@ from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
 from hcm_backend.config import Settings
 
 API_TITLE = "HomeCare Management API"
+# operation_id -> codice azione dell'audit per le rotte sotto /api/v1/tenants/ (codici fissi, mai input).
+AZIONI_AUDIT = {
+    "account_elenco": "account.list",
+    "account_crea": "account.create",
+    "account_dettaglio": "account.read",
+    "account_modifica": "account.update",
+    "account_sospendi": "account.suspend",
+    "account_riattiva": "account.reactivate",
+    "account_disattiva": "account.deactivate",
+}
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
     403: {"model": errori.Problema, "description": "Operazione non consentita"},
@@ -128,8 +140,6 @@ def create_app(
 
     app = FastAPI(title=API_TITLE, version=__version__, lifespan=lifespan)
     app.state.engine = engine  # per le prove (conteggio delle query), mai usato dai gestori
-    errori.installa(app)
-
     ritoccato: list[bool] = []
 
     def openapi_contratto() -> dict[str, Any]:
@@ -294,15 +304,21 @@ def create_app(
 
     # --- Gestione account (W-SEC-002; HCM-08 API-006): il tenant del percorso si confronta con l'identita ---
 
-    azioni_audit = {
-        "account_elenco": "list",
-        "account_crea": "create",
-        "account_dettaglio": "read",
-        "account_modifica": "update",
-        "account_sospendi": "suspend",
-        "account_riattiva": "reactivate",
-        "account_disattiva": "deactivate",
-    }
+    def registra_tenant_diverso(request: Request, sessione: realtime.Sessione, attore: uuid.UUID) -> None:
+        """Audit di una richiesta con tenant del percorso diverso o malformato (404 uniforme)."""
+        operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
+        registro.registra(
+            audit.EventoAudit(
+                action_code=AZIONI_AUDIT.get(operazione, f"account.{operazione}"),
+                actor_ref=attore,
+                tenant_ref=sessione.tenant_id,  # dall'identita, mai dal percorso
+                target_ref=None,
+                scope_site_id=None,
+                outcome="negato",
+                correlation_id=osservabilita.correlazione_corrente() or "",
+                reason_code="tenant_diverso",
+            )
+        )
 
     def sessione_tenant(
         request: Request, tenant_id: uuid.UUID, authorization: Annotated[str | None, Header()] = None
@@ -313,21 +329,29 @@ def create_app(
         if sessione.account_id is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
         if sessione.tenant_id != tenant_id:  # diverso = non disponibile, prima di ogni accesso al database
-            operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
-            registro.registra(
-                audit.EventoAudit(
-                    action_code=f"account.{azioni_audit.get(operazione, operazione)}",
-                    actor_ref=sessione.account_id,
-                    tenant_ref=sessione.tenant_id,  # dall'identita, mai dal percorso
-                    target_ref=None,
-                    scope_site_id=None,
-                    outcome="negato",
-                    correlation_id=osservabilita.correlazione_corrente() or "",
-                    reason_code="tenant_diverso",
-                )
-            )
+            registra_tenant_diverso(request, sessione, sessione.account_id)
             raise HTTPException(status.HTTP_404_NOT_FOUND)
         return sessione
+
+    def prima_della_validazione(request: Request, exc: RequestValidationError) -> JSONResponse | None:
+        """Identita prima della validazione sotto `/api/v1/tenants/` (minore m1).
+
+        FastAPI valida corpo e formato del percorso prima delle dipendenze: senza questo gestore un JSON
+        malformato o un `tenant_id` non UUID darebbero 422 anche senza ticket. Qui: nessun ticket valido
+        -> 401; ticket valido e `tenant_id` malformato -> 404 uniforme con audit `tenant_diverso`. Nessun
+        accesso al database."""
+        if not request.url.path.startswith("/api/v1/tenants/"):
+            return None
+        ticket = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
+        sessione = autorizzazione.verifica_ticket(ticket) if ticket else None
+        if sessione is None or sessione.account_id is None:
+            return errori.risposta(request, status.HTTP_401_UNAUTHORIZED)
+        if any(tuple(e["loc"][:2]) == ("path", "tenant_id") for e in exc.errors()):
+            registra_tenant_diverso(request, sessione, sessione.account_id)
+            return errori.risposta(request, status.HTTP_404_NOT_FOUND)
+        return None
+
+    errori.installa(app, prima_della_validazione)
 
     def servizio_o_503() -> account.ServizioAccount:
         if servizio_account is None:
