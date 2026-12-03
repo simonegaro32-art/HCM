@@ -28,7 +28,15 @@ SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
 AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
 yes | "$SDKM" --licenses >/dev/null || true
 "$SDKM" --install "emulator" "platform-tools" "$IMMAGINE" >/dev/null
-echo no | "$AVDM" create avd -n hcm -k "$IMMAGINE" -d pixel_6 --force
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | "$AVDM" create avd -n hcm -k "$IMMAGINE" -d pixel_6 -p "$ANDROID_AVD_HOME/hcm.avd" --force
+# Gli avdmanager meno recenti possono scrivere l'indice hcm.ini altrove: lo si scrive dove l'emulatore cerca.
+if [ ! -f "$ANDROID_AVD_HOME/hcm.ini" ]; then
+  timeout 60 find "$HOME" "$ANDROID_HOME" -name hcm.ini 2>/dev/null | head -5 || true
+  printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/hcm.avd\ntarget=android-%s\n' \
+    "$ANDROID_AVD_HOME/hcm.avd" "$API" > "$ANDROID_AVD_HOME/hcm.ini"
+fi
+ls -la "$ANDROID_AVD_HOME" "$ANDROID_AVD_HOME/hcm.avd" | head -20
 "$ANDROID_HOME/emulator/emulator" -list-avds
 ADB="$ANDROID_HOME/platform-tools/adb"
 
