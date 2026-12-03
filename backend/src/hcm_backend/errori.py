@@ -2,10 +2,12 @@
 
 Il 422 di validazione (W-SEC-002) e problem+json con `field_errors`: solo nome del campo e codice
 dell'errore, mai il valore ricevuto (il 422 predefinito di FastAPI lo rifletterebbe); i campi non previsti
-sono sempre "sconosciuto". Sulle rotte degli account l'identita (ticket e tenant del percorso) e una
-dipendenza
-risolta prima del corpo: senza ticket valido si ha 401, mai 422. Altrove la validazione puo precedere
-l'identita (nessun dato esce, il corpo non contiene valori). Gli errori imprevisti (500) hanno corpo
+sono sempre "sconosciuto". Sotto `/api/v1/tenants/` l'identita viene prima della validazione: l'identita
+(ticket e tenant del percorso) e una dipendenza risolta prima del corpo, e per gli errori che FastAPI
+produce prima di ogni dipendenza (JSON malformato, `tenant_id` non UUID) il gestore `prima` di `main`
+risponde 401 senza ticket valido e 404 uniforme (con audit) se il `tenant_id` del percorso e malformato
+(W-SEC-001, minore m1). Altrove la validazione puo precedere l'identita (nessun dato esce, il corpo non
+contiene valori). Gli errori imprevisti (500) hanno corpo
 fisso e si registra la sola classe dell'eccezione (mai testo o parametri SQL). Le rotte degli account
 documentano i corpi problem+json nel contratto OpenAPI; le rotte precedenti restano come prima.
 
@@ -17,6 +19,7 @@ correlation ID: nessun metadato, nessun dettaglio dell'eccezione, nessun identif
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 import structlog
@@ -107,7 +110,13 @@ def risposta(
     )
 
 
-def installa(app: FastAPI) -> None:
+PrimaDellaValidazione = Callable[[Request, RequestValidationError], JSONResponse | None]
+
+
+def installa(app: FastAPI, prima: PrimaDellaValidazione | None = None) -> None:
+    """Installa i gestori. `prima` (facoltativo) vede l'errore di validazione prima della risposta 422 e puo
+    sostituirla (identita prima della validazione); se restituisce None si risponde con il 422 consueto."""
+
     @app.exception_handler(StarletteHTTPException)
     async def http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         # Il testo dell'eccezione non esce mai: solo status e codice stabile.
@@ -115,6 +124,8 @@ def installa(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validazione(request: Request, exc: RequestValidationError) -> JSONResponse:
+        if prima is not None and (sostitutiva := prima(request, exc)) is not None:
+            return sostitutiva
         # Solo nome del campo e codice: il valore ricevuto e il testo dell'errore non escono mai.
         campi = [
             ErroreCampo(
