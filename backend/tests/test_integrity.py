@@ -175,3 +175,47 @@ def test_tenant_does_not_leak_across_pooled_transactions(migrated: str) -> None:
     assert inside == 1
     assert after in ("", None)
     assert leaked == 0
+
+
+def test_stallo_fra_conferme_si_ripete_da_capo(monkeypatch: pytest.MonkeyPatch) -> None:
+    """40P01 fra inserimenti concorrenti: la conferma si ripete; altri errori o troppi stalli passano."""
+    from sqlalchemy.exc import DBAPIError
+
+    class Orig(Exception):
+        def __init__(self, sqlstate: str) -> None:
+            self.sqlstate = sqlstate
+
+    def errore(sqlstate: str) -> DBAPIError:
+        return DBAPIError("INSERT", {}, Orig(sqlstate))
+
+    attesa = integrity.Prenotazione(uuid.uuid4(), 1)
+    chiamate: list[int] = []
+
+    def sequenza(*esiti: object):  # type: ignore[no-untyped-def]
+        async def finta(*_: object) -> integrity.Prenotazione:
+            chiamate.append(1)
+            esito = esiti[len(chiamate) - 1]
+            if isinstance(esito, BaseException):
+                raise esito
+            assert isinstance(esito, integrity.Prenotazione)
+            return esito
+
+        return finta
+
+    args = (None, uuid.uuid4(), uuid.uuid4(), T0, T0 + H)
+    monkeypatch.setattr(integrity, "_conferma_una_volta", sequenza(errore("40P01"), errore("40P01"), attesa))
+    assert asyncio.run(integrity.conferma(*args)) == attesa  # type: ignore[arg-type]
+    assert len(chiamate) == 3
+
+    chiamate.clear()
+    monkeypatch.setattr(integrity, "_conferma_una_volta", sequenza(errore("08006")))
+    with pytest.raises(DBAPIError):
+        asyncio.run(integrity.conferma(*args))  # type: ignore[arg-type]
+    assert len(chiamate) == 1
+
+    chiamate.clear()
+    stalli = [errore("40P01")] * integrity.TENTATIVI_STALLO
+    monkeypatch.setattr(integrity, "_conferma_una_volta", sequenza(*stalli))
+    with pytest.raises(DBAPIError):
+        asyncio.run(integrity.conferma(*args))  # type: ignore[arg-type]
+    assert len(chiamate) == integrity.TENTATIVI_STALLO
