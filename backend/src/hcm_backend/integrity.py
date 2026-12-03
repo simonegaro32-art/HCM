@@ -19,6 +19,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from hcm_backend import contesto
+
 EXCLUSION_VIOLATION = "23P01"
 # Inserimenti concorrenti sullo stesso vincolo di esclusione possono andare in stallo fra loro:
 # PostgreSQL ne annulla uno con 40P01. La transazione si ripete da capo (al più TENTATIVI_STALLO volte);
@@ -42,8 +44,8 @@ class Prenotazione:
 
 
 async def imposta_tenant(conn: AsyncConnection, tenant_id: uuid.UUID) -> None:
-    """Tenant valido solo fino alla fine della transazione corrente (is_local = true)."""
-    await conn.execute(text("SELECT set_config('hcm.tenant_id', :t, true)"), {"t": str(tenant_id)})
+    """Tenant valido solo fino alla fine della transazione corrente (modulo unico `contesto`)."""
+    await contesto.imposta(conn, tenant_id)
 
 
 def _sqlstate(exc: IntegrityError) -> str | None:
@@ -68,8 +70,7 @@ async def _conferma_una_volta(
     engine: AsyncEngine, tenant_id: uuid.UUID, risorsa_id: uuid.UUID, inizio: datetime, fine: datetime
 ) -> Prenotazione:
     try:
-        async with engine.begin() as conn:
-            await imposta_tenant(conn, tenant_id)
+        async with contesto.transazione_async(engine, tenant_id) as conn:
             # Conferme sulla stessa risorsa in fila, una alla volta, fino alla fine della transazione:
             # senza, gli inserimenti concorrenti sul vincolo di esclusione si bloccano a vicenda (40P01)
             # e possono ripetersi in stallo. Il vincolo resta l'arbitro; risorse diverse non si attendono.
@@ -102,8 +103,7 @@ async def _conferma_una_volta(
 
 async def annulla(engine: AsyncEngine, tenant_id: uuid.UUID, prenotazione: Prenotazione) -> Prenotazione:
     """Annulla solo se la versione letta è ancora corrente; evento in outbox nella stessa transazione."""
-    async with engine.begin() as conn:
-        await imposta_tenant(conn, tenant_id)
+    async with contesto.transazione_async(engine, tenant_id) as conn:
         row = (
             await conn.execute(
                 text(
@@ -137,8 +137,7 @@ async def registra_indisponibilita(
 
     Le prenotazioni non vengono toccate: il conflitto va segnalato e gestito, mai risolto in silenzio.
     """
-    async with engine.begin() as conn:
-        await imposta_tenant(conn, tenant_id)
+    async with contesto.transazione_async(engine, tenant_id) as conn:
         await conn.execute(
             text(
                 "INSERT INTO tec_indisponibilita (tenant_id, risorsa_id, periodo, motivo) "
@@ -169,8 +168,7 @@ async def risorsa_libera(
     engine: AsyncEngine, tenant_id: uuid.UUID, risorsa_id: uuid.UUID, inizio: datetime, fine: datetime
 ) -> bool:
     """Lettura di disponibilità (può finire in cache). Non autorizza nulla: decide solo conferma()."""
-    async with engine.begin() as conn:
-        await imposta_tenant(conn, tenant_id)
+    async with contesto.transazione_async(engine, tenant_id) as conn:
         occupata = (
             await conn.execute(
                 text(

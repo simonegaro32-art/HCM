@@ -1,17 +1,23 @@
 """Fixture PostgreSQL reale per i test marcati `db` (W-ARC-017).
 
 HCM_PG_ADMIN_DSN: DSN amministrativo di un PostgreSQL usa e getta (CI o container locale).
-Per ogni sessione si creano due ruoli NON superutente e senza BYPASSRLS su un database nuovo: il
-migrator (proprietario, esegue le migrazioni) e l'applicazione (solo DML via `hcm_runtime`), come in
-produzione (W-SEC-014, HCM-10 INF-010). Così la RLS vale davvero e il runtime non può fare DDL.
+Per ogni sessione si creano tre ruoli NON superutente e senza BYPASSRLS su un database nuovo: il
+migrator (proprietario, esegue le migrazioni), l'applicazione (solo DML via `hcm_runtime`) e il ruolo di
+manutenzione (via `hcm_maintenance`, W-ARC-005), come in produzione (W-SEC-014, HCM-10 INF-010). Così la
+RLS vale davvero e né il runtime né la manutenzione possono fare DDL.
 Senza DSN i test `db` risultano SKIPPED = NOT_RUN; con HCM_DB_REQUIRED=1 (CI) l'assenza fa fallire.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import secrets
+import sys
+import uuid
 from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
@@ -39,6 +45,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 RUNTIME = "hcm_runtime"
+MANUTENZIONE = "hcm_maintenance"
 
 
 def _dsn(role: str, password: str, dbname: str) -> str:
@@ -50,21 +57,29 @@ def _dsn(role: str, password: str, dbname: str) -> str:
 
 
 @pytest.fixture(scope="session")
-def ruoli_db() -> Iterator[tuple[str, str]]:
-    """(DSN del migrator, DSN dell'applicazione) su un database di prova nuovo (W-SEC-014, INF-010).
+def ruoli_db() -> Iterator[tuple[str, str, str]]:
+    """(DSN del migrator, dell'applicazione, della manutenzione) su un database nuovo (W-SEC-014, INF-010).
 
     Il migrator è proprietario del database e delle tabelle, non superutente e senza BYPASSRLS.
     L'applicazione è un ruolo di login membro di `hcm_runtime`: solo DML concesso dalla migrazione 0005.
+    La manutenzione è un ruolo di login membro di `hcm_maintenance`: privilegi minimi della migrazione 0006.
     """
     assert ADMIN_DSN is not None
     suffix = secrets.token_hex(4)
-    owner, app, dbname = f"hcm_mig_{suffix}", f"hcm_app_{suffix}", f"hcm_test_{suffix}"
-    pw_owner, pw_app = secrets.token_hex(16), secrets.token_hex(16)
+    owner, app, maint = f"hcm_mig_{suffix}", f"hcm_app_{suffix}", f"hcm_mnt_{suffix}"
+    dbname = f"hcm_test_{suffix}"
+    pw_owner, pw_app, pw_maint = secrets.token_hex(16), secrets.token_hex(16), secrets.token_hex(16)
     attrs = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
     with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
         if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (RUNTIME,)).fetchone():
             admin.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOBYPASSRLS").format(sql.Identifier(RUNTIME)))
-        for role, pw, extra in ((owner, pw_owner, ""), (app, pw_app, f" IN ROLE {RUNTIME}")):
+        if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (MANUTENZIONE,)).fetchone():
+            admin.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOBYPASSRLS").format(sql.Identifier(MANUTENZIONE)))
+        for role, pw, extra in (
+            (owner, pw_owner, ""),
+            (app, pw_app, f" IN ROLE {RUNTIME}"),
+            (maint, pw_maint, f" IN ROLE {MANUTENZIONE}"),
+        ):
             admin.execute(
                 sql.SQL(f"CREATE ROLE {{}} {attrs} PASSWORD {{}}{extra}").format(
                     sql.Identifier(role), sql.Literal(pw)
@@ -74,21 +89,72 @@ def ruoli_db() -> Iterator[tuple[str, str]]:
             sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(dbname), sql.Identifier(owner))
         )
     try:
-        yield _dsn(owner, pw_owner, dbname), _dsn(app, pw_app, dbname)
+        dsn_owner = _dsn(owner, pw_owner, dbname)
+        STATO["owner_dsn"] = dsn_owner
+        yield dsn_owner, _dsn(app, pw_app, dbname), _dsn(maint, pw_maint, dbname)
     finally:
+        STATO.clear()
         with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
             admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(dbname)))
-            for role in (app, owner):
+            for role in (maint, app, owner):
                 admin.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
 
 
 @pytest.fixture(scope="session")
-def owner_dsn(ruoli_db: tuple[str, str]) -> str:
+def owner_dsn(ruoli_db: tuple[str, str, str]) -> str:
     """DSN del migrator: solo per eseguire le migrazioni, mai per le richieste."""
     return ruoli_db[0]
 
 
 @pytest.fixture(scope="session")
-def app_dsn(ruoli_db: tuple[str, str]) -> str:
+def app_dsn(ruoli_db: tuple[str, str, str]) -> str:
     """DSN del ruolo applicativo: niente DDL, non proprietario, soggetto alla RLS."""
     return ruoli_db[1]
+
+
+@pytest.fixture(scope="session")
+def maint_dsn(ruoli_db: tuple[str, str, str]) -> str:
+    """DSN del ruolo di manutenzione: NOBYPASSRLS, nessun DDL, legge solo l'elenco dei tenant (W-ARC-005)."""
+    return ruoli_db[2]
+
+
+STATO: dict[str, str] = {}
+
+
+def nuovo_tenant(
+    id_: uuid.UUID | None = None, code: str | None = None, nome: str = "Azienda sintetica"
+) -> uuid.UUID:
+    """Registra un tenant sintetico nel database di prova (come farebbe il provisioning, col migrator).
+
+    Dalla migrazione 0006 ogni `tenant_id` ha una FK verso `tenant`: i test non usano più UUID liberi.
+    Va chiamata a schema migrato, dentro i test o le fixture di un modulo che ha eseguito `upgrade`.
+    """
+    tenant = id_ or uuid.uuid4()
+    with psycopg.connect(STATO["owner_dsn"], autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO tenant (id, code, name) VALUES (%s, %s, %s)",
+            (tenant, code or f"t-{tenant.hex[:12]}", nome),
+        )
+    return tenant
+
+
+def _carica_generatore() -> Any:
+    """Generatore sintetico di `tests/fixtures/` (fuori dal pacchetto backend): caricato per percorso."""
+    percorso = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "sintetici.py"
+    spec = importlib.util.spec_from_file_location("hcm_sintetici", percorso)
+    assert spec is not None and spec.loader is not None
+    modulo = importlib.util.module_from_spec(spec)
+    sys.modules["hcm_sintetici"] = modulo  # serve ai dataclass con annotazioni rimandate
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+sintetici: Any = _carica_generatore()
+
+
+def carica_aziende(owner_dsn: str) -> Any:
+    """Carica nel database di prova le 2 aziende e 4 sedi del generatore sintetico; restituisce il dataset."""
+    dataset = sintetici.genera()
+    with psycopg.connect(owner_dsn) as conn:
+        sintetici.carica(conn, dataset)
+    return dataset

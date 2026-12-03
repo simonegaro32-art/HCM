@@ -13,6 +13,7 @@ import psycopg
 import pytest
 
 from hcm_backend import migrate
+from tests.conftest import nuovo_tenant
 
 pytestmark = pytest.mark.db
 
@@ -59,7 +60,7 @@ def test_runtime_cannot_run_migrations(migrated: str) -> None:
 
 
 def test_rls_applies_to_runtime(migrated: str) -> None:
-    a, b = uuid.uuid4(), uuid.uuid4()
+    a, b = nuovo_tenant(), nuovo_tenant()
     with psycopg.connect(migrated) as conn:
         for tenant in (a, b):
             with conn.transaction():
