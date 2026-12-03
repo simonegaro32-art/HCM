@@ -9,6 +9,9 @@ Regole (funzione pura `autorizza`, tabella di verita, default nega):
 - Un account fuori dall'ambito dell'attore non esiste per lui: assente dall'elenco e 404 su id.
 - Nessuna auto-escalation: nessuno cambia il proprio ambito o riattiva se stesso; il ruolo non cambia mai.
 - Non si sospende ne disattiva se stessi, ne l'ultimo D attivo (409), con lock sulle righe D per la gara.
+  Regola provvisoria: HCM-08:84 lascia "proprieta account e ultimo D" da formalizzare prima del rilascio.
+- L'elenco mostra gli account gestibili (A non vede i D); un account multisede coperto solo in parte
+  resta visibile ma non gestibile.
 - Transizioni: in_attesa o attivo -> sospeso o disattivato; sospeso -> attivo (in_attesa se la password
   temporanea non e mai stata cambiata) o disattivato; disattivato e terminale. in_attesa -> attivo solo al
   primo cambio password (W-SEC-003).
@@ -38,6 +41,7 @@ from typing import Annotated, Literal, Protocol
 
 from argon2 import extract_parameters
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -164,6 +168,24 @@ def autorizza(
     return True
 
 
+def motivo_negazione(
+    ruolo_attore: str,
+    ruolo_bersaglio: str,
+    scope_attore: frozenset[uuid.UUID],
+    scope_bersaglio: frozenset[uuid.UUID] | set[uuid.UUID],
+    stesso_account: bool,
+    tocca_scope: bool = False,
+) -> str:
+    """Codice fisso del motivo di una negazione (audit): mai testo libero."""
+    if ruolo_bersaglio not in _GESTIBILI.get(ruolo_attore, frozenset()):
+        return "ruolo_non_consentito"
+    if not scope_bersaglio or not scope_bersaglio <= scope_attore:
+        return "ambito_insufficiente"
+    if stesso_account:
+        return "auto_escalation"
+    return "ambito_insufficiente" if tocca_scope else "non_consentito"
+
+
 def prossimo_stato(azione: Azione, stato: str, password_da_cambiare: bool) -> str | None:
     """Stato di arrivo, o None se la transizione non e ammessa."""
     if azione is Azione.SOSPENDI and stato in ("in_attesa", "attivo"):
@@ -240,9 +262,9 @@ class ModificaAccount(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_name: str | None = Field(default=None, min_length=1, max_length=120)
     site_ids: list[uuid.UUID] | None = Field(default=None, min_length=1, max_length=50)
-    role_code: str | None = Field(
-        default=None, description="Immutabile: se presente la richiesta e rifiutata (403)"
-    )
+    # Fuori dal contratto OpenAPI (SkipJsonSchema) ma validato: se presente la richiesta e rifiutata con 403
+    # esplicito (il ruolo non cambia mai); un campo del tutto sconosciuto resta 422.
+    role_code: SkipJsonSchema[str | None] = None
 
     @field_validator("display_name")
     @classmethod
@@ -262,6 +284,13 @@ class MotivoStato(BaseModel):
     model_config = ConfigDict(extra="forbid")
     reason_code: Annotated[str, Field(pattern=_CODICE_MOTIVO)]
     reason_note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("reason_note")
+    @classmethod
+    def _nota(cls, v: str | None) -> str | None:
+        if v is not None and any(unicodedata.category(c).startswith("C") for c in v):
+            raise ValueError("nota non ammessa")  # niente caratteri di controllo (log e storico)
+        return v
 
 
 class Impatto(BaseModel):
@@ -336,12 +365,12 @@ _COLONNE = (
 )
 _PER_ID = text(f"SELECT {_COLONNE} FROM account a WHERE a.tenant_id = :t AND a.id = :id")  # noqa: S608
 _PER_ID_BLOCCO = text(
-    f"SELECT {_COLONNE} FROM account a WHERE a.tenant_id = :t AND a.id = :id FOR UPDATE OF a"  # noqa: S608
+    f"SELECT {_COLONNE} FROM account a WHERE a.tenant_id = :t AND a.id = :id FOR NO KEY UPDATE OF a"  # noqa: S608
 )
 _ELENCO = text(
     f"SELECT {_COLONNE} FROM account a WHERE a.tenant_id = :t "  # noqa: S608
     "AND EXISTS (SELECT 1 FROM account_site_scope m WHERE m.tenant_id = a.tenant_id AND m.account_id = a.id "
-    "AND m.revoked_at IS NULL AND m.site_id = ANY(:mie)) "
+    "AND m.revoked_at IS NULL AND m.site_id = ANY(:mie)) AND a.role_code = ANY(:ruoli) "
     "AND (CAST(:stato AS text) IS NULL OR a.status = CAST(:stato AS text)) "
     "AND (CAST(:sede AS uuid) IS NULL OR EXISTS (SELECT 1 FROM account_site_scope f "
     "WHERE f.tenant_id = a.tenant_id AND f.account_id = a.id AND f.revoked_at IS NULL "
@@ -350,7 +379,7 @@ _ELENCO = text(
 )
 _BLOCCA_DIREZIONI = text(
     "SELECT id FROM account WHERE tenant_id = :t AND role_code = 'direzione' AND status = 'attivo' "
-    "ORDER BY id FOR UPDATE"
+    "ORDER BY id FOR NO KEY UPDATE"
 )
 _CREDENZIALE = text("SELECT must_change FROM credential WHERE tenant_id = :t AND account_id = :id")
 
@@ -422,6 +451,7 @@ class ServizioAccount:
         esito: audit.Esito,
         target: uuid.UUID | None,
         sedi: frozenset[uuid.UUID] | set[uuid.UUID] | list[uuid.UUID],
+        motivo: str = "",
     ) -> None:
         self.registro.registra(
             audit.EventoAudit(
@@ -431,6 +461,7 @@ class ServizioAccount:
                 scope_site_id=_sede(sedi),
                 outcome=esito,
                 correlation_id=osservabilita.correlazione_corrente() or "",
+                reason_code=motivo,
             )
         )
 
@@ -440,8 +471,9 @@ class ServizioAccount:
         azione: str,
         target: uuid.UUID | None,
         sedi: frozenset[uuid.UUID] | set[uuid.UUID] | list[uuid.UUID],
+        motivo: str,
     ) -> NonConsentito:
-        self._audit(attore, azione, "negato", target, sedi)
+        self._audit(attore, azione, "negato", target, sedi, motivo)
         return NonConsentito()
 
     async def _attore(self, conn: AsyncConnection, sessione: Sessione) -> Attore:
@@ -451,7 +483,7 @@ class ServizioAccount:
         return attore
 
     async def _bersaglio(
-        self, conn: AsyncConnection, attore: Attore, account_id: uuid.UUID, *, blocca: bool
+        self, conn: AsyncConnection, attore: Attore, account_id: uuid.UUID, azione: str, *, blocca: bool
     ) -> Bersaglio:
         riga = (
             await conn.execute(
@@ -462,6 +494,7 @@ class ServizioAccount:
             raise NonTrovato
         b = Bersaglio.da_riga(tuple(riga))
         if not b.site_ids & attore.site_ids:  # fuori ambito: non esiste, come un id inesistente
+            self._audit(attore, azione, "negato", b.id, set(), "bersaglio_fuori_ambito")
             raise NonTrovato
         return b
 
@@ -479,13 +512,18 @@ class ServizioAccount:
         async with contesto.transazione_async(self.engine, sessione) as conn:
             attore = await self._attore(conn, sessione)
             if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
-                raise self._nega(attore, "list", None, set())
+                raise self._nega(attore, "list", None, set(), "ruolo_non_consentito")
+            if sede is not None and sede not in attore.site_ids:
+                # Filtro su una sede fuori ambito: pagina vuota, indistinguibile da una sede senza account.
+                self._audit(attore, "list", "consentito", None, set())
+                return PaginaAccount(items=[], next_cursor=None, as_of=self.orologio())
             righe = (
                 await conn.execute(
                     _ELENCO,
                     {
                         "t": attore.tenant_id,
                         "mie": sorted(attore.site_ids),
+                        "ruoli": sorted(_GESTIBILI[attore.ruolo]),  # solo gli account gestibili (API-006)
                         "stato": stato,
                         "sede": sede,
                         "cursore": cursore,
@@ -506,8 +544,8 @@ class ServizioAccount:
         async with contesto.transazione_async(self.engine, sessione) as conn:
             attore = await self._attore(conn, sessione)
             if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
-                raise self._nega(attore, "read", None, set())
-            b = await self._bersaglio(conn, attore, account_id, blocca=False)
+                raise self._nega(attore, "read", None, set(), "ruolo_non_consentito")
+            b = await self._bersaglio(conn, attore, account_id, "read", blocca=False)
         self._audit(attore, "read", "consentito", b.id, b.site_ids & attore.site_ids)
         return b.pubblico(attore.site_ids)
 
@@ -524,7 +562,13 @@ class ServizioAccount:
             if not autorizza(
                 attore.ruolo, Azione.CREA, dati.role_code, scope_attore=attore.site_ids, scope_bersaglio=sedi
             ):
-                raise self._nega(attore, "create", None, sedi)
+                raise self._nega(
+                    attore,
+                    "create",
+                    None,
+                    sedi,
+                    motivo_negazione(attore.ruolo, dati.role_code, attore.site_ids, sedi, False),
+                )
             hash_password = await asyncio.to_thread(password.calcola_hash, in_chiaro)
             p = {"t": attore.tenant_id, "id": nuovo, "now": adesso, "actor": attore.account_id}
             try:
@@ -607,8 +651,8 @@ class ServizioAccount:
         async with contesto.transazione_async(self.engine, sessione) as conn:
             attore = await self._attore(conn, sessione)
             if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
-                raise self._nega(attore, "update", None, set())
-            b = await self._bersaglio(conn, attore, account_id, blocca=True)
+                raise self._nega(attore, "update", None, set(), "ruolo_non_consentito")
+            b = await self._bersaglio(conn, attore, account_id, "update", blocca=True)
             nuove = frozenset(dati.site_ids) if dati.site_ids is not None else None
             coinvolte = b.site_ids | (nuove or frozenset())
             consentito = autorizza(
@@ -620,10 +664,22 @@ class ServizioAccount:
                 stesso_account=b.id == attore.account_id,
                 tocca_scope=nuove is not None,
             )
-            if not consentito or dati.role_code is not None:  # il ruolo non cambia via PATCH
-                raise self._nega(attore, "update", b.id, b.site_ids & attore.site_ids)
+            if not consentito:
+                motivo = motivo_negazione(
+                    attore.ruolo,
+                    b.ruolo,
+                    attore.site_ids,
+                    coinvolte,
+                    b.id == attore.account_id,
+                    nuove is not None,
+                )
+                raise self._nega(attore, "update", b.id, b.site_ids & attore.site_ids, motivo)
+            if dati.role_code is not None:  # il ruolo non cambia via PATCH
+                raise self._nega(attore, "update", b.id, b.site_ids & attore.site_ids, "ruolo_immutabile")
             if b.versione != versione:
                 raise VersioneDiversa
+            if b.stato == "disattivato":
+                raise TransizioneNonValida  # terminale: nemmeno l'anagrafica cambia
             nome = dati.display_name if dati.display_name is not None else b.display_name
             aumento = (
                 1 if nuove is not None and nuove != b.site_ids else 0
@@ -704,13 +760,17 @@ class ServizioAccount:
         riduce = azione is not Azione.RIATTIVA
         adesso = self.orologio()
         async with contesto.transazione_async(self.engine, sessione) as conn:
+            # Prima si legge l'attore senza lock e si respinge chi non e D o A: un O non prende alcun lock.
+            attore = await self._attore(conn, sessione)
+            if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
+                raise self._nega(attore, azione.value, None, set(), "ruolo_non_consentito")
             direzioni: list[uuid.UUID] = []
             if riduce:
                 direzioni = [r[0] for r in await conn.execute(_BLOCCA_DIREZIONI, {"t": sessione.tenant_id})]
-            attore = await self._attore(conn, sessione)
-            if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
-                raise self._nega(attore, azione.value, None, set())
-            b = await self._bersaglio(conn, attore, account_id, blocca=True)
+                attore = await self._attore(conn, sessione)  # rilettura dopo il lock: stato aggiornato
+                if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
+                    raise self._nega(attore, azione.value, None, set(), "ruolo_non_consentito")
+            b = await self._bersaglio(conn, attore, account_id, azione.value, blocca=True)
             consentito = autorizza(
                 attore.ruolo,
                 azione,
@@ -720,7 +780,10 @@ class ServizioAccount:
                 stesso_account=b.id == attore.account_id,
             )
             if not consentito:
-                raise self._nega(attore, azione.value, b.id, b.site_ids & attore.site_ids)
+                motivo_neg = motivo_negazione(
+                    attore.ruolo, b.ruolo, attore.site_ids, b.site_ids, b.id == attore.account_id
+                )
+                raise self._nega(attore, azione.value, b.id, b.site_ids & attore.site_ids, motivo_neg)
             if b.versione != versione:
                 raise VersioneDiversa
             da_cambiare = True

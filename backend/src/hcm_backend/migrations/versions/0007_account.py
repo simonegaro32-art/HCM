@@ -14,8 +14,8 @@ REQ-SEC-002, HCM-07 DAT-003 (FK composte), DAT-019 (RLS fail closed); HCM-04 SEC
 - Esclusi (altri pacchetti): operator_id (M05), email verificata (W-SEC-005), eccezioni di permesso e deleghe
   (W-SEC-001), TOTP, sessioni, dispositivi (W-SEC-003/004).
 
-Rollback: `downgrade` elimina le quattro tabelle e quindi gli account e il loro storico: solo su ambienti di
-prova o dopo un backup. Nessuna tabella precedente e toccata.
+Rollback: `downgrade` elimina le quattro tabelle e le due funzioni dei trigger e quindi gli account e il loro
+storico: solo su ambienti di prova o dopo un backup. Nessuna tabella precedente e toccata.
 
 Revision ID: 0007
 Revises: 0006
@@ -85,6 +85,9 @@ def upgrade() -> None:
             IF OLD.status = 'disattivato' AND NEW.status <> 'disattivato' THEN
                 RAISE EXCEPTION 'account: disattivato e terminale' USING ERRCODE = '23514';
             END IF;
+            IF NEW.version < OLD.version OR NEW.auth_revision < OLD.auth_revision THEN
+                RAISE EXCEPTION 'account: version e auth_revision non diminuiscono' USING ERRCODE = '23514';
+            END IF;
             RETURN NEW;
         END
         $$
@@ -124,6 +127,29 @@ def upgrade() -> None:
         "ON account_site_scope (tenant_id, account_id, site_id) WHERE revoked_at IS NULL"
     )
     _protezione("account_site_scope")
+    # Un ambito si revoca (revoked_at e revoked_by da NULL a un valore) e basta: nessun'altra colonna cambia
+    # e una revoca non si modifica ne si annulla.
+    op.execute(
+        """
+        CREATE FUNCTION account_site_scope_invarianti() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF OLD.revoked_at IS NOT NULL
+               OR NEW.revoked_at IS NULL OR NEW.revoked_by IS NULL
+               OR (NEW.id, NEW.tenant_id, NEW.account_id, NEW.site_id, NEW.granted_at, NEW.granted_by)
+                  IS DISTINCT FROM
+                  (OLD.id, OLD.tenant_id, OLD.account_id, OLD.site_id, OLD.granted_at, OLD.granted_by)
+            THEN
+                RAISE EXCEPTION 'account_site_scope: solo la revoca e ammessa' USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER account_site_scope_invarianti BEFORE UPDATE ON account_site_scope "
+        "FOR EACH ROW EXECUTE FUNCTION account_site_scope_invarianti()"
+    )
 
     op.execute(
         """
@@ -181,6 +207,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("DROP TABLE account_status_event")
     op.execute("DROP TABLE credential")
-    op.execute("DROP TABLE account_site_scope")
+    op.execute("DROP TABLE account_site_scope")  # elimina anche il trigger
+    op.execute("DROP FUNCTION account_site_scope_invarianti()")
     op.execute("DROP TABLE account")  # elimina anche il trigger
     op.execute("DROP FUNCTION account_invarianti()")
