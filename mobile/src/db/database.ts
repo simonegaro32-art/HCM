@@ -13,6 +13,9 @@ export interface DatabaseAperto {
  * Apre il DB locale cifrato (SQLCipher, plugin expo-sqlite useSQLCipher).
  * Fallisce chiuso: se SQLCipher non è attivo o la chiave è sbagliata, l'app
  * non usa un DB in chiaro.
+ *
+ * Ogni query deve passare da questa connessione: una connessione nuova
+ * (useNewConnection, withExclusiveTransactionAsync) non ha la chiave.
  */
 export async function apriDatabase(nome = "hcm.db"): Promise<DatabaseAperto> {
   const db = await SQLite.openDatabaseAsync(nome);
@@ -38,9 +41,11 @@ async function migra(db: SQLite.SQLiteDatabase): Promise<void> {
   for (let versione = attuale; versione < MIGRAZIONI.length; versione += 1) {
     const sql = MIGRAZIONI[versione];
     if (sql === undefined) break;
-    await db.withExclusiveTransactionAsync(async (tx) => {
-      await tx.execAsync(sql);
-      await tx.execAsync(`PRAGMA user_version = ${versione + 1};`);
+    // Stessa connessione, già aperta con la chiave. withExclusiveTransactionAsync apre invece una
+    // connessione nuova senza PRAGMA key, che su un file cifrato fallisce con "file is not a database".
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(sql);
+      await db.execAsync(`PRAGMA user_version = ${versione + 1};`);
     });
   }
 }

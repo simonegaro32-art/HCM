@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Prova dell'APK su emulatore Android in CI (W-ARC-004, CA-ARC-004-01, ARCH-VAL-024):
+# installa l'APK standalone, apre l'app (DB cifrato), registra un'operazione offline,
+# chiude l'app e la riapre: l'operazione deve essere ancora in coda.
+# Uso: scripts/ci/android_emulatore.sh <apk>
+set -euo pipefail
+APK="$1"
+API=34
+IMMAGINE="system-images;android-${API};google_apis;x86_64"
+PACCHETTO="it.hcm.mobile"
+QUI="$(cd "$(dirname "$0")" && pwd)"
+
+# KVM per l'emulatore accelerato sul runner Linux.
+echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+AVDM="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+yes | "$SDKM" --licenses >/dev/null || true
+"$SDKM" --install "emulator" "platform-tools" "$IMMAGINE" >/dev/null
+echo no | "$AVDM" create avd -n hcm -k "$IMMAGINE" -d pixel_6 --force >/dev/null
+ADB="$ANDROID_HOME/platform-tools/adb"
+
+"$ANDROID_HOME/emulator/emulator" -avd hcm -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+  -camera-back none -camera-front none >/tmp/emulatore.log 2>&1 &
+"$ADB" wait-for-device
+for _ in $(seq 1 120); do
+  [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+  sleep 2
+done
+[ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = "1" ] || { tail -50 /tmp/emulatore.log; echo "emulatore non avviato"; exit 1; }
+"$ADB" shell settings put global window_animation_scale 0
+"$ADB" shell settings put global transition_animation_scale 0
+"$ADB" shell settings put global animator_duration_scale 0
+
+"$ADB" install -r "$APK"
+"$ADB" logcat -c
+ui() { python3 "$QUI/android_ui.py" "$ADB" "$@"; }
+
+avvia() {
+  "$ADB" shell am force-stop "$PACCHETTO"
+  "$ADB" shell monkey -p "$PACCHETTO" -c android.intent.category.LAUNCHER 1 >/dev/null
+}
+
+esito=0
+{
+  avvia
+  ui attendi "Database locale cifrato (SQLCipher" 60
+  ui attendi "Operazioni in attesa di invio: 0" 10
+  ui tocca "Registra evento di prova"
+  ui attendi "Operazioni in attesa di invio: 1" 10
+  ui tocca "Sincronizza"
+  ui attendi "le operazioni restano in coda" 10
+  # Riavvio dell'app: la coda è nel DB cifrato e deve sopravvivere.
+  avvia
+  ui attendi "Database locale cifrato (SQLCipher" 60
+  ui attendi "Operazioni in attesa di invio: 1" 10
+  ui tocca "Vedi la coda"
+  ui attendi "prova · in_attesa · tentativi 1" 10
+} || esito=$?
+
+if [ "$esito" -ne 0 ]; then
+  echo "--- logcat (errori) ---"
+  "$ADB" logcat -d '*:E' | tail -80
+fi
+# Il file del DB non deve essere leggibile come SQLite in chiaro.
+intestazione="$("$ADB" shell run-as "$PACCHETTO" sh -c 'head -c 15 files/SQLite/hcm.db' 2>/dev/null | tr -d '\0' || true)"
+if [ "$intestazione" = "SQLite format 3" ]; then
+  echo "DB in chiaro sul dispositivo"; esito=1
+fi
+"$ADB" emu kill >/dev/null 2>&1 || true
+exit "$esito"
