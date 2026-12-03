@@ -23,8 +23,12 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-ARC-012 Osservabilità | [#28](https://github.com/simonegaro32-art/hcm/issues/28) | IMPLEMENTED (PR #29, unita dal titolare: 2 librerie, 2 immagini) | PASS nel perimetro M02 (CI PR #29) |
 | 4 | W-ARC-011 Cache selettiva | [#30](https://github.com/simonegaro32-art/hcm/issues/30) | IMPLEMENTED (PR #31, unita dall'agente, DEC-14) | PASS nel perimetro M02 (CI PR #31) |
 | 4 | W-ARC-016 Adattatori integrazioni | [#32](https://github.com/simonegaro32-art/hcm/issues/32) | IMPLEMENTED (PR #33, unita dall'agente, DEC-14) | PASS nel perimetro M02 (CI PR #33) |
-| 4 | W-ARC-008 Aggiornamenti in tempo reale | [#34](https://github.com/simonegaro32-art/hcm/issues/34) | IN_REVIEW | NOT_RUN (locale PASS) |
-| 4–6 | Altri 5 W | — | NOT_STARTED | NOT_RUN |
+| 4 | W-ARC-008 Aggiornamenti in tempo reale | [#34](https://github.com/simonegaro32-art/hcm/issues/34) | IMPLEMENTED (PR #35) | PASS nel perimetro M02 (CI PR #35) |
+| 5 | W-ARC-010 Allegati | [#36](https://github.com/simonegaro32-art/hcm/issues/36) | IMPLEMENTED (PR #37) | PASS nel perimetro M02 (CI PR #37) |
+| 5 | W-SEC-014 Cifratura e segreti | [#38](https://github.com/simonegaro32-art/hcm/issues/38) | IMPLEMENTED (PR #39) | PASS nel perimetro M02 (CI PR #39) |
+| 5 | W-SEC-013 Backup e ripristino | [#40](https://github.com/simonegaro32-art/hcm/issues/40) | IMPLEMENTED (PR #41) | PASS nel perimetro M02 (CI PR #41) |
+| 6 | W-ARC-003 Scheletro hub web | [#42](https://github.com/simonegaro32-art/hcm/issues/42) | IMPLEMENTED (PR #43, unita dall'agente, DEC-20) | PASS nel perimetro M02 (CI PR #43) |
+| 6 | W-ARC-004 Scheletro app Android | [#44](https://github.com/simonegaro32-art/hcm/issues/44) | IN_PROGRESS | NOT_RUN |
 
 ## Controllo di sicurezza delle librerie, 2026-12-02
 
@@ -677,3 +681,47 @@ Hub: tipi strict OK, 5 test unitari passati, build con la pagina in un pezzo sep
 | Libreria UI, routing, gestione delle query, design system | Nessuna schermata prima di M04 | M04 |
 | Login e ticket reali, permessi per ruolo e sede | Account in M03 | M03 |
 | Servire la SPA dietro lo stesso dominio dell'API (CSP, intestazioni) | Edge e hosting di staging | Staging |
+
+## W-ARC-004 — piano (hcm-plan)
+
+```yaml
+stato: READY
+work_key: W-ARC-004
+requisiti: [REQ-ARC-004]
+accettazione: [CA-ARC-004-01]
+riferimenti:
+  - HCM-02 REQ-ARC-004 (React Native/TypeScript/Expo, APK autonomo, DB locale cifrato, REST HTTPS, sync offline; Expo Go solo demo; cloud Expo a pagamento non obbligatorio)
+  - HCM-05 ARCH-VAL-011 (eventi offline da due dispositivi, ACK persi, duplicati: una sola applicazione per ID, niente sovrascritture silenti)
+  - HCM-05 ARCH-VAL-024 (build standalone, cache cifrata, pendenti preservati)
+  - DEC-19 (solo Android ora, APK installato direttamente, codice compatibile iOS)
+perimetro_scrittura: [mobile/, scripts/ci/, scripts/check_dependency_registry.py, tests/harness/, .github/workflows/ci.yml, project/dependencies.toml, docs/m02/, HANDOFF.md]
+prove_previste:
+  - coda offline (vitest): ordine, attesa esponenziale limitata, ACK perso con reinvio dello stesso ID e una sola applicazione, due dispositivi con duplicati, conflitto conservato con motivo e mai reinviato da solo, risposta parziale, pendenti dopo riavvio, invii sovrapposti, lotto
+  - chiave del DB: 256 bit casuali, solo esadecimale nel PRAGMA (prova negativa con iniezione)
+  - CI: TypeScript strict, test, firme e licenze di ogni pacchetto, npm audit; prebuild dal modello fissato; Gradle verificato con SHA-256; SQLCipher attivo e allowBackup=false nel progetto generato; APK release standalone (JS incorporato, senza Expo Go) come artefatto
+  - sul telefono del titolare: installazione, apertura del DB cifrato, navigazione, operazioni in coda conservate dopo chiusura dell'app (TBD-23)
+tbd_bloccanti: []
+rischi:
+  - vulnerabilità note negli strumenti di build di Expo (cross-spawn, minimatch, terser, node-forge): correzioni uscite dopo la data limite di 2 settimane. Scelta del titolare (scheda 2026-12-02): "Eccezioni con scadenza". Registro project/npm_audit_eccezioni.toml (5 avvisi, scadenza 2026-12-20), controllo scripts/check_npm_audit.py: avviso nuovo, eccezione scaduta, oltre 31 giorni, su dipendenza diretta o non più necessaria = CI rossa; l'hub web resta senza eccezioni
+  - React Navigation senza provenienza npm firmata: registrata con firmata = false
+  - il server non ha ancora l'endpoint di sincronizzazione: la coda resta locale fino ai pacchetti funzionali
+piano:
+  - mobile/: Expo SDK 58, React Native 0.88, TypeScript strict; React Navigation native-stack; expo-sqlite con useSQLCipher; chiave da 256 bit in expo-secure-store (Keystore, solo questo dispositivo); allowBackup=false
+  - coda di sincronizzazione in TypeScript puro con archivio iniettato (SQLite cifrato sul telefono, memoria nei test)
+  - prebuild.mjs: progetto Android generato dal modello expo-template-bare-minimum fissato nel lockfile
+  - registro: voci npm per nome e versione (react 19.3.0 per l'app, 19.3.1 per l'hub), package.json di mobile controllato; licenze 0BSD, Unlicense, CC-BY-4.0 (solo dati) ammesse
+  - CI: job android-build con APK come artefatto per 14 giorni
+```
+
+Niente mappe Google: servono una chiave e un accordo con Google (TBD-25, decisione del titolare); arrivano con le schermate delle visite.
+
+### Residui attesi
+
+| Parte | Motivo | Quando |
+|---|---|---|
+| Endpoint di sincronizzazione sul server con deduplica per ID | Arriva con i dati delle visite | M04 e seguenti |
+| Chiave di firma vera dell'APK (custodita dal titolare) e aggiornamento firmato con pendenti preservati (ARCH-VAL-024 completo) | Distribuzione ai dispositivi (DEC-19) | Prima dell'uso con operatori |
+| Mappe Google | Chiave e termini Google (TBD-25) | Con le schermate delle visite |
+| Verifica delle dipendenze Gradle/Maven (checksum per artefatto) | Oggi verificati solo wrapper e distribuzione Gradle | Prima della distribuzione |
+| iOS | DEC-19 | Dopo la v1 |
+| Aggiornare Expo e togliere le 5 eccezioni npm audit | Correzioni ammesse quando hanno 2 settimane (4-13 dicembre) | Entro il 2026-12-20, altrimenti la CI diventa rossa |

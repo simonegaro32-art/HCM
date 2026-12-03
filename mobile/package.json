@@ -1,0 +1,35 @@
+{
+  "name": "hcm-mobile",
+  "private": true,
+  "version": "0.0.0",
+  "description": "App Android HCM (W-ARC-004): Expo + React Native + TypeScript, DB locale cifrato, sync offline",
+  "main": "index.ts",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "verifica-tipi": "tsc --noEmit -p .",
+    "test": "vitest run",
+    "prebuild": "node prebuild.mjs"
+  },
+  "dependencies": {
+    "@react-navigation/native": "7.5.1",
+    "@react-navigation/native-stack": "7.21.0",
+    "expo": "58.0.25",
+    "expo-crypto": "58.0.8",
+    "expo-network": "58.0.5",
+    "expo-secure-store": "58.0.3",
+    "expo-sqlite": "58.0.17",
+    "expo-status-bar": "58.0.5",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "5.11.1",
+    "react-native-screens": "4.30.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "expo-template-bare-minimum": "58.0.34",
+    "typescript": "5.9.3",
+    "vitest": "5.1.0"
+  }
+}
