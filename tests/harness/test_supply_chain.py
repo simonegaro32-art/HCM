@@ -37,6 +37,8 @@ def fake(files, provenance, score):
 
 @pytest.fixture
 def net(monkeypatch):
+    monkeypatch.setattr(scs, "SCORECARD_ATTESA_404", 0)
+
     def setup(files=("a.whl", "a.tar.gz"), provenance=None, score=7.0):
         monkeypatch.setattr(scs, "get_json", fake(files, provenance or {}, score))
 
@@ -83,3 +85,28 @@ def test_network_error_fails_closed(monkeypatch):
     monkeypatch.setattr(scs, "get_json", boom)
     errs, _ = scs.run(ENTRY, 5.0)
     assert errs and "non eseguito" in errs[0]
+
+
+def test_scorecard_404_intermittente_si_riprova(monkeypatch):
+    """L'API di Scorecard a volte risponde 404 per un repository con punteggio: si riprova."""
+    monkeypatch.setattr(scs, "SCORECARD_ATTESA_404", 0)
+    chiamate = []
+
+    def get_json(url):
+        if "securityscorecards" in url:
+            chiamate.append(url)
+            if len(chiamate) < scs.SCORECARD_TENTATIVI_404:
+                raise scs.NotFound(url)
+            return {"score": 7.0}
+        return fake(("a.whl",), {}, 7.0)(url)
+
+    monkeypatch.setattr(scs, "get_json", get_json)
+    errs, notes = scs.run(ENTRY, 5.0)
+    assert errs == [] and any("Scorecard 7.0" in n for n in notes)
+    assert len(chiamate) == scs.SCORECARD_TENTATIVI_404
+
+
+def test_scorecard_sempre_assente_resta_errore(net):
+    net(score=None)
+    errs, _ = scs.run(ENTRY, 5.0)
+    assert any("assente" in e for e in errs)

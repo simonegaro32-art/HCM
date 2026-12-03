@@ -21,6 +21,7 @@ import concurrent.futures as cf
 import json
 import sys
 import tomllib
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,6 +29,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 UA = {"Accept": "application/json", "User-Agent": "hcm-supply-chain-check"}
+
+
+SCORECARD_TENTATIVI_404 = 4
+SCORECARD_ATTESA_404 = 10.0
 
 
 class NotFound(Exception):
@@ -108,10 +113,17 @@ def check_provenance_npm(e: dict) -> tuple[list[str], list[str]]:
 
 def check_scorecard(e: dict, minimum: float) -> tuple[list[str], list[str]]:
     repo = e["repository"]
-    try:
-        score = get_json(f"https://api.securityscorecards.dev/projects/{repo}").get("score")
-    except NotFound:
-        score = None
+    # L'API di Scorecard a volte risponde 404 per un repository che ha un punteggio (osservato il
+    # 2026-12-03 su certifi e vite-plugin-react, presenti il giorno prima): si riprova prima di
+    # dichiararlo assente. Se resta assente, serve comunque l'eccezione: la soglia non cambia.
+    score = None
+    for tentativo in range(SCORECARD_TENTATIVI_404):
+        try:
+            score = get_json(f"https://api.securityscorecards.dev/projects/{repo}").get("score")
+            break
+        except NotFound:
+            if tentativo < SCORECARD_TENTATIVI_404 - 1:
+                time.sleep(SCORECARD_ATTESA_404)
     label = "assente" if score is None else f"{score:.1f}"
     if score is not None and score >= minimum:
         return [], [f"{e['nome']}: Scorecard {label}"]

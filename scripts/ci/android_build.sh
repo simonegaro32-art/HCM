@@ -21,9 +21,10 @@ echo "distributionSha256Sum=${GRADLE_BIN_SHA256}" >> "$proprieta"
 grep -qx "expo.sqlite.useSQLCipher=true" android/gradle.properties || { echo "SQLCipher non attivo"; exit 1; }
 grep -q 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml || { echo "allowBackup non disattivato"; exit 1; }
 
-# 4. APK release (JS incorporato, nessun server Metro) per i telefoni arm64. Firmato con la chiave
+# 4. APK release (JS incorporato, nessun server Metro) per telefoni ed emulatori arm64 (Mac Apple Silicon)
+#    e x86_64 (emulatore della CI). Firmato con la chiave
 #    di debug del modello: solo per prove interne; la chiave di firma vera resta del titolare (DEC-19).
 cd android
-./gradlew --no-daemon --console=plain assembleRelease -PreactNativeArchitectures=arm64-v8a
+./gradlew --no-daemon --console=plain assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
 ls -l app/build/outputs/apk/release/
 sha256sum app/build/outputs/apk/release/app-release.apk
