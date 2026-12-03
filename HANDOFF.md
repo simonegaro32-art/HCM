@@ -1,28 +1,28 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-03 ~01:15 (Roma), sessione cloud Claude Code (M02: 15/15 W unite; report G-M02 pronto, da firmare dal titolare). Record di M02: `docs/m02/README.md`.
+Ultimo aggiornamento: 2026-12-03 ~13:20 (Roma), sessione cloud Claude Code (M02 chiusa: G-M02 PASS con residui firmato dal titolare). Record di M02: `docs/m02/README.md`.
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…20). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: G-M02              # report di gate M02; W-ARC-004 unito (PR #45)
-milestone: M02
-baseline_commit: 80d94df     # main dopo PR #45
+work_key: M03-avvio          # G-M02 firmato 2026-12-03 13:17; PR #51 (prova emulatore in CI) in corso
+milestone: M03
+baseline_commit: cfc5d93     # main dopo PR #50
 branch: claude/project-thread-9k4gdd
 worktree: null
-requirements: [tutti i REQ di M02, HCM-15 §M02]
-acceptance: [criteri G-M02 HCM-15 r.115, GX-ARC-020]
-implementation_state: IMPLEMENTED   # 15/15 pacchetti W uniti con ci-ok verde
-verification_state: IN_REVIEW       # report docs/m02/G-M02_Report_Gate.md: PASS con residui proposto, firma del titolare
-changed_files: [docs/m02/G-M02_Report_Gate.md, docs/m02/Installare_APK_Android.md, docs/m02/README.md, HANDOFF.md]
+requirements: [HCM-15 §M03]
+acceptance: []
+implementation_state: NOT_STARTED
+verification_state: NOT_RUN
+changed_files: [scripts/ci/android_emulatore.sh, .github/workflows/ci.yml, docs/m02/*, HANDOFF.md]
 checks:
-  executed: [CI PR #45 tutta verde (android-build con APK), GX-ARC-020 (release rossa bloccata; merge PR #45 rifiutato con CI rossa)]
-  not_run: [prova APK sul telefono del titolare, staging (DEC-17)]
+  executed: [G-M02 firmato; CA-ARC-004-01 PASS sull'emulatore del titolare (APK PR #50)]
+  not_run: [prova su telefono Android fisico (il titolare non ne ha uno), staging (DEC-17)]
   failed: []
 blocking_tbd: []
-open_decisions: [firma G-M02 (titolare)]
-deadlines: ["2026-12-20: scadono le 5 eccezioni npm audit dell'app (project/npm_audit_eccezioni.toml): aggiornare Expo tra il 4 e il 20 dicembre"]
-next_action: "Il titolare prova l'APK (docs/m02/Installare_APK_Android.md) e firma G-M02; poi M03 (sicurezza e multitenancy): DoR e piano del primo W."
+open_decisions: []
+deadlines: ["2026-12-20: scadono le 5 eccezioni npm audit dell'app (project/npm_audit_eccezioni.toml): aggiornare Expo tra il 4 e il 20 dicembre (promemoria il 14/12)"]
+next_action: "Unire PR #51 con CI verde; poi M03: DoR e piano (hcm-plan) del primo W, un pacchetto alla volta."
 ```
 
 ## Stato M01

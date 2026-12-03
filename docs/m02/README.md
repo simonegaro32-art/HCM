@@ -10,7 +10,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | Ambiente | Solo locale e CI, nessun provider (DEC-17) |
 | Revisione baseline | 1.1, integrità OK sul commit `8d3ee5d` |
 
-Report di gate: [G-M02_Report_Gate.md](G-M02_Report_Gate.md) (da firmare dal titolare).
+Report di gate: [G-M02_Report_Gate.md](G-M02_Report_Gate.md): **PASS con residui, firmato dal titolare il 2026-12-03**.
 
 ## Pacchetti
 
