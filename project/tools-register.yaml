@@ -11,17 +11,11 @@ plugin:
     nome: pyright-lsp
     fonte: marketplace Anthropic integrato (anthropic-plugin-directory); 'claude-plugins-official' non lo contiene nella CLI 2.1.334 del cloud
     stato: REJECTED
-    motivo: revocato il 2026-12-02 (DEC-13). Strumento LSP assente e nessuna diagnostica nelle sessioni cloud (BOOT-10-11, fase B). Alternativa da valutare in M02: pyright da riga di comando in CI
+    motivo: revocato il 2026-12-02 (DEC-13). Strumento LSP assente e nessuna diagnostica nelle sessioni cloud (BOOT-10-11, fase B). Alternativa da valutare in M02, pyright da riga di comando in CI
   - id: PLG-02
     nome: typescript-lsp
     stato: CANDIDATE
     motivo: nessun codice TypeScript prima di M04
-  - id: PLG-03
-    nome: security-guidance
-    stato: CANDIDATE
-  - id: PLG-04
-    nome: pr-review-toolkit
-    stato: CANDIDATE
   - id: PLG-05
     nome: claude-security
     stato: CANDIDATE
@@ -29,6 +23,34 @@ plugin:
   - nome: superpowers
     stato: REJECTED
     motivo: si sovrappone alle skill HCM (parere del 2026-12-01)
+  # Valutazione del catalogo ufficiale del 2026-12-03 (DEC-21, scelta del titolare: "pacchetto leggero").
+  - id: PLG-03
+    nome: security-guidance
+    stato: REJECTED
+    motivo: revisione IA a ogni fine turno, consumo dell'abbonamento elevato (DEC-09), duplica /security-review integrato
+  - id: PLG-04
+    nome: pr-review-toolkit
+    stato: CANDIDATE
+    motivo: si sovrappone a /code-review integrato; i plugin del repo rischiano di non caricarsi nei thread (DEC-12). Rivalutare se le revisioni integrate non bastano
+  - nome: expo
+    stato: CANDIDATE
+    motivo: skill ufficiali del team Expo (expo-upgrade) utili per l'aggiornamento Expo entro il 2026-12-20; include un server MCP remoto, serve scheda PA-01–10 completa prima dell'uso
+  - nome: hookify
+    stato: REJECTED
+    motivo: hook privilegiati che si sovrappongono a HK-01/HK-02
+  - nome: feature-dev
+    stato: REJECTED
+    motivo: flusso che si sovrappone a hcm-plan/hcm-verify e ai subagent HCM
+  - nome: github (server MCP)
+    stato: REJECTED
+    motivo: nessun MCP ammesso; gh copre lo stesso uso
+  - nome: plugin di autori community non verificati
+    stato: REJECTED
+    motivo: nessuna verifica di provenienza paragonabile a quella delle librerie (DEC-16)
+
+strumenti_integrati:   # inclusi in Claude Code, nessuna installazione (DEC-21)
+  - {nome: /code-review, stato: ADMITTED, uso: "hcm-verify passo 3, prima di ogni PR con codice, CI o configurazione"}
+  - {nome: /security-review, stato: ADMITTED, uso: "hcm-verify passo 3, prima di ogni PR con codice, CI o configurazione"}
 
 mcp: []   # nessun server MCP ammesso
 
@@ -37,7 +59,7 @@ subagent:
   candidati: [frontend-mobile (M04), optimization (M06)]
 
 skill:
-  ammesse: [hcm-plan, hcm-verify, hcm-handoff]
+  ammesse: [hcm-plan, hcm-verify, hcm-handoff, hcm-design]   # hcm-design: DEC-22
   candidate: [hcm-implement, hcm-benchmark, hcm-release-check (M12)]
 
 hook:
