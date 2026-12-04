@@ -51,6 +51,10 @@ CODICI: dict[int, tuple[str, str]] = {
 GENERICO = ("errore_http", "Errore")
 LINK_NON_VALIDO = ("link_non_valido", "Link non valido o scaduto")
 TRANSIZIONE_NON_VALIDA = ("transizione_non_valida", "Transizione di stato non valida")
+# Accesso (W-SEC-003): un solo 401 per ogni motivo di rifiuto (utente ignoto, password errata, account non
+# attivo, password temporanea scaduta, credenziale assente, sfida non valida): nessun indizio per chi prova.
+CREDENZIALI_NON_VALIDE = ("credenziali_non_valide", "Credenziali non valide")
+PASSWORD_CORRENTE_NON_VALIDA = ("password_corrente_non_valida", "Password corrente non valida")
 _CAMPO_AMMESSO = re.compile(r"[a-z_][a-z0-9_]{0,39}")
 _CAMPI_ESCLUSI = frozenset({"body", "query", "path", "header", "cookie"})
 

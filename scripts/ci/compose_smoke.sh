@@ -31,6 +31,7 @@ printf 'HCM_ENVIRONMENT=ci-b\nHCM_DB_PASSWORD=%s\nHCM_BROKER_PASSWORD=%s\nHCM_AP
 for f in "$ENV_FILE" "$ENV_B"; do
   printf 'HCM_S3_ACCESS_KEY=%s\nHCM_S3_SECRET_KEY=%s\nHCM_FIRMA_ALLEGATI=%s\n' "$(rnd)" "$(rnd)" "$(rnd)" >> "$f"
   printf 'HCM_DB_ADMIN_PASSWORD=%s\nHCM_DB_MIGRATOR_PASSWORD=%s\nHCM_DB_BACKUP_PASSWORD=%s\n' "$(rnd)" "$(rnd)" "$(rnd)" >> "$f"
+  printf 'HCM_TICKET_CHIAVE=%s\nHCM_TOTP_CHIAVE=%s\n' "$(rnd)" "$(rnd)" >> "$f"  # 48 caratteri esadecimali ciascuna
 done
 dc() { docker compose -f "$FILE" --env-file "$ENV_FILE" "$@"; }
 psql_q() { dc exec -T db psql -U postgres -d hcm -tAc "$1"; }
@@ -147,7 +148,7 @@ grep -q '"correlation_id": "prova-smoke-0001"' <<<"$api_logs" || { echo "FAIL: c
 if grep -q '0f0f0f0f-1111' <<<"$api_logs"; then echo "FAIL: percorso con ID nei log API"; exit 1; fi
 tutti_logs="$(dc logs --no-log-prefix api worker worker-urgente metriche prometheus alertmanager)$allarmi"
 for var in HCM_DB_PASSWORD HCM_DB_ADMIN_PASSWORD HCM_DB_MIGRATOR_PASSWORD HCM_DB_BACKUP_PASSWORD HCM_BROKER_PASSWORD \
-           HCM_S3_SECRET_KEY HCM_FIRMA_ALLEGATI; do
+           HCM_S3_SECRET_KEY HCM_FIRMA_ALLEGATI HCM_TICKET_CHIAVE HCM_TOTP_CHIAVE; do
   segreto="$(grep "^$var=" "$ENV_FILE" | cut -d= -f2)"
   if grep -qF "$segreto" <<<"$tutti_logs"; then echo "FAIL: $var presente nei log o negli allarmi"; exit 1; fi
 done
