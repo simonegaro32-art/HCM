@@ -628,3 +628,38 @@ def test_login_audit_e_log_senza_username_ne_codice_ne_password(
     ):
         for traccia in (repr(log), repr(amb.banco.audit.eventi), fuori.out, fuori.err):
             assert segreto not in traccia, segreto
+
+
+def sequenza(amb: Ambiente, codice: str, n: int = 25) -> list[int]:
+    """n tentativi falliti con username diversi (il contatore dello username non scatta mai)."""
+    return [login(amb, codice, f"persona.{i}", "Sbagliata-Del-Tutto-99").status_code for i in range(n)]
+
+
+def test_limite_d_origine_uguale_per_codici_ignoti_e_attivi(
+    amb: Ambiente, schema_az: tuple[Azienda, Azienda]
+) -> None:
+    """B1 della revisione: il contatore d'origine del segnaposto non distingue gli ignoti dagli attivi."""
+    attiva, altra = schema_az
+    utente(amb.banco.owner, altra)
+    su_attiva = sequenza(amb, codice_di(attiva))
+    amb.banco.reset()
+    su_ignota = sequenza(amb, "azienda-che-non-esiste")
+    assert su_attiva == su_ignota, "stesso punto di blocco, stesse risposte"
+    assert su_ignota[:20] == [401] * 20 and set(su_ignota[20:]) == {429}, "20 liberi poi 429"
+    # Origine esaurita con un codice ignoto: un altro ignoto e un'azienda attiva rispondono uguale (401)
+    assert login(amb, "un-altro-codice-ignoto", "chiunque", "Sbagliata-Del-Tutto-99").status_code == 401
+    assert login(amb, codice_di(altra), "chiunque", "Sbagliata-Del-Tutto-99").status_code == 401
+    # ... e l'esaurimento di un codice ignoto non e un blocco generale: l'accesso vero riesce
+    _, nome = utente(amb.banco.owner, altra, username="vero.utente")
+    assert login(amb, codice_di(altra), nome, PWD).status_code == 200
+
+
+def test_origine_esaurita_su_azienda_attiva_non_cambia_le_risposte_per_gli_ignoti(
+    amb: Ambiente, schema_az: tuple[Azienda, Azienda]
+) -> None:
+    attiva, _ = schema_az
+    sequenza(amb, codice_di(attiva))
+    bloccata = login(amb, codice_di(attiva), "persona.x", "Sbagliata-Del-Tutto-99")
+    assert bloccata.status_code == 429
+    for codice in ("ignoto-uno", "ignoto-due", "!! impossibile !!", ""):
+        assert login(amb, codice, "persona.x", "Sbagliata-Del-Tutto-99").status_code == 401, codice
