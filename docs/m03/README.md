@@ -302,7 +302,7 @@ Stato: implementazione IN_REVIEW; verifica NOT_RUN finché non girano la CI (`ci
 | L13 col titolare | titolare |
 | Revoca dei WebSocket fra repliche (oggi solo la replica che serve la richiesta, più l'aumento di revisione) | W-SEC-004 |
 | Job ed esportazioni dell'utente (non esistono ancora) | M04, M10 |
-| `deny` per sede rimasto attivo dopo la rimozione della sede (deviazione sopra): conferma | revisione |
+| ~~`deny` per sede rimasto attivo dopo la rimozione della sede (deviazione sopra): conferma~~ **CHIUSO da DEC-34** (2026-12-03): i `deny` restano e tornano in vigore con la sede riassegnata; li toglie solo una Direzione con mandato su quella sede | chiuso |
 | Ticket di revisione precedente o account sospeso, tenant del percorso uguale e JSON malformato: 422 invece di 401 (nessun dato esce) | W-SEC-004 |
 | Nessuna rilettura del database a ogni consegna di evento fra repliche (la docstring ora lo dice): le altre repliche rivalutano a ogni richiesta REST, collegamento e sottoscrizione | W-SEC-004 |
 | Audit ancora su log (non protetto né append-only) | W-SEC-009 |
