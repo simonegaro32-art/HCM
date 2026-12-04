@@ -681,6 +681,17 @@ alternative = "nessuna separata: segue argon2-cffi"
 approvazione = "W-SEC-014, dipendenza di argon2-cffi, delega del titolare DEC-20"
 
 [[pacchetto]]
+nome = "cryptography"
+versione = "50.0.2"
+repository = "github.com/pyca/cryptography"
+firmata = true
+licenza = "Apache-2.0 OR BSD-3-Clause"
+ambito = "runtime"
+funzione = "AES-GCM per cifrare a riposo il segreto TOTP (W-SEC-003; HCM-04 SEC-POL-009, REQ-SEC-003)"
+alternative = "pycryptodome (BSD-2-Clause, meno diffusa); AES-GCM scritto a mano e vietato; l'HMAC del TOTP usa la libreria standard"
+approvazione = "W-SEC-003, delega del titolare DEC-20 (nuova libreria: PR di governance)"
+
+[[pacchetto]]
 nome = "cffi"
 versione = "2.1.1"
 repository = "github.com/python-cffi/cffi"
