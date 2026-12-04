@@ -173,6 +173,7 @@ class Azione(StrEnum):
     SOSPENDI = "suspend"
     RIATTIVA = "reactivate"
     DISATTIVA = "deactivate"
+    RESET_PASSWORD = "reset-password"  # noqa: S105 (nome di un'azione, non una password)
 
 
 _GESTIBILI: dict[str, frozenset[str]] = {
@@ -199,7 +200,8 @@ def autorizza(
     if not scope_bersaglio or not scope_bersaglio <= scope_attore:
         return False
     if stesso_account and (
-        azione in (Azione.CREA, Azione.RIATTIVA) or (azione is Azione.MODIFICA and tocca_scope)
+        azione in (Azione.CREA, Azione.RIATTIVA, Azione.RESET_PASSWORD)
+        or (azione is Azione.MODIFICA and tocca_scope)
     ):
         return False
     return True
@@ -363,6 +365,10 @@ class CreazioneAccount(BaseModel):
     temp_expires_at: datetime
 
 
+class ReimpostazionePassword(CreazioneAccount):
+    """Reset manuale (HCM-04 §5.3): nuova password temporanea mostrata una sola volta, come alla creazione."""
+
+
 class EsitoStato(BaseModel):
     account: AccountPubblico
     impatti: list[Impatto]
@@ -418,7 +424,11 @@ _BLOCCA_DIREZIONI = text(
     "SELECT id FROM account WHERE tenant_id = :t AND role_code = 'direzione' AND status = 'attivo' "
     "ORDER BY id FOR NO KEY UPDATE"
 )
-_CREDENZIALE = text("SELECT must_change FROM credential WHERE tenant_id = :t AND account_id = :id")
+# Le credenziali non si leggono ne si scrivono con SQL diretto: il runtime non ha privilegi sulla tabella
+# (migrazione 0009, scelta R-B); passano solo le funzioni minime, che ricavano l'azienda dal contesto.
+_CREDENZIALE = text("SELECT must_change FROM auth_cred_stato(:id)")
+_CRED_CREA = text("SELECT auth_cred_crea(:id, :h, :alg, :scade, :now)")
+_CRED_IMPOSTA = text("SELECT auth_cred_imposta(:id, :h, :alg, true, :scade, :now)")
 
 
 @dataclass(frozen=True)
@@ -736,10 +746,7 @@ class ServizioAccount:
                     {**p, "s": sede},
                 )
             await conn.execute(
-                text(
-                    "INSERT INTO credential (tenant_id, account_id, password_hash, algorithm_params, "
-                    "must_change, temp_expires_at, changed_at) VALUES (:t, :id, :h, :alg, true, :scade, :now)"
-                ),
+                _CRED_CREA,
                 {**p, "h": hash_password, "alg": parametri_algoritmo(hash_password), "scade": scade},
             )
             await self._evento(conn, attore, nuovo, None, "in_attesa", "creazione", None, adesso)
@@ -995,7 +1002,7 @@ class ServizioAccount:
                 raise VersioneDiversa("versione_diversa", b.id, b.site_ids & attore.site_ids)
             da_cambiare = True
             if azione is Azione.RIATTIVA:
-                riga = (await conn.execute(_CREDENZIALE, {"t": attore.tenant_id, "id": b.id})).one_or_none()
+                riga = (await conn.execute(_CREDENZIALE, {"id": b.id})).one_or_none()
                 da_cambiare = True if riga is None else bool(riga[0])  # senza credenziale: fail closed
             nuovo = prossimo_stato(azione, b.stato, da_cambiare)
             sedi_audit = b.site_ids & attore.site_ids
@@ -1050,3 +1057,87 @@ class ServizioAccount:
             b.site_ids,
         )
         return EsitoStato(account=aggiornato.pubblico(attore.site_ids), impatti=impatti)
+
+    # -- reset della password --------------------------------------------------------------------
+
+    async def reset_password(
+        self, sessione: Sessione, account_id: uuid.UUID, versione: int
+    ) -> ReimpostazionePassword:
+        """Reset manuale (HCM-04 §5.3, PER-008/009): nuova password temporanea, cambio obbligatorio, revoca
+        di tutte le sessioni (`auth_revision` + 1, stessa transazione). Non riattiva un account sospeso e non
+        tocca TOTP, ruolo, ambiti o deleghe; la password precedente non e mai esposta. Stesse regole di
+        autorita degli altri comandi (D su tutti, A solo account ordinari interamente gestibili, nessun
+        reset di se stessi: per quello c'e il cambio password) piu la chiave PER-008 o PER-009 su ogni
+        sede."""
+        in_chiaro = genera_password_temporanea()
+        adesso = self.orologio()
+        scade = adesso + VALIDITA_PASSWORD_TEMPORANEA
+        hash_password = await asyncio.to_thread(password.calcola_hash, in_chiaro)  # fuori dalla transazione
+        async with (
+            self._negazioni(sessione, "reset_password"),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            attore = await self._attore(conn, sessione)
+            if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
+                raise self._nega(None, set(), "ruolo_non_consentito")
+            b = await self._bersaglio(conn, attore, account_id, blocca=True)
+            sedi_audit = b.site_ids & attore.site_ids
+            if not autorizza(
+                attore.ruolo,
+                Azione.RESET_PASSWORD,
+                b.ruolo,
+                scope_attore=attore.site_ids,
+                scope_bersaglio=b.site_ids,
+                stesso_account=b.id == attore.account_id,
+            ):
+                motivo = motivo_negazione(
+                    attore.ruolo, b.ruolo, attore.site_ids, b.site_ids, b.id == attore.account_id
+                )
+                raise self._nega(b.id, sedi_audit, motivo)
+            chiave_reset = permessi.CH_RESET_DIREZIONE if b.ruolo == DIREZIONE else permessi.CH_RESET_ORDINARI
+            if not (
+                self._chiave_consentita(attore, b.ruolo, b.site_ids)
+                and all(permessi.consentito(attore, chiave_reset, s) for s in b.site_ids)
+            ):
+                raise self._nega(b.id, sedi_audit, "permesso_negato")
+            if b.versione != versione:
+                raise VersioneDiversa("versione_diversa", b.id, sedi_audit)
+            if b.stato == "disattivato":
+                raise TransizioneNonValida("transizione_non_valida", b.id, sedi_audit)
+            await esegui_protetto(
+                conn,
+                _CRED_IMPOSTA,
+                {
+                    "id": b.id,
+                    "h": hash_password,
+                    "alg": parametri_algoritmo(hash_password),
+                    "scade": scade,
+                    "now": adesso,
+                },
+                b.id,
+            )
+            nuova_versione = (
+                await conn.execute(
+                    text(
+                        "UPDATE account SET version = version + 1, auth_revision = auth_revision + 1, "
+                        "updated_at = :now, updated_by = :actor WHERE tenant_id = :t AND id = :id "
+                        "RETURNING version"
+                    ),
+                    {"now": adesso, "actor": attore.account_id, "t": attore.tenant_id, "id": b.id},
+                )
+            ).scalar_one()
+        self._audit(attore, "reset_password", "consentito", b.id, sedi_audit)
+        aggiornato = Bersaglio(
+            b.id,
+            b.username,
+            b.display_name,
+            b.ruolo,
+            b.stato,
+            int(nuova_versione),
+            b.creato,
+            adesso,
+            b.site_ids,
+        )
+        return ReimpostazionePassword(
+            account=aggiornato.pubblico(attore.site_ids), password_temporanea=in_chiaro, temp_expires_at=scade
+        )

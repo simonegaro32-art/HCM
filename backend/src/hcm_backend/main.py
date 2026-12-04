@@ -37,6 +37,7 @@ from hcm_backend import (
     __version__,
     account,
     audit,
+    autenticazione,
     contesto,
     db,
     errori,
@@ -46,9 +47,11 @@ from hcm_backend import (
     permessi,
     permessi_servizio,
     realtime,
+    totp,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
 from hcm_backend.config import Settings
+from hcm_backend.ticket import TicketHMAC
 
 API_TITLE = "HomeCare Management API"
 # operation_id -> codice azione dell'audit per le rotte sotto /api/v1/tenants/ (codici fissi, mai input).
@@ -60,6 +63,7 @@ AZIONI_AUDIT = {
     "account_sospendi": "account.suspend",
     "account_riattiva": "account.reactivate",
     "account_disattiva": "account.deactivate",
+    "account_reset_password": "account.reset_password",
     "permessi_lettura": permessi_servizio.A_LETTURA,
     "permessi_eccezioni_sostituisci": permessi_servizio.A_ECCEZIONI,
     "permessi_deleghe_sostituisci": permessi_servizio.A_DELEGHE,
@@ -73,6 +77,22 @@ ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     422: {"model": errori.ProblemaValidazione, "description": "Richiesta non valida"},
     428: {"model": errori.Problema, "description": "If-Match obbligatorio"},
     503: {"model": errori.Problema, "description": "Database non configurato o analisi impatti fallita"},
+}
+# Rotte di accesso (W-SEC-003): 401 uniforme, 429 con Retry-After, nessun dettaglio nel corpo.
+ERRORI_ACCESSO: dict[int | str, dict[str, Any]] = {
+    401: {"model": errori.Problema, "description": "Credenziali o sfida non valide (risposta uniforme)"},
+    422: {"model": errori.ProblemaValidazione, "description": "Password non conforme o richiesta non valida"},
+    429: {
+        "model": errori.Problema,
+        "description": "Troppi tentativi",
+        "headers": {"Retry-After": {"description": "Secondi di attesa", "schema": {"type": "integer"}}},
+    },
+    503: {"model": errori.Problema, "description": "Autenticazione non configurata"},
+}
+ERRORI_ME: dict[int | str, dict[str, Any]] = {
+    **ERRORI_ACCESSO,
+    403: {"model": errori.Problema, "description": "Password corrente non valida"},
+    409: {"model": errori.Problema, "description": "Stato del secondo fattore non compatibile"},
 }
 # La lettura dei permessi non ha If-Match ne transizioni di stato: niente 409, 412, 428 (m-i).
 ERRORI_LETTURA: dict[int | str, dict[str, Any]] = {
@@ -115,8 +135,14 @@ def create_app(
     settings = settings or Settings.from_env()
     settings.verifica()  # fail-closed: configurazione non sicura, l'API non parte (W-SEC-014)
     engine: AsyncEngine | None = db.make_engine(settings.database_url) if settings.database_url else None
-    # Senza account reali (M03) nessun ticket è valido: il WebSocket e il recupero eventi rifiutano tutti.
-    autorizzazione = autorizzazione or realtime.NessunaAutorizzazione()
+    # Ticket firmati (W-SEC-003) se la chiave e configurata; senza chiave nessun ticket vale (fail closed):
+    # il WebSocket, il recupero eventi e le rotte autenticate rifiutano tutti.
+    emettitore = (
+        TicketHMAC(settings.ticket_chiave, settings.ticket_chiavi_precedenti, orologio)
+        if settings.ticket_chiave
+        else None
+    )
+    autorizzazione = autorizzazione or emettitore or realtime.NessunaAutorizzazione()
     hub = realtime.Hub(autorizzazione)
     servizio_allegati = allegati or settings.servizio_allegati()
     registro = registro_audit or audit.RegistroAuditLog()
@@ -125,6 +151,18 @@ def create_app(
     )
     servizio_permessi = (
         permessi_servizio.ServizioPermessi(servizio_account) if servizio_account is not None else None
+    )
+    servizio_auth = (
+        autenticazione.ServizioAutenticazione(
+            engine,
+            registro,
+            emettitore,
+            totp.Cifratore(settings.totp_chiave, settings.totp_chiavi_precedenti),
+            settings.ticket_chiave or "",
+            orologio,
+        )
+        if engine is not None and emettitore is not None and settings.totp_chiave and settings.ticket_chiave
+        else None
     )
 
     osservabilita.configura("api")
@@ -190,6 +228,10 @@ def create_app(
         )  # nome e codice fissi, mai il valore ricevuto
         return errori.risposta(request, exc.status, exc.voce, extra=extra)
 
+    @app.exception_handler(autenticazione.TroppiTentativi)
+    async def troppi_tentativi(request: Request, exc: autenticazione.TroppiTentativi) -> Response:
+        return errori.risposta(request, exc.status, headers={"Retry-After": str(exc.attesa)})
+
     @app.middleware("http")
     async def correlazione(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         cid = osservabilita.id_valido(request.headers.get(osservabilita.INTESTAZIONE))
@@ -215,8 +257,10 @@ def create_app(
                 durata_ms=round(durata * 1000, 1),
             )
         response.headers[osservabilita.INTESTAZIONE] = cid
-        if request.url.path.startswith("/api/v1/tenants/"):
-            response.headers["Cache-Control"] = "no-store"  # dati di gestione e credenziali: mai in cache
+        if request.url.path.startswith(("/api/v1/tenants/", "/api/v1/auth/", "/api/v1/me/")):
+            response.headers["Cache-Control"] = (
+                "no-store"  # dati di gestione, credenziali e ticket: mai in cache
+            )
         return response
 
     @app.get("/health/live", response_model=Health, tags=["health"], operation_id="health_live")
@@ -570,6 +614,30 @@ def create_app(
         """Disattivazione con motivo: terminale, conserva lo storico."""
         return await cambia_stato(sessione, account_id, account.Azione.DISATTIVA, motivo, response, if_match)
 
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/reset-password",
+        response_model=account.ReimpostazionePassword,
+        tags=["account"],
+        operation_id="account_reset_password",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_reset_password(
+        account_id: uuid.UUID,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> account.ReimpostazionePassword:
+        """Reset manuale: password temporanea mostrata una volta, cambio obbligatorio, sessioni revocate."""
+        servizio = servizio_o_503()
+        versione = account.versione_da_if_match(if_match)
+        esito = await servizio.reset_password(sessione, account_id, versione)
+        con_etag(response, esito.account)
+        try:  # dopo il commit: le connessioni dell'account si chiudono (la revisione e avanzata)
+            await hub.revoca_account(sessione.tenant_id, account_id)
+        except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
+            osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+        return esito
+
     # --- Permessi individuali e deleghe (W-SEC-001; solo la Direzione) ---
 
     def con_etag_versione(response: Response, versione: int) -> None:
@@ -637,6 +705,116 @@ def create_app(
         if esito.ridotto:
             await rivaluta_ws(sessione, account_id)
         return esito.vista
+
+    # --- Accesso (W-SEC-003; HCM-08 API-006). Nessuna rotta di login: l'identificazione dell'azienda e una
+    # decisione aperta del titolare. Le rotte qui sotto non hanno parametri d'azienda: la ricavano dalla sfida
+    # (titolo opaco emesso dal server) o dal ticket.
+
+    def auth_o_503() -> autenticazione.ServizioAutenticazione:
+        if servizio_auth is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_auth
+
+    def origine_di(request: Request) -> str:
+        return request.client.host if request.client else ""
+
+    def sessione_me(authorization: Annotated[str | None, Header()] = None) -> realtime.Sessione:
+        """Identita delle rotte `/me/*`: solo il ticket (l'azienda e quella del ticket)."""
+        sessione = sessione_da_header(authorization)
+        if sessione.account_id is None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED)
+        return sessione
+
+    identita_me = Depends(sessione_me)
+
+    @app.post(
+        "/api/v1/auth/totp/verify",
+        response_model=autenticazione.EsitoAccessoPubblico,
+        tags=["auth"],
+        operation_id="auth_totp_verify",
+        responses=ERRORI_ACCESSO,
+    )
+    async def auth_totp_verify(
+        request: Request, dati: autenticazione.RichiestaTotp
+    ) -> autenticazione.EsitoAccessoPubblico:
+        """Secondo passo con la sfida `totp_required`: codice TOTP, sfida monouso a 5 tentativi."""
+        esito = await auth_o_503().verifica_totp(dati.challenge, dati.code, origine_di(request))
+        return esito.pubblico()
+
+    @app.post(
+        "/api/v1/auth/password/initial-change",
+        response_model=autenticazione.EsitoAccessoPubblico,
+        tags=["auth"],
+        operation_id="auth_password_initial_change",
+        responses=ERRORI_ACCESSO,
+    )
+    async def auth_password_initial_change(
+        dati: autenticazione.RichiestaCambioIniziale,
+    ) -> autenticazione.EsitoAccessoPubblico:
+        """Cambio obbligatorio (primo accesso o reset) con la sfida `password_change_required`; poi, se il
+        TOTP e attivo, la sfida `totp_required`."""
+        esito = await auth_o_503().cambio_iniziale(dati.challenge, dati.new_password)
+        return esito.pubblico()
+
+    @app.post(
+        "/api/v1/me/password/change",
+        response_model=autenticazione.TicketPubblico,
+        tags=["auth"],
+        operation_id="me_password_change",
+        responses=ERRORI_ME,
+    )
+    async def me_password_change(
+        request: Request,
+        dati: autenticazione.RichiestaCambioPassword,
+        sessione: realtime.Sessione = identita_me,
+    ) -> autenticazione.TicketPubblico:
+        """Cambio della propria password: verifica la corrente, applica la politica, revoca le sessioni."""
+        return await auth_o_503().cambia_password(
+            sessione, dati.current_password, dati.new_password, origine_di(request)
+        )
+
+    @app.post(
+        "/api/v1/me/totp/setup",
+        response_model=autenticazione.ConfigurazioneTotp,
+        tags=["auth"],
+        operation_id="me_totp_setup",
+        responses=ERRORI_ME,
+    )
+    async def me_totp_setup(sessione: realtime.Sessione = identita_me) -> autenticazione.ConfigurazioneTotp:
+        """Segreto e URI di configurazione, mostrati una sola volta; il TOTP non e attivo fino alla prova."""
+        return await auth_o_503().totp_setup(sessione)
+
+    @app.post(
+        "/api/v1/me/totp/activate",
+        response_model=autenticazione.TicketPubblico,
+        tags=["auth"],
+        operation_id="me_totp_activate",
+        responses=ERRORI_ME,
+    )
+    async def me_totp_activate(
+        request: Request,
+        dati: autenticazione.RichiestaTotpAttiva,
+        sessione: realtime.Sessione = identita_me,
+    ) -> autenticazione.TicketPubblico:
+        """Attiva il TOTP con la prova del primo codice; le altre sessioni cessano."""
+        return await auth_o_503().totp_attiva(sessione, dati.code, origine_di(request))
+
+    @app.post(
+        "/api/v1/me/totp/disable",
+        response_model=autenticazione.TicketPubblico,
+        tags=["auth"],
+        operation_id="me_totp_disable",
+        responses=ERRORI_ME,
+    )
+    async def me_totp_disable(
+        request: Request,
+        dati: autenticazione.RichiestaTotpDisattiva,
+        sessione: realtime.Sessione = identita_me,
+    ) -> autenticazione.TicketPubblico:
+        """Disattiva il proprio TOTP con password corrente e codice valido; le altre sessioni cessano."""
+        return await auth_o_503().totp_disattiva(
+            sessione, dati.current_password, dati.code, origine_di(request)
+        )
 
     @app.websocket("/api/v1/ws")
     async def ws(websocket: WebSocket) -> None:
