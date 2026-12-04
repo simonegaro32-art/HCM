@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
+import psycopg
 import pytest
 import structlog
 from fastapi.testclient import TestClient
@@ -75,6 +76,11 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Ambiente]:
 @pytest.fixture
 def az(amb: Ambiente) -> Azienda:
     return azienda_nuova(amb.banco.owner)
+
+
+@pytest.fixture
+def schema_az(amb: Ambiente) -> tuple[Azienda, Azienda]:
+    return azienda_nuova(amb.banco.owner), azienda_nuova(amb.banco.owner)
 
 
 def segreto_di(config: dict[str, str]) -> bytes:
@@ -414,3 +420,211 @@ def test_attivazione_totp_richiede_la_password_corrente(amb: Ambiente, az: Azien
         "/api/v1/me/totp/activate", headers=h, json={"current_password": PWD, "code": codice}
     )
     assert ok.status_code == 200, "il codice non era stato consumato dal tentativo con password errata"
+
+
+# =============================== DEC-35: POST /auth/login con codice azienda ===============================
+
+LOGIN = "/api/v1/auth/login"
+
+
+def codice_di(az: Azienda) -> str:
+    return az.id.hex  # il codice che `azienda_nuova` registra
+
+
+def login(amb: Ambiente, codice: str, username: str, pw: str, **extra: Any) -> Any:
+    return amb.client.post(
+        LOGIN, json={"company_code": codice, "username": username, "password": pw}, **extra
+    )
+
+
+def forma(r: Any) -> tuple[int, dict[str, Any], dict[str, str]]:
+    """Stato, corpo senza identificativo di correlazione e intestazioni significative: da confrontare."""
+    corpo = {k: v for k, v in r.json().items() if k != "correlation_id"}
+    intest = {k: v for k, v in r.headers.items() if k in ("content-type", "cache-control")}
+    return r.status_code, corpo, intest
+
+
+def test_login_http_ticket_e_rotta_tenant(amb: Ambiente, az: Azienda) -> None:
+    _, nome = utente(amb.banco.owner, az, ruolo="direzione")
+    r = login(amb, codice_di(az), nome, PWD)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    corpo = r.json()
+    assert corpo["status"] == "authenticated" and corpo["ticket"] and corpo["challenge"] is None
+    ticket = corpo["ticket"]
+    sessione = amb.banco.emettitore.verifica_ticket(ticket)
+    assert sessione is not None and sessione.tenant_id == az.id, "l'azienda e quella risolta dal codice"
+    assert amb.client.get(f"/api/v1/tenants/{az.id}/accounts", headers=amb.intest(ticket)).status_code == 200
+    # maiuscole e spazi nel codice: stessa azienda
+    assert login(amb, f"  {codice_di(az).upper()} ", nome, PWD).status_code == 200
+
+
+def test_primo_accesso_completo_login_cambio_iniziale_ticket_rotta_tenant(amb: Ambiente, az: Azienda) -> None:
+    banco = amb.banco
+    _, nome = utente(banco.owner, az, ruolo="direzione", stato="in_attesa", pw=TEMP, temporanea=True)
+    prima = login(amb, codice_di(az), nome, TEMP)
+    assert prima.status_code == 200 and prima.json()["status"] == "password_change_required"
+    assert prima.json()["ticket"] is None
+    assert amb.client.get(f"/api/v1/tenants/{az.id}/accounts").status_code == 401, (
+        "nessun accesso senza ticket"
+    )
+    seconda = amb.client.post(
+        "/api/v1/auth/password/initial-change",
+        json={"challenge": prima.json()["challenge"], "new_password": PWD_2},
+    )
+    assert seconda.status_code == 200 and seconda.json()["status"] == "authenticated"
+    ticket = seconda.json()["ticket"]
+    elenco = amb.client.get(f"/api/v1/tenants/{az.id}/accounts", headers=amb.intest(ticket))
+    assert elenco.status_code == 200, elenco.text
+    assert login(amb, codice_di(az), nome, TEMP).status_code == 401, "la temporanea non vale piu"
+    assert login(amb, codice_di(az), nome, PWD_2).json()["status"] == "authenticated"
+
+
+def test_login_con_totp_attivo_chiede_il_codice(amb: Ambiente, az: Azienda) -> None:
+    banco = amb.banco
+    _, nome = utente(banco.owner, az)
+    t = login(amb, codice_di(az), nome, PWD).json()["ticket"]
+    segreto = segreto_di(amb.client.post("/api/v1/me/totp/setup", headers=amb.intest(t)).json())
+    banco.avanza(seconds=30)
+    amb.client.post(
+        "/api/v1/me/totp/activate",
+        headers=amb.intest(t),
+        json={"current_password": PWD, "code": totp.codice(segreto, banco.orologio())},
+    )
+    banco.avanza(seconds=30)
+    r = login(amb, codice_di(az), nome, PWD)
+    assert r.status_code == 200 and r.json()["status"] == "totp_required" and r.json()["ticket"] is None
+    fine = amb.client.post(
+        "/api/v1/auth/totp/verify",
+        json={"challenge": r.json()["challenge"], "code": totp.codice(segreto, banco.orologio())},
+    )
+    assert fine.status_code == 200 and fine.json()["ticket"]
+
+
+def test_stesso_username_in_due_aziende_nessuna_interferenza(
+    amb: Ambiente, schema_az: tuple[Azienda, Azienda]
+) -> None:
+    a, b = schema_az
+    banco = amb.banco
+    utente(banco.owner, a, username="mario.rossi", pw=PWD)
+    utente(banco.owner, b, username="mario.rossi", pw=PWD_2)
+    ra, rb = login(amb, codice_di(a), "mario.rossi", PWD), login(amb, codice_di(b), "mario.rossi", PWD_2)
+    assert ra.status_code == rb.status_code == 200
+    sa, sb = (banco.emettitore.verifica_ticket(r.json()["ticket"]) for r in (ra, rb))
+    assert sa is not None and sb is not None and (sa.tenant_id, sb.tenant_id) == (a.id, b.id)
+    assert sa.account_id != sb.account_id
+    # la password dell'una non apre l'altra
+    assert login(amb, codice_di(a), "mario.rossi", PWD_2).status_code == 401
+    assert login(amb, codice_di(b), "mario.rossi", PWD).status_code == 401
+    # Limitazione: i fallimenti sull'azienda A non toccano B (partizione per azienda) ...
+    for _ in range(7):
+        login(amb, codice_di(a), "mario.rossi", "Sbagliata-Del-Tutto-99")
+    bloccata = login(amb, codice_di(a), "mario.rossi", PWD)
+    assert bloccata.status_code == 429 and int(bloccata.headers["retry-after"]) >= 1
+    assert login(amb, codice_di(b), "mario.rossi", PWD_2).status_code == 200, "B non e limitata da A"
+    # ... e l'accesso in A non ha scritto nulla in B
+    conta_b = riga(banco.owner, b, "SELECT count(*) FROM auth_throttle WHERE kind = 'account'")
+    conta_a = riga(banco.owner, a, "SELECT count(*) FROM auth_throttle WHERE kind = 'account'")
+    assert conta_a is not None and conta_b is not None and conta_a[0] >= 1
+    assert riga(banco.owner, b, "SELECT failures FROM auth_throttle WHERE kind = 'account'") == (0,)
+
+
+def test_azienda_ignota_disattivata_password_errata_stessa_risposta(
+    amb: Ambiente, az: Azienda, schema_az: tuple[Azienda, Azienda]
+) -> None:
+    banco = amb.banco
+    spenta = schema_az[1]
+    _, nome = utente(banco.owner, az, username="stesso.nome")
+    utente(banco.owner, spenta, username="stesso.nome")
+    with psycopg.connect(banco.owner) as c:
+        c.execute("UPDATE tenant SET status = 'disattivato' WHERE id = %s", (spenta.id,))
+    casi = {
+        "password_errata": login(amb, codice_di(az), nome, "Sbagliata-Del-Tutto-99"),
+        "azienda_ignota": login(amb, "codice-che-non-esiste", nome, PWD),
+        "azienda_disattivata_password_giusta": login(amb, codice_di(spenta), "stesso.nome", PWD),
+        "codice_impossibile": login(amb, "!! no !!", nome, PWD),
+        "codice_vuoto": login(amb, "", nome, PWD),
+    }
+    forme = {k: forma(v) for k, v in casi.items()}
+    riferimento = forme["password_errata"]
+    assert riferimento[0] == 401
+    for k, f in forme.items():
+        assert f == riferimento, k
+    assert login(amb, codice_di(az), nome, PWD).status_code == 200, "positivo: la password giusta entra"
+
+
+def test_429_uniforme_per_azienda_ignota_e_nota(amb: Ambiente, az: Azienda) -> None:
+    _, nome = utente(amb.banco.owner, az)
+    note = [login(amb, codice_di(az), nome, "Sbagliata-Del-Tutto-99") for _ in range(7)]
+    ignote = [login(amb, "azienda-fantasma", nome, "Sbagliata-Del-Tutto-99") for _ in range(7)]
+    assert [r.status_code for r in note] == [r.status_code for r in ignote] == [401] * 5 + [429] * 2
+    for r in note + ignote:
+        if r.status_code == 429:
+            assert int(r.headers["retry-after"]) >= 1
+    assert forma(note[-1]) == forma(ignote[-1]), "stesso corpo e stesse intestazioni"
+    # il codice ignoto si limita per codice+username: un altro codice ignoto con un altro username e libero
+    libero = login(amb, "altra-azienda-fantasma", "qualcun.altro", "Sbagliata-Del-Tutto-99")
+    assert libero.status_code == 401
+
+
+def test_ticket_di_a_sul_percorso_di_b_404(amb: Ambiente, schema_az: tuple[Azienda, Azienda]) -> None:
+    a, b = schema_az
+    _, nome = utente(amb.banco.owner, a, ruolo="direzione")
+    utente(amb.banco.owner, b, ruolo="direzione")
+    t = login(amb, codice_di(a), nome, PWD).json()["ticket"]
+    assert amb.client.get(f"/api/v1/tenants/{a.id}/accounts", headers=amb.intest(t)).status_code == 200
+    r = amb.client.get(f"/api/v1/tenants/{b.id}/accounts", headers=amb.intest(t))
+    assert r.status_code == 404, "il percorso non cambia l'azienda dell'identita"
+
+
+def test_il_client_non_sceglie_l_azienda_con_intestazioni_o_query(
+    amb: Ambiente, schema_az: tuple[Azienda, Azienda]
+) -> None:
+    a, b = schema_az
+    _, nome = utente(amb.banco.owner, a)
+    r = amb.client.post(
+        f"{LOGIN}?tenant_id={b.id}&company_code={codice_di(b)}",
+        headers={"X-Tenant-Id": str(b.id), "X-Company-Code": codice_di(b)},
+        json={"company_code": codice_di(a), "username": nome, "password": PWD},
+    )
+    assert r.status_code == 200
+    sessione = amb.banco.emettitore.verifica_ticket(r.json()["ticket"])
+    assert sessione is not None and sessione.tenant_id == a.id
+
+
+def test_login_validazione_e_campi_in_piu(amb: Ambiente, az: Azienda) -> None:
+    _, nome = utente(amb.banco.owner, az)
+    base = {"company_code": codice_di(az), "username": nome, "password": PWD}
+    assert amb.client.post(LOGIN, json=base).status_code == 200
+    for difetto in (
+        {k: v for k, v in base.items() if k != "company_code"},
+        {k: v for k, v in base.items() if k != "password"},
+        {**base, "tenant_id": str(az.id)},
+        {**base, "azienda": "x"},
+        {**base, "password": "x" * 2000},
+    ):
+        assert amb.client.post(LOGIN, json=difetto).status_code == 422
+
+
+def test_login_audit_e_log_senza_username_ne_codice_ne_password(
+    amb: Ambiente, az: Azienda, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, nome = utente(amb.banco.owner, az, username="persona.riservata")
+    amb.banco.audit.eventi.clear()
+    with structlog.testing.capture_logs() as log:
+        login(amb, codice_di(az), nome, "Sbagliata-Del-Tutto-99")
+        login(amb, "codice-riservato-ignoto", nome, "Altra-Sbagliata-77-x")
+        ok = login(amb, codice_di(az), nome, PWD)
+    assert ok.status_code == 200 and len(amb.banco.audit.eventi) == 3
+    assert [e.outcome for e in amb.banco.audit.eventi] == ["negato", "negato", "consentito"]
+    fuori = capsys.readouterr()
+    for segreto in (
+        nome,
+        codice_di(az),
+        "codice-riservato-ignoto",
+        PWD,
+        "Sbagliata-Del-Tutto-99",
+        "Altra-Sbagliata-77-x",
+        ok.json()["ticket"],
+    ):
+        for traccia in (repr(log), repr(amb.banco.audit.eventi), fuori.out, fuori.err):
+            assert segreto not in traccia, segreto

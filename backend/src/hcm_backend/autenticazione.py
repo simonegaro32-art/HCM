@@ -44,6 +44,7 @@ import functools
 import hashlib
 import hmac
 import math
+import re
 import secrets
 import unicodedata
 import uuid
@@ -128,6 +129,15 @@ class _Richiesta(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class RichiestaLogin(_Richiesta):
+    """Corpo di `POST /auth/login` (DEC-35). `company_code` e l'UNICO campo d'azienda ammesso in tutta l'API
+    (eccezione nominata nel test di guardia): il server lo risolve, non lo si usa come identita."""
+
+    company_code: str = Field(max_length=128)
+    username: str = Field(max_length=128)
+    password: str = Field(max_length=password.LUNGHEZZA_MASSIMA)
+
+
 class RichiestaTotp(_Richiesta):
     challenge: str = Field(max_length=128)
     code: str = Field(max_length=16)
@@ -209,6 +219,16 @@ class EsitoAccesso:
 def hash_fittizio() -> str:
     """Hash con gli stessi parametri dei veri: rende uguale il costo dei rami senza credenziale."""
     return password.calcola_hash(secrets.token_urlsafe(24))
+
+
+_CODICE_AZIENDA = re.compile(r"^[a-z0-9][a-z0-9._-]{0,62}$")
+
+
+def normalizza_codice(codice: str) -> str | None:
+    """Forma di confronto del codice azienda (NFKC, minuscolo, senza spazi ai bordi) o None se impossibile.
+    Un codice impossibile e trattato come un codice ignoto."""
+    normale = unicodedata.normalize("NFKC", codice).casefold().strip()
+    return normale if _CODICE_AZIENDA.fullmatch(normale) else None
 
 
 def chiave_username(username: str) -> str:
@@ -298,6 +318,7 @@ _PER_ID_BLOCCA = text(
     "SELECT username_normalized, status, auth_revision, role_code FROM account "
     "WHERE tenant_id = :t AND id = :a FOR NO KEY UPDATE"
 )
+_AZIENDA_PER_CODICE = text("SELECT azienda_id, attiva FROM login_azienda_per_codice(:c)")
 _CRED_LEGGI = text("SELECT password_hash, must_change, temp_expires_at FROM auth_cred_leggi(:a)")
 _CRED_IMPOSTA = text("SELECT auth_cred_imposta(:a, :h, :alg, :mc, :scade, :now)")
 _TOTP_LEGGI = text(
@@ -518,6 +539,41 @@ class ServizioAutenticazione:
 
     def _ticket(self, tenant_id: uuid.UUID, account_id: uuid.UUID, revisione: int) -> TicketEmesso:
         return self.emettitore.emetti(tenant_id, account_id, revisione)
+
+    # -- login con codice azienda (DEC-35) ---------------------------------------------------------
+
+    async def accedi(
+        self, codice_azienda: str, username: str, password_in: str, origine: str
+    ) -> EsitoAccesso:
+        """`POST /auth/login`: codice azienda + username + password. Il codice si risolve lato server con la
+        funzione minima `login_azienda_per_codice` (solo se l'azienda e attiva); il contesto della transazione
+        di login viene dall'id risolto, mai dal client (unica eccezione a "contesto solo dall'identita").
+        Azienda ignota o disattivata: stessa limitazione (chiave con il codice normalizzato, partizione
+        dell'azienda segnaposto), stesso Argon2 fittizio e stesso 401 di una password errata."""
+        codice = normalizza_codice(codice_azienda)
+        async with self.engine.connect() as conn:  # nessun contesto: la funzione restituisce solo l'id
+            r = (await conn.execute(_AZIENDA_PER_CODICE, {"c": codice or ""})).one()
+        tenant_id, attiva = r[0], bool(r[1])
+        if codice is not None and attiva:
+            return await self.autentica(tenant_id, username, password_in, origine)
+        chiave = f"{codice if codice is not None else '-'}/{chiave_username(username)}"
+        await self._rifiuta_azienda(tenant_id, chiave, password_in, origine)
+        raise AssertionError("irraggiungibile")  # pragma: no cover
+
+    async def _rifiuta_azienda(
+        self, tenant_id: uuid.UUID, chiave: str, password_in: str, origine: str
+    ) -> None:
+        """Ramo dei codici ignoti o disattivati: costo e limitazione come per un utente ignoto."""
+        adesso = self.orologio()
+        ka, ko = self._chiave("account", chiave), self._chiave("origin", origine[:64] or "-")
+        async with contesto.transazione_async(self.engine, tenant_id) as conn:
+            attesa = await self._prenota(conn, tenant_id, ka, ko, adesso)
+        if attesa is not None:
+            self._audit(A_LOGIN, "negato", tenant_id, None, "troppi_tentativi", verificato=False)
+            raise TroppiTentativi(attesa)
+        await asyncio.to_thread(password.verifica, hash_fittizio(), password_in)
+        self._audit(A_LOGIN, "negato", tenant_id, None, "azienda_non_disponibile", verificato=False)
+        raise CredenzialiNonValide("azienda_non_disponibile")
 
     # -- login (azienda gia risolta) -------------------------------------------------------------
 

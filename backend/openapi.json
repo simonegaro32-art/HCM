@@ -705,6 +705,34 @@
         "title": "RichiestaCambioPassword",
         "type": "object"
       },
+      "RichiestaLogin": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST /auth/login` (DEC-35). `company_code` e l'UNICO campo d'azienda ammesso in tutta l'API\n(eccezione nominata nel test di guardia): il server lo risolve, non lo si usa come identita.",
+        "properties": {
+          "company_code": {
+            "maxLength": 128,
+            "title": "Company Code",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1024,
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 128,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "company_code",
+          "username",
+          "password"
+        ],
+        "title": "RichiestaLogin",
+        "type": "object"
+      },
       "RichiestaTotp": {
         "additionalProperties": false,
         "properties": {
@@ -1102,6 +1130,86 @@
         "summary": "Allegato Contenuto",
         "tags": [
           "allegati"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "description": "Primo passo dell'accesso (DEC-35): codice azienda, username e password. Esito: ticket, oppure la\nsfida `password_change_required` o `totp_required`. Ogni rifiuto (anche azienda ignota o disattivata)\ne lo stesso 401 `credenziali_non_valide`; i tentativi sono limitati (429).",
+        "operationId": "auth_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsitoAccessoPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Auth Login",
+        "tags": [
+          "auth"
         ]
       }
     },
