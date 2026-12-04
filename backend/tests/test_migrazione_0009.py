@@ -230,8 +230,8 @@ def test_funzioni_senza_contesto_rifiutano(schema: str, app_dsn: str, due: Due) 
     chiamate = (
         "SELECT * FROM auth_cred_leggi(%s)",
         "SELECT * FROM auth_cred_stato(%s)",
-        "SELECT auth_cred_crea(%s, 'h', 'a', now(), now())",
-        "SELECT auth_cred_imposta(%s, 'h', 'a', false, NULL, now())",
+        "SELECT auth_cred_crea(%s, '$argon2id$h', 'a', now(), now())",
+        "SELECT auth_cred_imposta(%s, '$argon2id$h', 'a', false, NULL, now())",
         "SELECT * FROM auth_totp_leggi(%s)",
         "SELECT auth_totp_prepara(%s, '\\x00', 'abcdef01', now())",
         "SELECT auth_totp_attiva(%s, 1, now())",
@@ -261,9 +261,9 @@ def test_credenziale_solo_dell_azienda_del_contesto(schema: str, app_dsn: str, d
         assert c.execute("SELECT * FROM auth_cred_stato(%s)", (ub,)).fetchall() == []
         assert c.execute("SELECT * FROM auth_cred_stato(%s)", (ua,)).fetchall() == [(False, None)]
         with pytest.raises(psycopg.errors.NoDataFound), c.transaction():  # credenziale altrui: non si cambia
-            c.execute("SELECT auth_cred_imposta(%s, 'h', 'a', false, NULL, now())", (ub,))
+            c.execute("SELECT auth_cred_imposta(%s, '$argon2id$h', 'a', false, NULL, now())", (ub,))
         with pytest.raises(psycopg.errors.ForeignKeyViolation), c.transaction():  # ne se ne crea una
-            c.execute("SELECT auth_cred_crea(%s, 'h', 'a', now(), now())", (ub,))
+            c.execute("SELECT auth_cred_crea(%s, '$argon2id$h', 'a', now(), now())", (ub,))
         with pytest.raises(psycopg.errors.ForeignKeyViolation), c.transaction():
             c.execute("SELECT auth_totp_prepara(%s, %s, 'abcdef01', now())", (ub, SEGRETO))
         for sql in (
@@ -289,7 +289,7 @@ def test_funzioni_credenziale_crea_e_imposta(schema: str, app_dsn: str, due: Due
     with come(app_dsn, a.id) as c:
         assert c.execute("SELECT * FROM auth_cred_leggi(%s)", (nuovo,)).fetchall() == []
         c.execute(
-            "SELECT auth_cred_crea(%s, 'hash-1', 'argon2id;v=19', %s, %s)",
+            "SELECT auth_cred_crea(%s, '$argon2id$hash-1', 'argon2id;v=19', %s, %s)",
             (nuovo, T0 + timedelta(hours=72), T0),
         )
         assert c.execute("SELECT * FROM auth_cred_stato(%s)", (nuovo,)).fetchone() == (
@@ -297,11 +297,41 @@ def test_funzioni_credenziale_crea_e_imposta(schema: str, app_dsn: str, due: Due
             T0 + timedelta(hours=72),
         )
         with pytest.raises(psycopg.errors.UniqueViolation), c.transaction():  # una sola per account
-            c.execute("SELECT auth_cred_crea(%s, 'hash-2', 'a', %s, %s)", (nuovo, T0, T0))
+            c.execute("SELECT auth_cred_crea(%s, '$argon2id$hash-2', 'a', %s, %s)", (nuovo, T0, T0))
         with pytest.raises(psycopg.errors.CheckViolation), c.transaction():  # temporanea senza scadenza
-            c.execute("SELECT auth_cred_imposta(%s, 'hash-3', 'a', true, NULL, %s)", (nuovo, T0))
-        c.execute("SELECT auth_cred_imposta(%s, 'hash-4', 'argon2id;v=19', false, NULL, %s)", (nuovo, T0))
-        assert c.execute("SELECT * FROM auth_cred_leggi(%s)", (nuovo,)).fetchone() == ("hash-4", False, None)
+            c.execute("SELECT auth_cred_imposta(%s, '$argon2id$hash-3', 'a', true, NULL, %s)", (nuovo, T0))
+        c.execute(
+            "SELECT auth_cred_imposta(%s, '$argon2id$hash-4', 'argon2id;v=19', false, NULL, %s)", (nuovo, T0)
+        )
+        assert c.execute("SELECT * FROM auth_cred_leggi(%s)", (nuovo,)).fetchone() == (
+            "$argon2id$hash-4",
+            False,
+            None,
+        )
+
+
+def test_ricifra_solo_se_attivo_e_con_versione_diversa(schema: str, app_dsn: str, due: Due) -> None:
+    a, _, ua, _ = due
+    with come(app_dsn, a.id) as c:
+        c.execute("SELECT auth_totp_prepara(%s, %s, 'abcdef01', %s)", (ua, SEGRETO, T0))
+        assert c.execute("SELECT auth_totp_ricifra(%s, %s, 'abcdef02')", (ua, SEGRETO)).fetchone() == (
+            False,
+        ), "non ancora attivo: nessuna ricifratura"
+        c.execute("SELECT auth_totp_elimina(%s)", (ua,))
+
+
+@pytest.mark.parametrize("hash_cattivo", ["", "h", "argon2id$x", "$argon2i$x", "$2b$12$abc", " $argon2id$x"])
+def test_le_funzioni_accettano_solo_hash_argon2id(
+    schema: str, app_dsn: str, due: Due, hash_cattivo: str
+) -> None:
+    a, _, ua, _ = due
+    with come(app_dsn, a.id) as c:
+        for sql in (
+            "SELECT auth_cred_imposta(%s, %s, 'a', false, NULL, now())",
+            "SELECT auth_cred_crea(%s, %s, 'a', now(), now())",
+        ):
+            with pytest.raises(psycopg.errors.InvalidParameterValue), c.transaction():
+                c.execute(sql, (ua, hash_cattivo))
 
 
 def test_funzioni_totp_ciclo_di_vita_e_anti_replay(schema: str, app_dsn: str, due: Due) -> None:
@@ -329,6 +359,9 @@ def test_funzioni_totp_ciclo_di_vita_e_anti_replay(schema: str, app_dsn: str, du
                 contatore
             )
         assert c.execute("SELECT auth_totp_ricifra(%s, %s, 'abcdef09')", (ua, SEGRETO)).fetchone() == (True,)
+        assert c.execute("SELECT auth_totp_ricifra(%s, %s, 'abcdef09')", (ua, SEGRETO)).fetchone() == (
+            False,
+        ), "stessa versione: nessuna scrittura inutile"
         assert c.execute("SELECT * FROM auth_totp_leggi(%s)", (ua,)).fetchone() == (
             SEGRETO,
             "abcdef09",

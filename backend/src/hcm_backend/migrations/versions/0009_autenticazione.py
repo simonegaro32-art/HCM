@@ -127,6 +127,9 @@ def _funzioni() -> None:
         ) RETURNS void @DEFINER@ AS $$
         DECLARE v_t uuid := public.auth_contesto();
         BEGIN
+        IF left(p_hash, 10) <> '$argon2id$' THEN
+            RAISE EXCEPTION 'auth: forma dell''hash non valida' USING ERRCODE = '22023';
+        END IF;
             INSERT INTO public.credential
                 (tenant_id, account_id, password_hash, algorithm_params, must_change, temp_expires_at,
                  changed_at)
@@ -143,6 +146,9 @@ def _funzioni() -> None:
         ) RETURNS void @DEFINER@ AS $$
         DECLARE v_t uuid := public.auth_contesto();
         BEGIN
+        IF left(p_hash, 10) <> '$argon2id$' THEN
+            RAISE EXCEPTION 'auth: forma dell''hash non valida' USING ERRCODE = '22023';
+        END IF;
             UPDATE public.credential SET password_hash = p_hash, algorithm_params = p_params,
                 must_change = p_must_change, temp_expires_at = p_scade, changed_at = p_now
             WHERE tenant_id = v_t AND account_id = p_account;
@@ -222,7 +228,8 @@ def _funzioni() -> None:
         DECLARE v_t uuid := public.auth_contesto();
         BEGIN
             UPDATE public.totp_credential SET encrypted_secret = p_secret, key_version = p_key_version
-            WHERE tenant_id = v_t AND account_id = p_account;
+            WHERE tenant_id = v_t AND account_id = p_account
+              AND enabled_at IS NOT NULL AND key_version <> p_key_version;
             RETURN FOUND;
         END
         $$

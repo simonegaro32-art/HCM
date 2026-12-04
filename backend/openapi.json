@@ -733,9 +733,16 @@
             "maxLength": 16,
             "title": "Code",
             "type": "string"
+          },
+          "current_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
           }
         },
         "required": [
+          "current_password",
           "code"
         ],
         "title": "RichiestaTotpAttiva",
@@ -1454,7 +1461,7 @@
     },
     "/api/v1/me/totp/activate": {
       "post": {
-        "description": "Attiva il TOTP con la prova del primo codice; le altre sessioni cessano.",
+        "description": "Attiva il TOTP con password corrente e prova del primo codice; le altre sessioni cessano.",
         "operationId": "me_totp_activate",
         "parameters": [
           {

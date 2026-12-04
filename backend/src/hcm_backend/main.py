@@ -727,6 +727,15 @@ def create_app(
 
     identita_me = Depends(sessione_me)
 
+    async def chiudi_ws(sessione: realtime.Sessione) -> None:
+        """Dopo il commit: la revisione e avanzata, le connessioni aperte dell'account si chiudono."""
+        if sessione.account_id is None:
+            return
+        try:
+            await hub.revoca_account(sessione.tenant_id, sessione.account_id)
+        except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
+            osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+
     @app.post(
         "/api/v1/auth/totp/verify",
         response_model=autenticazione.EsitoAccessoPubblico,
@@ -769,9 +778,11 @@ def create_app(
         sessione: realtime.Sessione = identita_me,
     ) -> autenticazione.TicketPubblico:
         """Cambio della propria password: verifica la corrente, applica la politica, revoca le sessioni."""
-        return await auth_o_503().cambia_password(
+        esito = await auth_o_503().cambia_password(
             sessione, dati.current_password, dati.new_password, origine_di(request)
         )
+        await chiudi_ws(sessione)
+        return esito
 
     @app.post(
         "/api/v1/me/totp/setup",
@@ -796,8 +807,12 @@ def create_app(
         dati: autenticazione.RichiestaTotpAttiva,
         sessione: realtime.Sessione = identita_me,
     ) -> autenticazione.TicketPubblico:
-        """Attiva il TOTP con la prova del primo codice; le altre sessioni cessano."""
-        return await auth_o_503().totp_attiva(sessione, dati.code, origine_di(request))
+        """Attiva il TOTP con password corrente e prova del primo codice; le altre sessioni cessano."""
+        esito = await auth_o_503().totp_attiva(
+            sessione, dati.current_password, dati.code, origine_di(request)
+        )
+        await chiudi_ws(sessione)
+        return esito
 
     @app.post(
         "/api/v1/me/totp/disable",
@@ -812,9 +827,11 @@ def create_app(
         sessione: realtime.Sessione = identita_me,
     ) -> autenticazione.TicketPubblico:
         """Disattiva il proprio TOTP con password corrente e codice valido; le altre sessioni cessano."""
-        return await auth_o_503().totp_disattiva(
+        esito = await auth_o_503().totp_disattiva(
             sessione, dati.current_password, dati.code, origine_di(request)
         )
+        await chiudi_ws(sessione)
+        return esito
 
     @app.websocket("/api/v1/ws")
     async def ws(websocket: WebSocket) -> None:

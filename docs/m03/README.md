@@ -372,7 +372,7 @@ Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-
 
 | Prova | Esito |
 |---|---|
-| `pytest` completo con `HCM_DB_REQUIRED=1 HCM_BROKER_REQUIRED=1` | 649 passed |
+| `pytest` completo con `HCM_DB_REQUIRED=1 HCM_BROKER_REQUIRED=1` | 677 passed (revisione 1) |
 | `tests/rls` con `HCM_RLS_REQUIRED=1` | 17 passed |
 | `tests/harness` | 118 passed |
 | ruff check/format, mypy | puliti |
@@ -387,10 +387,23 @@ Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-
 | `POST /auth/login` non implementata | Serve la risposta alla decisione B1 (come si identifica l'azienda). Poi: rotta che chiama `autentica`, eccezione esplicita nel test AST dei parametri d'azienda con test dinamico sulle rotte pubbliche, DEC |
 | Sessioni, cookie, refresh, logout | W-SEC-004; il ticket HMAC è provvisorio |
 | Recupero via e-mail | W-SEC-005 |
-| Reset del TOTP (`reset-totp`) | Non implementato |
+| Reset del TOTP perso o smarrito (`reset-totp`, con verifica dell'identità) | Non implementato: owner W-SEC-005 (recupero). Chi ha perso il secondo fattore oggi non ha una via; la disattivazione richiede password e codice validi |
+| Un WebSocket aperto resta aperto oltre i 15 minuti del ticket | Il ticket si verifica solo all'apertura; chiusura per scadenza e rinnovo sono di W-SEC-004 (sessioni). Le revoche di revisione (cambio password, reset, sospensione, TOTP) lo chiudono subito sulla replica che le esegue |
 | Audit protetto e immutabile | W-SEC-009; oggi sink log; l'origine non è nell'audit |
 | Righe `auth_throttle` e sfide scadute non ripulite | Job di pulizia da pianificare |
 | Origine dietro proxy | `request.client.host`: dietro un proxy serve la gestione di `X-Forwarded-For` fidata (INF) |
 | Rotazione delle chiavi azzera i contatori di limitazione | Le chiavi HMAC derivano dal segreto del ticket |
-| Compose e `env.example` senza le nuove variabili | Da aggiungere con la predisposizione dell'ambiente (non toccati) |
+| Chiavi delle sfide e dei ticket: la rotazione invalida le sfide in corso | La chiave del MAC delle sfide deriva da `HCM_TICKET_CHIAVE` e non ha precedenti: le sfide aperte (10 minuti) si rifanno dopo una rotazione |
+| `docker compose config` completo e `compose_smoke.sh` non eseguiti in locale | `compose config -q` con valori finti è OK; lo smoke richiede l'intero stack e gira in CI |
 | Lista password comuni minima | TBD-25 |
+
+### Revisione indipendente 1: rilievi corretti
+
+| Rilievo | Correzione | Prova |
+|---|---|---|
+| B1 (bloccante) TOCTOU su stato e `auth_revision` | La sfida si legge con `FOR NO KEY UPDATE OF c, a`: blocca anche la riga account. Cambio password, attivazione e disattivazione TOTP bloccano l'account prima di rileggere l'attore. Tutti gli `UPDATE` di `auth_revision` sono condizionati a `status` e revisione attesi (`_avanza`): con 0 righe la transazione si annulla (401, o 401 uniforme per la sfida). Anche la riscrittura dell'hash al login blocca la riga | `test_autenticazione_servizio.py`: disattivazione e reset concorrenti, nella finestra fra le due transazioni, per `initial-change`, `/me/password/change`, attivazione e disattivazione TOTP, con la transazione concorrente confermata subito e con la transazione concorrente ancora aperta (la seconda attende il blocco). Mai un account disattivato riportato ad attivo, mai una password o un TOTP sovrascritti |
+| I1 WebSocket | `me_password_change`, `me_totp_activate`, `me_totp_disable` chiamano `hub.revoca_account` dopo il commit (come reset e sospensione) | `test_autenticazione_api.py`: i WebSocket aperti ricevono `session_revoked` e si chiudono dopo le tre operazioni |
+| I2 password corrente | `/me/totp/activate` richiede `current_password` (Argon2, stessa limitazione, 429 anche con la password giusta; il codice non si consuma se la password è errata). Come per `disable` e `/me/password/change`, la password errata dà 403 `password_corrente_non_valida`, non un 401: il 401 resta riservato a ticket e sfide non validi | `test_attivazione_totp_password_errata_e_limitata_*`, API |
+| I3 token di sfida | Formato `azienda \|\| casuale \|\| MAC` (HMAC-SHA256 troncato a 16 byte, chiave derivata da `HCM_TICKET_CHIAVE` con etichetta `sfida`), 86 caratteri, forma canonica. Il MAC si verifica a tempo costante prima di impostare il contesto: un prefisso alterato dà 401 senza contesto e senza audit con il tenant di un'altra azienda | `test_token_con_prefisso_alterato_*`, `test_token_valido_per_un_altra_chiave_non_vale` |
+| I4 DEC-34 | Resta; indicata la scheda di decisione del titolare del 2026-12-03 | `docs/DECISIONI.md` |
+| Minori | `auth_totp_ricifra` solo se attivo e con `key_version` diversa; `auth_cred_crea`/`imposta` accettano solo hash `$argon2id$`; `initial-change` ricontrolla `temp_expires_at`; `hash_fittizio` calcolato all'avvio del servizio; riferimento di commento in `test_account_db.py` corretto; `HCM_TICKET_CHIAVE` e `HCM_TOTP_CHIAVE` (e precedenti) in `compose.yaml`, `env.example` e `compose_smoke.sh` (valori casuali generati al volo, controllati anche contro la presenza nei log) | `test_migrazione_0009.py`, `test_cambio_iniziale_ricontrolla_la_scadenza_*`, `test_l_hash_fittizio_*`; `docker compose config -q` con valori finti |

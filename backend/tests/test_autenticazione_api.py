@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 import structlog
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from hcm_backend import identita, migrate, totp
 from hcm_backend.config import Settings
@@ -57,7 +58,11 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Ambiente]:
     banco = Banco(owner_dsn, app_dsn)
     app = create_app(
         Settings(
-            database_url=app_dsn, environment="test", ticket_chiave=CHIAVE_TICKET, totp_chiave=CHIAVE_TOTP
+            database_url=app_dsn,
+            environment="test",
+            ticket_chiave=CHIAVE_TICKET,
+            totp_chiave=CHIAVE_TOTP,
+            origini_ws=("https://hub.prova",),
         ),
         registro_audit=banco.audit,
         orologio=banco.orologio,
@@ -184,10 +189,14 @@ def test_sv10_setup_attivazione_accesso_con_codice_e_disattivazione(amb: Ambient
     assert config["otpauth_uri"].startswith("otpauth://totp/") and set(config) == {"secret", "otpauth_uri"}
     segreto = segreto_di(config)
     banco.avanza(seconds=30)
-    sbagliato = amb.client.post("/api/v1/me/totp/activate", headers=h, json={"code": "000000"})
+    sbagliato = amb.client.post(
+        "/api/v1/me/totp/activate", headers=h, json={"current_password": PWD, "code": "000000"}
+    )
     assert sbagliato.status_code in (401, 403, 422, 409), sbagliato.status_code
     r = amb.client.post(
-        "/api/v1/me/totp/activate", headers=h, json={"code": totp.codice(segreto, banco.orologio())}
+        "/api/v1/me/totp/activate",
+        headers=h,
+        json={"current_password": PWD, "code": totp.codice(segreto, banco.orologio())},
     )
     assert r.status_code == 200
     nuovo = r.json()["ticket"]
@@ -313,3 +322,95 @@ def test_reset_poi_cambio_obbligatorio_end_to_end(amb: Ambiente, az: Azienda) ->
     )
     assert fine.status_code == 200 and fine.json()["ticket"]
     assert amb.accedi(az, nome, PWD_2).ticket is not None
+
+
+# =============================== I1: i WebSocket aperti si chiudono dopo ogni cambio di revisione ==========
+
+
+def apri_ws_e_agisci(amb: Ambiente, ticket: str, account_id: uuid.UUID, azione: Any) -> Any:
+    """Apre un WebSocket dell'account, esegue l'azione, e verifica che la sessione sia revocata."""
+    ambito = f"account:{account_id}"
+    with amb.client.websocket_connect(
+        f"/api/v1/ws?ticket={ticket}", headers={"origin": "https://hub.prova"}
+    ) as ws:
+        ws.send_json({"tipo": "subscribe", "ambito": ambito})
+        assert ws.receive_json()["kind"] == "subscribed", "positivo: la connessione era aperta"
+        r = azione()
+        assert r.status_code == 200, r.text
+        assert ws.receive_json() == {"kind": "session_revoked"}
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+    return r
+
+
+def test_i_websocket_si_chiudono_dopo_cambio_password_attivazione_e_disattivazione_totp(
+    amb: Ambiente, az: Azienda
+) -> None:
+    banco = amb.banco
+    account_id, nome = utente(banco.owner, az)
+
+    def nuovo_ticket(pw: str) -> str:
+        t = amb.accedi(az, nome, pw).ticket
+        assert t is not None
+        return str(t.valore)
+
+    # cambio password
+    t = nuovo_ticket(PWD)
+    r = apri_ws_e_agisci(
+        amb,
+        t,
+        account_id,
+        lambda: amb.client.post(
+            "/api/v1/me/password/change",
+            headers=amb.intest(t),
+            json={"current_password": PWD, "new_password": PWD_2},
+        ),
+    )
+    # attivazione TOTP
+    t = r.json()["ticket"]
+    config = amb.client.post("/api/v1/me/totp/setup", headers=amb.intest(t)).json()
+    segreto = segreto_di(config)
+    banco.avanza(seconds=30)
+    r = apri_ws_e_agisci(
+        amb,
+        t,
+        account_id,
+        lambda: amb.client.post(
+            "/api/v1/me/totp/activate",
+            headers=amb.intest(t),
+            json={"current_password": PWD_2, "code": totp.codice(segreto, banco.orologio())},
+        ),
+    )
+    # disattivazione TOTP
+    t = r.json()["ticket"]
+    banco.avanza(seconds=30)
+    apri_ws_e_agisci(
+        amb,
+        t,
+        account_id,
+        lambda: amb.client.post(
+            "/api/v1/me/totp/disable",
+            headers=amb.intest(t),
+            json={"current_password": PWD_2, "code": totp.codice(segreto, banco.orologio())},
+        ),
+    )
+
+
+def test_attivazione_totp_richiede_la_password_corrente(amb: Ambiente, az: Azienda) -> None:
+    banco = amb.banco
+    _, nome = utente(banco.owner, az)
+    t = amb.accedi(az, nome).ticket
+    assert t is not None
+    h = amb.intest(t.valore)
+    segreto = segreto_di(amb.client.post("/api/v1/me/totp/setup", headers=h).json())
+    banco.avanza(seconds=30)
+    codice = totp.codice(segreto, banco.orologio())
+    assert amb.client.post("/api/v1/me/totp/activate", headers=h, json={"code": codice}).status_code == 422
+    errata = amb.client.post(
+        "/api/v1/me/totp/activate", headers=h, json={"current_password": PWD_2, "code": codice}
+    )
+    assert errata.status_code == 403 and PWD_2 not in errata.text
+    ok = amb.client.post(
+        "/api/v1/me/totp/activate", headers=h, json={"current_password": PWD, "code": codice}
+    )
+    assert ok.status_code == 200, "il codice non era stato consumato dal tentativo con password errata"
