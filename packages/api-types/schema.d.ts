@@ -116,7 +116,7 @@ export interface paths {
         put?: never;
         /**
          * Me Totp Activate
-         * @description Attiva il TOTP con la prova del primo codice; le altre sessioni cessano.
+         * @description Attiva il TOTP con password corrente e prova del primo codice; le altre sessioni cessano.
          */
         post: operations["me_totp_activate"];
         delete?: never;
@@ -701,6 +701,8 @@ export interface components {
         RichiestaTotpAttiva: {
             /** Code */
             code: string;
+            /** Current Password */
+            current_password: string;
         };
         /** RichiestaTotpDisattiva */
         RichiestaTotpDisattiva: {

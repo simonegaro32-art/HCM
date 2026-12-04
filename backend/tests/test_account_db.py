@@ -70,8 +70,8 @@ def test_rls_ogni_azienda_vede_solo_le_proprie_righe(
 ) -> None:
     a, b, _, _ = due
     conta = CONTA[tabella]
-    # `credential` non e leggibile dal runtime (0009, R-B): la RLS si prova col migrator, non superutente e
-    # soggetto a FORCE ROW LEVEL SECURITY come il runtime. Funzioni `auth_*` col runtime: test_credenziali_db.
+    # `credential` non e leggibile dal runtime (0009, R-B): la RLS si prova col migrator, non superutente
+    # e soggetto a FORCE ROW LEVEL SECURITY come il runtime. Funzioni `auth_*`: test_migrazione_0009.
     dsn = schema if tabella == "credential" else app_dsn
     for propria, altra in ((a, b), (b, a)):
         with come(dsn, propria.id) as c:

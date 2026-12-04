@@ -31,6 +31,12 @@ x-app: &app
     HCM_CLAMAV: antivirus:3310
     HCM_FIRMA_ALLEGATI: ${HCM_FIRMA_ALLEGATI:?imposta HCM_FIRMA_ALLEGATI nel file env (almeno 32 caratteri)}
     HCM_FIRMA_ALLEGATI_PRECEDENTI: ${HCM_FIRMA_ALLEGATI_PRECEDENTI:-}
+    # Accesso (W-SEC-003): segreto dei ticket e segreto del TOTP, distinti, almeno 32 caratteri; senza di essi
+    # staging e produzione non partono (fail closed). I precedenti servono solo alla rotazione.
+    HCM_TICKET_CHIAVE: ${HCM_TICKET_CHIAVE:?imposta HCM_TICKET_CHIAVE nel file env (almeno 32 caratteri)}
+    HCM_TICKET_CHIAVI_PRECEDENTI: ${HCM_TICKET_CHIAVI_PRECEDENTI:-}
+    HCM_TOTP_CHIAVE: ${HCM_TOTP_CHIAVE:?imposta HCM_TOTP_CHIAVE nel file env (almeno 32 caratteri, diversa dalla chiave dei ticket)}
+    HCM_TOTP_CHIAVI_PRECEDENTI: ${HCM_TOTP_CHIAVI_PRECEDENTI:-}
   volumes:
     - tlsca:/run/hcm-tls:ro   # solo il certificato della CA, per verificare il server PostgreSQL
   depends_on:

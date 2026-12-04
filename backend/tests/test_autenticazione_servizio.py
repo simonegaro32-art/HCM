@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import threading
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import timedelta
@@ -30,6 +31,7 @@ from hcm_backend.autenticazione import (
 from hcm_backend.realtime import Sessione
 from tests.account_ambiente import T0, Azienda, azienda_nuova
 from tests.auth_ambiente import (
+    CHIAVE_SFIDE,
     ORIGINE,
     PWD,
     PWD_2,
@@ -132,7 +134,7 @@ def attiva_totp(banco: Banco, az: Azienda, account_id: uuid.UUID) -> bytes:
     segreto = base64.b32decode(config.secret + "=" * (-len(config.secret) % 8))
     banco.avanza(seconds=30)
     codice = totp.codice(segreto, banco.orologio())
-    con_servizio(banco, lambda s: s.totp_attiva(sessione, codice, ORIGINE))
+    con_servizio(banco, lambda s: s.totp_attiva(sessione, PWD, codice, ORIGINE))
     banco.avanza(seconds=30)  # il codice di attivazione e consumato: i prossimi sono passi successivi
     return segreto
 
@@ -599,7 +601,7 @@ def test_il_database_conserva_solo_il_digest_della_sfida(banco: Banco, az: Azien
     assert sfida is not None
     righe = leggi(banco.owner, az, "SELECT token_digest, kind FROM auth_challenge")
     assert len(righe) == 1 and righe[0][1] == "password_change" and len(bytes(righe[0][0])) == 32
-    grezzo = autenticazione.leggi_token(sfida.token)
+    grezzo = autenticazione.leggi_token(sfida.token, CHIAVE_SFIDE)
     assert grezzo is not None and grezzo[0] == az.id and bytes(righe[0][0]) == grezzo[1]
     assert sfida.token.encode() not in bytes(righe[0][0])
 
@@ -620,9 +622,9 @@ def test_sfide_malformate_o_altrui_stessa_risposta(
         "corto": sfida.token[:10],
         "lungo": sfida.token + "AAAA",
         "caratteri": "!" * 64,
-        "azienda_altrui": autenticazione.nuovo_token(altra.id)[0][:22] + sfida.token[22:],
-        "azienda_nulla": autenticazione.nuovo_token(uuid.UUID(int=0))[0],
-        "casuale": autenticazione.nuovo_token(az.id)[0],
+        "azienda_altrui": autenticazione.nuovo_token(altra.id, CHIAVE_SFIDE)[0][:22] + sfida.token[22:],
+        "azienda_nulla": autenticazione.nuovo_token(uuid.UUID(int=0), CHIAVE_SFIDE)[0],
+        "casuale": autenticazione.nuovo_token(az.id, CHIAVE_SFIDE)[0],
         "base64_errato": "=" * 64,
     }
     with pytest.raises(CredenzialiNonValide) as exc:
@@ -713,11 +715,11 @@ def test_totp_setup_attivazione_e_revisione(banco: Banco, az: Azienda) -> None:
     segreto = base64.b32decode(config.secret + "=" * (-len(config.secret) % 8))
     assert segreto not in bytes(riga[0]) and riga[1] == banco.cifratore.versione
     with pytest.raises(RichiestaNonValida) as errato:
-        con_servizio(banco, lambda s: s.totp_attiva(sessione, "000000", ORIGINE))
+        con_servizio(banco, lambda s: s.totp_attiva(sessione, PWD, "000000", ORIGINE))
     assert (errato.value.motivo, errato.value.campo) == ("codice_non_valido", "code")
     assert revisione(banco.owner, az, account_id) == 1
     codice = totp.codice(segreto, banco.orologio())
-    nuovo = con_servizio(banco, lambda s: s.totp_attiva(sessione, codice, ORIGINE))
+    nuovo = con_servizio(banco, lambda s: s.totp_attiva(sessione, PWD, codice, ORIGINE))
     assert revisione(banco.owner, az, account_id) == 2
     assert not attore_valido(banco, az, banco.emettitore.emetti(az.id, account_id, 1).valore)
     assert attore_valido(banco, az, nuovo.ticket)
@@ -731,7 +733,9 @@ def test_totp_setup_attivazione_e_revisione(banco: Banco, az: Azienda) -> None:
 def test_totp_attivazione_senza_setup_e_conflitto(banco: Banco, az: Azienda) -> None:
     account_id, _ = utente(banco.owner, az)
     with pytest.raises(ConflittoRisorsa):
-        con_servizio(banco, lambda s: s.totp_attiva(sessione_di(banco, az, account_id), "123456", ORIGINE))
+        con_servizio(
+            banco, lambda s: s.totp_attiva(sessione_di(banco, az, account_id), PWD, "123456", ORIGINE)
+        )
 
 
 def test_totp_disattivazione_richiede_password_e_codice(banco: Banco, az: Azienda) -> None:
@@ -852,3 +856,236 @@ def test_audit_e_log_senza_credenziali_codici_token_username_o_origine(
     assert ignoti and all(
         e.actor_ref is None and e.target_ref is None and not e.attore_verificato for e in ignoti
     )
+
+
+# =============================== revisione 1: concorrenza su stato e auth_revision ====================
+
+DISATTIVA = (
+    "UPDATE account SET status = 'disattivato', version = version + 1, auth_revision = auth_revision + 1"
+)
+RESET = "UPDATE account SET version = version + 1, auth_revision = auth_revision + 1"
+
+
+def durante(
+    monkeypatch: pytest.MonkeyPatch, banco: Banco, az: Azienda, bersaglio: uuid.UUID, sql: str, *, lento: bool
+) -> list[str]:
+    """Il cambio concorrente arriva nella finestra fra le due transazioni del servizio (mentre gira Argon2).
+
+    Con `lento` la transazione concorrente resta aperta (blocca la riga dell'account) e si conferma dopo
+    0,8 s: la seconda transazione del servizio deve ATTENDERE il blocco e poi rifiutare. Senza, e gia
+    confermata."""
+    eventi: list[str] = []
+    vera_calcola, vera_verifica = password.calcola_hash, password.verifica
+
+    def scatta() -> None:
+        if eventi:
+            return
+        eventi.append("cambio")
+        c = psycopg.connect(banco.owner)
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute(sql + " WHERE id = %s", (bersaglio,))
+
+        def conferma() -> None:
+            c.commit()
+            c.close()
+
+        if lento:
+            threading.Timer(0.8, conferma).start()
+        else:
+            conferma()
+
+    def calcola(p: str, *a: Any) -> str:
+        scatta()
+        return vera_calcola(p, *a)
+
+    def verifica(h: str, p: str, *a: Any) -> bool:
+        scatta()
+        return vera_verifica(h, p, *a)
+
+    monkeypatch.setattr(password, "calcola_hash", calcola)
+    monkeypatch.setattr(password, "verifica", verifica)
+    return eventi
+
+
+def hash_salvato(banco: Banco, az: Azienda, account_id: uuid.UUID) -> str:
+    return str(
+        leggi(banco.owner, az, "SELECT password_hash FROM credential WHERE account_id = %s", account_id)[0][0]
+    )
+
+
+@pytest.mark.parametrize("lento", [False, True])
+@pytest.mark.parametrize("cambio", ["disattivazione", "reset"])
+def test_cambio_iniziale_non_riporta_ad_attivo_un_account_cambiato_in_concorrenza(
+    banco: Banco, az: Azienda, monkeypatch: pytest.MonkeyPatch, cambio: str, lento: bool
+) -> None:
+    account_id, nome = utente(banco.owner, az, stato="in_attesa", pw=TEMP, temporanea=True)
+    sfida = aut(banco, az, nome, TEMP).sfida
+    assert sfida is not None
+    prima = hash_salvato(banco, az, account_id)
+    sql = DISATTIVA if cambio == "disattivazione" else RESET
+    eventi = durante(monkeypatch, banco, az, account_id, sql, lento=lento)
+    with pytest.raises(CredenzialiNonValide):
+        con_servizio(banco, lambda s: s.cambio_iniziale(sfida.token, PWD_2))
+    assert eventi == ["cambio"]
+    stato = leggi(banco.owner, az, "SELECT status FROM account WHERE id = %s", account_id)[0][0]
+    assert stato == ("disattivato" if cambio == "disattivazione" else "in_attesa"), "mai riportato ad attivo"
+    assert hash_salvato(banco, az, account_id) == prima, "la password non e stata sostituita"
+    assert leggi(banco.owner, az, "SELECT count(*) FROM account_status_event") == [(0,)]
+    assert any(e.outcome == "negato" for e in banco.audit.eventi)
+
+
+@pytest.mark.parametrize("lento", [False, True])
+@pytest.mark.parametrize("cambio", ["disattivazione", "reset"])
+def test_cambia_password_non_sovrascrive_un_cambio_concorrente(
+    banco: Banco, az: Azienda, monkeypatch: pytest.MonkeyPatch, cambio: str, lento: bool
+) -> None:
+    account_id, _ = utente(banco.owner, az)
+    sessione = sessione_di(banco, az, account_id)
+    prima = hash_salvato(banco, az, account_id)
+    eventi = durante(
+        monkeypatch, banco, az, account_id, DISATTIVA if cambio == "disattivazione" else RESET, lento=lento
+    )
+    with pytest.raises(NonAutenticato):
+        con_servizio(banco, lambda s: s.cambia_password(sessione, PWD, PWD_2, ORIGINE))
+    assert eventi == ["cambio"]
+    stato = leggi(banco.owner, az, "SELECT status, auth_revision FROM account WHERE id = %s", account_id)[0]
+    assert stato == ("disattivato" if cambio == "disattivazione" else "attivo", 2)
+    assert hash_salvato(banco, az, account_id) == prima
+
+
+@pytest.mark.parametrize("lento", [False, True])
+@pytest.mark.parametrize("cambio", ["disattivazione", "reset"])
+def test_attivazione_totp_non_sovrascrive_un_cambio_concorrente(
+    banco: Banco, az: Azienda, monkeypatch: pytest.MonkeyPatch, cambio: str, lento: bool
+) -> None:
+    account_id, _ = utente(banco.owner, az)
+    sessione = sessione_di(banco, az, account_id)
+    config = con_servizio(banco, lambda s: s.totp_setup(sessione))
+    segreto = base64.b32decode(config.secret + "=" * (-len(config.secret) % 8))
+    codice = totp.codice(segreto, banco.orologio())
+    eventi = durante(
+        monkeypatch, banco, az, account_id, DISATTIVA if cambio == "disattivazione" else RESET, lento=lento
+    )
+    with pytest.raises(NonAutenticato):
+        con_servizio(banco, lambda s: s.totp_attiva(sessione, PWD, codice, ORIGINE))
+    assert eventi == ["cambio"]
+    assert leggi(banco.owner, az, "SELECT enabled_at FROM totp_credential") == [(None,)]
+    assert leggi(banco.owner, az, "SELECT auth_revision FROM account WHERE id = %s", account_id) == [(2,)]
+
+
+@pytest.mark.parametrize("lento", [False, True])
+def test_disattivazione_totp_non_sovrascrive_un_cambio_concorrente(
+    banco: Banco, az: Azienda, monkeypatch: pytest.MonkeyPatch, lento: bool
+) -> None:
+    account_id, _ = utente(banco.owner, az)
+    segreto = attiva_totp(banco, az, account_id)
+    sessione = sessione_di(banco, az, account_id)
+    codice = totp.codice(segreto, banco.orologio())
+    revisione_prima = revisione(banco.owner, az, account_id)
+    eventi = durante(monkeypatch, banco, az, account_id, RESET, lento=lento)
+    with pytest.raises(NonAutenticato):
+        con_servizio(banco, lambda s: s.totp_disattiva(sessione, PWD, codice, ORIGINE))
+    assert eventi == ["cambio"]
+    assert leggi(banco.owner, az, "SELECT count(*) FROM totp_credential") == [(1,)], "il TOTP resta attivo"
+    assert revisione(banco.owner, az, account_id) == revisione_prima + 1
+
+
+# =============================== revisione 1: attivazione e disattivazione col controllo password =====
+
+
+def test_attivazione_totp_password_errata_e_limitata_e_non_consuma_il_codice(
+    banco: Banco, az: Azienda
+) -> None:
+    account_id, nome = utente(banco.owner, az)
+    sessione = sessione_di(banco, az, account_id)
+    config = con_servizio(banco, lambda s: s.totp_setup(sessione))
+    segreto = base64.b32decode(config.secret + "=" * (-len(config.secret) % 8))
+    codice = totp.codice(segreto, banco.orologio())
+    for _ in range(5):
+        with pytest.raises(PasswordCorrenteErrata):
+            con_servizio(banco, lambda s: s.totp_attiva(sessione, PWD_2, codice, ORIGINE))
+    with pytest.raises(TroppiTentativi):  # anche con la password giusta
+        con_servizio(banco, lambda s: s.totp_attiva(sessione, PWD, codice, ORIGINE))
+    assert leggi(banco.owner, az, "SELECT enabled_at FROM totp_credential") == [(None,)]
+    banco.avanza(minutes=20)
+    codice = totp.codice(segreto, banco.orologio())
+    assert con_servizio(banco, lambda s: s.totp_attiva(sessione, PWD, codice, ORIGINE)).ticket
+    assert nome
+
+
+# =============================== revisione 1: token di sfida autenticato ==============================
+
+
+def test_token_con_prefisso_alterato_401_senza_contesto_e_senza_audit_altrui(
+    banco: Banco, az: Azienda, schema: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, nome = utente(banco.owner, az, stato="in_attesa", pw=TEMP, temporanea=True)
+    sfida = aut(banco, az, nome, TEMP).sfida
+    assert sfida is not None
+    altra = azienda_nuova(schema)
+    grezzo = base64.urlsafe_b64decode(sfida.token + "==")
+    alterato = base64.urlsafe_b64encode(altra.id.bytes + grezzo[16:]).rstrip(b"=").decode()
+    senza_mac = base64.urlsafe_b64encode(grezzo[:48]).rstrip(b"=").decode()
+    banco.audit.eventi.clear()
+    aperti: list[Any] = []
+    vera = contesto.transazione_async
+
+    def spia(*a: Any, **k: Any) -> Any:
+        aperti.append(a[1:])
+        return vera(*a, **k)
+
+    monkeypatch.setattr(contesto, "transazione_async", spia)
+    meta = len(sfida.token) // 2
+    cambiato = sfida.token[:meta] + ("A" if sfida.token[meta] != "A" else "B") + sfida.token[meta + 1 :]
+    ultimo = sfida.token[:-1] + ("B" if sfida.token[-1] != "B" else "C")  # bit di riempimento: non canonico
+    for difettoso in (alterato, senza_mac, cambiato, ultimo):
+        for azione in (
+            lambda s, t=difettoso: s.cambio_iniziale(t, PWD_2),
+            lambda s, t=difettoso: s.verifica_totp(t, "123456", ORIGINE),
+        ):
+            with pytest.raises(CredenzialiNonValide):
+                con_servizio(banco, azione)
+    assert aperti == [], "nessun contesto impostato per un token non autentico"
+    assert banco.audit.eventi == [], "nessun audit con il tenant di un'altra azienda"
+    # positivo: il token vero, sullo stesso percorso, apre il contesto e funziona
+    assert con_servizio(banco, lambda s: s.cambio_iniziale(sfida.token, PWD_2)).ticket is not None
+    assert aperti
+
+
+def test_token_valido_per_un_altra_chiave_non_vale(banco: Banco, az: Azienda) -> None:
+    _, nome = utente(banco.owner, az, stato="in_attesa", pw=TEMP, temporanea=True)
+    sfida = aut(banco, az, nome, TEMP).sfida
+    assert sfida is not None
+    assert autenticazione.leggi_token(sfida.token, CHIAVE_SFIDE) is not None
+    assert autenticazione.leggi_token(sfida.token, b"x" * 32) is None
+
+
+# =============================== revisione 1: password temporanea scaduta durante la sfida ============
+
+
+def test_cambio_iniziale_ricontrolla_la_scadenza_della_temporanea(banco: Banco, az: Azienda) -> None:
+    _, nome = utente(
+        banco.owner,
+        az,
+        stato="in_attesa",
+        pw=TEMP,
+        temporanea=True,
+        scade=T0 + timedelta(minutes=5),
+    )
+    sfida = aut(banco, az, nome, TEMP).sfida
+    assert sfida is not None
+    banco.avanza(minutes=6)  # la sfida (10 minuti) vale ancora, la temporanea (5) no
+    with pytest.raises(CredenzialiNonValide):
+        con_servizio(banco, lambda s: s.cambio_iniziale(sfida.token, PWD_2))
+    banco.reset()
+    sfida2 = aut(banco, az, nome, TEMP).sfida
+    assert sfida2 is not None
+    banco.avanza(minutes=4)
+    assert con_servizio(banco, lambda s: s.cambio_iniziale(sfida2.token, PWD_2)).ticket is not None
+
+
+def test_l_hash_fittizio_e_pronto_all_avvio(banco: Banco, schema: str, app_dsn: str) -> None:
+    autenticazione.hash_fittizio.cache_clear()
+    assert autenticazione.hash_fittizio.cache_info().currsize == 0
+    con_servizio(banco, lambda s: asyncio.sleep(0))  # costruire il servizio basta
+    assert autenticazione.hash_fittizio.cache_info().currsize == 1

@@ -17,11 +17,12 @@ import psycopg
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from hcm_backend import autenticazione, db, password, totp
-from hcm_backend.ticket import TicketHMAC
+from hcm_backend.ticket import TicketHMAC, derivata
 from tests.account_ambiente import T0, Azienda, CatturaAudit, Orologio
 
 CHIAVE_TICKET = "t" * 40
 CHIAVE_TOTP = "o" * 40
+CHIAVE_SFIDE = derivata(CHIAVE_TICKET, "sfida")
 PWD = "Nuvola-Verde-Cavolo-41"  # noqa: S105  password robusta di prova
 PWD_2 = "Tramonto-Rosso-Pesca-58"  # noqa: S105
 TEMP = "Zk9Qw4Tn7Xp2Rb5Ym8Ls"  # password temporanea di prova (20 caratteri)
