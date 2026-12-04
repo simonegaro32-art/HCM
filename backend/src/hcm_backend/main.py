@@ -706,9 +706,9 @@ def create_app(
             await rivaluta_ws(sessione, account_id)
         return esito.vista
 
-    # --- Accesso (W-SEC-003; HCM-08 API-006). Nessuna rotta di login: l'identificazione dell'azienda e una
-    # decisione aperta del titolare. Le rotte qui sotto non hanno parametri d'azienda: la ricavano dalla sfida
-    # (titolo opaco emesso dal server) o dal ticket.
+    # --- Accesso (W-SEC-003; HCM-08 API-006; DEC-35). `POST /auth/login` e la sola rotta con un campo
+    # d'azienda (`company_code` nel corpo, risolto lato server). Le altre non hanno parametri d'azienda: la
+    # ricavano dalla sfida (titolo opaco emesso e autenticato dal server) o dal ticket.
 
     def auth_o_503() -> autenticazione.ServizioAutenticazione:
         if servizio_auth is None:
@@ -735,6 +735,24 @@ def create_app(
             await hub.revoca_account(sessione.tenant_id, sessione.account_id)
         except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
             osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+
+    @app.post(
+        "/api/v1/auth/login",
+        response_model=autenticazione.EsitoAccessoPubblico,
+        tags=["auth"],
+        operation_id="auth_login",
+        responses=ERRORI_ACCESSO,
+    )
+    async def auth_login(
+        request: Request, dati: autenticazione.RichiestaLogin
+    ) -> autenticazione.EsitoAccessoPubblico:
+        """Primo passo dell'accesso (DEC-35): codice azienda, username e password. Esito: ticket, oppure la
+        sfida `password_change_required` o `totp_required`. Ogni rifiuto (anche azienda ignota o disattivata)
+        e lo stesso 401 `credenziali_non_valide`; i tentativi sono limitati (429)."""
+        esito = await auth_o_503().accedi(
+            dati.company_code, dati.username, dati.password, origine_di(request)
+        )
+        return esito.pubblico()
 
     @app.post(
         "/api/v1/auth/totp/verify",

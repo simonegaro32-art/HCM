@@ -19,7 +19,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 1 | W-SEC-002 Account | #57 | IMPLEMENTED (PR #58, unita dall'agente) | Verifica parziale: NOT_RUN per la modifica dei permessi (TV-SEC-002, ora coperta da W-SEC-001 in IN_REVIEW) e per visite impattate e proposta di gestione (SV-12 completo, M06). Revisione indipendente: rilievi corretti (sotto) |
 | 1 | W-SEC-001 RBAC e permessi individuali | #59 | IMPLEMENTED (PR #60, unita dall'agente) | Verifica parziale: TBD-22 aperto, al massimo PASS parziale di TV-SEC-001. Residui nella sezione dedicata |
 | 1 | W-LIF-007 Ruoli e autorizzazioni | — | IMPLEMENTED (branch `claude/w-lif-007-ruoli`, nessuna PR) | IN_REVIEW / NOT_RUN finché non gira la CI; TBD-22 aperto: al massimo PASS parziale di TV-LIF-007 |
-| 2 | W-SEC-003 Accesso | — | IN_REVIEW (branch `claude/w-sec-003-accesso`, nessuna PR): tutto tranne `POST /auth/login` (decisione B1 aperta) | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
+| 2 | W-SEC-003 Accesso | — | IN_REVIEW (branch `claude/w-sec-003-accesso`, nessuna PR): login con codice azienda incluso (DEC-35) | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 2 | W-SEC-004, W-SEC-006, W-SEC-005 | — | NOT_STARTED | NOT_RUN |
 | 3 | W-SEC-009, W-LIF-008, W-HIS-001 | — | NOT_STARTED | NOT_RUN |
 | 4 | W-HUB-016 | — | NOT_STARTED | NOT_RUN |
@@ -338,7 +338,7 @@ Stato: implementazione IMPLEMENTED (solo test di accettazione; nessun codice di 
 
 ## W-SEC-003 — evidenze e residui (branch `claude/w-sec-003-accesso`)
 
-Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-05, SV-09/SV-10 (HCM-04). **La rotta `POST /api/v1/auth/login` non esiste**: come l'accesso identifica l'azienda è la decisione B1 del titolare, ancora aperta; nessuna rotta pubblica ha campi o parametri d'azienda. Il servizio `autentica(tenant_id, username, password, origine)` riceve l'azienda già risolta ed è provato a livello di dominio. Gli esiti locali non sostituiscono la CI.
+Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-05, SV-09/SV-10 (HCM-04). **Login: codice azienda + username + password (DEC-35, scheda del titolare 2026-12-04)**: `POST /api/v1/auth/login` è implementata; `company_code` è l'unico campo d'azienda ammesso in tutta l'API, solo nel corpo di quella rotta. Gli esiti locali non sostituiscono la CI.
 
 ### Cosa è stato fatto
 
@@ -351,7 +351,7 @@ Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-
 | TOTP RFC 6238 (SHA1, 6 cifre, 30 s, finestra ±1, anti-replay atomico), segreto AES-256-GCM con AAD tenant+account e chiavi ruotabili | `totp.py` |
 | Ticket HMAC `v1.` a 15 minuti, chiave da ambiente con rotazione | `ticket.py` |
 | Servizio: limitazione prima di Argon2, un Argon2 per ramo con hash fittizio, 401 uniforme, sfide monouso, primo accesso `in_attesa`→`attivo`, TOTP obbligatorio se attivo, `auth_revision`+1 | `autenticazione.py` |
-| Rotte: `auth/totp/verify`, `auth/password/initial-change`, `me/password/change`, `me/totp/setup|activate|disable`, `tenants/{id}/accounts/{id}/reset-password` (If-Match, chiavi PER-008/009) | `main.py`, `account.py`, `permessi.py` |
+| Rotte: `auth/login` (DEC-35), `auth/totp/verify`, `auth/password/initial-change`, `me/password/change`, `me/totp/setup|activate|disable`, `tenants/{id}/accounts/{id}/reset-password` (If-Match, chiavi PER-008/009) | `main.py`, `account.py`, `permessi.py` |
 | Configurazione fail-closed: `HCM_TICKET_CHIAVE`, `HCM_TOTP_CHIAVE` (min 32 byte, distinte, obbligatorie in staging/produzione) e `*_PRECEDENTI` per la rotazione | `config.py` |
 | Contratto e tipi rigenerati (`--check`, `genera-tipi`, `verifica-tipi`, `npm test`) | `backend/openapi.json`, `packages/api-types/schema.d.ts` |
 | Prove | `test_totp.py`, `test_password_politica.py`, `test_ticket.py`, `test_migrazione_0009.py`, `test_autenticazione_servizio.py`, `test_autenticazione_api.py`, `test_autenticazione_reset.py`, `auth_ambiente.py` |
@@ -366,13 +366,23 @@ Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-
 
 ### Cambi agli attesi di test esistenti (solo conseguenze volute)
 
-`test_integrity.py`, `test_permessi_db.py`: versione di testa 0009. `test_isolamento_inventario.py`: solo `ATTESE` (tre tabelle nuove). `test_account_db.py`: privilegi su `credential` (nessuno, per R-B); i test RLS/FK della credenziale girano col migrator perché il runtime non la tocca più; rimossa la verifica positiva di UPDATE sulla credenziale. `test_configurazione.py`: le impostazioni valide includono le due chiavi. Nessun test negativo né di isolamento indebolito (`test_isolamento_cross_tenant.py` non toccato).
+`test_integrity.py`, `test_permessi_db.py`: versione di testa 0010 (anche `test_migrazione_0009.py`). `test_isolamento_inventario.py`: solo `ATTESE` (tre tabelle nuove). `test_account_db.py`: privilegi su `credential` (nessuno, per R-B); i test RLS/FK della credenziale girano col migrator perché il runtime non la tocca più; rimossa la verifica positiva di UPDATE sulla credenziale. `test_configurazione.py`: le impostazioni valide includono le due chiavi. Nessun test negativo né di isolamento indebolito (`test_isolamento_cross_tenant.py` non toccato). `test_dati_sintetici.py`: il conteggio delle aziende esclude l'azienda segnaposto di 0010 (`WHERE code <> '_segnaposto'`): stesso controllo, due aziende caricate. `test_tenant_ast.py`: eccezione nominata DEC-35 (vedi sotto); nessun controllo esistente allentato.
+
+### Login con codice azienda (DEC-35)
+
+- `POST /api/v1/auth/login` con `{company_code, username, password}`: esiti 200 `authenticated` (ticket), `password_change_required` o `totp_required` (sfida), 401 uniforme `credenziali_non_valide`, 429 con `Retry-After`; `no-store`.
+- Risoluzione: migrazione 0010, funzione `login_azienda_per_codice(text)` (SECURITY DEFINER, `search_path` fisso, EXECUTE solo al runtime). Riceve il codice normalizzato (NFKC, minuscolo, formato `[a-z0-9][a-z0-9._-]{0,62}`) e restituisce una sola riga: l'id dell'azienda se attiva, altrimenti l'id di un'azienda segnaposto con `attiva = false`. Il codice non rivela se un'azienda esiste: ignota, disattivata e formato impossibile hanno lo stesso percorso.
+- Azienda segnaposto: riga `tenant` disattivata (codice `_segnaposto`, senza account né dati) che dà un `tenant_id` valido alla limitazione dei codici ignoti o disattivati (la tabella dei contatori ha la FK verso `tenant`). Chiave di limitazione: codice normalizzato + username (HMAC); stesso Argon2 fittizio e stesso schema 5 liberi poi attesa crescente di una azienda vera; origine limitata a 20 fallimenti per 10 minuti nella partizione del segnaposto.
+- Contesto: l'id risolto è l'unica fonte del contesto RLS della transazione di login (eccezione a «contesto solo dall'identità», DEC-35); dopo il login tutto torna a ticket e sfide autenticate.
+- Guardia (DEC-35): `test_tenant_ast.py` ha un'eccezione esplicita e nominata `(autenticazione.py, RichiestaLogin, company_code)`, non una rinomina; `test_tenant_login_eccezione.py` legge il contratto OpenAPI e prova che nessun'altra rotta ha parametri o campi d'azienda (salvo il `tenant_id` di percorso di DEC-31) e che le rotte pubbliche rifiutano un campo d'azienda in più.
+- Prove (`test_autenticazione_api.py`): stesso username in due aziende, nessuna interferenza di accessi e limitazione; azienda ignota = disattivata (anche con password giusta) = codice impossibile = password errata (stato, corpo, intestazioni); 429 uniforme; ticket di A sul percorso di B = 404; il client non sceglie l'azienda con query o intestazioni; primo accesso completo (login, cambio iniziale, ticket, rotta tenant); login con TOTP; audit, log e uscita senza username, codice, password o ticket.
+- Limite noto: la tabella dei contatori cresce con codici inventati nella partizione del segnaposto (limitata dall'origine); la pulizia è nel residuo già elencato.
 
 ### Prove eseguite in locale (PostgreSQL 16 e RabbitMQ locali, ruolo applicativo reale)
 
 | Prova | Esito |
 |---|---|
-| `pytest` completo con `HCM_DB_REQUIRED=1 HCM_BROKER_REQUIRED=1` | 677 passed (revisione 1) |
+| `pytest` completo con `HCM_DB_REQUIRED=1 HCM_BROKER_REQUIRED=1` | 691 passed (con DEC-35) |
 | `tests/rls` con `HCM_RLS_REQUIRED=1` | 17 passed |
 | `tests/harness` | 118 passed |
 | ruff check/format, mypy | puliti |
@@ -384,10 +394,9 @@ Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-
 
 | Residuo | Note / owner |
 |---|---|
-| `POST /auth/login` non implementata | Serve la risposta alla decisione B1 (come si identifica l'azienda). Poi: rotta che chiama `autentica`, eccezione esplicita nel test AST dei parametri d'azienda con test dinamico sulle rotte pubbliche, DEC |
+| Reset del TOTP perso o smarrito (`reset-totp`, con verifica dell'identità) | **Owner W-SEC-005 (recupero), da chiudere prima del rilascio** (nessun rilascio senza una via di recupero del secondo fattore). Oggi non implementato: chi ha perso il secondo fattore non ha una via; la disattivazione richiede password e codice validi |
 | Sessioni, cookie, refresh, logout | W-SEC-004; il ticket HMAC è provvisorio |
 | Recupero via e-mail | W-SEC-005 |
-| Reset del TOTP perso o smarrito (`reset-totp`, con verifica dell'identità) | Non implementato: owner W-SEC-005 (recupero). Chi ha perso il secondo fattore oggi non ha una via; la disattivazione richiede password e codice validi |
 | Un WebSocket aperto resta aperto oltre i 15 minuti del ticket | Il ticket si verifica solo all'apertura; chiusura per scadenza e rinnovo sono di W-SEC-004 (sessioni). Le revoche di revisione (cambio password, reset, sospensione, TOTP) lo chiudono subito sulla replica che le esegue |
 | Audit protetto e immutabile | W-SEC-009; oggi sink log; l'origine non è nell'audit |
 | Righe `auth_throttle` e sfide scadute non ripulite | Job di pulizia da pianificare |
