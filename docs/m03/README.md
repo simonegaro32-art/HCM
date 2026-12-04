@@ -382,7 +382,7 @@ Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-
 
 | Prova | Esito |
 |---|---|
-| `pytest` completo con `HCM_DB_REQUIRED=1 HCM_BROKER_REQUIRED=1` | 691 passed (con DEC-35) |
+| `pytest` completo con `HCM_DB_REQUIRED=1 HCM_BROKER_REQUIRED=1` | 701 passed (con DEC-35 e revisione del login) |
 | `tests/rls` con `HCM_RLS_REQUIRED=1` | 17 passed |
 | `tests/harness` | 118 passed |
 | ruff check/format, mypy | puliti |
@@ -416,3 +416,15 @@ Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-
 | I3 token di sfida | Formato `azienda \|\| casuale \|\| MAC` (HMAC-SHA256 troncato a 16 byte, chiave derivata da `HCM_TICKET_CHIAVE` con etichetta `sfida`), 86 caratteri, forma canonica. Il MAC si verifica a tempo costante prima di impostare il contesto: un prefisso alterato dà 401 senza contesto e senza audit con il tenant di un'altra azienda | `test_token_con_prefisso_alterato_*`, `test_token_valido_per_un_altra_chiave_non_vale` |
 | I4 DEC-34 | Resta; indicata la scheda di decisione del titolare del 2026-12-03 | `docs/DECISIONI.md` |
 | Minori | `auth_totp_ricifra` solo se attivo e con `key_version` diversa; `auth_cred_crea`/`imposta` accettano solo hash `$argon2id$`; `initial-change` ricontrolla `temp_expires_at`; `hash_fittizio` calcolato all'avvio del servizio; riferimento di commento in `test_account_db.py` corretto; `HCM_TICKET_CHIAVE` e `HCM_TOTP_CHIAVE` (e precedenti) in `compose.yaml`, `env.example` e `compose_smoke.sh` (valori casuali generati al volo, controllati anche contro la presenza nei log) | `test_migrazione_0009.py`, `test_cambio_iniziale_ricontrolla_la_scadenza_*`, `test_l_hash_fittizio_*`; `docker compose config -q` con valori finti |
+
+### Revisione indipendente del login: rilievi corretti
+
+| Rilievo | Correzione | Prova |
+|---|---|---|
+| B1 (bloccante) enumerazione dei codici dal limite d'origine | Nel ramo dei codici ignoti o disattivati la partizione è quella del segnaposto, condivisa: ora sia la chiave dello username sia quella dell'**origine** includono il codice normalizzato (`codice/origine`), quindi ogni codice inventato ha il suo contatore, come la partizione di un'azienda vera | `test_limite_d_origine_uguale_per_codici_ignoti_e_attivi` (stesse 25 risposte per un'azienda attiva e per un codice ignoto: 20 × 401 poi 429; dopo l'esaurimento, un altro codice ignoto e un'azienda attiva rispondono 401; l'accesso vero riesce) e `test_origine_esaurita_su_azienda_attiva_non_cambia_le_risposte_per_gli_ignoti` |
+| I1 prove della 0010 | `test_migrazione_0010.py`: EXECUTE solo al runtime (non PUBLIC, non manutenzione); `prosecdef`, `search_path` fisso, proprietario non superutente e senza BYPASSRLS; la manutenzione non vede il segnaposto e vede le aziende vere; nel contesto del segnaposto nessun account, sede o ambito; risultati della funzione per codice attivo, disattivato, ignoto, vuoto, `_segnaposto` e maiuscole; downgrade e risalita con contatori del segnaposto presenti. CHECK `account_non_segnaposto` e `site_non_segnaposto`: nessuna riga con il `tenant_id` del segnaposto | idem |
+| I2 unicità del codice | Indice UNIQUE su `lower(code)` in 0010 (il downgrade lo elimina). I dati sintetici esistenti non lo violano | `test_codice_unico_a_meno_delle_maiuscole`; suite completa |
+| Minori | Il commento iniziale di 0010 spiega che il proprietario aggira la RLS (non forzata) su `tenant` e per questo la funzione restituisce solo `(id, attiva)`; `test_dati_sintetici.py` verifica che il segnaposto ci sia esattamente una volta | `test_dati_sintetici.py` |
+
+Nota: il ramo dei codici ignoti o disattivati esegue una transazione in meno dell'azienda attiva (nessuna ricerca dell'account); il costo è trascurabile rispetto ad Argon2, eseguito in entrambi i rami, ma non è provato con misure di tempo.
+

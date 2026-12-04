@@ -556,16 +556,21 @@ class ServizioAutenticazione:
         tenant_id, attiva = r[0], bool(r[1])
         if codice is not None and attiva:
             return await self.autentica(tenant_id, username, password_in, origine)
-        chiave = f"{codice if codice is not None else '-'}/{chiave_username(username)}"
-        await self._rifiuta_azienda(tenant_id, chiave, password_in, origine)
+        await self._rifiuta_azienda(tenant_id, codice or "-", username, password_in, origine)
         raise AssertionError("irraggiungibile")  # pragma: no cover
 
     async def _rifiuta_azienda(
-        self, tenant_id: uuid.UUID, chiave: str, password_in: str, origine: str
+        self, tenant_id: uuid.UUID, codice: str, username: str, password_in: str, origine: str
     ) -> None:
-        """Ramo dei codici ignoti o disattivati: costo e limitazione come per un utente ignoto."""
+        """Ramo dei codici ignoti o disattivati: costo e limitazione come per un utente ignoto.
+
+        La partizione e quella dell'azienda segnaposto, condivisa da tutti i codici ignoti: per comportarsi
+        come la partizione di un'azienda vera, sia la chiave dello username sia quella dell'ORIGINE includono
+        il codice normalizzato. Altrimenti 20 tentativi con codici inventati esaurirebbero un contatore
+        d'origine unico e da quel momento gli ignoti darebbero 429 mentre gli attivi 401 (enumerazione)."""
         adesso = self.orologio()
-        ka, ko = self._chiave("account", chiave), self._chiave("origin", origine[:64] or "-")
+        ka = self._chiave("account", f"{codice}/{chiave_username(username)}")
+        ko = self._chiave("origin", f"{codice}/{origine[:64] or '-'}")
         async with contesto.transazione_async(self.engine, tenant_id) as conn:
             attesa = await self._prenota(conn, tenant_id, ka, ko, adesso)
         if attesa is not None:
