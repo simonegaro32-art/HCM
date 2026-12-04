@@ -19,7 +19,8 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 1 | W-SEC-002 Account | #57 | IMPLEMENTED (PR #58, unita dall'agente) | Verifica parziale: NOT_RUN per la modifica dei permessi (TV-SEC-002, ora coperta da W-SEC-001 in IN_REVIEW) e per visite impattate e proposta di gestione (SV-12 completo, M06). Revisione indipendente: rilievi corretti (sotto) |
 | 1 | W-SEC-001 RBAC e permessi individuali | #59 | IMPLEMENTED (PR #60, unita dall'agente) | Verifica parziale: TBD-22 aperto, al massimo PASS parziale di TV-SEC-001. Residui nella sezione dedicata |
 | 1 | W-LIF-007 Ruoli e autorizzazioni | — | IMPLEMENTED (branch `claude/w-lif-007-ruoli`, nessuna PR) | IN_REVIEW / NOT_RUN finché non gira la CI; TBD-22 aperto: al massimo PASS parziale di TV-LIF-007 |
-| 2 | W-SEC-003, W-SEC-004, W-SEC-006, W-SEC-005 | — | NOT_STARTED | NOT_RUN |
+| 2 | W-SEC-003 Accesso | — | IN_REVIEW (branch `claude/w-sec-003-accesso`, nessuna PR): tutto tranne `POST /auth/login` (decisione B1 aperta) | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
+| 2 | W-SEC-004, W-SEC-006, W-SEC-005 | — | NOT_STARTED | NOT_RUN |
 | 3 | W-SEC-009, W-LIF-008, W-HIS-001 | — | NOT_STARTED | NOT_RUN |
 | 4 | W-HUB-016 | — | NOT_STARTED | NOT_RUN |
 | 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | — | NOT_STARTED (decisioni DEC-28…30 prese) | NOT_RUN |
@@ -334,3 +335,62 @@ Stato: implementazione IMPLEMENTED (solo test di accettazione; nessun codice di 
 | Statistiche reali: oggi si prova solo la negazione sulle chiavi del catalogo, nessuna rotta di statistiche esiste | M10 |
 | La delega non ha rotte che la consumino (gdpr, configurazione): provata con `permessi.consentito` sull'attore ricaricato dal database | M04, M10, W-SEC-011 |
 | Un tipo di delega statistiche è negato con 422 di validazione e non con 403 `non_delegabile` (comportamento di W-SEC-001, non modificato) | revisione |
+
+## W-SEC-003 — evidenze e residui (branch `claude/w-sec-003-accesso`)
+
+Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-05, SV-09/SV-10 (HCM-04). **La rotta `POST /api/v1/auth/login` non esiste**: come l'accesso identifica l'azienda è la decisione B1 del titolare, ancora aperta; nessuna rotta pubblica ha campi o parametri d'azienda. Il servizio `autentica(tenant_id, username, password, origine)` riceve l'azienda già risolta ed è provato a livello di dominio. Gli esiti locali non sostituiscono la CI.
+
+### Cosa è stato fatto
+
+| Voce | Dove |
+|---|---|
+| DEC-34 (deny per sede, chiude il residuo di W-SEC-001) | `docs/DECISIONI.md` |
+| Dipendenza `cryptography` 50.0.2 (AES-256-GCM e HKDF; Apache-2.0 OR BSD-3-Clause; attestazioni PyPI verificate; registro conforme) | `requirements.*`, `project/dependencies.toml` |
+| Migrazione 0009: `totp_credential`, `auth_challenge`, `auth_throttle` (RLS forzata, una policy FOR ALL, FK composte, trigger di invarianti, downgrade provato) e 10 funzioni `auth_*` | `migrations/versions/0009_autenticazione.py` |
+| Password: NFKC, 12-1024, niente controlli, lista di comuni offline, sequenze/ripetizioni/righe di tastiera, mai lo username | `password.py`, `password_comuni.py` |
+| TOTP RFC 6238 (SHA1, 6 cifre, 30 s, finestra ±1, anti-replay atomico), segreto AES-256-GCM con AAD tenant+account e chiavi ruotabili | `totp.py` |
+| Ticket HMAC `v1.` a 15 minuti, chiave da ambiente con rotazione | `ticket.py` |
+| Servizio: limitazione prima di Argon2, un Argon2 per ramo con hash fittizio, 401 uniforme, sfide monouso, primo accesso `in_attesa`→`attivo`, TOTP obbligatorio se attivo, `auth_revision`+1 | `autenticazione.py` |
+| Rotte: `auth/totp/verify`, `auth/password/initial-change`, `me/password/change`, `me/totp/setup|activate|disable`, `tenants/{id}/accounts/{id}/reset-password` (If-Match, chiavi PER-008/009) | `main.py`, `account.py`, `permessi.py` |
+| Configurazione fail-closed: `HCM_TICKET_CHIAVE`, `HCM_TOTP_CHIAVE` (min 32 byte, distinte, obbligatorie in staging/produzione) e `*_PRECEDENTI` per la rotazione | `config.py` |
+| Contratto e tipi rigenerati (`--check`, `genera-tipi`, `verifica-tipi`, `npm test`) | `backend/openapi.json`, `packages/api-types/schema.d.ts` |
+| Prove | `test_totp.py`, `test_password_politica.py`, `test_ticket.py`, `test_migrazione_0009.py`, `test_autenticazione_servizio.py`, `test_autenticazione_api.py`, `test_autenticazione_reset.py`, `auth_ambiente.py` |
+
+### Scelte tecniche
+
+- Separazione delle credenziali, R-B (funzioni SECURITY DEFINER) invece di R-A (ruolo e pool di login distinti). `credential` e `totp_credential` non hanno alcun privilegio per `hcm_runtime`; si accede solo con funzioni `auth_*` del migrator, con `search_path=pg_catalog, pg_temp`, tenant preso dal contesto (nessun parametro d'azienda), EXECUTE solo al runtime. Motivo: R-A richiede un secondo ruolo e un secondo pool da predisporre in compose, `01_ruoli.sh`, CI e produzione, fuori dal perimetro. Limite dichiarato: SQL arbitrario eseguito col ruolo del runtime può chiamare le funzioni per un account noto (in contesto della propria azienda). R-A resta come irrigidimento futuro.
+- Limitazione: prenotazione prima della verifica, in una transazione propria già committata, con blocco di riga in ordine account poi origine (nessun deadlock, richieste parallele non superano il limite). 5 tentativi liberi, poi 1, 2, 4... fino a 900 s; il contatore decade dopo un'ora di quiete; per origine 20 fallimenti ogni 10 minuti con rimborso al successo. Chiavi = HMAC dell'username normalizzato (esistente o no) e dell'origine. Bloccato = 429 con `Retry-After`, anche con password giusta e senza chiamare Argon2.
+- Sfide: token = uuid azienda (16 byte) + 32 byte casuali, base64url, 64 caratteri; nel DB solo lo SHA-256. L'azienda nel token sceglie solo il contesto RLS. Tipi `totp` e `password_change`, 10 minuti, monouso, 5 tentativi, legate a `auth_revision`; una nuova sfida annulla la precedente dello stesso tipo.
+- Ticket provvisorio: precursore delle sessioni di W-SEC-004 (cookie e refresh). Payload solo identificativi opachi; l'identità si rilegge dal DB a ogni richiesta (W-SEC-002).
+- Lista password comuni: scritta a mano (basi minime), perché non è stata trovata una lista con licenza chiara da portare offline. Residuo TBD-25.
+
+### Cambi agli attesi di test esistenti (solo conseguenze volute)
+
+`test_integrity.py`, `test_permessi_db.py`: versione di testa 0009. `test_isolamento_inventario.py`: solo `ATTESE` (tre tabelle nuove). `test_account_db.py`: privilegi su `credential` (nessuno, per R-B); i test RLS/FK della credenziale girano col migrator perché il runtime non la tocca più; rimossa la verifica positiva di UPDATE sulla credenziale. `test_configurazione.py`: le impostazioni valide includono le due chiavi. Nessun test negativo né di isolamento indebolito (`test_isolamento_cross_tenant.py` non toccato).
+
+### Prove eseguite in locale (PostgreSQL 16 e RabbitMQ locali, ruolo applicativo reale)
+
+| Prova | Esito |
+|---|---|
+| `pytest` completo con `HCM_DB_REQUIRED=1 HCM_BROKER_REQUIRED=1` | 649 passed |
+| `tests/rls` con `HCM_RLS_REQUIRED=1` | 17 passed |
+| `tests/harness` | 118 passed |
+| ruff check/format, mypy | puliti |
+| `openapi --check`, `genera-tipi`, `verifica-tipi`, `npm test` | OK (5 test) |
+| `check_baseline.sh`, `check_dependency_registry.py`, gitleaks | OK |
+| `check_supply_chain` (Scorecard) | NOT_RUN in locale: l'host è bloccato dal proxy; lo copre la CI |
+
+### Residui (non PASS)
+
+| Residuo | Note / owner |
+|---|---|
+| `POST /auth/login` non implementata | Serve la risposta alla decisione B1 (come si identifica l'azienda). Poi: rotta che chiama `autentica`, eccezione esplicita nel test AST dei parametri d'azienda con test dinamico sulle rotte pubbliche, DEC |
+| Sessioni, cookie, refresh, logout | W-SEC-004; il ticket HMAC è provvisorio |
+| Recupero via e-mail | W-SEC-005 |
+| Reset del TOTP (`reset-totp`) | Non implementato |
+| Audit protetto e immutabile | W-SEC-009; oggi sink log; l'origine non è nell'audit |
+| Righe `auth_throttle` e sfide scadute non ripulite | Job di pulizia da pianificare |
+| Origine dietro proxy | `request.client.host`: dietro un proxy serve la gestione di `X-Forwarded-For` fidata (INF) |
+| Rotazione delle chiavi azzera i contatori di limitazione | Le chiavi HMAC derivano dal segreto del ticket |
+| Compose e `env.example` senza le nuove variabili | Da aggiungere con la predisposizione dell'ambiente (non toccati) |
+| Lista password comuni minima | TBD-25 |
