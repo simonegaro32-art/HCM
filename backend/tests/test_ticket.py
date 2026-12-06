@@ -67,7 +67,9 @@ def test_ticket_alterato_o_malformato_si_rifiuta_senza_eccezioni(difetto: str) -
         ).encode()
     ).decode()
     casi = {
-        "firma": f"{prefisso}.{payload}.{firma[:-2]}AA",
+        # Primo carattere: codifica 6 bit pieni. Cambiare gli ultimi due poteva lasciare invariati i byte
+        # (bit di riempimento dell'ultimo carattere base64) e rendere il test instabile.
+        "firma": f"{prefisso}.{payload}.{'B' if firma[0] == 'A' else 'A'}{firma[1:]}",
         "payload": f"{prefisso}.{altro}.{firma}",  # altra azienda con la firma di un altro payload
         "prefisso": f"v2.{payload}.{firma}",
         "vuoto": "",
