@@ -619,7 +619,7 @@ REQ-SEC-005, CA-SEC-005-01, TV-SEC-005 (HCM-14:480), HCM-04 SV-11. Scelta del ti
 | Email unica per azienda | Sugli account non disattivati (DAT-TBD-01 resta al titolare) |
 
 ### Prove (PostgreSQL 16 locale, ruolo applicativo reale, `HCM_DB_REQUIRED=1`)
-`backend/tests/test_recupero_api.py` (17 prove end to end, anche in concorrenza e sull'uniformità di intestazioni e 429), `test_migrazione_0013.py`, `test_posta.py`, guardie `test_tenant_ast.py` / `test_tenant_login_eccezione.py` estese per DEC-38.
+`backend/tests/test_recupero_api.py` (19 prove end to end, anche in concorrenza e sull'uniformità di intestazioni e 429), `test_migrazione_0013.py`, `test_posta.py`, guardie `test_tenant_ast.py` / `test_tenant_login_eccezione.py` estese per DEC-38.
 
 | Criterio TV-SEC-005 | Prova | Esito locale |
 |---|---|---|
@@ -658,3 +658,14 @@ Al massimo PASS parziale di TV-SEC-005 finché i valori provvisori non sono conf
 | Verifica email dopo cambio password | Prova aggiunta: il link cade |
 
 | Pulizia di sfide e contatori scaduti | Job da pianificare (come W-SEC-003) |
+
+### /code-review (livello high): 1 importante, 6 minori
+| Rilievo | Esito |
+|---|---|
+| Email malformata nella verifica consumava un tentativo di accesso (importante) | Corretto: l'email si valida prima della prenotazione; prova aggiunta |
+| Recupero riuscito con TOTP non azzerava il contatore dell'account | Corretto (`completa_limiti` come nel login) |
+| Guasto inatteso dell'adattatore lasciava la consegna `in_coda` | Corretto: diventa `fallito`; prova aggiunta |
+| Codice TOTP consumato anche se la seconda transazione fallisce (link già usato in parallelo, sospensione) | Residuo accettato: il codice vale 30 secondi e la persona ne usa il successivo |
+| Avviso del reset TOTP saltato se l'email non è configurata | Residuo: in M03 l'email è sempre configurata in prova (DEC-27); da rendere esplicito con il provider reale (TBD-25) |
+| Mappe d'errore OpenAPI più larghe del reale sulle rotte di recupero | Residuo minore: da stringere quando arrivano le schermate (W-HUB-016) |
+| Eccezione gitleaks per una password di prova | Vedi PR #73: falso positivo, stessa procedura di W-SEC-002, sottoposta al titolare |

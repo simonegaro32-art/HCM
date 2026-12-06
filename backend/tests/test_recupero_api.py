@@ -545,3 +545,29 @@ def test_avvio_uniforme_anche_nelle_intestazioni_e_nel_429(pulito: Rec) -> None:
             pytest.fail(f"nessuna limitazione per {tipo}")
     assert len(intestazioni) == 1, intestazioni
     assert len(limiti) == 1, limiti
+
+
+def test_email_malformata_nella_verifica_non_consuma_tentativi_di_accesso(pulito: Rec, az: Azienda) -> None:
+    rec = pulito
+    _, nome = utente(rec.owner, az)
+    sess = rec.sessione(az, nome)
+    for _ in range(8):
+        r = rec.client.post(
+            VERIFICA_START, headers=rec.bearer(sess), json={"email": "non-una-email", "current_password": PWD}
+        )
+        assert r.status_code == 422
+    assert rec.login(az, nome).status_code == 200, "il login non e rallentato"
+
+
+def test_guasto_inatteso_dell_adattatore_segna_la_consegna_fallita(
+    pulito: Rec, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rec = pulito
+    account_id, _, email = rec.utente_con_email(az)
+
+    async def guasto(_: Any) -> Any:
+        raise RuntimeError("guasto sintetico")
+
+    monkeypatch.setattr(rec.posta, "invia", guasto)
+    assert rec.avvia(_codice(az), email).status_code == 202
+    assert [s[2] for s in rec.sfide(az, account_id, "recovery")] == ["fallito"]

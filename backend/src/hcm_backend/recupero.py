@@ -369,6 +369,10 @@ class ServizioRecupero:
         tenant_id = invio.tenant_id  # quello della transazione che ha emesso la sfida, mai di input
         try:
             esito = await self.posta.invia(invio.messaggio)
+        except Exception as exc:  # anche un guasto inatteso dell'adattatore e una consegna fallita
+            osservabilita.log().error("recupero.invio_fallito", errore=exc.__class__.__name__)
+            esito = "fallito"
+        try:
             if invio.sfida_id is not None:
                 async with contesto.transazione_async(self.engine, tenant_id) as conn:
                     await conn.execute(
@@ -556,8 +560,12 @@ class ServizioRecupero:
                         SFIDE_ANNULLA,
                         {"t": tenant_id, "a": ancora.account_id, "k": "recovery", "now": adesso},
                     )
-                    if prenotato:  # il tentativo prenotato per il TOTP non era un fallimento
-                        await self.auth.rimborsa_origine(conn, tenant_id, ko, adesso)
+                    if (
+                        prenotato
+                    ):  # TOTP corretto: come un accesso riuscito (account azzerato, origine rimborsata)
+                        await self.auth.completa_limiti(
+                            conn, tenant_id, self.auth.chiave("account", ancora.username), ko, adesso
+                        )
                     await self._audit(
                         A_COMPLETA, "consentito", tenant_id, ancora.account_id, soggetto=ancora.account_id,
                         conn=conn, client=client,
@@ -584,6 +592,9 @@ class ServizioRecupero:
         async with registra_negazioni(self.registro, sessione, A_EMAIL_AVVIO):
             attesa: int | None = None
             cred = None
+            email_n = normalizza_email(email)
+            if email_n is None:  # prima della prenotazione: un indirizzo malformato non consuma tentativi
+                raise RichiestaNonValida("email_non_valida", campo="email")
             async with contesto.transazione_async(self.engine, sessione) as conn:
                 attore = await self.auth.attore_o_401(conn, sessione)
                 if attore.revisione is None:  # non succede (carica_attore la imposta): fail closed
@@ -597,9 +608,6 @@ class ServizioRecupero:
                 raise TroppiTentativi(attesa)
             if cred is None or not await asyncio.to_thread(password.verifica, cred[0], corrente):
                 raise PasswordCorrenteErrata("password_errata", attore.account_id)
-            email_n = normalizza_email(email)
-            if email_n is None:
-                raise RichiestaNonValida("email_non_valida", attore.account_id, campo="email")
             async with contesto.transazione_async(self.engine, sessione) as conn:
                 if await self.auth.blocca_attore(conn, sessione) is None:
                     raise NonAutenticato("sessione_non_valida")
