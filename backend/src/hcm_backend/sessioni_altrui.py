@@ -50,7 +50,7 @@ from hcm_backend.account import (
 )
 from hcm_backend.identita import AMMINISTRATIVO, DIREZIONE, Attore
 from hcm_backend.realtime import Sessione
-from hcm_backend.sessioni import Revocate, ServizioSessioni
+from hcm_backend.sessioni import Revocate, ServizioSessioni, ripeti_su_stallo
 
 CH_ORDINARI = "sessioni.ordinari.gestire"  # PER-012
 CH_DIREZIONE = "sessioni.direzione.gestire"  # PER-013
@@ -89,11 +89,12 @@ class SessioneAccount(BaseModel):
     device_label: str | None
     issued_at: datetime
     last_activity_at: datetime
-    absolute_expires_at: datetime
+    expires_at: datetime  # scadenza assoluta, stesso nome di `/me/sessions`
 
 
 class ElencoSessioniAccount(BaseModel):
     items: list[SessioneAccount]
+    truncated: bool  # vero se le sessioni attive superano `LIMITE_ELENCO`: l'elenco non e completo
 
 
 class ServizioSessioniAltrui:
@@ -117,23 +118,14 @@ class ServizioSessioniAltrui:
             raise NonConsentito("ruolo_non_consentito")
         return attore
 
-    async def _bersaglio(
-        self, conn: AsyncConnection, sessione: Sessione, account_id: uuid.UUID, *, blocca: bool
+    async def _valuta(
+        self, conn: AsyncConnection, sessione: Sessione, account_id: uuid.UUID
     ) -> tuple[Attore, Bersaglio]:
-        """Attore e bersaglio, in ordine: sessione e ruolo dell'attore (401, 403), se stessi (403), esistenza
-        e ruolo gestibile (404), copertura dell'intero account (403), chiave su ogni sede (403).
-
-        Con `blocca` la riga del bersaglio si blocca con un'istruzione a parte e SOLO DOPO si rileggono
-        attore e bersaglio (nuova istantanea, READ COMMITTED): un cambio di sede o di stato commesso mentre
-        si attendeva il lock e gia visibile, quindi la copertura vale sulle sedi di adesso."""
+        """Autorizzazione completa SENZA lock, in ordine: sessione e ruolo dell'attore (401, 403), se stessi
+        (403), esistenza e ruolo gestibile (404), copertura dell'intero account (403), chiave su ogni sede."""
         attore = await self._attore(conn, sessione)
         if account_id == attore.account_id:
             raise NonConsentito("auto_gestione", account_id)
-        if blocca:
-            presente = (await conn.execute(_BLOCCA, {"t": attore.tenant_id, "id": account_id})).one_or_none()
-            if presente is None:
-                raise NonTrovato
-            attore = await self._attore(conn, sessione)  # rilettura dopo il lock
         b = await self.servizio._bersaglio(conn, attore, account_id, blocca=False)
         visibili = b.site_ids & attore.site_ids
         if not b.site_ids <= attore.site_ids:
@@ -142,6 +134,20 @@ class ServizioSessioniAltrui:
         if not all(permessi.consentito(attore, chiave, s) for s in b.site_ids):
             raise NonConsentito("permesso_negato", b.id, visibili, chiave)
         return attore, b
+
+    async def _bersaglio(
+        self, conn: AsyncConnection, sessione: Sessione, account_id: uuid.UUID, *, blocca: bool
+    ) -> tuple[Attore, Bersaglio]:
+        """Attore e bersaglio autorizzati. Il lock sul bersaglio si prende solo dopo l'autorizzazione senza
+        lock (chi non e autorizzato non fa attendere nessuno: un A su un D riceve 404 subito); poi si
+        rilegge e si ripete l'autorizzazione (nuova istantanea, READ COMMITTED): un cambio di sede o di stato
+        commesso mentre si attendeva il lock e gia visibile, quindi la copertura vale sulle sedi di adesso."""
+        attore, b = await self._valuta(conn, sessione, account_id)
+        if not blocca:
+            return attore, b
+        if (await conn.execute(_BLOCCA, {"t": attore.tenant_id, "id": account_id})).one_or_none() is None:
+            raise NonTrovato
+        return await self._valuta(conn, sessione, account_id)
 
     def _audit(self, attore: Attore, azione: str, b: Bersaglio) -> None:
         evento = evento_audit(
@@ -159,11 +165,12 @@ class ServizioSessioniAltrui:
             righe = (
                 await conn.execute(
                     _ELENCO,
-                    {"t": attore.tenant_id, "a": b.id, "now": self.orologio(), "limite": LIMITE_ELENCO},
+                    {"t": attore.tenant_id, "a": b.id, "now": self.orologio(), "limite": LIMITE_ELENCO + 1},
                 )
             ).all()
         self._audit(attore, A_ELENCO, b)
         return ElencoSessioniAccount(
+            truncated=len(righe) > LIMITE_ELENCO,
             items=[
                 SessioneAccount(
                     id=r[0],
@@ -171,14 +178,17 @@ class ServizioSessioniAltrui:
                     device_label=r[2],
                     issued_at=r[3],
                     last_activity_at=r[4],
-                    absolute_expires_at=r[5],
+                    expires_at=r[5],
                 )
-                for r in righe
-            ]
+                for r in righe[:LIMITE_ELENCO]
+            ],
         )
 
     async def revoca(self, sessione: Sessione, account_id: uuid.UUID, session_id: uuid.UUID) -> None:
         """Revoca UNA sessione dell'account. Sessione di un altro account, scaduta, chiusa o decaduta: 404."""
+        await ripeti_su_stallo(lambda: self._revoca(sessione, account_id, session_id))
+
+    async def _revoca(self, sessione: Sessione, account_id: uuid.UUID, session_id: uuid.UUID) -> None:
         async with (
             registra_negazioni(self.registro, sessione, A_REVOCA),
             contesto.transazione_async(self.engine, sessione) as conn,
@@ -195,7 +205,10 @@ class ServizioSessioniAltrui:
         await self.sessioni._notifica(attore.tenant_id, session_id)
 
     async def revoca_tutte(self, sessione: Sessione, account_id: uuid.UUID) -> Revocate:
-        """Revoca tutte le sessioni attive dell'account; ripetuta, `revoked` e 0."""
+        """Revoca tutte le sessioni attive dell'account; ripetuta, `revoked` e 0. Su stallo si ripete."""
+        return await ripeti_su_stallo(lambda: self._revoca_tutte(sessione, account_id))
+
+    async def _revoca_tutte(self, sessione: Sessione, account_id: uuid.UUID) -> Revocate:
         async with (
             registra_negazioni(self.registro, sessione, A_REVOCA_TUTTE),
             contesto.transazione_async(self.engine, sessione) as conn,
@@ -206,5 +219,6 @@ class ServizioSessioniAltrui:
                 {"t": attore.tenant_id, "a": b.id, "now": self.orologio(), "by": attore.account_id},
             )
         self._audit(attore, A_REVOCA_TUTTE, b)
-        await self.sessioni._notifica(attore.tenant_id, None, b.id, None)
+        if r.rowcount:  # niente da chiudere, niente notifica (ne messaggio sul broker)
+            await self.sessioni._notifica(attore.tenant_id, None, b.id, None)
         return Revocate(revoked=r.rowcount)

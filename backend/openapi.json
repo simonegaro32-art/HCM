@@ -252,10 +252,15 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "required": [
-          "items"
+          "items",
+          "truncated"
         ],
         "title": "ElencoSessioniAccount",
         "type": "object"
@@ -948,11 +953,6 @@
       "SessioneAccount": {
         "description": "Una sessione attiva di un altro account: mai digest, refresh, IP o User-Agent grezzo.",
         "properties": {
-          "absolute_expires_at": {
-            "format": "date-time",
-            "title": "Absolute Expires At",
-            "type": "string"
-          },
           "client_kind": {
             "title": "Client Kind",
             "type": "string"
@@ -967,6 +967,11 @@
               }
             ],
             "title": "Device Label"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
           },
           "id": {
             "format": "uuid",
@@ -990,7 +995,7 @@
           "device_label",
           "issued_at",
           "last_activity_at",
-          "absolute_expires_at"
+          "expires_at"
         ],
         "title": "SessioneAccount",
         "type": "object"
