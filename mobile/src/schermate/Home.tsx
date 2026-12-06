@@ -4,11 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, StyleSheet, Text, View } from "react-native";
 
 import type { Rotte } from "../rotte";
-import { useStatoApp } from "../stato";
+import { useAzioniSessione, useStatoApp } from "../stato";
 import { trasportoNonDisponibile } from "../sync/trasporto";
 
 export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
   const stato = useStatoApp();
+  const { gestore, biometriaDisponibile } = useAzioniSessione();
   const rete = useNetworkState();
   const [pendenti, setPendenti] = useState(0);
   const [messaggio, setMessaggio] = useState("");
@@ -21,11 +22,18 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
     void aggiorna();
   }, [aggiorna]);
 
-  if (stato.fase === "avvio") return <Text style={stili.testo}>Apertura del database cifrato…</Text>;
-  if (stato.fase === "errore") return <Text style={stili.errore}>Database non disponibile: {stato.messaggio}</Text>;
+  if (stato.fase !== "pronta") return null; // Home esiste solo con la sessione pronta (App.tsx)
 
   return (
     <View style={stili.pagina}>
+      {!stato.verificata && (
+        <>
+          <Text style={stili.avviso}>
+            Avviso: sessione presente ma non verificata. Il server non è raggiungibile: le operazioni restano salvate sul telefono.
+          </Text>
+          <Button title="Riprovare la verifica" onPress={() => void gestore.verifica()} />
+        </>
+      )}
       <Text style={stili.testo}>Database locale cifrato (SQLCipher {stato.versioneCifratura})</Text>
       <Text style={stili.testo}>Rete: {rete.isInternetReachable ? "disponibile" : "assente o sconosciuta"}</Text>
       <Text style={stili.testo}>Operazioni in attesa di invio: {pendenti}</Text>
@@ -45,6 +53,22 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
         }}
       />
       <Button title="Vedi la coda" onPress={() => navigation.navigate("Coda")} />
+      {biometriaDisponibile && (
+        <Button
+          title={stato.biometriaAttiva ? "Disattivare lo sblocco biometrico" : "Attivare lo sblocco biometrico"}
+          onPress={async () => {
+            if (stato.biometriaAttiva) await gestore.disattivaBiometria();
+            else if (!(await gestore.attivaBiometria())) setMessaggio("Sblocco biometrico non attivato.");
+          }}
+        />
+      )}
+      <Button
+        title="Uscire dall'account"
+        onPress={async () => {
+          const esito = await gestore.esci();
+          if (!esito.ok) setMessaggio(esito.messaggio);
+        }}
+      />
       {messaggio !== "" && <Text style={stili.testo}>{messaggio}</Text>}
     </View>
   );
@@ -53,5 +77,6 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
 const stili = StyleSheet.create({
   pagina: { flex: 1, gap: 12, padding: 16 },
   testo: { fontSize: 16 },
+  avviso: { color: "#7a4b00", fontSize: 16, fontWeight: "700" },
   errore: { color: "#b00020", fontSize: 16, padding: 16 },
 });

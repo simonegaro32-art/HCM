@@ -11,13 +11,26 @@
  * - una voce lascia la coda solo con una conferma esplicita del server;
  * - un conflitto o un rifiuto non cancella e non sovrascrive nulla: la voce
  *   resta in coda in stato "conflitto" con il motivo, per una scelta umana;
- * - errori di rete: nuovo tentativo con attesa esponenziale limitata.
+ * - errori di rete: nuovo tentativo con attesa esponenziale limitata;
+ * - ogni voce appartiene a un account (tenant_id, account_id; W-APP-011): la coda lavora
+ *   solo sull'ambito dell'account autenticato, le voci altrui restano cifrate ma non si
+ *   leggono, non si contano e non si inviano (anche quelle senza proprietario, precedenti
+ *   alla migrazione 2).
  */
+
+/** Account autenticato a cui la coda è legata. */
+export interface Ambito {
+  readonly tenantId: string;
+  readonly accountId: string;
+}
 
 export type StatoVoce = "in_attesa" | "conflitto";
 
 export interface Voce {
   readonly id: string;
+  /** Proprietario della voce; `null` solo per le voci create prima della migrazione 2. */
+  readonly tenantId: string | null;
+  readonly accountId: string | null;
   readonly tipo: string;
   /** Contenuto serializzato in JSON. */
   readonly dati: string;
@@ -58,6 +71,7 @@ export interface Trasporto {
 
 export interface Opzioni {
   readonly archivio: Archivio;
+  readonly ambito: Ambito;
   readonly nuovoId: () => string;
   readonly ora?: () => number;
   readonly lotto?: number;
@@ -77,6 +91,7 @@ const VUOTO: Resoconto = { inviate: 0, confermate: 0, conflitti: 0, daRitentare:
 
 export class Coda {
   private readonly archivio: Archivio;
+  private readonly ambito: Ambito;
   private readonly nuovoId: () => string;
   private readonly ora: () => number;
   private readonly lotto: number;
@@ -86,6 +101,7 @@ export class Coda {
 
   constructor(opzioni: Opzioni) {
     this.archivio = opzioni.archivio;
+    this.ambito = opzioni.ambito;
     this.nuovoId = opzioni.nuovoId;
     this.ora = opzioni.ora ?? Date.now;
     this.lotto = opzioni.lotto ?? 50;
@@ -101,6 +117,8 @@ export class Coda {
     const adesso = this.ora();
     const voce: Voce = {
       id: this.nuovoId(),
+      tenantId: this.ambito.tenantId,
+      accountId: this.ambito.accountId,
       tipo,
       dati: serializzati,
       creata: adesso,
@@ -113,12 +131,19 @@ export class Coda {
     return voce.id;
   }
 
+  /** Voci dell'account autenticato: l'unica porta di lettura verso l'interfaccia e il trasporto. */
+  private async proprie(): Promise<Voce[]> {
+    return (await this.archivio.elenca()).filter(
+      (v) => v.tenantId === this.ambito.tenantId && v.accountId === this.ambito.accountId,
+    );
+  }
+
   async pendenti(): Promise<Voce[]> {
-    return (await this.archivio.elenca()).filter((v) => v.stato === "in_attesa");
+    return (await this.proprie()).filter((v) => v.stato === "in_attesa");
   }
 
   async conflitti(): Promise<Voce[]> {
-    return (await this.archivio.elenca()).filter((v) => v.stato === "conflitto");
+    return (await this.proprie()).filter((v) => v.stato === "conflitto");
   }
 
   /** Un giro di invio. Chiamate sovrapposte non inviano due volte le stesse voci. */
