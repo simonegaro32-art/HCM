@@ -13,6 +13,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 import structlog
@@ -47,6 +48,7 @@ from hcm_backend import (
     permessi,
     permessi_servizio,
     realtime,
+    sessioni,
     totp,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
@@ -160,6 +162,7 @@ def create_app(
             totp.Cifratore(settings.totp_chiave, settings.totp_chiavi_precedenti),
             settings.ticket_chiave or "",
             orologio,
+            settings.ticket_chiavi_precedenti,
         )
         if engine is not None and emettitore is not None and settings.totp_chiave and settings.ticket_chiave
         else None
@@ -282,12 +285,79 @@ def create_app(
             return Health(status="unavailable", version=__version__)
         return Health(status="ok", version=__version__)
 
-    def sessione_da_header(authorization: str | None) -> realtime.Sessione:
-        ticket = (authorization or "").removeprefix("Bearer ").strip()
-        sessione = autorizzazione.verifica_ticket(ticket) if ticket else None
+    servizio_sessioni = servizio_auth.sessioni if servizio_auth is not None else None
+
+    def modalita_web(request: Request) -> bool:
+        """Client web (cookie HttpOnly) se dichiara `X-HCM-Client: web`; altrimenti Bearer (Android, API)."""
+        return request.headers.get(sessioni.INTESTAZIONE_CLIENT, "").lower() == "web"
+
+    def controlla_origine(request: Request) -> None:
+        """Origin obbligatorio e in lista per ogni richiesta del browser con i cookie (CSRF, livello 1)."""
+        if request.headers.get("origin") not in settings.origini_ws:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "origine non consentita")
+
+    def controlla_csrf(request: Request, sid: uuid.UUID | None) -> None:
+        """Origin in lista e token CSRF legato alla sessione (livello 2) sulle richieste con i cookie."""
+        controlla_origine(request)
+        if (
+            servizio_sessioni is None
+            or sid is None
+            or not servizio_sessioni.csrf_valido(sid, request.headers.get(sessioni.INTESTAZIONE_CSRF))
+        ):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "csrf non valido")
+
+    def sessione_da_richiesta(request: Request) -> realtime.Sessione:
+        """Autenticazione di ogni rotta protetta: ticket Bearer, oppure cookie `__Host-hcm_at` (web) con
+        Origin e token CSRF sulle richieste che modificano. Un'intestazione Authorization non valida non
+        ripiega sul cookie."""
+        autorizzazione_h = request.headers.get("authorization")
+        if autorizzazione_h is not None:
+            ticket = autorizzazione_h.removeprefix("Bearer ").strip()
+            sessione = autorizzazione.verifica_ticket(ticket) if ticket else None
+        else:
+            ticket = request.cookies.get(sessioni.COOKIE_ACCESSO, "")
+            sessione = autorizzazione.verifica_ticket(ticket) if ticket else None
+            if sessione is not None and request.method not in ("GET", "HEAD", "OPTIONS"):
+                controlla_csrf(request, identita.id_sessione(sessione))
         if sessione is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "ticket non valido")
         return sessione
+
+    def con_cookie(request: Request) -> bool:
+        return request.headers.get("authorization") is None and sessioni.COOKIE_ACCESSO in request.cookies
+
+    def imposta_cookie(
+        response: Response,
+        ticket: str,
+        scade_ticket: datetime,
+        adesso: datetime,
+        refresh: str | None = None,
+        scade_sessione: datetime | None = None,
+        sid: uuid.UUID | None = None,
+    ) -> None:
+        """Cookie del client web: `__Host-` (Secure, Path=/, senza Domain), SameSite=Strict; ticket e refresh
+        HttpOnly, il token CSRF no (lo legge il JavaScript del sito)."""
+        base: dict[str, Any] = {"secure": True, "samesite": "strict", "path": "/"}
+        response.set_cookie(
+            sessioni.COOKIE_ACCESSO, ticket, max_age=max(1, int((scade_ticket - adesso).total_seconds())),
+            httponly=True, **base,
+        )  # fmt: skip
+        if refresh is not None and scade_sessione is not None:
+            durata = max(1, int((scade_sessione - adesso).total_seconds()))
+            response.set_cookie(sessioni.COOKIE_REFRESH, refresh, max_age=durata, httponly=True, **base)
+        if sid is not None and servizio_sessioni is not None and scade_sessione is not None:
+            response.set_cookie(
+                sessioni.COOKIE_CSRF, servizio_sessioni.csrf(sid),
+                max_age=max(1, int((scade_sessione - adesso).total_seconds())), httponly=False, **base,
+            )  # fmt: skip
+
+    def cancella_cookie(response: Response) -> None:
+        for nome, http_only in (
+            (sessioni.COOKIE_ACCESSO, True),
+            (sessioni.COOKIE_REFRESH, True),
+            (sessioni.COOKIE_CSRF, False),
+        ):
+            response.delete_cookie(nome, secure=True, httponly=http_only, samesite="strict", path="/")
 
     async def attore_attuale(sessione: realtime.Sessione) -> identita.Attore | None:
         """Attore riletto dal DB (ruolo, ambiti, eccezioni, deleghe, revisione): una sessione con account
@@ -295,7 +365,7 @@ def create_app(
         if sessione.account_id is None or engine is None:
             return None
         async with contesto.transazione_async(engine, sessione) as conn:
-            return await identita.carica_attore(conn, sessione)
+            return await identita.carica_attore(conn, sessione, orologio())
 
     async def ambito_ammesso(sessione: realtime.Sessione, ambito: str) -> bool:
         """Ambito di tempo reale: l'autenticatore E, per le sessioni con account, `permessi.ambito_consentito`
@@ -331,12 +401,13 @@ def create_app(
         responses={401: {"description": "Ticket non valido"}, 403: {"description": "Ambito non autorizzato"}},
     )
     async def eventi(
+        request: Request,
         ambito: str = Query(max_length=64),
         dopo: int = Query(ge=0),
         authorization: str | None = Header(default=None),
     ) -> PaginaEventi:
         """Recupero dopo una riconnessione: eventi dell'ambito con id maggiore del cursore."""
-        sessione = sessione_da_header(authorization)
+        sessione = sessione_da_richiesta(request)
         if sessione.account_id is not None and await attore_attuale(sessione) is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "ticket non valido")
         if not await ambito_ammesso(sessione, ambito):
@@ -411,7 +482,7 @@ def create_app(
     ) -> realtime.Sessione:
         """Unico punto che legge `tenant_id` dal percorso (DEC-31): lo confronta con l'identita e restituisce
         la sola `Sessione`. Nessun handler, servizio, contesto RLS o query vede il valore del percorso."""
-        sessione = sessione_da_header(authorization)
+        sessione = sessione_da_richiesta(request)
         if sessione.account_id is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
         if sessione.tenant_id != tenant_id:  # diverso = non disponibile, prima di ogni accesso al database
@@ -430,9 +501,11 @@ def create_app(
         si legge qui). Nessun accesso al database."""
         if not request.url.path.startswith("/api/v1/tenants/"):
             return None
-        ticket = (request.headers.get("authorization") or "").removeprefix("Bearer ").strip()
-        sessione = autorizzazione.verifica_ticket(ticket) if ticket else None
-        if sessione is None or sessione.account_id is None:
+        try:
+            sessione = sessione_da_richiesta(request)
+        except HTTPException as negato:  # 401 senza ticket valido, 403 per cookie senza Origin o CSRF validi
+            return errori.risposta(request, negato.status_code)
+        if sessione.account_id is None:
             return errori.risposta(request, status.HTTP_401_UNAUTHORIZED)
         # Tenant del percorso diverso da quello del ticket, o malformato: 404 uniforme e audit, anche con
         # un corpo JSON malformato (m-c). Lo stesso confronto di `sessione_tenant`, ma sul segmento grezzo.
@@ -718,9 +791,11 @@ def create_app(
     def origine_di(request: Request) -> str:
         return request.client.host if request.client else ""
 
-    def sessione_me(authorization: Annotated[str | None, Header()] = None) -> realtime.Sessione:
+    def sessione_me(
+        request: Request, authorization: Annotated[str | None, Header()] = None
+    ) -> realtime.Sessione:
         """Identita delle rotte `/me/*`: solo il ticket (l'azienda e quella del ticket)."""
-        sessione = sessione_da_header(authorization)
+        sessione = sessione_da_richiesta(request)
         if sessione.account_id is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
         return sessione
@@ -736,6 +811,48 @@ def create_app(
         except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
             osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
 
+    def sessioni_o_503() -> sessioni.ServizioSessioni:
+        if servizio_sessioni is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_sessioni
+
+    async def chiudi_sessione_ws(sessione: realtime.Sessione, sid: uuid.UUID) -> None:
+        """Dopo il commit di una revoca: si chiudono le connessioni WebSocket di QUELLA sessione (replica
+        locale; fra repliche vale la verifica periodica del WebSocket, residuo dichiarato)."""
+        try:
+            await hub.revoca_sessione(sessione.tenant_id, f"p{sid.hex}")
+        except Exception as exc:
+            osservabilita.log().warning("sessione.revoca_ws_fallita", errore=exc.__class__.__name__)
+
+    async def chiudi_altre_ws(sessione: realtime.Sessione) -> None:
+        if sessione.account_id is None:
+            return
+        try:
+            await hub.revoca_account(sessione.tenant_id, sessione.account_id, tranne=sessione.id)
+        except Exception as exc:
+            osservabilita.log().warning("sessione.revoca_ws_fallita", errore=exc.__class__.__name__)
+
+    def esito_pubblico(
+        request: Request, response: Response, esito: autenticazione.EsitoAccesso
+    ) -> autenticazione.EsitoAccessoPubblico:
+        """Client web: ticket e refresh solo nei cookie (mai nel corpo); client Android: nel corpo."""
+        web = modalita_web(request)
+        t = esito.ticket
+        if web and t is not None and t.sessione_id is not None:
+            imposta_cookie(
+                response, t.valore, t.scade_il, orologio(), t.refresh, t.sessione_scade_il, t.sessione_id
+            )
+        return esito.pubblico(web)
+
+    def ticket_pubblico(
+        request: Request, response: Response, esito: autenticazione.TicketPubblico
+    ) -> autenticazione.TicketPubblico:
+        """Dopo un'operazione che avanza la revisione: nuovo ticket (nel cookie per il client web)."""
+        if con_cookie(request) and esito.ticket is not None:
+            imposta_cookie(response, esito.ticket, esito.ticket_expires_at, orologio())
+            return autenticazione.TicketPubblico(ticket=None, ticket_expires_at=esito.ticket_expires_at)
+        return esito
+
     @app.post(
         "/api/v1/auth/login",
         response_model=autenticazione.EsitoAccessoPubblico,
@@ -744,15 +861,18 @@ def create_app(
         responses=ERRORI_ACCESSO,
     )
     async def auth_login(
-        request: Request, dati: autenticazione.RichiestaLogin
+        request: Request, response: Response, dati: autenticazione.RichiestaLogin
     ) -> autenticazione.EsitoAccessoPubblico:
         """Primo passo dell'accesso (DEC-35): codice azienda, username e password. Esito: ticket, oppure la
         sfida `password_change_required` o `totp_required`. Ogni rifiuto (anche azienda ignota o disattivata)
         e lo stesso 401 `credenziali_non_valide`; i tentativi sono limitati (429)."""
+        web = modalita_web(request)
+        if web:
+            controlla_origine(request)
         esito = await auth_o_503().accedi(
-            dati.company_code, dati.username, dati.password, origine_di(request)
+            dati.company_code, dati.username, dati.password, origine_di(request), "web" if web else "android"
         )
-        return esito.pubblico()
+        return esito_pubblico(request, response, esito)
 
     @app.post(
         "/api/v1/auth/totp/verify",
@@ -762,11 +882,16 @@ def create_app(
         responses=ERRORI_ACCESSO,
     )
     async def auth_totp_verify(
-        request: Request, dati: autenticazione.RichiestaTotp
+        request: Request, response: Response, dati: autenticazione.RichiestaTotp
     ) -> autenticazione.EsitoAccessoPubblico:
         """Secondo passo con la sfida `totp_required`: codice TOTP, sfida monouso a 5 tentativi."""
-        esito = await auth_o_503().verifica_totp(dati.challenge, dati.code, origine_di(request))
-        return esito.pubblico()
+        web = modalita_web(request)
+        if web:
+            controlla_origine(request)
+        esito = await auth_o_503().verifica_totp(
+            dati.challenge, dati.code, origine_di(request), "web" if web else "android"
+        )
+        return esito_pubblico(request, response, esito)
 
     @app.post(
         "/api/v1/auth/password/initial-change",
@@ -776,12 +901,17 @@ def create_app(
         responses=ERRORI_ACCESSO,
     )
     async def auth_password_initial_change(
-        dati: autenticazione.RichiestaCambioIniziale,
+        request: Request, response: Response, dati: autenticazione.RichiestaCambioIniziale
     ) -> autenticazione.EsitoAccessoPubblico:
         """Cambio obbligatorio (primo accesso o reset) con la sfida `password_change_required`; poi, se il
         TOTP e attivo, la sfida `totp_required`."""
-        esito = await auth_o_503().cambio_iniziale(dati.challenge, dati.new_password)
-        return esito.pubblico()
+        web = modalita_web(request)
+        if web:
+            controlla_origine(request)
+        esito = await auth_o_503().cambio_iniziale(
+            dati.challenge, dati.new_password, "web" if web else "android"
+        )
+        return esito_pubblico(request, response, esito)
 
     @app.post(
         "/api/v1/me/password/change",
@@ -792,6 +922,7 @@ def create_app(
     )
     async def me_password_change(
         request: Request,
+        response: Response,
         dati: autenticazione.RichiestaCambioPassword,
         sessione: realtime.Sessione = identita_me,
     ) -> autenticazione.TicketPubblico:
@@ -800,7 +931,7 @@ def create_app(
             sessione, dati.current_password, dati.new_password, origine_di(request)
         )
         await chiudi_ws(sessione)
-        return esito
+        return ticket_pubblico(request, response, esito)
 
     @app.post(
         "/api/v1/me/totp/setup",
@@ -822,6 +953,7 @@ def create_app(
     )
     async def me_totp_activate(
         request: Request,
+        response: Response,
         dati: autenticazione.RichiestaTotpAttiva,
         sessione: realtime.Sessione = identita_me,
     ) -> autenticazione.TicketPubblico:
@@ -830,7 +962,7 @@ def create_app(
             sessione, dati.current_password, dati.code, origine_di(request)
         )
         await chiudi_ws(sessione)
-        return esito
+        return ticket_pubblico(request, response, esito)
 
     @app.post(
         "/api/v1/me/totp/disable",
@@ -841,6 +973,7 @@ def create_app(
     )
     async def me_totp_disable(
         request: Request,
+        response: Response,
         dati: autenticazione.RichiestaTotpDisattiva,
         sessione: realtime.Sessione = identita_me,
     ) -> autenticazione.TicketPubblico:
@@ -849,7 +982,136 @@ def create_app(
             sessione, dati.current_password, dati.code, origine_di(request)
         )
         await chiudi_ws(sessione)
+        return ticket_pubblico(request, response, esito)
+
+    @app.post(
+        "/api/v1/auth/refresh",
+        response_model=autenticazione.EsitoAccessoPubblico,
+        tags=["auth"],
+        operation_id="auth_refresh",
+        responses={
+            **ERRORI_ACCESSO,
+            403: {"model": errori.Problema, "description": "Origin o token CSRF non validi (client web)"},
+        },
+    )
+    async def auth_refresh(
+        request: Request, response: Response, dati: sessioni.RichiestaRefresh | None = None
+    ) -> autenticazione.EsitoAccessoPubblico:
+        """Rinnovo del ticket con rotazione del refresh token (W-SEC-004). Client web: refresh nel cookie
+        HttpOnly, Origin e `X-CSRF-Token` obbligatori (403 altrimenti). Client Android: refresh nel corpo.
+        Ogni altro rifiuto (token alterato, scaduto, revocato, riusato, account non attivo) e lo stesso 401.
+        Il client deve fare un solo rinnovo alla volta: il token precedente vale una volta sola per 60 s."""
+        servizio = sessioni_o_503()
+        web = modalita_web(request)
+        if web:
+            token = request.cookies.get(sessioni.COOKIE_REFRESH, "")
+            letto = servizio.leggi_refresh(token)
+            controlla_origine(request)
+            if letto is not None:
+                controlla_csrf(request, letto.sessione_id)
+        else:
+            token = (dati.refresh_token if dati else None) or ""
+        t = await servizio.rinnova(token, "web" if web else "android")
+        if web:
+            imposta_cookie(
+                response, t.valore, t.scade_il, orologio(), t.refresh, t.sessione_scade_il, t.sessione_id
+            )
+        return autenticazione.EsitoAccesso(ticket=t).pubblico(web)
+
+    @app.post(
+        "/api/v1/auth/logout",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["auth"],
+        operation_id="auth_logout",
+        responses={403: {"model": errori.Problema, "description": "Origin o token CSRF non validi (web)"}},
+    )
+    async def auth_logout(request: Request, dati: sessioni.RichiestaRefresh | None = None) -> Response:
+        """Revoca la sessione corrente (idempotente: 204 anche senza sessione o gia revocata) e, per il client
+        web, cancella i cookie. Funziona anche con il ticket scaduto, purche il refresh sia valido."""
+        servizio = sessioni_o_503()
+        risposta = Response(status_code=status.HTTP_204_NO_CONTENT)
+        if modalita_web(request):
+            ticket = request.cookies.get(sessioni.COOKIE_ACCESSO, "")
+            refresh = request.cookies.get(sessioni.COOKIE_REFRESH, "")
+            sessione = autorizzazione.verifica_ticket(ticket) if ticket else None
+            letto = servizio.leggi_refresh(refresh) if refresh else None
+            sid = (
+                identita.id_sessione(sessione)
+                if sessione is not None
+                else (letto.sessione_id if letto else None)
+            )
+            if sid is not None:
+                controlla_csrf(request, sid)
+            if sessione is not None and sessione.account_id is not None:
+                await servizio.logout(sessione)
+            elif letto is not None:
+                await servizio.logout_da_refresh(refresh)
+            cancella_cookie(risposta)
+            return risposta
+        header = request.headers.get("authorization")
+        sessione = None
+        if header is not None:
+            ticket = header.removeprefix("Bearer ").strip()
+            sessione = autorizzazione.verifica_ticket(ticket) if ticket else None
+        if sessione is not None and sessione.account_id is not None:
+            await servizio.logout(sessione)
+        elif dati is not None and dati.refresh_token:
+            await servizio.logout_da_refresh(dati.refresh_token)
+        return risposta
+
+    @app.get(
+        "/api/v1/me",
+        response_model=sessioni.ProfiloPubblico,
+        tags=["auth"],
+        operation_id="me_profilo",
+        responses={401: ERRORI_ME[401], 503: ERRORI_ME[503]},
+    )
+    async def me_profilo(sessione: realtime.Sessione = identita_me) -> sessioni.ProfiloPubblico:
+        """Chi e l'utente autenticato (letto dal database): ruolo, nome, sedi e sessione corrente."""
+        return await sessioni_o_503().profilo(sessione)
+
+    @app.get(
+        "/api/v1/me/sessions",
+        response_model=sessioni.ElencoSessioni,
+        tags=["auth"],
+        operation_id="me_sessioni",
+        responses={401: ERRORI_ME[401], 503: ERRORI_ME[503]},
+    )
+    async def me_sessioni(sessione: realtime.Sessione = identita_me) -> sessioni.ElencoSessioni:
+        """Le proprie sessioni attive (mai quelle di altri account), senza segreti."""
+        return await sessioni_o_503().elenco(sessione)
+
+    @app.post(
+        "/api/v1/me/sessions/revoke-others",
+        response_model=sessioni.Revocate,
+        tags=["auth"],
+        operation_id="me_sessioni_revoca_altre",
+        responses={401: ERRORI_ME[401], 503: ERRORI_ME[503]},
+    )
+    async def me_sessioni_revoca_altre(sessione: realtime.Sessione = identita_me) -> sessioni.Revocate:
+        """Revoca tutte le proprie sessioni tranne quella corrente."""
+        esito = await sessioni_o_503().revoca_altre(sessione)
+        await chiudi_altre_ws(sessione)
         return esito
+
+    @app.delete(
+        "/api/v1/me/sessions/{session_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["auth"],
+        operation_id="me_sessione_revoca",
+        responses={
+            401: ERRORI_ME[401],
+            404: {"model": errori.Problema, "description": "Sessione non disponibile (anche se altrui)"},
+            503: ERRORI_ME[503],
+        },
+    )
+    async def me_sessione_revoca(
+        session_id: uuid.UUID, sessione: realtime.Sessione = identita_me
+    ) -> Response:
+        """Revoca una propria sessione. Sessione di un altro account, inesistente o gia chiusa: stesso 404."""
+        await sessioni_o_503().revoca_una(sessione, session_id)
+        await chiudi_sessione_ws(sessione, session_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.websocket("/api/v1/ws")
     async def ws(websocket: WebSocket) -> None:

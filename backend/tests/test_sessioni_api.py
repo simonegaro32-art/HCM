@@ -1,0 +1,414 @@
+"""Sessioni persistenti (W-SEC-004; REQ-SEC-004, CA-SEC-004-01; TV-SEC-004): API con ruolo applicativo reale.
+
+Ticket HMAC veri, orologio finto, PostgreSQL reale. Dati sintetici. Ogni prova negativa ha il suo controllo
+positivo. Il client web si prova con `X-HCM-Client: web`, cookie `__Host-*` su https e Origin in lista.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterator
+from typing import Any
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from hcm_backend import migrate, sessioni
+from hcm_backend.config import Settings
+from hcm_backend.main import create_app
+from hcm_backend.ticket import TicketHMAC
+from tests.account_ambiente import Azienda, azienda_nuova
+from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, PWD, PWD_2, Banco, utente
+
+pytestmark = pytest.mark.db
+ORIGINE_WEB = "https://hub.prova"
+WEB = {"X-HCM-Client": "web", "Origin": ORIGINE_WEB}
+
+
+class Amb:
+    def __init__(self, banco: Banco, client: TestClient, web: TestClient) -> None:
+        self.banco, self.client, self.web = banco, client, web
+
+    def login(self, az: Azienda, nome: str, pw: str = PWD) -> dict[str, Any]:
+        r = self.client.post(
+            "/api/v1/auth/login", json={"company_code": az.id.hex, "username": nome, "password": pw}
+        )
+        assert r.status_code == 200, r.text
+        corpo: dict[str, Any] = r.json()
+        assert corpo["status"] == "authenticated"
+        return corpo
+
+    @staticmethod
+    def bearer(corpo: dict[str, Any]) -> dict[str, str]:
+        return {"Authorization": f"Bearer {corpo['ticket']}"}
+
+    def sessioni_db(self, az: Azienda) -> list[tuple[Any, ...]]:
+        with psycopg.connect(self.banco.owner) as c:
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            return c.execute("SELECT id, revoked_reason, refresh_generation FROM session").fetchall()
+
+
+@pytest.fixture
+def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
+    migrate.run(owner_dsn, "upgrade", "head")
+    banco = Banco(owner_dsn, app_dsn)
+    app = create_app(
+        Settings(
+            database_url=app_dsn,
+            environment="test",
+            ticket_chiave=CHIAVE_TICKET,
+            totp_chiave=CHIAVE_TOTP,
+            origini_ws=(ORIGINE_WEB,),
+        ),
+        registro_audit=banco.audit,
+        orologio=banco.orologio,
+    )
+    with TestClient(app) as client:
+        yield Amb(banco, client, TestClient(app, base_url=ORIGINE_WEB))
+    migrate.run(owner_dsn, "downgrade", "base")
+
+
+@pytest.fixture
+def az(amb: Amb) -> Azienda:
+    return azienda_nuova(amb.banco.owner)
+
+
+def utente_in(amb: Amb, az: Azienda, **kw: Any) -> str:
+    return utente(amb.banco.owner, az, **kw)[1]
+
+
+# --- emissione e verifica a ogni richiesta ----------
+
+
+def test_login_crea_la_sessione_e_il_ticket_la_apre(amb: Amb, az: Azienda) -> None:
+    nome = utente_in(amb, az)
+    corpo = amb.login(az, nome)
+    assert corpo["refresh_token"] and corpo["session_id"] and corpo["session_expires_at"]
+    righe = amb.sessioni_db(az)
+    assert [str(r[0]) for r in righe] == [corpo["session_id"]]
+    with psycopg.connect(amb.banco.owner) as c:  # il token non e nel database: solo il digest
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        digest = c.execute("SELECT refresh_digest FROM session").fetchone()
+    assert digest is not None and corpo["refresh_token"].encode() not in bytes(digest[0])
+    r = amb.client.get("/api/v1/me", headers=amb.bearer(corpo))
+    assert r.status_code == 200 and r.json()["session_id"] == corpo["session_id"]
+    assert amb.client.get("/api/v1/me").status_code == 401
+
+
+def test_login_fallito_non_crea_sessioni(amb: Amb, az: Azienda) -> None:
+    nome = utente_in(amb, az)
+    r = amb.client.post(
+        "/api/v1/auth/login", json={"company_code": az.id.hex, "username": nome, "password": PWD_2}
+    )
+    assert r.status_code == 401
+    assert amb.sessioni_db(az) == []
+    amb.login(az, nome)
+    assert len(amb.sessioni_db(az)) == 1
+
+
+def test_ticket_con_sessione_revocata_o_inesistente_non_vale(amb: Amb, az: Azienda) -> None:
+    nome = utente_in(amb, az)
+    corpo = amb.login(az, nome)
+    firmato = TicketHMAC(CHIAVE_TICKET, orologio=amb.banco.orologio)
+    account = amb.banco.emettitore.verifica_ticket(corpo["ticket"])
+    assert account is not None and account.account_id is not None
+    senza_riga = firmato.emetti(
+        account.tenant_id, account.account_id, account.auth_revision or 1, uuid.uuid4()
+    )
+    assert (
+        amb.client.get("/api/v1/me", headers={"Authorization": f"Bearer {senza_riga.valore}"}).status_code
+        == 401
+    )
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(corpo)).status_code == 200
+
+
+def test_scadenza_assoluta_di_30_giorni_senza_timeout_di_inattivita(amb: Amb, az: Azienda) -> None:
+    nome = utente_in(amb, az)
+    corpo = amb.login(az, nome)
+    amb.banco.avanza(days=29, hours=23, minutes=50)  # 29 giorni: nessuna scadenza per inattivita
+    r = amb.client.post("/api/v1/auth/refresh", json={"refresh_token": corpo["refresh_token"]})
+    assert r.status_code == 200, "dopo quasi 30 giorni senza richieste la sessione vale ancora"
+    nuovo = r.json()
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(nuovo)).status_code == 200
+    assert nuovo["session_expires_at"] == corpo["session_expires_at"], "il rinnovo non estende la scadenza"
+    amb.banco.avanza(minutes=11)  # oltre i 30 giorni dall'emissione, ticket ancora nei suoi 15 minuti
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(nuovo)).status_code == 401
+    assert (
+        amb.client.post("/api/v1/auth/refresh", json={"refresh_token": nuovo["refresh_token"]}).status_code
+        == 401
+    )
+
+
+# --- refresh: rotazione, grazia, riuso ----------
+
+
+def test_refresh_ruota_e_il_precedente_vale_una_volta_entro_60_secondi(amb: Amb, az: Azienda) -> None:
+    corpo = amb.login(az, utente_in(amb, az))
+    uno = amb.client.post("/api/v1/auth/refresh", json={"refresh_token": corpo["refresh_token"]})
+    assert uno.status_code == 200
+    r1 = uno.json()
+    assert r1["refresh_token"] != corpo["refresh_token"]
+    amb.banco.avanza(seconds=30)  # ripetizione del vecchio token entro la grazia (risposta persa)
+    due = amb.client.post("/api/v1/auth/refresh", json={"refresh_token": corpo["refresh_token"]})
+    assert due.status_code == 200, "grazia di 60 s: ruota senza revoca"
+    assert amb.sessioni_db(az)[0][1] is None
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(due.json())).status_code == 200
+
+
+def test_riuso_oltre_la_grazia_revoca_la_sessione_e_si_registra(amb: Amb, az: Azienda) -> None:
+    corpo = amb.login(az, utente_in(amb, az))
+    r1 = amb.client.post("/api/v1/auth/refresh", json={"refresh_token": corpo["refresh_token"]}).json()
+    amb.banco.avanza(seconds=61)
+    r = amb.client.post("/api/v1/auth/refresh", json={"refresh_token": corpo["refresh_token"]})
+    assert r.status_code == 401
+    assert amb.sessioni_db(az)[0][1] == "refresh_reuse", "la revoca e committata anche se la risposta e 401"
+    assert any(e.action_code == sessioni.A_RIUSO for e in amb.banco.audit.eventi)
+    # anche il token piu recente (quello legittimo) e il suo ticket ora non valgono
+    assert (
+        amb.client.post("/api/v1/auth/refresh", json={"refresh_token": r1["refresh_token"]}).status_code
+        == 401
+    )
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(r1)).status_code == 401
+    assert r.json()["code"] == "non_autenticato", "401 uniforme"
+
+
+def test_refresh_alterato_sconosciuto_o_di_altro_client_401_uniforme(amb: Amb, az: Azienda) -> None:
+    corpo = amb.login(az, utente_in(amb, az))
+    token = corpo["refresh_token"]
+    alterato = token[:-2] + ("AA" if token[-2:] != "AA" else "BB")
+    prefisso = ("B" if token[0] != "B" else "C") + token[
+        1:
+    ]  # azienda alterata: il MAC la scarta prima del DB
+    risposte = []
+    for t in (alterato, prefisso, "", "x" * 112, token + "A"):
+        r = amb.client.post("/api/v1/auth/refresh", json={"refresh_token": t})
+        assert r.status_code == 401
+        risposte.append(r.json()["code"])
+    assert set(risposte) == {"non_autenticato"}
+    assert amb.sessioni_db(az)[0][1] is None, "un token alterato non revoca nulla"
+    # un refresh Android non vale per il client web (e viceversa)
+    r = amb.web.post("/api/v1/auth/refresh", headers=WEB, cookies={sessioni.COOKIE_REFRESH: token})
+    assert r.status_code in (401, 403)
+    assert amb.client.post("/api/v1/auth/refresh", json={"refresh_token": token}).status_code == 200
+
+
+def test_chiavi_precedenti_e_mac_prima_del_contesto() -> None:
+    vecchio = sessioni.ServizioSessioni(None, None, None, "a" * 40)  # type: ignore[arg-type]
+    nuovo = sessioni.ServizioSessioni(None, None, None, "b" * 40, ("a" * 40,))  # type: ignore[arg-type]
+    senza = sessioni.ServizioSessioni(None, None, None, "b" * 40)  # type: ignore[arg-type]
+    tenant, sid = uuid.uuid4(), uuid.uuid4()
+    token, digest = vecchio._nuovo_refresh(tenant, sid, 3)
+    letto = nuovo.leggi_refresh(token)
+    assert letto is not None and (letto.tenant_id, letto.sessione_id, letto.generazione) == (tenant, sid, 3)
+    assert letto.digest == digest
+    assert senza.leggi_refresh(token) is None, "senza la chiave precedente il token non vale"
+    for guasto in ("", "A" * 111, "!" * 112, token[:-1] + ("A" if token[-1] != "A" else "B")):
+        assert nuovo.leggi_refresh(guasto) is None
+
+
+def test_account_sospeso_o_revisione_cambiata_il_refresh_non_vale(amb: Amb, az: Azienda) -> None:
+    corpo = amb.login(az, utente_in(amb, az))
+    with psycopg.connect(amb.banco.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute("UPDATE account SET auth_revision = auth_revision + 1")
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(corpo)).status_code == 401
+    assert (
+        amb.client.post("/api/v1/auth/refresh", json={"refresh_token": corpo["refresh_token"]}).status_code
+        == 401
+    )
+
+
+# --- logout, elenco, revoca ----------
+
+
+def test_logout_revoca_ed_e_idempotente(amb: Amb, az: Azienda) -> None:
+    corpo = amb.login(az, utente_in(amb, az))
+    assert amb.client.post("/api/v1/auth/logout", headers=amb.bearer(corpo)).status_code == 204
+    assert amb.sessioni_db(az)[0][1] == "logout"
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(corpo)).status_code == 401
+    assert (
+        amb.client.post("/api/v1/auth/refresh", json={"refresh_token": corpo["refresh_token"]}).status_code
+        == 401
+    )
+    assert amb.client.post("/api/v1/auth/logout", headers=amb.bearer(corpo)).status_code == 204
+    assert amb.client.post("/api/v1/auth/logout").status_code == 204
+    otro = amb.login(az, utente_in(amb, az))  # logout con il solo refresh (ticket scaduto)
+    amb.banco.avanza(minutes=20)
+    r = amb.client.post("/api/v1/auth/logout", json={"refresh_token": otro["refresh_token"]})
+    assert r.status_code == 204
+    assert all(riga[1] == "logout" for riga in amb.sessioni_db(az))
+
+
+def test_elenco_e_revoca_solo_delle_proprie_sessioni(amb: Amb, az: Azienda) -> None:
+    n1, n2 = utente_in(amb, az), utente_in(amb, az)
+    a1, a2, b1 = amb.login(az, n1), amb.login(az, n1), amb.login(az, n2)
+    r = amb.client.get("/api/v1/me/sessions", headers=amb.bearer(a1))
+    assert r.status_code == 200
+    ids = {s["id"]: s["current"] for s in r.json()["items"]}
+    assert ids == {a1["session_id"]: True, a2["session_id"]: False}, "mai le sessioni di un altro account"
+    assert "refresh" not in r.text and "digest" not in r.text
+    # sessione di un altro account, sconosciuta e malformata: lo stesso 404; la propria, 204
+    alt = amb.client.delete(f"/api/v1/me/sessions/{b1['session_id']}", headers=amb.bearer(a1))
+    ign = amb.client.delete(f"/api/v1/me/sessions/{uuid.uuid4()}", headers=amb.bearer(a1))
+    assert alt.status_code == ign.status_code == 404
+    assert {k: v for k, v in alt.json().items() if k != "correlation_id"} == {
+        k: v for k, v in ign.json().items() if k != "correlation_id"
+    }
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(b1)).status_code == 200, "l'altrui sessione resta"
+    assert (
+        amb.client.delete(f"/api/v1/me/sessions/{a2['session_id']}", headers=amb.bearer(a1)).status_code
+        == 204
+    )
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(a2)).status_code == 401
+    assert (
+        amb.client.delete(f"/api/v1/me/sessions/{a2['session_id']}", headers=amb.bearer(a1)).status_code
+        == 404
+    )
+
+
+def test_revoca_delle_altre_lascia_la_corrente(amb: Amb, az: Azienda) -> None:
+    nome = utente_in(amb, az)
+    a1, a2, a3 = (amb.login(az, nome) for _ in range(3))
+    r = amb.client.post("/api/v1/me/sessions/revoke-others", headers=amb.bearer(a2))
+    assert r.status_code == 200 and r.json() == {"revoked": 2}
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(a2)).status_code == 200
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(a1)).status_code == 401
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(a3)).status_code == 401
+
+
+def test_isolamento_fra_aziende_sessioni_e_ticket(amb: Amb) -> None:
+    a, b = azienda_nuova(amb.banco.owner), azienda_nuova(amb.banco.owner)
+    sa, sb = amb.login(a, utente_in(amb, a)), amb.login(b, utente_in(amb, b))
+    ids = {s["id"] for s in amb.client.get("/api/v1/me/sessions", headers=amb.bearer(sa)).json()["items"]}
+    assert ids == {sa["session_id"]}
+    r = amb.client.delete(f"/api/v1/me/sessions/{sb['session_id']}", headers=amb.bearer(sa))
+    assert r.status_code == 404
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(sb)).status_code == 200
+    # il refresh di un'azienda non rinnova la sessione dell'altra: MAC valido, riga assente per RLS
+    assert (
+        amb.client.post("/api/v1/auth/refresh", json={"refresh_token": sa["refresh_token"]}).status_code
+        == 200
+    )
+
+
+def test_cambio_password_riemette_la_corrente_e_toglie_le_altre(amb: Amb, az: Azienda) -> None:
+    nome = utente_in(amb, az)
+    a1, a2 = amb.login(az, nome), amb.login(az, nome)
+    r = amb.client.post(
+        "/api/v1/me/password/change",
+        headers=amb.bearer(a1),
+        json={"current_password": PWD, "new_password": PWD_2},
+    )
+    assert r.status_code == 200, r.text
+    nuovo = r.json()
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(nuovo)).status_code == 200, "la corrente prosegue"
+    assert amb.client.get("/api/v1/me", headers=amb.bearer(a2)).status_code == 401, "le altre decadono"
+    assert (
+        amb.client.post("/api/v1/auth/refresh", json={"refresh_token": a2["refresh_token"]}).status_code
+        == 401
+    )
+    # il refresh della sessione corrente resta valido e rispetta la nuova revisione
+    assert (
+        amb.client.post("/api/v1/auth/refresh", json={"refresh_token": a1["refresh_token"]}).status_code
+        == 200
+    )
+
+
+# --- client web: cookie, Origin, CSRF ----------
+
+
+def accedi_web(amb: Amb, az: Azienda, nome: str) -> tuple[dict[str, Any], dict[str, str]]:
+    r = amb.web.post(
+        "/api/v1/auth/login",
+        headers=WEB,
+        json={"company_code": az.id.hex, "username": nome, "password": PWD},
+    )
+    assert r.status_code == 200, r.text
+    corpo = r.json()
+    assert corpo["ticket"] is None and corpo["refresh_token"] is None, "i token non stanno nel corpo"
+    cookie = {c.name: c.value for c in amb.web.cookies.jar if c.value}
+    assert set(cookie) == {sessioni.COOKIE_ACCESSO, sessioni.COOKIE_REFRESH, sessioni.COOKIE_CSRF}
+    return corpo, cookie
+
+
+def test_cookie_del_client_web_attributi_e_nessun_token_nel_corpo(amb: Amb, az: Azienda) -> None:
+    nome = utente_in(amb, az)
+    r = amb.web.post(
+        "/api/v1/auth/login",
+        headers=WEB,
+        json={"company_code": az.id.hex, "username": nome, "password": PWD},
+    )
+    assert r.status_code == 200
+    cookie = {h.split("=", 1)[0]: h for h in r.headers.get_list("set-cookie")}
+    assert set(cookie) == {sessioni.COOKIE_ACCESSO, sessioni.COOKIE_REFRESH, sessioni.COOKIE_CSRF}
+    for nome_c, testo in cookie.items():
+        minuscolo = testo.lower()
+        assert nome_c.startswith("__Host-")
+        assert "secure" in minuscolo and "samesite=strict" in minuscolo and "path=/" in minuscolo
+        assert "domain" not in minuscolo
+        assert ("httponly" in minuscolo) == (nome_c != sessioni.COOKIE_CSRF)
+    # senza Origin in lista, il login del browser e rifiutato (nessuna sessione creata)
+    nuovo = amb.web.post(
+        "/api/v1/auth/login",
+        headers={"X-HCM-Client": "web", "Origin": "https://altro.prova"},
+        json={"company_code": az.id.hex, "username": nome, "password": PWD},
+    )
+    assert nuovo.status_code == 403 and len(amb.sessioni_db(az)) == 1
+
+
+def test_web_get_con_cookie_e_post_solo_con_origin_e_csrf(amb: Amb, az: Azienda) -> None:
+    _, cookie = accedi_web(amb, az, utente_in(amb, az))
+    assert amb.web.get("/api/v1/me").status_code == 200
+    url = "/api/v1/me/sessions/revoke-others"
+    assert amb.web.post(url).status_code == 403, "cookie senza Origin ne CSRF"
+    assert amb.web.post(url, headers={"Origin": ORIGINE_WEB}).status_code == 403, "Origin senza CSRF"
+    csrf = {sessioni.INTESTAZIONE_CSRF: cookie[sessioni.COOKIE_CSRF]}
+    assert amb.web.post(url, headers={**csrf, "Origin": "https://altro.prova"}).status_code == 403
+    assert (
+        amb.web.post(url, headers={sessioni.INTESTAZIONE_CSRF: "x" * 43, "Origin": ORIGINE_WEB}).status_code
+        == 403
+    )
+    assert amb.web.post(url, headers={**csrf, "Origin": ORIGINE_WEB}).status_code == 200
+
+
+def test_web_csrf_di_un_altra_sessione_non_vale(amb: Amb, az: Azienda) -> None:
+    _, c1 = accedi_web(amb, az, utente_in(amb, az))
+    altro = amb.login(az, utente_in(amb, az))
+    sid = uuid.UUID(altro["session_id"])
+    csrf_altro = amb.web  # noqa: F841
+    srv = sessioni.ServizioSessioni(None, None, None, CHIAVE_TICKET)  # type: ignore[arg-type]
+    assert srv.csrf_valido(sid, srv.csrf(sid)) and not srv.csrf_valido(sid, c1[sessioni.COOKIE_CSRF])
+    r = amb.web.post(
+        "/api/v1/me/sessions/revoke-others",
+        headers={sessioni.INTESTAZIONE_CSRF: srv.csrf(sid), "Origin": ORIGINE_WEB},
+    )
+    assert r.status_code == 403
+
+
+def test_web_refresh_logout_e_cookie_cancellati(amb: Amb, az: Azienda) -> None:
+    _, cookie = accedi_web(amb, az, utente_in(amb, az))
+    csrf = {sessioni.INTESTAZIONE_CSRF: cookie[sessioni.COOKIE_CSRF], **WEB}
+    assert (
+        amb.web.post(
+            "/api/v1/auth/refresh", headers={"X-HCM-Client": "web", "Origin": ORIGINE_WEB}
+        ).status_code
+        == 403
+    )
+    r = amb.web.post("/api/v1/auth/refresh", headers=csrf)
+    assert r.status_code == 200 and r.json()["ticket"] is None and r.json()["refresh_token"] is None
+    assert any(sessioni.COOKIE_REFRESH in h for h in r.headers.get_list("set-cookie"))
+    assert amb.web.cookies.get(sessioni.COOKIE_REFRESH) != cookie[sessioni.COOKIE_REFRESH], "refresh ruotato"
+    csrf = {sessioni.INTESTAZIONE_CSRF: cookie[sessioni.COOKIE_CSRF], **WEB}
+    assert (
+        amb.web.post(
+            "/api/v1/auth/logout", headers={"X-HCM-Client": "web", "Origin": ORIGINE_WEB}
+        ).status_code
+        == 403
+    )
+    out = amb.web.post("/api/v1/auth/logout", headers=csrf)
+    assert out.status_code == 204
+    cancellati = " ".join(out.headers.get_list("set-cookie")).lower()
+    assert cancellati.count("max-age=0") == 3 or cancellati.count("expires=") >= 3
+    assert amb.sessioni_db(az)[0][1] == "logout"
+    assert amb.web.get("/api/v1/me").status_code == 401

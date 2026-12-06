@@ -48,6 +48,7 @@ import re
 import secrets
 import unicodedata
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -70,6 +71,7 @@ from hcm_backend.account import (
     registra_negazioni,
 )
 from hcm_backend.realtime import Sessione
+from hcm_backend.sessioni import Client, ServizioSessioni
 from hcm_backend.ticket import TicketEmesso, TicketHMAC, derivata
 
 VALIDITA_SFIDA = timedelta(minutes=10)
@@ -169,6 +171,11 @@ class EsitoAccessoPubblico(BaseModel):
     status: Stato
     ticket: str | None = None
     ticket_expires_at: datetime | None = None
+    # Sessione persistente (W-SEC-004). Client Android: refresh token nel corpo (mostrato una volta).
+    # Client web: ticket e refresh viaggiano SOLO nei cookie HttpOnly e qui sono assenti.
+    refresh_token: str | None = None
+    session_id: uuid.UUID | None = None
+    session_expires_at: datetime | None = None
     challenge: str | None = None
     challenge_expires_at: datetime | None = None
 
@@ -176,7 +183,7 @@ class EsitoAccessoPubblico(BaseModel):
 class TicketPubblico(BaseModel):
     """Nuovo ticket dopo un'operazione che avanza `auth_revision` (quelli precedenti non valgono piu)."""
 
-    ticket: str
+    ticket: str | None = None  # assente per il client web (cookie)
     ticket_expires_at: datetime
 
 
@@ -199,10 +206,15 @@ class EsitoAccesso:
     ticket: TicketEmesso | None = None
     sfida: Sfida | None = None
 
-    def pubblico(self) -> EsitoAccessoPubblico:
+    def pubblico(self, web: bool = False) -> EsitoAccessoPubblico:
         if self.ticket is not None:
             return EsitoAccessoPubblico(
-                status="authenticated", ticket=self.ticket.valore, ticket_expires_at=self.ticket.scade_il
+                status="authenticated",
+                ticket=None if web else self.ticket.valore,
+                ticket_expires_at=self.ticket.scade_il,
+                refresh_token=None if web else self.ticket.refresh,
+                session_id=self.ticket.sessione_id,
+                session_expires_at=self.ticket.sessione_scade_il,
             )
         if self.sfida is None:
             raise ValueError("esito senza ticket ne sfida")
@@ -388,10 +400,13 @@ class ServizioAutenticazione:
         cifratore: totp.Cifratore,
         segreto_limiti: str,
         orologio: Orologio = adesso_utc,
+        precedenti: Sequence[str] = (),
     ) -> None:
         self.engine = engine
         self.registro = registro
         self.emettitore = emettitore
+        # Sessioni persistenti (W-SEC-004): ogni accesso completato ne crea una nella stessa transazione.
+        self.sessioni = ServizioSessioni(engine, registro, emettitore, segreto_limiti, precedenti, orologio)
         self.cifratore = cifratore
         self._chiave_limiti = derivata(segreto_limiti, "limitazione")
         self._chiave_sfide = derivata(segreto_limiti, "sfida")
@@ -537,13 +552,22 @@ class ServizioAutenticazione:
         )
         return Sfida(tipo, token, scade)
 
-    def _ticket(self, tenant_id: uuid.UUID, account_id: uuid.UUID, revisione: int) -> TicketEmesso:
-        return self.emettitore.emetti(tenant_id, account_id, revisione)
+    async def _ticket(
+        self,
+        conn: AsyncConnection,
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        revisione: int,
+        client: Client,
+        adesso: datetime,
+    ) -> TicketEmesso:
+        """Accesso completato: crea la sessione persistente nella transazione dell'esito (W-SEC-004)."""
+        return await self.sessioni.emetti(conn, tenant_id, account_id, revisione, client, adesso)
 
     # -- login con codice azienda (DEC-35) ---------------------------------------------------------
 
     async def accedi(
-        self, codice_azienda: str, username: str, password_in: str, origine: str
+        self, codice_azienda: str, username: str, password_in: str, origine: str, client: Client = "android"
     ) -> EsitoAccesso:
         """`POST /auth/login`: codice azienda + username + password. Il codice si risolve lato server con la
         funzione minima `login_azienda_per_codice` (solo se l'azienda e attiva); il contesto della transazione
@@ -555,7 +579,7 @@ class ServizioAutenticazione:
             r = (await conn.execute(_AZIENDA_PER_CODICE, {"c": codice or ""})).one()
         tenant_id, attiva = r[0], bool(r[1])
         if codice is not None and attiva:
-            return await self.autentica(tenant_id, username, password_in, origine)
+            return await self.autentica(tenant_id, username, password_in, origine, client)
         await self._rifiuta_azienda(tenant_id, codice or "-", username, password_in, origine)
         raise AssertionError("irraggiungibile")  # pragma: no cover
 
@@ -583,7 +607,7 @@ class ServizioAutenticazione:
     # -- login (azienda gia risolta) -------------------------------------------------------------
 
     async def autentica(
-        self, tenant_id: uuid.UUID, username: str, password_in: str, origine: str
+        self, tenant_id: uuid.UUID, username: str, password_in: str, origine: str, client: Client = "android"
     ) -> EsitoAccesso:
         """Primo passo dell'accesso. Restituisce un ticket, oppure la sfida da completare (cambio password
         obbligatorio, poi TOTP se attivo). Ogni rifiuto e `CredenzialiNonValide` (401) o
@@ -659,7 +683,9 @@ class ServizioAutenticazione:
                     )
                 else:
                     await conn.execute(_THR_AZZERA, {"t": tenant_id, "d": ka, "now": adesso})
-                    esito = EsitoAccesso(ticket=self._ticket(tenant_id, account_id, revisione))
+                    esito = EsitoAccesso(
+                        ticket=await self._ticket(conn, tenant_id, account_id, revisione, client, adesso)
+                    )
         if esito is None:
             self._audit(A_LOGIN, "negato", tenant_id, account_id, "stato_cambiato", verificato=False)
             raise CredenzialiNonValide("stato_cambiato")
@@ -697,7 +723,9 @@ class ServizioAutenticazione:
             return None
         return _Riga(sid, aid, int(rev_account), str(username), str(stato))
 
-    async def verifica_totp(self, token: str, codice: str, origine: str) -> EsitoAccesso:
+    async def verifica_totp(
+        self, token: str, codice: str, origine: str, client: Client = "android"
+    ) -> EsitoAccesso:
         """Secondo passo: codice TOTP per la sfida `totp`. Una transazione (prenota, controlla, consuma)."""
         adesso = self.orologio()
         letto = leggi_token(token, self._chiave_sfide)
@@ -724,7 +752,9 @@ class ServizioAutenticazione:
                     if not motivo:
                         await self._completa_limiti(conn, tenant_id, ka, ko, adesso)
                         esito = EsitoAccesso(
-                            ticket=self._ticket(tenant_id, sfida.account_id, sfida.revisione)
+                            ticket=await self._ticket(
+                                conn, tenant_id, sfida.account_id, sfida.revisione, client, adesso
+                            )
                         )
         if attesa is not None:
             self._audit(
@@ -769,7 +799,7 @@ class ServizioAutenticazione:
                 await conn.execute(_TOTP_RICIFRA, {"a": account_id, "s": nuovo, "v": self.cifratore.versione})
         return ""
 
-    async def cambio_iniziale(self, token: str, nuova: str) -> EsitoAccesso:
+    async def cambio_iniziale(self, token: str, nuova: str, client: Client = "android") -> EsitoAccesso:
         """Cambio password obbligatorio (primo accesso o dopo un reset), con la sola sfida `password_change`.
         Completa l'accesso (ticket) oppure, con TOTP attivo, emette la sfida `totp`."""
         adesso = self.orologio()
@@ -853,7 +883,11 @@ class ServizioAutenticazione:
                         )
                     else:
                         await conn.execute(_THR_AZZERA, {"t": tenant_id, "d": ka, "now": adesso})
-                        esito = EsitoAccesso(ticket=self._ticket(tenant_id, ancora.account_id, revisione))
+                        esito = EsitoAccesso(
+                            ticket=await self._ticket(
+                                conn, tenant_id, ancora.account_id, revisione, client, adesso
+                            )
+                        )
         except _StatoCambiato:  # sospeso, disattivato o resettato in concorrenza: nulla cambia
             esito = None
         if esito is None:
@@ -870,7 +904,7 @@ class ServizioAutenticazione:
     # -- operazioni dell'utente autenticato (/me) -------------------------------------------------
 
     async def _attore_o_401(self, conn: AsyncConnection, sessione: Sessione) -> identita.Attore:
-        attore = await identita.carica_attore(conn, sessione)
+        attore = await identita.carica_attore(conn, sessione, self.orologio())
         if attore is None:
             raise NonAutenticato("sessione_non_valida")
         return attore
@@ -885,6 +919,7 @@ class ServizioAutenticazione:
         """`POST /me/password/change`: verifica la password corrente (limitata come il login), applica la
         politica, aumenta `auth_revision` (le altre sessioni cessano) e restituisce un ticket nuovo."""
         adesso = self.orologio()
+        sid: uuid.UUID | None = None
         async with registra_negazioni(self.registro, sessione, A_CAMBIO):
             tenant_id = sessione.tenant_id
             async with contesto.transazione_async(self.engine, sessione) as conn:
@@ -926,9 +961,10 @@ class ServizioAutenticazione:
                     {"a": attore.account_id, "h": nuovo_hash, "alg": parametri_algoritmo(nuovo_hash),
                      "mc": False, "scade": None, "now": adesso},
                 )  # fmt: skip
+                sid = await self.sessioni.avanza_revisione(conn, sessione, revisione)
                 await self._completa_limiti(conn, tenant_id, ka, ko, adesso)
         self._audit(A_CAMBIO, "consentito", tenant_id, attore.account_id)
-        t = self._ticket(tenant_id, attore.account_id, revisione)
+        t = self.sessioni.riemetti_ticket(sessione, sid, revisione)
         return TicketPubblico(ticket=t.valore, ticket_expires_at=t.scade_il)
 
     async def totp_setup(self, sessione: Sessione) -> ConfigurazioneTotp:
@@ -957,6 +993,7 @@ class ServizioAutenticazione:
         """`POST /me/totp/activate`: password corrente (limitata come il login) e prova del primo codice;
         attiva il TOTP e avanza `auth_revision`."""
         adesso = self.orologio()
+        sid: uuid.UUID | None = None
         tenant_id = sessione.tenant_id
         async with registra_negazioni(self.registro, sessione, A_TOTP_ATTIVA):
             attesa: int | None = None
@@ -1007,6 +1044,7 @@ class ServizioAutenticazione:
                                 )
                             except _StatoCambiato:
                                 raise NonAutenticato("sessione_non_valida", attore.account_id) from None
+                            sid = await self.sessioni.avanza_revisione(conn, sessione, revisione)
                             await self._completa_limiti(conn, tenant_id, ka, ko, adesso)
             if motivo == "codice_errato":
                 raise RichiestaNonValida("codice_non_valido", attore.account_id, campo="code")
@@ -1015,7 +1053,7 @@ class ServizioAutenticazione:
             if motivo:
                 raise NonConsentito(motivo, attore.account_id)
         self._audit(A_TOTP_ATTIVA, "consentito", tenant_id, attore.account_id)
-        t = self._ticket(tenant_id, attore.account_id, revisione)
+        t = self.sessioni.riemetti_ticket(sessione, sid, revisione)
         return TicketPubblico(ticket=t.valore, ticket_expires_at=t.scade_il)
 
     async def totp_disattiva(
@@ -1025,6 +1063,7 @@ class ServizioAutenticazione:
         TOTP perso di un altro utente non passa di qui (reset separato, dopo verifica dell'identita,
         HCM-04 §5.3)."""
         adesso = self.orologio()
+        sid: uuid.UUID | None = None
         tenant_id = sessione.tenant_id
         async with registra_negazioni(self.registro, sessione, A_TOTP_DISATTIVA):
             attesa: int | None = None
@@ -1059,9 +1098,10 @@ class ServizioAutenticazione:
                     except _StatoCambiato:
                         raise NonAutenticato("sessione_non_valida", attore.account_id) from None
                     await conn.execute(_TOTP_ELIMINA, {"a": attore.account_id})
+                    sid = await self.sessioni.avanza_revisione(conn, sessione, revisione)
                     await self._completa_limiti(conn, tenant_id, ka, ko, adesso)
             if motivo:
                 raise RichiestaNonValida("codice_non_valido", attore.account_id, campo="code")
         self._audit(A_TOTP_DISATTIVA, "consentito", tenant_id, attore.account_id)
-        t = self._ticket(tenant_id, attore.account_id, revisione)
+        t = self.sessioni.riemetti_ticket(sessione, sid, revisione)
         return TicketPubblico(ticket=t.valore, ticket_expires_at=t.scade_il)
