@@ -150,7 +150,7 @@ def test_due_android_e_un_web_revoca_via_me_e_via_admin_le_altre_continuano(amb:
     ], "tipo e famiglia di sistema di ogni dispositivo"
     assert {v["id"] for v in voci} == {a1["session_id"], a2["session_id"], str(web_sid)}
     assert set(voci[0]) == {
-        "id", "client_kind", "device_label", "issued_at", "last_activity_at", "absolute_expires_at",
+        "id", "client_kind", "device_label", "issued_at", "last_activity_at", "expires_at",
     }  # fmt: skip
     for segreto in ("digest", "refresh", "ticket", "Mozilla", "HCM-Android", "okhttp", "testclient", "203.0"):
         assert segreto not in elenco.text, "mai segreti, IP o User-Agent grezzo"
@@ -358,7 +358,7 @@ def test_account_sospeso_sessioni_gia_chiuse_e_attore_non_valido(amb: Amb, az: A
         json={"reason_code": "prova"},
     )
     assert r.status_code == 200, r.text
-    assert amb.client.get(url(az, o_id), headers=amb.bearer(d)).json() == {"items": []}
+    assert amb.client.get(url(az, o_id), headers=amb.bearer(d)).json() == {"items": [], "truncated": False}
     assert amb.client.post(url(az, o_id, "revoke-all"), headers=amb.bearer(d)).json() == {"revoked": 0}
     assert amb.client.delete(url(az, o_id, t["session_id"]), headers=amb.bearer(d)).status_code == 404
     # attore non piu valido: sessione revocata, o revisione cambiata
@@ -662,11 +662,15 @@ def test_audit_prima_della_notifica_e_notifica_guasta_non_fa_fallire_la_risposta
 
         auth.sessioni.notifica = notifica
         await altrui.revoca(sd, o_id, uuid.UUID(t1["session_id"]))
-        return await altrui.revoca_tutte(sd, o_id)
+        primo = await altrui.revoca_tutte(sd, o_id)
+        secondo = await altrui.revoca_tutte(sd, o_id)  # niente da chiudere: nessuna notifica
+        assert secondo.revoked == 0
+        return primo
 
     with structlog.testing.capture_logs() as log:
         esito = esegui(amb.banco.app, scenario)
     assert esito.revoked == 1, "il guasto della notifica non annulla la revoca ne fa fallire la risposta"
+    assert len(visti) == 2, "revoke-all senza sessioni da chiudere non notifica"
     (c1, a1), (c2, a2) = visti
     assert c1 == (az.id, f"p{uuid.UUID(t1['session_id']).hex}", None, None)
     assert sessioni_altrui.A_REVOCA in a1, "audit registrato prima della notifica"
@@ -678,7 +682,7 @@ def test_audit_prima_della_notifica_e_notifica_guasta_non_fa_fallire_la_risposta
         for e in amb.banco.audit.eventi
         if e.outcome == "consentito" and e.action_code.startswith("sessioni.")
     ]
-    assert [(e.actor_ref, e.target_ref, e.tenant_ref) for e in ok] == [(d_id, o_id, az.id)] * 2
+    assert [(e.actor_ref, e.target_ref, e.tenant_ref) for e in ok] == [(d_id, o_id, az.id)] * 3
 
 
 def test_nessun_segreto_nei_log_e_nell_audit(amb: Amb, az: Azienda) -> None:
@@ -822,3 +826,119 @@ def test_stesso_evento_tecnico_da_due_dispositivi_si_esegue_una_sola_volta(
     assert stati == ["completato", "duplicato"] and len(esecuzioni) == 1
     righe = amb.righe(az, "SELECT stato, tentativi FROM tec_job WHERE chiave_dedup = %s", chiave)
     assert righe == [("completato", 1)]
+
+
+# --- stalli, lock prima dell'autorizzazione, troncamento ----------
+
+
+def test_revoche_incrociate_fra_due_direzioni_con_attivita_da_aggiornare_nessuno_stallo(
+    amb: Amb, az: Azienda
+) -> None:
+    """D1 chiude le sessioni di D2 mentre D2 chiude quelle di D1, con l'orologio oltre i 5 minuti (ognuno
+    aggiorna l'ultima attivita della propria sessione e ne tiene il lock): senza ripetizione su stallo
+    PostgreSQL annulla una transazione (40P01) e la risposta sarebbe un 500. Esiti ammessi: la revoca riesce,
+    oppure l'attore ha gia perso la sessione (401). Mai un errore del database."""
+    coppie = []
+    for _ in range(8):
+        (i1, n1), (i2, n2) = nuovo(amb, az, D), nuovo(amb, az, D)
+        coppie.append((i1, i2, amb.login(az, n1), amb.login(az, n1), amb.login(az, n2), amb.login(az, n2)))
+    amb.banco.avanza(minutes=6)  # i ticket (15 minuti) valgono ancora; l'attivita e piu vecchia di 5 minuti
+
+    async def scenario(engine: Any) -> list[Any]:
+        _, _, altrui = servizi(amb, engine)
+        tutti = []
+        for i1, i2, a1, _, a2, _ in coppie:
+            s1, s2 = sessione_di(amb, a1), sessione_di(amb, a2)
+            tutti.append(
+                await asyncio.gather(
+                    altrui.revoca_tutte(s1, i2), altrui.revoca_tutte(s2, i1), return_exceptions=True
+                )
+            )
+        return tutti
+
+    for esito in esegui(amb.banco.app, scenario):
+        for r in esito:
+            assert not isinstance(r, Exception) or isinstance(r, account.NonAutenticato), repr(r)
+
+
+def test_revoke_all_admin_contro_revoke_others_dello_stesso_account_nessuno_stallo(
+    amb: Amb, az: Azienda
+) -> None:
+    _, d_nome = nuovo(amb, az, D)
+    casi = []
+    for _ in range(8):
+        o_id, o_nome = nuovo(amb, az, O)
+        casi.append((o_id, [amb.login(az, o_nome) for _ in range(4)]))
+    sd = sessione_di(amb, amb.login(az, d_nome))
+    amb.banco.avanza(minutes=6)
+
+    async def scenario(engine: Any) -> list[Any]:
+        _, auth, altrui = servizi(amb, engine)
+        tutti = []
+        for o_id, ts in casi:
+            tutti.append(
+                await asyncio.gather(
+                    altrui.revoca_tutte(sd, o_id),
+                    auth.sessioni.revoca_altre(sessione_di(amb, ts[0])),
+                    return_exceptions=True,
+                )
+            )
+        return tutti
+
+    esiti = esegui(amb.banco.app, scenario)
+    for (o_id, ts), (admin, altre) in zip(casi, esiti, strict=True):
+        assert not isinstance(admin, Exception), repr(admin)
+        assert not isinstance(altre, Exception) or isinstance(altre, sessioni.SessioneNonValida), repr(altre)
+        assert not any(amb.viva(t) for t in ts[1:]), "le altre sessioni sono sempre chiuse"
+        vive = amb.righe(
+            az, "SELECT count(*) FROM session WHERE account_id = %s AND revoked_at IS NULL", o_id
+        )
+        assert vive[0][0] <= 1
+
+
+def test_il_lock_sul_bersaglio_non_precede_l_autorizzazione(amb: Amb, az: Azienda) -> None:
+    """Il migrator tiene la riga di un D. Un A non autorizzato (un D per lui non esiste) riceve 404 subito,
+    senza attendere il lock; una Direzione autorizzata invece attende (positivo)."""
+    _, a_nome = nuovo(amb, az, A)
+    d1_id, _ = nuovo(amb, az, D)
+    _, d2_nome = nuovo(amb, az, D)
+    sa = sessione_di(amb, amb.login(az, a_nome))
+    sd2 = sessione_di(amb, amb.login(az, d2_nome))
+
+    async def scenario(engine: Any) -> tuple[Any, bool]:
+        _, _, altrui = servizi(amb, engine)
+        with psycopg.connect(amb.banco.owner) as c:
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            c.execute("SELECT 1 FROM account WHERE id = %s FOR NO KEY UPDATE", (d1_id,))
+            non_autorizzato = (
+                await asyncio.gather(
+                    asyncio.wait_for(altrui.revoca_tutte(sa, d1_id), timeout=3), return_exceptions=True
+                )
+            )[0]
+            autorizzato = asyncio.ensure_future(altrui.revoca_tutte(sd2, d1_id))
+            await asyncio.sleep(0.8)
+            attende = not autorizzato.done()
+            c.rollback()
+        await autorizzato
+        return non_autorizzato, attende
+
+    non_autorizzato, attende = esegui(amb.banco.app, scenario)
+    assert isinstance(non_autorizzato, account.NonTrovato), repr(non_autorizzato)
+    assert attende, "positivo: chi e autorizzato attende il lock"
+
+
+def test_elenco_troncato_indicatore_truncated(amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch) -> None:
+    _, d_nome = nuovo(amb, az, D)
+    o_id, o_nome = nuovo(amb, az, O)
+    h = amb.bearer(amb.login(az, d_nome))
+    monkeypatch.setattr(sessioni_altrui, "LIMITE_ELENCO", 2)
+    amb.login(az, o_nome)
+    amb.login(az, o_nome)
+    esatto = amb.client.get(url(az, o_id), headers=h).json()
+    assert len(esatto["items"]) == 2 and esatto["truncated"] is False
+    amb.login(az, o_nome)
+    troncato = amb.client.get(url(az, o_id), headers=h).json()
+    assert len(troncato["items"]) == 2 and troncato["truncated"] is True
+    assert amb.client.post(url(az, o_id, "revoke-all"), headers=h).json() == {"revoked": 3}, (
+        "la revoca non ha limite"
+    )

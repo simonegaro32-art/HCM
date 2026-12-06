@@ -719,6 +719,8 @@ export interface components {
         ElencoSessioniAccount: {
             /** Items */
             items: components["schemas"]["SessioneAccount"][];
+            /** Truncated */
+            truncated: boolean;
         };
         /**
          * ErroreCampo
@@ -984,15 +986,15 @@ export interface components {
          * @description Una sessione attiva di un altro account: mai digest, refresh, IP o User-Agent grezzo.
          */
         SessioneAccount: {
-            /**
-             * Absolute Expires At
-             * Format: date-time
-             */
-            absolute_expires_at: string;
             /** Client Kind */
             client_kind: string;
             /** Device Label */
             device_label: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
             /**
              * Id
              * Format: uuid

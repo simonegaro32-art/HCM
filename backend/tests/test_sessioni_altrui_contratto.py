@@ -62,6 +62,7 @@ def test_contratto_openapi_delle_rotte_delle_sessioni_altrui() -> None:
         assert "if-match" not in nomi, "revoca idempotente: niente If-Match"
     schemi = spec["components"]["schemas"]
     assert set(schemi["SessioneAccount"]["properties"]) == {
-        "id", "client_kind", "device_label", "issued_at", "last_activity_at", "absolute_expires_at",
+        "id", "client_kind", "device_label", "issued_at", "last_activity_at", "expires_at",
     }  # fmt: skip
     assert set(schemi["Revocate"]["properties"]) == {"revoked"}
+    assert set(schemi["ElencoSessioniAccount"]["properties"]) == {"items", "truncated"}
