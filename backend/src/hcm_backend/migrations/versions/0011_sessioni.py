@@ -19,7 +19,7 @@ Il ruolo di manutenzione non ha privilegi sulla tabella.
 
 Trigger `session_invarianti` (BEFORE UPDATE): identita, tipo di client, emissione e scadenza assoluta non
 cambiano mai; `auth_revision` e la generazione non diminuiscono (la generazione avanza al massimo di uno);
-una sessione revocata non cambia piu. Un UPDATE ignora cosi ogni tentativo di estendere la scadenza.
+su una sessione revocata nessuna colonna cambia piu. Un UPDATE non estende mai la scadenza.
 
 Rollback: `downgrade` elimina trigger, funzione e tabella; le sessioni si perdono (tutti gli utenti devono
 accedere di nuovo). Nessuna tabella precedente e toccata.
@@ -110,13 +110,7 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'session: revisione e generazione non diminuiscono'
                     USING ERRCODE = '23514';
             END IF;
-            IF OLD.revoked_at IS NOT NULL
-               AND (NEW.revoked_at, NEW.revoked_reason, NEW.revoked_by, NEW.refresh_digest,
-                    NEW.refresh_generation, NEW.auth_revision)
-                   IS DISTINCT FROM
-                   (OLD.revoked_at, OLD.revoked_reason, OLD.revoked_by, OLD.refresh_digest,
-                    OLD.refresh_generation, OLD.auth_revision)
-            THEN
+            IF OLD.revoked_at IS NOT NULL AND NEW IS DISTINCT FROM OLD THEN
                 RAISE EXCEPTION 'session: una sessione revocata non cambia' USING ERRCODE = '23514';
             END IF;
             RETURN NEW;

@@ -460,11 +460,29 @@ REQ-SEC-004, CA-SEC-004-01 (HCM-02), TV-SEC-004 (HCM-14), SEC-POL-010/011 (HCM-0
 | WebSocket: autenticazione con primo messaggio | Non realizzata: Android usa l'intestazione `Authorization` dell'handshake (supportata da React Native). Se il runtime non la inviasse, serve il primo messaggio `auth` entro 5 s: da decidere in W-APP |
 | Schermate di accesso web e mobile | I client (`sessione.ts`, `mobile/src/auth`) non hanno ancora un'interfaccia di login né il collegamento con `App.tsx`; la prova su dispositivo e su browser reali non è stata eseguita (solo test con `fetch` finto) |
 | Prova a due repliche | `test_revoca_fra_repliche_con_lo_scambio_hcm_revoche` usa due app nello stesso processo con RabbitMQ locale; non sono due processi distinti |
-| Rinnovi concorrenti dello stesso token | Due rinnovi simultanei con lo stesso token riescono (il secondo per la grazia, provato); un terzo con lo stesso token vecchio è trattato come riuso e revoca la sessione: per questo i client rinnovano una volta sola alla volta (mutex) |
+| Android e W-APP-011 | Il client Android si autentica con l'intestazione `Authorization` anche sul WebSocket e conserva il refresh in SecureStore: la gestione dell'accesso offline, del logout con visite non inviate e del `device_id` va decisa con W-APP-011 |
 | `device_id` | Non c'è (serve l'identificativo di dispositivo di W-APP-011); `device_label` è nullo |
 | Logout con visite non inviate (W-APP-011) | Scelta consigliata: impedirlo; da decidere con quel pacchetto |
 | Pulizia delle sessioni scadute | Nessun job: le righe restano (audit); da pianificare |
-| Verifica della revisione sul WebSocket e sul refresh fra repliche | Vale la rilettura del database a ogni richiesta; il ricontrollo periodico del socket arriva con il WebSocket legato alla sessione |
+| Revisione fra repliche | Non c'è cache né stato in memoria della revisione: ogni richiesta e ogni rinnovo rileggono sessione, account e azienda dal database, quindi una replica vede subito la revoca fatta su un'altra. I WebSocket aperti si chiudono per `hcm.revoche` (se il broker c'è) o al più tardi al ricontrollo di 60 s |
 | Migrazione `session` e `last_activity_at` | Aggiornamento solo in `carica_attore` (non nei percorsi statici di `_blocca_attore` e `permessi_servizio`, che usano l'orologio di sistema) |
 | TBD-09, TBD-22, TBD-11 | Parametri (30 giorni, 15 minuti, 60 s) fissati dal piano: da confermare con il titolare |
 | `HCM_WS_ORIGINI` come lista Origin anche del web | Rinomina in una variabile unica da fare con l'infrastruttura |
+
+### Revisione indipendente di W-SEC-004: rilievi corretti
+
+| Rilievo | Correzione | Prova |
+|---|---|---|
+| B1 rinnovi concorrenti con più schede | Client web: lucchetto fra schede (`navigator.locks.request`, nome `hcm-refresh`) con ricaduta sul solo mutex in memoria. Server: un token di una generazione appena superata (fino a 3 rotazioni fa) presentato entro 60 s dall'ultima rotazione è un rinnovo concorrente in ritardo: 401 uniforme, nessuna nuova rotazione e **nessuna revoca** (motivo di audit `refresh_tardivo`). Il token della generazione precedente entro la grazia continua a ruotare. Oltre i 60 s, o più vecchio di 3 generazioni, resta riuso: revoca. Scelta: 401 senza rotazione (la più semplice e sicura: nessun nuovo segreto emesso a chi non lo ha atteso) | `test_tre_rinnovi_concorrenti_*` (3 rinnovi simultanei, poi risposta più vecchia applicata per ultima: la sessione prosegue), `test_terzo_rinnovo_tardivo_*` (200, 200, 401 senza revoca né audit di riuso; dopo 61 s revoca), vitest del lucchetto |
+| I1 broker irraggiungibile | `pubblica_revoca`: connessione con timeout di 2 s, un solo nuovo tentativo con attesa di 0,2 s, e `wait_for` di 4 s nel chiamante; l'audit si registra PRIMA della notifica | `test_revoca_con_broker_irraggiungibile_*`: logout 204 entro 8 s e audit presente |
+| I2 sessione persistente obbligatoria | `Sessione.da_ticket` (vero solo per i ticket firmati dal server): senza id di sessione persistente `carica_attore` risponde None (401). `riemetti_ticket` senza sid rifiuta. Gli autenticatori di prova dei test non sono `da_ticket` | `test_ticket_firmato_senza_sessione_persistente_non_vale`; in `test_autenticazione_servizio.py` l'helper `sessione_di` ora crea anche la riga di sessione |
+| I3 stato dell'azienda | JOIN su `tenant` (`status = 'attivo'`) nella verifica a ogni richiesta e nel rinnovo | `test_azienda_disattivata_blocca_richieste_e_rinnovo` |
+| I4 log e prove | Test che cattura log strutturati e audit su login, rinnovo, riuso, logout, login web e WebSocket con `?ticket=` e verifica l'assenza di ticket, refresh, cookie e CSRF. Isolamento: refresh con MAC valido (azienda A, sessione di B) → 401 senza revocare B; id malformato → 422 | `test_nessun_segreto_in_log_e_audit`, `test_isolamento_fra_aziende_*`, `test_elenco_e_revoca_*` |
+| I5 revisione nell'elenco | `/me/sessions` e `revoke-others` considerano solo le sessioni con `auth_revision` uguale a quella dell'account | `test_elenco_e_revoca_altre_ignorano_*` |
+| I6 riduzione dei permessi | Scelta **provvisoria e restrittiva**: ogni riduzione di permessi o ambiti aumenta `auth_revision` e fa decadere tutte le sessioni dell'account (SEC-POL-011: effetto immediato). Un contatore di scope separato, per ridurre i permessi senza chiudere le sessioni, è demandato a un W successivo | — |
+| M1 | Logout col solo refresh: revoca solo se il digest coincide col corrente o col precedente | `test_logout_col_solo_refresh_*` |
+| M2 | Trigger: su una riga revocata nessuna colonna è modificabile (migrazione 0011, non ancora rilasciata, modificata sul posto) | `test_migrazione_0011.py` |
+| M3 | Il client web torna all'accesso solo sul 401 del rinnovo (non su 403 o 5xx) | vitest |
+| M4 | Rimossi `TicketEmesso.client` e il parametro `scade` di `riemetti_ticket` | — |
+| M5 | `HCM_TICKET_CHIAVI_PRECEDENTI` va conservata almeno 30 giorni dopo una rotazione (la chiave deriva anche il MAC dei refresh); docstring di `ticket.py` corretta | — |
+| M6, M7 | Righe del README sulla revisione fra repliche e sul residuo Android riscritte | — |

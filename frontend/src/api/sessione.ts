@@ -16,10 +16,24 @@ export function cookieDelDocumento(nome: string): string | undefined {
   return trovato ? decodeURIComponent(trovato.slice(nome.length + 1)) : undefined;
 }
 
+export const NOME_LUCCHETTO = "hcm-refresh";
+
+/** Esegue `azione` in esclusiva fra le schede dello stesso browser (Web Locks); senza `navigator.locks` si
+ * ricade sul solo mutex in memoria della scheda, e il server tollera il rinnovo concorrente in ritardo. */
+export type LucchettoFraSchede = <T>(azione: () => Promise<T>) => Promise<T>;
+
+export function lucchettoDelBrowser(): LucchettoFraSchede | undefined {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (!locks) return undefined;
+  return <T>(azione: () => Promise<T>) => locks.request(NOME_LUCCHETTO, azione) as Promise<T>;
+}
+
 export interface OpzioniSessione {
   baseUrl: string;
   fetchImpl?: typeof fetch;
   leggiCookie?: LeggiCookie;
+  /** Lucchetto fra schede per il rinnovo (predefinito: `navigator.locks` se esiste). */
+  lucchetto?: LucchettoFraSchede;
   /** Chiamata quando il rinnovo fallisce (401/403): l'interfaccia riporta all'accesso. */
   suSessioneScaduta?: () => void;
 }
@@ -36,6 +50,7 @@ export interface SessioneWeb {
 export function creaSessioneWeb(opzioni: OpzioniSessione): SessioneWeb {
   const base = (opzioni.fetchImpl ?? globalThis.fetch).bind(globalThis);
   const leggi = opzioni.leggiCookie ?? cookieDelDocumento;
+  const lucchetto = opzioni.lucchetto ?? lucchettoDelBrowser();
   let inCorso: Promise<boolean> | null = null;
 
   async function invia(richiesta: Request): Promise<Response> {
@@ -51,9 +66,13 @@ export function creaSessioneWeb(opzioni: OpzioniSessione): SessioneWeb {
   function rinnova(): Promise<boolean> {
     inCorso ??= (async () => {
       try {
-        const r = await invia(new Request(`${opzioni.baseUrl}/api/v1/auth/refresh`, { method: "POST" }));
-        if (!r.ok) opzioni.suSessioneScaduta?.();
-        return r.ok;
+        const unico = async () => {
+          const r = await invia(new Request(`${opzioni.baseUrl}/api/v1/auth/refresh`, { method: "POST" }));
+          // Solo il 401 riporta all'accesso: un 403 (Origin o CSRF) o un 5xx non sono una sessione finita.
+          if (r.status === 401) opzioni.suSessioneScaduta?.();
+          return r.ok;
+        };
+        return await (lucchetto ? lucchetto(unico) : unico());
       } catch {
         return false; // rete assente: la sessione non si butta, si riprova alla richiesta successiva
       } finally {

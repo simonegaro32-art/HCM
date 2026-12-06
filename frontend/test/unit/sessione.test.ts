@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { COOKIE_CSRF, creaSessioneWeb } from "../../src/api/sessione";
+import { COOKIE_CSRF, creaSessioneWeb, type LucchettoFraSchede } from "../../src/api/sessione";
 
 const BASE = "https://hub.prova";
 
@@ -81,5 +81,19 @@ describe("sessione web (cookie, CSRF, rinnovo)", () => {
     expect((await s.fetch(`${BASE}/api/v1/me`)).status).toBe(401);
     expect(scaduta).not.toHaveBeenCalled();
     expect(chiamate).toBe(2);
+  });
+
+  it("il rinnovo passa dal lucchetto fra schede e la 403 non riporta all'accesso", async () => {
+    const scaduta = vi.fn();
+    let richieste = 0;
+    const lucchetto: LucchettoFraSchede = (azione) => {
+      richieste += 1;
+      return azione();
+    };
+    const { impl } = finto((url) => (url === "/api/v1/auth/refresh" ? json(403) : json(401)));
+    const s = creaSessioneWeb({ baseUrl: BASE, fetchImpl: impl, lucchetto, suSessioneScaduta: scaduta });
+    expect((await s.fetch(`${BASE}/api/v1/me`)).status).toBe(401);
+    expect(richieste).toBe(1);
+    expect(scaduta).not.toHaveBeenCalled();
   });
 });

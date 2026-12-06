@@ -155,9 +155,14 @@ def relay_tutti(
 def pubblica_revoca(broker_url: str, messaggio: dict[str, str]) -> None:
     """Pubblica una revoca di sessione sullo scambio fanout, con conferma del broker. Solo id opachi:
     `t` (azienda), `s` (sessione) oppure `a` (account) con `tranne` (sessione da lasciare)."""
-    with Connection(broker_url, transport_options={"confirm_publish": True}) as broker:
+    # Tentativi e attese brevi: un broker irraggiungibile non deve bloccare la risposta di una revoca.
+    with Connection(broker_url, connect_timeout=2, transport_options={"confirm_publish": True}) as broker:
         broker.Producer(serializer="json").publish(
-            messaggio, exchange=SCAMBIO_REVOCHE, declare=[SCAMBIO_REVOCHE], retry=True
+            messaggio,
+            exchange=SCAMBIO_REVOCHE,
+            declare=[SCAMBIO_REVOCHE],
+            retry=True,
+            retry_policy={"max_retries": 1, "interval_start": 0, "interval_step": 0.2, "interval_max": 0.2},
         )
 
 
@@ -219,6 +224,9 @@ class Sessione:
     # Revisione di autenticazione dell'account al momento dell'emissione (W-SEC-002): se nel database e
     # diversa (sospensione, riattivazione, cambio di ambiti) la sessione non vale piu.
     auth_revision: int | None = None
+    # Vero solo per le sessioni ricavate da un ticket firmato dal server (`TicketHMAC`): per queste la
+    # sessione persistente e obbligatoria (W-SEC-004). Sessioni tecniche e autenticatori di prova: False.
+    da_ticket: bool = False
 
 
 class Autorizzazione(Protocol):

@@ -6,8 +6,10 @@ una revisione diversa da quella dell'account (cambio password, reset, TOTP, sosp
 ambiti)
 lo rende inutilizzabile. Formato `v1.<payload base64url>.<firma base64url>`, firma HMAC-SHA256 con una chiave
 derivata dal segreto d'ambiente (>= 32 byte, mai nel codice) con separazione di dominio. Rotazione: il segreto
-nuovo firma, i precedenti (`HCM_TICKET_CHIAVI_PRECEDENTI`) solo verificano finche i ticket non scadono. Il
-ticket non contiene username, nome o ruolo e non va mai registrato in log, audit o URL.
+nuovo firma, i precedenti (`HCM_TICKET_CHIAVI_PRECEDENTI`) solo verificano. Per i ticket bastano 15 minuti, ma
+la stessa chiave deriva anche il MAC dei refresh token delle sessioni (30 giorni): le chiavi precedenti vanno
+conservate almeno 30 giorni dopo una rotazione, altrimenti le sessioni aperte decadono. Il ticket non
+contiene username, nome o ruolo e non va mai registrato in log, audit o URL.
 
 W-SEC-004: il ticket e il titolo breve (15 minuti) di una sessione persistente: `s` e `p` + l'id della
 sessione (32 esadecimali), verificata nel database a ogni richiesta (`identita.carica_attore`: non
@@ -51,11 +53,10 @@ def _unb64(testo: str) -> bytes:
 class TicketEmesso:
     valore: str
     scade_il: datetime
-    # Sessione persistente (W-SEC-004): refresh token (mostrato una sola volta), identificativo, tipo di
-    # client e scadenza assoluta. Vuoti per un ticket emesso senza sessione (solo prove di unita).
+    # Sessione persistente (W-SEC-004): refresh token (mostrato una sola volta), identificativo e scadenza
+    # assoluta. Vuoti per un ticket emesso senza sessione (solo prove di unita).
     refresh: str | None = None
     sessione_id: uuid.UUID | None = None
-    client: str | None = None
     sessione_scade_il: datetime | None = None
 
 
@@ -120,7 +121,11 @@ class TicketHMAC:
                 return None
             revisione = int(corpo["r"])
             return Sessione(
-                str(corpo["s"]), uuid.UUID(str(corpo["t"])), uuid.UUID(str(corpo["a"])), revisione
+                str(corpo["s"]),
+                uuid.UUID(str(corpo["t"])),
+                uuid.UUID(str(corpo["a"])),
+                revisione,
+                da_ticket=True,
             )
         except (ValueError, KeyError, TypeError, OverflowError):
             return None
