@@ -1,26 +1,26 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-06 ~21:00 (Roma), sessione cloud Claude Code (M03: W-SEC-009 unita, W-SEC-005 in PR #73).
+Ultimo aggiornamento: 2026-12-06 (Roma), sessione cloud Claude Code (M03: W-LIF-008 unita in PR #74, W-HIS-001 in revisione).
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…37). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-LIF-008             # ondata 3 di M03
+work_key: W-HIS-001             # ondata 3 di M03 (ultimo W)
 milestone: M03
-baseline_commit: f8f1f9c     # main dopo PR #73 (W-SEC-005)
+baseline_commit: 4714568     # main dopo PR #74 (W-LIF-008)
 branch: claude/project-thread-20xlia
-pr: 74
-requirements: [REQ-LIF-008]
-acceptance: [CA-LIF-008-01]
+pr: da aprire
+requirements: [REQ-HIS-001]
+acceptance: [CA-HIS-001-01]
 implementation_state: IN_REVIEW
-verification_state: NOT_RUN     # locale: 930 test backend verdi; manca ci-ok; cambio visita NOT_RUN fino a M06
-changed_files: [backend/src/hcm_backend/{storico,permessi_servizio,account,main}.py, migrations/versions/0014_storico_operativo.py, backend/tests/*, backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
+verification_state: NOT_RUN     # locale: 956 test backend verdi; manca ci-ok; storico visite reale NOT_RUN fino a M06
+changed_files: [backend/src/hcm_backend/{storico,main}.py, migrations/versions/0015_storico_immutabile.py, backend/tests/{test_migrazione_0015,test_storico_immutabile_api}.py + adeguamenti, backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
 checks:
-  executed: ["W-SEC-005 unita (PR #73)", "W-LIF-008: revisione indipendente (2 importanti corretti con L7)", "W-SEC-009 unita (PR #68)", "DEC-37 graphify (PR #70), DEC-39 strumenti (PR #72)", "W-SEC-005: revisione indipendente (0 bloccanti, 5 importanti corretti, minori corretti o registrati come residui), controlli locali verdi"]
-  not_run: [ci-ok su PR #74, cambio visita reale (M06), prove su browser e dispositivo, staging (DEC-17)]
+  executed: ["W-LIF-008 unita (PR #74)", "W-HIS-001: suite backend 956 passed/20 skipped, ruff, mypy, tipi frontend, harness 118, gitleaks"]
+  not_run: [ci-ok sulla PR di W-HIS-001, revisione indipendente, storico visite reale (M06), prove su browser e dispositivo, staging (DEC-17)]
   failed: []
-blocking_tbd: []   # TBD-22/25 provvisori, non bloccanti
-open_decisions: ["W-SEC-005: valori provvisori (link 30 min, 3 invii/ora, TOTP richiesto nel recupero) in docs/m03/README.md", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/README.md da confermare prima del PASS"]
+blocking_tbd: []   # TBD-11/12/13 non bloccanti; valori provvisori H1-H8 in docs/m03/README.md
+open_decisions: ["W-HIS-001: valori provvisori H1-H8 (solo visite rettificabili, una rettifica per evento, chiave PER-027) da confermare", "W-SEC-005: valori provvisori (link 30 min, 3 invii/ora, TOTP richiesto nel recupero) in docs/m03/README.md", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/README.md da confermare prima del PASS"]
 residui_harness: ["graphify: aggiungere uv tool install graphifyy==0.9.127 allo script di configurazione dell'ambiente cloud (impostazione del titolare); senza, gli hook graphify restano inattivi"]
 deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn): aggiornare Expo tra il 12 e il 20 dicembre"]
 uso:
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Unire la PR #74 con ci-ok verde; poi W-HIS-001 (immutabilità: trigger append-only e rettifica)."
+next_action: "Unire la PR di W-HIS-001 con ci-ok verde; poi ondata 4: W-HUB-016."
 ```
 
 ## Stato M01

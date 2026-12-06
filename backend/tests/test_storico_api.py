@@ -66,7 +66,9 @@ def deny_globale(chiave: str = CHIAVE) -> dict[str, Any]:
     return {"permission_key": chiave, "site_id": None, "effect": "deny"}
 
 
-def semina_visita(env: Env, az: Azienda, sede: uuid.UUID, attore: uuid.UUID, n: int = 1) -> list[uuid.UUID]:
+def semina_visita(
+    env: Env, az: Azienda, sede: uuid.UUID, attore: uuid.UUID, n: int = 1, evento: str = "visita.spostata"
+) -> list[uuid.UUID]:
     """Evento operativo sintetico di una visita, scritto dal migrator (il cambio visita reale e M06)."""
     ids: list[uuid.UUID] = []
     with psycopg.connect(env.owner) as c:
@@ -75,11 +77,12 @@ def semina_visita(env: Env, az: Azienda, sede: uuid.UUID, attore: uuid.UUID, n: 
             r = c.execute(
                 "INSERT INTO operational_history_event (tenant_id, site_id, aggregate_type, aggregate_id, "
                 "event_type, before_after_minimal, actor_account_id, correlation_id) "
-                "VALUES (%s, %s, 'visita', %s, 'visita.spostata', %s::jsonb, %s, %s) RETURNING id",
+                "VALUES (%s, %s, 'visita', %s, %s, %s::jsonb, %s, %s) RETURNING id",
                 (
                     az.id,
                     sede,
                     uuid.uuid4(),
+                    evento,
                     json.dumps({"before": {"slot": "s1"}, "after": {"slot": "s2"}}),
                     attore,
                     uuid.uuid4().hex,

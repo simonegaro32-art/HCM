@@ -1040,7 +1040,7 @@ def create_app(
         da: Annotated[datetime, Query(alias="from")],
         a: Annotated[datetime, Query(alias="to")],
         site_id: uuid.UUID | None = None,
-        aggregate_type: Literal["account_permessi", "visita"] | None = None,
+        aggregate_type: storico.TipoAggregato | None = None,
         aggregate_id: uuid.UUID | None = None,
         event_type: Annotated[str | None, Query(pattern=storico.CODICE)] = None,
         actor_ref: uuid.UUID | None = None,
@@ -1063,6 +1063,31 @@ def create_app(
             cursore=cursor,
             limite=limit,
         )
+
+    # Rettifica (W-HIS-001; PER-027): l'unica scrittura sullo storico da parte di un utente. Nessuna rotta
+    # modifica o cancella un evento. Ruolo controllato prima della validazione del corpo.
+    async def solo_rettifica_consentita(sessione: realtime.Sessione = identita_tenant) -> None:
+        await storico_o_503().verifica_ruolo_rettifica(sessione)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/operational-history/{event_id}/corrections",
+        response_model=storico.EventoStoricoPubblico,
+        status_code=status.HTTP_201_CREATED,
+        tags=["storico"],
+        operation_id="storico_operativo_rettifica",
+        dependencies=[Depends(solo_rettifica_consentita)],
+        responses=ERRORI_RISOLVI,
+    )
+    async def storico_operativo_rettifica(
+        event_id: uuid.UUID,
+        dati: storico.RichiestaRettifica,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> storico.EventoStoricoPubblico:
+        """Rettifica di un evento di una visita: crea un NUOVO evento `rettifica` con codice motivo e stato
+        minimo, l'originale resta identico. Direzione e Amministrativo sulla sede dell'evento (chiave
+        `operativo.visita.rettificare`); l'Operatore no. Una sola rettifica per evento, mai di una rettifica
+        (409). Evento di un'altra azienda o di una sede fuori ambito: 404."""
+        return await storico_o_503().rettifica(sessione, event_id, dati)
 
     # --- Accesso (W-SEC-003; HCM-08 API-006; DEC-35). `POST /auth/login` e la sola rotta con un campo
     # d'azienda (`company_code` nel corpo, risolto lato server). Le altre non hanno parametri d'azienda: la

@@ -232,3 +232,29 @@ class Env:
 
     def se(self, az: Azienda, account_id: uuid.UUID) -> dict[str, str]:
         return {"If-Match": f'"{self.versione(az, account_id)}"'}
+
+
+def svuota_rettifiche_di_prova(owner_dsn: str) -> None:
+    """Solo per i test: toglie le rettifiche sintetiche prima di un `downgrade`, che per PER-064 le rifiuta.
+
+    Il proprietario sospende il solo trigger di cancellazione (DDL, il limite noto di W-HIS-001) per ogni
+    azienda, nella stessa transazione, poi lo ripristina. Nessuna via analoga nel codice applicativo.
+    """
+    with psycopg.connect(owner_dsn) as conn:
+        if not conn.execute("SELECT to_regclass('operational_history_event')").fetchone()[0]:  # type: ignore[index]
+            return
+        colonna = conn.execute(
+            "SELECT 1 FROM pg_attribute WHERE attrelid = 'operational_history_event'::regclass "
+            "AND attname = 'corrects_event_id' AND NOT attisdropped"
+        ).fetchone()
+        if colonna is None:
+            return
+        conn.execute(
+            "ALTER TABLE operational_history_event DISABLE TRIGGER operational_history_event_no_delete"
+        )
+        for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
+            conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            conn.execute("DELETE FROM operational_history_event WHERE corrects_event_id IS NOT NULL")
+        conn.execute(
+            "ALTER TABLE operational_history_event ENABLE TRIGGER operational_history_event_no_delete"
+        )
