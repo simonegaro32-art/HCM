@@ -557,6 +557,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/security/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sicurezza Avvisi Elenco
+         * @description Avvisi deterministici di sicurezza (solo Direzione), dal piu recente.
+         */
+        get: operations["sicurezza_avvisi_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/security/alerts/{alert_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sicurezza Avviso Risolvi
+         * @description Risolve un avviso aperto con un codice fisso (una volta sola, poi 409). Non toglie alcun blocco
+         *     tecnico, come la limitazione dei tentativi di accesso.
+         */
+        post: operations["sicurezza_avviso_risolvi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/security/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sicurezza Audit Elenco
+         * @description Eventi del registro di sicurezza della propria azienda (solo Direzione): periodo obbligatorio
+         *     (massimo 31 giorni), filtri per azione, esito, sede, bersaglio e attore, paginazione a chiave.
+         */
+        get: operations["sicurezza_audit_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -639,6 +701,53 @@ export interface components {
             username: string;
             /** Version */
             version: number;
+        };
+        /** AvvisoPubblico */
+        AvvisoPubblico: {
+            /**
+             * Detected At
+             * Format: date-time
+             */
+            detected_at: string;
+            /**
+             * Event Ref
+             * Format: uuid
+             */
+            event_ref: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Occurrences */
+            occurrences: number;
+            /** Resolution Code */
+            resolution_code: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Resolved By */
+            resolved_by: string | null;
+            /** Rule Code */
+            rule_code: string;
+            /** Scope Site Id */
+            scope_site_id: string | null;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "informativa" | "media" | "alta";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "aperto" | "risolto";
+            /** Subject Ref */
+            subject_ref: string | null;
         };
         /**
          * ConfigurazioneTotp
@@ -764,6 +873,54 @@ export interface components {
             impatti: components["schemas"]["Impatto"][];
         };
         /**
+         * EventoAuditPubblico
+         * @description Un evento del registro: solo codici e riferimenti opachi.
+         */
+        EventoAuditPubblico: {
+            /** Action Code */
+            action_code: string;
+            /**
+             * Actor Kind
+             * @enum {string}
+             */
+            actor_kind: "account" | "anonimo" | "sistema";
+            /** Actor Ref */
+            actor_ref: string | null;
+            /** Attore Verificato */
+            attore_verificato: boolean;
+            /** Client Kind */
+            client_kind: ("web" | "android") | null;
+            /** Correlation Id */
+            correlation_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Object Code */
+            object_code: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "consentito" | "negato";
+            /** Reason Code */
+            reason_code: string | null;
+            /** Scope Site Id */
+            scope_site_id: string | null;
+            /** Subject Account Ref */
+            subject_account_ref: string | null;
+            /** Target Ref */
+            target_ref: string | null;
+            /** Target Type */
+            target_type: string | null;
+        };
+        /**
          * EventoPubblico
          * @description Evento senza payload (HCM-08 API-022/023): il client ricarica il dato autorevole via REST.
          */
@@ -847,6 +1004,13 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** PaginaAvvisi */
+        PaginaAvvisi: {
+            /** Items */
+            items: components["schemas"]["AvvisoPubblico"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** PaginaEventi */
         PaginaEventi: {
             /** Completo */
@@ -855,6 +1019,13 @@ export interface components {
             cursore: number;
             /** Eventi */
             eventi: components["schemas"]["EventoPubblico"][];
+        };
+        /** PaginaEventiAudit */
+        PaginaEventiAudit: {
+            /** Items */
+            items: components["schemas"]["EventoAuditPubblico"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /**
          * Problema
@@ -980,6 +1151,17 @@ export interface components {
             code: string;
             /** Current Password */
             current_password: string;
+        };
+        /**
+         * RisoluzioneAvviso
+         * @description Corpo di `POST .../alerts/{id}/resolve`: un codice fisso, mai testo libero.
+         */
+        RisoluzioneAvviso: {
+            /**
+             * Resolution Code
+             * @enum {string}
+             */
+            resolution_code: "verificato_nessuna_azione" | "misura_adottata" | "falso_positivo";
         };
         /**
          * SessioneAccount
@@ -3372,6 +3554,242 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    sicurezza_avvisi_elenco: {
+        parameters: {
+            query?: {
+                state?: ("aperto" | "risolto") | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaAvvisi"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    sicurezza_avviso_risolvi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                alert_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RisoluzioneAvviso"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvvisoPubblico"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    sicurezza_audit_elenco: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                action_code?: string | null;
+                outcome?: ("consentito" | "negato") | null;
+                scope_site_id?: string | null;
+                target_type?: string | null;
+                target_ref?: string | null;
+                actor_ref?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaEventiAudit"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */
