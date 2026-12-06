@@ -528,7 +528,7 @@ async def esegui_protetto(
 
 @asynccontextmanager
 async def registra_negazioni(
-    registro: audit.RegistroAudit, sessione: Sessione, action_code: str
+    registro: audit.RegistroAudit, sessione: Sessione, action_code: str, tipo_target: str = ""
 ) -> AsyncIterator[None]:
     """Registra l'audit di ogni negazione (401, 403, 404, 409, 412, 422) dopo il rollback.
 
@@ -551,6 +551,7 @@ async def registra_negazioni(
                 exc.motivo,
                 verificato=not isinstance(exc, NonAutenticato),
                 oggetto=exc.oggetto,
+                tipo=tipo_target,
             )
             if evento is not None:
                 await registro.registra(evento)
