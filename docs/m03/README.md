@@ -529,3 +529,61 @@ REQ-SEC-006, CA-SEC-006-01 (HCM-02:1155-1160), TV-SEC-006 (HCM-14:481), ST-07 (H
 | Prova a due repliche | Due app nello stesso processo con RabbitMQ locale, non due processi distinti (come in W-SEC-004) |
 | Ripetizione su stallo e audit su database (vincolo per W-SEC-009) | `ripeti_su_stallo` ripete l'intera chiusura, audit e notifica compresi: oggi è innocuo (audit in memoria, notifica che non solleva). Quando l'audit andrà su database, la ripetizione dovrà coprire solo la parte transazionale, altrimenti uno stallo nell'audit dopo il commit ripeterebbe una revoca già confermata. Dopo 5 stalli consecutivi la risposta è 500 senza audit di negazione, come in `integrity` |
 | `/me/sessions` senza `truncated` | Resta `LIMIT 100` senza indicatore (W-SEC-004): da allineare alla rotta amministrativa insieme all'interfaccia |
+
+## W-SEC-009 — evidenze e residui (branch `claude/w-sec-009-audit`)
+
+Registro di sicurezza su database (append-only, per azienda) e alert deterministici. REQ-SEC-009, CA-SEC-009-01, SEC-POL-020/021, PER-060, API-024. Migrazione `0012_audit_sicurezza`.
+
+### Valori PROVVISORI da confermare dal titolare (D2-D6)
+| Id | Valore adottato | Nota |
+|---|---|---|
+| D2 | Alert informativo `permessi_modificati` su ogni cambio RIUSCITO di eccezioni, deleghe (concessione e revoca), raggruppato per account bersaglio e ora | Può essere rumoroso; soglia e raggruppamento da calibrare (TBD-11/22) |
+| D3 | Una D che copre tutte le sedi vede tutto; con mandato parziale vede solo eventi e avvisi con `scope_site_id` in una sua sede, mai quelli senza sede (per esempio il cross-tenant) | Gli eventi senza sede sono visibili solo a chi ha il mandato pieno |
+| D4 | Il filtro per `actor_ref` è ammesso come ricerca puntuale; nessun aggregato né classifica per persona; ogni consultazione è registrata (`audit.consultazione`, con `object_code = eventi_per_attore` se si filtra per attore) | SEC-POL-020: nessuna sorveglianza del personale |
+| D5 | Nessun IP né origine memorizzati: solo `client_kind` | L'origine resta fuori dal registro |
+| D6 | Nessuna conservazione né cancellazione in M03 (TBD-13); il percorso di purga sarà autorizzato con W-SEC-008 | Il registro cresce senza limite finché non c'è la regola di conservazione |
+| Altri | Periodo di consultazione obbligatorio, al massimo 31 giorni; pagina massima 100; codici di risoluzione `verificato_nessuna_azione`, `misura_adottata`, `falso_positivo`; soglie 10 negazioni / 20 accessi falliti in 15 minuti | Tutti provvisori |
+
+### Cosa è stato fatto
+- **Tabelle** `security_audit_event` e `security_alert`: RLS abilitata e FORCE, una policy per tabella con USING e WITH CHECK su `tenant_id`; il ruolo applicativo ha solo INSERT (per colonne, senza `id` e `occurred_at`) e, sugli avvisi, UPDATE per colonne; il ruolo di manutenzione non ha privilegi. Il registro è immutabile anche per il proprietario (trigger BEFORE UPDATE/DELETE per riga e BEFORE TRUNCATE).
+- **Scrittura**: l'audit di successo è nella transazione del fatto (se la scrittura fallisce il fatto torna indietro: fail closed, DAT-017). L'audit di negazione è scritto in una transazione nuova dopo il rollback.
+- **Alert** (`avvisi.py`): `tenant_diverso` e `negazione_critica` (alta, al primo evento), `permessi_modificati` (informativa), `accessi_negati_ripetuti` e `login_falliti_ripetuti` (media). Valutati nella stessa transazione dell'evento; deduplica con UNIQUE(tenant, regola, chiave) e `occurrences + 1` solo finché l'avviso è aperto; un avviso risolto non si riapre.
+- **Rotte** (solo Direzione, chiave `audit_sicurezza.consultare`, non delegabile): `GET /security/audit`, `GET /security/alerts`, `POST /security/alerts/{alert_id}/resolve` (una volta sola, poi 409; non toglie alcun blocco tecnico).
+- **Revoca di una sessione**: il bersaglio dell'audit è la sessione (`target_type = session`), con l'account come soggetto. Chiude il residuo «audit della revoca singola senza id sessione» di W-SEC-006.
+- **Stallo**: `ripeti_su_stallo` ripete solo la transazione (audit compreso); la notifica sta fuori, una sola volta. Chiude il vincolo lasciato da W-SEC-006.
+- **Mismatch del tenant nel percorso** (DEC-31): ora è un evento `negato` / `tenant_diverso` nel registro dell'azienda dell'identità (mai in quella del percorso).
+
+### Deviazione dichiarata: audit di negazione best effort
+Una negazione che non riesce a scriversi non cambia la risposta (mai un 500, per non trasformare un errore del registro in un oracolo): si incrementa il contatore `AUDIT_SCRITTURA_FALLITA` e si registra nel log solo la classe dell'errore. L'audit di successo invece è fail closed. Senza database (`RegistroSenzaDatabase`) si conta `AUDIT_NON_REGISTRATO`.
+
+### Scarto con la baseline
+HCM-07 riporta `security_alert` con una `T?` non risolta: la forma della tabella degli avvisi (regole, stati, codici di risoluzione) è una proposta di questo pacchetto da far approvare. La catena di hash non è prevista in M03: un DBA con potere sui trigger può disattivarli (limite noto).
+
+### Cambi agli attesi di test esistenti (rafforzati, nessuno indebolito)
+- `test_sessioni_altrui.py::test_audit_prima_della_notifica...`: la revoca di UNA sessione ora ha `target_type = session`, `target_ref` = sessione, soggetto = account (prima `target_ref` = account); verifica anche tipo e soggetto.
+- `test_account_api.py` e `test_autenticazione_servizio.py`: l'insieme dei campi dell'evento comprende `target_type`, `subject_account_ref`, `actor_kind`, `client_kind` (solo codici e UUID).
+- `test_account_audit_negazioni.py`: la spia accetta la firma asincrona, verifica che la negazione non usi la transazione annullata e controlla la riga vera sul database.
+- `test_autenticazione_servizio.py::test_audit_e_log_senza_credenziali...`: aggiunta la scansione delle righe scritte su `security_audit_event`.
+- `test_tenant_percorso.py` (nuovo caso di mismatch nella lista ammessa) e `test_tenant_ast.py` (regola 6 per `audit.py`); marcatori della testa 0011 → 0012 e inventario delle tabelle.
+- Le fixture di audit (`CatturaAudit`, `Banco`) scrivono anche sul database reale con lo stesso `RegistroAuditDb` di produzione.
+
+### Prove eseguite in locale (PostgreSQL 16 e RabbitMQ locali, ruolo applicativo reale, `HCM_DB_REQUIRED=1`, `HCM_BROKER_REQUIRED=1`)
+- Migrazione: `test_migrazione_0012.py` (RLS, privilegi effettivi, isolamento, immutabilità per applicativo e proprietario, CHECK sui codici, trigger degli avvisi, placeholder, downgrade e upgrade con righe).
+- API: `test_sicurezza_api.py` (CA-SEC-009-01 end to end, 404 uniforme del tenant diverso, matrice D/A/O e delega GDPR, mandato pieno e parziale, filtri, 19 filtri malformati, paginazione, soglie 9/10 e 19/20, finestra di 15 minuti, risoluzione, fallimento dell'audit di successo che annulla il fatto, fallimento dell'audit di negazione che non cambia la risposta).
+- Stallo: `test_sicurezza_stallo.py` (1 stallo: una riga e una notifica; 5 stalli: nessuna riga di successo né di negazione né notifica, per i quattro percorsi; verifica strutturale che la notifica sta fuori dalla ripetizione) e `test_sicurezza_registro_struttura.py` (nessun registro su log, ogni `registra` attesa).
+- Esiti numerici: vedi il rapporto di consegna.
+
+### Analisi di rollback della migrazione 0012
+`downgrade` elimina `security_alert`, `security_audit_event` e le due funzioni dei trigger. Il downgrade DISTRUGGE il registro: in produzione non va eseguito senza averne esportato il contenuto; con il codice precedente (audit su log) il sistema riparte, ma gli eventi scritti sul database dopo la migrazione vanno persi. Nessun dato di altre tabelle dipende dal registro (le chiavi sono solo verso `tenant` e `account`). Provato in `test_migrazione_0012.py` (downgrade e upgrade con righe).
+
+### Residui (non PASS)
+| Residuo | Nota |
+|---|---|
+| TV-SEC-009 | Al più parziale: soglie e regole da calibrare (TBD-11/22) |
+| Anomalie sugli export | Non esistono ancora gli export |
+| Conservazione e purga | Nessuna in M03 (TBD-13); percorso autorizzato con W-SEC-008 |
+| Alert in tempo reale e schermate dell'hub | W-HUB-016 |
+| Eventi di piattaforma (GP) | M04 |
+| Dispositivi, offline, wipe | W-APP-011 / W-SEC-007 |
+| Privacy dell'interessato | W-SEC-011 |
+| Catena di hash | Non pianificata |
