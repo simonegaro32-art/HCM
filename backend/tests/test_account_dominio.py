@@ -286,14 +286,14 @@ def test_m1_con_ticket_tenant_malformato_404_uniforme_con_audit_e_senza_database
     )
     with TestClient(app, headers={"Authorization": "Bearer t"}) as client:
         diverso = client.get(f"/api/v1/tenants/{uuid.uuid4()}/accounts")
-        malformato = client.get("/api/v1/tenants/abc/accounts")
-        malformato_json = client.post("/api/v1/tenants/abc/accounts", content=b"{rotto")
+        malformato = client.get("/api/v1/tenants/non-un-uuid/accounts")
+        malformato_json = client.post("/api/v1/tenants/non-un-uuid/accounts", content=b"{rotto")
         for r in (diverso, malformato, malformato_json):
             assert r.status_code == 404, r.text
             assert r.headers["content-type"] == "application/problem+json"
         corpi = [{k: v for k, v in r.json().items() if k != "correlation_id"} for r in (diverso, malformato)]
         assert corpi[0] == corpi[1] and corpi[0]["code"] == "risorsa_non_disponibile"
-        assert "abc" not in malformato.text
+        assert "non-un-uuid" not in malformato.text
         # Con il proprio tenant e un corpo non valido, il 422 di prima (positivo: il gestore non copre tutto).
         assert client.post(f"/api/v1/tenants/{t}/accounts", json={}).status_code == 422
     negati = [e for e in cattura.eventi if e.reason_code == "tenant_diverso"]
