@@ -19,6 +19,8 @@ export interface Opzioni {
   autenticato?: boolean;
   contesto?: string | null;
   /** Risposta per GET /eventi; predefinita: un evento col nome della sede attiva. */
+  /** Stato del logout (predefinito 204). */
+  logout?: number;
   eventi?: (richiesta: Request, contesto: string | null) => Response | Promise<Response>;
 }
 
@@ -60,6 +62,7 @@ export function creaServitore(opzioni: Opzioni) {
       return json(200, { status: "authenticated" });
     }
     if (chiave === "POST /api/v1/auth/logout") {
+      if (opzioni.logout && opzioni.logout !== 204) return problema(opzioni.logout, "logout_non_riuscito");
       stato.autenticato = false;
       stato.contesto = null;
       return new Response(null, { status: 204 });
@@ -75,6 +78,7 @@ export function creaServitore(opzioni: Opzioni) {
       return json(200, { site_id: sede.id });
     }
     if (chiave === "GET /api/v1/eventi") {
+      if (new URL(r.url).searchParams.get("ambito") !== `site:${stato.contesto}`) return problema(403, "ambito_negato");
       if (opzioni.eventi) return opzioni.eventi(r, stato.contesto);
       const nome = opzioni.sedi.find((s) => s.id === stato.contesto)?.name ?? "nessuna";
       return json(200, { eventi: [{ event_id: "1", event_type: `evento-${nome}`, aggregate_id: "a", aggregate_version: 1, occurred_at: "x", kind: "event" }], cursore: 1, completo: true });

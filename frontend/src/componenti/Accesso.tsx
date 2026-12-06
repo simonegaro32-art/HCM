@@ -1,6 +1,6 @@
 // Accesso minimo (DEC-35): codice azienda + nome utente + password, poi codice TOTP se richiesto.
 // Gli errori non dicono quale campo e sbagliato.
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { accedi, verificaTotp, type EsitoPasso } from "../api/accesso";
 import type { Client } from "../api/client";
 
@@ -20,6 +20,8 @@ export default function Accesso({ client, avviso, suAccesso }: { client: Client;
   const [challenge, setChallenge] = useState<string | null>(null);
   const [errore, setErrore] = useState<string | undefined>(avviso);
   const [invio, setInvio] = useState(false);
+  // Un avviso che arriva dopo il montaggio (es. uscita non confermata) va mostrato comunque.
+  useEffect(() => { if (avviso) setErrore(avviso); }, [avviso]);
 
   async function esito(e: EsitoPasso) {
     setInvio(false);

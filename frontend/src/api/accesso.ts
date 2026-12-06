@@ -88,7 +88,12 @@ export async function impostaSede(client: Client, siteId: string): Promise<Esito
   return { tipo: "errore" };
 }
 
-/** Logout idempotente: se la rete manca i cookie scadono comunque. */
-export async function esci(client: Client): Promise<void> {
-  await prova(() => client.POST("/api/v1/auth/logout", {}));
+/** Logout: riuscito solo con 204. Altrimenti la sessione sul server puo restare valida e la UI deve dirlo. */
+export async function esci(client: Client): Promise<{ ok: boolean }> {
+  try {
+    const { response } = await client.POST("/api/v1/auth/logout", {});
+    return { ok: response.status === 204 };
+  } catch {
+    return { ok: false };
+  }
 }

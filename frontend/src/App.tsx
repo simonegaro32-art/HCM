@@ -28,10 +28,13 @@ export default function App({ client: dato }: { client?: Client }) {
   const [attiva, setAttiva] = useState<Sede | null>(null);
   const [avviso, setAvviso] = useState<string | undefined>();
   const [inCorso, setInCorso] = useState(false);
+  // Incrementato a ogni ritorno all'accesso: una risposta arrivata dopo un'uscita o un 401 non aggiorna lo stato.
+  const generazione = useRef(0);
 
   /** Torna all'accesso e pulisce ogni dato: profilo, sede, bozze. */
   const allAccesso = useCallback(
     (messaggio?: string) => {
+      generazione.current += 1;
       bozze.svuota();
       profiloRef.current = null;
       setProfilo(null);
@@ -51,6 +54,7 @@ export default function App({ client: dato }: { client?: Client }) {
       setProfilo(p);
       setSedi(p.sites);
       setAvviso(undefined);
+      const gen = generazione.current;
       const nota = p.sites.find((s) => s.id === p.context_site_id);
       if (p.sites.length === 0 || nota) {
         setAttiva(nota ?? null); // senza sedi (es. Operatore) non c'e nulla da scegliere
@@ -58,6 +62,7 @@ export default function App({ client: dato }: { client?: Client }) {
       } else if (p.sites.length === 1) {
         const unica = p.sites[0]!;
         const r = await impostaSede(client, unica.id);
+        if (gen !== generazione.current) return;
         if (r.tipo === "ok") {
           setAttiva(unica);
           setFase("lavoro");
@@ -102,7 +107,9 @@ export default function App({ client: dato }: { client?: Client }) {
       setFase("scelta");
       const p = profiloRef.current;
       if (p) {
+        const gen = generazione.current;
         void elencoSedi(client, p.tenant_id).then((r) => {
+          if (gen !== generazione.current) return;
           if (r.tipo === "ok") setSedi(r.sedi);
           else if (r.tipo === "non_autenticato") sessioneScaduta();
         });
@@ -116,9 +123,11 @@ export default function App({ client: dato }: { client?: Client }) {
       setFase("lavoro");
       return;
     }
+    const gen = generazione.current;
     setInCorso(true);
     setAttiva(null); // i dati della sede precedente si chiudono subito, non dopo la risposta
     const r = await impostaSede(client, sede.id);
+    if (gen !== generazione.current) return;
     if (r.tipo === "ok") {
       setAttiva(sedi.find((s) => s.id === r.siteId) ?? sede);
       setAvviso(undefined);
@@ -136,6 +145,7 @@ export default function App({ client: dato }: { client?: Client }) {
     );
     // Il server decide il contesto reale: lo rileggo invece di supporlo.
     const p = await leggiProfilo(client);
+    if (gen !== generazione.current) return;
     if (p.tipo === "non_autenticato") return sessioneScaduta();
     if (p.tipo === "ok") {
       profiloRef.current = p.profilo;
@@ -146,8 +156,11 @@ export default function App({ client: dato }: { client?: Client }) {
   }
 
   async function uscita() {
-    await esci(client);
+    // Lo stato locale (bozze comprese) si pulisce subito; se il server non conferma, l'utente deve saperlo.
+    const attesa = esci(client);
     allAccesso();
+    const r = await attesa;
+    if (!r.ok) setAvviso("Uscita non confermata dal server: riprova o chiudi il browser.");
   }
 
   const contesto = useMemo<ContestoSede | null>(() => {

@@ -82,6 +82,7 @@ test("più sedi: scelta esplicita, nessun cambio prima della conferma; l'ultima 
 
 test("cambio sede: annulla le richieste in volo e nessun dato di A compare sotto B", async () => {
   const segnali: AbortSignal[] = [];
+  const ambiti: (string | null)[] = [];
   const inVolo: ((r: Response) => void)[] = [];
   const s = avvia({
     sedi: [sedeA, sedeB],
@@ -89,8 +90,10 @@ test("cambio sede: annulla le richieste in volo e nessun dato di A compare sotto
     eventi: (richiesta, contesto) => {
       if (contesto === sedeA.id) {
         segnali.push(richiesta.signal);
+        ambiti.push(new URL(richiesta.url).searchParams.get("ambito"));
         return new Promise<Response>((ok) => inVolo.push(ok)); // resta in volo, ignora l'annullamento
       }
+      ambiti.push(new URL(richiesta.url).searchParams.get("ambito"));
       return json(200, { eventi: [{ event_id: "2", event_type: "evento-beta", aggregate_id: "a", aggregate_version: 1, occurred_at: "x", kind: "event" }], cursore: 2, completo: true });
     },
   });
@@ -109,6 +112,7 @@ test("cambio sede: annulla le richieste in volo e nessun dato di A compare sotto
   expect(screen.queryByText("evento-alfa")).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "Eventi" }));
   expect(await screen.findByText("evento-beta")).toBeTruthy();
+  expect(ambiti).toEqual([`site:${sedeA.id}`, `site:${sedeB.id}`]);
   expect(screen.queryByText("evento-alfa")).toBeNull();
   expect(s.conteggio("POST", "/api/v1/me/context")).toBe(2);
 });
@@ -172,4 +176,41 @@ test("sessione già aperta con contesto di sede: l'hub la riprende dal server, n
   avvia({ sedi: [sedeA, sedeB], autenticato: true, contesto: sedeB.id });
   await screen.findByRole("banner");
   expect(intestazione().getByText("Sede Beta (SB)")).toBeTruthy();
+});
+
+test("uscita non confermata dal server (logout 403): stato locale pulito e avviso all'accesso", async () => {
+  avvia({ sedi: [sedeA, sedeB], logout: 403 });
+  await accedi();
+  await scegli(sedeA);
+  fireEvent.change(await screen.findByLabelText("Appunto non salvato"), { target: { value: "nota di A" } });
+  fireEvent.click(screen.getByRole("button", { name: "Esci" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Uscita non confermata dal server: riprova o chiudi il browser.");
+  expect(screen.getByRole("button", { name: "Accedi" })).toBeTruthy();
+  expect(screen.queryByLabelText("Appunto non salvato")).toBeNull();
+});
+
+test("uscita durante un cambio sede in corso: la risposta tardiva non riporta al lavoro", async () => {
+  let rilascia: (r: Response) => void = () => {};
+  const s = creaServitore({ sedi: [sedeA, sedeB], autenticato: true });
+  const base = s.fetchFinto.getMockImplementation()!;
+  let inAttesa = false;
+  s.fetchFinto.mockImplementation(async (input, init) => {
+    const r = input instanceof Request ? input : new Request(input, init);
+    if (r.method === "POST" && new URL(r.url).pathname === "/api/v1/me/context" && inAttesa) {
+      return new Promise<Response>((ok) => { rilascia = ok; });
+    }
+    return base(input, init);
+  });
+  render(<App client={creaClient("http://api.prova", s.fetchFinto)} />);
+  await scegli(sedeA);
+  await waitFor(() => expect(intestazione().getByText("Sede Alfa (SA)")).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "Cambia sede" }));
+  inAttesa = true;
+  await scegli(sedeB);
+  await waitFor(() => expect(intestazione().getByText("cambio in corso…")).toBeTruthy());
+  fireEvent.click(screen.getByRole("button", { name: "Esci" }));
+  await screen.findByRole("button", { name: "Accedi" });
+  await act(async () => { rilascia(json(200, { site_id: sedeB.id })); });
+  expect(screen.getByRole("button", { name: "Accedi" })).toBeTruthy();
+  expect(screen.queryByRole("banner")).toBeNull();
 });
