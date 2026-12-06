@@ -128,12 +128,14 @@ async def verifica_in(conn: AsyncConnection, sede: SedeAttiva, adesso: datetime)
     """Rilegge nella transazione del chiamante (stessa connessione della scrittura) ambito e contesto.
 
     Il contesto RLS della connessione e quello di `sede.sessione`. Solleva `NonAutenticato` (sessione non piu
-    valida), `NonTrovato` (sede fuori ambito: 404 uniforme) o `ContestoSedeDiverso` (409). Restituisce
-    l'attore riletto. Aprire la transazione DOPO `registra_negazioni` come fanno i servizi, cosi la negazione
-    ha il suo audit."""
+    valida), `NonConsentito` (ruolo fuori da D/A, U7: 403), `NonTrovato` (sede fuori ambito: 404 uniforme) o
+    `ContestoSedeDiverso` (409). Restituisce l'attore riletto. Aprire la transazione DOPO
+    `registra_negazioni` come fanno i servizi, cosi la negazione ha il suo audit."""
     attore = await identita.carica_attore(conn, sede.sessione, adesso)
     if attore is None:
         raise account.NonAutenticato("sessione_non_valida")
+    if attore.ruolo not in RUOLI_HUB:  # U7: fuori dall'hub D/A la sede non si sceglie: 403, non 409
+        raise account.NonConsentito("ruolo_non_consentito")
     if sede.site_id not in attore.site_ids:
         raise account.NonTrovato("sede_non_disponibile")
     if await contesto_attivo(conn, sede.sessione, attore) != sede.site_id:

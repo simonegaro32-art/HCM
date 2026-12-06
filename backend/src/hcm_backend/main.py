@@ -23,6 +23,7 @@ from fastapi import (
     FastAPI,
     Header,
     HTTPException,
+    Path,
     Query,
     Request,
     Response,
@@ -539,9 +540,13 @@ def create_app(
         fallisce la risposta resta il 404 uniforme. L'account dell'attore NON si rilegge dal database
         (l'identita e quella del ticket): `attore_verificato` e falso."""
         operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
+        if "/sites/" in request.url.path:  # rotte di sede (W-HUB-016): prefisso `sede.`
+            codice = AZIONI_AUDIT.get(operazione, f"{sedi.A_PREFISSO_GUARDIA}{operazione}")
+        else:
+            codice = AZIONI_AUDIT.get(operazione, f"account.{operazione}")
         await registro.registra(
             audit.EventoAudit(
-                action_code=AZIONI_AUDIT.get(operazione, f"account.{operazione}"),
+                action_code=codice,
                 actor_ref=attore,
                 tenant_ref=sessione.tenant_id,  # dall'identita, mai dal percorso
                 target_ref=None,
@@ -619,6 +624,17 @@ def create_app(
             if evento is not None:
                 await registro.registra(evento)
             return errori.risposta(request, status.HTTP_404_NOT_FOUND)
+        if len(parti) > 6 and parti[5] == "sites":
+            # Sede UUID valido ma richiesta non valida (es. corpo malformato): lo stesso controllo d'ambito
+            # della guardia, cosi una sede fuori ambito e un 404 uniforme con audit e mai un 422 che la
+            # distingua. In ambito (o altro esito) resta il 422.
+            try:
+                operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
+                await sedi_o_503().verifica(sessione, uuid.UUID(parti[6]), operazione)
+            except account.NonTrovato:
+                return errori.risposta(request, status.HTTP_404_NOT_FOUND)
+            except (account.ErroreAccount, HTTPException):
+                return None
         return None
 
     errori.installa(app, prima_della_validazione)
@@ -643,13 +659,16 @@ def create_app(
         return servizio_sedi
 
     async def sessione_sede(
-        request: Request, site_id: uuid.UUID, sessione: realtime.Sessione = identita_tenant
+        request: Request,
+        site_id: Annotated[uuid.UUID, Path()],  # SOLO il percorso: una query `?site_id=` non lo sostituisce
+        sessione: realtime.Sessione = identita_tenant,
     ) -> sedi.SedeAttiva:
         """Unico punto che legge `site_id` dal percorso delle rotte `S` (W-HUB-016): dopo `sessione_tenant`
         (DEC-31) verifica che la sede sia nell'ambito dell'attore (404 uniforme) e coincida con la sede attiva
         della sessione (409 `contesto_sede_diverso`). Restituisce la sede verificata: i gestori non leggono
         mai il segmento del percorso."""
         operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
+        site_id = uuid.UUID(str(request.path_params["site_id"]))  # difesa: mai dalla query
         await sedi_o_503().verifica(sessione, site_id, operazione)
         return sedi.SedeAttiva(sessione, site_id)
 

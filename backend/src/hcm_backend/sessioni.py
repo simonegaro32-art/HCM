@@ -571,8 +571,10 @@ class ServizioSessioni:
             attore = await self._valida(conn, sessione)
             riga = (await conn.execute(_PROFILO, {"t": sessione.tenant_id, "a": attore.account_id})).one()
             nome_org = await sedi.nome_azienda(conn, attore)
-            elenco_sedi = await sedi.sedi_attore(conn, attore)
-            sede_attiva = await sedi.contesto_attivo(conn, sessione, attore)
+            # U7 (provvisoria): fuori dall'hub D/A niente sedi ne contesto, come `GET T/sites` (403)
+            nell_hub = attore.ruolo in sedi.RUOLI_HUB
+            elenco_sedi = await sedi.sedi_attore(conn, attore) if nell_hub else []
+            sede_attiva = await sedi.contesto_attivo(conn, sessione, attore) if nell_hub else None
         return ProfiloPubblico(
             account_id=attore.account_id,
             role=attore.ruolo,

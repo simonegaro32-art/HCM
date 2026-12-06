@@ -1,9 +1,10 @@
 """Architettura delle rotte di sede (W-HUB-016): senza database, sempre eseguita (mai SKIPPED).
 
-Ogni rotta `S` (qualunque nome abbia il parametro dopo il segmento `sites`) deve: usare UNA volta la guardia
-`sessione_sede` (che dipende da `sessione_tenant`), non leggere `site_id` ne `tenant_id` dal percorso, e se
-scrive (metodo non di lettura) richiamare `sedi.verifica_in` nella propria transazione (TOCTOU). Il controllo
-e esso stesso provato su rotte difettose. App con `engine=None` (nessun database) e la rotta di prova.
+Ogni rotta `S` e riconosciuta dal segmento parametrico dopo `sites`; se non e esattamente `{site_id}` e un
+difetto (la guardia legge solo `site_id` dal percorso). Deve usare UNA volta la guardia `sessione_sede` (che
+dipende da `sessione_tenant`), non leggere `site_id` ne `tenant_id` dal percorso e, se scrive (metodo non di
+lettura), richiamare `sedi.verifica_in` nella propria transazione (TOCTOU). Il controllo e esso stesso
+provato su rotte difettose. App con `engine=None` (nessun database) e la rotta di prova.
 """
 
 from __future__ import annotations
@@ -58,7 +59,9 @@ def difetti(app: FastAPI) -> list[str]:
         nomi = [d.call.__name__ for d in rotta.dependant.dependencies if d.call is not None]
         propri = {p.name for p in rotta.dependant.path_params}
         sede = parametro_di_sede(rotta.path)
-        if nomi.count("sessione_sede") != 1 or sede in propri or "tenant_id" in propri:
+        if sede != "site_id":  # la guardia legge SOLO `site_id` dal percorso: altro nome = difetto
+            cattive.append(f"{rotta.path}: il segmento dopo `sites` deve essere {{site_id}}")
+        elif nomi.count("sessione_sede") != 1 or sede in propri or "tenant_id" in propri:
             cattive.append(f"{rotta.path}: guardia mancante o percorso letto dal gestore")
         elif set(rotta.methods or ()) - LETTURA and not chiama_verifica_in(rotta):
             cattive.append(f"{rotta.path}: scrive senza verifica_in nella propria transazione")
@@ -99,11 +102,13 @@ def test_il_controllo_segnala_le_rotte_difettose_con_qualunque_nome_del_parametr
     app.add_api_route("/api/v1/tenants/{tenant_id}/sites/{sede_x}/nuda", nuda, methods=["GET"])
     app.add_api_route("/api/v1/tenants/{tenant_id}/sites/{site_id}/legge", legge_il_percorso, methods=["GET"])
     app.add_api_route(
-        "/api/v1/tenants/{tenant_id}/sites/{s}/scrive", scrive_senza_rilettura, methods=["POST"]
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/scrive", scrive_senza_rilettura, methods=["POST"]
     )
+    app.add_api_route("/api/v1/tenants/{tenant_id}/sites/{s}/x", nuda, methods=["GET"])
     segnalate = difetti(app)
-    assert len(segnalate) == 3
-    assert any("sede_x}/nuda" in x and "guardia" in x for x in segnalate)
+    assert len(segnalate) == 4
+    assert any("sede_x}/nuda" in x and "{site_id}" in x for x in segnalate)
     assert any("/legge" in x and "guardia" in x for x in segnalate)
-    assert any("{s}/scrive" in x and "verifica_in" in x for x in segnalate)
+    assert any("{site_id}/scrive" in x and "verifica_in" in x for x in segnalate)
+    assert any("{s}/x" in x and "{site_id}" in x for x in segnalate), "`{s}` e un difetto"
     assert parametro_di_sede("/api/v1/tenants/{tenant_id}/sites") is None

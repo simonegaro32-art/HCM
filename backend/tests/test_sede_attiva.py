@@ -233,9 +233,78 @@ def test_senza_contesto_le_rotte_di_sede_sono_409(amb: Amb, az: Azienda) -> None
     assert amb.scrivi(az, az.s1, h).status_code == 200
 
 
-def test_operatore_senza_contesto_non_scrive_su_rotte_di_sede(amb: Amb, az: Azienda) -> None:
+def test_operatore_su_rotte_di_sede_e_403_con_audit_non_409(amb: Amb, az: Azienda) -> None:
     _, _, h = amb.utente(az, O, [az.s1])
-    assert amb.scrivi(az, az.s1, h).status_code == 409 and amb.scritture == []
+    r = amb.scrivi(az, az.s1, h)
+    assert r.status_code == 403 and r.json()["code"] == "non_consentito" and amb.scritture == []
+    negati = amb.eventi(az, f"sede.{OPERAZIONE}", "ruolo_non_consentito")
+    assert len(negati) == 1 and negati[0][1] == "negato"
+    _, _, hd = amb.utente(az, D, [az.s1])  # controllo positivo: D senza contesto e 409, con contesto 200
+    assert amb.scrivi(az, az.s1, hd).status_code == 409
+    assert amb.scegli(hd, az.s1).status_code == 200 and amb.scrivi(az, az.s1, hd).status_code == 200
+
+
+def test_me_dell_operatore_non_espone_sedi_ne_contesto(amb: Amb, az: Azienda) -> None:
+    _, _, ho = amb.utente(az, O, [az.s1, az.s2])
+    p = amb.client.get("/api/v1/me", headers=ho).json()
+    assert p["sites"] == [] and p["context_site_id"] is None and p["role"] == O
+    assert amb.client.get(f"/api/v1/tenants/{az.id}/sites", headers=ho).status_code == 403
+    _, _, hd = amb.utente(az, D, [az.s1, az.s2])  # controllo positivo
+    assert len(amb.client.get("/api/v1/me", headers=hd).json()["sites"]) == 2
+
+
+def test_la_sede_si_legge_dal_percorso_mai_dalla_query(amb: Amb, az: Azienda) -> None:
+    _, _, h = amb.utente(az, D, [az.s1])
+    assert amb.scegli(h, az.s1).status_code == 200
+    # percorso fuori ambito, query con la sede buona: vale il percorso -> 404
+    r = amb.client.post(
+        f"/api/v1/tenants/{az.id}/sites/{az.s2}/prova",
+        params={"site_id": str(az.s1)},
+        headers=h,
+        json={"nota": "x"},
+    )
+    assert r.status_code == 404 and amb.scritture == []
+    # percorso buono, query con una sede diversa: vale il percorso -> 200
+    r = amb.client.post(
+        f"/api/v1/tenants/{az.id}/sites/{az.s1}/prova",
+        params={"site_id": str(az.s2)},
+        headers=h,
+        json={"nota": "x"},
+    )
+    assert r.status_code == 200 and amb.scritture == [az.s1]
+
+
+def test_sede_valida_fuori_ambito_con_corpo_malformato_e_404_con_audit(
+    amb: Amb, az: Azienda, altra: Azienda
+) -> None:
+    _, _, h = amb.utente(az, D, [az.s1])
+    assert amb.scegli(h, az.s1).status_code == 200
+    ignota = amb.scrivi(az, uuid.uuid4(), h)
+    prima = len(amb.eventi(az, f"sede.{OPERAZIONE}", "sede_non_disponibile"))
+    for sede in (az.s2, altra.s1, uuid.uuid4()):
+        for contenuto in (b"{non json", b'{"altro": 1}'):
+            r = amb.client.post(
+                f"/api/v1/tenants/{az.id}/sites/{sede}/prova",
+                headers={**h, "Content-Type": "application/json"},
+                content=contenuto,
+            )
+            assert r.status_code == 404 and senza_cid(r) == senza_cid(ignota), (sede, contenuto)
+    assert len(amb.eventi(az, f"sede.{OPERAZIONE}", "sede_non_disponibile")) == prima + 6
+    # in ambito resta il 422 (controllo positivo) e nessuna scrittura
+    r = amb.client.post(
+        f"/api/v1/tenants/{az.id}/sites/{az.s1}/prova",
+        headers={**h, "Content-Type": "application/json"},
+        content=b"{non json",
+    )
+    assert r.status_code == 422 and amb.scritture == []
+    assert amb.eventi(altra) == []
+
+
+def test_tenant_diverso_su_rotta_di_sede_ha_il_prefisso_sede(amb: Amb, az: Azienda, altra: Azienda) -> None:
+    _, _, h = amb.utente(az, D, [az.s1])
+    assert amb.scrivi(altra, az.s1, h).status_code == 404
+    e = amb.eventi(az, motivo="tenant_diverso")
+    assert [x[0] for x in e] == [f"sede.{OPERAZIONE}"]
 
 
 def test_sede_di_altra_azienda_o_fuori_ambito_nel_percorso_e_404_con_audit(
