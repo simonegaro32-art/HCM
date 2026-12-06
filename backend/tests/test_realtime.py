@@ -42,7 +42,7 @@ class AutorizzazioneProva:
     ambiti: dict[str, set[str]] = field(default_factory=dict)
 
     def nuova(self, tenant: uuid.UUID, ambiti: set[str]) -> tuple[str, realtime.Sessione]:
-        s = realtime.Sessione(uuid.uuid4().hex, tenant)
+        s = realtime.Sessione(uuid.uuid4().hex, tenant, da_ticket=False)
         ticket = uuid.uuid4().hex
         self.tickets[ticket], self.ambiti[s.id] = s, set(ambiti)
         return ticket, s

@@ -39,7 +39,7 @@ _SESSIONE = text(
 )
 _ATTIVITA = text(
     "UPDATE session SET last_activity_at = :now "
-    "WHERE tenant_id = :t AND id = :s AND last_activity_at < :soglia"
+    "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL AND last_activity_at < :soglia"
 )
 AGGIORNA_ATTIVITA = timedelta(minutes=5)
 _SEDI_AZIENDA = text("SELECT id FROM site WHERE tenant_id = :t")

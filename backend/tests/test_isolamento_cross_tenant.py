@@ -244,7 +244,7 @@ class AutenticatoreProva:
     ambiti: dict[str, set[str]] = field(default_factory=dict)
 
     def emetti(self, tenant: uuid.UUID, ambiti: set[str] | None = None) -> str:
-        sessione = realtime.Sessione(uuid.uuid4().hex, tenant)
+        sessione = realtime.Sessione(uuid.uuid4().hex, tenant, da_ticket=False)
         ticket = uuid.uuid4().hex
         self.tickets[ticket] = sessione
         self.ambiti[sessione.id] = {"tenant"} if ambiti is None else set(ambiti)
@@ -611,7 +611,7 @@ def test_hub_consegna_solo_alle_connessioni_del_tenant_dell_evento() -> None:
     hub = realtime.Hub(TuttoConsentito())
     ws_a, ws_b = WebSocketFinto(), WebSocketFinto()
     for ws, t in ((ws_a, a), (ws_b, b)):
-        c = hub.aggiungi(cast(WebSocket, ws), realtime.Sessione(uuid.uuid4().hex, t))
+        c = hub.aggiungi(cast(WebSocket, ws), realtime.Sessione(uuid.uuid4().hex, t, da_ticket=False))
         c.ambiti["tenant"] = 0
     ev = realtime.Evento(1, a, "tenant", "prenotazione.confermata", uuid.uuid4(), 1, T0)
 

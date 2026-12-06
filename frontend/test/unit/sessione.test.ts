@@ -52,11 +52,11 @@ describe("sessione web (cookie, CSRF, rinnovo)", () => {
   it("rinnovo rifiutato: nessun ciclo, si avvisa l'interfaccia e resta il 401", async () => {
     const scaduta = vi.fn();
     const { impl, registro } = finto((url) => (url === "/api/v1/auth/refresh" ? json(401) : json(401)));
-    const s = creaSessioneWeb({ baseUrl: BASE, fetchImpl: impl, suSessioneScaduta: scaduta });
+    const s = creaSessioneWeb({ baseUrl: BASE, fetchImpl: impl, suSessioneScaduta: scaduta, attesaRitentativoMs: 1 });
     const r = await s.fetch(`${BASE}/api/v1/me`);
     expect(r.status).toBe(401);
     expect(scaduta).toHaveBeenCalledTimes(1);
-    expect(registro.map((x) => x.url)).toEqual(["/api/v1/me", "/api/v1/auth/refresh"]);
+    expect(registro.map((x) => x.url)).toEqual(["/api/v1/me", "/api/v1/auth/refresh", "/api/v1/auth/refresh"]);
   });
 
   it("le rotte di accesso non innescano il rinnovo; il logout e idempotente", async () => {
@@ -94,6 +94,19 @@ describe("sessione web (cookie, CSRF, rinnovo)", () => {
     const s = creaSessioneWeb({ baseUrl: BASE, fetchImpl: impl, lucchetto, suSessioneScaduta: scaduta });
     expect((await s.fetch(`${BASE}/api/v1/me`)).status).toBe(401);
     expect(richieste).toBe(1);
+    expect(scaduta).not.toHaveBeenCalled();
+  });
+
+  it("senza lucchetto un 401 del rinnovo tardivo si ritenta una volta prima di andare all'accesso", async () => {
+    const scaduta = vi.fn();
+    let rinnovi = 0;
+    const { impl } = finto((url) => {
+      if (url === "/api/v1/auth/refresh") return ++rinnovi === 1 ? json(401) : json(200);
+      return rinnovi >= 2 ? json(200) : json(401);
+    });
+    const s = creaSessioneWeb({ baseUrl: BASE, fetchImpl: impl, suSessioneScaduta: scaduta, attesaRitentativoMs: 1 });
+    expect((await s.fetch(`${BASE}/api/v1/me`)).status).toBe(200);
+    expect(rinnovi).toBe(2);
     expect(scaduta).not.toHaveBeenCalled();
   });
 });
