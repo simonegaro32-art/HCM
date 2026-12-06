@@ -126,6 +126,8 @@ def upgrade() -> None:
     for tabella in ("security_audit_event", "security_alert"):
         op.execute(f"ALTER TABLE {tabella} ENABLE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE {tabella} FORCE ROW LEVEL SECURITY")
+        if tabella == "security_audit_event":
+            continue  # PROVA DIFETTO HCM-14:671: policy tolta, la CI deve essere rossa
         op.execute(
             f"CREATE POLICY {tabella}_tenant ON {tabella} "
             f"USING (tenant_id = {CONTESTO}) WITH CHECK (tenant_id = {CONTESTO})"
