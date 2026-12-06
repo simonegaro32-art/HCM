@@ -18,6 +18,8 @@ def test_protected_environment_requires_tls_everywhere() -> None:
         broker_url="amqps://hcm:x@broker:5671//",
         s3_url="https://storage:8333",
         firma_allegati=SEGRETO,
+        ticket_chiave="t" * 32,  # W-SEC-003: negli ambienti protetti servono le chiavi di accesso
+        totp_chiave="o" * 32,
     )
     ok.verifica()
     for campo, valore, variabile in [

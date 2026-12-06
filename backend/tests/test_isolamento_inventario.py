@@ -25,6 +25,8 @@ ATTESE = {
     "account",
     "account_site_scope",
     "account_status_event",
+    "auth_challenge",
+    "auth_throttle",
     "credential",
     "delegation",
     "permission_exception",
@@ -35,6 +37,7 @@ ATTESE = {
     "tec_job",
     "tec_outbox",
     "tec_prenotazione",
+    "totp_credential",
 }
 RUOLI_GRUPPO = ("hcm_runtime", "hcm_maintenance")
 # Privilegi di tabella della manutenzione: solo quanto serve a relay (outbox) e riconcilia (job).
