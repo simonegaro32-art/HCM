@@ -176,6 +176,7 @@ def create_app(
         if porta:
             metriche.avvia_server(int(porta))
         ricevitore = None
+        ricevitore_revoche = None
         if settings.broker_url:
             loop = asyncio.get_running_loop()
 
@@ -184,10 +185,24 @@ def create_app(
 
             ricevitore = realtime.Ricevitore(settings.broker_url, ricevuto)
             ricevitore.start()
+
+            def revocato(msg: dict[str, Any]) -> None:
+                try:
+                    t = uuid.UUID(str(msg["t"]))
+                    conta = uuid.UUID(str(msg["a"])) if "a" in msg else None
+                except (KeyError, ValueError):
+                    return
+                asyncio.run_coroutine_threadsafe(chiudi_ws_locali(t, msg.get("s"), conta, msg.get("x")), loop)
+
+            ricevitore_revoche = realtime.Ricevitore(settings.broker_url, revocato, realtime.SCAMBIO_REVOCHE)
+            ricevitore_revoche.start()
         app.state.hub, app.state.ricevitore, app.state.loop = hub, ricevitore, asyncio.get_running_loop()
+        app.state.ricevitore_revoche = ricevitore_revoche
         yield
         if ricevitore is not None:
             ricevitore.ferma()
+        if ricevitore_revoche is not None:
+            ricevitore_revoche.ferma()
         if engine is not None:
             await engine.dispose()
 
@@ -816,21 +831,37 @@ def create_app(
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
         return servizio_sessioni
 
-    async def chiudi_sessione_ws(sessione: realtime.Sessione, sid: uuid.UUID) -> None:
-        """Dopo il commit di una revoca: si chiudono le connessioni WebSocket di QUELLA sessione (replica
-        locale; fra repliche vale la verifica periodica del WebSocket, residuo dichiarato)."""
-        try:
-            await hub.revoca_sessione(sessione.tenant_id, f"p{sid.hex}")
-        except Exception as exc:
-            osservabilita.log().warning("sessione.revoca_ws_fallita", errore=exc.__class__.__name__)
+    async def chiudi_ws_locali(
+        t: uuid.UUID, sessione_id: str | None, account_id: uuid.UUID | None, tranne: str | None
+    ) -> None:
+        """Chiude i WebSocket di questa replica: una sessione, oppure le altre sessioni di un account."""
+        if sessione_id is not None:
+            await hub.revoca_sessione(t, sessione_id)
+        elif account_id is not None:
+            await hub.revoca_account(t, account_id, tranne=tranne)
 
-    async def chiudi_altre_ws(sessione: realtime.Sessione) -> None:
-        if sessione.account_id is None:
-            return
-        try:
-            await hub.revoca_account(sessione.tenant_id, sessione.account_id, tranne=sessione.id)
-        except Exception as exc:
-            osservabilita.log().warning("sessione.revoca_ws_fallita", errore=exc.__class__.__name__)
+    async def diffondi_revoca(
+        t: uuid.UUID, sessione_id: str | None, account_id: uuid.UUID | None, tranne: str | None
+    ) -> None:
+        """Dopo il commit di una revoca: chiude i socket locali e avvisa le altre repliche (fanout
+        `hcm.revoche`, solo id opachi). Fail-safe: se il broker non c'e, restano il ricontrollo periodico
+        del WebSocket e la verifica a ogni richiesta."""
+        await chiudi_ws_locali(t, sessione_id, account_id, tranne)
+        if settings.broker_url:
+            messaggio = {"t": str(t)}
+            if sessione_id is not None:
+                messaggio["s"] = sessione_id
+            if account_id is not None:
+                messaggio["a"] = str(account_id)
+            if tranne is not None:
+                messaggio["x"] = tranne
+            try:
+                await asyncio.to_thread(realtime.pubblica_revoca, settings.broker_url, messaggio)
+            except Exception as exc:
+                osservabilita.log().warning("sessione.revoca_non_diffusa", errore=exc.__class__.__name__)
+
+    if servizio_sessioni is not None:
+        servizio_sessioni.notifica = diffondi_revoca
 
     def esito_pubblico(
         request: Request, response: Response, esito: autenticazione.EsitoAccesso
@@ -1090,9 +1121,7 @@ def create_app(
     )
     async def me_sessioni_revoca_altre(sessione: realtime.Sessione = identita_me) -> sessioni.Revocate:
         """Revoca tutte le proprie sessioni tranne quella corrente."""
-        esito = await sessioni_o_503().revoca_altre(sessione)
-        await chiudi_altre_ws(sessione)
-        return esito
+        return await sessioni_o_503().revoca_altre(sessione)
 
     @app.delete(
         "/api/v1/me/sessions/{session_id}",
@@ -1110,14 +1139,41 @@ def create_app(
     ) -> Response:
         """Revoca una propria sessione. Sessione di un altro account, inesistente o gia chiusa: stesso 404."""
         await sessioni_o_503().revoca_una(sessione, session_id)
-        await chiudi_sessione_ws(sessione, session_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    async def sorveglia_sessione(sessione: realtime.Sessione) -> None:
+        """Rilegge la sessione dal database a intervalli: se non vale piu (revocata, scaduta in assoluto,
+        revisione cambiata, account non attivo) o non si riesce a verificarla, chiude i suoi socket."""
+        while True:
+            await asyncio.sleep(realtime.INTERVALLO_RICONTROLLO)
+            try:
+                valida = sessione.account_id is None or await attore_attuale(sessione) is not None
+            except Exception as exc:
+                osservabilita.log().warning("ws.ricontrollo_fallito", errore=exc.__class__.__name__)
+                valida = False  # fail closed
+            if not valida:
+                await hub.revoca_sessione(sessione.tenant_id, sessione.id)
+                return
 
     @app.websocket("/api/v1/ws")
     async def ws(websocket: WebSocket) -> None:
-        """WebSocket (HCM-08 API-023): ticket nell'URL, Origin verificato, sottoscrizioni autorizzate."""
+        """WebSocket (HCM-08 API-023), legato alla sessione (W-SEC-004). Mai il ticket nell'URL (1008).
+        Web: cookie `__Host-hcm_at` con Origin obbligatorio e in lista. Android: intestazione Authorization.
+        La sessione si rilegge dal database ogni 60 s: revoca, scadenza assoluta o revisione chiudono il
+        socket (1008)."""
         origine = websocket.headers.get("origin")
-        sessione = autorizzazione.verifica_ticket(websocket.query_params.get("ticket", ""))
+        header = websocket.headers.get("authorization")
+        if "ticket" in websocket.query_params:
+            await websocket.close(code=1008)
+            return
+        if header is not None:
+            ticket = header.removeprefix("Bearer ").strip()
+        else:
+            ticket = websocket.cookies.get(sessioni.COOKIE_ACCESSO, "")
+            if ticket and origine is None:  # cookie senza Origin: richiesta non del nostro browser
+                await websocket.close(code=1008)
+                return
+        sessione = autorizzazione.verifica_ticket(ticket) if ticket else None
         if (origine is not None and origine not in settings.origini_ws) or sessione is None:
             await websocket.close(code=1008)
             return
@@ -1126,6 +1182,7 @@ def create_app(
             return
         await websocket.accept()
         c = hub.aggiungi(websocket, sessione)
+        sorvegliante = asyncio.create_task(sorveglia_sessione(sessione))
         try:
             while True:
                 msg = await websocket.receive_json()
@@ -1157,6 +1214,7 @@ def create_app(
         except WebSocketDisconnect:
             pass
         finally:
+            sorvegliante.cancel()
             hub.rimuovi(c)
 
     return app

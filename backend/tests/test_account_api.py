@@ -608,7 +608,7 @@ def test_sospensione_ha_effetto_subito_sessione_e_websocket(env: Env) -> None:
     eventi = {"ambito": ambito, "dopo": 0}
     assert env.client.get("/api/v1/eventi", params=eventi, headers=ho).status_code == 200, "positivo: prima"
     with env.client.websocket_connect(
-        f"/api/v1/ws?ticket={ticket}", headers={"origin": "https://hub.prova"}
+        "/api/v1/ws", headers={"origin": "https://hub.prova", "Authorization": f"Bearer {ticket}"}
     ) as ws:
         ws.send_json({"tipo": "subscribe", "ambito": ambito})
         assert ws.receive_json()["kind"] == "subscribed"
@@ -626,7 +626,9 @@ def test_sospensione_ha_effetto_subito_sessione_e_websocket(env: Env) -> None:
     assert env.client.get("/api/v1/eventi", params=eventi, headers=ho).status_code == 401
     with (
         pytest.raises(WebSocketDisconnect),
-        env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers={"origin": "https://hub.prova"}),
+        env.client.websocket_connect(
+            "/api/v1/ws", headers={"origin": "https://hub.prova", "Authorization": f"Bearer {ticket}"}
+        ),
     ):
         pass
     # Anche un attore sospeso mentre ha il ticket non puo piu agire sugli account.
@@ -639,7 +641,9 @@ def test_sospensione_ha_effetto_subito_sessione_e_websocket(env: Env) -> None:
     assert env.client.get("/api/v1/eventi", params=eventi, headers=ho).status_code == 401
     with (
         pytest.raises(WebSocketDisconnect),
-        env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers={"origin": "https://hub.prova"}),
+        env.client.websocket_connect(
+            "/api/v1/ws", headers={"origin": "https://hub.prova", "Authorization": f"Bearer {ticket}"}
+        ),
     ):
         pass
     nuovo = env.intestazioni(az, operatore)  # un nuovo accesso (revisione corrente) funziona

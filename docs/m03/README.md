@@ -440,11 +440,14 @@ REQ-SEC-004, CA-SEC-004-01 (HCM-02), TV-SEC-004 (HCM-14), SEC-POL-010/011 (HCM-0
 - **Autenticazione come dipendenza** (`sessione_da_richiesta`): ticket Bearer, oppure cookie `__Host-hcm_at`. Un'intestazione Authorization non valida non ripiega sul cookie. Con i cookie, sulle richieste che modificano: Origin in lista (`HCM_WS_ORIGINI`, usata anche per il web) e `X-CSRF-Token` (HMAC legato alla sessione); 403 altrimenti. Il gestore `prima_della_validazione` usa la stessa funzione (cookie compresi).
 - **Client**: `X-HCM-Client: web` seleziona il client web (cookie `__Host-hcm_at`, `__Host-hcm_rt` HttpOnly, `__Host-hcm_csrf` leggibile; tutti Secure, SameSite=Strict, Path=/, senza Domain; nessun token nel corpo). Senza l'intestazione si resta nel modo Bearer (Android e API): ticket e `refresh_token` nel corpo, tipo `android`. Un refresh di un tipo non vale per l'altro.
 - **Rotte nuove**: `POST /auth/refresh`, `POST /auth/logout` (204), `GET /me`, `GET /me/sessions`, `DELETE /me/sessions/{session_id}` (204), `POST /me/sessions/revoke-others`. Contratto OpenAPI e `packages/api-types/schema.d.ts` rigenerati.
-- Revoca singola e delle altre: si chiudono anche i WebSocket della sessione sulla replica locale (`Hub.revoca_sessione`, `revoca_account(tranne=...)`).
+- **WebSocket legato alla sessione**: mai il ticket nell'URL (con `?ticket=` la connessione è chiusa 1008, anche se il ticket è valido). Web: cookie `__Host-hcm_at` con Origin obbligatorio e in lista. Android: intestazione `Authorization: Bearer`. Ogni connessione rilegge la sessione dal database ogni 60 s (`realtime.INTERVALLO_RICONTROLLO`): revoca, scadenza assoluta, revisione diversa o errore di verifica (fail closed) chiudono il socket con `session_revoked`.
+- **Scambio `hcm.revoche`** (fanout, coda esclusiva per replica, come `hcm.eventi`): dopo il commit di logout, revoca singola, revoca delle altre e riuso del refresh, la replica chiude i propri socket e pubblica un messaggio con soli id opachi (`t` azienda, `s` sessione, `a` account, `x` sessione da lasciare). Fail-safe: se il broker non c'è, restano il ricontrollo periodico e la verifica a ogni richiesta.
+- **Client web** (`frontend/src/api/sessione.ts`, `creaClientConSessione`): credenziali same-origin, `X-HCM-Client: web`, `X-CSRF-Token` dal cookie leggibile, un solo rinnovo alla volta e un solo nuovo tentativo su 401, nessun token in JavaScript. **Client mobile** (`mobile/src/auth/`): refresh solo in SecureStore (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`), ticket in memoria, mutex di rinnovo, nuovo refresh salvato prima del ticket, logout col refresh. Mancano le schermate di accesso (arrivano con i pacchetti applicativi).
 
 ### Cambi agli attesi di test esistenti (solo conseguenze volute)
 - `test_isolamento_inventario.ATTESE`: +1 (`session`).
 - Versione di testa `0010` → `0011` in `test_integrity.py`, `test_permessi_db.py`, `test_migrazione_0009.py`.
+- Il WebSocket non accetta più `?ticket=` (regola nuova di W-SEC-004): i 17 punti di connessione di `test_realtime.py`, `test_account_api.py`, `test_autenticazione_api.py`, `test_permessi_api.py` e `test_isolamento_cross_tenant.py` passano il ticket nell'intestazione `Authorization`; stesse asserzioni di prima. In `test_realtime.py` il test del ticket mancante resta (senza intestazione la connessione è rifiutata).
 - Nessun test negativo o RLS esistente indebolito; `tests/rls` invariato.
 
 ### Prove
@@ -454,9 +457,10 @@ REQ-SEC-004, CA-SEC-004-01 (HCM-02), TV-SEC-004 (HCM-14), SEC-POL-010/011 (HCM-0
 ### Residui (non PASS), da fare
 | Residuo | Nota |
 |---|---|
-| WebSocket legato alla sessione | Oggi `ticket` nell'URL (W-ARC-008): da sostituire con cookie (web, Origin obbligatorio) o intestazione/primo messaggio di autenticazione entro 5 s (Android), con timer di scadenza e ricontrollo ogni 60 s. Fino ad allora la revoca chiude solo i socket della replica locale |
-| Scambio `hcm.revoche` fra repliche | Fanout con coda esclusiva per replica, pubblicazione dopo il commit, solo id opachi, fail-safe |
-| Client web e mobile | `frontend/src/api/client.ts` (credenziali same-origin, CSRF, un solo rinnovo alla volta) e `mobile/src/auth` (SecureStore `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, mutex) con test vitest/jest: non iniziati |
+| WebSocket: autenticazione con primo messaggio | Non realizzata: Android usa l'intestazione `Authorization` dell'handshake (supportata da React Native). Se il runtime non la inviasse, serve il primo messaggio `auth` entro 5 s: da decidere in W-APP |
+| Schermate di accesso web e mobile | I client (`sessione.ts`, `mobile/src/auth`) non hanno ancora un'interfaccia di login né il collegamento con `App.tsx`; la prova su dispositivo e su browser reali non è stata eseguita (solo test con `fetch` finto) |
+| Prova a due repliche | `test_revoca_fra_repliche_con_lo_scambio_hcm_revoche` usa due app nello stesso processo con RabbitMQ locale; non sono due processi distinti |
+| Rinnovi concorrenti dello stesso token | Due rinnovi simultanei con lo stesso token riescono (il secondo per la grazia, provato); un terzo con lo stesso token vecchio è trattato come riuso e revoca la sessione: per questo i client rinnovano una volta sola alla volta (mutex) |
 | `device_id` | Non c'è (serve l'identificativo di dispositivo di W-APP-011); `device_label` è nullo |
 | Logout con visite non inviate (W-APP-011) | Scelta consigliata: impedirlo; da decidere con quel pacchetto |
 | Pulizia delle sessioni scadute | Nessun job: le righe restano (audit); da pianificare |
