@@ -22,6 +22,17 @@ approvazione = "titolare, scheda 2026-12-02 (eccezioni con scadenza)"
 
 [[eccezione]]
 progetto = "mobile"
+avviso = "GHSA-m6qr-m48x-3xhh"
+pacchetto = "cross-spawn"
+gravita = "high"
+percorso = "expo > @expo/cli (e @react-native/dev-middleware) > cross-spawn 7.0.6"
+motivo = "Iniezione di argomenti solo su Windows (barre rovesciate prima delle virgolette); stesso pacchetto e stesso uso di build su Linux dell'avviso GHSA-ghv9-86vm-4v8m, non incluso nell'APK. Correzione 7.1.0 pubblicata il 2026-11-28, prima della data limite di 2 settimane; si chiude con l'aggiornamento di Expo"
+registrata = "2026-12-04"
+scadenza = "2026-12-20"
+approvazione = "titolare, scheda 2026-12-04 (eccezione cross-spawn GHSA-m6qr-m48x-3xhh)"
+
+[[eccezione]]
+progetto = "mobile"
 avviso = "GHSA-g3hv-75wg-m249"
 pacchetto = "minimatch"
 gravita = "moderate"
