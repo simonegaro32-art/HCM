@@ -1281,15 +1281,6 @@
             "title": "Display Name",
             "type": "string"
           },
-          "organization_id": {
-            "format": "uuid",
-            "title": "Organization Id",
-            "type": "string"
-          },
-          "organization_name": {
-            "title": "Organization Name",
-            "type": "string"
-          },
           "role": {
             "title": "Role",
             "type": "string"
@@ -1320,6 +1311,15 @@
             },
             "title": "Sites",
             "type": "array"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "tenant_name": {
+            "title": "Tenant Name",
+            "type": "string"
           }
         },
         "required": [
@@ -1328,8 +1328,8 @@
           "display_name",
           "site_ids",
           "session_id",
-          "organization_id",
-          "organization_name",
+          "tenant_id",
+          "tenant_name",
           "sites",
           "context_site_id"
         ],

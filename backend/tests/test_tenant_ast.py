@@ -33,17 +33,20 @@ from pathlib import Path
 import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "hcm_backend"
-NOME_TENANT = re.compile(r"tenant|azienda|company", re.IGNORECASE)
+NOME_TENANT = re.compile(r"tenant|azienda|company|organi[sz]zation", re.IGNORECASE)
 PARAMETRI = {"Path", "Query", "Header", "Cookie", "Body", "Form"}
 CONTENITORI = {"path_params", "query_params", "headers", "cookies"}
 MODULI_IDENTITA = {"main.py", "account.py", "permessi.py", "identita.py"}
 IDENTITA = {"sessione", "attore", "s"}
 NOMI_CHIAMANTE = {"tenant_id", "tenant", "t", "origine"}
 CONSENTITO_FUNZIONE = {("main.py", "sessione_tenant")}
-# DEC-35 e DEC-38: eccezioni esplicite e nominate (file, modello, campo); non una rinomina del campo.
+# DEC-35, DEC-38 e DEC-40: eccezioni esplicite e nominate (file, modello, campo); non una rinomina del campo.
 CAMPI_CONSENTITI = {
     ("autenticazione.py", "RichiestaLogin", "company_code"),
     ("recupero.py", "RichiestaRecuperoAvvio", "company_code"),
+    # DEC-40: modello di USCITA di GET /me, la sola azienda dell'utente (mai un dato in ingresso)
+    ("sessioni.py", "ProfiloPubblico", "tenant_id"),
+    ("sessioni.py", "ProfiloPubblico", "tenant_name"),
 }
 
 

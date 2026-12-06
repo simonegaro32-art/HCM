@@ -807,7 +807,7 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 - `POST /me/context` e `GET T/sites`: solo D e A (O: 403 con audit `ruolo_non_consentito`). Il contesto non amplia i permessi: l'ambito resta quello dell'account riletto dal database a ogni richiesta; una sede di un'altra azienda, inesistente o fuori ambito dà lo stesso 404 uniforme.
 - Guardia `sessione_sede` (dipende da `sessione_tenant`, DEC-31): sede del percorso fra le sedi dell'attore (altrimenti 404 e audit `sede_non_disponibile`) e uguale al contesto della sessione (altrimenti 409 `contesto_sede_diverso`, audit con `scope_site_id`). Senza contesto: 409 (fail closed) per D/A; per O 403 `ruolo_non_consentito` (U7). La guardia legge `site_id` solo dal percorso (`Path`, `request.path_params`): una query `?site_id=` non lo sostituisce. Sede tolta dall'ambito: il contesto non vale più (`/me` restituisce `context_site_id` nullo) e la richiesta sulla sede tolta è 404.
 - `site_id` malformato sotto `/tenants/{t}/sites/`: 404 uniforme prima della validazione, anche con corpo JSON malformato (esteso `prima_della_validazione`). Con sede UUID valida e richiesta non valida (corpo malformato) si esegue lo stesso controllo d'ambito: fuori ambito 404 uniforme con audit, in ambito resta il 422. L'audit di `tenant_diverso` sulle rotte di sede usa il prefisso `sede.`.
-- `GET /me`: aggiunti `organization_id`, `organization_name`, `sites` (id, code, name, timezone) e `context_site_id`; i nomi evitano «tenant/azienda/company» per non indebolire il controllo AST di DEC-31 (nessuna eccezione nuova in `CAMPI_CONSENTITI`). Nessun dato di altre aziende.
+- `GET /me`: aggiunti `tenant_id`, `tenant_name` (DEC-40: eccezione nominata alla guardia DEC-31, solo uscita), `sites` (id, code, name, timezone) e `context_site_id`.
 - Ultima scrittura vince fra due schede della stessa sessione: la scheda che non ha cambiato sede riceve 409 e deve riselezionare; sessioni diverse dello stesso account hanno contesti indipendenti.
 
 ### Cosa è stato fatto
@@ -840,7 +840,7 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 |---|---|
 | I1 audit della sede malformata con `attore_verificato=True` senza lettura del DB | Corretto: evento con `verificato=False` come `tenant_diverso`; asserzione su `attore_verificato` in `test_sede_attiva.py` (5 non verificati, 1 verificato per la sede ignota letta dal DB) |
 | I2 TOCTOU di `SedeAttiva` | Mitigato: `sedi.verifica_in(conn, sede, adesso)` rilegge ambito e contesto sulla connessione della scrittura; usata nella rotta di prova; documentato in `SedeAttiva` e nel modulo; il test architetturale impone `verifica_in` alle rotte che scrivono; prove di cambio di contesto e di ambito fra guardia e scrittura. Residuo READ COMMITTED nei residui |
-| I3 regex `NOME_TENANT` senza `organization` | NON applicato: con `organi[sz]zation` il controllo scatta su `ProfiloPubblico` (`organization_id`/`organization_name`, modello di uscita in `sessioni.py`) e servirebbe un'eccezione; modifica annullata, regex invariata; decisione al titolare/revisore |
+| I3 regex `NOME_TENANT` senza `organization` | Applicato dopo DEC-40: regex rafforzata con `organi[sz]zation`, campi rinominati `tenant_id`/`tenant_name` con eccezione nominata per il solo `ProfiloPubblico` |
 | M1 test architetturale marcato db e SKIPPED senza PostgreSQL | Corretto: `tests/test_sede_architettura.py` senza marcatore, `create_app` senza database, rotte riconosciute dal segmento dopo `sites` con qualunque nome |
 | M2 FK NO ACTION con sessioni immutabili; indice mancante | Residuo registrato; indice `session_context_site_idx` aggiunto in 0016 e verificato nel test della migrazione (anche nel downgrade e nella risalita) |
 | M3 ramo `rowcount == 0` non provato | Corretto: prova con orologio iniettato (sessione scaduta fra verifica e scrittura = 401, nessun contesto scritto, negazione registrata) |
@@ -857,5 +857,5 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | 5 guardia: ruolo fuori da D/A = 409 | Corretto: 403 `ruolo_non_consentito` con audit; test |
 | 6 conteggi test discordi fra HANDOFF e README | Allineati: 1002 passed, 20 skipped |
 | 7 U1/U2 presentate come scelte provvisorie | Corretto: seguono la baseline (HCM-08:19, HCM-08:56), non sono deroga GOV-03; provvisori solo i dettagli |
-| Campi `organization_*` di `/me` e regex `NOME_TENANT` (I3) | IN ATTESA DEL TITOLARE: nessuna modifica a `test_tenant_ast.py` né ai campi |
+| Campi `organization_*` di `/me` e regex `NOME_TENANT` (I3) | Chiuso con DEC-40 (scelta del titolare, 2026-12-06) |
 | FK `NO ACTION` con sessioni revocate immutabili | Residuo già registrato (sezione Residui), invariato |

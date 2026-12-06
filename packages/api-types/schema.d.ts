@@ -1359,13 +1359,6 @@ export interface components {
             context_site_id: string | null;
             /** Display Name */
             display_name: string;
-            /**
-             * Organization Id
-             * Format: uuid
-             */
-            organization_id: string;
-            /** Organization Name */
-            organization_name: string;
             /** Role */
             role: string;
             /** Session Id */
@@ -1374,6 +1367,13 @@ export interface components {
             site_ids: string[];
             /** Sites */
             sites: components["schemas"]["SedePubblica"][];
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Tenant Name */
+            tenant_name: string;
         };
         /**
          * ReimpostazionePassword

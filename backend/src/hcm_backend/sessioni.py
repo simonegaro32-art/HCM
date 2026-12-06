@@ -162,8 +162,8 @@ class ProfiloPubblico(BaseModel):
     session_id: uuid.UUID | None
     # Hub (W-HUB-016): la sola azienda dell'attore, le sue sedi nell'ambito e la sede attiva della sessione
     # (None se non scelta o non piu nell'ambito). Mai dati di altre aziende.
-    organization_id: uuid.UUID
-    organization_name: str
+    tenant_id: uuid.UUID  # DEC-40: eccezione nominata (solo uscita, la propria azienda)
+    tenant_name: str
     sites: list[sedi.SedePubblica]
     context_site_id: uuid.UUID | None
 
@@ -581,8 +581,8 @@ class ServizioSessioni:
             display_name=str(riga[0]),
             site_ids=sorted(attore.site_ids, key=str),
             session_id=identita.id_sessione(sessione),
-            organization_id=attore.tenant_id,
-            organization_name=nome_org,
+            tenant_id=attore.tenant_id,
+            tenant_name=nome_org,
             sites=elenco_sedi,
             context_site_id=sede_attiva,
         )

@@ -136,7 +136,7 @@ def test_me_mostra_azienda_sedi_e_contesto_solo_del_proprio_ambito(
     _, _, h = amb.utente(az, D, [az.s1, az.s2])
     _, _, h_a = amb.utente(az, A, [az.s2])
     p = amb.client.get("/api/v1/me", headers=h).json()
-    assert p["organization_id"] == str(az.id) and p["organization_name"] == "Azienda sintetica"
+    assert p["tenant_id"] == str(az.id) and p["tenant_name"] == "Azienda sintetica"
     assert {s["id"] for s in p["sites"]} == {str(az.s1), str(az.s2)}
     assert set(p["sites"][0]) == {"id", "code", "name", "timezone"} and p["context_site_id"] is None
     assert str(altra.s1) not in str(p) and str(altra.id) not in str(p), "nessuna fuga dell'altra azienda"
