@@ -6,6 +6,8 @@ positivo. Il client web si prova con `X-HCM-Client: web`, cookie `__Host-*` su h
 
 from __future__ import annotations
 
+import asyncio
+import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -13,13 +15,15 @@ from typing import Any
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
-from hcm_backend import migrate, sessioni
+from hcm_backend import migrate, realtime, sessioni
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 from hcm_backend.ticket import TicketHMAC
 from tests.account_ambiente import Azienda, azienda_nuova
-from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, PWD, PWD_2, Banco, utente
+from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, PWD, PWD_2, Banco, esegui, utente
+from tests.conftest import BROKER_URL
 
 pytestmark = pytest.mark.db
 ORIGINE_WEB = "https://hub.prova"
@@ -412,3 +416,116 @@ def test_web_refresh_logout_e_cookie_cancellati(amb: Amb, az: Azienda) -> None:
     assert cancellati.count("max-age=0") == 3 or cancellati.count("expires=") >= 3
     assert amb.sessioni_db(az)[0][1] == "logout"
     assert amb.web.get("/api/v1/me").status_code == 401
+
+
+# --- WebSocket legato alla sessione (nessun ticket nell'URL) ----------
+
+
+def test_ws_ticket_nell_url_rifiutato_cookie_solo_con_origin_header_android(amb: Amb, az: Azienda) -> None:
+    corpo = amb.login(az, utente_in(amb, az))
+    bearer = amb.bearer(corpo)
+    with pytest.raises(WebSocketDisconnect):  # mai il ticket nell'URL, anche se valido
+        with amb.client.websocket_connect(f"/api/v1/ws?ticket={corpo['ticket']}"):
+            pass
+    with amb.client.websocket_connect("/api/v1/ws", headers=bearer) as ws:  # positivo: Android, intestazione
+        ws.send_json({"tipo": "subscribe", "ambito": f"account:{uuid.uuid4()}"})
+        assert ws.receive_json()["kind"] == "error"  # connesso e autenticato (ambito altrui rifiutato)
+    _, cookie = accedi_web(amb, az, utente_in(amb, az))
+    # il TestClient non invia i cookie Secure su ws://: li passiamo come farebbe il browser su wss://
+    biscotto = f"{sessioni.COOKIE_ACCESSO}={cookie[sessioni.COOKIE_ACCESSO]}"
+    with amb.web.websocket_connect(
+        "/api/v1/ws", headers={"Origin": ORIGINE_WEB, "Cookie": biscotto}
+    ) as ws:  # positivo: web
+        ws.send_json({"tipo": "subscribe", "ambito": f"account:{uuid.uuid4()}"})
+        assert ws.receive_json()["kind"] == "error"
+    for origine in ({}, {"Origin": "https://altro.prova"}):  # cookie senza Origin valido: rifiutato
+        with pytest.raises(WebSocketDisconnect):
+            with amb.web.websocket_connect("/api/v1/ws", headers={**origine, "Cookie": biscotto}):
+                pass
+
+
+def test_ws_si_chiude_con_logout_e_revoca_singola(amb: Amb, az: Azienda) -> None:
+    nome = utente_in(amb, az)
+    a1, a2 = amb.login(az, nome), amb.login(az, nome)
+    with amb.client.websocket_connect("/api/v1/ws", headers=amb.bearer(a1)) as ws1:
+        with amb.client.websocket_connect("/api/v1/ws", headers=amb.bearer(a2)) as ws2:
+            r = amb.client.delete(f"/api/v1/me/sessions/{a2['session_id']}", headers=amb.bearer(a1))
+            assert r.status_code == 204
+            assert ws2.receive_json() == {"kind": "session_revoked"}
+            ws1.send_json({"tipo": "subscribe", "ambito": f"account:{uuid.uuid4()}"})
+            assert ws1.receive_json()["kind"] == "error", "positivo: l'altra sessione resta aperta"
+        assert amb.client.post("/api/v1/auth/logout", headers=amb.bearer(a1)).status_code == 204
+        assert ws1.receive_json() == {"kind": "session_revoked"}
+
+
+def test_ws_ricontrollo_periodico_chiude_senza_altra_notifica(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(realtime, "INTERVALLO_RICONTROLLO", 0.2)
+    corpo = amb.login(az, utente_in(amb, az))
+    with amb.client.websocket_connect("/api/v1/ws", headers=amb.bearer(corpo)) as ws:
+        ws.send_json({"tipo": "subscribe", "ambito": f"account:{uuid.uuid4()}"})
+        assert ws.receive_json()["kind"] == "error"
+        with psycopg.connect(amb.banco.owner) as c:  # revoca fuori dall'API (altra replica senza broker)
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            c.execute("UPDATE session SET revoked_at = now(), revoked_reason = 'admin'")
+        assert ws.receive_json() == {"kind": "session_revoked"}
+
+
+@pytest.mark.broker
+def test_revoca_fra_repliche_con_lo_scambio_hcm_revoche(owner_dsn: str, app_dsn: str) -> None:
+    migrate.run(owner_dsn, "upgrade", "head")
+    try:
+        banco = Banco(owner_dsn, app_dsn)
+
+        def replica() -> TestClient:
+            return TestClient(
+                create_app(
+                    Settings(
+                        database_url=app_dsn,
+                        environment="test",
+                        ticket_chiave=CHIAVE_TICKET,
+                        totp_chiave=CHIAVE_TOTP,
+                        origini_ws=(ORIGINE_WEB,),
+                        broker_url=BROKER_URL,
+                    ),
+                    registro_audit=banco.audit,
+                    orologio=banco.orologio,
+                )
+            )
+
+        az = azienda_nuova(owner_dsn)
+        nome = utente(owner_dsn, az)[1]
+        with replica() as a, replica() as b:
+            time.sleep(1.5)  # le code esclusive delle due repliche sono pronte
+            corpo = a.post(
+                "/api/v1/auth/login", json={"company_code": az.id.hex, "username": nome, "password": PWD}
+            ).json()
+            intest = {"Authorization": f"Bearer {corpo['ticket']}"}
+            with a.websocket_connect("/api/v1/ws", headers=intest) as ws:
+                ws.send_json({"tipo": "subscribe", "ambito": f"account:{uuid.uuid4()}"})
+                assert ws.receive_json()["kind"] == "error", "positivo: aperto sulla replica A"
+                assert b.post("/api/v1/auth/logout", headers=intest).status_code == 204
+                assert ws.receive_json() == {"kind": "session_revoked"}, "chiuso dalla revoca fatta su B"
+    finally:
+        migrate.run(owner_dsn, "downgrade", "base")
+
+
+def test_refresh_concorrenti_con_lo_stesso_token_non_revocano(amb: Amb, az: Azienda) -> None:
+    """Due rinnovi simultanei dello stesso token (due schede): serializzati da FOR UPDATE, il
+    secondo vale per la grazia e nessuno dei due revoca la sessione."""
+    corpo = amb.login(az, utente_in(amb, az))
+
+    async def scenario(engine: Any) -> list[Any]:
+        servizio = amb.banco.servizio(engine).sessioni
+        return list(
+            await asyncio.gather(
+                *(servizio.rinnova(corpo["refresh_token"], "android") for _ in range(2)),
+                return_exceptions=True,
+            )
+        )
+
+    esiti = esegui(amb.banco.app, scenario)
+    assert all(not isinstance(e, Exception) for e in esiti), esiti
+    assert amb.sessioni_db(az)[0][1] is None
+    assert amb.sessioni_db(az)[0][2] == 3, "due rotazioni dopo l'emissione"

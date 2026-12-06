@@ -28,7 +28,7 @@ import hashlib
 import hmac
 import secrets
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -178,6 +178,30 @@ class ServizioSessioni:
         self._verifica = [self._chiave, *(derivata(v, "refresh") for v in precedenti)]
         self._csrf = [derivata(v, "csrf") for v in (segreto, *precedenti)]
         self.orologio = orologio
+        # Dopo il commit di una revoca: `(azienda, sessione | None, account | None, tranne | None)`. Chiude i
+        # WebSocket (replica locale e, col broker, le altre repliche). Mai un errore verso il chiamante.
+        self.notifica: (
+            Callable[[uuid.UUID, str | None, uuid.UUID | None, str | None], Awaitable[None]] | None
+        ) = None
+
+    async def _notifica(
+        self,
+        tenant_id: uuid.UUID,
+        sessione_id: uuid.UUID | None = None,
+        account_id: uuid.UUID | None = None,
+        tranne: uuid.UUID | None = None,
+    ) -> None:
+        if self.notifica is None:
+            return
+        try:
+            await self.notifica(
+                tenant_id,
+                None if sessione_id is None else f"p{sessione_id.hex}",
+                account_id,
+                None if tranne is None else f"p{tranne.hex}",
+            )
+        except Exception as exc:
+            osservabilita.log().warning("sessione.notifica_fallita", errore=exc.__class__.__name__)
 
     # -- refresh token -----------------------------------------------------------------------------
 
@@ -383,6 +407,7 @@ class ServizioSessioni:
         # La transazione e committata (anche la revoca per riuso) prima di rispondere.
         if esito is None:
             if riuso:
+                await self._notifica(tenant_id, letto.sessione_id)
                 self._audit(
                     A_RIUSO, "negato", letto.tenant_id, account_id, "refresh_riutilizzato", verificato=False
                 )
@@ -415,6 +440,7 @@ class ServizioSessioni:
                 {"t": tenant_id, "s": sid, "now": self.orologio(), "motivo": motivo, "by": account_id},
             )
         if r.rowcount:
+            await self._notifica(tenant_id, sid)
             self._audit(A_LOGOUT, "consentito", tenant_id, account_id, oggetto="session")
 
     async def _valida(self, conn: AsyncConnection, sessione: Sessione) -> identita.Attore:
@@ -475,6 +501,7 @@ class ServizioSessioni:
             )  # fmt: skip
         if not r.rowcount:
             raise NonTrovato("sessione_non_disponibile", sessione.account_id)
+        await self._notifica(sessione.tenant_id, sid)
         self._audit(A_REVOCA, "consentito", sessione.tenant_id, sessione.account_id, oggetto="session")
 
     async def revoca_altre(self, sessione: Sessione) -> Revocate:
@@ -488,5 +515,6 @@ class ServizioSessioni:
                 _REVOCA_ALTRE,
                 {"t": sessione.tenant_id, "a": sessione.account_id, "s": corrente, "now": self.orologio()},
             )
+        await self._notifica(sessione.tenant_id, None, sessione.account_id, corrente)
         self._audit(A_REVOCA_ALTRE, "consentito", sessione.tenant_id, sessione.account_id, oggetto="session")
         return Revocate(revoked=r.rowcount)

@@ -127,7 +127,12 @@ def nessun_messaggio(ws: ClientConnection, attesa: float = 1.5) -> None:
 
 
 def apri(amb: Ambiente, ticket: str, ambito: str = "tenant", dopo: int | None = None) -> ClientConnection:
-    ws = connect(f"ws://{amb.base}/api/v1/ws?ticket={ticket}", open_timeout=5, legacy=True)
+    ws = connect(
+        f"ws://{amb.base}/api/v1/ws",
+        additional_headers={"Authorization": f"Bearer {ticket}"},
+        open_timeout=5,
+        legacy=True,
+    )
     msg: dict[str, Any] = {"tipo": "subscribe", "ambito": ambito}
     if dopo is not None:
         msg["dopo"] = dopo
@@ -225,14 +230,20 @@ def test_scope_revocation_stops_events_and_session_revocation_closes(ambiente: A
     with pytest.raises(ConnectionClosed):
         ws.recv(timeout=5)
     with pytest.raises(InvalidStatus):
-        connect(f"ws://{ambiente.base}/api/v1/ws?ticket={ticket}", open_timeout=5, legacy=True)
+        connect(
+            f"ws://{ambiente.base}/api/v1/ws",
+            additional_headers={"Authorization": f"Bearer {ticket}"},
+            open_timeout=5,
+            legacy=True,
+        )
 
 
 def test_handshake_rejects_foreign_origin_and_missing_ticket(ambiente: Ambiente) -> None:
     ticket, _ = ambiente.auth.nuova(uuid.uuid4(), {"tenant"})
     with pytest.raises(InvalidStatus):
         connect(
-            f"ws://{ambiente.base}/api/v1/ws?ticket={ticket}",
+            f"ws://{ambiente.base}/api/v1/ws",
+            additional_headers={"Authorization": f"Bearer {ticket}"},
             origin=Origin("https://altro.sito"),
             open_timeout=5,
             legacy=True,
@@ -240,7 +251,8 @@ def test_handshake_rejects_foreign_origin_and_missing_ticket(ambiente: Ambiente)
     with pytest.raises(InvalidStatus):
         connect(f"ws://{ambiente.base}/api/v1/ws", open_timeout=5, legacy=True)
     ws = connect(
-        f"ws://{ambiente.base}/api/v1/ws?ticket={ticket}",
+        f"ws://{ambiente.base}/api/v1/ws",
+        additional_headers={"Authorization": f"Bearer {ticket}"},
         origin=Origin("https://hub.prova"),
         open_timeout=5,
         legacy=True,

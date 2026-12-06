@@ -37,6 +37,9 @@ from hcm_backend import contesto, osservabilita
 from hcm_backend.db import sync_url
 
 SCAMBIO = Exchange("hcm.eventi", type="fanout", durable=True)
+# Revoche di sessione fra repliche (W-SEC-004): solo identificativi opachi, mai payload di dominio.
+SCAMBIO_REVOCHE = Exchange("hcm.revoche", type="fanout", durable=True)
+INTERVALLO_RICONTROLLO = 60.0  # secondi: il WebSocket rilegge la propria sessione dal database
 LIMITE_RECUPERO = 500
 
 
@@ -149,16 +152,30 @@ def relay_tutti(
     )
 
 
+def pubblica_revoca(broker_url: str, messaggio: dict[str, str]) -> None:
+    """Pubblica una revoca di sessione sullo scambio fanout, con conferma del broker. Solo id opachi:
+    `t` (azienda), `s` (sessione) oppure `a` (account) con `tranne` (sessione da lasciare)."""
+    with Connection(broker_url, transport_options={"confirm_publish": True}) as broker:
+        broker.Producer(serializer="json").publish(
+            messaggio, exchange=SCAMBIO_REVOCHE, declare=[SCAMBIO_REVOCHE], retry=True
+        )
+
+
 # --- Ricevitore: broker → Hub di questa replica ---------------------------------------------------
 
 
 class Ricevitore(threading.Thread):
     """Consuma lo scambio fanout con una coda esclusiva per replica: ogni replica riceve ogni evento."""
 
-    def __init__(self, broker_url: str, callback: Callable[[dict[str, Any]], None]) -> None:
-        super().__init__(daemon=True, name="hcm-ricevitore-eventi")
+    def __init__(
+        self,
+        broker_url: str,
+        callback: Callable[[dict[str, Any]], None],
+        scambio: Exchange = SCAMBIO,
+    ) -> None:
+        super().__init__(daemon=True, name=f"hcm-ricevitore-{scambio.name}")
         self.broker_url, self.callback = broker_url, callback
-        self.coda = Queue(f"hcm.eventi.{uuid.uuid4().hex}", SCAMBIO, exclusive=True, auto_delete=True)
+        self.coda = Queue(f"{scambio.name}.{uuid.uuid4().hex}", scambio, exclusive=True, auto_delete=True)
         self.pronto = threading.Event()
         self._stop = threading.Event()
 

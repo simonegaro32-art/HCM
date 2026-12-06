@@ -3,11 +3,18 @@
 // L'hub non decide i permessi: mostra solo ciò che il backend restituisce. 401/403 = accesso negato.
 import createClient from "openapi-fetch";
 import type { components, paths } from "@hcm/api-types";
+import { creaSessioneWeb, type OpzioniSessione } from "./sessione";
 
 export type Evento = components["schemas"]["EventoPubblico"];
 
 export function creaClient(baseUrl: string, fetchImpl?: typeof fetch) {
   return createClient<paths>(fetchImpl ? { baseUrl, fetch: fetchImpl } : { baseUrl });
+}
+
+/** Client con la sessione web (W-SEC-004): cookie HttpOnly, CSRF e un solo rinnovo alla volta. */
+export function creaClientConSessione(baseUrl: string, opzioni: Omit<OpzioniSessione, "baseUrl"> = {}) {
+  const sessione = creaSessioneWeb({ baseUrl, ...opzioni });
+  return { client: creaClient(baseUrl, sessione.fetch), sessione };
 }
 
 export type Client = ReturnType<typeof creaClient>;
