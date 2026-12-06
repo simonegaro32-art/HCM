@@ -5,6 +5,16 @@ PER-060 (audit di sicurezza: solo D); HCM-07 `operational_history_event` e DAT-0
 stessa transazione); HCM-08 `GET S/operational-history` (filtri sede, periodo, attore, risorsa, tipo; non e
 l'audit di sicurezza); HCM-14 TV-LIF-008.
 
+Immutabilita e rettifica (W-HIS-001; REQ-HIS-001, CA-HIS-001-01; BR-HIS-001, PER-027, PER-064): lo storico non
+si modifica ne si cancella (privilegi e trigger della migrazione 0015, proprietario compreso, e nessuna
+rotta di modifica). Un errore si corregge con un NUOVO evento `rettifica` che punta all'originale
+(`corrects_event_id`), che resta identico. VALORI PROVVISORI (restrittivi, da confermare dal titolare):
+- solo gli eventi di una `visita` si rettificano (quelli di `account_permessi` sono fatti di sistema);
+- una sola rettifica per evento, mai una rettifica di una rettifica;
+- chiave `operativo.visita.rettificare` (PER-027) sulla sede dell'evento (D con A*, A con C; O mai);
+- motivo obbligatorio; evento di un'altra azienda o di una sede fuori ambito: 404 uniforme;
+- rettifica e negazioni si registrano nell'audit di sicurezza.
+
 Regole:
 - Scrittura (`registra`): solo dentro la transazione della modifica, con azienda e attore dell'identita (mai
   dal percorso o dall'input). Solo codici e UUID nel `before_after_minimal`: mai nomi, username, testo
@@ -27,16 +37,19 @@ import json
 import re
 import uuid
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator, model_validator
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from hcm_backend import contesto, identita, osservabilita, permessi
 from hcm_backend.account import (
+    ConflittoRisorsa,
     NonAutenticato,
     NonConsentito,
+    NonTrovato,
     RichiestaNonValida,
     ServizioAccount,
     evento_audit,
@@ -53,8 +66,13 @@ from hcm_backend.sicurezza import (
 )
 
 CH_STORICO = "operativo.calendario.consultare"  # PER-028
+CH_RETTIFICA = "operativo.visita.rettificare"  # PER-027
 A_CONSULTAZIONE = "storico.consultazione"
-TIPI_AGGREGATO = ("account_permessi", "visita")  # elenco chiuso, come il CHECK di 0014
+A_RETTIFICA = "storico.rettifica"
+TipoAggregato = Literal["account_permessi", "visita"]  # elenco chiuso, come il CHECK di 0014
+TIPI_AGGREGATO: tuple[str, ...] = get_args(TipoAggregato)
+TIPO_RETTIFICA = "rettifica"
+AGGREGATI_RETTIFICABILI = ("visita",)
 CODICE = r"^[a-z][a-z0-9_.]{2,63}$"
 _VALORE = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,99}$")
 _CHIAVE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -62,13 +80,13 @@ _CODICE = re.compile(CODICE)
 
 _INSERISCI = text(
     "INSERT INTO operational_history_event (tenant_id, site_id, aggregate_type, aggregate_id, event_type, "
-    "before_after_minimal, reason_code, actor_account_id, correlation_id) "
-    "VALUES (:t, :sede, :tipo, :aggregato, :evento, CAST(:ba AS jsonb), :motivo, :attore, :cid) "
+    "before_after_minimal, reason_code, actor_account_id, correlation_id, corrects_event_id) "
+    "VALUES (:t, :sede, :tipo, :aggregato, :evento, CAST(:ba AS jsonb), :motivo, :attore, :cid, :corregge) "
     "RETURNING id"
 )
 _COLONNE = (
     "id, occurred_at, site_id, aggregate_type, aggregate_id, event_type, before_after_minimal, reason_code, "
-    "actor_account_id, correlation_id"
+    "actor_account_id, correlation_id, corrects_event_id"
 )
 
 
@@ -83,18 +101,46 @@ class EventoStoricoPubblico(BaseModel):
     id: uuid.UUID
     occurred_at: datetime
     site_id: uuid.UUID
-    aggregate_type: Literal["account_permessi", "visita"]
+    aggregate_type: TipoAggregato
     aggregate_id: uuid.UUID
     event_type: str
     before_after_minimal: BeforeAfterMinimo
     reason_code: str | None
     actor_account_id: uuid.UUID
     correlation_id: str
+    corrects_event_id: uuid.UUID | None
 
 
 class PaginaStorico(BaseModel):
     items: list[EventoStoricoPubblico]
     next_cursor: str | None
+
+
+class RichiestaRettifica(BaseModel):
+    """Corpo di una rettifica: codice motivo e stato minimo prima/dopo (codici e id, mai testo libero)."""
+
+    reason_code: str
+    before: dict[str, str] | None = None
+    after: dict[str, str] | None = None
+
+    @field_validator("reason_code")
+    @classmethod
+    def _motivo(cls, valore: str) -> str:
+        if not re.fullmatch(r"^[a-z][a-z0-9_]{2,63}$", valore):
+            raise ValueError("codice motivo non valido")
+        return valore
+
+    @field_validator("before", "after")
+    @classmethod
+    def _stato(cls, valore: dict[str, str] | None) -> dict[str, str] | None:
+        _verifica_stato(valore)
+        return valore
+
+    @model_validator(mode="after")
+    def _almeno_uno(self) -> RichiestaRettifica:
+        if self.before is None and self.after is None:
+            raise ValueError("serve almeno uno fra before e after")
+        return self
 
 
 def _verifica_stato(stato: dict[str, str] | None) -> None:
@@ -115,6 +161,7 @@ async def registra(
     before: dict[str, str] | None = None,
     after: dict[str, str] | None = None,
     reason_code: str | None = None,
+    corrects_event_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Scrive un evento operativo NELLA transazione della modifica (DAT-017): se l'INSERT fallisce, la
     transazione si annulla (fail closed). Azienda e attore vengono dall'identita del chiamante."""
@@ -136,6 +183,7 @@ async def registra(
                 "ba": json.dumps(contenuto, separators=(",", ":"), sort_keys=True),
                 "motivo": reason_code,
                 "attore": actor_account_id,
+                "corregge": corrects_event_id,
                 "cid": cid if osservabilita.id_valido(cid) == cid else osservabilita.nuovo_id(),
             },
         )
@@ -170,6 +218,86 @@ class ServizioStorico:
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
             await self._sedi(conn, sessione)
+
+    async def verifica_ruolo_rettifica(self, sessione: Sessione) -> None:
+        """Controllo di ruolo PRIMA della validazione del corpo (dipendenza della rotta): O riceve 403."""
+        async with (
+            registra_negazioni(self.registro, sessione, A_RETTIFICA, "evento_storico"),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            await self._attore_rettifica(conn, sessione)
+
+    async def _attore_rettifica(self, conn: AsyncConnection, sessione: Sessione) -> Attore:
+        attore = await identita.carica_attore(conn, sessione, self.orologio())
+        if attore is None:
+            raise NonAutenticato("sessione_non_valida")
+        if not permessi.ha_base(attore.ruolo, CH_RETTIFICA):
+            raise NonConsentito("ruolo_non_consentito", oggetto=CH_RETTIFICA)
+        return attore
+
+    async def rettifica(
+        self, sessione: Sessione, event_id: uuid.UUID, richiesta: RichiestaRettifica
+    ) -> EventoStoricoPubblico:
+        """Rettifica: scrive un NUOVO evento che punta all'originale (che non cambia), nella stessa
+        transazione dell'audit di sicurezza. Mai la riscrittura dello storico (BR-HIS-001)."""
+        async with (
+            registra_negazioni(self.registro, sessione, A_RETTIFICA, "evento_storico"),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            attore = await self._attore_rettifica(conn, sessione)
+            originale = (
+                await conn.execute(
+                    text(
+                        "SELECT site_id, aggregate_type, aggregate_id, corrects_event_id "
+                        "FROM operational_history_event WHERE tenant_id = :t AND id = :id"
+                    ),
+                    {"t": attore.tenant_id, "id": event_id},
+                )
+            ).first()
+            # altra azienda (la RLS non la mostra), sede fuori ambito o con deny: 404 uniforme
+            if originale is None:
+                raise NonTrovato("evento_non_trovato", target=event_id, oggetto=CH_RETTIFICA)
+            if not permessi.consentito(attore, CH_RETTIFICA, originale.site_id):
+                raise NonTrovato(
+                    "sede_non_consentita", target=event_id, sedi={originale.site_id}, oggetto=CH_RETTIFICA
+                )
+            sedi = {originale.site_id}
+            if originale.aggregate_type not in AGGREGATI_RETTIFICABILI or originale.corrects_event_id:
+                raise ConflittoRisorsa("evento_non_rettificabile", target=event_id, sedi=sedi)
+            try:
+                async with conn.begin_nested():
+                    nuovo = await registra(
+                        conn,
+                        tenant_id=attore.tenant_id,
+                        site_id=originale.site_id,
+                        aggregate_type=originale.aggregate_type,
+                        aggregate_id=originale.aggregate_id,
+                        event_type=TIPO_RETTIFICA,
+                        actor_account_id=attore.account_id,
+                        before=richiesta.before,
+                        after=richiesta.after,
+                        reason_code=richiesta.reason_code,
+                        corrects_event_id=event_id,
+                    )
+            except IntegrityError as exc:  # doppio invio o corsa: una sola rettifica per evento
+                raise ConflittoRisorsa("evento_gia_rettificato", target=event_id, sedi=sedi) from exc
+            consentita = evento_audit(
+                attore,
+                A_RETTIFICA,
+                "consentito",
+                nuovo,
+                sedi,
+                oggetto=CH_RETTIFICA,
+                tipo="evento_storico",
+            )
+            if consentita is not None:
+                await self.registro.registra(consentita, conn)
+            riga = (
+                await conn.execute(
+                    text(f"SELECT {_COLONNE} FROM operational_history_event WHERE id = :id"), {"id": nuovo}
+                )
+            ).one()
+        return EventoStoricoPubblico(**riga._mapping)
 
     async def elenco(
         self,

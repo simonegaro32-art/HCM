@@ -688,6 +688,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/operational-history/{event_id}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Storico Operativo Rettifica
+         * @description Rettifica di un evento di una visita: crea un NUOVO evento `rettifica` con codice motivo e stato
+         *     minimo, l'originale resta identico. Direzione e Amministrativo sulla sede dell'evento (chiave
+         *     `operativo.visita.rettificare`); l'Operatore no. Una sola rettifica per evento, mai di una rettifica
+         *     (409). Evento di un'altra azienda o di una sede fuori ambito: 404.
+         */
+        post: operations["storico_operativo_rettifica"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/security/alerts": {
         parameters: {
             query?: never;
@@ -1112,6 +1135,8 @@ export interface components {
              */
             aggregate_type: "account_permessi" | "visita";
             before_after_minimal: components["schemas"]["BeforeAfterMinimo"];
+            /** Corrects Event Id */
+            corrects_event_id: string | null;
             /** Correlation Id */
             correlation_id: string;
             /** Event Type */
@@ -1385,6 +1410,22 @@ export interface components {
              * @constant
              */
             identity_verified: true;
+            /** Reason Code */
+            reason_code: string;
+        };
+        /**
+         * RichiestaRettifica
+         * @description Corpo di una rettifica: codice motivo e stato minimo prima/dopo (codici e id, mai testo libero).
+         */
+        RichiestaRettifica: {
+            /** After */
+            after?: {
+                [key: string]: string;
+            } | null;
+            /** Before */
+            before?: {
+                [key: string]: string;
+            } | null;
             /** Reason Code */
             reason_code: string;
         };
@@ -4310,6 +4351,89 @@ export interface operations {
             };
             /** @description Risorsa non disponibile */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    storico_operativo_rettifica: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                event_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaRettifica"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventoStoricoPubblico"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

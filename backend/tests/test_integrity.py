@@ -60,7 +60,7 @@ def test_migrations_upgrade_downgrade_upgrade(owner_dsn: str, app_dsn: str) -> N
     migrate.run(owner_dsn, "upgrade", "head")
     with psycopg.connect(app_dsn) as conn:
         row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-    assert row == ("0014",)  # ultima migrazione
+    assert row == ("0015",)  # ultima migrazione
 
 
 def test_concurrent_confirmations_at_most_one_valid(migrated: str) -> None:

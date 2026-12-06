@@ -165,7 +165,12 @@ def test_sul_mismatch_solo_l_audit_nel_tenant_dell_identita_e_niente_dell_altra_
 
 
 CONTROLLI_DI_RUOLO = frozenset(
-    {"solo_direzione_consulta", "solo_direzione_risolve", "solo_storico_consultabile"}
+    {
+        "solo_direzione_consulta",
+        "solo_direzione_risolve",
+        "solo_storico_consultabile",
+        "solo_rettifica_consentita",
+    }
 )
 
 

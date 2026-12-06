@@ -807,6 +807,18 @@
           "before_after_minimal": {
             "$ref": "#/components/schemas/BeforeAfterMinimo"
           },
+          "corrects_event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrects Event Id"
+          },
           "correlation_id": {
             "title": "Correlation Id",
             "type": "string"
@@ -852,7 +864,8 @@
           "before_after_minimal",
           "reason_code",
           "actor_account_id",
-          "correlation_id"
+          "correlation_id",
+          "corrects_event_id"
         ],
         "title": "EventoStoricoPubblico",
         "type": "object"
@@ -1501,6 +1514,48 @@
           "identity_verified"
         ],
         "title": "RichiestaResetTotp",
+        "type": "object"
+      },
+      "RichiestaRettifica": {
+        "description": "Corpo di una rettifica: codice motivo e stato minimo prima/dopo (codici e id, mai testo libero).",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason_code"
+        ],
+        "title": "RichiestaRettifica",
         "type": "object"
       },
       "RichiestaTotp": {
@@ -6252,6 +6307,136 @@
           }
         },
         "summary": "Storico Operativo Elenco",
+        "tags": [
+          "storico"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/operational-history/{event_id}/corrections": {
+      "post": {
+        "description": "Rettifica di un evento di una visita: crea un NUOVO evento `rettifica` con codice motivo e stato\nminimo, l'originale resta identico. Direzione e Amministrativo sulla sede dell'evento (chiave\n`operativo.visita.rettificare`); l'Operatore no. Una sola rettifica per evento, mai di una rettifica\n(409). Evento di un'altra azienda o di una sede fuori ambito: 404.",
+        "operationId": "storico_operativo_rettifica",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaRettifica"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventoStoricoPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Storico Operativo Rettifica",
         "tags": [
           "storico"
         ]
