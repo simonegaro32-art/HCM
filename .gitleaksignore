@@ -3,3 +3,5 @@
 # Alfabeto pubblico della password temporanea di W-SEC-002 (lettere e cifre senza ambigui), non un segreto;
 # dal commit successivo è costruito da `string` e non viene più segnalato.
 dec7a6f31223ae538918629fa959ed7115b609e4:backend/src/hcm_backend/account.py:generic-api-key:52
+# Stesso falso positivo dopo la riscrittura approvata della storia (rimozione email, 2026-12-06): nuovo SHA del commit.
+f9b0ff944421e0424349df29827388bbd55bc819:backend/src/hcm_backend/account.py:generic-api-key:52

@@ -6,7 +6,7 @@
 - Prima di dichiarare un task completo usa `hcm-verify`; a fine sessione o prima di interrompere usa `hcm-handoff`.
 - Subagent disponibili: `domain-architect` (sola lettura: requisiti, impatto e revisione indipendente dei diff su sicurezza e dati, DEC-26), `backend-data` (implementazione backend/DB in worktree) e `frontend-mobile` (hub web e app Expo in worktree, DEC-26). Invocali solo se pertinenti, uno alla volta, con perimetro e risultato verificabile. Niente Agent Teams, niente deleghe a cascata.
 - Gli hook di progetto (`.claude/settings.json`) mostrano il contesto all'avvio e bloccano scritture fuori perimetro: se un hook blocca, non cercare scorciatoie; spiega il blocco nel report.
-- Strumenti ammessi: `project/tools-register.yaml`. Nessun server MCP. Nessun plugin (pyright-lsp revocato, DEC-13). Unica skill esterna: `graphify` (DEC-37).
+- Strumenti ammessi: `project/tools-register.yaml`. Nessun server MCP. Nessun plugin installato (pyright-lsp revocato, DEC-13). Componenti esterni copiati nel repo: skill `graphify` (DEC-37), skill Expo `expo-upgrade` ed `expo-data-fetching` e 5 revisori di sola lettura da pr-review-toolkit (`code-reviewer`, `silent-failure-hunter`, `pr-test-analyzer`, `type-design-analyzer`, `comment-analyzer`), DEC-39. Per lavori su `mobile/` consulta le skill Expo (non attivare EAS né account Expo); i revisori si usano da `hcm-verify`.
 - Per GitHub usa `gh` per leggere stato, aprire PR e leggere la CI. Merge solo con `scripts/hcm_merge_pr.py` (DEC-14, DEC-20: anche PR di governance, sempre con CI verde); mai release, tag o pubblicazione.
 
 ## graphify (DEC-37)

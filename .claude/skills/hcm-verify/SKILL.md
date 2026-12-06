@@ -16,9 +16,14 @@ Non sostituisce i test reali e non produce PASS per prove non eseguite.
 3. Review del diff: tenant/RLS, autorizzazioni, segreti, input non validato, migrazioni e rollback, perimetro rispettato,
    nessuna modifica a gate/test negativi/baseline.
    Per ogni diff con codice applicativo, CI o configurazione esegui anche le due revisioni integrate di Claude Code
-   (DEC-21, nessuna installazione, nessun costo extra):
+   (DEC-21/DEC-39, nessuna installazione, nessun costo extra):
    - `/code-review` sul diff del branch (livello `medium`; `high` per RLS, autenticazione, migrazioni);
    - `/security-review` sulle modifiche del branch.
+   Poi chiedi i revisori di sola lettura copiati da pr-review-toolkit (DEC-39), uno alla volta, sul diff del branch:
+   - `silent-failure-hunter` se il diff ha gestione errori, `try/except`, valori di riserva o controlli di accesso;
+   - `pr-test-analyzer` se il diff aggiunge o cambia comportamento (test mancanti o deboli);
+   - `type-design-analyzer` se introduce nuovi tipi, modelli o schemi; `comment-analyzer` se aggiunge molti commenti;
+   - `code-reviewer` solo se `/code-review` non è disponibile nella sessione.
    Ogni rilievo va corretto o motivato nel report. Le revisioni sono un aiuto: non sostituiscono test, CI né la review
    del titolare. Se non sono disponibili nella sessione, registrale in `non_eseguiti`. Per diff di sola documentazione
    sono NOT_APPLICABLE.
@@ -37,7 +42,7 @@ eseguiti: [{controllo: ..., esito: PASS|FAIL, evidenza: ...}]
 non_eseguiti: [{controllo: ..., motivo: ...}]
 falliti: []
 review: [osservazioni]
-revisioni_integrate: {code_review: <n. rilievi, corretti/motivati | NOT_RUN | NOT_APPLICABLE>, security_review: <idem>, revisione_architect: <idem>}
+revisioni_integrate: {code_review: <n. rilievi, corretti/motivati | NOT_RUN | NOT_APPLICABLE>, security_review: <idem>, revisori_pr: <agenti usati e rilievi | NOT_APPLICABLE>, revisione_architect: <idem>}
 ca_scoperti: []
 verdetto: PASS | FAIL | BLOCKED   # PASS solo se nessun fallito e nessun controllo critico non eseguito
 ```
