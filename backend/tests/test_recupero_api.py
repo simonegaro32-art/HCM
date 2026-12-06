@@ -340,7 +340,7 @@ def test_verifica_email_poi_recupero_con_quell_indirizzo(pulito: Rec, az: Aziend
     sess = rec.sessione(az, nome)
     email = email_nuova("verifica")
     r = rec.client.post(
-        VERIFICA_START, headers=rec.bearer(sess), json={"email": email, "current_password": "Sbagliata-12345"}
+        VERIFICA_START, headers=rec.bearer(sess), json={"email": email, "current_password": PWD + "-errata"}
     )
     assert r.status_code == 403, "serve la password corrente"
     assert rec.finta.per_destinatario(email) == []
