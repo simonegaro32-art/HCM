@@ -666,6 +666,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/operational-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Storico Operativo Elenco
+         * @description Storico operativo delle sedi dell'attore (Direzione e Amministrativo; l'Operatore no): periodo
+         *     obbligatorio (massimo 31 giorni), filtri per sede, aggregato, evento e attore, paginazione a chiave.
+         *     Non e l'audit di sicurezza. Una sede fuori ambito non rivela nulla (pagina vuota).
+         */
+        get: operations["storico_operativo_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/security/alerts": {
         parameters: {
             query?: never;
@@ -857,6 +879,20 @@ export interface components {
             state: "aperto" | "risolto";
             /** Subject Ref */
             subject_ref: string | null;
+        };
+        /**
+         * BeforeAfterMinimo
+         * @description Stato prima e dopo, minimo: solo codici e id, mai dati personali.
+         */
+        BeforeAfterMinimo: {
+            /** After */
+            after?: {
+                [key: string]: string;
+            } | null;
+            /** Before */
+            before?: {
+                [key: string]: string;
+            } | null;
         };
         /**
          * ConfigurazioneTotp
@@ -1058,6 +1094,46 @@ export interface components {
             /** Occurred At */
             occurred_at: string;
         };
+        /** EventoStoricoPubblico */
+        EventoStoricoPubblico: {
+            /**
+             * Actor Account Id
+             * Format: uuid
+             */
+            actor_account_id: string;
+            /**
+             * Aggregate Id
+             * Format: uuid
+             */
+            aggregate_id: string;
+            /**
+             * Aggregate Type
+             * @enum {string}
+             */
+            aggregate_type: "account_permessi" | "visita";
+            before_after_minimal: components["schemas"]["BeforeAfterMinimo"];
+            /** Correlation Id */
+            correlation_id: string;
+            /** Event Type */
+            event_type: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Reason Code */
+            reason_code: string | null;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1141,6 +1217,13 @@ export interface components {
         PaginaEventiAudit: {
             /** Items */
             items: components["schemas"]["EventoAuditPubblico"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** PaginaStorico */
+        PaginaStorico: {
+            /** Items */
+            items: components["schemas"]["EventoStoricoPubblico"][];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -4162,6 +4245,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    storico_operativo_elenco: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                site_id?: string | null;
+                aggregate_type?: ("account_permessi" | "visita") | null;
+                aggregate_id?: string | null;
+                event_type?: string | null;
+                actor_ref?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaStorico"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

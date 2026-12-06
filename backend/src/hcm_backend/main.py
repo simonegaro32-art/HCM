@@ -53,6 +53,7 @@ from hcm_backend import (
     sessioni,
     sessioni_altrui,
     sicurezza,
+    storico,
     totp,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
@@ -184,6 +185,7 @@ def create_app(
     servizio_sicurezza = (
         sicurezza.ServizioSicurezza(servizio_account) if servizio_account is not None else None
     )
+    servizio_storico = storico.ServizioStorico(servizio_account) if servizio_account is not None else None
     servizio_auth = (
         autenticazione.ServizioAutenticazione(
             engine,
@@ -1013,6 +1015,54 @@ def create_app(
         """Risolve un avviso aperto con un codice fisso (una volta sola, poi 409). Non toglie alcun blocco
         tecnico, come la limitazione dei tentativi di accesso."""
         return await sicurezza_o_503().risolvi(sessione, alert_id, dati.resolution_code)
+
+    # --- Storico operativo di sede (W-LIF-008; HCM-08 `GET S/operational-history`; PER-028) ---
+
+    def storico_o_503() -> storico.ServizioStorico:
+        if servizio_storico is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_storico
+
+    # Come per l'audit: il ruolo si controlla in una dipendenza, prima della validazione della query
+    # (l'operatore riceve 403 con audit anche con parametri malformati).
+    async def solo_storico_consultabile(sessione: realtime.Sessione = identita_tenant) -> None:
+        await storico_o_503().verifica_ruolo(sessione)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/operational-history",
+        response_model=storico.PaginaStorico,
+        tags=["storico"],
+        operation_id="storico_operativo_elenco",
+        dependencies=[Depends(solo_storico_consultabile)],
+        responses=ERRORI_LETTURA,
+    )
+    async def storico_operativo_elenco(
+        da: Annotated[datetime, Query(alias="from")],
+        a: Annotated[datetime, Query(alias="to")],
+        site_id: uuid.UUID | None = None,
+        aggregate_type: Literal["account_permessi", "visita"] | None = None,
+        aggregate_id: uuid.UUID | None = None,
+        event_type: Annotated[str | None, Query(pattern=storico.CODICE)] = None,
+        actor_ref: uuid.UUID | None = None,
+        cursor: Annotated[str | None, Query(pattern=storico.CURSORE)] = None,
+        limit: int = Query(default=50, ge=1, le=storico.LIMITE_PAGINA),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> storico.PaginaStorico:
+        """Storico operativo delle sedi dell'attore (Direzione e Amministrativo; l'Operatore no): periodo
+        obbligatorio (massimo 31 giorni), filtri per sede, aggregato, evento e attore, paginazione a chiave.
+        Non e l'audit di sicurezza. Una sede fuori ambito non rivela nulla (pagina vuota)."""
+        return await storico_o_503().elenco(
+            sessione,
+            da,
+            a,
+            sede=site_id,
+            tipo_aggregato=aggregate_type,
+            aggregato=aggregate_id,
+            tipo_evento=event_type,
+            attore_ref=actor_ref,
+            cursore=cursor,
+            limite=limit,
+        )
 
     # --- Accesso (W-SEC-003; HCM-08 API-006; DEC-35). `POST /auth/login` e la sola rotta con un campo
     # d'azienda (`company_code` nel corpo, risolto lato server). Le altre non hanno parametri d'azienda: la

@@ -164,7 +164,9 @@ def test_sul_mismatch_solo_l_audit_nel_tenant_dell_identita_e_niente_dell_altra_
     assert ra[0][0] == len(risposte) and rb[0][0] == 0
 
 
-CONTROLLI_DI_RUOLO = frozenset({"solo_direzione_consulta", "solo_direzione_risolve"})
+CONTROLLI_DI_RUOLO = frozenset(
+    {"solo_direzione_consulta", "solo_direzione_risolve", "solo_storico_consultabile"}
+)
 
 
 def test_ogni_rotta_con_tenant_usa_la_dipendenza_unica(env: Env) -> None:

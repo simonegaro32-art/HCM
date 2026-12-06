@@ -30,7 +30,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import contesto, identita, permessi
+from hcm_backend import contesto, identita, permessi, storico
 from hcm_backend.account import (
     Bersaglio,
     NonAutenticato,
@@ -369,3 +369,39 @@ class ServizioPermessi:
             )
             if evento is not None:
                 await self.registro.registra(evento, conn)
+            await self._registra_storico(conn, attore, b, azione, oggetto, sede, effetto)
+
+    @staticmethod
+    async def _registra_storico(
+        conn: AsyncConnection,
+        attore: Attore,
+        b: Bersaglio,
+        azione: str,
+        oggetto: str,
+        sede: uuid.UUID | None,
+        effetto: str,
+    ) -> None:
+        """Storico operativo (W-LIF-008), separato dall'audit di sicurezza e nella stessa transazione: un
+        evento per ogni sede interessata (la sede della voce, o quelle del bersaglio coperte dall'attore se
+        vale per tutte). L7 (provvisorio, restrittivo): lo storico dice SOLO che i permessi dell'account sono
+        stati ridotti o ampliati; chiave, effetto e tipo di delega restano nell'audit di sicurezza, che solo
+        la Direzione legge (BR-HIS-001, PER-060). Mai dati personali."""
+        revocata = azione.endswith(".revocata")
+        if azione.startswith("permessi.eccezione."):
+            # un deny concesso o un allow revocato riducono; il contrario amplia
+            esito = "ridotti" if (effetto == "deny") != revocata else "ampliati"
+        else:  # deleghe: concessa amplia, revocata riduce
+            esito = "ridotti" if revocata else "ampliati"
+        sedi = [sede] if sede is not None else sorted(b.site_ids & attore.site_ids)
+        for sede_storico in sedi:
+            await storico.registra(
+                conn,
+                tenant_id=attore.tenant_id,
+                site_id=sede_storico,
+                aggregate_type="account_permessi",
+                aggregate_id=b.id,
+                event_type="account.permessi_modificati",
+                actor_account_id=attore.account_id,
+                before=None,
+                after={"esito": esito},
+            )
