@@ -1,13 +1,13 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-06 (Roma), sessione cloud Claude Code (M03: W-HIS-001 unita in PR #75, W-HUB-016 parte 1 in revisione).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…37). Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-06 (Roma), sessione cloud Claude Code (M03: W-HUB-016 parte 1 unita in PR #76, parte 2 hub in PR #77).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…40). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-HUB-016             # ondata 4 di M03, parte 1 (server)
+work_key: W-HUB-016             # ondata 4 di M03, parte 2 (hub)
 milestone: M03
-baseline_commit: 44cadbb     # main dopo PR #75 (W-HIS-001)
+baseline_commit: afb02a7     # main dopo PR #76 (W-HUB-016 parte 1)
 branch: claude/project-thread-20xlia
 pr: da aprire
 requirements: [REQ-HUB-016]
@@ -16,8 +16,8 @@ implementation_state: IN_REVIEW
 verification_state: NOT_RUN     # locale: 1002 test backend verdi (20 skipped, broker assente), harness 118, tipi frontend; manca ci-ok; E2E su browser NOT_RUN (DEC-16); parte 2 (hub) NOT_STARTED
 changed_files: [backend/src/hcm_backend/{sedi,main,sessioni,errori}.py, migrations/versions/0016_contesto_sede.py, backend/tests/{test_sede_attiva,test_migrazione_0016}.py + adeguamenti della testa 0015->0016, backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
 checks:
-  executed: ["W-HIS-001 unita (PR #75)", "W-HUB-016 parte 1: suite backend 1002 passed/20 skipped, ruff, mypy, tipi e test frontend, harness 118, gitleaks"]
-  not_run: [ci-ok sulla PR di W-HUB-016 parte 1, revisione indipendente, hub (parte 2), prove su browser e dispositivo, staging (DEC-17)]
+  executed: ["W-HUB-016 parte 1 unita (PR #76, ci-ok verde)", "W-HUB-016 parte 2: verifica-tipi, Vitest 24, build, gitleaks, revisione indipendente con 3 rilievi corretti"]
+  not_run: [ci-ok sulla PR #77, prove su browser e dispositivo, contrasto AA e tastiera, staging (DEC-17)]
   failed: []
 blocking_tbd: []   # TBD-11/12/13 non bloccanti; valori provvisori H1-H8 in docs/m03/README.md
 open_decisions: ["W-HIS-001: valori provvisori H1-H8 (solo visite rettificabili, una rettifica per evento, chiave PER-027) da confermare", "W-SEC-005: valori provvisori (link 30 min, 3 invii/ora, TOTP richiesto nel recupero) in docs/m03/README.md", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/README.md da confermare prima del PASS", "W-HUB-016: scelte provvisorie U1-U7 in docs/m03/README.md (sede nel percorso + contesto di sessione, solo D/A, ultima sede non ricordata)"]
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Aprire la PR di W-HUB-016 parte 1 (server) e unirla con ci-ok verde; poi parte 2 (hub: accesso, header azienda/sede, selettore con conferma, bozze per sede, Vitest)."
+next_action: "Unire la PR #77 (W-HUB-016 parte 2) con ci-ok verde; poi ondata 5 di M03 (W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012)."
 ```
 
 ## Stato M01
