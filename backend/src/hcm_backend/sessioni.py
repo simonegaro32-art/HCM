@@ -22,10 +22,12 @@ HCM-08 API-006.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
 import hmac
+import random
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
@@ -35,6 +37,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from hcm_backend import audit, contesto, identita, osservabilita
@@ -59,11 +62,57 @@ COOKIE_CSRF = "__Host-hcm_csrf"
 INTESTAZIONE_CSRF = "X-CSRF-Token"
 INTESTAZIONE_CLIENT = "X-HCM-Client"
 
+# Etichetta del dispositivo (W-SEC-006): solo la famiglia del sistema operativo, da un vocabolario fisso. Lo
+# User-Agent grezzo non si salva ne si espone (impronta e dato personale). L'ordine conta: "iPad" dichiara
+# anche "Mac OS X" e Android dichiara anche "Linux".
+ETICHETTE_DISPOSITIVO = ("Android", "Windows", "macOS", "iOS", "Linux", "altro")
+_FAMIGLIE_OS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Android", ("android",)),
+    ("iOS", ("iphone", "ipad", "ipod")),
+    ("Windows", ("windows",)),
+    ("macOS", ("macintosh", "mac os x")),
+    ("Linux", ("linux", "x11")),
+)
+_LUNGHEZZA_UA_ESAMINATA = 512
+
+
+def etichetta_dispositivo(user_agent: str | None) -> str:
+    """Famiglia di sistema dichiarata dallo User-Agent: sempre un valore di ETICHETTE_DISPOSITIVO."""
+    if not user_agent:
+        return "altro"
+    ua = user_agent[:_LUNGHEZZA_UA_ESAMINATA].lower()
+    for etichetta, indizi in _FAMIGLIE_OS:
+        if any(i in ua for i in indizi):
+            return etichetta
+    return "altro"
+
+
 A_RINNOVO = "auth.refresh"
 A_RIUSO = "auth.refresh_reuse"
 A_LOGOUT = "auth.logout"
 A_REVOCA = "auth.session_revoke"
 A_REVOCA_ALTRE = "auth.session_revoke_others"
+
+
+STALLO = "40P01"
+TENTATIVI_STALLO = 5  # come integrity.TENTATIVI_STALLO
+
+
+async def ripeti_su_stallo[T](operazione: Callable[[], Awaitable[T]]) -> T:
+    """Ripete da capo l'operazione (transazione compresa) se PostgreSQL ne annulla una per stallo (40P01).
+
+    Le revoche scrivono su molte righe di `session`, anche su quella dell'attore, che `carica_attore` tocca
+    per l'ultima attivita: due revoche incrociate, o una revoca amministrativa contro `revoke-others` dello
+    stesso account, possono incrociare i lock. L'esito e quello di una esecuzione in fila, mai un 500. Audit
+    e notifica vengono dopo il commit, quindi la ripetizione non li duplica."""
+    for tentativo in range(1, TENTATIVI_STALLO + 1):
+        try:
+            return await operazione()
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) != STALLO or tentativo == TENTATIVI_STALLO:
+                raise
+            await asyncio.sleep(random.uniform(0.005, 0.03) * tentativo)  # noqa: S311 (attesa casuale)
+    raise AssertionError("non raggiungibile")
 
 
 class SessioneNonValida(NonAutenticato):
@@ -516,6 +565,9 @@ class ServizioSessioni:
 
     async def revoca_una(self, sessione: Sessione, sid: uuid.UUID) -> None:
         """Revoca una sessione PROPRIA. Sessione altrui, inesistente o gia chiusa: stesso 404."""
+        await ripeti_su_stallo(lambda: self._revoca_una(sessione, sid))
+
+    async def _revoca_una(self, sessione: Sessione, sid: uuid.UUID) -> None:
         if sessione.account_id is None:
             raise SessioneNonValida("sessione_non_valida")
         async with contesto.transazione_async(self.engine, sessione) as conn:
@@ -532,6 +584,9 @@ class ServizioSessioni:
 
     async def revoca_altre(self, sessione: Sessione) -> Revocate:
         """Revoca tutte le sessioni dell'account tranne quella corrente."""
+        return await ripeti_su_stallo(lambda: self._revoca_altre(sessione))
+
+    async def _revoca_altre(self, sessione: Sessione) -> Revocate:
         corrente = identita.id_sessione(sessione)
         if sessione.account_id is None or corrente is None:
             raise SessioneNonValida("sessione_non_valida")

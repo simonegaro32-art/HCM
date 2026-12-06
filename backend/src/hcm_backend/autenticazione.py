@@ -560,14 +560,21 @@ class ServizioAutenticazione:
         revisione: int,
         client: Client,
         adesso: datetime,
+        dispositivo: str | None = None,
     ) -> TicketEmesso:
         """Accesso completato: crea la sessione persistente nella transazione dell'esito (W-SEC-004)."""
-        return await self.sessioni.emetti(conn, tenant_id, account_id, revisione, client, adesso)
+        return await self.sessioni.emetti(conn, tenant_id, account_id, revisione, client, adesso, dispositivo)
 
     # -- login con codice azienda (DEC-35) ---------------------------------------------------------
 
     async def accedi(
-        self, codice_azienda: str, username: str, password_in: str, origine: str, client: Client = "android"
+        self,
+        codice_azienda: str,
+        username: str,
+        password_in: str,
+        origine: str,
+        client: Client = "android",
+        dispositivo: str | None = None,
     ) -> EsitoAccesso:
         """`POST /auth/login`: codice azienda + username + password. Il codice si risolve lato server con la
         funzione minima `login_azienda_per_codice` (solo se l'azienda e attiva); il contesto della transazione
@@ -579,7 +586,7 @@ class ServizioAutenticazione:
             r = (await conn.execute(_AZIENDA_PER_CODICE, {"c": codice or ""})).one()
         tenant_id, attiva = r[0], bool(r[1])
         if codice is not None and attiva:
-            return await self.autentica(tenant_id, username, password_in, origine, client)
+            return await self.autentica(tenant_id, username, password_in, origine, client, dispositivo)
         await self._rifiuta_azienda(tenant_id, codice or "-", username, password_in, origine)
         raise AssertionError("irraggiungibile")  # pragma: no cover
 
@@ -607,7 +614,13 @@ class ServizioAutenticazione:
     # -- login (azienda gia risolta) -------------------------------------------------------------
 
     async def autentica(
-        self, tenant_id: uuid.UUID, username: str, password_in: str, origine: str, client: Client = "android"
+        self,
+        tenant_id: uuid.UUID,
+        username: str,
+        password_in: str,
+        origine: str,
+        client: Client = "android",
+        dispositivo: str | None = None,
     ) -> EsitoAccesso:
         """Primo passo dell'accesso. Restituisce un ticket, oppure la sfida da completare (cambio password
         obbligatorio, poi TOTP se attivo). Ogni rifiuto e `CredenzialiNonValide` (401) o
@@ -684,7 +697,9 @@ class ServizioAutenticazione:
                 else:
                     await conn.execute(_THR_AZZERA, {"t": tenant_id, "d": ka, "now": adesso})
                     esito = EsitoAccesso(
-                        ticket=await self._ticket(conn, tenant_id, account_id, revisione, client, adesso)
+                        ticket=await self._ticket(
+                            conn, tenant_id, account_id, revisione, client, adesso, dispositivo
+                        )
                     )
         if esito is None:
             self._audit(A_LOGIN, "negato", tenant_id, account_id, "stato_cambiato", verificato=False)
@@ -724,7 +739,12 @@ class ServizioAutenticazione:
         return _Riga(sid, aid, int(rev_account), str(username), str(stato))
 
     async def verifica_totp(
-        self, token: str, codice: str, origine: str, client: Client = "android"
+        self,
+        token: str,
+        codice: str,
+        origine: str,
+        client: Client = "android",
+        dispositivo: str | None = None,
     ) -> EsitoAccesso:
         """Secondo passo: codice TOTP per la sfida `totp`. Una transazione (prenota, controlla, consuma)."""
         adesso = self.orologio()
@@ -753,7 +773,13 @@ class ServizioAutenticazione:
                         await self._completa_limiti(conn, tenant_id, ka, ko, adesso)
                         esito = EsitoAccesso(
                             ticket=await self._ticket(
-                                conn, tenant_id, sfida.account_id, sfida.revisione, client, adesso
+                                conn,
+                                tenant_id,
+                                sfida.account_id,
+                                sfida.revisione,
+                                client,
+                                adesso,
+                                dispositivo,
                             )
                         )
         if attesa is not None:
@@ -799,7 +825,9 @@ class ServizioAutenticazione:
                 await conn.execute(_TOTP_RICIFRA, {"a": account_id, "s": nuovo, "v": self.cifratore.versione})
         return ""
 
-    async def cambio_iniziale(self, token: str, nuova: str, client: Client = "android") -> EsitoAccesso:
+    async def cambio_iniziale(
+        self, token: str, nuova: str, client: Client = "android", dispositivo: str | None = None
+    ) -> EsitoAccesso:
         """Cambio password obbligatorio (primo accesso o dopo un reset), con la sola sfida `password_change`.
         Completa l'accesso (ticket) oppure, con TOTP attivo, emette la sfida `totp`."""
         adesso = self.orologio()
@@ -885,7 +913,7 @@ class ServizioAutenticazione:
                         await conn.execute(_THR_AZZERA, {"t": tenant_id, "d": ka, "now": adesso})
                         esito = EsitoAccesso(
                             ticket=await self._ticket(
-                                conn, tenant_id, ancora.account_id, revisione, client, adesso
+                                conn, tenant_id, ancora.account_id, revisione, client, adesso, dispositivo
                             )
                         )
         except _StatoCambiato:  # sospeso, disattivato o resettato in concorrenza: nulla cambia
