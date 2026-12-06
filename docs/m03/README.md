@@ -778,3 +778,12 @@ Immutabilità operativa dello storico e rettifica tracciata. REQ-HIS-001, CA-HIS
 - **Storico visite reale: M06; messaggi: M09.** In M03 la rettifica opera su eventi di visita sintetici.
 - **Condizione «C» di PER-027 per l'Amministrativo** e rettifiche successive alla prima (H2): da chiarire con il titolare.
 - Stato complessivo: al massimo PASS parziale di TV-HIS-001 / CA-HIS-001-01 (storico reale di visite non ancora esistente).
+
+### /code-review di W-HIS-001 (livello high): 3 importanti, 2 minori
+| Rilievo | Esito |
+|---|---|
+| Rettifica oltre i 512 byte del CHECK di 0014: 500 senza audit | Corretto: 422 `troppo_grande` con audit; prova |
+| Rettifica vuota (`{}`) accettata e occupava l'unica rettifica ammessa | Corretto: 422; prova che la rettifica vera resta possibile |
+| Downgrade: una rettifica poteva arrivare fra il conteggio e il DROP | Corretto: `LOCK TABLE ... SHARE ROW EXCLUSIVE` prima del conteggio |
+| Negazione `chiave_non_ammessa` senza evento e sede nell'audit | Corretto |
+| Funzione del trigger senza `search_path` fisso | Corretto (`SET search_path = public, pg_temp`, nomi qualificati) |

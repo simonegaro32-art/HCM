@@ -135,11 +135,12 @@ def upgrade() -> None:
     op.execute(f"GRANT INSERT (corrects_event_id) ON {TABELLA} TO hcm_runtime")
     op.execute(
         f"""
-        CREATE FUNCTION storico_operativo_rettifica_valida() RETURNS trigger LANGUAGE plpgsql AS $$
+        CREATE FUNCTION storico_operativo_rettifica_valida() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = public, pg_temp AS $$
         BEGIN
             -- l'originale non e a sua volta una rettifica (stessa azienda: FK composta)
             IF EXISTS (
-                SELECT 1 FROM {TABELLA} o
+                SELECT 1 FROM public.{TABELLA} o
                 WHERE o.tenant_id = NEW.tenant_id AND o.id = NEW.corrects_event_id
                   AND o.corrects_event_id IS NOT NULL
             ) THEN
@@ -148,7 +149,7 @@ def upgrade() -> None:
             END IF;
             -- l'originale e di una visita e di un tipo rettificabile (elenco chiuso)
             IF NOT EXISTS (
-                SELECT 1 FROM {TABELLA} o
+                SELECT 1 FROM public.{TABELLA} o
                 WHERE o.tenant_id = NEW.tenant_id AND o.id = NEW.corrects_event_id
                   AND o.aggregate_type = 'visita' AND o.event_type IN ({elenco})
             ) THEN
@@ -170,6 +171,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     # Fail closed (PER-064): nessuna riga dello storico viene riscritta. Con FORCE RLS anche il proprietario
     # vede solo l'azienda del contesto: si esamina ogni azienda (come 0013) senza togliere FORCE.
+    # blocco della tabella prima del conteggio: nessuna rettifica puo arrivare fra il controllo e il DROP
+    op.execute("LOCK TABLE public.operational_history_event IN SHARE ROW EXCLUSIVE MODE")
     op.execute(
         """
         DO $$

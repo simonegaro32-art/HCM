@@ -8,6 +8,7 @@ sintetici (la visita reale arriva con M06), scritti dal migrator.
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
 
@@ -303,4 +304,48 @@ def test_json_malformato_riceve_422_prima_del_controllo_di_ruolo(env: Env) -> No
         url_rettifica(az, ev), headers={**ho, "content-type": "application/json"}, content="{non json"
     )
     assert r.status_code == 422
+    assert conta(env, az, "operational_history_event", "event_type = 'rettifica'") == 0
+
+
+def test_rettifica_vuota_rifiutata_non_occupa_l_unica_rettifica(env: Env) -> None:
+    az = env.azienda()
+    direttore, hd = env.utente(az, D, [az.s1])
+    (ev,) = semina_visita(env, az, az.s1, direttore)
+    for corpo in ({"reason_code": MOTIVO, "before": {}}, {"reason_code": MOTIVO, "before": {}, "after": {}}):
+        assert rettifica(env, az, hd, ev, corpo).status_code == 422
+    assert conta(env, az, "operational_history_event", "event_type = 'rettifica'") == 0
+    assert rettifica(env, az, hd, ev).status_code == 201, "la rettifica vera resta possibile"
+
+
+def test_rettifica_troppo_grande_422_e_mai_500(env: Env) -> None:
+    az = env.azienda()
+    direttore, hd = env.utente(az, D, [az.s1])
+    chiavi = ("inizio", "fine", "slot", "esito")
+    with psycopg.connect(env.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        riga_ev = c.execute(
+            "INSERT INTO operational_history_event (tenant_id, site_id, aggregate_type, aggregate_id, "
+            "event_type, before_after_minimal, actor_account_id, correlation_id) "
+            "VALUES (%s, %s, 'visita', %s, %s, %s::jsonb, %s, %s) RETURNING id",
+            (
+                az.id,
+                az.s1,
+                uuid.uuid4(),
+                RETTIFICABILE,
+                json.dumps({"before": dict.fromkeys(chiavi, "x"), "after": None}),
+                direttore,
+                uuid.uuid4().hex,
+            ),
+        ).fetchone()
+    assert riga_ev is not None
+    ev = riga_ev[0]
+    lungo = "v" * 100
+    corpo = {
+        "reason_code": MOTIVO,
+        "before": dict.fromkeys(chiavi, lungo),
+        "after": dict.fromkeys(chiavi, lungo),
+    }
+    r = rettifica(env, az, hd, ev, corpo)
+    assert r.status_code == 422, r.text
+    assert any(e.reason_code == "troppo_grande" and e.target_ref == ev for e in env.audit.eventi)
     assert conta(env, az, "operational_history_event", "event_type = 'rettifica'") == 0

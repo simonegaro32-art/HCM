@@ -145,8 +145,8 @@ class RichiestaRettifica(BaseModel):
 
     @model_validator(mode="after")
     def _almeno_uno(self) -> RichiestaRettifica:
-        if self.before is None and self.after is None:
-            raise ValueError("serve almeno uno fra before e after")
+        if not self.before and not self.after:  # anche {} vuoto: occuperebbe l'unica rettifica ammessa
+            raise ValueError("serve almeno uno fra before e after, non vuoto")
         return self
 
 
@@ -156,8 +156,14 @@ def _verifica_stato(stato: dict[str, str] | None) -> None:
             raise ValueError("storico: before/after ammette solo codici e id (nessun testo libero)")
 
 
-def _verifica_chiavi_ammesse(originale: dict[str, Any], richiesta: RichiestaRettifica) -> None:
-    """Una rettifica puo ripetere solo le chiavi dell'originale (mai chiavi o dati nuovi dal client)."""
+LIMITE_BEFORE_AFTER = 512  # come il CHECK `operational_history_event_forma_minima` di 0014 (byte del testo)
+
+
+def _verifica_chiavi_ammesse(
+    originale: dict[str, Any], richiesta: RichiestaRettifica, target: uuid.UUID, sede: uuid.UUID
+) -> None:
+    """Una rettifica puo ripetere solo le chiavi dell'originale (mai chiavi o dati nuovi dal client) e resta
+    entro la dimensione massima del database (422, mai un 500 dal CHECK)."""
     ammesse: set[str] = set()
     for lato in ("before", "after"):
         contenuto = originale.get(lato)
@@ -166,7 +172,10 @@ def _verifica_chiavi_ammesse(originale: dict[str, Any], richiesta: RichiestaRett
     for lato in ("before", "after"):
         richiesto = getattr(richiesta, lato)
         if richiesto is not None and not set(richiesto) <= ammesse:
-            raise RichiestaNonValida("chiave_non_ammessa", campo=lato)
+            raise RichiestaNonValida("chiave_non_ammessa", target, {sede}, CH_RETTIFICA, campo=lato)
+    testo = json.dumps({"after": richiesta.after, "before": richiesta.before}, ensure_ascii=False)
+    if len(testo.encode()) > LIMITE_BEFORE_AFTER:
+        raise RichiestaNonValida("troppo_grande", target, {sede}, CH_RETTIFICA, campo="before_after")
 
 
 def _motivo_conflitto(exc: IntegrityError) -> str | None:
@@ -303,7 +312,7 @@ class ServizioStorico:
                 or originale.event_type not in EVENTI_RETTIFICABILI
             ):
                 raise ConflittoRisorsa("evento_non_rettificabile", target=event_id, sedi=sedi)
-            _verifica_chiavi_ammesse(originale.before_after_minimal, richiesta)
+            _verifica_chiavi_ammesse(originale.before_after_minimal, richiesta, event_id, originale.site_id)
             try:
                 async with conn.begin_nested():
                     nuovo = await registra(
