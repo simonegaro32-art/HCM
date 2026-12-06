@@ -18,6 +18,7 @@ from typing import Annotated, Any, Literal
 
 import structlog
 from fastapi import (
+    BackgroundTasks,
     Depends,
     FastAPI,
     Header,
@@ -48,6 +49,7 @@ from hcm_backend import (
     permessi,
     permessi_servizio,
     realtime,
+    recupero,
     sessioni,
     sessioni_altrui,
     sicurezza,
@@ -55,6 +57,7 @@ from hcm_backend import (
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
 from hcm_backend.config import Settings
+from hcm_backend.posta import Posta
 from hcm_backend.ticket import TicketHMAC
 
 API_TITLE = "HomeCare Management API"
@@ -68,6 +71,7 @@ AZIONI_AUDIT = {
     "account_riattiva": "account.reactivate",
     "account_disattiva": "account.deactivate",
     "account_reset_password": "account.reset_password",
+    "account_reset_totp": "account.reset_totp",
     "permessi_lettura": permessi_servizio.A_LETTURA,
     "permessi_eccezioni_sostituisci": permessi_servizio.A_ECCEZIONI,
     "permessi_deleghe_sostituisci": permessi_servizio.A_DELEGHE,
@@ -98,6 +102,13 @@ ERRORI_ACCESSO: dict[int | str, dict[str, Any]] = {
         "headers": {"Retry-After": {"description": "Secondi di attesa", "schema": {"type": "integer"}}},
     },
     503: {"model": errori.Problema, "description": "Autenticazione non configurata"},
+}
+# Recupero dell'accesso e verifica dell'email (W-SEC-005): 401 uniforme, 429 con Retry-After, 503 se
+# l'indirizzo pubblico o l'adattatore email non sono configurati. 403: Origin fuori lista (client web).
+ERRORI_RECUPERO: dict[int | str, dict[str, Any]] = {
+    **ERRORI_ACCESSO,
+    403: {"model": errori.Problema, "description": "Origin non consentito (client web)"},
+    409: {"model": errori.Problema, "description": "Indirizzo email non disponibile"},
 }
 # Risoluzione di un avviso: niente If-Match (una volta sola: la seconda e 409).
 ERRORI_RISOLVI: dict[int | str, dict[str, Any]] = {
@@ -145,6 +156,7 @@ def create_app(
     registro_audit: audit.RegistroAudit | None = None,
     impatti: account.AnalisiImpattiSospensione | None = None,
     orologio: account.Orologio = account.adesso_utc,
+    posta: Posta | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     settings.verifica()  # fail-closed: configurazione non sicura, l'API non parte (W-SEC-014)
@@ -185,6 +197,17 @@ def create_app(
         if engine is not None and emettitore is not None and settings.totp_chiave and settings.ticket_chiave
         else None
     )
+    # Recupero e verifica email (W-SEC-005, DEC-38): servono l'indirizzo pubblico e l'adattatore email (solo
+    # il finto, DEC-27). Senza, le rotte rispondono 503 (fail closed: nessun link senza una base fidata).
+    posta_attiva = posta or (Posta.con_provider_finto() if settings.recupero_configurato() else None)
+    servizio_recupero = (
+        recupero.ServizioRecupero(
+            engine, registro, servizio_auth, posta_attiva, settings.url_pubblico, orologio
+        )
+        if engine is not None and servizio_auth is not None and posta_attiva is not None
+        and settings.url_pubblico
+        else None
+    )  # fmt: skip
 
     osservabilita.configura("api")
 
@@ -226,6 +249,7 @@ def create_app(
 
     app = FastAPI(title=API_TITLE, version=__version__, lifespan=lifespan)
     app.state.engine = engine  # per le prove (conteggio delle query), mai usato dai gestori
+    app.state.posta = posta_attiva  # per le prove (casella del provider finto), mai usato dai gestori
     ritoccato: list[bool] = []
 
     def openapi_contratto() -> dict[str, Any]:
@@ -752,11 +776,41 @@ def create_app(
         versione = account.versione_da_if_match(if_match)
         esito = await servizio.reset_password(sessione, account_id, versione)
         con_etag(response, esito.account)
-        try:  # dopo il commit: le connessioni dell'account si chiudono (la revisione e avanzata)
-            await hub.revoca_account(sessione.tenant_id, account_id)
-        except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
-            osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+        # dopo il commit: le connessioni dell'account si chiudono su tutte le repliche (revisione avanzata)
+        await revoca_account_dopo_commit(sessione.tenant_id, account_id)
         return esito
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/reset-totp",
+        response_model=account.AccountPubblico,
+        tags=["account"],
+        operation_id="account_reset_totp",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_reset_totp(
+        account_id: uuid.UUID,
+        dati: account.RichiestaResetTotp,
+        response: Response,
+        background: BackgroundTasks,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> account.AccountPubblico:
+        """Reset del secondo fattore perso (PER-014): solo D e A, con la dichiarazione che l'identita e stata
+        verificata. Elimina il TOTP, revoca le sessioni dell'account (la revisione avanza) e avvisa l'email
+        verificata, se c'e. Non tocca password, stato, ruolo, ambiti o deleghe."""
+        servizio = servizio_o_503()
+        versione = account.versione_da_if_match(if_match)
+        esito = await servizio.reset_totp(sessione, account_id, versione, dati)
+        con_etag(response, esito.account)
+        await revoca_account_dopo_commit(sessione.tenant_id, account_id)
+        if (
+            esito.email is not None and servizio_recupero is not None
+        ):  # dopo la risposta: mai nella transazione
+            avviso = recupero.ServizioRecupero.avviso_reset_totp(
+                sessione.tenant_id, esito.email, esito.username
+            )
+            background.add_task(servizio_recupero.consegna, avviso)
+        return esito.account
 
     # --- Permessi individuali e deleghe (W-SEC-001; solo la Direzione) ---
 
@@ -1036,6 +1090,15 @@ def create_app(
     if servizio_sessioni is not None:
         servizio_sessioni.notifica = diffondi_revoca
 
+    async def revoca_account_dopo_commit(t: uuid.UUID, account_id: uuid.UUID) -> None:
+        """Dopo il commit di un avanzamento di `auth_revision` (reset della password o del TOTP, recupero):
+        chiude i WebSocket dell'account su questa replica e sulle altre (`hcm.revoche`). Mai un errore verso
+        il chiamante: lo stato e gia committato e ogni richiesta rilegge la revisione."""
+        try:
+            await diffondi_revoca(t, None, account_id, None)
+        except Exception as exc:
+            osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+
     def esito_pubblico(
         request: Request, response: Response, esito: autenticazione.EsitoAccesso
     ) -> autenticazione.EsitoAccessoPubblico:
@@ -1196,6 +1259,113 @@ def create_app(
         )
         await chiudi_ws(sessione)
         return ticket_pubblico(request, response, esito)
+
+    # --- Recupero dell'accesso e verifica dell'email (W-SEC-005; DEC-38). `POST /auth/recovery/start` e, con
+    # il login, la sola rotta con un `company_code` nel corpo; `recovery/complete` e `email/verification/*`
+    # ricavano l'azienda dal token (MAC verificato prima di ogni contesto) o dal ticket.
+
+    def recupero_o_503() -> recupero.ServizioRecupero:
+        if servizio_recupero is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_recupero
+
+    @app.post(
+        "/api/v1/auth/recovery/start",
+        response_model=recupero.StatoAccettato,
+        status_code=status.HTTP_202_ACCEPTED,
+        tags=["auth"],
+        operation_id="auth_recovery_start",
+        responses=ERRORI_RECUPERO,
+    )
+    async def auth_recovery_start(
+        request: Request, dati: recupero.RichiestaRecuperoAvvio, background: BackgroundTasks
+    ) -> recupero.StatoAccettato:
+        """«Ho dimenticato la password» (DEC-38): codice azienda ed email. Risposta sempre uguale (202), che
+        l'azienda, l'email o l'account esistano o no, siano idonei o no; l'email, se dovuta, parte dopo la
+        risposta. L'unico altro esito e il 429 della limitazione (come il login)."""
+        servizio = recupero_o_503()
+        web = modalita_web(request)
+        if web:
+            controlla_origine(request)
+        invio = await servizio.avvia(
+            dati.company_code, dati.email, origine_di(request), "web" if web else "android"
+        )
+        if invio is not None:
+            background.add_task(servizio.consegna, invio)
+        return recupero.StatoAccettato(status="accepted")
+
+    @app.post(
+        "/api/v1/auth/recovery/complete",
+        response_model=recupero.PasswordCambiata,
+        tags=["auth"],
+        operation_id="auth_recovery_complete",
+        responses=ERRORI_RECUPERO,
+    )
+    async def auth_recovery_complete(
+        request: Request, dati: recupero.RichiestaRecuperoCompleta
+    ) -> recupero.PasswordCambiata:
+        """Nuova password con il link ricevuto per email (e il codice TOTP se attivo). Non apre una sessione:
+        l'accesso richiede un login. Le sessioni precedenti dell'account cessano. 401 uniforme per ogni link
+        non valido; 422 senza consumare il link se la password o il codice TOTP mancano o non valgono."""
+        servizio = recupero_o_503()
+        web = modalita_web(request)
+        if web:
+            controlla_origine(request)
+        esito = await servizio.completa(
+            dati.token, dati.new_password, dati.totp_code, origine_di(request), "web" if web else "android"
+        )
+        await revoca_account_dopo_commit(esito.tenant_id, esito.account_id)
+        return recupero.PasswordCambiata(status="password_changed")
+
+    @app.post(
+        "/api/v1/me/email/verification/start",
+        response_model=recupero.StatoAccettato,
+        status_code=status.HTTP_202_ACCEPTED,
+        tags=["auth"],
+        operation_id="me_email_verification_start",
+        responses={
+            **ERRORI_ME,
+            403: {"model": errori.Problema, "description": "Password corrente non valida"},
+        },
+    )
+    async def me_email_verification_start(
+        request: Request,
+        dati: recupero.RichiestaEmailAvvio,
+        background: BackgroundTasks,
+        sessione: realtime.Sessione = identita_me,
+    ) -> recupero.StatoAccettato:
+        """Chiede la verifica di un indirizzo email per il proprio account (serve la password corrente).
+        Risposta uguale anche se l'indirizzo e gia di un altro account. Conta solo dopo il link."""
+        servizio = recupero_o_503()
+        invio = await servizio.avvia_verifica(
+            sessione, dati.email, dati.current_password, origine_di(request),
+            "web" if modalita_web(request) else "android",
+        )  # fmt: skip
+        if invio is not None:
+            background.add_task(servizio.consegna, invio)
+        return recupero.StatoAccettato(status="accepted")
+
+    @app.post(
+        "/api/v1/me/email/verification/complete",
+        response_model=recupero.EmailVerificata,
+        tags=["auth"],
+        operation_id="me_email_verification_complete",
+        responses=ERRORI_RECUPERO,
+    )
+    async def me_email_verification_complete(
+        request: Request, dati: recupero.RichiestaEmailCompleta, background: BackgroundTasks
+    ) -> recupero.EmailVerificata:
+        """Conferma l'indirizzo con il link ricevuto per email (basta il token, anche da un altro
+        dispositivo). Non cambia la revisione dell'account; i link di recupero pendenti cadono; 409 se
+        l'indirizzo e nel frattempo di un altro account."""
+        servizio = recupero_o_503()
+        web = modalita_web(request)
+        if web:
+            controlla_origine(request)
+        avviso = await servizio.completa_verifica(dati.token, "web" if web else "android")
+        if avviso is not None:
+            background.add_task(servizio.consegna, avviso)
+        return recupero.EmailVerificata(status="verified")
 
     @app.post(
         "/api/v1/auth/refresh",

@@ -35,7 +35,7 @@ import unicodedata
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Protocol
@@ -174,6 +174,7 @@ class Azione(StrEnum):
     RIATTIVA = "reactivate"
     DISATTIVA = "deactivate"
     RESET_PASSWORD = "reset-password"  # noqa: S105 (nome di un'azione, non una password)
+    RESET_TOTP = "reset-totp"  # W-SEC-005, PER-014
 
 
 _GESTIBILI: dict[str, frozenset[str]] = {
@@ -200,7 +201,7 @@ def autorizza(
     if not scope_bersaglio or not scope_bersaglio <= scope_attore:
         return False
     if stesso_account and (
-        azione in (Azione.CREA, Azione.RIATTIVA, Azione.RESET_PASSWORD)
+        azione in (Azione.CREA, Azione.RIATTIVA, Azione.RESET_PASSWORD, Azione.RESET_TOTP)
         or (azione is Azione.MODIFICA and tocca_scope)
     ):
         return False
@@ -369,6 +370,28 @@ class ReimpostazionePassword(CreazioneAccount):
     """Reset manuale (HCM-04 §5.3): nuova password temporanea mostrata una sola volta, come alla creazione."""
 
 
+class RichiestaResetTotp(BaseModel):
+    """Corpo del reset del TOTP (HCM-04 §5.3, PER-014). `identity_verified` e un valore letterale
+    obbligatorio: il responsabile dichiara di aver verificato l'identita della persona fuori banda (la
+    procedura la definisce il titolare prima del rilascio). Il motivo finisce nell'audit; la dichiarazione
+    e implicita in ogni evento `account.reset_totp` consentito (senza di essa la richiesta e un 422). Mai la
+    prova."""
+
+    model_config = ConfigDict(extra="forbid")
+    reason_code: Annotated[str, Field(pattern=_CODICE_MOTIVO)]
+    identity_verified: Literal[True]
+
+
+@dataclass(frozen=True)
+class EsitoResetTotp:
+    """Esito interno del reset del TOTP: l'account e, solo per l'avviso dopo il commit, l'email verificata e
+    lo username. Non e un modello di risposta (l'email non esce mai dall'API)."""
+
+    account: AccountPubblico
+    email: str | None = field(repr=False)
+    username: str = field(repr=False)
+
+
 class EsitoStato(BaseModel):
     account: AccountPubblico
     impatti: list[Impatto]
@@ -429,6 +452,10 @@ _BLOCCA_DIREZIONI = text(
 _CREDENZIALE = text("SELECT must_change FROM auth_cred_stato(:id)")
 _CRED_CREA = text("SELECT auth_cred_crea(:id, :h, :alg, :scade, :now)")
 _CRED_IMPOSTA = text("SELECT auth_cred_imposta(:id, :h, :alg, true, :scade, :now)")
+# Reset del TOTP (W-SEC-005): stato e rimozione del segreto passano dalle funzioni `auth_totp_*` (0009).
+_TOTP_ATTIVAZIONE = text("SELECT enabled_at FROM auth_totp_leggi(:id)")
+_TOTP_ELIMINA = text("SELECT auth_totp_elimina(:id)")
+_EMAIL_VERIFICATA = text("SELECT verified_email FROM account WHERE tenant_id = :t AND id = :id")
 
 
 @dataclass(frozen=True)
@@ -1149,4 +1176,84 @@ class ServizioAccount:
         )
         return ReimpostazionePassword(
             account=aggiornato.pubblico(attore.site_ids), password_temporanea=in_chiaro, temp_expires_at=scade
+        )
+
+    # -- reset del TOTP --------------------------------------------------------------------------
+
+    async def reset_totp(
+        self, sessione: Sessione, account_id: uuid.UUID, versione: int, dati: RichiestaResetTotp
+    ) -> EsitoResetTotp:
+        """Reset del secondo fattore perso (HCM-04 §5.3, PER-014): elimina il TOTP dell'account, aumenta
+        `auth_revision` (tutte le sessioni decadono) e `version`, in una sola transazione con l'audit
+        `account.reset_totp` (motivo e dichiarazione d'identita del responsabile). Non tocca password, stato,
+        ruolo, ambiti o deleghe: un account sospeso resta sospeso. Stesse regole di autorita del reset della
+        password (D su tutti, A solo account ordinari interamente gestibili, nessun reset di se stessi) piu
+        la chiave `secondo_fattore.reset` su OGNI sede del bersaglio. L'avviso email e gli alert (D9) stanno
+        a valle, dopo il commit o nella stessa transazione dell'audit."""
+        adesso = self.orologio()
+        async with (
+            self._negazioni(sessione, "reset_totp"),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            attore = await self._attore(conn, sessione)
+            if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
+                raise self._nega(None, set(), "ruolo_non_consentito")
+            b = await self._bersaglio(conn, attore, account_id, blocca=True)
+            sedi_audit = b.site_ids & attore.site_ids
+            if not autorizza(
+                attore.ruolo,
+                Azione.RESET_TOTP,
+                b.ruolo,
+                scope_attore=attore.site_ids,
+                scope_bersaglio=b.site_ids,
+                stesso_account=b.id == attore.account_id,
+            ):
+                motivo = motivo_negazione(
+                    attore.ruolo, b.ruolo, attore.site_ids, b.site_ids, b.id == attore.account_id
+                )
+                raise self._nega(b.id, sedi_audit, motivo)
+            if not (
+                self._chiave_consentita(attore, b.ruolo, b.site_ids)
+                and all(permessi.consentito(attore, permessi.CH_RESET_TOTP, s) for s in b.site_ids)
+            ):  # come il reset della password: chiave di gestione del ruolo del bersaglio + chiave propria
+                raise self._nega(b.id, sedi_audit, "permesso_negato")
+            if b.versione != versione:
+                raise VersioneDiversa("versione_diversa", b.id, sedi_audit)
+            if b.stato == "disattivato":
+                raise TransizioneNonValida("transizione_non_valida", b.id, sedi_audit)
+            stato_totp = (await conn.execute(_TOTP_ATTIVAZIONE, {"id": b.id})).one_or_none()
+            if stato_totp is None or stato_totp[0] is None:  # assente o solo preparato, mai attivato
+                raise ConflittoRisorsa("totp_non_attivo", b.id, sedi_audit)
+            email = (await conn.execute(_EMAIL_VERIFICATA, {"t": attore.tenant_id, "id": b.id})).scalar_one()
+            await esegui_protetto(conn, _TOTP_ELIMINA, {"id": b.id}, b.id)
+            nuova_versione = (
+                await esegui_protetto(
+                    conn,
+                    text(
+                        "UPDATE account SET version = version + 1, auth_revision = auth_revision + 1, "
+                        "updated_at = :now, updated_by = :actor WHERE tenant_id = :t AND id = :id "
+                        "RETURNING version"
+                    ),
+                    {"now": adesso, "actor": attore.account_id, "t": attore.tenant_id, "id": b.id},
+                    b.id,
+                )
+            ).scalar_one()
+            evento = evento_audit(
+                attore, "account.reset_totp", "consentito", b.id, sedi_audit, dati.reason_code, soggetto=b.id
+            )  # `identity_verified` e obbligatorio e letterale (True): l'evento stesso ne e la registrazione
+            if evento is not None:
+                await self.registro.registra(evento, conn)
+        aggiornato = Bersaglio(
+            b.id,
+            b.username,
+            b.display_name,
+            b.ruolo,
+            b.stato,
+            int(nuova_versione),
+            b.creato,
+            adesso,
+            b.site_ids,
+        )
+        return EsitoResetTotp(
+            aggiornato.pubblico(attore.site_ids), None if email is None else str(email), b.username
         )

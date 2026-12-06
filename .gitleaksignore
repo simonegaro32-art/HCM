@@ -5,3 +5,6 @@
 dec7a6f31223ae538918629fa959ed7115b609e4:backend/src/hcm_backend/account.py:generic-api-key:52
 # Stesso falso positivo dopo la riscrittura approvata della storia (rimozione email, 2026-12-06): nuovo SHA del commit.
 f9b0ff944421e0424349df29827388bbd55bc819:backend/src/hcm_backend/account.py:generic-api-key:52
+# Password SBAGLIATA di prova (sintetica) in un test di W-SEC-005, non un segreto; dal commit successivo è
+# costruita da `PWD` e non viene più segnalata.
+74c6c4109082b5ada1664d9ea232fc5bc4cf2f60:backend/tests/test_recupero_api.py:generic-api-key:343

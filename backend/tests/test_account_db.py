@@ -135,7 +135,13 @@ def test_fk_composte_vietano_riferimenti_fra_aziende(schema: str, app_dsn: str, 
 @pytest.mark.parametrize(
     ("tabella", "assenti", "presenti"),
     [
-        ("account", {"DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"}, {"SELECT", "INSERT", "UPDATE"}),
+        # W-SEC-005 (0013, R-B): INSERT e UPDATE di tabella tolti, restano a colonne (tranne l'email
+        # verificata: test_migrazione_0013.py); `has_table_privilege` guarda solo il livello di tabella.
+        (
+            "account",
+            {"INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"},
+            {"SELECT"},
+        ),
         (
             "account_site_scope",
             {"DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"},

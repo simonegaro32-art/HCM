@@ -171,6 +171,7 @@ CH_DIREZIONE = "account.direzione.gestire"
 CH_ORDINARI = "account.ordinari.gestire"
 CH_RESET_DIREZIONE = "account.reset_password.direzione"  # PER-008
 CH_RESET_ORDINARI = "account.reset_password.ordinari"  # PER-009
+CH_RESET_TOTP = "secondo_fattore.reset"  # PER-014 (W-SEC-005)
 CH_ECCEZIONI = "permessi.eccezioni.gestire"
 CH_DELEGA = {"gdpr": "deleghe.gdpr.gestire", "configurazione": "deleghe.configurazione.gestire"}
 
