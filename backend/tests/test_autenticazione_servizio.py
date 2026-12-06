@@ -548,6 +548,103 @@ def test_rifiuti_gia_limitati_scrivono_un_solo_evento_per_finestra(
     assert leggi(banco.owner, az, sql_limitati) == [(2,)]
 
 
+SQL_ALERT_LOGIN = (
+    "SELECT subject_ref, state, occurrences FROM security_alert WHERE rule_code = 'login_falliti_ripetuti'"
+)
+
+
+def test_raffica_di_codici_totp_errati_apre_l_alert_end_to_end(banco: Banco, az: Azienda) -> None:
+    """W-SEC-009, flusso reale: chi conosce la password e prova codici a raffica viene limitato e la Direzione
+    ha l'alert, anche se il limitatore lascia passare pochi fallimenti e `troppi_tentativi` e unico per
+    finestra."""
+    account_id, nome = utente(banco.owner, az)
+    attiva_totp(banco, az, account_id)
+    altro_id, altro_nome = utente(banco.owner, az)
+    assert leggi(banco.owner, az, SQL_ALERT_LOGIN) == [], "nessun alert prima della raffica"
+    limitato = False
+    for _ in range(12):
+        try:
+            sfida = aut(banco, az, nome, PWD).sfida
+            assert sfida is not None
+            con_servizio(banco, lambda s: s.verifica_totp(sfida.token, "000000", ORIGINE))  # noqa: B023
+        except TroppiTentativi:
+            limitato = True
+            break
+        except CredenzialiNonValide:
+            continue
+    assert limitato, "la raffica viene limitata"
+    assert [(r[0], r[1]) for r in leggi(banco.owner, az, SQL_ALERT_LOGIN)] == [(account_id, "aperto")]
+    # controllo negativo: un altro account non toccato non ha alert; e l'altro login resta possibile
+    assert altro_id not in {r[0] for r in leggi(banco.owner, az, SQL_ALERT_LOGIN)}
+    assert aut(banco, az, altro_nome, PWD, origine="198.51.100.77").ticket is not None
+
+
+def test_raffica_di_password_errate_su_username_noto_apre_l_alert_end_to_end(
+    banco: Banco, az: Azienda
+) -> None:
+    account_id, nome = utente(banco.owner, az)
+    _, innocente = utente(banco.owner, az)
+    errate = 0
+    for i in range(60):
+        r = esito_aut(banco, az, nome, PWD_2, origine=f"198.51.100.{i}")
+        if isinstance(r, TroppiTentativi):
+            banco.avanza(seconds=r.attesa + 1)  # si rispetta l'attesa: e il massimo che il limitatore concede
+        else:
+            errate += 1
+        if leggi(banco.owner, az, SQL_ALERT_LOGIN):
+            break
+    assert [r[0] for r in leggi(banco.owner, az, SQL_ALERT_LOGIN)] == [account_id], (
+        "alert sull'account preso di mira"
+    )
+    assert errate >= 1
+    # negativo: pochi errori di un utente distratto non aprono nulla
+    for i in range(3):
+        assert type(esito_aut(banco, az, innocente, PWD_2, origine=f"203.0.113.{i}")) is CredenzialiNonValide
+        banco.avanza(seconds=30)
+    assert account_id in {r[0] for r in leggi(banco.owner, az, SQL_ALERT_LOGIN)}
+    assert len(leggi(banco.owner, az, SQL_ALERT_LOGIN)) == 1
+
+
+def test_aggregazione_dei_limitati_ramo_segnaposto_totp_e_secondo_soggetto(banco: Banco, az: Azienda) -> None:
+    segnaposto = uuid.UUID("00000000-0000-0000-0000-00000000fa11")
+    sql = (
+        "SELECT count(*) FROM security_audit_event "
+        "WHERE action_code = %s AND reason_code = 'troppi_tentativi'"
+    )
+
+    # ramo del codice azienda ignoto (segnaposto): dopo la soglia, tanti rifiuti limitati, una sola riga
+    async def scenario(engine: Any) -> list[Any]:
+        s = banco.servizio(engine)
+        esiti = []
+        for _ in range(12):
+            try:
+                await s.accedi("CODICE-INESISTENTE", "mario.rossi", PWD_2, ORIGINE)
+            except Exception as exc:
+                esiti.append(type(exc))
+        return esiti
+
+    esiti = esegui(banco.app, scenario)
+    assert TroppiTentativi in esiti and CredenzialiNonValide in esiti
+    assert leggi(banco.owner, Azienda(segnaposto, az.s1, az.s2), sql, "auth.login") == [(1,)]
+    # soggetto noto (TOTP): una riga per soggetto, e un secondo soggetto ne ha una propria
+    a1, _ = utente(banco.owner, az)
+    a2, _ = utente(banco.owner, az)
+
+    async def limitati(engine: Any) -> None:
+        s = banco.servizio(engine)
+        for soggetto in (a1, a1, a1, a2, a2):
+            await s._audit_limitato("auth.totp_verify", az.id, soggetto, None)
+
+    esegui(banco.app, limitati)
+    righe = leggi(
+        banco.owner,
+        az,
+        "SELECT subject_account_ref FROM security_audit_event WHERE action_code = 'auth.totp_verify' "
+        "AND reason_code = 'troppi_tentativi' ORDER BY 1",
+    )
+    assert sorted(r[0] for r in righe) == sorted([a1, a2])
+
+
 def test_limite_per_origine_venti_falliti_ogni_dieci_minuti(banco: Banco, az: Azienda) -> None:
     for i in range(20):  # venti username diversi dalla stessa origine: nessuno supera il proprio limite
         assert type(esito_aut(banco, az, f"utente.{i:02d}", PWD_2)) is CredenzialiNonValide

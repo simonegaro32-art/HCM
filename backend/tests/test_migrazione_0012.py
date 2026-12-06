@@ -302,6 +302,29 @@ def test_vincoli_di_coerenza_dell_evento(schema: str, app_dsn: str) -> None:
     evento(app_dsn, a.id, ua, "permessi.eccezione.concessa", oggetto="operativo.paziente.anagrafica:deny")
 
 
+def test_avviso_risolto_e_avviso_aperto_con_la_stessa_chiave_coesistono(schema: str, app_dsn: str) -> None:
+    """Indice unico PARZIALE sugli aperti: un risolto non silenzia il gruppo, due aperti non coesistono."""
+    a = azienda_nuova(schema)
+    ua = inserisci(schema, a, "direzione", [a.s1])
+    ev = evento(app_dsn, a.id, ua)
+    primo = avviso(app_dsn, a.id, ev, "k:stessa")
+    with come(app_dsn, a.id) as c:
+        c.execute(
+            "UPDATE security_alert SET state = 'risolto', resolved_at = now(), resolved_by = %s, "
+            "resolution_code = 'falso_positivo' WHERE id = %s",
+            (ua, primo),
+        )
+    secondo = avviso(app_dsn, a.id, ev, "k:stessa")  # stessa chiave, il primo e risolto: ammesso
+    assert secondo != primo
+    with come(app_dsn, a.id) as c, pytest.raises(psycopg.errors.UniqueViolation):  # due aperti: no
+        c.execute(INS_AVVISO, (a.id, "tenant_diverso", "k:stessa", None, ev))
+    with come(app_dsn, a.id) as c:
+        stati = c.execute(
+            "SELECT state FROM security_alert WHERE dedup_key = 'k:stessa' ORDER BY state"
+        ).fetchall()
+    assert stati == [("aperto",), ("risolto",)]
+
+
 def test_avviso_trigger_solo_incremento_e_risoluzione_unica(schema: str, app_dsn: str) -> None:
     a = azienda_nuova(schema)
     ua = inserisci(schema, a, "direzione", [a.s1])
