@@ -1,6 +1,6 @@
 # Registro strumenti dell'harness (HCM-16 §16.12, scheda leggera approvata nel piano snellito).
 # Stati: ADMITTED (attivo), CANDIDATE (spento, da valutare quando serve), REJECTED.
-# Ogni cambio passa da PR. Data registro: 2026-12-02.
+# Ogni cambio passa da PR. Data registro: 2026-12-02 (ultima modifica 2026-12-06, DEC-37).
 
 ambiente_agenti:
   scelta: sessioni cloud Claude Code   # decisione del titolare, 2026-12-02
@@ -60,6 +60,21 @@ subagent:
 
 skill:
   ammesse: [hcm-plan, hcm-verify, hcm-handoff, hcm-design]   # hcm-design: DEC-22
+  esterne:   # skill di terzi, con scheda PA-01–10 (DEC-05) e decisione del titolare
+    - nome: graphify
+      stato: ADMITTED
+      decisione: DEC-37 (2026-12-06)
+      uso: grafo della conoscenza del repository per navigare il codice (graphify-out/, non versionato)
+      pa_01_fonte: PyPI graphifyy 0.9.127, repository https://github.com/Graphify-Labs/graphify (ex safishamsi/graphify); gli altri pacchetti graphify* su PyPI non sono affiliati
+      pa_02_licenza: Apache-2.0 (metadati del pacchetto; file LICENSE-MIT e NOTICE inclusi)
+      pa_03_contenuto: skill .claude/skills/graphify (SKILL.md + references/), 3 hook consultivi in .claude/settings.json (PreToolUse Bash|Grep e Read|Glob, SessionStart compact) che eseguono "graphify hook-guard", escono sempre con 0 e non fanno nulla se graphify manca; nessun agente, nessun MCP attivato
+      pa_04_dipendenze: installazione isolata con uv (tree-sitter e grammatiche, networkx); non entra in requirements-dev.txt né nei lockfile, quindi fuori da dependency-registry
+      pa_05_rete_dati: il comando graphify update produce solo AST locale, senza rete; /graphify sui documenti usa i subagent della sessione (abbonamento, DEC-09). Nessuna chiave API letta salvo GEMINI_API_KEY/GOOGLE_API_KEY, vietate. graph.html scarica d3 da CDN solo quando lo si apre nel browser
+      pa_06_installazione: provata in sessione cloud il 2026-12-06 (uv tool install graphifyy==0.9.127, graphify install --project); grafo del repo in ~7 s, 4904 nodi
+      pa_07_prove: hook verificati con e senza graphify installato (uscita 0, nessun blocco); HK-02 e HK-01 invariati; test harness verdi
+      pa_08_costi: nessun costo; Python 3.11.5–3.14; nessun servizio a consumo
+      pa_09_limiti: vietati graphify-mcp, Graphify Cloud, backend LLM con chiave (label, cluster-only --backend), graphify add/clone di URL esterni, graphify hook install (hook Git), --strict, aggiornamenti senza versione (la skill propone uv tool install --upgrade, da non usare)
+      pa_10_rinnovo_revoca: nuova versione = nuova PR con scheda aggiornata; per la revoca usare graphify uninstall oppure togliere .claude/skills/graphify, i 3 hook graphify da .claude/settings.json e la sezione graphify di CLAUDE.md
   candidate: [hcm-implement, hcm-benchmark, hcm-release-check (M12)]
 
 hook:
