@@ -85,8 +85,18 @@ def conta_verifiche(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def sessione_di(banco: Banco, az: Azienda, account_id: uuid.UUID) -> Sessione:
-    """Sessione col ticket emesso alla revisione corrente dell'account (come dopo un accesso completo)."""
-    ticket = banco.emettitore.emetti(az.id, account_id, revisione(banco.owner, az, account_id))
+    """Sessione col ticket emesso alla revisione corrente dell'account (come dopo un accesso completo), con la
+    riga di sessione persistente (W-SEC-004: un ticket del server senza sessione non vale)."""
+    sid, rev = uuid.uuid4(), revisione(banco.owner, az, account_id)
+    with psycopg.connect(banco.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute(
+            "INSERT INTO session (id, tenant_id, account_id, client_kind, auth_revision, refresh_digest, "
+            "issued_at, absolute_expires_at, last_activity_at) "
+            "VALUES (%s, %s, %s, 'android', %s, %s, %s, %s, %s)",
+            (sid, az.id, account_id, rev, b"\x01" * 32, T0, T0 + timedelta(days=30), T0),
+        )
+    ticket = banco.emettitore.emetti(az.id, account_id, rev, sid)
     sessione = banco.emettitore.verifica_ticket(ticket.valore)
     assert sessione is not None
     return sessione

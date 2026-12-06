@@ -244,7 +244,7 @@ class AutenticatoreProva:
     ambiti: dict[str, set[str]] = field(default_factory=dict)
 
     def emetti(self, tenant: uuid.UUID, ambiti: set[str] | None = None) -> str:
-        sessione = realtime.Sessione(uuid.uuid4().hex, tenant)
+        sessione = realtime.Sessione(uuid.uuid4().hex, tenant, da_ticket=False)
         ticket = uuid.uuid4().hex
         self.tickets[ticket] = sessione
         self.ambiti[sessione.id] = {"tenant"} if ambiti is None else set(ambiti)
@@ -374,14 +374,17 @@ def test_api_allegato_altrui_e_inesistente_hanno_la_stessa_risposta(mondo: Mondo
 def test_api_websocket_recupero_solo_del_proprio_tenant(mondo: Mondo, api: Api) -> None:
     ticket = api.auth.emetti(mondo.b)
     attesi = {str(p.id) for p in mondo.eventi["beta"]}
-    with api.client.websocket_connect(f"/api/v1/ws?ticket={ticket}") as ws:
+    with api.client.websocket_connect("/api/v1/ws", headers={"Authorization": f"Bearer {ticket}"}) as ws:
         ws.send_json({"tipo": "subscribe", "ambito": "tenant", "dopo": 0})
         assert ws.receive_json() == {"kind": "subscribed", "ambito": "tenant"}
         visti = {ws.receive_json()["aggregate_id"] for _ in attesi}
         assert visti == attesi
         ws.send_json({"tipo": "subscribe", "ambito": "non-concesso", "dopo": 0})
         assert ws.receive_json() == {"kind": "error", "codice": "sottoscrizione_rifiutata"}
-    with pytest.raises(WebSocketDisconnect), api.client.websocket_connect(f"/api/v1/ws?ticket={mondo.a}"):
+    with (
+        pytest.raises(WebSocketDisconnect),
+        api.client.websocket_connect("/api/v1/ws", headers={"Authorization": f"Bearer {mondo.a}"}),
+    ):
         pass  # un identificativo d'azienda non è un ticket
 
 
@@ -608,7 +611,7 @@ def test_hub_consegna_solo_alle_connessioni_del_tenant_dell_evento() -> None:
     hub = realtime.Hub(TuttoConsentito())
     ws_a, ws_b = WebSocketFinto(), WebSocketFinto()
     for ws, t in ((ws_a, a), (ws_b, b)):
-        c = hub.aggiungi(cast(WebSocket, ws), realtime.Sessione(uuid.uuid4().hex, t))
+        c = hub.aggiungi(cast(WebSocket, ws), realtime.Sessione(uuid.uuid4().hex, t, da_ticket=False))
         c.ambiti["tenant"] = 0
     ev = realtime.Evento(1, a, "tenant", "prenotazione.confermata", uuid.uuid4(), 1, T0)
 

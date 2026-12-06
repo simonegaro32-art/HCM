@@ -337,7 +337,7 @@ def apri_ws_e_agisci(amb: Ambiente, ticket: str, account_id: uuid.UUID, azione: 
     """Apre un WebSocket dell'account, esegue l'azione, e verifica che la sessione sia revocata."""
     ambito = f"account:{account_id}"
     with amb.client.websocket_connect(
-        f"/api/v1/ws?ticket={ticket}", headers={"origin": "https://hub.prova"}
+        "/api/v1/ws", headers={"origin": "https://hub.prova", "Authorization": f"Bearer {ticket}"}
     ) as ws:
         ws.send_json({"tipo": "subscribe", "ambito": ambito})
         assert ws.receive_json()["kind"] == "subscribed", "positivo: la connessione era aperta"

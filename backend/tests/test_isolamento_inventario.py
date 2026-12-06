@@ -30,6 +30,7 @@ ATTESE = {
     "credential",
     "delegation",
     "permission_exception",
+    "session",
     "site",
     "tec_allegato",
     "tec_indice_allegato",

@@ -605,7 +605,7 @@ class ServizioAccount:
         return bool(sedi) and all(permessi.consentito(attore, chiave, s) for s in sedi)
 
     async def _attore(self, conn: AsyncConnection, sessione: Sessione) -> Attore:
-        attore = await identita.carica_attore(conn, sessione)
+        attore = await identita.carica_attore(conn, sessione, self.orologio())
         if attore is None:
             # Account assente, non attivo, di altra azienda o con revisione diversa: stessa risposta. L'audit
             # (`sessione_non_valida`) usa l'attore del ticket, marcato non verificato.

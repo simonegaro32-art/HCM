@@ -1,35 +1,35 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-03 ~17:35 (Roma), sessione cloud Claude Code (M03: ondata 1 chiusa: W-ARC-005, W-SEC-002, W-SEC-001, W-LIF-007 unite; DEC-27…33). Record di M03: `docs/m03/README.md`; di M02: `docs/m02/README.md`.
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…33). Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-06 ~06:25 (Roma), sessione cloud Claude Code (M03 ondata 2: W-SEC-003 in PR #63 approvata, W-SEC-004 in PR propria approvata; lavoro in pausa alle 8:00 su richiesta del titolare).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…35). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-SEC-003             # ondata 2 di M03; ondata 1 chiusa
+work_key: W-SEC-004             # ondata 2 di M03
 milestone: M03
-baseline_commit: 7187fa8     # main dopo PR #61
-branch: null                 # ogni W su un branch dedicato claude/w-...
-worktree: null
-requirements: [REQ-SEC-003]
-acceptance: []
-implementation_state: NOT_STARTED
-verification_state: NOT_RUN
-last_verified_commit: 7187fa8   # ci-ok verde su PR #61
-changed_files: [HANDOFF.md]
+baseline_commit: 8152798     # main dopo PR #64
+branch: claude/w-sec-004-sessioni   # sopra claude/w-sec-003-accesso (PR #63)
+worktree: .claude/worktrees/w-sec-004
+requirements: [REQ-SEC-003, REQ-SEC-004]
+acceptance: [CA-SEC-003-01, CA-SEC-004-01]
+implementation_state: IN_REVIEW
+verification_state: NOT_RUN     # esiti locali verdi (739 test backend); manca ci-ok; al massimo PASS parziale (TBD-09, TBD-22, TBD-25)
+last_verified_commit: 8152798
+changed_files: [backend/*, frontend/src/api/*, mobile/src/auth/*, packages/api-types/*, docs/m03/README.md, docs/DECISIONI.md, infrastructure/compose/*, HANDOFF.md]
 checks:
-  executed: ["W-ARC-005 PR #54, W-SEC-002 PR #58, W-SEC-001 PR #60, W-LIF-007 PR #61: ci-ok verde e revisione indipendente domain-architect (W-LIF-007 solo prove)", "prova a secco difetto RLS M03: PR #55 rossa, chiusa senza unire"]
-  not_run: [prova su telefono Android fisico (il titolare non ne ha uno), staging (DEC-17), revoca WebSocket fra repliche (W-SEC-004)]
-  failed: []
-blocking_tbd: []   # TBD-22 aperto: valori provvisori restrittivi, verifiche al massimo PASS parziale
-open_decisions: ["deny di sede che resta quando la sede viene tolta al bersaglio (chiesta al titolare il 2026-12-03, consigliata: resta; implementato così) → DEC-34"]
-deadlines: ["2026-12-20: scadono le 5 eccezioni npm audit dell'app (project/npm_audit_eccezioni.toml): aggiornare Expo tra il 4 e il 20 dicembre (promemoria il 14/12)"]
+  executed: ["W-SEC-003 (PR #63): revisione indipendente OK (login incluso, DEC-35); ci-ok verde su tutto tranne android-build", "W-SEC-004: due revisioni indipendenti, esito OK; controlli locali verdi", "eccezione cross-spawn GHSA-m6qr (PR #64) unita"]
+  not_run: [ci-ok su W-SEC-004, prove su browser e dispositivo reali, revoca WS fra repliche in processi separati, staging (DEC-17)]
+  failed: ["android-build su PR #63: nuovo avviso npm GHSA-w3gc-668g-rf8f su cross-spawn (solo build mobile), serve eccezione con scadenza approvata dal titolare (scheda inviata il 2026-12-06)"]
+blocking_tbd: []   # TBD-09/22/11/25 provvisori restrittivi, non bloccanti
+open_decisions: ["W-SEC-005: forma della richiesta di recupero accesso (codice azienda + email?), scheda 2026-12-06"]
+deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn, minimatch): aggiornare Expo tra il 12 e il 20 dicembre"]
 uso:
   modello: non registrato
   sessioni: 1 (thread M03)
   run_ci: non misurati
-  limite_raggiunto: si   # una volta, limite delle 5 ore, ripreso dopo il reset
+  limite_raggiunto: si   # pause del 2026-12-04 per fine utilizzo; minuti GitHub Actions finiti, repo reso pubblico dal titolare
   token: non misurati
-next_action: "Ondata 2: W-SEC-003 (login e password), poi W-SEC-004, W-SEC-006, W-SEC-005: hcm-plan, backend-data in worktree, revisione domain-architect, PR, ci-ok verde, merge. Residui per W in docs/m03/README.md."
+next_action: "PAUSA: riprendere solo al segnale del titolare. Poi: se approvata, PR con l'eccezione GHSA-w3gc-668g-rf8f; unire #63 con ci-ok verde; fare merge di main nel branch di W-SEC-004, ribasare la PR su main e unirla con ci-ok verde; poi W-SEC-006 e W-SEC-005."
 ```
 
 ## Stato M01

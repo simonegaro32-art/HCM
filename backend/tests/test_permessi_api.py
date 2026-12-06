@@ -84,7 +84,7 @@ def attore_db(env: Env, az: Azienda, account_id: uuid.UUID) -> Attore | None:
     """Attore come lo ricarica il server (ruolo applicativo, RLS), con la revisione corrente."""
     revisione = riga(env.owner, az, "SELECT auth_revision FROM account WHERE id = %s", account_id)
     assert revisione is not None
-    sessione = realtime.Sessione(uuid.uuid4().hex, az.id, account_id, int(revisione[0]))
+    sessione = realtime.Sessione(uuid.uuid4().hex, az.id, account_id, int(revisione[0]), da_ticket=False)
 
     async def carica() -> Attore | None:
         engine = db.make_engine(env.dsn)
@@ -601,7 +601,9 @@ def test_ambiti_ws_ed_eventi_secondo_la_grammatica_dei_permessi(env: Env) -> Non
             r = env.client.get("/api/v1/eventi", params={"ambito": ambito, "dopo": 0}, headers=h)
             assert r.status_code == atteso, (ambito, r.text)
             ticket = h["Authorization"].removeprefix("Bearer ")
-            with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE) as ws:
+            with env.client.websocket_connect(
+                "/api/v1/ws", headers={**ORIGINE, "Authorization": f"Bearer {ticket}"}
+            ) as ws:
                 ws.send_json({"tipo": "subscribe", "ambito": ambito})
                 esito = ws.receive_json()
                 assert (esito["kind"] == "subscribed") == (atteso == 200), (ambito, esito)
@@ -616,7 +618,9 @@ def test_ambito_tenant_solo_al_direttore_con_tutte_le_sedi(env: Env) -> None:
         r = env.client.get("/api/v1/eventi", params={"ambito": "tenant", "dopo": 0}, headers=h)
         assert r.status_code == atteso, r.text
         ticket = h["Authorization"].removeprefix("Bearer ")
-        with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE) as ws:
+        with env.client.websocket_connect(
+            "/api/v1/ws", headers={**ORIGINE, "Authorization": f"Bearer {ticket}"}
+        ) as ws:
             ws.send_json({"tipo": "subscribe", "ambito": "tenant"})
             assert (ws.receive_json()["kind"] == "subscribed") == (atteso == 200)
 
@@ -627,7 +631,9 @@ def test_revoca_della_sede_chiude_il_websocket_e_il_recupero_e_i_vecchi_ticket(e
     amm, ha = env.utente(az, A, [az.s1, az.s2])
     ticket = ha["Authorization"].removeprefix("Bearer ")
     proprio, sede = f"account:{amm}", f"site:{az.s1}"
-    with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE) as ws:
+    with env.client.websocket_connect(
+        "/api/v1/ws", headers={**ORIGINE, "Authorization": f"Bearer {ticket}"}
+    ) as ws:
         for ambito in (sede, proprio):
             ws.send_json({"tipo": "subscribe", "ambito": ambito})
             assert ws.receive_json() == {"kind": "subscribed", "ambito": ambito}
@@ -651,7 +657,9 @@ def test_revoca_della_sede_chiude_il_websocket_e_il_recupero_e_i_vecchi_ticket(e
         == 200
     )
     with pytest.raises(Exception):  # noqa: B017 (vecchio ticket: connessione rifiutata)
-        with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE):
+        with env.client.websocket_connect(
+            "/api/v1/ws", headers={**ORIGINE, "Authorization": f"Bearer {ticket}"}
+        ):
             pass
 
 
@@ -892,14 +900,18 @@ def test_dopo_un_deny_la_connessione_con_il_vecchio_ticket_si_chiude(env: Env) -
     amm, ha = env.utente(az, A, [az.s1])
     ticket = ha["Authorization"].removeprefix("Bearer ")
     sede = f"site:{az.s1}"
-    with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE) as ws:
+    with env.client.websocket_connect(
+        "/api/v1/ws", headers={**ORIGINE, "Authorization": f"Bearer {ticket}"}
+    ) as ws:
         ws.send_json({"tipo": "subscribe", "ambito": sede})
         assert ws.receive_json() == {"kind": "subscribed", "ambito": sede}
         assert sostituisci(env, az, hd, amm, "eccezioni", [deny(CH, az.s1)]).status_code == 200
         assert ws.receive_json() == {"kind": "session_revoked"}
         pubblica(env, evento(az, sede, 1))  # nessun evento arriva piu a questa connessione
     with pytest.raises(Exception):  # noqa: B017 (vecchio ticket: connessione rifiutata)
-        with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE):
+        with env.client.websocket_connect(
+            "/api/v1/ws", headers={**ORIGINE, "Authorization": f"Bearer {ticket}"}
+        ):
             pass
 
 
@@ -924,7 +936,9 @@ def test_gara_riduzione_fra_controllo_e_aggiunta_dell_ambito(env: Env) -> None:
 
     env.auth.consentito = con_gancio  # type: ignore[method-assign]
     try:
-        with env.client.websocket_connect(f"/api/v1/ws?ticket={ticket}", headers=ORIGINE) as ws:
+        with env.client.websocket_connect(
+            "/api/v1/ws", headers={**ORIGINE, "Authorization": f"Bearer {ticket}"}
+        ) as ws:
             ws.send_json({"tipo": "subscribe", "ambito": sede})
             assert ws.receive_json() == {"kind": "error", "codice": "sottoscrizione_rifiutata"}
             pubblica(env, evento(az, sede, 1))

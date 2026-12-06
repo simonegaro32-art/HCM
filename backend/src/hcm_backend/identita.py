@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -27,6 +28,20 @@ _ATTORE = text(
     "WHERE s.tenant_id = a.tenant_id AND s.account_id = a.id AND s.revoked_at IS NULL), '{}') "
     "FROM account a WHERE a.tenant_id = :t AND a.id = :a"
 )
+# Sessione persistente (W-SEC-004): non revocata, entro la scadenza assoluta, con la stessa `auth_revision`
+# dell'account (JOIN con `account`). Stessa transazione e stesso contesto RLS della rilettura dell'attore.
+_SESSIONE = text(
+    "SELECT s.last_activity_at FROM session s "
+    "JOIN account a ON a.tenant_id = s.tenant_id AND a.id = s.account_id "
+    "JOIN tenant t ON t.id = s.tenant_id AND t.status = 'attivo' "
+    "WHERE s.tenant_id = :t AND s.id = :s AND s.account_id = :a AND s.revoked_at IS NULL "
+    "AND s.absolute_expires_at > :now AND s.auth_revision = a.auth_revision"
+)
+_ATTIVITA = text(
+    "UPDATE session SET last_activity_at = :now "
+    "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL AND last_activity_at < :soglia"
+)
+AGGIORNA_ATTIVITA = timedelta(minutes=5)
 _SEDI_AZIENDA = text("SELECT id FROM site WHERE tenant_id = :t")
 # Eccezioni e deleghe attive (W-SEC-001): rilette a ogni richiesta, nessuna cache.
 _ECCEZIONI = text(
@@ -82,7 +97,41 @@ async def _completa(
     return replace(base, eccezioni=eccezioni, deleghe=deleghe, sedi_azienda=sedi)
 
 
-async def carica_attore(conn: AsyncConnection, sessione: Sessione) -> Attore | None:
+def id_sessione(sessione: Sessione) -> uuid.UUID | None:
+    """Id della sessione persistente (ticket con `s` = `p` + 32 esadecimali), altrimenti None."""
+    if len(sessione.id) != 33 or sessione.id[0] != "p":
+        return None
+    try:
+        return uuid.UUID(hex=sessione.id[1:])
+    except ValueError:
+        return None
+
+
+async def sessione_valida(conn: AsyncConnection, sessione: Sessione, adesso: datetime) -> bool:
+    """Una sessione persistente vale solo se la riga esiste, non e revocata, non e scaduta in assoluto e ha
+    la revisione dell'account. Aggiorna `last_activity_at` al massimo ogni 5 minuti (nessun timeout di
+    inattivita, SEC-POL-010)."""
+    sid = id_sessione(sessione)
+    if sid is None or sessione.account_id is None:
+        return False
+    riga = (
+        await conn.execute(
+            _SESSIONE, {"t": sessione.tenant_id, "s": sid, "a": sessione.account_id, "now": adesso}
+        )
+    ).one_or_none()
+    if riga is None:
+        return False
+    if riga[0] < adesso - AGGIORNA_ATTIVITA:
+        await conn.execute(
+            _ATTIVITA,
+            {"t": sessione.tenant_id, "s": sid, "now": adesso, "soglia": adesso - AGGIORNA_ATTIVITA},
+        )
+    return True
+
+
+async def carica_attore(
+    conn: AsyncConnection, sessione: Sessione, adesso: datetime | None = None
+) -> Attore | None:
     """Attore attivo della sessione, o None (account assente, di altra azienda, non attivo, senza account).
 
     Il contesto tenant deve essere gia impostato dal modulo `contesto` nella stessa transazione: l'account di
@@ -97,6 +146,13 @@ async def carica_attore(conn: AsyncConnection, sessione: Sessione) -> Attore | N
     # Fail closed: una sessione senza revisione, o con revisione diversa dal database, non vale. Una
     # riattivazione (o un cambio di ambiti) invalida cosi i ticket emessi prima (HCM-08 API-006).
     if sessione.auth_revision is None or sessione.auth_revision != riga[2]:
+        return None
+    # Sessione persistente: verifica a ogni richiesta (un ticket senza riga valida non apre nulla). Un ticket
+    # firmato dal server (`da_ticket`) senza id di sessione persistente non vale: fail closed.
+    persistente = id_sessione(sessione) is not None
+    if sessione.da_ticket and not persistente:
+        return None
+    if persistente and not await sessione_valida(conn, sessione, adesso or datetime.now(UTC)):
         return None
     base = Attore(
         sessione.account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]), revisione=int(riga[2])
