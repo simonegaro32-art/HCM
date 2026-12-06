@@ -163,8 +163,29 @@ class ServizioSicurezza:
         parametri["sedi"] = sorted(sedi)
         return ["scope_site_id = ANY(:sedi)"]  # un evento senza sede non e di nessuna sede: non si vede
 
-    async def _consultazione(self, conn: AsyncConnection, attore: Attore, oggetto: str) -> None:
-        evento = evento_audit(attore, A_CONSULTAZIONE, "consentito", None, set(), oggetto=oggetto)
+    async def verifica_direzione(self, sessione: Sessione, azione: str, tipo_target: str = "") -> None:
+        """Controllo di ruolo PRIMA della validazione dei parametri (dipendenza della rotta): A e O ricevono
+        403 con audit anche con una query o un corpo malformati (nessun 422 che nasconda la negazione)."""
+        async with (
+            registra_negazioni(self.registro, sessione, azione, tipo_target=tipo_target),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            await self._direzione(conn, sessione)
+
+    async def _consultazione(
+        self, conn: AsyncConnection, attore: Attore, oggetto: str, cercato: uuid.UUID | None = None
+    ) -> None:
+        """Meta-audit della consultazione; per la ricerca puntuale su un attore (D4) il bersaglio e l'account
+        cercato (`target_type = account`)."""
+        evento = evento_audit(
+            attore,
+            A_CONSULTAZIONE,
+            "consentito",
+            cercato,
+            set(),
+            oggetto=oggetto,
+            tipo="account" if cercato is not None else "",
+        )
         if evento is not None:
             await self.registro.registra(evento, conn)
 
@@ -226,7 +247,9 @@ class ServizioSicurezza:
                     parametri,
                 )
             ).all()
-            await self._consultazione(conn, attore, "eventi" if attore_ref is None else "eventi_per_attore")
+            await self._consultazione(
+                conn, attore, "eventi" if attore_ref is None else "eventi_per_attore", attore_ref
+            )
         pagina = righe[:limite]
         return PaginaEventiAudit(
             items=[EventoAuditPubblico(**r._mapping) for r in pagina],
@@ -290,7 +313,8 @@ class ServizioSicurezza:
                 )
             ).one_or_none()
             if riga is None:
-                raise NonTrovato  # nessun motivo: indistinguibile da un id di un'altra azienda
+                # stessa risposta per id assente, altra azienda o fuori ambito; il motivo serve solo all'audit
+                raise NonTrovato("avviso_non_disponibile", avviso_id)
             if riga[0] != "aperto":
                 raise TransizioneNonValida("avviso_gia_risolto", avviso_id)
             await conn.execute(

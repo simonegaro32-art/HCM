@@ -164,10 +164,24 @@ def test_sul_mismatch_solo_l_audit_nel_tenant_dell_identita_e_niente_dell_altra_
     assert ra[0][0] == len(risposte) and rb[0][0] == 0
 
 
+CONTROLLI_DI_RUOLO = frozenset({"solo_direzione_consulta", "solo_direzione_risolve"})
+
+
 def test_ogni_rotta_con_tenant_usa_la_dipendenza_unica(env: Env) -> None:
     for rotta in rotte_tenant(env):
-        nomi = [d.call.__name__ for d in rotta.dependant.dependencies if d.call is not None]
-        assert nomi == ["sessione_tenant"], (rotta.path, nomi)
+        dipendenze = [d for d in rotta.dependant.dependencies if d.call is not None]
+        nomi = [d.call.__name__ for d in dipendenze if d.call is not None]
+        # W-SEC-009: le rotte di sicurezza hanno in piu un controllo di ruolo (403 prima della validazione dei
+        # parametri); il controllo non legge il percorso e usa a sua volta SOLO `sessione_tenant`.
+        assert nomi in (["sessione_tenant"], [*CONTROLLI_DI_RUOLO.intersection(nomi), "sessione_tenant"]), (
+            rotta.path,
+            nomi,
+        )
+        for d in dipendenze:
+            if d.call is not None and d.call.__name__ in CONTROLLI_DI_RUOLO:
+                interne = [x.call.__name__ for x in d.dependencies if x.call is not None]
+                assert interne == ["sessione_tenant"], (rotta.path, interne)
+                assert not d.path_params, rotta.path
         # Nessun parametro del gestore e chiamato tenant_id: solo la dipendenza lo dichiara.
         propri = {p.name for p in rotta.dependant.path_params}
         assert "tenant_id" not in propri, rotta.path

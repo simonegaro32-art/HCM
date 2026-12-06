@@ -15,9 +15,9 @@ Regole (VALORI PROVVISORI, da confermare dal titolare; soglie da calibrare, TBD-
   15 minuti.
 
 Raggruppamento dei duplicati: un avviso per regola, soggetto e ora (`dedup_key`); gli eventi successivi dello
-stesso gruppo aumentano `occurrences` finche l'avviso e aperto. Un avviso risolto non si riapre: gli eventi
-della stessa ora non ne creano un altro (il prossimo gruppo e quello dell'ora successiva). Risolvere un avviso
-non toglie alcun blocco tecnico (limitazione dei tentativi): sono cose separate.
+stesso gruppo aumentano `occurrences` finche l'avviso e aperto. Un avviso risolto non si riapre e non silenzia
+il gruppo: il prossimo evento della stessa ora ne apre uno nuovo (indice unico parziale sugli aperti).
+Risolvere un avviso non toglie alcun blocco tecnico (limitazione dei tentativi): sono cose separate.
 """
 
 from __future__ import annotations
@@ -59,11 +59,10 @@ _CREA = text(
     "event_ref) "
     "VALUES (:t, :regola, :gravita, "
     "coalesce(CAST(:soggetto AS text), 'nessuno') || ':' || "
-    "to_char(date_trunc('hour', clock_timestamp()), 'YYYYMMDDHH24'), "
+    "to_char(date_trunc('hour', clock_timestamp() AT TIME ZONE 'UTC'), 'YYYYMMDDHH24'), "
     ":soggetto_uuid, :sede, :evento) "
-    "ON CONFLICT (tenant_id, rule_code, dedup_key) DO UPDATE "
-    "SET occurrences = security_alert.occurrences + 1, last_seen_at = clock_timestamp() "
-    "WHERE security_alert.state = 'aperto'"
+    "ON CONFLICT (tenant_id, rule_code, dedup_key) WHERE state = 'aperto' DO UPDATE "
+    "SET occurrences = security_alert.occurrences + 1, last_seen_at = clock_timestamp()"
 )
 _CONTA_NEGATI = text(
     "SELECT count(*) FROM security_audit_event WHERE tenant_id = :t AND actor_ref = :a "

@@ -19,9 +19,12 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 1 | W-SEC-002 Account | #57 | IMPLEMENTED (PR #58, unita dall'agente) | Verifica parziale: NOT_RUN per la modifica dei permessi (TV-SEC-002, ora coperta da W-SEC-001 in IN_REVIEW) e per visite impattate e proposta di gestione (SV-12 completo, M06). Revisione indipendente: rilievi corretti (sotto) |
 | 1 | W-SEC-001 RBAC e permessi individuali | #59 | IMPLEMENTED (PR #60, unita dall'agente) | Verifica parziale: TBD-22 aperto, al massimo PASS parziale di TV-SEC-001. Residui nella sezione dedicata |
 | 1 | W-LIF-007 Ruoli e autorizzazioni | — | IMPLEMENTED (branch `claude/w-lif-007-ruoli`, nessuna PR) | IN_REVIEW / NOT_RUN finché non gira la CI; TBD-22 aperto: al massimo PASS parziale di TV-LIF-007 |
-| 2 | W-SEC-003 Accesso | — | IN_REVIEW (branch `claude/w-sec-003-accesso`, nessuna PR): login con codice azienda incluso (DEC-35) | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
-| 2 | W-SEC-004, W-SEC-006, W-SEC-005 | — | NOT_STARTED | NOT_RUN |
-| 3 | W-SEC-009, W-LIF-008, W-HIS-001 | — | NOT_STARTED | NOT_RUN |
+| 2 | W-SEC-003 Accesso | — | IMPLEMENTED (PR #63, unita): login con codice azienda incluso (DEC-35) | Verifica parziale come nella sezione dedicata (residui elencati) |
+| 2 | W-SEC-004 Sessioni | — | IMPLEMENTED (PR #65, unita) | Verifica parziale come nella sezione dedicata (residui elencati) |
+| 2 | W-SEC-006 Sessioni di altri account | — | IMPLEMENTED (PR #67, unita) | Verifica parziale come nella sezione dedicata (residui elencati) |
+| 2 | W-SEC-005 Recupero accesso | — | NOT_STARTED (attende la scelta del titolare sul recupero dell'accesso) | NOT_RUN |
+| 3 | W-SEC-009 Registro di sicurezza e alert | — | IN_REVIEW (branch `claude/w-sec-009-audit`, nessuna PR) | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
+| 3 | W-LIF-008, W-HIS-001 | — | NOT_STARTED | NOT_RUN |
 | 4 | W-HUB-016 | — | NOT_STARTED | NOT_RUN |
 | 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | — | NOT_STARTED (decisioni DEC-28…30 prese) | NOT_RUN |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
@@ -534,7 +537,7 @@ REQ-SEC-006, CA-SEC-006-01 (HCM-02:1155-1160), TV-SEC-006 (HCM-14:481), ST-07 (H
 
 Registro di sicurezza su database (append-only, per azienda) e alert deterministici. REQ-SEC-009, CA-SEC-009-01, SEC-POL-020/021, PER-060, API-024. Migrazione `0012_audit_sicurezza`.
 
-### Valori PROVVISORI da confermare dal titolare (D2-D6)
+### Valori PROVVISORI da confermare dal titolare (D2-D8)
 | Id | Valore adottato | Nota |
 |---|---|---|
 | D2 | Alert informativo `permessi_modificati` su ogni cambio RIUSCITO di eccezioni, deleghe (concessione e revoca), raggruppato per account bersaglio e ora | Può essere rumoroso; soglia e raggruppamento da calibrare (TBD-11/22) |
@@ -542,6 +545,8 @@ Registro di sicurezza su database (append-only, per azienda) e alert determinist
 | D4 | Il filtro per `actor_ref` è ammesso come ricerca puntuale; nessun aggregato né classifica per persona; ogni consultazione è registrata (`audit.consultazione`, con `object_code = eventi_per_attore` se si filtra per attore) | SEC-POL-020: nessuna sorveglianza del personale |
 | D5 | Nessun IP né origine memorizzati: solo `client_kind` | L'origine resta fuori dal registro |
 | D6 | Nessuna conservazione né cancellazione in M03 (TBD-13); il percorso di purga sarà autorizzato con W-SEC-008 | Il registro cresce senza limite finché non c'è la regola di conservazione |
+| D7 | Audit di NEGAZIONE best effort: se la scrittura fallisce la risposta non cambia (mai un 500), si conta e si logga solo la classe dell'errore; l'audit di successo resta fail closed | Scarto da INF-023 (audit completo): da confermare dal titolare |
+| D8 | Rifiuti per limitazione dei tentativi (`troppi_tentativi`): al massimo UN evento per azienda, azione e soggetto ogni 10 minuti (le credenziali errate prima della soglia restano singole) | Evita la crescita illimitata di un registro immutabile da parte di un attaccante non autenticato; perde il numero dei rifiuti oltre il primo e l'attribuzione per chiave di limitazione (l'origine non si registra, D5). Due richieste concorrenti possono scrivere due righe |
 | Altri | Periodo di consultazione obbligatorio, al massimo 31 giorni; pagina massima 100; codici di risoluzione `verificato_nessuna_azione`, `misura_adottata`, `falso_positivo`; soglie 10 negazioni / 20 accessi falliti in 15 minuti | Tutti provvisori |
 
 ### Cosa è stato fatto
@@ -553,7 +558,7 @@ Registro di sicurezza su database (append-only, per azienda) e alert determinist
 - **Stallo**: `ripeti_su_stallo` ripete solo la transazione (audit compreso); la notifica sta fuori, una sola volta. Chiude il vincolo lasciato da W-SEC-006.
 - **Mismatch del tenant nel percorso** (DEC-31): ora è un evento `negato` / `tenant_diverso` nel registro dell'azienda dell'identità (mai in quella del percorso).
 
-### Deviazione dichiarata: audit di negazione best effort
+### Audit di negazione best effort (D7, da confermare)
 Una negazione che non riesce a scriversi non cambia la risposta (mai un 500, per non trasformare un errore del registro in un oracolo): si incrementa il contatore `AUDIT_SCRITTURA_FALLITA` e si registra nel log solo la classe dell'errore. L'audit di successo invece è fail closed. Senza database (`RegistroSenzaDatabase`) si conta `AUDIT_NON_REGISTRATO`.
 
 ### Scarto con la baseline
@@ -565,12 +570,14 @@ HCM-07 riporta `security_alert` con una `T?` non risolta: la forma della tabella
 - `test_account_audit_negazioni.py`: la spia accetta la firma asincrona, verifica che la negazione non usi la transazione annullata e controlla la riga vera sul database.
 - `test_autenticazione_servizio.py::test_audit_e_log_senza_credenziali...`: aggiunta la scansione delle righe scritte su `security_audit_event`.
 - `test_tenant_percorso.py` (nuovo caso di mismatch nella lista ammessa) e `test_tenant_ast.py` (regola 6 per `audit.py`); marcatori della testa 0011 → 0012 e inventario delle tabelle.
+- `test_tenant_percorso.py::test_ogni_rotta_con_tenant_usa_la_dipendenza_unica`: ammesso, solo per le due dipendenze di ruolo delle rotte di sicurezza, un controllo in più davanti a `sessione_tenant`, che a sua volta deve usare solo `sessione_tenant` e nessun parametro di percorso (prima: elenco esattamente `["sessione_tenant"]`).
+- Revisione indipendente: 404 su avviso ignoto o fuori ambito ora lascia un evento (`avviso_non_disponibile`); avviso risolto non silenzia più il gruppo (indice unico parziale sugli aperti, nuovo avviso nella stessa ora); A e O con parametri malformati ricevono 403 con audit (controllo di ruolo prima della validazione); `tenant_diverso` con `attore_verificato` falso; ricerca per attore con bersaglio l'account cercato; chiave oraria in UTC; logout col solo refresh con attore e soggetto.
 - Le fixture di audit (`CatturaAudit`, `Banco`) scrivono anche sul database reale con lo stesso `RegistroAuditDb` di produzione.
 
 ### Prove eseguite in locale (PostgreSQL 16 e RabbitMQ locali, ruolo applicativo reale, `HCM_DB_REQUIRED=1`, `HCM_BROKER_REQUIRED=1`)
 - Migrazione: `test_migrazione_0012.py` (RLS, privilegi effettivi, isolamento, immutabilità per applicativo e proprietario, CHECK sui codici, trigger degli avvisi, placeholder, downgrade e upgrade con righe).
 - API: `test_sicurezza_api.py` (CA-SEC-009-01 end to end, 404 uniforme del tenant diverso, matrice D/A/O e delega GDPR, mandato pieno e parziale, filtri, 19 filtri malformati, paginazione, soglie 9/10 e 19/20, finestra di 15 minuti, risoluzione, fallimento dell'audit di successo che annulla il fatto, fallimento dell'audit di negazione che non cambia la risposta).
-- Stallo: `test_sicurezza_stallo.py` (1 stallo: una riga e una notifica; 5 stalli: nessuna riga di successo né di negazione né notifica, per i quattro percorsi; verifica strutturale che la notifica sta fuori dalla ripetizione) e `test_sicurezza_registro_struttura.py` (nessun registro su log, ogni `registra` attesa).
+- Stallo: `test_sicurezza_stallo.py`. Lo stallo è SIMULATO iniettando un `DBAPIError` 40P01 in `registra` dopo la scrittura vera dell'audit, non con un deadlock reale fra due transazioni (la prova di concorrenza reale resta quella di W-SEC-006). Casi: 1 stallo: una riga e una notifica; 5 stalli: nessuna riga di successo né di negazione né notifica, per i quattro percorsi; verifica strutturale che la notifica sta fuori dalla ripetizione) e `test_sicurezza_registro_struttura.py` (nessun registro su log, ogni `registra` attesa).
 - Esiti: suite backend 848 passed (0 skipped, 0 failed, 262 s); `tests/rls` 17 passed; `tests/harness` 118 passed; ruff check e format, mypy strict, `openapi --check` puliti; frontend `tsc --noEmit` e `npm test` (12) verdi; `check_baseline.sh` OK.
 
 ### Analisi di rollback della migrazione 0012
@@ -587,3 +594,5 @@ HCM-07 riporta `security_alert` con una `T?` non risolta: la forma della tabella
 | Dispositivi, offline, wipe | W-APP-011 / W-SEC-007 |
 | Privacy dell'interessato | W-SEC-011 |
 | Catena di hash | Non pianificata |
+| Crescita del registro (D8) | Aggregati i rifiuti già limitati; restano un evento per credenziali errate prima della soglia e uno per ogni richiesta autenticata. Conservazione e purga: W-SEC-008 / TBD-13 |
+| Costo della dipendenza di ruolo | Le rotte di sicurezza fanno una transazione in più (controllo di ruolo prima della validazione): accettato, da rivedere se diventa un collo di bottiglia |

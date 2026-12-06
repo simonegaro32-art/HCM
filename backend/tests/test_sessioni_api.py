@@ -624,6 +624,15 @@ def test_logout_col_solo_refresh_vale_per_digest_corrente_o_precedente(amb: Amb,
     assert amb.client.post("/api/v1/auth/logout", json={"refresh_token": t1}).status_code == 204
     assert amb.sessioni_db(az)[0][1] == "logout"
     assert t2
+    # W-SEC-009: il logout col solo refresh ha attore e soggetto (account ricavato dalla riga di sessione)
+    with psycopg.connect(amb.banco.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        ev = c.execute(
+            "SELECT actor_kind, actor_ref, subject_account_ref, target_type, target_ref "
+            "FROM security_audit_event WHERE action_code = 'auth.logout' AND outcome = 'consentito'"
+        ).fetchall()
+        sessione, account = c.execute("SELECT id, account_id FROM session").fetchone()  # type: ignore[misc]
+    assert ev == [("account", account, account, "session", sessione)]
 
 
 def test_nessun_segreto_in_log_e_audit(amb: Amb, az: Azienda) -> None:

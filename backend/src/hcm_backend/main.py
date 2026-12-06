@@ -505,8 +505,10 @@ def create_app(
         """Audit di una richiesta con tenant del percorso diverso o malformato (404 uniforme).
 
         Si scrive nel tenant dell'IDENTITA (mai in quello del percorso: l'altra azienda non vede ne riceve
-        nulla) con una transazione breve; unica istruzione: l'INSERT dell'evento e dell'alert, senza leggere
-        nulla dell'altra azienda. Se la scrittura fallisce la risposta resta il 404 uniforme."""
+        nulla) con una transazione breve: l'INSERT dell'evento e la valutazione degli alert (che legge solo il
+        registro dell'azienda dell'identita), senza leggere nulla dell'altra azienda. Se la scrittura
+        fallisce la risposta resta il 404 uniforme. L'account dell'attore NON si rilegge dal database
+        (l'identita e quella del ticket): `attore_verificato` e falso."""
         operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
         await registro.registra(
             audit.EventoAudit(
@@ -518,6 +520,7 @@ def create_app(
                 outcome="negato",
                 correlation_id=osservabilita.correlazione_corrente() or "",
                 reason_code="tenant_diverso",
+                attore_verificato=False,
             )
         )
 
@@ -878,11 +881,20 @@ def create_app(
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
         return servizio_sicurezza
 
+    # Il ruolo si controlla in una dipendenza, che FastAPI risolve PRIMA di validare query e corpo:
+    # A e O ricevono 403 con audit anche con parametri malformati, mai un 422 che nasconda la negazione.
+    async def solo_direzione_consulta(sessione: realtime.Sessione = identita_tenant) -> None:
+        await sicurezza_o_503().verifica_direzione(sessione, sicurezza.A_CONSULTAZIONE)
+
+    async def solo_direzione_risolve(sessione: realtime.Sessione = identita_tenant) -> None:
+        await sicurezza_o_503().verifica_direzione(sessione, sicurezza.A_RISOLVI, "alert")
+
     @app.get(
         "/api/v1/tenants/{tenant_id}/security/audit",
         response_model=sicurezza.PaginaEventiAudit,
         tags=["sicurezza"],
         operation_id="sicurezza_audit_elenco",
+        dependencies=[Depends(solo_direzione_consulta)],
         responses=ERRORI_LETTURA,
     )
     async def sicurezza_audit_elenco(
@@ -919,6 +931,7 @@ def create_app(
         response_model=sicurezza.PaginaAvvisi,
         tags=["sicurezza"],
         operation_id="sicurezza_avvisi_elenco",
+        dependencies=[Depends(solo_direzione_consulta)],
         responses=ERRORI_LETTURA,
     )
     async def sicurezza_avvisi_elenco(
@@ -935,6 +948,7 @@ def create_app(
         response_model=sicurezza.AvvisoPubblico,
         tags=["sicurezza"],
         operation_id="sicurezza_avviso_risolvi",
+        dependencies=[Depends(solo_direzione_risolve)],
         responses=ERRORI_RISOLVI,
     )
     async def sicurezza_avviso_risolvi(

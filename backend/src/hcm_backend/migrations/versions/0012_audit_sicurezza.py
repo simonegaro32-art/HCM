@@ -14,8 +14,10 @@ Tabelle (entrambe tenant-scoped: `tenant_id NOT NULL`, FK verso `tenant`, RLS ab
   poter registrare anche un riferimento inesistente (id scelto dal client) senza perdere l'evento.
   Gli eventi non attribuibili (login con codice azienda ignoto o disattivato) stanno sotto l'azienda
   segnaposto di 0010, che nessuna Direzione puo leggere (nessun contesto reale coincide col suo id).
-- `security_alert`: un avviso deterministico. `UNIQUE (tenant_id, rule_code, dedup_key)` raggruppa i
-  duplicati (contatore `occurrences`). FK composta `(tenant_id, event_ref)` verso l'evento che l'ha generato.
+- `security_alert`: un avviso deterministico. indice unico PARZIALE su `(tenant_id, rule_code,
+  dedup_key) WHERE state = 'aperto'` raggruppa i duplicati (contatore `occurrences`); un avviso risolto non
+  silenzia il gruppo: il prossimo evento della stessa ora ne apre uno nuovo.
+  FK composta `(tenant_id, event_ref)` verso l'evento che l'ha generato.
 
 Immutabilita (SEC-POL-020: nessuna modifica diretta ne cancellazione libera):
 - il runtime ha solo SELECT e INSERT (a colonne) sull'evento; nessun UPDATE, DELETE, TRUNCATE;
@@ -109,7 +111,6 @@ def upgrade() -> None:
             resolved_by uuid,
             resolution_code text CHECK (resolution_code IN {RISOLUZIONI}),
             CONSTRAINT security_alert_tenant_id_id_key UNIQUE (tenant_id, id),
-            CONSTRAINT security_alert_dedup_key UNIQUE (tenant_id, rule_code, dedup_key),
             CONSTRAINT security_alert_event_fk FOREIGN KEY (tenant_id, event_ref)
                 REFERENCES security_audit_event (tenant_id, id),
             CONSTRAINT security_alert_resolved_by_fk FOREIGN KEY (tenant_id, resolved_by)
@@ -148,6 +149,10 @@ def upgrade() -> None:
     op.execute(
         "CREATE INDEX security_audit_event_soggetto_idx ON security_audit_event "
         "(tenant_id, subject_account_ref, action_code, occurred_at) WHERE subject_account_ref IS NOT NULL"
+    )
+    op.execute(
+        "CREATE UNIQUE INDEX security_alert_dedup_aperto ON security_alert "
+        "(tenant_id, rule_code, dedup_key) WHERE state = 'aperto'"
     )
     op.execute(
         "CREATE INDEX security_alert_stato_idx ON security_alert "

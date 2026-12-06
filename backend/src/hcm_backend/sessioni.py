@@ -190,7 +190,7 @@ _RUOTA = text(
 )
 _REVOCA = text(
     "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
-    "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL"
+    "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL RETURNING account_id"
 )
 _INSERISCI = text(
     "INSERT INTO session (id, tenant_id, account_id, client_kind, device_label, auth_revision, "
@@ -200,7 +200,7 @@ _INSERISCI = text(
 _REVOCA_CON_DIGEST = text(
     "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
     "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL "
-    "AND (refresh_digest = :d OR previous_refresh_digest = :d)"
+    "AND (refresh_digest = :d OR previous_refresh_digest = :d) RETURNING account_id"
 )
 _ELENCO = text(
     "SELECT s.id, s.client_kind, s.device_label, s.issued_at, s.last_activity_at, s.absolute_expires_at "
@@ -537,17 +537,20 @@ class ServizioSessioni:
                 {"t": tenant_id, "s": sid, "now": self.orologio(), "motivo": motivo, "by": account_id}
                 | ({} if digest is None else {"d": digest}),
             )
-            if r.rowcount:
+            chiusa = r.first()
+            if chiusa is not None:
+                # l'account si ricava dalla riga della sessione, nella stessa transazione: anche il logout col
+                # solo refresh ha attore e soggetto (il possessore del refresh e l'account della sessione)
                 await self._audit(
                     A_LOGOUT,
                     "consentito",
                     tenant_id,
-                    account_id,
+                    account_id or chiusa[0],
                     oggetto="session",
                     conn=conn,
                     sessione_id=sid,
                 )
-        if r.rowcount:
+        if chiusa is not None:
             await self._notifica(tenant_id, sid)
 
     async def _valida(self, conn: AsyncConnection, sessione: Sessione) -> identita.Attore:
