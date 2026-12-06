@@ -6,11 +6,14 @@ una revisione diversa da quella dell'account (cambio password, reset, TOTP, sosp
 ambiti)
 lo rende inutilizzabile. Formato `v1.<payload base64url>.<firma base64url>`, firma HMAC-SHA256 con una chiave
 derivata dal segreto d'ambiente (>= 32 byte, mai nel codice) con separazione di dominio. Rotazione: il segreto
-nuovo firma, i precedenti (`HCM_TICKET_CHIAVI_PRECEDENTI`) solo verificano finche i ticket non scadono. Il
-ticket non contiene username, nome o ruolo e non va mai registrato in log, audit o URL.
+nuovo firma, i precedenti (`HCM_TICKET_CHIAVI_PRECEDENTI`) solo verificano. Per i ticket bastano 15 minuti, ma
+la stessa chiave deriva anche il MAC dei refresh token delle sessioni (30 giorni): le chiavi precedenti vanno
+conservate almeno 30 giorni dopo una rotazione, altrimenti le sessioni aperte decadono. Il ticket non
+contiene username, nome o ruolo e non va mai registrato in log, audit o URL.
 
-Provvisorio: sessioni persistenti, cookie, rinnovo e revoca singola arrivano con W-SEC-004; allora il ticket
-diventa il titolo breve di una sessione server. Il ticket NON supera la validita massima di 15 minuti.
+W-SEC-004: il ticket e il titolo breve (15 minuti) di una sessione persistente: `s` e `p` + l'id della
+sessione (32 esadecimali), verificata nel database a ogni richiesta (`identita.carica_attore`: non
+revocata, scadenza assoluta, stessa `auth_revision`). Il ticket NON supera la validita massima di 15 minuti.
 """
 
 from __future__ import annotations
@@ -50,6 +53,11 @@ def _unb64(testo: str) -> bytes:
 class TicketEmesso:
     valore: str
     scade_il: datetime
+    # Sessione persistente (W-SEC-004): refresh token (mostrato una sola volta), identificativo e scadenza
+    # assoluta. Vuoti per un ticket emesso senza sessione (solo prove di unita).
+    refresh: str | None = None
+    sessione_id: uuid.UUID | None = None
+    sessione_scade_il: datetime | None = None
 
 
 class TicketHMAC:
@@ -70,11 +78,19 @@ class TicketHMAC:
     def _mac(self, chiave: bytes, payload: str) -> bytes:
         return hmac.new(chiave, f"{_PREFISSO}.{payload}".encode(), hashlib.sha256).digest()
 
-    def emetti(self, tenant_id: uuid.UUID, account_id: uuid.UUID, revisione: int) -> TicketEmesso:
+    def emetti(
+        self,
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        revisione: int,
+        sessione_id: uuid.UUID | None = None,
+    ) -> TicketEmesso:
+        """Con `sessione_id` il ticket e il titolo breve di una sessione persistente (`s` = `p` + 32
+        esadecimali, verificata nel database a ogni richiesta); senza, un id casuale non persistente."""
         adesso = self._orologio()
         scade = adesso + VALIDITA
         corpo = {
-            "s": secrets.token_hex(8),
+            "s": f"p{sessione_id.hex}" if sessione_id is not None else secrets.token_hex(8),
             "t": str(tenant_id),
             "a": str(account_id),
             "r": revisione,
@@ -105,7 +121,11 @@ class TicketHMAC:
                 return None
             revisione = int(corpo["r"])
             return Sessione(
-                str(corpo["s"]), uuid.UUID(str(corpo["t"])), uuid.UUID(str(corpo["a"])), revisione
+                str(corpo["s"]),
+                uuid.UUID(str(corpo["t"])),
+                uuid.UUID(str(corpo["a"])),
+                revisione,
+                da_ticket=True,
             )
         except (ValueError, KeyError, TypeError, OverflowError):
             return None

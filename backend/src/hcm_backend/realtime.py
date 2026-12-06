@@ -37,6 +37,9 @@ from hcm_backend import contesto, osservabilita
 from hcm_backend.db import sync_url
 
 SCAMBIO = Exchange("hcm.eventi", type="fanout", durable=True)
+# Revoche di sessione fra repliche (W-SEC-004): solo identificativi opachi, mai payload di dominio.
+SCAMBIO_REVOCHE = Exchange("hcm.revoche", type="fanout", durable=True)
+INTERVALLO_RICONTROLLO = 60.0  # secondi: il WebSocket rilegge la propria sessione dal database
 LIMITE_RECUPERO = 500
 
 
@@ -149,16 +152,35 @@ def relay_tutti(
     )
 
 
+def pubblica_revoca(broker_url: str, messaggio: dict[str, str]) -> None:
+    """Pubblica una revoca di sessione sullo scambio fanout, con conferma del broker. Solo id opachi:
+    `t` (azienda), `s` (sessione) oppure `a` (account) con `tranne` (sessione da lasciare)."""
+    # Tentativi e attese brevi: un broker irraggiungibile non deve bloccare la risposta di una revoca.
+    with Connection(broker_url, connect_timeout=2, transport_options={"confirm_publish": True}) as broker:
+        broker.Producer(serializer="json").publish(
+            messaggio,
+            exchange=SCAMBIO_REVOCHE,
+            declare=[SCAMBIO_REVOCHE],
+            retry=True,
+            retry_policy={"max_retries": 1, "interval_start": 0, "interval_step": 0.2, "interval_max": 0.2},
+        )
+
+
 # --- Ricevitore: broker → Hub di questa replica ---------------------------------------------------
 
 
 class Ricevitore(threading.Thread):
     """Consuma lo scambio fanout con una coda esclusiva per replica: ogni replica riceve ogni evento."""
 
-    def __init__(self, broker_url: str, callback: Callable[[dict[str, Any]], None]) -> None:
-        super().__init__(daemon=True, name="hcm-ricevitore-eventi")
+    def __init__(
+        self,
+        broker_url: str,
+        callback: Callable[[dict[str, Any]], None],
+        scambio: Exchange = SCAMBIO,
+    ) -> None:
+        super().__init__(daemon=True, name=f"hcm-ricevitore-{scambio.name}")
         self.broker_url, self.callback = broker_url, callback
-        self.coda = Queue(f"hcm.eventi.{uuid.uuid4().hex}", SCAMBIO, exclusive=True, auto_delete=True)
+        self.coda = Queue(f"{scambio.name}.{uuid.uuid4().hex}", scambio, exclusive=True, auto_delete=True)
         self.pronto = threading.Event()
         self._stop = threading.Event()
 
@@ -202,6 +224,10 @@ class Sessione:
     # Revisione di autenticazione dell'account al momento dell'emissione (W-SEC-002): se nel database e
     # diversa (sospensione, riattivazione, cambio di ambiti) la sessione non vale piu.
     auth_revision: int | None = None
+    # Predefinito VERO (fail closed): una sessione ricavata da un ticket del server richiede la sessione
+    # persistente (W-SEC-004). Solo le sessioni tecniche e gli autenticatori di prova dei test lo dichiarano
+    # esplicitamente False.
+    da_ticket: bool = True
 
 
 class Autorizzazione(Protocol):
@@ -278,16 +304,30 @@ class Hub:
             await self._chiudi(c)
         return len(da_chiudere)
 
-    async def revoca_account(self, tenant_id: uuid.UUID, account_id: uuid.UUID) -> int:
-        """Chiude i WebSocket dell'account (sospensione, disattivazione). Solo di questo tenant e account.
+    async def revoca_sessione(self, tenant_id: uuid.UUID, sessione_id: str) -> int:
+        """Chiude i WebSocket di UNA sessione (revoca singola, logout). Solo di questo tenant (W-SEC-004)."""
+        da_chiudere = [
+            c for c in self.connessioni if c.sessione.id == sessione_id and c.sessione.tenant_id == tenant_id
+        ]
+        for c in da_chiudere:
+            await self._chiudi(c)
+        return len(da_chiudere)
 
-        Vale per le connessioni di questa replica; le altre repliche rivalutano all'evento successivo
-        (residuo: sessioni persistenti e revoca distribuita in W-SEC-004).
+    async def revoca_account(
+        self, tenant_id: uuid.UUID, account_id: uuid.UUID, tranne: str | None = None
+    ) -> int:
+        """Chiude i WebSocket dell'account (sospensione, disattivazione). Solo di questo tenant e account.
+        `tranne`: id di una sessione da lasciare aperta (revoca delle altre sessioni).
+
+        Vale per le connessioni di questa replica; le altre repliche le chiude la verifica periodica del
+        WebSocket (residuo: scambio di revoca fra repliche).
         """
         da_chiudere = [
             c
             for c in self.connessioni
-            if c.sessione.account_id == account_id and c.sessione.tenant_id == tenant_id
+            if c.sessione.account_id == account_id
+            and c.sessione.tenant_id == tenant_id
+            and (tranne is None or c.sessione.id != tranne)
         ]
         for c in da_chiudere:
             await self._chiudi(c)

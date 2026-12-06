@@ -228,6 +228,22 @@
         "title": "EccezionePubblica",
         "type": "object"
       },
+      "ElencoSessioni": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SessionePubblica"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ElencoSessioni",
+        "type": "object"
+      },
       "ErroreCampo": {
         "description": "Un campo non valido: nome e codice dell'errore, mai il valore ricevuto.",
         "properties": {
@@ -272,6 +288,41 @@
               }
             ],
             "title": "Challenge Expires At"
+          },
+          "refresh_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Token"
+          },
+          "session_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Expires At"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
           },
           "status": {
             "enum": [
@@ -638,6 +689,53 @@
         "title": "ProblemaValidazione",
         "type": "object"
       },
+      "ProfiloPubblico": {
+        "description": "`GET /me`: chi e l'utente autenticato, dal database (mai dal ticket).",
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "site_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Site Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account_id",
+          "role",
+          "display_name",
+          "site_ids",
+          "session_id"
+        ],
+        "title": "ProfiloPubblico",
+        "type": "object"
+      },
       "ReimpostazionePassword": {
         "description": "Reset manuale (HCM-04 §5.3): nuova password temporanea mostrata una sola volta, come alla creazione.",
         "properties": {
@@ -660,6 +758,19 @@
           "temp_expires_at"
         ],
         "title": "ReimpostazionePassword",
+        "type": "object"
+      },
+      "Revocate": {
+        "properties": {
+          "revoked": {
+            "title": "Revoked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revoked"
+        ],
+        "title": "Revocate",
         "type": "object"
       },
       "RichiestaCambioIniziale": {
@@ -733,6 +844,26 @@
         "title": "RichiestaLogin",
         "type": "object"
       },
+      "RichiestaRefresh": {
+        "additionalProperties": false,
+        "description": "Corpo di `/auth/refresh` e `/auth/logout` per il client Android; il client web usa il cookie.",
+        "properties": {
+          "refresh_token": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Token"
+          }
+        },
+        "title": "RichiestaRefresh",
+        "type": "object"
+      },
       "RichiestaTotp": {
         "additionalProperties": false,
         "properties": {
@@ -798,6 +929,61 @@
         "title": "RichiestaTotpDisattiva",
         "type": "object"
       },
+      "SessionePubblica": {
+        "description": "Una sessione dell'account, senza segreti (HCM-08: `/me/sessions`).",
+        "properties": {
+          "client_kind": {
+            "title": "Client Kind",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "device_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Label"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "issued_at": {
+            "format": "date-time",
+            "title": "Issued At",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "format": "date-time",
+            "title": "Last Activity At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "client_kind",
+          "device_label",
+          "issued_at",
+          "last_activity_at",
+          "expires_at",
+          "current"
+        ],
+        "title": "SessionePubblica",
+        "type": "object"
+      },
       "SostituisciDeleghe": {
         "additionalProperties": false,
         "properties": {
@@ -839,8 +1025,15 @@
         "description": "Nuovo ticket dopo un'operazione che avanza `auth_revision` (quelli precedenti non valgono piu).",
         "properties": {
           "ticket": {
-            "title": "Ticket",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket"
           },
           "ticket_expires_at": {
             "format": "date-time",
@@ -849,7 +1042,6 @@
           }
         },
         "required": [
-          "ticket",
           "ticket_expires_at"
         ],
         "title": "TicketPubblico",
@@ -1213,6 +1405,58 @@
         ]
       }
     },
+    "/api/v1/auth/logout": {
+      "post": {
+        "description": "Revoca la sessione corrente (idempotente: 204 anche senza sessione o gia revocata) e, per il client\nweb, cancella i cookie. Funziona anche con il ticket scaduto, purche il refresh sia valido.",
+        "operationId": "auth_logout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RichiestaRefresh"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Dati"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Origin o token CSRF non validi (web)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Auth Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/auth/password/initial-change": {
       "post": {
         "description": "Cambio obbligatorio (primo accesso o reset) con la sfida `password_change_required`; poi, se il\nTOTP e attivo, la sfida `totp_required`.",
@@ -1288,6 +1532,103 @@
           }
         },
         "summary": "Auth Password Initial Change",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "description": "Rinnovo del ticket con rotazione del refresh token (W-SEC-004). Client web: refresh nel cookie\nHttpOnly, Origin e `X-CSRF-Token` obbligatori (403 altrimenti). Client Android: refresh nel corpo.\nOgni altro rifiuto (token alterato, scaduto, revocato, riusato, account non attivo) e lo stesso 401.\nIl client deve fare un solo rinnovo alla volta: il token precedente vale una volta sola per 60 s.",
+        "operationId": "auth_refresh",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RichiestaRefresh"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Dati"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsitoAccessoPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Origin o token CSRF non validi (client web)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Auth Refresh",
         "tags": [
           "auth"
         ]
@@ -1449,6 +1790,76 @@
         ]
       }
     },
+    "/api/v1/me": {
+      "get": {
+        "description": "Chi e l'utente autenticato (letto dal database): ruolo, nome, sedi e sessione corrente.",
+        "operationId": "me_profilo",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfiloPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Profilo",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/me/password/change": {
       "post": {
         "description": "Cambio della propria password: verifica la corrente, applica la politica, revoca le sessioni.",
@@ -1562,6 +1973,229 @@
           }
         },
         "summary": "Me Password Change",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me/sessions": {
+      "get": {
+        "description": "Le proprie sessioni attive (mai quelle di altri account), senza segreti.",
+        "operationId": "me_sessioni",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElencoSessioni"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Sessioni",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me/sessions/revoke-others": {
+      "post": {
+        "description": "Revoca tutte le proprie sessioni tranne quella corrente.",
+        "operationId": "me_sessioni_revoca_altre",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revocate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Sessioni Revoca Altre",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me/sessions/{session_id}": {
+      "delete": {
+        "description": "Revoca una propria sessione. Sessione di un altro account, inesistente o gia chiusa: stesso 404.",
+        "operationId": "me_sessione_revoca",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sessione non disponibile (anche se altrui)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Sessione Revoca",
         "tags": [
           "auth"
         ]
