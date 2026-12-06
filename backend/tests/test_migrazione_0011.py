@@ -158,6 +158,11 @@ def test_trigger_invarianti(schema: str, app_dsn: str) -> None:
         )
     with come(app_dsn, a.id) as c, pytest.raises(psycopg.errors.CheckViolation):  # ne si cambia il digest
         c.execute("UPDATE session SET refresh_digest = %s WHERE id = %s", (DIGEST, sid))
+    with come(app_dsn, a.id) as c, pytest.raises(psycopg.errors.CheckViolation):  # nessuna colonna cambia
+        c.execute(
+            "UPDATE session SET last_activity_at = last_activity_at + interval '1 minute' WHERE id = %s",
+            (sid,),
+        )
     with come(app_dsn, a.id) as c, pytest.raises(psycopg.errors.CheckViolation):  # motivo senza revoca
         c.execute("UPDATE session SET revoked_reason = 'admin' WHERE id = %s", (sid,))
 

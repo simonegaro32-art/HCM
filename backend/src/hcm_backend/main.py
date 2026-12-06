@@ -856,7 +856,9 @@ def create_app(
             if tranne is not None:
                 messaggio["x"] = tranne
             try:
-                await asyncio.to_thread(realtime.pubblica_revoca, settings.broker_url, messaggio)
+                await asyncio.wait_for(
+                    asyncio.to_thread(realtime.pubblica_revoca, settings.broker_url, messaggio), timeout=4
+                )
             except Exception as exc:
                 osservabilita.log().warning("sessione.revoca_non_diffusa", errore=exc.__class__.__name__)
 

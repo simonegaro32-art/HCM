@@ -44,6 +44,9 @@ from hcm_backend.ticket import TicketEmesso, TicketHMAC, derivata
 
 VALIDITA_ASSOLUTA = timedelta(days=30)
 GRAZIA = timedelta(seconds=60)
+# Un token di una generazione appena superata (al massimo 3 rotazioni fa) presentato entro la grazia
+# dall'ultima rotazione e un rinnovo concorrente in ritardo (piu schede): 401 senza revoca. Oltre, e riuso.
+TOLLERANZA_GENERAZIONI = 3
 LUNGHEZZA_REFRESH = 112  # 84 byte (azienda 16 + sessione 16 + generazione 4 + casuale 32 + MAC 16)
 LUNGHEZZA_MAC = 16
 _ALFABETO = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
@@ -120,8 +123,9 @@ def _mac(chiave: bytes, corpo: bytes) -> bytes:
 _SESSIONE_CORRENTE = text(
     "SELECT s.id, s.account_id, s.client_kind, s.auth_revision, s.refresh_digest, s.refresh_generation, "
     "s.previous_refresh_digest, s.rotated_at, s.absolute_expires_at, s.revoked_at, "
-    "a.status, a.auth_revision FROM session s "
+    "a.status, a.auth_revision, t.status FROM session s "
     "JOIN account a ON a.tenant_id = s.tenant_id AND a.id = s.account_id "
+    "JOIN tenant t ON t.id = s.tenant_id "
     "WHERE s.tenant_id = :t AND s.id = :s FOR UPDATE OF s"
 )
 _PROFILO = text("SELECT display_name FROM account WHERE tenant_id = :t AND id = :a")
@@ -139,10 +143,16 @@ _INSERISCI = text(
     "refresh_digest, issued_at, absolute_expires_at, last_activity_at) "
     "VALUES (:s, :t, :a, :k, :l, :r, :d, :now, :scade, :now)"
 )
+_REVOCA_CON_DIGEST = text(
+    "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
+    "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL "
+    "AND (refresh_digest = :d OR previous_refresh_digest = :d)"
+)
 _ELENCO = text(
-    "SELECT id, client_kind, device_label, issued_at, last_activity_at, absolute_expires_at FROM session "
-    "WHERE tenant_id = :t AND account_id = :a AND revoked_at IS NULL AND absolute_expires_at > :now "
-    "ORDER BY issued_at DESC, id LIMIT 100"
+    "SELECT s.id, s.client_kind, s.device_label, s.issued_at, s.last_activity_at, s.absolute_expires_at "
+    "FROM session s JOIN account a ON a.tenant_id = s.tenant_id AND a.id = s.account_id "
+    "WHERE s.tenant_id = :t AND s.account_id = :a AND s.revoked_at IS NULL AND s.absolute_expires_at > :now "
+    "AND s.auth_revision = a.auth_revision ORDER BY s.issued_at DESC, s.id LIMIT 100"
 )
 _REVOCA_PROPRIA = text(
     "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :a "
@@ -150,8 +160,9 @@ _REVOCA_PROPRIA = text(
     "AND absolute_expires_at > :now"
 )
 _REVOCA_ALTRE = text(
-    "UPDATE session SET revoked_at = :now, revoked_reason = 'revoke_others', revoked_by = :a "
-    "WHERE tenant_id = :t AND account_id = :a AND id <> :s AND revoked_at IS NULL"
+    "UPDATE session s SET revoked_at = :now, revoked_reason = 'revoke_others', revoked_by = :a "
+    "FROM account a WHERE s.tenant_id = :t AND s.account_id = :a AND s.id <> :s AND s.revoked_at IS NULL "
+    "AND a.tenant_id = s.tenant_id AND a.id = s.account_id AND s.auth_revision = a.auth_revision"
 )
 _REVISIONE_SESSIONE = text(
     "UPDATE session SET auth_revision = :r WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL "
@@ -305,7 +316,7 @@ class ServizioSessioni:
             {"s": sid, "t": tenant_id, "a": account_id, "k": client, "l": etichetta, "r": revisione,
              "d": digest, "now": adesso, "scade": scade},
         )  # fmt: skip
-        return self._ticket(tenant_id, account_id, revisione, sid, refresh, client, scade)
+        return self._ticket(tenant_id, account_id, revisione, sid, refresh, scade)
 
     def _ticket(
         self,
@@ -314,11 +325,10 @@ class ServizioSessioni:
         revisione: int,
         sid: uuid.UUID,
         refresh: str | None,
-        client: str,
         scade: datetime,
     ) -> TicketEmesso:
         t = self.emettitore.emetti(tenant_id, account_id, revisione, sid)
-        return TicketEmesso(t.valore, t.scade_il, refresh, sid, client, scade)
+        return TicketEmesso(t.valore, t.scade_il, refresh, sid, scade)
 
     async def avanza_revisione(
         self, conn: AsyncConnection, sessione: Sessione, revisione: int
@@ -331,14 +341,12 @@ class ServizioSessioni:
         await conn.execute(_REVISIONE_SESSIONE, {"r": revisione, "t": sessione.tenant_id, "s": sid})
         return sid
 
-    def riemetti_ticket(
-        self, sessione: Sessione, sid: uuid.UUID | None, revisione: int, scade: datetime | None = None
-    ) -> TicketEmesso:
+    def riemetti_ticket(self, sessione: Sessione, sid: uuid.UUID | None, revisione: int) -> TicketEmesso:
         """Ticket nuovo per la stessa sessione (nessun refresh nuovo: quello in uso resta valido)."""
-        if sessione.account_id is None:
+        if sessione.account_id is None or sid is None:  # senza sessione persistente non si emette nulla
             raise SessioneNonValida("sessione_non_valida")
         t = self.emettitore.emetti(sessione.tenant_id, sessione.account_id, revisione, sid)
-        return TicketEmesso(t.valore, t.scade_il, None, sid, None, scade)
+        return TicketEmesso(t.valore, t.scade_il, None, sid)
 
     # -- rinnovo -----------------------------------------------------------------------------------
 
@@ -365,6 +373,8 @@ class ServizioSessioni:
                     motivo = "sessione_scaduta"
                 elif str(riga[2]) != client:
                     motivo = "client_diverso"
+                elif riga[12] != "attivo":
+                    motivo = "azienda_non_attiva"
                 elif riga[10] != identita.ATTIVO or int(riga[3]) != int(riga[11]):
                     motivo = "account_o_revisione"
                 else:
@@ -383,9 +393,16 @@ class ServizioSessioni:
                         ammesso = True  # ripetizione entro la grazia: ruota senza revoca
                     else:
                         ammesso = False
-                        # Un token di una generazione gia superata (oltre la grazia, o piu vecchio) e RIUSO.
-                        riuso = letto.generazione < generazione
-                        motivo = "refresh_riutilizzato" if riuso else "refresh_non_valido"
+                        superata = letto.generazione < generazione
+                        recente = riga[7] is not None and adesso - riga[7] <= GRAZIA
+                        if superata and recente and generazione - letto.generazione <= TOLLERANZA_GENERAZIONI:
+                            # Rinnovo concorrente in ritardo (piu schede): non si ruota ancora e NON si
+                            # revoca. Il client ha gia il refresh nuovo dal rinnovo che ha vinto.
+                            motivo = "refresh_tardivo"
+                        else:
+                            # Generazione superata oltre la grazia, o molto piu vecchia: RIUSO.
+                            riuso = superata
+                            motivo = "refresh_riutilizzato" if riuso else "refresh_non_valido"
                     if ammesso:
                         nuovo, digest = self._nuovo_refresh(
                             letto.tenant_id, letto.sessione_id, generazione + 1
@@ -396,7 +413,7 @@ class ServizioSessioni:
                              "s": letto.sessione_id},
                         )  # fmt: skip
                         esito = self._ticket(
-                            letto.tenant_id, riga[1], int(riga[3]), letto.sessione_id, nuovo, client, riga[8]
+                            letto.tenant_id, riga[1], int(riga[3]), letto.sessione_id, nuovo, riga[8]
                         )
                     elif riuso:
                         await conn.execute(
@@ -407,11 +424,12 @@ class ServizioSessioni:
         # La transazione e committata (anche la revoca per riuso) prima di rispondere.
         if esito is None:
             if riuso:
-                await self._notifica(tenant_id, letto.sessione_id)
                 self._audit(
                     A_RIUSO, "negato", letto.tenant_id, account_id, "refresh_riutilizzato", verificato=False
                 )
             self._audit(A_RINNOVO, "negato", letto.tenant_id, account_id, motivo, verificato=False)
+            if riuso:
+                await self._notifica(tenant_id, letto.sessione_id)
             raise SessioneNonValida(motivo)
         self._audit(A_RINNOVO, "consentito", letto.tenant_id, account_id, oggetto="ticket")
         return esito
@@ -429,19 +447,27 @@ class ServizioSessioni:
         """Logout con il solo refresh token (il ticket puo essere scaduto). Token non valido: nulla."""
         letto = self.leggi_refresh(token)
         if letto is not None:
-            await self._revoca_sid(letto.tenant_id, letto.sessione_id, None, "logout")
+            await self._revoca_sid(letto.tenant_id, letto.sessione_id, None, "logout", letto.digest)
 
     async def _revoca_sid(
-        self, tenant_id: uuid.UUID, sid: uuid.UUID, account_id: uuid.UUID | None, motivo: str
+        self,
+        tenant_id: uuid.UUID,
+        sid: uuid.UUID,
+        account_id: uuid.UUID | None,
+        motivo: str,
+        digest: bytes | None = None,
     ) -> None:
+        """Revoca idempotente. Con `digest` (logout col solo refresh) si revoca solo se coincide con il digest
+        corrente o precedente: un token di una generazione vecchia o altrui non chiude la sessione."""
         async with contesto.transazione_async(self.engine, tenant_id) as conn:
             r = await conn.execute(
-                _REVOCA,
-                {"t": tenant_id, "s": sid, "now": self.orologio(), "motivo": motivo, "by": account_id},
+                _REVOCA if digest is None else _REVOCA_CON_DIGEST,
+                {"t": tenant_id, "s": sid, "now": self.orologio(), "motivo": motivo, "by": account_id}
+                | ({} if digest is None else {"d": digest}),
             )
         if r.rowcount:
-            await self._notifica(tenant_id, sid)
             self._audit(A_LOGOUT, "consentito", tenant_id, account_id, oggetto="session")
+            await self._notifica(tenant_id, sid)
 
     async def _valida(self, conn: AsyncConnection, sessione: Sessione) -> identita.Attore:
         """Sessione, account e revisione verificati nella transazione della richiesta (come ogni rotta)."""
@@ -501,8 +527,8 @@ class ServizioSessioni:
             )  # fmt: skip
         if not r.rowcount:
             raise NonTrovato("sessione_non_disponibile", sessione.account_id)
-        await self._notifica(sessione.tenant_id, sid)
         self._audit(A_REVOCA, "consentito", sessione.tenant_id, sessione.account_id, oggetto="session")
+        await self._notifica(sessione.tenant_id, sid)
 
     async def revoca_altre(self, sessione: Sessione) -> Revocate:
         """Revoca tutte le sessioni dell'account tranne quella corrente."""
@@ -515,6 +541,6 @@ class ServizioSessioni:
                 _REVOCA_ALTRE,
                 {"t": sessione.tenant_id, "a": sessione.account_id, "s": corrente, "now": self.orologio()},
             )
-        await self._notifica(sessione.tenant_id, None, sessione.account_id, corrente)
         self._audit(A_REVOCA_ALTRE, "consentito", sessione.tenant_id, sessione.account_id, oggetto="session")
+        await self._notifica(sessione.tenant_id, None, sessione.account_id, corrente)
         return Revocate(revoked=r.rowcount)

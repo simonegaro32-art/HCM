@@ -33,6 +33,7 @@ _ATTORE = text(
 _SESSIONE = text(
     "SELECT s.last_activity_at FROM session s "
     "JOIN account a ON a.tenant_id = s.tenant_id AND a.id = s.account_id "
+    "JOIN tenant t ON t.id = s.tenant_id AND t.status = 'attivo' "
     "WHERE s.tenant_id = :t AND s.id = :s AND s.account_id = :a AND s.revoked_at IS NULL "
     "AND s.absolute_expires_at > :now AND s.auth_revision = a.auth_revision"
 )
@@ -146,10 +147,12 @@ async def carica_attore(
     # riattivazione (o un cambio di ambiti) invalida cosi i ticket emessi prima (HCM-08 API-006).
     if sessione.auth_revision is None or sessione.auth_revision != riga[2]:
         return None
-    # Sessione persistente: verifica a ogni richiesta (un ticket senza riga valida non apre nulla).
-    if id_sessione(sessione) is not None and not await sessione_valida(
-        conn, sessione, adesso or datetime.now(UTC)
-    ):
+    # Sessione persistente: verifica a ogni richiesta (un ticket senza riga valida non apre nulla). Un ticket
+    # firmato dal server (`da_ticket`) senza id di sessione persistente non vale: fail closed.
+    persistente = id_sessione(sessione) is not None
+    if sessione.da_ticket and not persistente:
+        return None
+    if persistente and not await sessione_valida(conn, sessione, adesso or datetime.now(UTC)):
         return None
     base = Attore(
         sessione.account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]), revisione=int(riga[2])
