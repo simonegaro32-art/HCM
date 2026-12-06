@@ -88,6 +88,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/recovery/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Auth Recovery Complete
+         * @description Nuova password con il link ricevuto per email (e il codice TOTP se attivo). Non apre una sessione:
+         *     l'accesso richiede un login. Le sessioni precedenti dell'account cessano. 401 uniforme per ogni link
+         *     non valido; 422 senza consumare il link se la password o il codice TOTP mancano o non valgono.
+         */
+        post: operations["auth_recovery_complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/recovery/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Auth Recovery Start
+         * @description «Ho dimenticato la password» (DEC-38): codice azienda ed email. Risposta sempre uguale (202), che
+         *     l'azienda, l'email o l'account esistano o no, siano idonei o no; l'email, se dovuta, parte dopo la
+         *     risposta. L'unico altro esito e il 429 della limitazione (come il login).
+         */
+        post: operations["auth_recovery_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -165,6 +209,49 @@ export interface paths {
         get: operations["me_profilo"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/email/verification/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Email Verification Complete
+         * @description Conferma l'indirizzo con il link ricevuto per email (basta il token, anche da un altro
+         *     dispositivo). Non cambia la revisione dell'account; i link di recupero pendenti cadono; 409 se
+         *     l'indirizzo e nel frattempo di un altro account.
+         */
+        post: operations["me_email_verification_complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/email/verification/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Email Verification Start
+         * @description Chiede la verifica di un indirizzo email per il proprio account (serve la password corrente).
+         *     Risposta uguale anche se l'indirizzo e gia di un altro account. Conta solo dopo il link.
+         */
+        post: operations["me_email_verification_start"];
         delete?: never;
         options?: never;
         head?: never;
@@ -470,6 +557,28 @@ export interface paths {
          * @description Reset manuale: password temporanea mostrata una volta, cambio obbligatorio, sessioni revocate.
          */
         post: operations["account_reset_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/accounts/{account_id}/reset-totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Reset Totp
+         * @description Reset del secondo fattore perso (PER-014): solo D e A, con la dichiarazione che l'identita e stata
+         *     verificata. Elimina il TOTP, revoca le sessioni dell'account (la revisione avanza) e avvisa l'email
+         *     verificata, se c'e. Non tocca password, stato, ruolo, ambiti o deleghe.
+         */
+        post: operations["account_reset_totp"];
         delete?: never;
         options?: never;
         head?: never;
@@ -831,6 +940,14 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** EmailVerificata */
+        EmailVerificata: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "verified";
+        };
         /**
          * ErroreCampo
          * @description Un campo non valido: nome e codice dell'errore, mai il valore ricevuto.
@@ -1027,6 +1144,14 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** PasswordCambiata */
+        PasswordCambiata: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "password_changed";
+        };
         /**
          * Problema
          * @description Corpo degli errori HTTP (RFC 9457, API-004).
@@ -1110,6 +1235,18 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /** RichiestaEmailAvvio */
+        RichiestaEmailAvvio: {
+            /** Current Password */
+            current_password: string;
+            /** Email */
+            email: string;
+        };
+        /** RichiestaEmailCompleta */
+        RichiestaEmailCompleta: {
+            /** Token */
+            token: string;
+        };
         /**
          * RichiestaLogin
          * @description Corpo di `POST /auth/login` (DEC-35). `company_code` e l'UNICO campo d'azienda ammesso in tutta l'API
@@ -1124,12 +1261,48 @@ export interface components {
             username: string;
         };
         /**
+         * RichiestaRecuperoAvvio
+         * @description Corpo di `POST /auth/recovery/start` (DEC-38). `company_code` e il solo campo d'azienda ammesso fuori
+         *     dal login (eccezione nominata nel test di guardia): il server lo risolve, non e un'identita.
+         */
+        RichiestaRecuperoAvvio: {
+            /** Company Code */
+            company_code: string;
+            /** Email */
+            email: string;
+        };
+        /** RichiestaRecuperoCompleta */
+        RichiestaRecuperoCompleta: {
+            /** New Password */
+            new_password: string;
+            /** Token */
+            token: string;
+            /** Totp Code */
+            totp_code?: string | null;
+        };
+        /**
          * RichiestaRefresh
          * @description Corpo di `/auth/refresh` e `/auth/logout` per il client Android; il client web usa il cookie.
          */
         RichiestaRefresh: {
             /** Refresh Token */
             refresh_token?: string | null;
+        };
+        /**
+         * RichiestaResetTotp
+         * @description Corpo del reset del TOTP (HCM-04 §5.3, PER-014). `identity_verified` e un valore letterale
+         *     obbligatorio: il responsabile dichiara di aver verificato l'identita della persona fuori banda (la
+         *     procedura la definisce il titolare prima del rilascio); la dichiarazione e il motivo finiscono
+         *     nell'audit, mai la prova.
+         */
+        RichiestaResetTotp: {
+            /**
+             * Identity Verified
+             * @constant
+             */
+            identity_verified: true;
+            /** Reason Code */
+            reason_code: string;
         };
         /** RichiestaTotp */
         RichiestaTotp: {
@@ -1237,6 +1410,14 @@ export interface components {
         SostituisciEccezioni: {
             /** Exceptions */
             exceptions: components["schemas"]["VoceEccezione"][];
+        };
+        /** StatoAccettato */
+        StatoAccettato: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "accepted";
         };
         /**
          * TicketPubblico
@@ -1548,6 +1729,166 @@ export interface operations {
             };
         };
     };
+    auth_recovery_complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaRecuperoCompleta"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordCambiata"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Origin non consentito (client web) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Indirizzo email non disponibile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Troppi tentativi */
+            429: {
+                headers: {
+                    /** @description Secondi di attesa */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    auth_recovery_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaRecuperoAvvio"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatoAccettato"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Origin non consentito (client web) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Indirizzo email non disponibile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Troppi tentativi */
+            429: {
+                headers: {
+                    /** @description Secondi di attesa */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     auth_refresh: {
         parameters: {
             query?: never;
@@ -1765,6 +2106,168 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_email_verification_complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaEmailCompleta"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailVerificata"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Origin non consentito (client web) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Indirizzo email non disponibile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Troppi tentativi */
+            429: {
+                headers: {
+                    /** @description Secondi di attesa */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_email_verification_start: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaEmailAvvio"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatoAccettato"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password corrente non valida */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Stato del secondo fattore non compatibile */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Troppi tentativi */
+            429: {
+                headers: {
+                    /** @description Secondi di attesa */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
                 };
             };
             /** @description Autenticazione non configurata */
@@ -3174,6 +3677,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReimpostazionePassword"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    account_reset_totp: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                account_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaResetTotp"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'account */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountPubblico"];
                 };
             };
             /** @description Non autenticato */

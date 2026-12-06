@@ -235,7 +235,7 @@ def test_il_controllo_rileva_i_difetti() -> None:
         "class RichiestaRecuperoAvvio(BaseModel):\n    tenant_id: str",  # altro campo dello stesso modello
         "class RichiestaRecuperoAvvio(BaseModel):\n    azienda: str",
         "class RichiestaEmailCompleta(BaseModel):\n    company_code: str",
-        "class RichiestaLogin(BaseModel):\n    company_code: str",  # il login e un'altra eccezione, altro file
+        "class RichiestaLogin(BaseModel):\n    company_code: str",  # il login: altra eccezione, altro file
         "def f(x):\n    contesto.transazione_async(engine, x.tenant_id)",
     ]
     cattivi["sessioni.py"] = [

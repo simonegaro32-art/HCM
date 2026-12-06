@@ -22,8 +22,8 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 2 | W-SEC-003 Accesso | — | IMPLEMENTED (PR #63, unita): login con codice azienda incluso (DEC-35) | Verifica parziale come nella sezione dedicata (residui elencati) |
 | 2 | W-SEC-004 Sessioni | — | IMPLEMENTED (PR #65, unita) | Verifica parziale come nella sezione dedicata (residui elencati) |
 | 2 | W-SEC-006 Sessioni di altri account | — | IMPLEMENTED (PR #67, unita) | Verifica parziale come nella sezione dedicata (residui elencati) |
-| 2 | W-SEC-005 Recupero accesso | — | NOT_STARTED (attende la scelta del titolare sul recupero dell'accesso) | NOT_RUN |
-| 3 | W-SEC-009 Registro di sicurezza e alert | — | IN_REVIEW (branch `claude/w-sec-009-audit`, nessuna PR) | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
+| 2 | W-SEC-005 Recupero accesso | — | IN_REVIEW (branch `claude/project-thread-20xlia`): recupero con codice azienda + email (DEC-38), verifica email, reset TOTP | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
+| 3 | W-SEC-009 Registro di sicurezza e alert | — | IMPLEMENTED (PR #68, unita) | Verifica parziale come nella sezione dedicata (valori D2-D8 provvisori) |
 | 3 | W-LIF-008, W-HIS-001 | — | NOT_STARTED | NOT_RUN |
 | 4 | W-HUB-016 | — | NOT_STARTED | NOT_RUN |
 | 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | — | NOT_STARTED (decisioni DEC-28…30 prese) | NOT_RUN |
@@ -397,9 +397,9 @@ Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-
 
 | Residuo | Note / owner |
 |---|---|
-| Reset del TOTP perso o smarrito (`reset-totp`, con verifica dell'identità) | **Owner W-SEC-005 (recupero), da chiudere prima del rilascio** (nessun rilascio senza una via di recupero del secondo fattore). Oggi non implementato: chi ha perso il secondo fattore non ha una via; la disattivazione richiede password e codice validi |
+| Reset del TOTP perso o smarrito (`reset-totp`, con verifica dell'identità) | **Implementato in W-SEC-005** (vedi sezione); resta la procedura di verifica dell'identità, del titolare. Testo originale: owner W-SEC-005 (recupero), da chiudere prima del rilascio (nessun rilascio senza una via di recupero del secondo fattore). Oggi non implementato: chi ha perso il secondo fattore non ha una via; la disattivazione richiede password e codice validi |
 | Sessioni, cookie, refresh, logout | W-SEC-004; il ticket HMAC è provvisorio |
-| Recupero via e-mail | W-SEC-005 |
+| Recupero via e-mail | Implementato in W-SEC-005 (email finta, DEC-27) |
 | Un WebSocket aperto resta aperto oltre i 15 minuti del ticket | Il ticket si verifica solo all'apertura; chiusura per scadenza e rinnovo sono di W-SEC-004 (sessioni). Le revoche di revisione (cambio password, reset, sospensione, TOTP) lo chiudono subito sulla replica che le esegue |
 | Audit protetto e immutabile | W-SEC-009; oggi sink log; l'origine non è nell'audit |
 | Righe `auth_throttle` e sfide scadute non ripulite | Job di pulizia da pianificare |
@@ -597,3 +597,44 @@ HCM-07 riporta `security_alert` con una `T?` non risolta: la forma della tabella
 | Crescita del registro (D8) | Aggregati i rifiuti già limitati, ma un attaccante che ruota codici azienda ignoti scrive ancora un evento `azienda_non_disponibile` per tentativo (il limitatore frena solo Argon2) e restano un evento per ogni credenziale errata prima della soglia e uno per ogni richiesta autenticata. Conservazione e purga: W-SEC-008 / TBD-13. Indice parziale su `troppi_tentativi` per il controllo di aggregazione |
 | Corpo non JSON sulla risoluzione | Un corpo come `{` è rifiutato da FastAPI prima delle dipendenze: A e O ricevono 422 senza audit invece del 403. Rimedio (corpo grezzo validato nel servizio) scartato: perde lo schema del corpo nel contratto OpenAPI. Provato con un test che fissa l'esito atteso |
 | Costo della dipendenza di ruolo | Le rotte di sicurezza fanno una transazione in più (controllo di ruolo prima della validazione): accettato, da rivedere se diventa un collo di bottiglia |
+
+## W-SEC-005 — evidenze e residui (branch `claude/project-thread-20xlia`)
+
+REQ-SEC-005, CA-SEC-005-01, TV-SEC-005 (HCM-14:480), HCM-04 SV-11. Scelta del titolare: recupero con codice azienda + email (DEC-38, rinumerata da DEC-37 perché DEC-37 è graphify).
+
+### Cosa è stato fatto
+- `POST /api/v1/auth/recovery/start` (codice azienda + email): risposta sempre `202 {"status":"accepted"}` per azienda, email o account esistenti o no; email solo a un account `attivo` con email verificata; limitazione come il login (429 uniforme); email inviata dopo la risposta.
+- `POST /api/v1/auth/recovery/complete`: link monouso di 30 minuti, legato a revisione ed email dell'account; una nuova richiesta annulla i link precedenti; con TOTP attivo serve anche il codice (422 `totp_richiesto` senza consumare il link, codice errato = tentativo, massimo 5); cambia password e revisione (tutte le sessioni cadono); non apre mai una sessione.
+- `POST /api/v1/me/email/verification/start|complete`: l'email verificata si scrive solo dopo il link (funzione `auth_email_imposta`, migrazione 0013); serve la password corrente; risposta uguale se l'indirizzo è di un altro account.
+- `POST /api/v1/tenants/{tenant_id}/accounts/{account_id}/reset-totp` (PER-014): solo D e A, stesse regole di ambito del reset password più la chiave `secondo_fattore.reset` su ogni sede, dichiarazione `identity_verified` obbligatoria, audit `account.reset_totp`, avviso all'email verificata, alert `secondo_fattore_reimpostato` (D9). Non tocca stato, ruolo, ambiti.
+- Adattatore email solo finto (DEC-27): `backend/src/hcm_backend/posta.py`, nessuna rete; token solo nel frammento del link dentro il messaggio, mai in log, audit o risposte.
+- Migrazione 0013 (colonne email su `account`, sfide `recovery`/`email_verification`, contatori e regola di alert nuovi) con analisi di rollback nel docstring: al downgrade le email verificate si perdono.
+
+### Valori PROVVISORI (TBD-22, da confermare prima del PASS)
+| Valore | Scelta provvisoria |
+|---|---|
+| Durata del link (recupero e verifica) | 30 minuti |
+| Invii di link per account | 3 all'ora |
+| Recupero con TOTP attivo | Serve anche il codice TOTP (opzione B); chi ha perso il TOTP passa dal reset di D/A |
+| Email unica per azienda | Sugli account non disattivati (DAT-TBD-01 resta al titolare) |
+
+### Prove (PostgreSQL 16 locale, ruolo applicativo reale, `HCM_DB_REQUIRED=1`)
+`backend/tests/test_recupero_api.py` (12 prove end to end), `test_migrazione_0013.py`, `test_posta.py`, guardie `test_tenant_ast.py` / `test_tenant_login_eccezione.py` estese per DEC-38.
+
+| Criterio TV-SEC-005 | Prova | Esito locale |
+|---|---|---|
+| Link usato una volta, secondo uso rifiutato | `test_link_monouso_...`, `test_nuova_richiesta_annulla_...`, `test_token_alterato_...` | PASS |
+| Il reset di un sospeso non lo riattiva | `test_recupero_non_riattiva_un_sospeso`, `test_reset_totp_di_un_sospeso_lo_lascia_sospeso` | PASS |
+| Con TOTP attivo il recupero non salta il secondo fattore | `test_con_totp_attivo_...`, `test_troppi_codici_errati_...` | PASS |
+| Reset fuori ambito negato | `test_reset_totp_fuori_ambito_negato_e_in_ambito_consentito` (A di altra sede, O, altra azienda, se stessi) | PASS |
+
+Al massimo PASS parziale di TV-SEC-005 finché i valori provvisori non sono confermati.
+
+### Residui (non PASS)
+| Residuo | Nota |
+|---|---|
+| Provider email reale | TBD-25, prima di M11 (DEC-27: oggi solo finto) |
+| Procedura di verifica dell'identità per il reset del TOTP | Del titolare, prima del rilascio (oggi solo dichiarazione nell'audit) |
+| Recupero dell'ultimo account di Direzione | HCM-08:84; HCM-04:202, da formalizzare prima del rilascio |
+| Schermate del recupero (hub e app) | W-HUB-016 / W-APP-011 |
+| Pulizia di sfide e contatori scaduti | Job da pianificare (come W-SEC-003) |

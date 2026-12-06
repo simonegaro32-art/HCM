@@ -1,8 +1,9 @@
 """Ambiente di prova del recupero dell'accesso (W-SEC-005): app vera, ruolo applicativo reale, posta finta.
 
 Solo dati sintetici: indirizzi `@esempio.test`, UUID casuali, codici azienda inventati. Il provider finto
-conserva i messaggi in memoria (nessuna rete). Il token del link si legge dal frammento del corpo del messaggio
-finto, come farebbe l'utente; non esiste altro modo di ottenerlo (il database conserva solo il digest).
+conserva i messaggi in memoria (nessuna rete). Il token del link si legge dal frammento del corpo del
+messaggio finto, come farebbe l'utente; non esiste altro modo di ottenerlo (il database conserva solo il
+digest).
 """
 
 from __future__ import annotations
@@ -193,7 +194,7 @@ def costruisci(owner_dsn: str, app_dsn: str, **extra: Any) -> tuple[Rec, Any]:
 @pytest.fixture(scope="module")
 def rec(owner_dsn: str, app_dsn: str) -> Iterator[Rec]:
     migrate.run(owner_dsn, "upgrade", "head")
-    r, app = costruisci(owner_dsn, app_dsn)
+    r, _app = costruisci(owner_dsn, app_dsn)
     try:
         yield r
     finally:

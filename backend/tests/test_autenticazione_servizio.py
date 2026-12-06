@@ -633,7 +633,7 @@ def test_aggregazione_dei_limitati_ramo_segnaposto_totp_e_secondo_soggetto(banco
     async def limitati(engine: Any) -> None:
         s = banco.servizio(engine)
         for soggetto in (a1, a1, a1, a2, a2):
-            await s._audit_limitato("auth.totp_verify", az.id, soggetto, None)
+            await s.audit_limitato("auth.totp_verify", az.id, soggetto, None)
 
     esegui(banco.app, limitati)
     righe = leggi(
