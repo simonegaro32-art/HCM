@@ -21,7 +21,7 @@ checks:
   not_run: [ci-ok su W-SEC-004, prove su browser e dispositivo reali, revoca WS fra repliche in processi separati, staging (DEC-17)]
   failed: ["android-build su PR #63: nuovo avviso npm GHSA-w3gc-668g-rf8f su cross-spawn (solo build mobile), serve eccezione con scadenza approvata dal titolare (scheda inviata il 2026-12-06)"]
 blocking_tbd: []   # TBD-09/22/11/25 provvisori restrittivi, non bloccanti
-open_decisions: ["eccezione npm per GHSA-w3gc-668g-rf8f (scheda 2026-12-06)", "conferma del titolare sul modello di sessione (30 giorni, titolo 15 min, grazia 60 s; ogni riduzione di permessi chiude tutte le sessioni) prima di dichiarare PASS TV-SEC-004 (HCM-04:497)"]
+open_decisions: ["W-SEC-005: forma della richiesta di recupero accesso (codice azienda + email?), scheda 2026-12-06"]
 deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn, minimatch): aggiornare Expo tra il 12 e il 20 dicembre"]
 uso:
   modello: non registrato
