@@ -1,25 +1,205 @@
-import { lazy, Suspense, useMemo, useState } from "react";
-import { creaClient, type Client } from "./api/client";
+// Hub web: accesso, shell con azienda e sede sempre visibili, scelta e cambio sede (W-HUB-016, HCM-09 UI-PR-01).
+// Il server e autoritativo: la sede diventa attiva solo dopo la risposta di POST /me/context; l'ultima sede non
+// si ricorda tra sessioni (nessun localStorage); le bozze stanno solo in memoria; 401 pulisce tutto.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { elencoSedi, esci, impostaSede, leggiProfilo, type Profilo, type Sede } from "./api/accesso";
+import { creaArchivioBozze } from "./api/bozze";
+import { creaClient, creaClientConSessione, type Client } from "./api/client";
+import Accesso from "./componenti/Accesso";
+import Lavoro from "./componenti/Lavoro";
+import SceltaSede from "./componenti/SceltaSede";
+import { ProviderSede, type ContestoSede } from "./contesto/sede";
 
-// Ogni pagina è un pezzo separato del bundle, scaricato solo quando serve.
-const Eventi = lazy(() => import("./pagine/Eventi"));
+type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
+
+const MSG_409 = "La sede attiva non corrisponde più a quella di questa sessione. Scegli di nuovo la sede.";
+const MSG_404 = "La sede non è più disponibile per il tuo accesso. Scegli un'altra sede.";
 
 export default function App({ client: dato }: { client?: Client }) {
-  const client = useMemo(() => dato ?? creaClient(window.location.origin), [dato]);
-  const [pagina, setPagina] = useState<"home" | "eventi">("home");
+  const client = useMemo(
+    () => dato ?? (typeof window === "undefined" ? creaClient("") : creaClientConSessione(window.location.origin).client),
+    [dato],
+  );
+  const bozze = useRef(creaArchivioBozze()).current;
+  const profiloRef = useRef<Profilo | null>(null);
+  const [fase, setFase] = useState<Fase>("verifica");
+  const [profilo, setProfilo] = useState<Profilo | null>(null);
+  const [sedi, setSedi] = useState<Sede[]>([]);
+  const [attiva, setAttiva] = useState<Sede | null>(null);
+  const [avviso, setAvviso] = useState<string | undefined>();
+  const [inCorso, setInCorso] = useState(false);
+
+  /** Torna all'accesso e pulisce ogni dato: profilo, sede, bozze. */
+  const allAccesso = useCallback(
+    (messaggio?: string) => {
+      bozze.svuota();
+      profiloRef.current = null;
+      setProfilo(null);
+      setSedi([]);
+      setAttiva(null);
+      setInCorso(false);
+      setAvviso(messaggio);
+      setFase("accesso");
+    },
+    [bozze],
+  );
+  const sessioneScaduta = useCallback(() => allAccesso("Sessione scaduta. Accedi di nuovo."), [allAccesso]);
+
+  const iniziaDaProfilo = useCallback(
+    async (p: Profilo) => {
+      profiloRef.current = p;
+      setProfilo(p);
+      setSedi(p.sites);
+      setAvviso(undefined);
+      const nota = p.sites.find((s) => s.id === p.context_site_id);
+      if (p.sites.length === 0 || nota) {
+        setAttiva(nota ?? null); // senza sedi (es. Operatore) non c'e nulla da scegliere
+        setFase("lavoro");
+      } else if (p.sites.length === 1) {
+        const unica = p.sites[0]!;
+        const r = await impostaSede(client, unica.id);
+        if (r.tipo === "ok") {
+          setAttiva(unica);
+          setFase("lavoro");
+        } else if (r.tipo === "non_autenticato") {
+          sessioneScaduta();
+        } else {
+          setAttiva(null);
+          setAvviso("Non è stato possibile attivare la sede. Confermala qui sotto.");
+          setFase("scelta");
+        }
+      } else {
+        setAttiva(null);
+        setFase("scelta");
+      }
+    },
+    [client, sessioneScaduta],
+  );
+
+  const dopoAccesso = useCallback(async () => {
+    setFase("verifica");
+    const r = await leggiProfilo(client);
+    if (r.tipo === "ok") await iniziaDaProfilo(r.profilo);
+    else allAccesso(r.tipo === "errore" ? "Errore: impossibile leggere il profilo. Riprova ad accedere." : undefined);
+  }, [client, iniziaDaProfilo, allAccesso]);
+
+  // Sessione gia aperta (ricarica della pagina): il profilo dice anche il contesto di sede della sessione.
+  useEffect(() => {
+    const c = new AbortController();
+    void leggiProfilo(client, c.signal).then(async (r) => {
+      if (r.tipo === "annullata") return;
+      if (r.tipo === "ok") await iniziaDaProfilo(r.profilo);
+      else allAccesso(r.tipo === "errore" ? "Attenzione: server non raggiungibile. Riprova tra poco." : undefined);
+    });
+    return () => c.abort();
+  }, [client, iniziaDaProfilo, allAccesso]);
+
+  /** 409/404 su una rotta di sede: nessuna sede attiva, si torna alla scelta e si riallinea l'elenco. */
+  const sedeNonValida = useCallback(
+    (codice: 404 | 409) => {
+      setAttiva(null);
+      setAvviso(codice === 409 ? MSG_409 : MSG_404);
+      setFase("scelta");
+      const p = profiloRef.current;
+      if (p) {
+        void elencoSedi(client, p.tenant_id).then((r) => {
+          if (r.tipo === "ok") setSedi(r.sedi);
+          else if (r.tipo === "non_autenticato") sessioneScaduta();
+        });
+      }
+    },
+    [client, sessioneScaduta],
+  );
+
+  async function confermaSede(sede: Sede) {
+    if (attiva?.id === sede.id) {
+      setFase("lavoro");
+      return;
+    }
+    setInCorso(true);
+    setAttiva(null); // i dati della sede precedente si chiudono subito, non dopo la risposta
+    const r = await impostaSede(client, sede.id);
+    if (r.tipo === "ok") {
+      setAttiva(sedi.find((s) => s.id === r.siteId) ?? sede);
+      setAvviso(undefined);
+      setFase("lavoro");
+      setInCorso(false);
+      return;
+    }
+    if (r.tipo === "non_autenticato") return sessioneScaduta();
+    setAvviso(
+      r.tipo === "vietato"
+        ? "Il tuo accesso non consente di cambiare sede."
+        : r.tipo === "non_trovata"
+          ? "La sede scelta non è disponibile per il tuo accesso. Scegline un'altra."
+          : "Errore: cambio sede non riuscito. Riprova.",
+    );
+    // Il server decide il contesto reale: lo rileggo invece di supporlo.
+    const p = await leggiProfilo(client);
+    if (p.tipo === "non_autenticato") return sessioneScaduta();
+    if (p.tipo === "ok") {
+      profiloRef.current = p.profilo;
+      setSedi(p.profilo.sites);
+      setAttiva(p.profilo.sites.find((s) => s.id === p.profilo.context_site_id) ?? null);
+    }
+    setInCorso(false);
+  }
+
+  async function uscita() {
+    await esci(client);
+    allAccesso();
+  }
+
+  const contesto = useMemo<ContestoSede | null>(() => {
+    if (!profilo || !attiva) return null;
+    const chiave = { tenantId: profilo.tenant_id, accountId: profilo.account_id, siteId: attiva.id };
+    return {
+      tenantId: profilo.tenant_id,
+      accountId: profilo.account_id,
+      sede: attiva,
+      leggiBozza: (nome) => bozze.leggi(chiave, nome),
+      scriviBozza: (nome, valore) => bozze.scrivi(chiave, nome, valore),
+      sessioneScaduta,
+      sedeNonValida,
+    };
+  }, [profilo, attiva, bozze, sessioneScaduta, sedeNonValida]);
+
+  if (fase === "verifica") return <p className="contenuto" role="status">Verifica dell'accesso…</p>;
+  if (fase === "accesso" || !profilo) return <Accesso client={client} avviso={avviso} suAccesso={() => void dopoAccesso()} />;
+
+  const testoSede = attiva ? `${attiva.name} (${attiva.code})` : sedi.length === 0 ? "nessuna sede nel tuo ambito" : "da scegliere";
   return (
-    <main>
-      <h1>HCM Hub</h1>
-      <nav>
-        <button type="button" onClick={() => setPagina("eventi")}>
-          Eventi
-        </button>
-      </nav>
-      {pagina === "eventi" && (
-        <Suspense fallback={<p>Caricamento pagina…</p>}>
-          <Eventi client={client} />
-        </Suspense>
-      )}
-    </main>
+    <>
+      <header className="intestazione">
+        <span className="marchio">HCM Hub</span>
+        <dl className="contesto">
+          <div><dt>Azienda:</dt> <dd>{profilo.tenant_name}</dd></div>
+          <div><dt>Sede:</dt> <dd>{inCorso ? "cambio in corso…" : testoSede}</dd></div>
+        </dl>
+        {sedi.length > 1 && fase === "lavoro" && (
+          <button type="button" onClick={() => { setAvviso(undefined); setFase("scelta"); }}>Cambia sede</button>
+        )}
+        <button type="button" onClick={() => void uscita()}>Esci</button>
+      </header>
+      <main className="contenuto">
+        {fase === "scelta" ? (
+          <SceltaSede
+            key={sedi.map((s) => s.id).join()}
+            sedi={sedi}
+            attiva={attiva}
+            avviso={avviso}
+            inCorso={inCorso}
+            suConferma={(s) => void confermaSede(s)}
+            suAnnulla={attiva ? () => setFase("lavoro") : undefined}
+          />
+        ) : contesto ? (
+          <ProviderSede value={contesto}>
+            <Lavoro key={contesto.sede.id} client={client} />
+          </ProviderSede>
+        ) : (
+          <p>Nessuna sede selezionabile con questo accesso.</p>
+        )}
+      </main>
+    </>
   );
 }

@@ -1,0 +1,41 @@
+/* Token visivi dell'hub (HCM-09 UI-PR-03; skill hcm-design §3). PROVVISORI (U5): font e palette sono una proposta
+   finché il titolare non li conferma. Questo è l'UNICO file con colori, font, misure e raggi: i componenti usano
+   solo var(--...). Font di sistema: nessun font esterno né da CDN (privacy, offline). */
+:root {
+  --font-testo: "Segoe UI", "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  --font-numeri: tabular-nums;
+
+  /* neutri caldi + un solo accento */
+  --colore-sfondo: #f6f4ef;
+  --colore-superficie: #ffffff;
+  --colore-bordo: #c9c4b8;
+  --colore-testo: #1f1d19;
+  --colore-testo-secondario: #4d493f;
+  --colore-accento: #1d5c63;
+  --colore-su-accento: #ffffff;
+  --colore-intestazione: #24312f;
+  --colore-su-intestazione: #f6f4ef;
+  --colore-focus: #8a4b00;
+
+  /* semantici: sempre accompagnati da testo e simbolo */
+  --colore-errore: #8f1d1d;
+  --colore-errore-sfondo: #fbeceb;
+  --colore-attenzione: #6b4a00;
+  --colore-attenzione-sfondo: #fbf1d8;
+
+  --spazio-1: 4px;
+  --spazio-2: 8px;
+  --spazio-3: 12px;
+  --spazio-4: 16px;
+  --spazio-6: 24px;
+  --spazio-8: 32px;
+
+  --raggio: 4px;
+  --bordo: 1px solid var(--colore-bordo);
+  --dimensione-testo: 1rem;
+  --dimensione-titolo: 1.25rem;
+  --peso-normale: 400;
+  --peso-forte: 700;
+  --larghezza-modulo: 28rem;
+  --durata-cambio: 120ms;
+}

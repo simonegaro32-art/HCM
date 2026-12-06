@@ -25,12 +25,13 @@ export type EsitoEventi =
   | { tipo: "errore"; codice: number };
 
 /** Recupero eventi (HCM-08 API-022). Il ticket arriverà dal login in M03. */
-export async function eventi(client: Client, ambito: string, dopo: number, ticket?: string): Promise<EsitoEventi> {
+export async function eventi(client: Client, ambito: string, dopo: number, ticket?: string, segnale?: AbortSignal): Promise<EsitoEventi> {
   const { data, response } = await client.GET("/api/v1/eventi", {
     params: {
       query: { ambito, dopo },
       header: ticket ? { authorization: `Bearer ${ticket}` } : {},
     },
+    ...(segnale ? { signal: segnale } : {}),
   });
   if (response.status === 401 || response.status === 403) return { tipo: "negato", codice: response.status };
   if (!data) return { tipo: "errore", codice: response.status };

@@ -1,22 +1,28 @@
-// Pagina di prova caricata a richiesta (lazy loading, W-ARC-003). Nessuna funzione di dominio prima di M04.
-import { useEffect, useState } from "react";
-import { eventi, type Client, type EsitoEventi } from "../api/client";
+// Pagina di prova caricata a richiesta (lazy loading, W-ARC-003): eventi della sede attiva. Nessuna funzione di
+// dominio prima di M04. 401/404/409 sono gestiti da `useDatiSede` (accesso o scelta sede).
+import { useCallback } from "react";
+import { eventi, type Client } from "../api/client";
+import { useDatiSede, type EsitoDati } from "../contesto/sede";
 
 export default function Eventi({ client }: { client: Client }) {
-  const [esito, setEsito] = useState<EsitoEventi | null>(null);
-  useEffect(() => {
-    let attivo = true;
-    void eventi(client, "sede", 0).then((e) => attivo && setEsito(e));
-    return () => {
-      attivo = false;
-    };
+  const carica = useCallback(async (segnale: AbortSignal): Promise<EsitoDati<Awaited<ReturnType<typeof eventi>> & { tipo: "ok" }>> => {
+    const e = await eventi(client, "sede", 0, undefined, segnale);
+    return e.tipo === "ok" ? { tipo: "ok", dati: e } : { tipo: "stato", codice: e.codice };
   }, [client]);
-  if (esito === null) return <p>Caricamento…</p>;
-  if (esito.tipo === "negato") return <p role="alert">Accesso negato dal server ({esito.codice})</p>;
-  if (esito.tipo === "errore") return <p role="alert">Errore del server ({esito.codice})</p>;
+  const stato = useDatiSede(carica);
+  if (stato.tipo === "carico") return <p>Caricamento…</p>;
+  if (stato.tipo === "rete") return <p role="alert" className="messaggio attenzione">Attenzione: server non raggiungibile. Riprova tra poco.</p>;
+  if (stato.tipo === "stato") {
+    return stato.codice === 403 ? (
+      <p role="alert" className="messaggio errore">Errore: accesso negato dal server ({stato.codice})</p>
+    ) : (
+      <p role="alert" className="messaggio errore">Errore: risposta inattesa del server ({stato.codice})</p>
+    );
+  }
+  if (stato.dati.eventi.length === 0) return <p>Nessun evento per questa sede.</p>;
   return (
     <ul aria-label="eventi">
-      {esito.eventi.map((e) => (
+      {stato.dati.eventi.map((e) => (
         <li key={e.event_id}>{e.event_type}</li>
       ))}
     </ul>
