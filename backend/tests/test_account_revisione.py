@@ -16,7 +16,7 @@ import pytest
 import structlog
 
 from hcm_backend import account, db, identita, realtime
-from hcm_backend.audit import RegistroAuditLog
+from hcm_backend.audit import RegistroAuditDb
 from tests.account_ambiente import Azienda, Env, riga, senza_correlazione
 
 pytestmark = pytest.mark.db
@@ -115,7 +115,7 @@ def test_b1_i_parametri_sql_sono_nascosti_dal_motore(env: Env) -> None:
 
 def servizio(env: Env) -> tuple[Any, account.ServizioAccount]:
     engine = db.make_engine(env.dsn)
-    return engine, account.ServizioAccount(engine, RegistroAuditLog())
+    return engine, account.ServizioAccount(engine, RegistroAuditDb(engine))
 
 
 async def esito(coro: Any) -> str:

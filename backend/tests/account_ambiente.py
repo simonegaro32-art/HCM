@@ -114,9 +114,24 @@ class AutenticatoreProva:
 
 @dataclass
 class CatturaAudit:
-    eventi: list[audit.EventoAudit] = field(default_factory=list)
+    """Registro di prova (W-SEC-009): tiene gli eventi in memoria E li scrive sul database reale con lo stesso
+    `RegistroAuditDb` di produzione (stessa transazione, stessi vincoli, stessi alert). Cosi ogni prova
+    esistente esercita anche la scrittura vera e un evento fuori forma farebbe fallire il test. Un evento
+    entra in memoria solo se la scrittura e riuscita (o, per una negazione, e stata tentata)."""
 
-    def registra(self, evento: audit.EventoAudit) -> None:
+    eventi: list[audit.EventoAudit] = field(default_factory=list)
+    reale: audit.RegistroAuditDb | None = None
+
+    def collega(self, app: Any) -> None:
+        """Lega la scrittura reale al motore dell'app (`app.state.engine`, esposto per le prove)."""
+        self.reale = audit.RegistroAuditDb(app.state.engine)
+
+    def collega_motore(self, engine: Any) -> None:
+        self.reale = audit.RegistroAuditDb(engine)
+
+    async def registra(self, evento: audit.EventoAudit, conn: AsyncConnection | None = None) -> None:
+        if self.reale is not None:
+            await self.reale.registra(evento, conn)
         self.eventi.append(evento)
 
 

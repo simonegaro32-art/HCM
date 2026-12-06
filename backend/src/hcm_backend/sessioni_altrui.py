@@ -20,8 +20,9 @@ stato), poi attore e bersaglio si rileggono (le sedi commesse durante l'attesa c
 sessioni parte nella stessa transazione, con `revoked_reason = 'admin'` e `revoked_by` = attore.
 Il rinnovo del refresh blocca la riga della sessione (`FOR UPDATE`): o vince la revoca (il rinnovo riceve
 il 401 uniforme) o vince il rinnovo (la revoca poi chiude la sessione ruotata). `auth_revision` non
-cambia: gli altri ticket dell'account, cioe le altre sessioni, restano validi. Dopo il commit: audit, poi
-notifica (chiusura dei WebSocket qui e, via `hcm.revoche`, sulle altre repliche).
+cambia: gli altri ticket dell'account, cioe le altre sessioni, restano validi. L'audit e scritto nella
+stessa transazione (W-SEC-009); dopo il commit, una sola volta,
+la notifica (chiusura dei WebSocket qui e, via `hcm.revoche`, sulle altre repliche).
 
 Risposte: 404 uniforme per account assente, fuori ambito, non gestibile o di un altro tenant e per sessione
 di un altro account, scaduta, gia chiusa o decaduta (si elencano solo le attive); 403 per ruolo, auto,
@@ -149,12 +150,28 @@ class ServizioSessioniAltrui:
             raise NonTrovato
         return await self._valuta(conn, sessione, account_id)
 
-    def _audit(self, attore: Attore, azione: str, b: Bersaglio) -> None:
+    async def _audit(
+        self,
+        conn: AsyncConnection,
+        attore: Attore,
+        azione: str,
+        b: Bersaglio,
+        sessione_id: uuid.UUID | None = None,
+    ) -> None:
+        """Audit nella transazione del fatto (W-SEC-009). Per la revoca di UNA sessione il bersaglio e la
+        sessione (`target_type = session`) e l'account e il soggetto; altrimenti il bersaglio e l'account."""
         evento = evento_audit(
-            attore, azione, "consentito", b.id, b.site_ids & attore.site_ids, oggetto="session"
+            attore,
+            azione,
+            "consentito",
+            b.id if sessione_id is None else sessione_id,
+            b.site_ids & attore.site_ids,
+            oggetto="session",
+            tipo="account" if sessione_id is None else "session",
+            soggetto=b.id,
         )
         if evento is not None:
-            self.registro.registra(evento)
+            await self.registro.registra(evento, conn)
 
     async def elenca(self, sessione: Sessione, account_id: uuid.UUID) -> ElencoSessioniAccount:
         async with (
@@ -168,7 +185,7 @@ class ServizioSessioniAltrui:
                     {"t": attore.tenant_id, "a": b.id, "now": self.orologio(), "limite": LIMITE_ELENCO + 1},
                 )
             ).all()
-        self._audit(attore, A_ELENCO, b)
+            await self._audit(conn, attore, A_ELENCO, b)
         return ElencoSessioniAccount(
             truncated=len(righe) > LIMITE_ELENCO,
             items=[
@@ -186,9 +203,12 @@ class ServizioSessioniAltrui:
 
     async def revoca(self, sessione: Sessione, account_id: uuid.UUID, session_id: uuid.UUID) -> None:
         """Revoca UNA sessione dell'account. Sessione di un altro account, scaduta, chiusa o decaduta: 404."""
-        await ripeti_su_stallo(lambda: self._revoca(sessione, account_id, session_id))
+        attore = await ripeti_su_stallo(
+            lambda: self._revoca(sessione, account_id, session_id)
+        )  # solo la transazione
+        await self.sessioni._notifica(attore.tenant_id, session_id)  # fuori dalla ripetizione: una sola volta
 
-    async def _revoca(self, sessione: Sessione, account_id: uuid.UUID, session_id: uuid.UUID) -> None:
+    async def _revoca(self, sessione: Sessione, account_id: uuid.UUID, session_id: uuid.UUID) -> Attore:
         async with (
             registra_negazioni(self.registro, sessione, A_REVOCA),
             contesto.transazione_async(self.engine, sessione) as conn,
@@ -201,14 +221,23 @@ class ServizioSessioniAltrui:
             )  # fmt: skip
             if not r.rowcount:
                 raise NonTrovato("sessione_non_disponibile", b.id, b.site_ids & attore.site_ids)
-        self._audit(attore, A_REVOCA, b)  # prima della notifica
-        await self.sessioni._notifica(attore.tenant_id, session_id)
+            await self._audit(
+                conn, attore, A_REVOCA, b, session_id
+            )  # nella transazione, prima della notifica
+        return attore
 
     async def revoca_tutte(self, sessione: Sessione, account_id: uuid.UUID) -> Revocate:
         """Revoca tutte le sessioni attive dell'account; ripetuta, `revoked` e 0. Su stallo si ripete."""
-        return await ripeti_su_stallo(lambda: self._revoca_tutte(sessione, account_id))
+        attore, b, esito = await ripeti_su_stallo(
+            lambda: self._revoca_tutte(sessione, account_id)
+        )  # solo la transazione
+        if esito.revoked:  # niente da chiudere, niente notifica (ne messaggio sul broker)
+            await self.sessioni._notifica(attore.tenant_id, None, b.id, None)  # una sola volta
+        return esito
 
-    async def _revoca_tutte(self, sessione: Sessione, account_id: uuid.UUID) -> Revocate:
+    async def _revoca_tutte(
+        self, sessione: Sessione, account_id: uuid.UUID
+    ) -> tuple[Attore, Bersaglio, Revocate]:
         async with (
             registra_negazioni(self.registro, sessione, A_REVOCA_TUTTE),
             contesto.transazione_async(self.engine, sessione) as conn,
@@ -218,7 +247,5 @@ class ServizioSessioniAltrui:
                 _REVOCA_TUTTE,
                 {"t": attore.tenant_id, "a": b.id, "now": self.orologio(), "by": attore.account_id},
             )
-        self._audit(attore, A_REVOCA_TUTTE, b)
-        if r.rowcount:  # niente da chiudere, niente notifica (ne messaggio sul broker)
-            await self.sessioni._notifica(attore.tenant_id, None, b.id, None)
-        return Revocate(revoked=r.rowcount)
+            await self._audit(conn, attore, A_REVOCA_TUTTE, b)
+        return attore, b, Revocate(revoked=r.rowcount)
