@@ -1,6 +1,6 @@
 # Registro strumenti dell'harness (HCM-16 §16.12, scheda leggera approvata nel piano snellito).
 # Stati: ADMITTED (attivo), CANDIDATE (spento, da valutare quando serve), REJECTED.
-# Ogni cambio passa da PR. Data registro: 2026-12-02 (ultima modifica 2026-12-06, DEC-37).
+# Ogni cambio passa da PR. Data registro: 2026-12-02 (ultima modifica 2026-12-06, DEC-39).
 
 ambiente_agenti:
   scelta: sessioni cloud Claude Code   # decisione del titolare, 2026-12-02
@@ -30,11 +30,22 @@ plugin:
     motivo: revisione IA a ogni fine turno, consumo dell'abbonamento elevato (DEC-09), duplica /security-review integrato
   - id: PLG-04
     nome: pr-review-toolkit
-    stato: CANDIDATE
-    motivo: si sovrappone a /code-review integrato; i plugin del repo rischiano di non caricarsi nei thread (DEC-12). Rivalutare se le revisioni integrate non bastano
+    stato: REJECTED come plugin installato; 5 agenti ADMITTED come copia nel repo (DEC-39, vedi subagent.revisori_esterni)
+    motivo: un plugin abilitato solo nelle impostazioni del repo non si installa da solo nelle sessioni cloud; la copia in .claude/agents si carica sempre
   - nome: expo
+    stato: REJECTED come plugin installato (server MCP remoto mcp.expo.dev e hook); 2 skill ADMITTED come copia nel repo (DEC-39, vedi skill.esterne)
+    motivo: servono le guide expo-upgrade (aggiornamento entro il 2026-12-20) ed expo-data-fetching, non il server né le skill EAS
+  - id: PLG-02b
+    nome: typescript-lsp (rivalutato il 2026-12-06)
+    stato: REJECTED
+    motivo: come pyright-lsp (DEC-13), lo strumento LSP non arriva nelle sessioni cloud; tsc e vitest in CI coprono i tipi
+  - id: PLG-05b
+    nome: claude-security (rivalutato il 2026-12-06)
     stato: CANDIDATE
-    motivo: skill ufficiali del team Expo (expo-upgrade) utili per l'aggiornamento Expo entro il 2026-12-20; include un server MCP remoto, serve scheda PA-01–10 completa prima dell'uso
+    motivo: squadra di agenti molto costosa in uso dell'abbonamento (DEC-09); resta prevista prima delle release (M12)
+  - nome: modern-web-guidance (Google Chrome)
+    stato: CANDIDATE
+    motivo: proposta il 2026-12-06 come opzione, non scelta dal titolare; rivalutare quando l'hub web cresce
   - nome: hookify
     stato: REJECTED
     motivo: hook privilegiati che si sovrappongono a HK-01/HK-02
@@ -57,6 +68,20 @@ mcp: []   # nessun server MCP ammesso
 subagent:
   ammessi: [domain-architect, backend-data, frontend-mobile]   # frontend-mobile anticipato a M03, domain-architect anche revisore (DEC-26)
   candidati: [optimization (M06)]
+  revisori_esterni:   # DEC-39: copia di 5 agenti di pr-review-toolkit, sola lettura
+    stato: ADMITTED
+    agenti: [code-reviewer, silent-failure-hunter, pr-test-analyzer, type-design-analyzer, comment-analyzer]
+    escluso: code-simplifier (modifica il codice)
+    pa_01_fonte: https://github.com/anthropics/claude-plugins-official/tree/main/plugins/pr-review-toolkit, commit 669039194fe272fe458c3c112cb6441b6dcc25a2 (marketplace ufficiale Anthropic)
+    pa_02_licenza: Apache-2.0 (copia in .claude/agents/LICENSE-pr-review-toolkit.txt)
+    pa_03_contenuto: solo prompt Markdown; aggiunti tools Read, Glob, Grep, Bash, model inherit e una nota HCM di sola lettura; tolto il campo color; description di silent-failure-hunter messa tra virgolette per renderla YAML valido; testo originale invariato
+    pa_04_dipendenze: nessuna
+    pa_05_rete_dati: nessuna rete propria; leggono solo il repository
+    pa_06_installazione: file nel repo, caricati come gli altri subagent HCM (verificato nei thread cloud)
+    pa_07_prove: frontmatter valido; harness verdi
+    pa_08_costi: solo abbonamento (DEC-09); in hcm-verify uno alla volta e solo sui diff con codice
+    pa_09_limiti: i rilievi sono un aiuto, non sostituiscono test, CI, domain-architect né la review del titolare; i subagent non uniscono mai
+    pa_10_rinnovo_revoca: aggiornamento = nuova PR con il nuovo commit; revoca = togliere i 5 file e la licenza da .claude/agents e il passo in hcm-verify
 
 skill:
   ammesse: [hcm-plan, hcm-verify, hcm-handoff, hcm-design]   # hcm-design: DEC-22
@@ -75,6 +100,20 @@ skill:
       pa_08_costi: nessun costo; Python 3.11.5–3.14; nessun servizio a consumo
       pa_09_limiti: vietati graphify-mcp, Graphify Cloud, backend LLM con chiave (label, cluster-only --backend), graphify add/clone di URL esterni, graphify hook install (hook Git), --strict, aggiornamenti senza versione (la skill propone uv tool install --upgrade, da non usare)
       pa_10_rinnovo_revoca: nuova versione = nuova PR con scheda aggiornata; per la revoca usare graphify uninstall oppure togliere .claude/skills/graphify, i 3 hook graphify da .claude/settings.json e la sezione graphify di CLAUDE.md
+    - nome: expo-upgrade, expo-data-fetching
+      stato: ADMITTED
+      decisione: DEC-39 (2026-12-06)
+      uso: guide del team Expo per l'aggiornamento dell'SDK e per le chiamate dati dell'app mobile
+      pa_01_fonte: https://github.com/expo/skills, plugins/expo/skills, commit 1223b9b2e3e2081f6728369472601990515d9c58 (pubblicato nel marketplace ufficiale Anthropic, editore partner Expo)
+      pa_02_licenza: MIT (copia LICENSE in ogni cartella)
+      pa_03_contenuto: SKILL.md e references/ copiati senza modifiche; tolti agents/openai.yaml; esclusi server MCP mcp.expo.dev, hook PostToolUse/UserPromptExpansion e le skill EAS/expo-router (l'app usa React Navigation)
+      pa_04_dipendenze: nessuna; i pacchetti che le guide suggeriscono passano dalle regole di dependency-registry
+      pa_05_rete_dati: nessuna rete propria
+      pa_06_installazione: file nel repo in .claude/skills, caricati come le skill HCM
+      pa_07_prove: harness verdi
+      pa_08_costi: nessuno; niente EAS (servizi Expo a consumo)
+      pa_09_limiti: guide di riferimento; prevalgono REQ, DEC e hcm-design; nessun servizio EAS né account Expo
+      pa_10_rinnovo_revoca: aggiornamento = nuova PR con il nuovo commit; revoca = togliere le 2 cartelle
   candidate: [hcm-implement, hcm-benchmark, hcm-release-check (M12)]
 
 hook:

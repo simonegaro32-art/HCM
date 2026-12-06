@@ -35,7 +35,7 @@ import unicodedata
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Protocol
@@ -373,8 +373,9 @@ class ReimpostazionePassword(CreazioneAccount):
 class RichiestaResetTotp(BaseModel):
     """Corpo del reset del TOTP (HCM-04 §5.3, PER-014). `identity_verified` e un valore letterale
     obbligatorio: il responsabile dichiara di aver verificato l'identita della persona fuori banda (la
-    procedura la definisce il titolare prima del rilascio); la dichiarazione e il motivo finiscono
-    nell'audit, mai la prova."""
+    procedura la definisce il titolare prima del rilascio). Il motivo finisce nell'audit; la dichiarazione
+    e implicita in ogni evento `account.reset_totp` consentito (senza di essa la richiesta e un 422). Mai la
+    prova."""
 
     model_config = ConfigDict(extra="forbid")
     reason_code: Annotated[str, Field(pattern=_CODICE_MOTIVO)]
@@ -387,8 +388,8 @@ class EsitoResetTotp:
     lo username. Non e un modello di risposta (l'email non esce mai dall'API)."""
 
     account: AccountPubblico
-    email: str | None
-    username: str
+    email: str | None = field(repr=False)
+    username: str = field(repr=False)
 
 
 class EsitoStato(BaseModel):
@@ -1211,7 +1212,10 @@ class ServizioAccount:
                     attore.ruolo, b.ruolo, attore.site_ids, b.site_ids, b.id == attore.account_id
                 )
                 raise self._nega(b.id, sedi_audit, motivo)
-            if not all(permessi.consentito(attore, permessi.CH_RESET_TOTP, s) for s in b.site_ids):
+            if not (
+                self._chiave_consentita(attore, b.ruolo, b.site_ids)
+                and all(permessi.consentito(attore, permessi.CH_RESET_TOTP, s) for s in b.site_ids)
+            ):  # come il reset della password: chiave di gestione del ruolo del bersaglio + chiave propria
                 raise self._nega(b.id, sedi_audit, "permesso_negato")
             if b.versione != versione:
                 raise VersioneDiversa("versione_diversa", b.id, sedi_audit)
@@ -1221,20 +1225,22 @@ class ServizioAccount:
             if stato_totp is None or stato_totp[0] is None:  # assente o solo preparato, mai attivato
                 raise ConflittoRisorsa("totp_non_attivo", b.id, sedi_audit)
             email = (await conn.execute(_EMAIL_VERIFICATA, {"t": attore.tenant_id, "id": b.id})).scalar_one()
-            await conn.execute(_TOTP_ELIMINA, {"id": b.id})
+            await esegui_protetto(conn, _TOTP_ELIMINA, {"id": b.id}, b.id)
             nuova_versione = (
-                await conn.execute(
+                await esegui_protetto(
+                    conn,
                     text(
                         "UPDATE account SET version = version + 1, auth_revision = auth_revision + 1, "
                         "updated_at = :now, updated_by = :actor WHERE tenant_id = :t AND id = :id "
                         "RETURNING version"
                     ),
                     {"now": adesso, "actor": attore.account_id, "t": attore.tenant_id, "id": b.id},
+                    b.id,
                 )
             ).scalar_one()
             evento = evento_audit(
                 attore, "account.reset_totp", "consentito", b.id, sedi_audit, dati.reason_code, soggetto=b.id
-            )
+            )  # `identity_verified` e obbligatorio e letterale (True): l'evento stesso ne e la registrazione
             if evento is not None:
                 await self.registro.registra(evento, conn)
         aggiornato = Bersaglio(

@@ -1292,8 +1292,9 @@ export interface components {
          * RichiestaResetTotp
          * @description Corpo del reset del TOTP (HCM-04 §5.3, PER-014). `identity_verified` e un valore letterale
          *     obbligatorio: il responsabile dichiara di aver verificato l'identita della persona fuori banda (la
-         *     procedura la definisce il titolare prima del rilascio); la dichiarazione e il motivo finiscono
-         *     nell'audit, mai la prova.
+         *     procedura la definisce il titolare prima del rilascio). Il motivo finisce nell'audit; la dichiarazione
+         *     e implicita in ogni evento `account.reset_totp` consentito (senza di essa la richiesta e un 422). Mai la
+         *     prova.
          */
         RichiestaResetTotp: {
             /**

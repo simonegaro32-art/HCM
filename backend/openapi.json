@@ -1347,7 +1347,7 @@
       },
       "RichiestaResetTotp": {
         "additionalProperties": false,
-        "description": "Corpo del reset del TOTP (HCM-04 §5.3, PER-014). `identity_verified` e un valore letterale\nobbligatorio: il responsabile dichiara di aver verificato l'identita della persona fuori banda (la\nprocedura la definisce il titolare prima del rilascio); la dichiarazione e il motivo finiscono\nnell'audit, mai la prova.",
+        "description": "Corpo del reset del TOTP (HCM-04 §5.3, PER-014). `identity_verified` e un valore letterale\nobbligatorio: il responsabile dichiara di aver verificato l'identita della persona fuori banda (la\nprocedura la definisce il titolare prima del rilascio). Il motivo finisce nell'audit; la dichiarazione\ne implicita in ogni evento `account.reset_totp` consentito (senza di essa la richiesta e un 422). Mai la\nprova.",
         "properties": {
           "identity_verified": {
             "const": true,

@@ -280,7 +280,7 @@ def test_reset_totp_fuori_ambito_negato_e_in_ambito_consentito(pulito: Rec) -> N
     totp_diretto(rec.app_dsn, beta, estraneo)
 
     # Fuori ambito: A su un account di un'altra sede, un operatore, la Direzione su un'altra azienda.
-    assert _reset_totp(rec, alfa, amm, in_s2).status_code in (403, 404)
+    assert _reset_totp(rec, alfa, amm, in_s2).status_code == 404, "fuori ambito: 404 uniforme"
     assert _reset_totp(rec, alfa, op, in_s1).status_code == 403
     r = rec.client.post(
         f"/api/v1/tenants/{beta.id}/accounts/{estraneo}/reset-totp",
@@ -371,3 +371,177 @@ def test_client_web_con_origine_estranea_rifiutato(pulito: Rec, az: Azienda) -> 
     assert r.status_code == 403 and rec.messaggi(email) == []
     r = rec.web.post("/api/v1/auth/recovery/start", json=corpo, headers=WEB)
     assert r.status_code == 202 and len(rec.messaggi(email)) == 1
+
+
+# =============================== prove aggiunte dopo la revisione indipendente ============================
+
+
+def _eccezioni(rec: Rec, az: Azienda, d: dict[str, Any], bersaglio: uuid.UUID, voci: list[Any]) -> None:
+    versione = rec.stato_account(az, bersaglio)[1]
+    r = rec.client.put(
+        f"/api/v1/tenants/{az.id}/accounts/{bersaglio}/permission-exceptions",
+        headers={**rec.bearer(d), "If-Match": f'"{versione}"'},
+        json={"exceptions": voci},
+    )
+    assert r.status_code == 200, r.text
+
+
+def _deny(chiave: str, sede: uuid.UUID | None) -> dict[str, Any]:
+    return {"permission_key": chiave, "site_id": str(sede) if sede else None, "effect": "deny"}
+
+
+def test_reset_totp_limiti_di_ruolo_azienda_e_deny(pulito: Rec) -> None:
+    rec = pulito
+    alfa, beta = rec.azienda(), rec.azienda()
+    sedi = [alfa.s1, alfa.s2]
+    _, nome_d = utente(rec.owner, alfa, ruolo=D, sedi=sedi)
+    d = rec.sessione(alfa, nome_d)
+    amm_id, nome_a = utente(rec.owner, alfa, ruolo=A, sedi=[alfa.s1])
+    altra_d, _ = utente(rec.owner, alfa, ruolo=D, sedi=sedi)
+    op, _ = utente(rec.owner, alfa, sedi=[alfa.s1])
+    estraneo, _ = utente(rec.owner, beta)
+    for b in (altra_d, op):
+        totp_diretto(rec.app_dsn, alfa, b)
+    totp_diretto(rec.app_dsn, beta, estraneo)
+
+    # A -> D: per A la Direzione non e gestibile (404 uniforme, come il reset della password).
+    assert _reset_totp(rec, alfa, rec.sessione(alfa, nome_a), altra_d).status_code == 404
+    # Account di un'altra azienda sotto il proprio percorso: 404, nessun effetto.
+    r = rec.client.post(
+        f"/api/v1/tenants/{alfa.id}/accounts/{estraneo}/reset-totp",
+        headers={**rec.bearer(d), "If-Match": '"1"'},
+        json={"reason_code": "secondo_fattore_perso", "identity_verified": True},
+    )
+    assert r.status_code == 404
+    # A con deny su `secondo_fattore.reset`: 403, poi senza deny consentito.
+    _eccezioni(rec, alfa, d, amm_id, [_deny("secondo_fattore.reset", alfa.s1)])
+    assert _reset_totp(rec, alfa, rec.sessione(alfa, nome_a), op).status_code == 403
+    _eccezioni(rec, alfa, d, amm_id, [])
+    assert _reset_totp(rec, alfa, rec.sessione(alfa, nome_a), op).status_code == 200
+    # A con deny sulla gestione degli account ordinari: niente reset del TOTP (come la password). Un deny
+    # su una Direzione non e ammesso dal database (DEC-32), quindi il caso D -> D con deny non esiste.
+    _eccezioni(rec, alfa, d, amm_id, [_deny("account.ordinari.gestire", alfa.s1)])
+    totp_diretto(rec.app_dsn, alfa, op2 := utente(rec.owner, alfa, sedi=[alfa.s1])[0])
+    assert _reset_totp(rec, alfa, rec.sessione(alfa, nome_a), op2).status_code == 403
+    _eccezioni(rec, alfa, d, amm_id, [])
+    assert _reset_totp(rec, alfa, rec.sessione(alfa, nome_a), op2).status_code == 200, "controllo positivo"
+    assert _reset_totp(rec, alfa, d, altra_d).status_code == 200, "D su un'altra Direzione"
+
+
+def test_link_monouso_in_concorrenza(pulito: Rec, az: Azienda) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    rec = pulito
+    account_id, nome, email = rec.utente_con_email(az)
+    rec.avvia(_codice(az), email)
+    token = rec.token(email)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        esiti = sorted(pool.map(lambda pw: rec.completa(token, pw).status_code, [NUOVA, PWD_2] * 2))
+    assert esiti == [200, 401, 401, 401], esiti
+    assert len([s for s in rec.sfide(az, account_id, "recovery") if s[0] is not None]) == 1
+    riusciti = [rec.login(az, nome, pw).status_code for pw in (NUOVA, PWD_2)]
+    assert sorted(riusciti) == [200, 401], "vale una sola delle due password"
+
+
+def test_verifica_email_in_concorrenza_e_dopo_cambio_password(pulito: Rec, az: Azienda) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    rec = pulito
+    _, nome = utente(rec.owner, az)
+    sess = rec.sessione(az, nome)
+    email = email_nuova("conc")
+    r = rec.client.post(
+        VERIFICA_START, headers=rec.bearer(sess), json={"email": email, "current_password": PWD}
+    )
+    assert r.status_code == 202
+    token = rec.token(email, "verifica")
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        esiti = sorted(
+            pool.map(
+                lambda _: rec.client.post(VERIFICA_COMPLETE, json={"token": token}).status_code, range(3)
+            )
+        )
+    assert esiti == [200, 401, 401], esiti
+
+    # Link di verifica emesso, poi cambio password: il link cade.
+    altro, nome2 = utente(rec.owner, az)
+    sess2 = rec.sessione(az, nome2)
+    email2 = email_nuova("dopo")
+    rec.client.post(
+        VERIFICA_START, headers=rec.bearer(sess2), json={"email": email2, "current_password": PWD}
+    )
+    token2 = rec.token(email2, "verifica")
+    r = rec.client.post(
+        "/api/v1/me/password/change",
+        headers=rec.bearer(sess2),
+        json={"current_password": PWD, "new_password": NUOVA},
+    )
+    assert r.status_code == 200, r.text
+    assert rec.client.post(VERIFICA_COMPLETE, json={"token": token2}).status_code == 401
+    assert rec.stato_account(az, altro)[3] is None
+
+
+def test_sospensione_con_l_api_vera_e_barriera_di_stato(pulito: Rec, az: Azienda) -> None:
+    rec = pulito
+    _, nome_d = utente(rec.owner, az, ruolo=D, sedi=[az.s1, az.s2])
+    d = rec.sessione(az, nome_d)
+    account_id, _, email = rec.utente_con_email(az)
+    rec.avvia(_codice(az), email)
+    token = rec.token(email)
+    r = rec.client.post(
+        f"/api/v1/tenants/{az.id}/accounts/{account_id}/suspend",
+        headers={**rec.bearer(d), "If-Match": f'"{rec.stato_account(az, account_id)[1]}"'},
+        json={"reason_code": "verifica_interna"},
+    )
+    assert r.status_code == 200, r.text
+    assert rec.completa(token, NUOVA).status_code == 401
+    assert rec.stato_account(az, account_id)[0] == "sospeso"
+
+    # Seconda barriera: solo lo stato cambia (revisione invariata), il link cade comunque.
+    altro, _, email2 = rec.utente_con_email(az)
+    rec.avvia(_codice(az), email2)
+    token2 = rec.token(email2)
+    scrivi(rec.owner, az, "UPDATE account SET status = 'sospeso' WHERE id = %s", altro)
+    assert rec.completa(token2, NUOVA).status_code == 401
+    assert rec.stato_account(az, altro)[0] == "sospeso"
+
+
+_PER_RICHIESTA = {"x-correlation-id", "date", "content-length"}
+
+
+def test_avvio_uniforme_anche_nelle_intestazioni_e_nel_429(pulito: Rec) -> None:
+    """DEC-38: stesso stato, corpo e intestazioni; la limitazione scatta allo stesso tentativo con lo stesso
+    Retry-After per ogni ramo (idoneo, email ignota, azienda ignota, disattivata, account sospeso)."""
+    rec = pulito
+
+    def caso(tipo: str) -> tuple[str, str]:
+        az = rec.azienda()
+        if tipo == "idoneo":
+            return _codice(az), rec.utente_con_email(az)[2]
+        if tipo == "sospeso":
+            sid, _ = utente(rec.owner, az, stato="sospeso")
+            return _codice(az), con_email(rec.owner, az, sid)
+        if tipo == "disattivata":
+            scrivi(rec.owner, az, "UPDATE tenant SET status = 'disattivato' WHERE id = %s", az.id)
+            return _codice(az), email_nuova()
+        if tipo == "azienda_ignota":
+            return f"ignota{uuid.uuid4().hex[:12]}", email_nuova()
+        return _codice(az), email_nuova("ignota")
+
+    intestazioni, limiti = set(), set()
+    for tipo in ("idoneo", "email_ignota", "azienda_ignota", "disattivata", "sospeso"):
+        codice, email = caso(tipo)
+        primo = rec.avvia(codice, email)
+        intestazioni.add(
+            tuple(sorted((k.lower(), v) for k, v in primo.headers.items() if k.lower() not in _PER_RICHIESTA))
+        )
+        for n in range(2, 40):
+            r = rec.avvia(codice, email)
+            if r.status_code == 429:
+                limiti.add((tipo != "", n, r.headers.get("retry-after"), r.text.count("429") > 0))
+                break
+            assert r.status_code == 202
+        else:
+            pytest.fail(f"nessuna limitazione per {tipo}")
+    assert len(intestazioni) == 1, intestazioni
+    assert len(limiti) == 1, limiti

@@ -179,9 +179,9 @@ class _Link:
     id: uuid.UUID
     account_id: uuid.UUID
     revisione: int
-    username: str
-    email: str | None  # email verificata corrente dell'account
-    pending_email: str | None
+    username: str = field(repr=False)
+    email: str | None = field(repr=False)  # email verificata corrente dell'account
+    pending_email: str | None = field(repr=False)
 
 
 # --- SQL --------------------------------------------------------------------------------------------
