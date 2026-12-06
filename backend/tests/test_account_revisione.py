@@ -130,8 +130,8 @@ def test_i1_patch_e_sospensione_concorrenti_sullo_stesso_bersaglio(env: Env) -> 
     async def prova(az: Azienda, d1: uuid.UUID, d2: uuid.UUID, bersaglio: uuid.UUID) -> list[str]:
         engine, srv = servizio(env)
         v = env.versione(az, bersaglio)
-        s1 = realtime.Sessione(uuid.uuid4().hex, az.id, d1, 1)
-        s2 = realtime.Sessione(uuid.uuid4().hex, az.id, d2, 1)
+        s1 = realtime.Sessione(uuid.uuid4().hex, az.id, d1, 1, da_ticket=False)
+        s2 = realtime.Sessione(uuid.uuid4().hex, az.id, d2, 1, da_ticket=False)
         try:
             return list(
                 await asyncio.wait_for(
@@ -165,8 +165,8 @@ def test_i1_patch_e_sospensione_concorrenti_sullo_stesso_bersaglio(env: Env) -> 
 def test_i1_creazione_di_un_direzione_durante_una_sospensione(env: Env) -> None:
     async def prova(az: Azienda, d1: uuid.UUID, d2: uuid.UUID) -> list[str]:
         engine, srv = servizio(env)
-        s1 = realtime.Sessione(uuid.uuid4().hex, az.id, d1, 1)
-        s2 = realtime.Sessione(uuid.uuid4().hex, az.id, d2, 1)
+        s1 = realtime.Sessione(uuid.uuid4().hex, az.id, d1, 1, da_ticket=False)
+        s2 = realtime.Sessione(uuid.uuid4().hex, az.id, d2, 1, da_ticket=False)
         nuovo = account.CreaAccount(
             username=f"nuovo-{uuid.uuid4().hex[:8]}",
             display_name="Nome",
@@ -291,7 +291,7 @@ def test_i6_un_operatore_non_prende_lock_sulle_righe_direzione(env: Env) -> None
 
     async def prova(attore: uuid.UUID, tempo: float) -> str:
         engine, srv = servizio(env)
-        sessione = realtime.Sessione(uuid.uuid4().hex, az.id, attore, 1)
+        sessione = realtime.Sessione(uuid.uuid4().hex, az.id, attore, 1, da_ticket=False)
         try:
             return await asyncio.wait_for(
                 esito(

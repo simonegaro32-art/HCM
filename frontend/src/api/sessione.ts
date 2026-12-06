@@ -36,6 +36,8 @@ export interface OpzioniSessione {
   lucchetto?: LucchettoFraSchede;
   /** Chiamata quando il rinnovo fallisce (401/403): l'interfaccia riporta all'accesso. */
   suSessioneScaduta?: () => void;
+  /** Attesa prima del nuovo tentativo di rinnovo dopo un 401, senza lucchetto fra schede (predefinito 300 ms). */
+  attesaRitentativoMs?: number;
 }
 
 export interface SessioneWeb {
@@ -66,8 +68,15 @@ export function creaSessioneWeb(opzioni: OpzioniSessione): SessioneWeb {
   function rinnova(): Promise<boolean> {
     inCorso ??= (async () => {
       try {
+        const tenta = () => invia(new Request(`${opzioni.baseUrl}/api/v1/auth/refresh`, { method: "POST" }));
         const unico = async () => {
-          const r = await invia(new Request(`${opzioni.baseUrl}/api/v1/auth/refresh`, { method: "POST" }));
+          let r = await tenta();
+          // Senza lucchetto fra schede un rinnovo concorrente in ritardo puo ricevere 401 senza che la sessione
+          // sia finita (l'altra scheda ha gia ruotato il refresh e il cookie e nuovo): si riprova UNA volta.
+          if (r.status === 401 && !lucchetto) {
+            await new Promise((ok) => setTimeout(ok, opzioni.attesaRitentativoMs ?? 300));
+            r = await tenta();
+          }
           // Solo il 401 riporta all'accesso: un 403 (Origin o CSRF) o un 5xx non sono una sessione finita.
           if (r.status === 401) opzioni.suSessioneScaduta?.();
           return r.ok;

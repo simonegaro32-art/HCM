@@ -84,7 +84,7 @@ def attore_db(env: Env, az: Azienda, account_id: uuid.UUID) -> Attore | None:
     """Attore come lo ricarica il server (ruolo applicativo, RLS), con la revisione corrente."""
     revisione = riga(env.owner, az, "SELECT auth_revision FROM account WHERE id = %s", account_id)
     assert revisione is not None
-    sessione = realtime.Sessione(uuid.uuid4().hex, az.id, account_id, int(revisione[0]))
+    sessione = realtime.Sessione(uuid.uuid4().hex, az.id, account_id, int(revisione[0]), da_ticket=False)
 
     async def carica() -> Attore | None:
         engine = db.make_engine(env.dsn)

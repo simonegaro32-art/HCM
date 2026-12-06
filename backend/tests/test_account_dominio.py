@@ -235,7 +235,7 @@ class _Identita:
     """Ticket fisso valido per un account di un tenant: serve solo a superare l'identita nei test di 422."""
 
     def __init__(self, tenant: uuid.UUID) -> None:
-        self.sessione = realtime.Sessione("s", tenant, uuid.uuid4(), 1)
+        self.sessione = realtime.Sessione("s", tenant, uuid.uuid4(), 1, da_ticket=False)
 
     def verifica_ticket(self, ticket: str) -> realtime.Sessione | None:
         return self.sessione if ticket == "t" else None

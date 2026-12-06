@@ -10,6 +10,7 @@ import asyncio
 import time
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 
 import psycopg
@@ -18,7 +19,7 @@ import structlog
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from hcm_backend import migrate, realtime, sessioni
+from hcm_backend import contesto, identita, migrate, realtime, sessioni
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 from hcm_backend.ticket import TicketHMAC
@@ -549,7 +550,8 @@ def test_tre_rinnovi_concorrenti_con_lo_stesso_token_non_revocano_la_sessione(am
     srv = sessioni.ServizioSessioni(None, None, None, CHIAVE_TICKET)  # type: ignore[arg-type]
     vecchio = min(
         ok, key=lambda t: gen_di(srv, t.refresh)
-    )  # il client applica per ultima la risposta piu vecchia
+    )  # il client applica per ultima la risposta piu vecchia: vale entro i 60 s dall'ultima rotazione
+    # (oltre, a evitare il rinnovo concorrente in ritardo e il lucchetto fra schede del client, non il server)
     r = amb.client.post("/api/v1/auth/refresh", json={"refresh_token": vecchio.refresh})
     assert r.status_code == 200, "ordine inverso delle risposte: la sessione prosegue"
     assert amb.sessioni_db(az)[0][1] is None
@@ -684,3 +686,35 @@ def test_revoca_con_broker_irraggiungibile_risponde_in_tempo_e_l_audit_c_e(
         )
     finally:
         migrate.run(owner_dsn, "downgrade", "base")
+
+
+def test_pubblicazione_su_broker_irraggiungibile_termina_con_errore_in_tempo() -> None:
+    """Il thread di pubblicazione non resta appeso: connessione con timeout e un solo nuovo tentativo."""
+    inizio = time.monotonic()
+    with pytest.raises(Exception):  # noqa: B017  (errore di connessione di kombu/amqp)
+        realtime.pubblica_revoca("amqp://guest:guest@127.0.0.1:1//", {"t": str(uuid.uuid4())})
+    assert time.monotonic() - inizio < 6
+
+
+def test_attivita_non_scrive_su_una_sessione_revocata_nel_frattempo(amb: Amb, az: Azienda) -> None:
+    """Revoca concorrente fra la verifica e l'aggiornamento dell'attivita: nessun errore (niente 500)."""
+    corpo = amb.login(az, utente_in(amb, az))
+    sid = uuid.UUID(corpo["session_id"])
+    with psycopg.connect(amb.banco.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute("UPDATE session SET revoked_at = now(), revoked_reason = 'admin'")
+
+    async def scenario(engine: Any) -> int:
+        async with contesto.transazione_async(engine, az.id) as conn:
+            r = await conn.execute(
+                identita._ATTIVITA,
+                {
+                    "t": az.id,
+                    "s": sid,
+                    "now": amb.banco.orologio() + timedelta(days=1),
+                    "soglia": amb.banco.orologio() + timedelta(days=1),
+                },
+            )
+            return r.rowcount
+
+    assert esegui(amb.banco.app, scenario) == 0

@@ -224,9 +224,10 @@ class Sessione:
     # Revisione di autenticazione dell'account al momento dell'emissione (W-SEC-002): se nel database e
     # diversa (sospensione, riattivazione, cambio di ambiti) la sessione non vale piu.
     auth_revision: int | None = None
-    # Vero solo per le sessioni ricavate da un ticket firmato dal server (`TicketHMAC`): per queste la
-    # sessione persistente e obbligatoria (W-SEC-004). Sessioni tecniche e autenticatori di prova: False.
-    da_ticket: bool = False
+    # Predefinito VERO (fail closed): una sessione ricavata da un ticket del server richiede la sessione
+    # persistente (W-SEC-004). Solo le sessioni tecniche e gli autenticatori di prova dei test lo dichiarano
+    # esplicitamente False.
+    da_ticket: bool = True
 
 
 class Autorizzazione(Protocol):

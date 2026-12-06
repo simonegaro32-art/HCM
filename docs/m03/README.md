@@ -486,3 +486,6 @@ REQ-SEC-004, CA-SEC-004-01 (HCM-02), TV-SEC-004 (HCM-14), SEC-POL-010/011 (HCM-0
 | M4 | Rimossi `TicketEmesso.client` e il parametro `scade` di `riemetti_ticket` | — |
 | M5 | `HCM_TICKET_CHIAVI_PRECEDENTI` va conservata almeno 30 giorni dopo una rotazione (la chiave deriva anche il MAC dei refresh); docstring di `ticket.py` corretta | — |
 | M6, M7 | Righe del README sulla revisione fra repliche e sul residuo Android riscritte | — |
+
+### Seconda revisione: minori chiusi
+`_ATTIVITA` aggiorna solo sessioni non revocate (nessun errore su revoca concorrente; test sul comando SQL). `pubblica_revoca` termina in tempo con broker irraggiungibile (test sul thread di pubblicazione). Senza `navigator.locks` il client web ritenta una volta, dopo 300 ms, un 401 del rinnovo prima di andare all'accesso. `Sessione.da_ticket` vale vero per impostazione predefinita: gli autenticatori di prova dei test dichiarano esplicitamente `da_ticket=False`. Il test sull'ordine inverso delle risposte vale entro i 60 s dall'ultima rotazione.

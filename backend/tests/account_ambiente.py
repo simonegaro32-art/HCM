@@ -98,7 +98,9 @@ class AutenticatoreProva:
 
     def emetti(self, tenant: uuid.UUID, account_id: uuid.UUID | None, auth_revision: int | None = 1) -> str:
         ticket = uuid.uuid4().hex
-        self.tickets[ticket] = realtime.Sessione(uuid.uuid4().hex, tenant, account_id, auth_revision)
+        self.tickets[ticket] = realtime.Sessione(
+            uuid.uuid4().hex, tenant, account_id, auth_revision, da_ticket=False
+        )
         return ticket
 
     def verifica_ticket(self, ticket: str) -> realtime.Sessione | None:

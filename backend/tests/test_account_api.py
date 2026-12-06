@@ -354,7 +354,7 @@ def test_ultimo_direzione_gara_tra_due_sospensioni_incrociate(env: Env) -> None:
         motivo = account.MotivoStato(reason_code="prova")
 
         async def una(chi: uuid.UUID, chi_sospende: uuid.UUID) -> str:
-            sessione = realtime.Sessione(uuid.uuid4().hex, az.id, chi, 1)
+            sessione = realtime.Sessione(uuid.uuid4().hex, az.id, chi, 1, da_ticket=False)
             try:
                 await servizio.cambia_stato(
                     sessione, chi_sospende, account.Azione.SOSPENDI, env.versione(az, chi_sospende), motivo
@@ -535,7 +535,7 @@ def test_modifica_concorrente_una_sola_vince(env: Env) -> None:
         from hcm_backend.audit import RegistroAuditLog
 
         servizio = account.ServizioAccount(engine, RegistroAuditLog())
-        sessione = realtime.Sessione(uuid.uuid4().hex, az.id, direttore, 1)
+        sessione = realtime.Sessione(uuid.uuid4().hex, az.id, direttore, 1, da_ticket=False)
 
         async def una(nome: str) -> str:
             try:
@@ -726,9 +726,12 @@ async def _revoca() -> None:
     tenant_a, tenant_b, stesso_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     mio, altro_tenant, altro_account = WsFinto(), WsFinto(), WsFinto()
     for ws, sessione in (
-        (mio, realtime.Sessione("s1", tenant_a, stesso_id)),
-        (altro_tenant, realtime.Sessione("s2", tenant_b, stesso_id)),  # stesso id account, altra azienda
-        (altro_account, realtime.Sessione("s3", tenant_a, uuid.uuid4())),
+        (mio, realtime.Sessione("s1", tenant_a, stesso_id, da_ticket=False)),
+        (
+            altro_tenant,
+            realtime.Sessione("s2", tenant_b, stesso_id, da_ticket=False),
+        ),  # stesso id account, altra azienda
+        (altro_account, realtime.Sessione("s3", tenant_a, uuid.uuid4(), da_ticket=False)),
     ):
         hub.aggiungi(ws, sessione)  # type: ignore[arg-type]
     assert await hub.revoca_account(tenant_a, stesso_id) == 1
