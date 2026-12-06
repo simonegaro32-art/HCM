@@ -842,6 +842,8 @@ class ServizioAccount:
             "id": account_id,
             "sedi": sedi,
         }
+        from hcm_backend import storico  # import locale: `storico` importa da questo modulo
+
         eventi: list[audit.EventoAudit] = []
         voci = (
             (
@@ -871,6 +873,18 @@ class ServizioAccount:
                 )
                 if evento is not None:
                     eventi.append(evento)
+                # storico operativo (W-LIF-008, L7): stessa transazione, solo l'esito (qui sempre ridotti)
+                await storico.registra(
+                    conn,
+                    tenant_id=attore.tenant_id,
+                    site_id=sede,
+                    aggregate_type="account_permessi",
+                    aggregate_id=account_id,
+                    event_type="account.permessi_modificati",
+                    actor_account_id=attore.account_id,
+                    after={"esito": "ridotti"},
+                    reason_code="sede_rimossa",
+                )
         return eventi
 
     # -- modifica --------------------------------------------------------------------------------

@@ -22,7 +22,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 2 | W-SEC-003 Accesso | — | IMPLEMENTED (PR #63, unita): login con codice azienda incluso (DEC-35) | Verifica parziale come nella sezione dedicata (residui elencati) |
 | 2 | W-SEC-004 Sessioni | — | IMPLEMENTED (PR #65, unita) | Verifica parziale come nella sezione dedicata (residui elencati) |
 | 2 | W-SEC-006 Sessioni di altri account | — | IMPLEMENTED (PR #67, unita) | Verifica parziale come nella sezione dedicata (residui elencati) |
-| 2 | W-SEC-005 Recupero accesso | — | IN_REVIEW (branch `claude/project-thread-20xlia`): recupero con codice azienda + email (DEC-38), verifica email, reset TOTP | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
+| 2 | W-SEC-005 Recupero accesso | — | IMPLEMENTED (PR #73, unita) | Verifica parziale come nella sezione dedicata (valori TBD-22 provvisori) |
 | 3 | W-SEC-009 Registro di sicurezza e alert | — | IMPLEMENTED (PR #68, unita) | Verifica parziale come nella sezione dedicata (valori D2-D8 provvisori) |
 | 3 | W-LIF-008 Storici separati | — | IN_REVIEW (PR #74): storico operativo di sede separato dall'audit | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 3 | W-HIS-001 | — | NOT_STARTED | NOT_RUN |
@@ -697,12 +697,12 @@ Storico operativo di sede, separato dall'audit di sicurezza. REQ-LIF-008, CA-LIF
 ### Prove (esito locale, PostgreSQL 16, ruolo applicativo reale)
 | Prova | Esito locale |
 |---|---|
-| `tests/test_storico_api.py` (19): CA-LIF-008-01 end to end (1 evento di sicurezza e N eventi operativi distinti; D vede entrambe le sedi, A solo la propria, A non legge l'audit, O 403 su entrambi anche con parametri malformati, altra azienda invisibile, 404 uniforme); visita sintetica scritta dal migrator visibile solo nello storico; deny per sede; atomicità; deleghe; paginazione e filtri; 12 parametri non validi | PASS |
+| `tests/test_storico_api.py` (20): CA-LIF-008-01 end to end (1 evento di sicurezza e N eventi operativi distinti; D vede entrambe le sedi, A solo la propria, A non legge l'audit, O 403 su entrambi anche con parametri malformati, altra azienda invisibile, 404 uniforme); visita sintetica scritta dal migrator visibile solo nello storico; deny per sede; atomicità; deleghe; paginazione e filtri; 12 parametri non validi | PASS |
 | `tests/test_migrazione_0014.py` (11): RLS FORCE e policy, privilegi, isolamento positivo e negativo, FK composte, CHECK di forma, runtime senza UPDATE/DELETE/TRUNCATE né `id`/`occurred_at`, downgrade e risalita | PASS |
 | Inventario RLS automatico (`test_isolamento_inventario`) con la nuova tabella | PASS |
-| Suite backend completa | 928 passed, 20 skipped (broker assente: NOT_RUN) |
+| Suite backend completa | 930 passed, 20 skipped (broker assente: NOT_RUN) |
 | `ruff check`, `ruff format --check`, `mypy`, `tests/harness` (118), tipi frontend (`genera-tipi`, `verifica-tipi`) | PASS |
-| CI | NOT_RUN (nessuna PR) |
+| CI | PR #74: NOT_RUN finché `ci-ok` non è verde |
 
 ### Residui
 - **Cambio visita reale: M06.** In M03 l'unico evento operativo reale è la modifica dei permessi; l'evento di visita è sintetico (scritto dal migrator nelle prove). La parte «cambio visita» di CA-LIF-008-01 resta NOT_RUN fino a M06 (DoR M03).
@@ -720,3 +720,12 @@ Storico operativo di sede, separato dall'audit di sicurezza. REQ-LIF-008, CA-LIF
 | `before_after` garantito solo dalla forma | Con L7 i valori sono codici fissi scritti dal servizio; elenco chiuso per tipo di aggregato: residuo per W-HIS-001 |
 | README senza PR | Corretto |
 | Immutabilità parziale (proprietario e DDL) | Residuo esplicito di W-HIS-001, prossimo pacchetto |
+
+### /code-review (livello high): 2 importanti, 3 minori
+| Rilievo | Esito |
+|---|---|
+| Togliere una sede revocava deleghe ed eccezioni `allow` senza evento nello storico | Corretto in `account.py` (`_revoca_per_sede`, motivo `sede_rimossa`) + prova |
+| L'esito non considerava l'effetto (revoca di un `allow` = riduzione) | Corretto: esito dall'effetto |
+| Forma interna di `before_after` non vincolata nel DB; `Literal` degli aggregati scritto a mano | Residuo per W-HIS-001 (vincoli dello storico) |
+| Ricerca per `aggregate_id` non registrata come la ricerca per attore | Residuo: da decidere insieme ai valori L5 |
+| HANDOFF e record non allineati | Corretto |

@@ -328,3 +328,23 @@ def test_parametri_non_validi_422_per_la_direzione(env: Env, filtri: dict[str, A
         url_storico(az), headers=hd, params={k: v for k, v in parametri.items() if v is not None}
     )
     assert r.status_code == 422, r.text
+
+
+def test_sede_tolta_revoca_le_deleghe_e_scrive_lo_storico(env: Env) -> None:
+    az = env.azienda()
+    _, hd = env.utente(az, D, [az.s1, az.s2])
+    delegato, _ = env.utente(az, A, [az.s1, az.s2])
+    r = env.client.put(
+        env.url(az, delegato, "delegations"),
+        headers={**hd, **env.se(az, delegato)},
+        json={"delegations": [{"kind": "gdpr", "site_id": str(az.s2)}]},
+    )
+    assert r.status_code == 200, r.text
+    r = env.client.patch(
+        env.url(az, delegato), headers={**hd, **env.se(az, delegato)}, json={"site_ids": [str(az.s1)]}
+    )
+    assert r.status_code == 200, r.text
+    voci = storico_di(env, az, hd, aggregate_id=str(delegato)).json()["items"]
+    esiti = sorted((v["before_after_minimal"]["after"]["esito"], v["reason_code"]) for v in voci)
+    assert esiti == [("ampliati", None), ("ridotti", "sede_rimossa")]
+    assert {v["site_id"] for v in voci} == {str(az.s2)}

@@ -13,11 +13,11 @@ pr: 74
 requirements: [REQ-LIF-008]
 acceptance: [CA-LIF-008-01]
 implementation_state: IN_REVIEW
-verification_state: NOT_RUN     # locale: 929 test backend verdi; manca ci-ok; cambio visita NOT_RUN fino a M06
-changed_files: [backend/src/hcm_backend/{recupero,posta,autenticazione,account,main,config,permessi,avvisi}.py, migrations/versions/0013_recupero_accesso.py, backend/tests/*, backend/openapi.json, packages/api-types/schema.d.ts, docs/DECISIONI.md (DEC-38), docs/m03/README.md, HANDOFF.md]
+verification_state: NOT_RUN     # locale: 930 test backend verdi; manca ci-ok; cambio visita NOT_RUN fino a M06
+changed_files: [backend/src/hcm_backend/{storico,permessi_servizio,account,main}.py, migrations/versions/0014_storico_operativo.py, backend/tests/*, backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
 checks:
   executed: ["W-SEC-005 unita (PR #73)", "W-LIF-008: revisione indipendente (2 importanti corretti con L7)", "W-SEC-009 unita (PR #68)", "DEC-37 graphify (PR #70), DEC-39 strumenti (PR #72)", "W-SEC-005: revisione indipendente (0 bloccanti, 5 importanti corretti, minori corretti o registrati come residui), controlli locali verdi"]
-  not_run: [ci-ok su PR #73, prova del difetto RLS sulle colonne nuove, prove su browser e dispositivo, staging (DEC-17)]
+  not_run: [ci-ok su PR #74, cambio visita reale (M06), prove su browser e dispositivo, staging (DEC-17)]
   failed: []
 blocking_tbd: []   # TBD-22/25 provvisori, non bloccanti
 open_decisions: ["W-SEC-005: valori provvisori (link 30 min, 3 invii/ora, TOTP richiesto nel recupero) in docs/m03/README.md", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/README.md da confermare prima del PASS"]

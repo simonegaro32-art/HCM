@@ -386,10 +386,12 @@ class ServizioPermessi:
         vale per tutte). L7 (provvisorio, restrittivo): lo storico dice SOLO che i permessi dell'account sono
         stati ridotti o ampliati; chiave, effetto e tipo di delega restano nell'audit di sicurezza, che solo
         la Direzione legge (BR-HIS-001, PER-060). Mai dati personali."""
-        eccezione = azione.startswith("permessi.eccezione.")
         revocata = azione.endswith(".revocata")
-        # eccezioni: solo deny (DEC-32), quindi concessa = ridotti; deleghe: concessa = ampliati
-        esito = "ridotti" if eccezione != revocata else "ampliati"
+        if azione.startswith("permessi.eccezione."):
+            # un deny concesso o un allow revocato riducono; il contrario amplia
+            esito = "ridotti" if (effetto == "deny") != revocata else "ampliati"
+        else:  # deleghe: concessa amplia, revocata riduce
+            esito = "ridotti" if revocata else "ampliati"
         sedi = [sede] if sede is not None else sorted(b.site_ids & attore.site_ids)
         for sede_storico in sedi:
             await storico.registra(
