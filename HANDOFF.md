@@ -5,18 +5,18 @@ Ultimo aggiornamento: 2026-12-06 ~21:00 (Roma), sessione cloud Claude Code (M03:
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…37). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-SEC-005             # ondata 2 di M03 (ultimo W dell'ondata)
+work_key: W-LIF-008             # ondata 3 di M03
 milestone: M03
-baseline_commit: 1e44ce4     # main dopo PR #72 (DEC-39)
+baseline_commit: f8f1f9c     # main dopo PR #73 (W-SEC-005)
 branch: claude/project-thread-20xlia
-pr: 73
-requirements: [REQ-SEC-005]
-acceptance: [CA-SEC-005-01]
+pr: 74
+requirements: [REQ-LIF-008]
+acceptance: [CA-LIF-008-01]
 implementation_state: IN_REVIEW
-verification_state: NOT_RUN     # locale: 896 test backend, 118 harness verdi; manca ci-ok; TV-SEC-005 al massimo parziale (valori TBD-22 provvisori)
+verification_state: NOT_RUN     # locale: 929 test backend verdi; manca ci-ok; cambio visita NOT_RUN fino a M06
 changed_files: [backend/src/hcm_backend/{recupero,posta,autenticazione,account,main,config,permessi,avvisi}.py, migrations/versions/0013_recupero_accesso.py, backend/tests/*, backend/openapi.json, packages/api-types/schema.d.ts, docs/DECISIONI.md (DEC-38), docs/m03/README.md, HANDOFF.md]
 checks:
-  executed: ["W-SEC-009 unita (PR #68)", "DEC-37 graphify (PR #70), DEC-39 strumenti (PR #72)", "W-SEC-005: revisione indipendente (0 bloccanti, 5 importanti corretti, minori corretti o registrati come residui), controlli locali verdi"]
+  executed: ["W-SEC-005 unita (PR #73)", "W-LIF-008: revisione indipendente (2 importanti corretti con L7)", "W-SEC-009 unita (PR #68)", "DEC-37 graphify (PR #70), DEC-39 strumenti (PR #72)", "W-SEC-005: revisione indipendente (0 bloccanti, 5 importanti corretti, minori corretti o registrati come residui), controlli locali verdi"]
   not_run: [ci-ok su PR #73, prova del difetto RLS sulle colonne nuove, prove su browser e dispositivo, staging (DEC-17)]
   failed: []
 blocking_tbd: []   # TBD-22/25 provvisori, non bloccanti
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Unire la PR #73 con ci-ok verde; poi ondata 3: W-LIF-008, W-HIS-001."
+next_action: "Unire la PR #74 con ci-ok verde; poi W-HIS-001 (immutabilità: trigger append-only e rettifica)."
 ```
 
 ## Stato M01

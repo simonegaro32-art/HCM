@@ -117,24 +117,22 @@ def test_ca_lif_008_01_revoca_permessi_eventi_distinti_e_accessi_conformi_ai_ruo
     assert audit_ev["permessi.eccezione.concessa"]["target_ref"] == str(bersaglio)
     assert audit_ev["permessi.eccezione.revocata"]["target_ref"] == str(bersaglio)
     assert conta(env, az, "security_audit_event", "action_code = 'permessi.eccezione.revocata'") == 1
-    assert conta(env, az, "operational_history_event", "event_type = 'permessi.eccezione.revocata'") == 2
-    assert conta(env, az, "operational_history_event", "event_type = 'permessi.eccezione.concessa'") == 2
+    assert conta(env, az, "operational_history_event", "event_type = 'account.permessi_modificati'") == 4
 
     r = storico_di(env, az, hd, aggregate_type="account_permessi", aggregate_id=str(bersaglio))
     assert r.status_code == 200, r.text
     voci = r.json()["items"]
     assert len(voci) == 4 and {v["site_id"] for v in voci} == {str(az.s1), str(az.s2)}
-    revocate = [v for v in voci if v["event_type"] == "permessi.eccezione.revocata"]
-    assert len(revocate) == 2
-    for v in revocate:
+    assert {v["event_type"] for v in voci} == {"account.permessi_modificati"}
+    esiti = sorted(v["before_after_minimal"]["after"]["esito"] for v in voci)
+    assert esiti == ["ampliati", "ampliati", "ridotti", "ridotti"]
+    for v in voci:
         assert v["aggregate_id"] == str(bersaglio) and v["actor_account_id"] == str(direttore)
-        assert v["before_after_minimal"] == {
-            "before": {"permission_key": CHIAVE, "effect": "deny"},
-            "after": None,
-        }
-    # nessuna duplicazione dei contenuti: il registro di sicurezza non ha le righe dello storico e viceversa
-    ids_storico = {v["id"] for v in voci}
-    assert not ids_storico & {e["id"] for e in audit_di(env, az, hd, limit=100).json()["items"]}
+        assert v["before_after_minimal"]["before"] is None
+    # Contenuti separati (L7): lo storico non ripete chiave, effetto o codici dell'audit di sicurezza.
+    testo_storico = r.text
+    assert CHIAVE not in testo_storico and "deny" not in testo_storico
+    assert "permessi.eccezione" not in testo_storico
     assert not conta(env, az, "security_audit_event", "action_code ~ '^visita[.]'")
 
     # D: due sedi; A di s1: solo la sua; A di s2: solo la sua; filtro su una sede non coperta: vuoto
@@ -253,8 +251,20 @@ def test_deleghe_scrivono_lo_storico_della_sede(env: Env) -> None:
     assert r.status_code == 200, r.text
     voci = storico_di(env, az, hd, aggregate_id=str(delegato)).json()["items"]
     assert len(voci) == 1 and voci[0]["site_id"] == str(az.s1)
-    assert voci[0]["event_type"] == "permessi.delega.concessa"
-    assert voci[0]["before_after_minimal"] == {"before": None, "after": {"delegation_kind": "gdpr"}}
+    assert voci[0]["event_type"] == "account.permessi_modificati"
+    assert voci[0]["before_after_minimal"] == {"before": None, "after": {"esito": "ampliati"}}
+    assert "gdpr" not in storico_di(env, az, hd, aggregate_id=str(delegato)).text, "il tipo resta nell'audit"
+
+
+def test_eccezione_su_sede_fuori_ambito_negata_senza_storico(env: Env) -> None:
+    """Un D della sola sede 1 non tocca un account anche della sede 2 (ambito insufficiente): nessun evento in
+    nessuna delle due sedi. Lo storico usa comunque solo le sedi coperte dall'attore (in profondita)."""
+    az = env.azienda()
+    _, hd1 = env.utente(az, D, [az.s1])
+    _, hd = env.utente(az, D, [az.s1, az.s2])
+    bersaglio, _ = env.utente(az, A, [az.s1, az.s2])
+    assert eccezioni(env, az, hd1, bersaglio, [deny_globale()]).status_code == 403
+    assert storico_di(env, az, hd, aggregate_id=str(bersaglio)).json()["items"] == []
 
 
 # ===== lettura: filtri, paginazione, validazione ===================================================

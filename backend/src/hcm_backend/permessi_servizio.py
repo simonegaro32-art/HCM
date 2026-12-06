@@ -382,19 +382,24 @@ class ServizioPermessi:
         effetto: str,
     ) -> None:
         """Storico operativo (W-LIF-008), separato dall'audit di sicurezza e nella stessa transazione: un
-        evento per ogni sede interessata (la sede della voce, o tutte quelle del bersaglio se vale per
-        tutte). Solo codici: la chiave (o il tipo di delega) e l'effetto, mai dati personali."""
-        stato = {"permission_key": oggetto, "effect": effetto} if effetto else {"delegation_kind": oggetto}
+        evento per ogni sede interessata (la sede della voce, o quelle del bersaglio coperte dall'attore se
+        vale per tutte). L7 (provvisorio, restrittivo): lo storico dice SOLO che i permessi dell'account sono
+        stati ridotti o ampliati; chiave, effetto e tipo di delega restano nell'audit di sicurezza, che solo
+        la Direzione legge (BR-HIS-001, PER-060). Mai dati personali."""
+        eccezione = azione.startswith("permessi.eccezione.")
         revocata = azione.endswith(".revocata")
-        for sede_storico in [sede] if sede is not None else sorted(b.site_ids):
+        # eccezioni: solo deny (DEC-32), quindi concessa = ridotti; deleghe: concessa = ampliati
+        esito = "ridotti" if eccezione != revocata else "ampliati"
+        sedi = [sede] if sede is not None else sorted(b.site_ids & attore.site_ids)
+        for sede_storico in sedi:
             await storico.registra(
                 conn,
                 tenant_id=attore.tenant_id,
                 site_id=sede_storico,
                 aggregate_type="account_permessi",
                 aggregate_id=b.id,
-                event_type=azione,
+                event_type="account.permessi_modificati",
                 actor_account_id=attore.account_id,
-                before=stato if revocata else None,
-                after=None if revocata else stato,
+                before=None,
+                after={"esito": esito},
             )
