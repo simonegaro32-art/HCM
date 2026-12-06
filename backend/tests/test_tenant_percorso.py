@@ -110,38 +110,81 @@ def test_dinamico_ogni_rotta_con_il_tenant_di_un_altro_e_404_uniforme_senza_effe
     assert ok.status_code == 200
 
 
-def test_sul_mismatch_nessuna_query_ne_connessione(env: Env) -> None:
+# Atteso RAFFORZATO da W-SEC-009 (prima: nessuna query e nessuna connessione sul mismatch). Ora il mismatch
+# scrive la prova: l'unica attivita ammessa sul database e quella dell'audit, con contesto = tenant
+# dell'IDENTITA. Niente letto di B, niente altra tabella, nessun valore di B in alcun parametro.
+AMMESSE = (
+    "SELECT set_config('hcm.tenant_id'",
+    "SELECT current_setting('hcm.tenant_id'",
+    "INSERT INTO security_audit_event",
+    "INSERT INTO security_alert",
+    "SELECT count(*) FROM security_audit_event",
+)
+
+
+def test_sul_mismatch_solo_l_audit_nel_tenant_dell_identita_e_niente_dell_altra_azienda(env: Env) -> None:
     a, b = env.azienda(), env.azienda()
     _, h = env.utente(a, D)
     bersaglio, _ = env.utente(b, O)
     sync_engine = env.client.app.state.engine.sync_engine  # type: ignore[attr-defined]
-    conteggio = {"query": 0, "connessioni": 0}
+    istruzioni: list[tuple[str, str]] = []
+    connessioni = {"n": 0}
 
-    def query(*_: Any) -> None:
-        conteggio["query"] += 1
+    def query(conn: Any, cursor: Any, statement: str, parameters: Any, *_: Any) -> None:
+        istruzioni.append((statement, repr(parameters)))
 
     def connessione(*_: Any) -> None:
-        conteggio["connessioni"] += 1
+        connessioni["n"] += 1
 
     event.listen(sync_engine, "before_cursor_execute", query)
     event.listen(sync_engine.pool, "checkout", connessione)
     try:
         risposte = richieste(env, a, b, bersaglio, h)
         assert all(r.status_code == 404 for _, r in risposte)
-        assert conteggio == {"query": 0, "connessioni": 0}, "il confronto precede ogni accesso al database"
-        assert (
-            env.client.get(env.url(a), headers=h).status_code == 200
-        )  # controllo positivo: il contatore conta
-        assert conteggio["query"] > 0 and conteggio["connessioni"] > 0
+        mismatch = list(istruzioni)
+        assert mismatch and connessioni["n"] > 0, "il contatore conta (e l'audit usa il database)"
+        for statement, parametri in mismatch:
+            assert statement.startswith(AMMESSE), f"istruzione non ammessa sul mismatch: {statement[:80]}"
+            assert str(b.id) not in parametri and b.id.hex not in parametri, "nulla dell'altra azienda"
+            assert str(bersaglio) not in parametri, "nemmeno l'id del bersaglio indicato nel percorso"
+        scritture = [p for st, p in mismatch if st.startswith("INSERT INTO security_audit_event")]
+        assert len(scritture) == len(risposte), "una prova per ogni richiesta respinta"
+        assert all(str(a.id) in p for p in scritture), "il tenant dell'evento e quello dell'identita"
+        contesti = [p for st, p in mismatch if st.startswith("SELECT set_config")]
+        assert contesti and all(str(a.id) in p for p in contesti), "contesto RLS = identita, mai il percorso"
+        mismatch_n = len(mismatch)
+        assert env.client.get(env.url(a), headers=h).status_code == 200  # controllo positivo
+        assert len(istruzioni) > mismatch_n + 1, "con il proprio tenant il database si legge davvero"
     finally:
         event.remove(sync_engine, "before_cursor_execute", query)
         event.remove(sync_engine.pool, "checkout", connessione)
+    # La prova sta nel registro dell'identita (A) e l'altra azienda (B) non ha nulla di nuovo.
+    ra = righe(env.owner, a, "SELECT count(*) FROM security_audit_event WHERE reason_code = 'tenant_diverso'")
+    rb = righe(env.owner, b, "SELECT count(*) FROM security_audit_event")
+    assert ra[0][0] == len(risposte) and rb[0][0] == 0
+
+
+CONTROLLI_DI_RUOLO = frozenset({"solo_direzione_consulta", "solo_direzione_risolve"})
 
 
 def test_ogni_rotta_con_tenant_usa_la_dipendenza_unica(env: Env) -> None:
     for rotta in rotte_tenant(env):
-        nomi = [d.call.__name__ for d in rotta.dependant.dependencies if d.call is not None]
-        assert nomi == ["sessione_tenant"], (rotta.path, nomi)
+        dipendenze = [d for d in rotta.dependant.dependencies if d.call is not None]
+        nomi = [d.call.__name__ for d in dipendenze if d.call is not None]
+        # W-SEC-009: le rotte di sicurezza hanno in piu un controllo di ruolo (403 prima della validazione dei
+        # parametri); il controllo non legge il percorso e usa a sua volta SOLO `sessione_tenant`.
+        assert nomi in (["sessione_tenant"], [*CONTROLLI_DI_RUOLO.intersection(nomi), "sessione_tenant"]), (
+            rotta.path,
+            nomi,
+        )
+        for d in dipendenze:
+            if d.call is not None and d.call.__name__ in CONTROLLI_DI_RUOLO:
+                interne = [x.call.__name__ for x in d.dependencies if x.call is not None]
+                assert interne == ["sessione_tenant"], (rotta.path, interne)
+                assert not d.path_params, rotta.path
+                # il controllo non legge query, header ne corpo: solo il confronto del tenant
+                assert not d.query_params and not d.header_params and not d.body_params, rotta.path
+                assert not d.cookie_params, rotta.path
         # Nessun parametro del gestore e chiamato tenant_id: solo la dipendenza lo dichiara.
         propri = {p.name for p in rotta.dependant.path_params}
         assert "tenant_id" not in propri, rotta.path

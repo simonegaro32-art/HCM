@@ -1,35 +1,35 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-06 ~13:30 (Roma), sessione cloud Claude Code (M03 ondata 2: W-SEC-003 e W-SEC-004 unite; W-SEC-006 in PR; W-SEC-005 attende una scelta del titolare).
+Ultimo aggiornamento: 2026-12-06 ~15:00 (Roma), sessione cloud Claude Code (M03: ondata 2 unita tranne W-SEC-005, che attende una scelta del titolare; ondata 3 avviata con W-SEC-009 in PR).
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…36). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-SEC-006             # ondata 2 di M03
+work_key: W-SEC-009             # ondata 3 di M03 (avviata prima di W-SEC-005 su indicazione del coordinatore: nessuna dipendenza)
 milestone: M03
-baseline_commit: f13c8cb     # main dopo PR #65 (W-SEC-004)
-branch: claude/w-sec-006-sessioni-altrui
-worktree: .claude/worktrees/w-sec-006
-requirements: [REQ-SEC-006]
-acceptance: [CA-SEC-006-01]
+baseline_commit: 7dbb9cb     # main dopo PR #67 (W-SEC-006)
+branch: claude/w-sec-009-audit
+worktree: .claude/worktrees/agent-a96dfb5a21095e79c
+requirements: [REQ-SEC-009]
+acceptance: [CA-SEC-009-01]
 implementation_state: IN_REVIEW
-verification_state: NOT_RUN     # locale: 776 test backend, 118 harness, 17 RLS verdi; manca ci-ok; TV-SEC-006 al massimo parziale (parte 2 del CA richiede sync M04+ e visite M06)
-last_verified_commit: 72d8092
-changed_files: [backend/src/hcm_backend/*, backend/tests/*, backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
+verification_state: NOT_RUN     # locale: 853 test backend, 118 harness, 17 RLS verdi; manca ci-ok; TV-SEC-009 al massimo parziale (TBD-11/22, valori provvisori D2-D8)
+last_verified_commit: 8fa5576
+changed_files: [backend/src/hcm_backend/*, backend/src/hcm_backend/migrations/versions/0012_audit_sicurezza.py, backend/tests/*, backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
 checks:
-  executed: ["W-SEC-003 (PR #63) e W-SEC-004 (PR #65) unite con ci-ok verde", "DEC-36 modello sessioni confermato dal titolare", "W-SEC-006: revisione indipendente (0 bloccanti, 2 importanti, 6 minori), correzioni in 72d8092, controlli locali verdi"]
-  not_run: [ci-ok su W-SEC-006, seconda revisione indipendente delle correzioni, prove su browser e dispositivo reali, repliche in processi separati, staging (DEC-17)]
+  executed: ["W-SEC-004 (PR #65) e W-SEC-006 (PR #67) unite con ci-ok verde", "W-SEC-009: revisione indipendente (0 bloccanti, 4 importanti, 5 minori), correzioni in 8fa5576, controlli locali verdi"]
+  not_run: [ci-ok su W-SEC-009, seconda revisione delle correzioni, prova del difetto (PR sintetica senza policy sull'audit), prove su browser e dispositivo reali, staging (DEC-17)]
   failed: []
-blocking_tbd: []   # TBD-09/22/11/25 provvisori restrittivi, non bloccanti
-open_decisions: ["W-SEC-005: forma della richiesta di recupero accesso (codice azienda + email?), scheda 2026-12-06", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06; implementato: permessi separati sessioni.*.gestire)"]
+blocking_tbd: []   # TBD-11/13/22 provvisori restrittivi, non bloccanti
+open_decisions: ["W-SEC-005: forma della richiesta di recupero accesso (codice azienda + email?), scheda 2026-12-06", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06; implementato: permessi separati sessioni.*.gestire)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/README.md da confermare prima del PASS"]
 deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn): aggiornare Expo tra il 12 e il 20 dicembre"]
 uso:
   modello: non registrato
   sessioni: 1 (thread M03)
   run_ci: non misurati
-  limite_raggiunto: no   # ripresa il 2026-12-06 su segnale del titolare
+  limite_raggiunto: no
   token: non misurati
-next_action: "Unire la PR di W-SEC-006 con ci-ok verde dopo la seconda revisione; registrare in DEC la scelta del titolare sulle chiavi sessioni; poi W-SEC-005 secondo la scheda sul recupero accesso."
+next_action: "Unire la PR di W-SEC-009 con ci-ok verde dopo seconda revisione e prova del difetto; poi W-LIF-008, W-HIS-001; W-SEC-005 appena il titolare sceglie."
 ```
 
 ## Stato M01

@@ -103,8 +103,13 @@ async def ripeti_su_stallo[T](operazione: Callable[[], Awaitable[T]]) -> T:
 
     Le revoche scrivono su molte righe di `session`, anche su quella dell'attore, che `carica_attore` tocca
     per l'ultima attivita: due revoche incrociate, o una revoca amministrativa contro `revoke-others` dello
-    stesso account, possono incrociare i lock. L'esito e quello di una esecuzione in fila, mai un 500. Audit
-    e notifica vengono dopo il commit, quindi la ripetizione non li duplica."""
+    stesso account, possono incrociare i lock. L'esito e quello di una esecuzione in fila, mai un 500.
+
+    `operazione` contiene SOLO la transazione, con l'INSERT dell'audit di successo DENTRO (W-SEC-009: o il
+    fatto e la sua prova, o nessuno dei due): un tentativo annullato per stallo annulla anche la riga,
+    quindi la ripetizione non la duplica. La notifica (WebSocket e broker) sta FUORI, una sola volta dopo il
+    ritorno: dentro la funzione ripetuta si duplicherebbe a ogni ripetizione. Dopo 5 stalli l'errore sale
+    (500) senza alcun audit di successo ne di negazione (non c'e un fatto negato: c'e un guasto)."""
     for tentativo in range(1, TENTATIVI_STALLO + 1):
         try:
             return await operazione()
@@ -185,7 +190,7 @@ _RUOTA = text(
 )
 _REVOCA = text(
     "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
-    "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL"
+    "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL RETURNING account_id"
 )
 _INSERISCI = text(
     "INSERT INTO session (id, tenant_id, account_id, client_kind, device_label, auth_revision, "
@@ -195,7 +200,7 @@ _INSERISCI = text(
 _REVOCA_CON_DIGEST = text(
     "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
     "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL "
-    "AND (refresh_digest = :d OR previous_refresh_digest = :d)"
+    "AND (refresh_digest = :d OR previous_refresh_digest = :d) RETURNING account_id"
 )
 _ELENCO = text(
     "SELECT s.id, s.client_kind, s.device_label, s.issued_at, s.last_activity_at, s.absolute_expires_at "
@@ -316,7 +321,7 @@ class ServizioSessioni:
 
     # -- audit -------------------------------------------------------------------------------------
 
-    def _audit(
+    async def _audit(
         self,
         azione: str,
         esito: audit.Esito,
@@ -326,20 +331,30 @@ class ServizioSessioni:
         oggetto: str = "",
         *,
         verificato: bool = True,
+        conn: AsyncConnection | None = None,
+        sessione_id: uuid.UUID | None = None,
+        client: Client | None = None,
     ) -> None:
-        self.registro.registra(
+        """Evento di sessione. Con `conn` (esito consentito) l'INSERT sta nella transazione del fatto; senza
+        (negazione) si scrive in una transazione breve nuova. Con `sessione_id` il bersaglio e la SESSIONE
+        (`target_type = session`) e l'account e il soggetto; altrimenti il bersaglio e l'account."""
+        await self.registro.registra(
             audit.EventoAudit(
                 action_code=azione,
                 actor_ref=account_id,
                 tenant_ref=tenant_id,
-                target_ref=account_id,
+                target_ref=account_id if sessione_id is None else sessione_id,
                 scope_site_id=None,
                 outcome=esito,
                 correlation_id=osservabilita.correlazione_corrente() or "",
                 reason_code=motivo,
                 attore_verificato=verificato,
                 object_code=oggetto,
-            )
+                target_type="account" if sessione_id is None else "session",
+                subject_account_ref=account_id,
+                client_kind=client,
+            ),
+            conn,
         )
 
     # -- emissione ---------------------------------------------------------------------------------
@@ -470,17 +485,25 @@ class ServizioSessioni:
                             {"t": letto.tenant_id, "s": letto.sessione_id, "now": adesso,
                              "motivo": "refresh_reuse", "by": None},
                         )  # fmt: skip
+            if esito is not None:  # la rotazione e la sua prova sono una cosa sola (W-SEC-009)
+                await self._audit(
+                    A_RINNOVO, "consentito", letto.tenant_id, account_id, oggetto="ticket", conn=conn,
+                    sessione_id=letto.sessione_id, client=client,
+                )  # fmt: skip
         # La transazione e committata (anche la revoca per riuso) prima di rispondere.
         if esito is None:
             if riuso:
-                self._audit(
-                    A_RIUSO, "negato", letto.tenant_id, account_id, "refresh_riutilizzato", verificato=False
-                )
-            self._audit(A_RINNOVO, "negato", letto.tenant_id, account_id, motivo, verificato=False)
+                await self._audit(
+                    A_RIUSO, "negato", letto.tenant_id, account_id, "refresh_riutilizzato", verificato=False,
+                    sessione_id=letto.sessione_id, client=client,
+                )  # fmt: skip
+            await self._audit(
+                A_RINNOVO, "negato", letto.tenant_id, account_id, motivo, verificato=False,
+                sessione_id=letto.sessione_id if account_id is not None else None, client=client,
+            )  # fmt: skip
             if riuso:
                 await self._notifica(tenant_id, letto.sessione_id)
             raise SessioneNonValida(motivo)
-        self._audit(A_RINNOVO, "consentito", letto.tenant_id, account_id, oggetto="ticket")
         return esito
 
     # -- revoca ed elenco --------------------------------------------------------------------------
@@ -514,8 +537,20 @@ class ServizioSessioni:
                 {"t": tenant_id, "s": sid, "now": self.orologio(), "motivo": motivo, "by": account_id}
                 | ({} if digest is None else {"d": digest}),
             )
-        if r.rowcount:
-            self._audit(A_LOGOUT, "consentito", tenant_id, account_id, oggetto="session")
+            chiusa = r.first()
+            if chiusa is not None:
+                # l'account si ricava dalla riga della sessione, nella stessa transazione: anche il logout col
+                # solo refresh ha attore e soggetto (il possessore del refresh e l'account della sessione)
+                await self._audit(
+                    A_LOGOUT,
+                    "consentito",
+                    tenant_id,
+                    account_id or chiusa[0],
+                    oggetto="session",
+                    conn=conn,
+                    sessione_id=sid,
+                )
+        if chiusa is not None:
             await self._notifica(tenant_id, sid)
 
     async def _valida(self, conn: AsyncConnection, sessione: Sessione) -> identita.Attore:
@@ -565,7 +600,8 @@ class ServizioSessioni:
 
     async def revoca_una(self, sessione: Sessione, sid: uuid.UUID) -> None:
         """Revoca una sessione PROPRIA. Sessione altrui, inesistente o gia chiusa: stesso 404."""
-        await ripeti_su_stallo(lambda: self._revoca_una(sessione, sid))
+        await ripeti_su_stallo(lambda: self._revoca_una(sessione, sid))  # solo la transazione
+        await self._notifica(sessione.tenant_id, sid)  # fuori dalla ripetizione: una sola volta
 
     async def _revoca_una(self, sessione: Sessione, sid: uuid.UUID) -> None:
         if sessione.account_id is None:
@@ -577,14 +613,20 @@ class ServizioSessioni:
                 {"t": sessione.tenant_id, "s": sid, "a": sessione.account_id, "now": self.orologio(),
                  "motivo": "user_revoke"},
             )  # fmt: skip
+            if r.rowcount:
+                await self._audit(
+                    A_REVOCA, "consentito", sessione.tenant_id, sessione.account_id, oggetto="session",
+                    conn=conn, sessione_id=sid,
+                )  # fmt: skip
         if not r.rowcount:
             raise NonTrovato("sessione_non_disponibile", sessione.account_id)
-        self._audit(A_REVOCA, "consentito", sessione.tenant_id, sessione.account_id, oggetto="session")
-        await self._notifica(sessione.tenant_id, sid)
 
     async def revoca_altre(self, sessione: Sessione) -> Revocate:
         """Revoca tutte le sessioni dell'account tranne quella corrente."""
-        return await ripeti_su_stallo(lambda: self._revoca_altre(sessione))
+        esito = await ripeti_su_stallo(lambda: self._revoca_altre(sessione))  # solo la transazione
+        corrente = identita.id_sessione(sessione)
+        await self._notifica(sessione.tenant_id, None, sessione.account_id, corrente)  # una sola volta
+        return esito
 
     async def _revoca_altre(self, sessione: Sessione) -> Revocate:
         corrente = identita.id_sessione(sessione)
@@ -596,6 +638,8 @@ class ServizioSessioni:
                 _REVOCA_ALTRE,
                 {"t": sessione.tenant_id, "a": sessione.account_id, "s": corrente, "now": self.orologio()},
             )
-        self._audit(A_REVOCA_ALTRE, "consentito", sessione.tenant_id, sessione.account_id, oggetto="session")
-        await self._notifica(sessione.tenant_id, None, sessione.account_id, corrente)
+            await self._audit(
+                A_REVOCA_ALTRE, "consentito", sessione.tenant_id, sessione.account_id, oggetto="session",
+                conn=conn,
+            )  # fmt: skip
         return Revocate(revoked=r.rowcount)

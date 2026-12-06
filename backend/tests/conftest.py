@@ -181,8 +181,8 @@ def env(owner_dsn: str, app_dsn: str) -> Iterator[Any]:
         def consentito(self, sessione: realtime.Sessione, ambito: str) -> bool:
             return holder["e"].auth.consentito(sessione, ambito)
 
-        def registra(self, evento: Any) -> None:
-            holder["e"].audit.registra(evento)
+        async def registra(self, evento: Any, conn: Any = None) -> None:
+            await holder["e"].audit.registra(evento, conn)
 
         async def analizza(
             self, conn: Any, tenant_id: uuid.UUID, account_id: uuid.UUID
@@ -202,5 +202,6 @@ def env(owner_dsn: str, app_dsn: str) -> Iterator[Any]:
     )
     with TestClient(app) as client:
         holder["e"] = Env(owner_dsn, app_dsn, client)
+        holder["e"].audit.collega(app)  # le prove scrivono anche sul registro reale (W-SEC-009)
         yield holder["e"]
     migrate.run(owner_dsn, "downgrade", "base")

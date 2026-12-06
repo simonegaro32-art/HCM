@@ -50,6 +50,7 @@ from hcm_backend import (
     realtime,
     sessioni,
     sessioni_altrui,
+    sicurezza,
     totp,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
@@ -73,6 +74,9 @@ AZIONI_AUDIT = {
     "sessioni_account_elenco": sessioni_altrui.A_ELENCO,
     "sessioni_account_revoca": sessioni_altrui.A_REVOCA,
     "sessioni_account_revoca_tutte": sessioni_altrui.A_REVOCA_TUTTE,
+    "sicurezza_audit_elenco": sicurezza.A_CONSULTAZIONE,
+    "sicurezza_avvisi_elenco": sicurezza.A_CONSULTAZIONE,
+    "sicurezza_avviso_risolvi": sicurezza.A_RISOLVI,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -94,6 +98,10 @@ ERRORI_ACCESSO: dict[int | str, dict[str, Any]] = {
         "headers": {"Retry-After": {"description": "Secondi di attesa", "schema": {"type": "integer"}}},
     },
     503: {"model": errori.Problema, "description": "Autenticazione non configurata"},
+}
+# Risoluzione di un avviso: niente If-Match (una volta sola: la seconda e 409).
+ERRORI_RISOLVI: dict[int | str, dict[str, Any]] = {
+    codice: voce for codice, voce in ERRORI_ACCOUNT.items() if codice not in (412, 428)
 }
 ERRORI_ME: dict[int | str, dict[str, Any]] = {
     **ERRORI_ACCESSO,
@@ -151,12 +159,18 @@ def create_app(
     autorizzazione = autorizzazione or emettitore or realtime.NessunaAutorizzazione()
     hub = realtime.Hub(autorizzazione)
     servizio_allegati = allegati or settings.servizio_allegati()
-    registro = registro_audit or audit.RegistroAuditLog()
+    # Registro di sicurezza su database (W-SEC-009); senza database non c'e dove scrivere e si conta soltanto.
+    registro: audit.RegistroAudit = registro_audit or (
+        audit.RegistroAuditDb(engine) if engine is not None else audit.RegistroSenzaDatabase()
+    )
     servizio_account = (
         account.ServizioAccount(engine, registro, impatti, orologio) if engine is not None else None
     )
     servizio_permessi = (
         permessi_servizio.ServizioPermessi(servizio_account) if servizio_account is not None else None
+    )
+    servizio_sicurezza = (
+        sicurezza.ServizioSicurezza(servizio_account) if servizio_account is not None else None
     )
     servizio_auth = (
         autenticazione.ServizioAutenticazione(
@@ -485,10 +499,18 @@ def create_app(
 
     # --- Gestione account (W-SEC-002; HCM-08 API-006): il tenant del percorso si confronta con l'identita ---
 
-    def registra_tenant_diverso(request: Request, sessione: realtime.Sessione, attore: uuid.UUID) -> None:
-        """Audit di una richiesta con tenant del percorso diverso o malformato (404 uniforme)."""
+    async def registra_tenant_diverso(
+        request: Request, sessione: realtime.Sessione, attore: uuid.UUID
+    ) -> None:
+        """Audit di una richiesta con tenant del percorso diverso o malformato (404 uniforme).
+
+        Si scrive nel tenant dell'IDENTITA (mai in quello del percorso: l'altra azienda non vede ne riceve
+        nulla) con una transazione breve: l'INSERT dell'evento e la valutazione degli alert (che legge solo il
+        registro dell'azienda dell'identita), senza leggere nulla dell'altra azienda. Se la scrittura
+        fallisce la risposta resta il 404 uniforme. L'account dell'attore NON si rilegge dal database
+        (l'identita e quella del ticket): `attore_verificato` e falso."""
         operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
-        registro.registra(
+        await registro.registra(
             audit.EventoAudit(
                 action_code=AZIONI_AUDIT.get(operazione, f"account.{operazione}"),
                 actor_ref=attore,
@@ -498,10 +520,11 @@ def create_app(
                 outcome="negato",
                 correlation_id=osservabilita.correlazione_corrente() or "",
                 reason_code="tenant_diverso",
+                attore_verificato=False,
             )
         )
 
-    def sessione_tenant(
+    async def sessione_tenant(
         request: Request, tenant_id: uuid.UUID, authorization: Annotated[str | None, Header()] = None
     ) -> realtime.Sessione:
         """Unico punto che legge `tenant_id` dal percorso (DEC-31): lo confronta con l'identita e restituisce
@@ -510,11 +533,11 @@ def create_app(
         if sessione.account_id is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
         if sessione.tenant_id != tenant_id:  # diverso = non disponibile, prima di ogni accesso al database
-            registra_tenant_diverso(request, sessione, sessione.account_id)
+            await registra_tenant_diverso(request, sessione, sessione.account_id)
             raise HTTPException(status.HTTP_404_NOT_FOUND)
         return sessione
 
-    def prima_della_validazione(request: Request, exc: RequestValidationError) -> JSONResponse | None:
+    async def prima_della_validazione(request: Request, exc: RequestValidationError) -> JSONResponse | None:
         """Identita prima della validazione sotto `/api/v1/tenants/` (minore m1).
 
         FastAPI valida corpo e formato del percorso prima delle dipendenze: senza questo gestore un JSON
@@ -539,7 +562,7 @@ def create_app(
         except ValueError:
             diverso = True
         if diverso or any(tuple(e["loc"][:2]) == ("path", "tenant_id") for e in exc.errors()):
-            registra_tenant_diverso(request, sessione, sessione.account_id)
+            await registra_tenant_diverso(request, sessione, sessione.account_id)
             return errori.risposta(request, status.HTTP_404_NOT_FOUND)
         return None
 
@@ -850,6 +873,92 @@ def create_app(
     ) -> sessioni.Revocate:
         """Revoca tutte le sessioni attive di un altro account: risposta con il numero di sessioni chiuse."""
         return await altrui_o_503().revoca_tutte(sessione, account_id)
+
+    # --- Registro di sicurezza e alert (W-SEC-009; HCM-08 API-024; solo la Direzione, PER-060) ---
+
+    def sicurezza_o_503() -> sicurezza.ServizioSicurezza:
+        if servizio_sicurezza is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_sicurezza
+
+    # Il ruolo si controlla in una dipendenza, che FastAPI risolve PRIMA di validare query e corpo:
+    # A e O ricevono 403 con audit anche con parametri malformati, mai un 422 che nasconda la negazione.
+    async def solo_direzione_consulta(sessione: realtime.Sessione = identita_tenant) -> None:
+        await sicurezza_o_503().verifica_direzione(sessione, sicurezza.A_CONSULTAZIONE)
+
+    async def solo_direzione_risolve(sessione: realtime.Sessione = identita_tenant) -> None:
+        await sicurezza_o_503().verifica_direzione(sessione, sicurezza.A_RISOLVI, "alert")
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/security/audit",
+        response_model=sicurezza.PaginaEventiAudit,
+        tags=["sicurezza"],
+        operation_id="sicurezza_audit_elenco",
+        dependencies=[Depends(solo_direzione_consulta)],
+        responses=ERRORI_LETTURA,
+    )
+    async def sicurezza_audit_elenco(
+        da: Annotated[datetime, Query(alias="from")],
+        a: Annotated[datetime, Query(alias="to")],
+        action_code: Annotated[str | None, Query(pattern=sicurezza.CODICE)] = None,
+        outcome: Literal["consentito", "negato"] | None = None,
+        scope_site_id: uuid.UUID | None = None,
+        target_type: Annotated[str | None, Query(pattern=sicurezza.TIPO)] = None,
+        target_ref: uuid.UUID | None = None,
+        actor_ref: uuid.UUID | None = None,
+        cursor: Annotated[str | None, Query(pattern=sicurezza.CURSORE)] = None,
+        limit: int = Query(default=50, ge=1, le=sicurezza.LIMITE_PAGINA),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> sicurezza.PaginaEventiAudit:
+        """Eventi del registro di sicurezza della propria azienda (solo Direzione): periodo obbligatorio
+        (massimo 31 giorni), filtri per azione, esito, sede, bersaglio e attore, paginazione a chiave."""
+        return await sicurezza_o_503().eventi(
+            sessione,
+            da,
+            a,
+            azione=action_code,
+            esito=outcome,
+            sede=scope_site_id,
+            tipo_bersaglio=target_type,
+            bersaglio=target_ref,
+            attore_ref=actor_ref,
+            cursore=cursor,
+            limite=limit,
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/security/alerts",
+        response_model=sicurezza.PaginaAvvisi,
+        tags=["sicurezza"],
+        operation_id="sicurezza_avvisi_elenco",
+        dependencies=[Depends(solo_direzione_consulta)],
+        responses=ERRORI_LETTURA,
+    )
+    async def sicurezza_avvisi_elenco(
+        state: Literal["aperto", "risolto"] | None = None,
+        cursor: Annotated[str | None, Query(pattern=sicurezza.CURSORE)] = None,
+        limit: int = Query(default=50, ge=1, le=sicurezza.LIMITE_PAGINA),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> sicurezza.PaginaAvvisi:
+        """Avvisi deterministici di sicurezza (solo Direzione), dal piu recente."""
+        return await sicurezza_o_503().avvisi(sessione, state, cursor, limit)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/security/alerts/{alert_id}/resolve",
+        response_model=sicurezza.AvvisoPubblico,
+        tags=["sicurezza"],
+        operation_id="sicurezza_avviso_risolvi",
+        dependencies=[Depends(solo_direzione_risolve)],
+        responses=ERRORI_RISOLVI,
+    )
+    async def sicurezza_avviso_risolvi(
+        alert_id: uuid.UUID,
+        dati: sicurezza.RisoluzioneAvviso,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> sicurezza.AvvisoPubblico:
+        """Risolve un avviso aperto con un codice fisso (una volta sola, poi 409). Non toglie alcun blocco
+        tecnico, come la limitazione dei tentativi di accesso."""
+        return await sicurezza_o_503().risolvi(sessione, alert_id, dati.resolution_code)
 
     # --- Accesso (W-SEC-003; HCM-08 API-006; DEC-35). `POST /auth/login` e la sola rotta con un campo
     # d'azienda (`company_code` nel corpo, risolto lato server). Le altre non hanno parametri d'azienda: la
