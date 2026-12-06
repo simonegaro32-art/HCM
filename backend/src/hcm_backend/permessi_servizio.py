@@ -30,7 +30,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import contesto, identita, permessi
+from hcm_backend import contesto, identita, permessi, storico
 from hcm_backend.account import (
     Bersaglio,
     NonAutenticato,
@@ -369,3 +369,32 @@ class ServizioPermessi:
             )
             if evento is not None:
                 await self.registro.registra(evento, conn)
+            await self._registra_storico(conn, attore, b, azione, oggetto, sede, effetto)
+
+    @staticmethod
+    async def _registra_storico(
+        conn: AsyncConnection,
+        attore: Attore,
+        b: Bersaglio,
+        azione: str,
+        oggetto: str,
+        sede: uuid.UUID | None,
+        effetto: str,
+    ) -> None:
+        """Storico operativo (W-LIF-008), separato dall'audit di sicurezza e nella stessa transazione: un
+        evento per ogni sede interessata (la sede della voce, o tutte quelle del bersaglio se vale per
+        tutte). Solo codici: la chiave (o il tipo di delega) e l'effetto, mai dati personali."""
+        stato = {"permission_key": oggetto, "effect": effetto} if effetto else {"delegation_kind": oggetto}
+        revocata = azione.endswith(".revocata")
+        for sede_storico in [sede] if sede is not None else sorted(b.site_ids):
+            await storico.registra(
+                conn,
+                tenant_id=attore.tenant_id,
+                site_id=sede_storico,
+                aggregate_type="account_permessi",
+                aggregate_id=b.id,
+                event_type=azione,
+                actor_account_id=attore.account_id,
+                before=stato if revocata else None,
+                after=None if revocata else stato,
+            )

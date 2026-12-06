@@ -29,6 +29,7 @@ ATTESE = {
     "auth_throttle",
     "credential",
     "delegation",
+    "operational_history_event",
     "permission_exception",
     "security_alert",
     "security_audit_event",
