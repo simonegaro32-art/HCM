@@ -59,6 +59,31 @@ COOKIE_CSRF = "__Host-hcm_csrf"
 INTESTAZIONE_CSRF = "X-CSRF-Token"
 INTESTAZIONE_CLIENT = "X-HCM-Client"
 
+# Etichetta del dispositivo (W-SEC-006): solo la famiglia del sistema operativo, da un vocabolario fisso. Lo
+# User-Agent grezzo non si salva ne si espone (impronta e dato personale). L'ordine conta: "iPad" dichiara
+# anche "Mac OS X" e Android dichiara anche "Linux".
+ETICHETTE_DISPOSITIVO = ("Android", "Windows", "macOS", "iOS", "Linux", "altro")
+_FAMIGLIE_OS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Android", ("android",)),
+    ("iOS", ("iphone", "ipad", "ipod")),
+    ("Windows", ("windows",)),
+    ("macOS", ("macintosh", "mac os x")),
+    ("Linux", ("linux", "x11")),
+)
+_LUNGHEZZA_UA_ESAMINATA = 512
+
+
+def etichetta_dispositivo(user_agent: str | None) -> str:
+    """Famiglia di sistema dichiarata dallo User-Agent: sempre un valore di ETICHETTE_DISPOSITIVO."""
+    if not user_agent:
+        return "altro"
+    ua = user_agent[:_LUNGHEZZA_UA_ESAMINATA].lower()
+    for etichetta, indizi in _FAMIGLIE_OS:
+        if any(i in ua for i in indizi):
+            return etichetta
+    return "altro"
+
+
 A_RINNOVO = "auth.refresh"
 A_RIUSO = "auth.refresh_reuse"
 A_LOGOUT = "auth.logout"
