@@ -486,6 +486,8 @@ def evento_audit(
     *,
     verificato: bool = True,
     oggetto: str = "",
+    tipo: str = "",
+    soggetto: uuid.UUID | None = None,
 ) -> audit.EventoAudit | None:
     """Evento di audit dall'identita (`Attore` o `Sessione`): azienda e attore mai dal percorso o dall'input.
     None se non c'e un account da registrare (sessione tecnica)."""
@@ -502,6 +504,8 @@ def evento_audit(
         reason_code=motivo,
         attore_verificato=verificato,
         object_code=oggetto,
+        target_type=tipo,
+        subject_account_ref=soggetto,
     )
 
 
@@ -529,8 +533,10 @@ async def registra_negazioni(
     """Registra l'audit di ogni negazione (401, 403, 404, 409, 412, 422) dopo il rollback.
 
     Va aperto PRIMA della transazione (`async with registra_negazioni(..), contesto.transazione_async(..)`):
-    cosi l'evento esce dal perimetro annullato, e un futuro audit su database non verrebbe perso con il
-    rollback (W-SEC-009). Gli errori senza motivo (428, 503) non sono negazioni.
+    l'evento esce dal perimetro annullato e si scrive in una transazione NUOVA e breve, col tenant
+    dell'identita (W-SEC-009): il rollback del fatto non lo cancella. Se la scrittura fallisce, la risposta
+    resta la negazione (`RegistroAuditDb.registra` inghiotte l'errore e conta). Gli errori senza motivo (428,
+    503) non sono negazioni.
     """
     try:
         yield
@@ -547,7 +553,7 @@ async def registra_negazioni(
                 oggetto=exc.oggetto,
             )
             if evento is not None:
-                registro.registra(evento)
+                await registro.registra(evento)
         raise
 
 
@@ -566,8 +572,9 @@ class ServizioAccount:
 
     # -- utilita ---------------------------------------------------------------------------------
 
-    def _audit(
+    async def _audit(
         self,
+        conn: AsyncConnection,
         attore: Attore | Sessione,
         azione: str,
         esito: audit.Esito,
@@ -577,11 +584,12 @@ class ServizioAccount:
         *,
         verificato: bool = True,
     ) -> None:
-        """Registra un evento `account.<azione>`. `attore` e un `Attore` (verificato) o la `Sessione` del
-        ticket (non verificato: 401). Azienda e attore vengono sempre dall'identita, mai dal percorso."""
+        """Registra un evento `account.<azione>` NELLA transazione del fatto (W-SEC-009). `attore` e un
+        `Attore` (verificato) o la `Sessione` del ticket (non verificato: 401). Azienda e attore vengono
+        sempre dall'identita, mai dal percorso."""
         evento = evento_audit(attore, f"account.{azione}", esito, target, sedi, motivo, verificato=verificato)
         if evento is not None:
-            self.registro.registra(evento)
+            await self.registro.registra(evento, conn)
 
     def _negazioni(self, sessione: Sessione, azione: str) -> AbstractAsyncContextManager[None]:
         """Audit di ogni negazione, dopo il rollback (vedi `registra_negazioni`)."""
@@ -658,7 +666,7 @@ class ServizioAccount:
                 raise self._nega(None, set(), "ruolo_non_consentito")
             if sede is not None and sede not in attore.site_ids:
                 # Filtro su una sede fuori ambito: pagina vuota, indistinguibile da una sede senza account.
-                self._audit(attore, "list", "consentito", None, set())
+                await self._audit(conn, attore, "list", "consentito", None, set())
                 return PaginaAccount(items=[], next_cursor=None, as_of=self.orologio())
             righe = (
                 await conn.execute(
@@ -674,7 +682,7 @@ class ServizioAccount:
                     },
                 )
             ).all()
-        self._audit(attore, "list", "consentito", None, set())
+            await self._audit(conn, attore, "list", "consentito", None, set())
         elementi = [Bersaglio.da_riga(tuple(r)) for r in righe]
         pagina = elementi[:limite]
         return PaginaAccount(
@@ -692,7 +700,7 @@ class ServizioAccount:
             if attore.ruolo not in (DIREZIONE, AMMINISTRATIVO):
                 raise self._nega(None, set(), "ruolo_non_consentito")
             b = await self._bersaglio(conn, attore, account_id, blocca=False)
-        self._audit(attore, "read", "consentito", b.id, b.site_ids & attore.site_ids)
+            await self._audit(conn, attore, "read", "consentito", b.id, b.site_ids & attore.site_ids)
         return b.pubblico(attore.site_ids)
 
     # -- creazione -------------------------------------------------------------------------------
@@ -750,7 +758,7 @@ class ServizioAccount:
                 {**p, "h": hash_password, "alg": parametri_algoritmo(hash_password), "scade": scade},
             )
             await self._evento(conn, attore, nuovo, None, "in_attesa", "creazione", None, adesso)
-        self._audit(attore, "create", "consentito", nuovo, sedi)
+            await self._audit(conn, attore, "create", "consentito", nuovo, sedi)
         b = Bersaglio(
             nuovo, dati.username, dati.display_name, dati.role_code, "in_attesa", 1, adesso, adesso, sedi
         )
@@ -940,9 +948,9 @@ class ServizioAccount:
                             "actor": attore.account_id,
                         },
                     )
-        self._audit(attore, "update", "consentito", b.id, sedi_finali & attore.site_ids)
-        for evento in revocate:  # permessi legati alla sede tolta, revocati nella stessa transazione
-            self.registro.registra(evento)
+            await self._audit(conn, attore, "update", "consentito", b.id, sedi_finali & attore.site_ids)
+            for evento in revocate:  # permessi legati alla sede tolta, revocati nella stessa transazione
+                await self.registro.registra(evento, conn)
         aggiornato = Bersaglio(
             b.id, b.username, nome, b.ruolo, b.stato, int(nuova_versione), b.creato, adesso, sedi_finali
         )
@@ -1044,7 +1052,7 @@ class ServizioAccount:
                 except Exception as exc:  # annulla tutta la transazione: nulla cambia, nulla si cancella
                     osservabilita.log().warning("account.impatti_falliti", errore=exc.__class__.__name__)
                     raise AnalisiImpattiFallita from None
-        self._audit(attore, azione.value, "consentito", b.id, b.site_ids & attore.site_ids)
+            await self._audit(conn, attore, azione.value, "consentito", b.id, b.site_ids & attore.site_ids)
         aggiornato = Bersaglio(
             b.id,
             b.username,
@@ -1126,7 +1134,7 @@ class ServizioAccount:
                     {"now": adesso, "actor": attore.account_id, "t": attore.tenant_id, "id": b.id},
                 )
             ).scalar_one()
-        self._audit(attore, "reset_password", "consentito", b.id, sedi_audit)
+            await self._audit(conn, attore, "reset_password", "consentito", b.id, sedi_audit)
         aggiornato = Bersaglio(
             b.id,
             b.username,

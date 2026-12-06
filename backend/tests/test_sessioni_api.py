@@ -70,6 +70,7 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
         registro_audit=banco.audit,
         orologio=banco.orologio,
     )
+    banco.audit.collega(app)
     with TestClient(app) as client:
         yield Amb(banco, client, TestClient(app, base_url=ORIGINE_WEB))
     migrate.run(owner_dsn, "downgrade", "base")
@@ -488,7 +489,7 @@ def test_revoca_fra_repliche_con_lo_scambio_hcm_revoche(owner_dsn: str, app_dsn:
         banco = Banco(owner_dsn, app_dsn)
 
         def replica() -> TestClient:
-            return TestClient(
+            client = TestClient(
                 create_app(
                     Settings(
                         database_url=app_dsn,
@@ -502,6 +503,8 @@ def test_revoca_fra_repliche_con_lo_scambio_hcm_revoche(owner_dsn: str, app_dsn:
                     orologio=banco.orologio,
                 )
             )
+            banco.audit.collega(client.app)
+            return client
 
         az = azienda_nuova(owner_dsn)
         nome = utente(owner_dsn, az)[1]
@@ -672,6 +675,7 @@ def test_revoca_con_broker_irraggiungibile_risponde_in_tempo_e_l_audit_c_e(
             registro_audit=banco.audit,
             orologio=banco.orologio,
         )
+        banco.audit.collega(app)
         az = azienda_nuova(owner_dsn)
         nome = utente(owner_dsn, az)[1]
         with TestClient(app) as client:

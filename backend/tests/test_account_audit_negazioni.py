@@ -161,9 +161,10 @@ def test_m3_la_negazione_si_registra_dopo_l_annullamento_della_transazione(
     in_uso: list[int] = []
     originale = env.audit.registra
 
-    def spia(evento: Any) -> None:
+    async def spia(evento: Any, conn: Any = None) -> None:
         in_uso.append(pool.checkedout())
-        originale(evento)
+        assert conn is None, "la negazione non usa la transazione annullata"
+        await originale(evento, conn)
 
     monkeypatch.setattr(env.audit, "registra", spia)
     r = env.client.patch(
@@ -171,6 +172,12 @@ def test_m3_la_negazione_si_registra_dopo_l_annullamento_della_transazione(
     )
     assert r.status_code == 412
     assert in_uso == [0], "l'evento negato e registrato con la connessione gia restituita (rollback fatto)"
+    # W-SEC-009: e sul database davvero, scritto da una transazione nuova dopo il rollback
+    assert riga(
+        env.owner,
+        az,
+        "SELECT outcome, reason_code FROM security_audit_event WHERE action_code = 'account.update'",
+    ) == ("negato", "versione_diversa")
 
 
 def _richiesta(env: Env, az: Any, operazione: str, bersaglio: uuid.UUID, h: dict[str, str]) -> Any:

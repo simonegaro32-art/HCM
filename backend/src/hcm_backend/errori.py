@@ -19,7 +19,7 @@ correlation ID: nessun metadato, nessun dettaglio dell'eccezione, nessun identif
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import structlog
@@ -114,7 +114,7 @@ def risposta(
     )
 
 
-PrimaDellaValidazione = Callable[[Request, RequestValidationError], JSONResponse | None]
+PrimaDellaValidazione = Callable[[Request, RequestValidationError], Awaitable[JSONResponse | None]]
 
 
 def installa(app: FastAPI, prima: PrimaDellaValidazione | None = None) -> None:
@@ -128,7 +128,7 @@ def installa(app: FastAPI, prima: PrimaDellaValidazione | None = None) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validazione(request: Request, exc: RequestValidationError) -> JSONResponse:
-        if prima is not None and (sostitutiva := prima(request, exc)) is not None:
+        if prima is not None and (sostitutiva := await prima(request, exc)) is not None:
             return sostitutiva
         # Solo nome del campo e codice: il valore ricevuto e il testo dell'errore non escono mai.
         campi = [

@@ -107,6 +107,7 @@ class Banco:
     def servizio(
         self, engine: AsyncEngine, cifratore: totp.Cifratore | None = None
     ) -> autenticazione.ServizioAutenticazione:
+        self.audit.collega_motore(engine)  # scrittura reale sul registro, come in produzione
         return autenticazione.ServizioAutenticazione(
             engine, self.audit, self.emettitore, cifratore or self.cifratore, CHIAVE_TICKET, self.orologio
         )

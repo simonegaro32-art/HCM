@@ -14,6 +14,10 @@ Estende `test_tenant_percorso.py` (che vigila su `main.py`) a ogni modulo del pa
    `.tenant_id` (moduli di identita: main, account, permessi, identita); negli altri moduli (job, integrita,
    realtime, allegati: il tenant arriva da un chiamante gia autenticato o dal ciclo di manutenzione) un nome
    semplice di parametro, mai un'espressione ricavata dalla richiesta.
+6. (W-SEC-009) il registro di sicurezza scrive SOLO nel tenant dell'evento (`evento.tenant_ref`), e ogni
+   `EventoAudit(..., tenant_ref=...)` costruito nel pacchetto prende il tenant dall'identita: in `main.py`
+   solo `sessione.tenant_id` (mai il parametro del percorso), altrove un'identita o un nome semplice di
+   parametro. Cosi l'audit di una negazione (anche `tenant_diverso`) sta nell'azienda dell'identita.
 Il controllo e esso stesso provato: su frammenti difettosi segnala la violazione.
 Dati sintetici: nessuno.
 """
@@ -138,6 +142,14 @@ def violazioni(nome_file: str, testo: str) -> list[str]:
                 argomento = nodo.args[1] if len(nodo.args) > 1 else None
             if argomento is None:
                 trovate.append(f"{dove}: contesto senza origine")
+            elif nome_file == "audit.py":
+                if not (
+                    isinstance(argomento, ast.Attribute)
+                    and argomento.attr == "tenant_ref"
+                    and isinstance(argomento.value, ast.Name)
+                    and argomento.value.id == "evento"
+                ):
+                    trovate.append(f"{dove}: il registro scrive solo nel tenant dell'evento")
             elif nome_file in MODULI_IDENTITA:
                 ok = (isinstance(argomento, ast.Name) and argomento.id in IDENTITA) or (
                     isinstance(argomento, ast.Attribute)
@@ -149,6 +161,29 @@ def violazioni(nome_file: str, testo: str) -> list[str]:
                     trovate.append(f"{dove}: origine del contesto non e un'identita")
             elif not (isinstance(argomento, ast.Name) and argomento.id in NOMI_CHIAMANTE | IDENTITA):
                 trovate.append(f"{dove}: origine del contesto non e un parametro semplice")
+        # 6. tenant dell'evento di audit: sempre dall'identita
+        if isinstance(nodo, ast.Call) and nome_chiamata(nodo) == "EventoAudit":
+            for kw in nodo.keywords:
+                if kw.arg != "tenant_ref":
+                    continue
+                v = kw.value
+                da_identita = (
+                    isinstance(v, ast.Attribute)
+                    and v.attr == "tenant_id"
+                    and isinstance(v.value, ast.Name)
+                    and v.value.id in IDENTITA | {"origine"}
+                )
+                if nome_file == "main.py":
+                    ok = (
+                        isinstance(v, ast.Attribute)
+                        and v.attr == "tenant_id"
+                        and isinstance(v.value, ast.Name)
+                        and v.value.id == "sessione"
+                    )
+                else:
+                    ok = da_identita or (isinstance(v, ast.Name) and v.id in NOMI_CHIAMANTE)
+                if not ok:
+                    trovate.append(f"{dove}: tenant dell'evento di audit non dall'identita")
     return trovate
 
 
@@ -178,7 +213,21 @@ def test_il_controllo_rileva_i_difetti() -> None:
             "def f(x):\n    contesto.transazione(engine, x)",
         ],
         "jobs.py": ["def f(m):\n    contesto.transazione(engine, m['tenant'])"],
+        "audit.py": [
+            "def f(self, evento, altro):\n    contesto.transazione_async(self.engine, altro.tenant_ref)",
+            "def f(self, e):\n    contesto.transazione_async(self.engine, e.tenant_ref)",
+            "def f(self, evento):\n    contesto.transazione_async(self.engine, evento.tenant_id)",
+        ],
     }
+    cattivi["main.py"] += [
+        "def g(request, tenant_id):\n    EventoAudit(tenant_ref=tenant_id)",
+        "def g(request):\n    EventoAudit(tenant_ref=request.tenant_id)",
+        "def g(request):\n    EventoAudit(tenant_ref=uuid.UUID(request.path_params['x']))",
+    ]
+    cattivi["sessioni.py"] = [
+        "def g(dati):\n    EventoAudit(tenant_ref=dati.tenant_id)",
+        "def g(dati):\n    EventoAudit(tenant_ref=dati['t'])",
+    ]
     for nome, frammenti in cattivi.items():
         for frammento in frammenti:
             assert violazioni(nome, frammento), (nome, frammento)
@@ -188,8 +237,16 @@ def test_il_controllo_rileva_i_difetti() -> None:
             "def g(sessione):\n    contesto.transazione_async(engine, sessione)",
             "def g(sessione):\n    contesto.transazione_async(engine, sessione.tenant_id)",
             "def g(request):\n    return request.headers.get('authorization')",
+            "def g(sessione):\n    EventoAudit(tenant_ref=sessione.tenant_id)",
         ],
         "jobs.py": ["def f(tenant_id):\n    contesto.transazione(engine, tenant_id)"],
+        "audit.py": [
+            "def f(self, evento):\n    contesto.transazione_async(self.engine, evento.tenant_ref)",
+        ],
+        "sessioni.py": [
+            "def g(tenant_id):\n    EventoAudit(tenant_ref=tenant_id)",
+            "def g(sessione):\n    EventoAudit(tenant_ref=sessione.tenant_id)",
+        ],
         "autenticazione.py": ["class RichiestaLogin(BaseModel):\n    company_code: str"],  # DEC-35
         "contesto.py": ["X = \"SELECT set_config('hcm.tenant_id', :t, true)\""],
     }

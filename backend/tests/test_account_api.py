@@ -346,11 +346,11 @@ def test_nessuna_auto_escalation(env: Env) -> None:
 
 def test_ultimo_direzione_gara_tra_due_sospensioni_incrociate(env: Env) -> None:
     """TST-008: due D si sospendono a vicenda in parallelo: ne resta sempre uno attivo."""
-    from hcm_backend.audit import RegistroAuditLog
+    from hcm_backend.audit import RegistroAuditDb
 
     async def gara(az: Azienda, d1: uuid.UUID, d2: uuid.UUID) -> tuple[str, str]:
         engine = db.make_engine(env.dsn)
-        servizio = account.ServizioAccount(engine, RegistroAuditLog())
+        servizio = account.ServizioAccount(engine, RegistroAuditDb(engine))
         motivo = account.MotivoStato(reason_code="prova")
 
         async def una(chi: uuid.UUID, chi_sospende: uuid.UUID) -> str:
@@ -532,9 +532,9 @@ def test_modifica_concorrente_una_sola_vince(env: Env) -> None:
 
     async def prova() -> list[str]:
         engine = db.make_engine(env.dsn)
-        from hcm_backend.audit import RegistroAuditLog
+        from hcm_backend.audit import RegistroAuditDb
 
-        servizio = account.ServizioAccount(engine, RegistroAuditLog())
+        servizio = account.ServizioAccount(engine, RegistroAuditDb(engine))
         sessione = realtime.Sessione(uuid.uuid4().hex, az.id, direttore, 1, da_ticket=False)
 
         async def una(nome: str) -> str:
@@ -811,6 +811,11 @@ def test_audit_successi_e_negazioni_senza_dati_personali(env: Env) -> None:
             "reason_code",
             "attore_verificato",
             "object_code",
+            # W-SEC-009: solo codici e riferimenti opachi in piu
+            "target_type",
+            "subject_account_ref",
+            "actor_kind",
+            "client_kind",
         }
         assert e.correlation_id
     assert env.audit.eventi[0].scope_site_id == az.s1

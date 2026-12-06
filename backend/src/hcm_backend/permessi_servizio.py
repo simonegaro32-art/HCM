@@ -170,9 +170,9 @@ class ServizioPermessi:
             attore = await self._attore_direzione(conn, sessione)
             b = await self.servizio._bersaglio(conn, attore, account_id, blocca=False)
             vista = await self._vista(conn, attore, b, b.versione)
-        evento = evento_audit(attore, A_LETTURA, "consentito", b.id, b.site_ids & attore.site_ids)
-        if evento is not None:
-            self.registro.registra(evento)
+            evento = evento_audit(attore, A_LETTURA, "consentito", b.id, b.site_ids & attore.site_ids)
+            if evento is not None:
+                await self.registro.registra(evento, conn)
         return vista
 
     # -- sostituzione ---------------------------------------------------------------------------
@@ -249,7 +249,7 @@ class ServizioPermessi:
             esito = await self._applica(conn, attore, b, attuali, desiderate, eccezioni=True)
             versione_nuova = await self._versione(conn, attore, b, esito.ridotto, esito.cambiato)
             vista = await self._vista(conn, attore, b, versione_nuova)
-        self._registra_voci(attore, b, esito.eventi)
+            await self._registra_voci(conn, attore, b, esito.eventi)
         return EsitoPermessi(vista, esito.ridotto)
 
     def _valida_deleghe(
@@ -284,7 +284,7 @@ class ServizioPermessi:
             esito = await self._applica(conn, attore, b, attuali, desiderate, eccezioni=False)
             versione_nuova = await self._versione(conn, attore, b, esito.ridotto, esito.cambiato)
             vista = await self._vista(conn, attore, b, versione_nuova)
-        self._registra_voci(attore, b, esito.eventi)
+            await self._registra_voci(conn, attore, b, esito.eventi)
         return EsitoPermessi(vista, esito.ridotto)
 
     # -- applicazione del diff ------------------------------------------------------------------
@@ -347,10 +347,15 @@ class ServizioPermessi:
         )
         return int(nuova.scalar_one())
 
-    def _registra_voci(
-        self, attore: Attore, b: Bersaglio, eventi: list[tuple[str, str, uuid.UUID | None, str]]
+    async def _registra_voci(
+        self,
+        conn: AsyncConnection,
+        attore: Attore,
+        b: Bersaglio,
+        eventi: list[tuple[str, str, uuid.UUID | None, str]],
     ) -> None:
-        """Un evento per voce, dopo il commit: codici fissi, nessun dato personale."""
+        """Un evento per voce, nella transazione della modifica (W-SEC-009): codici fissi, nessun dato
+        personale. Se la scrittura di una prova fallisce, la modifica non si committa."""
         for azione, oggetto, sede, effetto in eventi:
             evento = evento_audit(
                 attore,
@@ -363,4 +368,4 @@ class ServizioPermessi:
                 oggetto=f"{oggetto}:{effetto}" if effetto else oggetto,
             )
             if evento is not None:
-                self.registro.registra(evento)
+                await self.registro.registra(evento, conn)
