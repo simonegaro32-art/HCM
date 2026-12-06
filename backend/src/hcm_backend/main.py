@@ -197,7 +197,7 @@ def create_app(
         if engine is not None and emettitore is not None and settings.totp_chiave and settings.ticket_chiave
         else None
     )
-    # Recupero e verifica email (W-SEC-005, DEC-37): servono l'indirizzo pubblico e l'adattatore email (solo
+    # Recupero e verifica email (W-SEC-005, DEC-38): servono l'indirizzo pubblico e l'adattatore email (solo
     # il finto, DEC-27). Senza, le rotte rispondono 503 (fail closed: nessun link senza una base fidata).
     posta_attiva = posta or (Posta.con_provider_finto() if settings.recupero_configurato() else None)
     servizio_recupero = (
@@ -1260,7 +1260,7 @@ def create_app(
         await chiudi_ws(sessione)
         return ticket_pubblico(request, response, esito)
 
-    # --- Recupero dell'accesso e verifica dell'email (W-SEC-005; DEC-37). `POST /auth/recovery/start` e, con
+    # --- Recupero dell'accesso e verifica dell'email (W-SEC-005; DEC-38). `POST /auth/recovery/start` e, con
     # il login, la sola rotta con un `company_code` nel corpo; `recovery/complete` e `email/verification/*`
     # ricavano l'azienda dal token (MAC verificato prima di ogni contesto) o dal ticket.
 
@@ -1280,7 +1280,7 @@ def create_app(
     async def auth_recovery_start(
         request: Request, dati: recupero.RichiestaRecuperoAvvio, background: BackgroundTasks
     ) -> recupero.StatoAccettato:
-        """«Ho dimenticato la password» (DEC-37): codice azienda ed email. Risposta sempre uguale (202), che
+        """«Ho dimenticato la password» (DEC-38): codice azienda ed email. Risposta sempre uguale (202), che
         l'azienda, l'email o l'account esistano o no, siano idonei o no; l'email, se dovuta, parte dopo la
         risposta. L'unico altro esito e il 429 della limitazione (come il login)."""
         servizio = recupero_o_503()

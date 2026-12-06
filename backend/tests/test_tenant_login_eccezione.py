@@ -1,7 +1,7 @@
-"""Eccezioni DEC-35 e DEC-37 al "tenant solo dall'identita": un solo campo, due sole rotte (W-SEC-003/005).
+"""Eccezioni DEC-35 e DEC-38 al "tenant solo dall'identita": un solo campo, due sole rotte (W-SEC-003/005).
 
 Il codice azienda e ammesso SOLO nel corpo di `POST /api/v1/auth/login` (DEC-35) e di `POST
-/api/v1/auth/recovery/start` (DEC-37), sempre come `company_code`. Questo test legge il
+/api/v1/auth/recovery/start` (DEC-38), sempre come `company_code`. Questo test legge il
 contratto OpenAPI dell'app vera, risolve i `$ref`, e verifica che in TUTTE le altre rotte (pubbliche o no) non
 compaia alcun parametro (percorso, query, header, cookie) o campo del corpo che indichi un'azienda, tranne il
 parametro di percorso `tenant_id` delle rotte sotto `/api/v1/tenants/{tenant_id}` (DEC-31: confrontato con
@@ -22,7 +22,7 @@ from hcm_backend.main import create_app
 
 NOME_TENANT = re.compile(r"tenant|azienda|company", re.IGNORECASE)
 ECCEZIONE = ("post", "/api/v1/auth/login", "body", "company_code")  # DEC-35
-ECCEZIONE_RECUPERO = ("post", "/api/v1/auth/recovery/start", "body", "company_code")  # DEC-37
+ECCEZIONE_RECUPERO = ("post", "/api/v1/auth/recovery/start", "body", "company_code")  # DEC-38
 ECCEZIONI = {ECCEZIONE, ECCEZIONE_RECUPERO}  # e nessun'altra: `recovery/complete` compresa
 METODI = {"get", "post", "put", "patch", "delete"}
 

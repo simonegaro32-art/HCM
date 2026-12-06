@@ -7,7 +7,7 @@ Estende `test_tenant_percorso.py` (che vigila su `main.py`) a ogni modulo del pa
 2. nessun accesso a `path_params`, `query_params`, `headers`, `cookies` con una chiave che indichi il tenant;
 3. nessun modello di input (`BaseModel`) con campi tenant/azienda/company, tranne le DUE eccezioni nominate:
    il campo `company_code` di `RichiestaLogin` (corpo di `POST /auth/login`, DEC-35, scheda del titolare
-   2026-12-04) e quello di `RichiestaRecuperoAvvio` (corpo di `POST /auth/recovery/start`, DEC-37, scheda del
+   2026-12-04) e quello di `RichiestaRecuperoAvvio` (corpo di `POST /auth/recovery/start`, DEC-38, scheda del
    titolare 2026-12-06): il codice azienda e risolto lato server, non e un'identita. Il test dinamico
    `test_tenant_login_eccezione.py` verifica che nessun'altra rotta accetti un codice o un identificativo
    d'azienda (`recovery/complete` compresa);
@@ -40,7 +40,7 @@ MODULI_IDENTITA = {"main.py", "account.py", "permessi.py", "identita.py"}
 IDENTITA = {"sessione", "attore", "s"}
 NOMI_CHIAMANTE = {"tenant_id", "tenant", "t", "origine"}
 CONSENTITO_FUNZIONE = {("main.py", "sessione_tenant")}
-# DEC-35 e DEC-37: eccezioni esplicite e nominate (file, modello, campo); non una rinomina del campo.
+# DEC-35 e DEC-38: eccezioni esplicite e nominate (file, modello, campo); non una rinomina del campo.
 CAMPI_CONSENTITI = {
     ("autenticazione.py", "RichiestaLogin", "company_code"),
     ("recupero.py", "RichiestaRecuperoAvvio", "company_code"),
@@ -231,7 +231,7 @@ def test_il_controllo_rileva_i_difetti() -> None:
         "def g(request):\n    EventoAudit(tenant_ref=uuid.UUID(request.path_params['x']))",
     ]
     cattivi["recupero.py"] = [
-        "class RichiestaRecuperoCompleta(BaseModel):\n    company_code: str",  # DEC-37: solo `recovery/start`
+        "class RichiestaRecuperoCompleta(BaseModel):\n    company_code: str",  # DEC-38: solo `recovery/start`
         "class RichiestaRecuperoAvvio(BaseModel):\n    tenant_id: str",  # altro campo dello stesso modello
         "class RichiestaRecuperoAvvio(BaseModel):\n    azienda: str",
         "class RichiestaEmailCompleta(BaseModel):\n    company_code: str",
@@ -263,7 +263,7 @@ def test_il_controllo_rileva_i_difetti() -> None:
         ],
         "autenticazione.py": ["class RichiestaLogin(BaseModel):\n    company_code: str"],  # DEC-35
         "recupero.py": [
-            "class RichiestaRecuperoAvvio(BaseModel):\n    company_code: str",  # DEC-37
+            "class RichiestaRecuperoAvvio(BaseModel):\n    company_code: str",  # DEC-38
             "def f(tenant_id):\n    contesto.transazione_async(engine, tenant_id)",
         ],
         "contesto.py": ["X = \"SELECT set_config('hcm.tenant_id', :t, true)\""],

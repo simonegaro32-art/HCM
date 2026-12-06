@@ -41,7 +41,7 @@ class Settings:
     ticket_chiavi_precedenti: tuple[str, ...] = field(default=(), repr=False)
     totp_chiave: str | None = field(default=None, repr=False)
     totp_chiavi_precedenti: tuple[str, ...] = field(default=(), repr=False)
-    # Recupero dell'accesso (W-SEC-005, DEC-37): indirizzo pubblico dell'hub (base dei link nelle email) e
+    # Recupero dell'accesso (W-SEC-005, DEC-38): indirizzo pubblico dell'hub (base dei link nelle email) e
     # adattatore email. DEC-27: l'unico valore ammesso e `finto` (nessun servizio esterno). Senza entrambi le
     # rotte di recupero e di verifica dell'email rispondono 503.
     url_pubblico: str | None = None

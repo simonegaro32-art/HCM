@@ -1,4 +1,4 @@
-"""Migrazione 0013: recupero accesso, email verificata, sfide con email (W-SEC-005; DAT-019, DAT-003; DEC-37).
+"""Migrazione 0013: recupero accesso, email verificata, sfide con email (W-SEC-005; DAT-019, DAT-003; DEC-38).
 
 Ruoli reali: proprietario (migrator), applicativo (non proprietario, RLS) e manutenzione. Dati sintetici.
 Il test di downgrade e risalita e l'ultimo del modulo: lascia il database alla testa.

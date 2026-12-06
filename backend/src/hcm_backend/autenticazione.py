@@ -92,7 +92,7 @@ LUNGHEZZA_TOKEN = 86  # 64 byte (azienda 16 + casuali 32 + MAC 16) in base64url 
 LUNGHEZZA_MAC = 16
 
 GENERI_ACCESSO = ("account", "origin")
-GENERI_RECUPERO = ("recovery_key", "recovery_origin")  # avvio del recupero (DEC-37)
+GENERI_RECUPERO = ("recovery_key", "recovery_origin")  # avvio del recupero (DEC-38)
 
 Stato = Literal["authenticated", "totp_required", "password_change_required"]
 
@@ -500,7 +500,7 @@ class ServizioAutenticazione:
     ) -> int | None:
         """Prenota un tentativo per username e per origine. None = via libera (contatori aumentati);
         altrimenti i secondi di attesa (nessun contatore cambia: una richiesta bloccata non rinnova
-        il blocco). `generi` sceglie la coppia di contatori: accesso, oppure avvio del recupero (DEC-37:
+        il blocco). `generi` sceglie la coppia di contatori: accesso, oppure avvio del recupero (DEC-38:
         stessi limiti del login, contatori distinti).
         Righe bloccate sempre nello stesso ordine (chiave, origine): niente deadlock."""
         base = {"t": tenant_id, "now": adesso}

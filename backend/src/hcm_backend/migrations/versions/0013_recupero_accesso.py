@@ -1,4 +1,4 @@
-"""Recupero dell'accesso, email verificata e reset del TOTP (W-SEC-005; DEC-37).
+"""Recupero dell'accesso, email verificata e reset del TOTP (W-SEC-005; DEC-38).
 
 REQ-SEC-005, CA-SEC-005-01; HCM-04 PER-008/009/010/014, SEC-POL-008 e §5.3; HCM-07 DAT-003 (FK composte) e
 DAT-019 (RLS fail closed); HCM-08 API-006 e API-029. Nessuna tabella nuova: l'inventario resta invariato.

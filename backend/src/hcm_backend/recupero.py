@@ -1,9 +1,9 @@
-"""Recupero dell'accesso, verifica dell'email e avvisi (W-SEC-005; REQ-SEC-005, CA-SEC-005-01; DEC-37).
+"""Recupero dell'accesso, verifica dell'email e avvisi (W-SEC-005; REQ-SEC-005, CA-SEC-005-01; DEC-38).
 
 HCM-04 PER-008/009/010/014, SEC-POL-008 e §5.3; HCM-08 API-006 e API-029; HCM-07 DAT-019; HCM-10 INF-017.
 Email solo con l'adattatore finto (DEC-27): nessun servizio esterno.
 
-Recupero («ho dimenticato la password», DEC-37):
+Recupero («ho dimenticato la password», DEC-38):
 - `POST /auth/recovery/start`: codice azienda + email, come al login (DEC-35). Il codice si risolve lato
   server con `login_azienda_per_codice` (azienda attiva) e il contesto della sola transazione di avvio
   viene dal codice risolto (seconda e ultima eccezione nominata a «contesto solo dall'identita»). La
@@ -119,7 +119,7 @@ def _chiave_email(valore: str) -> str:
 
 
 class RichiestaRecuperoAvvio(BaseModel):
-    """Corpo di `POST /auth/recovery/start` (DEC-37). `company_code` e il solo campo d'azienda ammesso fuori
+    """Corpo di `POST /auth/recovery/start` (DEC-38). `company_code` e il solo campo d'azienda ammesso fuori
     dal login (eccezione nominata nel test di guardia): il server lo risolve, non e un'identita."""
 
     model_config = ConfigDict(extra="forbid")
@@ -378,7 +378,7 @@ class ServizioRecupero:
         except Exception as exc:
             osservabilita.log().error("recupero.consegna_fallita", errore=exc.__class__.__name__)
 
-    # -- avvio del recupero (DEC-37) -----------------------------------------------------------------------
+    # -- avvio del recupero (DEC-38) -----------------------------------------------------------------------
 
     async def avvia(
         self, company_code: str, email: str, origine: str, client: Client
