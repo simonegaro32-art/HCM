@@ -73,6 +73,25 @@
         "title": "AccountPubblico",
         "type": "object"
       },
+      "ConfigurazioneTotp": {
+        "description": "Mostrata una sola volta: il segreto non si puo rileggere.",
+        "properties": {
+          "otpauth_uri": {
+            "title": "Otpauth Uri",
+            "type": "string"
+          },
+          "secret": {
+            "title": "Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "otpauth_uri"
+        ],
+        "title": "ConfigurazioneTotp",
+        "type": "object"
+      },
       "CreaAccount": {
         "additionalProperties": false,
         "properties": {
@@ -226,6 +245,71 @@
           "code"
         ],
         "title": "ErroreCampo",
+        "type": "object"
+      },
+      "EsitoAccessoPubblico": {
+        "description": "Esito di un passo di accesso: un ticket (accesso completo) o una sfida da completare. Mai segreti.",
+        "properties": {
+          "challenge": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge"
+          },
+          "challenge_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge Expires At"
+          },
+          "status": {
+            "enum": [
+              "authenticated",
+              "totp_required",
+              "password_change_required"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "ticket": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket"
+          },
+          "ticket_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Expires At"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "EsitoAccessoPubblico",
         "type": "object"
       },
       "EsitoStato": {
@@ -554,6 +638,166 @@
         "title": "ProblemaValidazione",
         "type": "object"
       },
+      "ReimpostazionePassword": {
+        "description": "Reset manuale (HCM-04 §5.3): nuova password temporanea mostrata una sola volta, come alla creazione.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountPubblico"
+          },
+          "password_temporanea": {
+            "title": "Password Temporanea",
+            "type": "string"
+          },
+          "temp_expires_at": {
+            "format": "date-time",
+            "title": "Temp Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "password_temporanea",
+          "temp_expires_at"
+        ],
+        "title": "ReimpostazionePassword",
+        "type": "object"
+      },
+      "RichiestaCambioIniziale": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "maxLength": 128,
+            "title": "Challenge",
+            "type": "string"
+          },
+          "new_password": {
+            "maxLength": 1024,
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge",
+          "new_password"
+        ],
+        "title": "RichiestaCambioIniziale",
+        "type": "object"
+      },
+      "RichiestaCambioPassword": {
+        "additionalProperties": false,
+        "properties": {
+          "current_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "new_password": {
+            "maxLength": 1024,
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "RichiestaCambioPassword",
+        "type": "object"
+      },
+      "RichiestaLogin": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST /auth/login` (DEC-35). `company_code` e l'UNICO campo d'azienda ammesso in tutta l'API\n(eccezione nominata nel test di guardia): il server lo risolve, non lo si usa come identita.",
+        "properties": {
+          "company_code": {
+            "maxLength": 128,
+            "title": "Company Code",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1024,
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 128,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "company_code",
+          "username",
+          "password"
+        ],
+        "title": "RichiestaLogin",
+        "type": "object"
+      },
+      "RichiestaTotp": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "maxLength": 128,
+            "title": "Challenge",
+            "type": "string"
+          },
+          "code": {
+            "maxLength": 16,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge",
+          "code"
+        ],
+        "title": "RichiestaTotp",
+        "type": "object"
+      },
+      "RichiestaTotpAttiva": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 16,
+            "title": "Code",
+            "type": "string"
+          },
+          "current_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "code"
+        ],
+        "title": "RichiestaTotpAttiva",
+        "type": "object"
+      },
+      "RichiestaTotpDisattiva": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 16,
+            "title": "Code",
+            "type": "string"
+          },
+          "current_password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "code"
+        ],
+        "title": "RichiestaTotpDisattiva",
+        "type": "object"
+      },
       "SostituisciDeleghe": {
         "additionalProperties": false,
         "properties": {
@@ -589,6 +833,26 @@
           "exceptions"
         ],
         "title": "SostituisciEccezioni",
+        "type": "object"
+      },
+      "TicketPubblico": {
+        "description": "Nuovo ticket dopo un'operazione che avanza `auth_revision` (quelli precedenti non valgono piu).",
+        "properties": {
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          },
+          "ticket_expires_at": {
+            "format": "date-time",
+            "title": "Ticket Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "ticket_expires_at"
+        ],
+        "title": "TicketPubblico",
         "type": "object"
       },
       "ValidationError": {
@@ -869,6 +1133,246 @@
         ]
       }
     },
+    "/api/v1/auth/login": {
+      "post": {
+        "description": "Primo passo dell'accesso (DEC-35): codice azienda, username e password. Esito: ticket, oppure la\nsfida `password_change_required` o `totp_required`. Ogni rifiuto (anche azienda ignota o disattivata)\ne lo stesso 401 `credenziali_non_valide`; i tentativi sono limitati (429).",
+        "operationId": "auth_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaLogin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsitoAccessoPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Auth Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/password/initial-change": {
+      "post": {
+        "description": "Cambio obbligatorio (primo accesso o reset) con la sfida `password_change_required`; poi, se il\nTOTP e attivo, la sfida `totp_required`.",
+        "operationId": "auth_password_initial_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaCambioIniziale"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsitoAccessoPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Auth Password Initial Change",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/totp/verify": {
+      "post": {
+        "description": "Secondo passo con la sfida `totp_required`: codice TOTP, sfida monouso a 5 tentativi.",
+        "operationId": "auth_totp_verify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaTotp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsitoAccessoPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Auth Totp Verify",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/api/v1/eventi": {
       "get": {
         "description": "Recupero dopo una riconnessione: eventi dell'ambito con id maggiore del cursore.",
@@ -942,6 +1446,468 @@
         "summary": "Eventi",
         "tags": [
           "realtime"
+        ]
+      }
+    },
+    "/api/v1/me/password/change": {
+      "post": {
+        "description": "Cambio della propria password: verifica la corrente, applica la politica, revoca le sessioni.",
+        "operationId": "me_password_change",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaCambioPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Password corrente non valida"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Stato del secondo fattore non compatibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Password Change",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me/totp/activate": {
+      "post": {
+        "description": "Attiva il TOTP con password corrente e prova del primo codice; le altre sessioni cessano.",
+        "operationId": "me_totp_activate",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaTotpAttiva"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Password corrente non valida"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Stato del secondo fattore non compatibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Totp Activate",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me/totp/disable": {
+      "post": {
+        "description": "Disattiva il proprio TOTP con password corrente e codice valido; le altre sessioni cessano.",
+        "operationId": "me_totp_disable",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaTotpDisattiva"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Password corrente non valida"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Stato del secondo fattore non compatibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Totp Disable",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me/totp/setup": {
+      "post": {
+        "description": "Segreto e URI di configurazione, mostrati una sola volta; il TOTP non e attivo fino alla prova.",
+        "operationId": "me_totp_setup",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurazioneTotp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Password corrente non valida"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Stato del secondo fattore non compatibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Totp Setup",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -2413,6 +3379,170 @@
           }
         },
         "summary": "Account Riattiva",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/accounts/{account_id}/reset-password": {
+      "post": {
+        "description": "Reset manuale: password temporanea mostrata una volta, cambio obbligatorio, sessioni revocate.",
+        "operationId": "account_reset_password",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReimpostazionePassword"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'account",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Account Reset Password",
         "tags": [
           "account"
         ]

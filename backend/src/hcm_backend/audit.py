@@ -21,7 +21,8 @@ Esito = Literal["consentito", "negato"]
 @dataclass(frozen=True)
 class EventoAudit:
     action_code: str
-    actor_ref: uuid.UUID
+    # None solo per i tentativi di accesso senza account identificato (utente ignoto): mai uno username.
+    actor_ref: uuid.UUID | None
     # Azienda dell'attore: obbligatoria e mai ricavata dal percorso della richiesta ne dall'input del client,
     # ma sempre dall'identita autenticata (`Attore` o `Sessione`), anche quando il percorso indica un'altra
     # azienda (W-SEC-001, minore m5).
@@ -49,7 +50,7 @@ class RegistroAuditLog:
         osservabilita.log().info(
             "audit.sicurezza",
             action_code=evento.action_code,
-            actor_ref=str(evento.actor_ref),
+            actor_ref=str(evento.actor_ref) if evento.actor_ref else None,
             tenant_ref=str(evento.tenant_ref),
             target_ref=str(evento.target_ref) if evento.target_ref else None,
             scope_site_id=str(evento.scope_site_id) if evento.scope_site_id else None,

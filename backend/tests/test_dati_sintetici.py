@@ -76,6 +76,10 @@ def test_caricamento_nel_database_rispetta_codici_unici_per_azienda(owner_dsn: s
                     (dataset.aziende[0].id,),
                 )
             conn.rollback()
-            assert conn.execute("SELECT count(*) FROM tenant").fetchone() == (2,)
+            assert conn.execute("SELECT count(*) FROM tenant WHERE code = '_segnaposto'").fetchone() == (
+                1,
+            ), "il segnaposto di 0010 c'e esattamente una volta"
+            # Le due aziende caricate; l'azienda segnaposto di 0010 (login con codice ignoto) non conta.
+            assert conn.execute("SELECT count(*) FROM tenant WHERE code <> '_segnaposto'").fetchone() == (2,)
     finally:
         migrate.run(owner_dsn, "downgrade", "base")

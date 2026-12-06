@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlsplit
 
@@ -34,6 +34,12 @@ class Settings:
     firma_allegati: str | None = None
     # Segreti precedenti accettati solo in verifica durante la rotazione (W-SEC-014).
     firma_allegati_precedenti: tuple[str, ...] = ()
+    # Autenticazione (W-SEC-003): segreto di firma dei ticket e segreto da cui si ricava la chiave AES-GCM del
+    # TOTP; i precedenti servono solo a verificare/decifrare durante la rotazione. Solo da ambiente.
+    ticket_chiave: str | None = field(default=None, repr=False)
+    ticket_chiavi_precedenti: tuple[str, ...] = field(default=(), repr=False)
+    totp_chiave: str | None = field(default=None, repr=False)
+    totp_chiavi_precedenti: tuple[str, ...] = field(default=(), repr=False)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -50,6 +56,14 @@ class Settings:
             firma_allegati_precedenti=tuple(
                 v for v in os.environ.get("HCM_FIRMA_ALLEGATI_PRECEDENTI", "").split(",") if v
             ),
+            ticket_chiave=os.environ.get("HCM_TICKET_CHIAVE") or None,
+            ticket_chiavi_precedenti=tuple(
+                v for v in os.environ.get("HCM_TICKET_CHIAVI_PRECEDENTI", "").split(",") if v
+            ),
+            totp_chiave=os.environ.get("HCM_TOTP_CHIAVE") or None,
+            totp_chiavi_precedenti=tuple(
+                v for v in os.environ.get("HCM_TOTP_CHIAVI_PRECEDENTI", "").split(",") if v
+            ),
         )
 
     def verifica(self) -> None:
@@ -60,7 +74,21 @@ class Settings:
         segreti = [self.firma_allegati or "", *self.firma_allegati_precedenti]
         if self.firma_allegati is not None and any(len(v.encode()) < 32 for v in segreti):
             problemi.append("HCM_FIRMA_ALLEGATI(_PRECEDENTI) sotto i 32 byte")
+        for nome, corrente, precedenti in (
+            ("HCM_TICKET_CHIAVE", self.ticket_chiave, self.ticket_chiavi_precedenti),
+            ("HCM_TOTP_CHIAVE", self.totp_chiave, self.totp_chiavi_precedenti),
+        ):
+            if any(len(v.encode()) < 32 for v in ((corrente,) if corrente else ()) + precedenti):
+                problemi.append(f"{nome}(_PRECEDENTI) sotto i 32 byte")
+            if precedenti and not corrente:
+                problemi.append(f"{nome}_PRECEDENTI senza {nome}")
+        if self.ticket_chiave and self.ticket_chiave == self.totp_chiave:
+            problemi.append("HCM_TOTP_CHIAVE uguale a HCM_TICKET_CHIAVE")  # chiavi distinte per funzione
         if self.environment in AMBIENTI_PROTETTI:
+            if not self.ticket_chiave:
+                problemi.append("HCM_TICKET_CHIAVE assente")  # senza, nessuno puo accedere: non si parte
+            if not self.totp_chiave:
+                problemi.append("HCM_TOTP_CHIAVE assente")
             if not self.database_url:
                 problemi.append("HCM_DATABASE_URL assente")
             elif parse_qs(urlsplit(self.database_url).query).get("sslmode") != ["verify-full"]:
