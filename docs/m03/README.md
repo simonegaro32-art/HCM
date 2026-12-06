@@ -26,7 +26,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-SEC-009 Registro di sicurezza e alert | — | IMPLEMENTED (PR #68, unita) | Verifica parziale come nella sezione dedicata (valori D2-D8 provvisori) |
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
-| 4 | W-HUB-016 | da aprire | IN_REVIEW parte 1 (server, branch `claude/project-thread-20xlia`); parte 2 (hub) NOT_STARTED | Locale PASS parziale (sezione dedicata); CI NOT_RUN; E2E su browser NOT_RUN (U6) |
+| 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
 | 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | — | NOT_STARTED (decisioni DEC-28…30 prese) | NOT_RUN |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
@@ -859,3 +859,13 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | 7 U1/U2 presentate come scelte provvisorie | Corretto: seguono la baseline (HCM-08:19, HCM-08:56), non sono deroga GOV-03; provvisori solo i dettagli |
 | Campi `organization_*` di `/me` e regex `NOME_TENANT` (I3) | Chiuso con DEC-40 (scelta del titolare, 2026-12-06) |
 | FK `NO ACTION` con sessioni revocate immutabili | Residuo già registrato (sezione Residui), invariato |
+
+## W-HUB-016 — parte 2 (hub): evidenze e residui (PR #77)
+| Voce | Stato |
+|---|---|
+| Accesso (codice azienda + username + password, TOTP), intestazione azienda/sede, scelta sede con conferma, contesto per sede (AbortController, dati svuotati), bozze in memoria per (azienda, account, sede), 409/404 -> scelta, 401 -> accesso | Vitest 24 PASS |
+| Revisione indipendente (code-reviewer): ambito eventi `site:<id>` invece di `sede`; esito del logout controllato con avviso; contatore di generazione contro risposte tardive dopo uscita | Corretti con test |
+| Token visivi in `frontend/src/stile/token.css` | Provvisori (U5), da confermare col titolare |
+| Prova su browser reale, cookie/CSRF reali, contrasto AA, tastiera | NOT_RUN (Playwright non registrato, DEC-16) |
+| Pagina "Appunto provvisorio" | Solo supporto di prova delle bozze: da sostituire con le pagine vere |
+| Codice `contesto_sede_diverso` nel corpo non distinto dal 404 | Residuo minore |
