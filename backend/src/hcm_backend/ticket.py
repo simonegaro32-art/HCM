@@ -9,8 +9,9 @@ derivata dal segreto d'ambiente (>= 32 byte, mai nel codice) con separazione di 
 nuovo firma, i precedenti (`HCM_TICKET_CHIAVI_PRECEDENTI`) solo verificano finche i ticket non scadono. Il
 ticket non contiene username, nome o ruolo e non va mai registrato in log, audit o URL.
 
-Provvisorio: sessioni persistenti, cookie, rinnovo e revoca singola arrivano con W-SEC-004; allora il ticket
-diventa il titolo breve di una sessione server. Il ticket NON supera la validita massima di 15 minuti.
+W-SEC-004: il ticket e il titolo breve (15 minuti) di una sessione persistente: `s` e `p` + l'id della
+sessione (32 esadecimali), verificata nel database a ogni richiesta (`identita.carica_attore`: non
+revocata, scadenza assoluta, stessa `auth_revision`). Il ticket NON supera la validita massima di 15 minuti.
 """
 
 from __future__ import annotations
@@ -50,6 +51,12 @@ def _unb64(testo: str) -> bytes:
 class TicketEmesso:
     valore: str
     scade_il: datetime
+    # Sessione persistente (W-SEC-004): refresh token (mostrato una sola volta), identificativo, tipo di
+    # client e scadenza assoluta. Vuoti per un ticket emesso senza sessione (solo prove di unita).
+    refresh: str | None = None
+    sessione_id: uuid.UUID | None = None
+    client: str | None = None
+    sessione_scade_il: datetime | None = None
 
 
 class TicketHMAC:
@@ -70,11 +77,19 @@ class TicketHMAC:
     def _mac(self, chiave: bytes, payload: str) -> bytes:
         return hmac.new(chiave, f"{_PREFISSO}.{payload}".encode(), hashlib.sha256).digest()
 
-    def emetti(self, tenant_id: uuid.UUID, account_id: uuid.UUID, revisione: int) -> TicketEmesso:
+    def emetti(
+        self,
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        revisione: int,
+        sessione_id: uuid.UUID | None = None,
+    ) -> TicketEmesso:
+        """Con `sessione_id` il ticket e il titolo breve di una sessione persistente (`s` = `p` + 32
+        esadecimali, verificata nel database a ogni richiesta); senza, un id casuale non persistente."""
         adesso = self._orologio()
         scade = adesso + VALIDITA
         corpo = {
-            "s": secrets.token_hex(8),
+            "s": f"p{sessione_id.hex}" if sessione_id is not None else secrets.token_hex(8),
             "t": str(tenant_id),
             "a": str(account_id),
             "r": revisione,

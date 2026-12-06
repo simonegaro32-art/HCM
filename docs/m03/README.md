@@ -428,3 +428,39 @@ Stato: IN_REVIEW, senza PR. REQ-SEC-003, CA-SEC-003-01, TV-SEC-003 (HCM-14), ST-
 
 Nota: il ramo dei codici ignoti o disattivati esegue una transazione in meno dell'azienda attiva (nessuna ricerca dell'account); il costo è trascurabile rispetto ad Argon2, eseguito in entrambi i rami, ma non è provato con misure di tempo.
 
+
+## W-SEC-004 — evidenze e residui (branch `claude/w-sec-004-sessioni`)
+
+REQ-SEC-004, CA-SEC-004-01 (HCM-02), TV-SEC-004 (HCM-14), SEC-POL-010/011 (HCM-04), HCM-07 `session`, HCM-08 API-006. Parte dalla testa di W-SEC-003 (migrazione 0010).
+
+### Cosa è stato fatto
+- **Migrazione 0011** `session`: `tenant_id` con FK, RLS abilitata e forzata, una policy FOR ALL con USING e WITH CHECK, FK composta verso `account`, UNIQUE `(tenant_id, id)`, indice delle sessioni attive; il runtime ha SELECT, INSERT, UPDATE (nessun DELETE, la storia resta); la manutenzione nessun privilegio. Trigger `session_invarianti`: identità, tipo di client, emissione e scadenza assoluta non cambiano mai (la scadenza non si estende), revisione e generazione non diminuiscono (la generazione avanza di uno), una sessione revocata non cambia. Del refresh token resta solo il digest SHA-256 (corrente e precedente). Downgrade: elimina tabella e funzione (le sessioni si perdono: gli utenti rifanno l'accesso); nessuna tabella precedente è toccata.
+- **`sessioni.py`**: emissione a flusso di accesso completato, nella stessa transazione dell'esito (login, `totp/verify`, `password/initial-change`); rinnovo del refresh con rotazione sotto `FOR UPDATE`, grazia di 60 s (il token precedente ruota senza revoca), riuso rilevato (oltre la grazia o più vecchio): revoca `refresh_reuse` committata, audit `auth.refresh_reuse`, 401 uniforme; logout idempotente (anche con il solo refresh a ticket scaduto); elenco e revoca delle proprie sessioni (404 uniforme per sessioni altrui, inesistenti o già chiuse); revoca delle altre. Formato del refresh `azienda(16) || sessione(16) || generazione(4) || casuale(32) || MAC(16)`, base64url di 112 caratteri, MAC verificato a tempo costante prima di usare qualunque campo e prima del contesto, chiavi precedenti accettate (`HCM_TICKET_CHIAVI_PRECEDENTI`).
+- **Verifica a ogni richiesta**: il ticket porta `p` + id sessione; `identita.carica_attore` controlla nello stesso contesto RLS che la sessione esista, non sia revocata, non abbia superato i 30 giorni assoluti e abbia la stessa `auth_revision` dell'account (JOIN con `account`). Nessuna scadenza per inattività (SEC-POL-010); `last_activity_at` si aggiorna al massimo ogni 5 minuti. Cambio password, attivazione e disattivazione TOTP aumentano la revisione: la sessione corrente la segue (ticket riemesso, refresh invariato) e le altre decadono.
+- **Autenticazione come dipendenza** (`sessione_da_richiesta`): ticket Bearer, oppure cookie `__Host-hcm_at`. Un'intestazione Authorization non valida non ripiega sul cookie. Con i cookie, sulle richieste che modificano: Origin in lista (`HCM_WS_ORIGINI`, usata anche per il web) e `X-CSRF-Token` (HMAC legato alla sessione); 403 altrimenti. Il gestore `prima_della_validazione` usa la stessa funzione (cookie compresi).
+- **Client**: `X-HCM-Client: web` seleziona il client web (cookie `__Host-hcm_at`, `__Host-hcm_rt` HttpOnly, `__Host-hcm_csrf` leggibile; tutti Secure, SameSite=Strict, Path=/, senza Domain; nessun token nel corpo). Senza l'intestazione si resta nel modo Bearer (Android e API): ticket e `refresh_token` nel corpo, tipo `android`. Un refresh di un tipo non vale per l'altro.
+- **Rotte nuove**: `POST /auth/refresh`, `POST /auth/logout` (204), `GET /me`, `GET /me/sessions`, `DELETE /me/sessions/{session_id}` (204), `POST /me/sessions/revoke-others`. Contratto OpenAPI e `packages/api-types/schema.d.ts` rigenerati.
+- Revoca singola e delle altre: si chiudono anche i WebSocket della sessione sulla replica locale (`Hub.revoca_sessione`, `revoca_account(tranne=...)`).
+
+### Cambi agli attesi di test esistenti (solo conseguenze volute)
+- `test_isolamento_inventario.ATTESE`: +1 (`session`).
+- Versione di testa `0010` → `0011` in `test_integrity.py`, `test_permessi_db.py`, `test_migrazione_0009.py`.
+- Nessun test negativo o RLS esistente indebolito; `tests/rls` invariato.
+
+### Prove
+- `test_migrazione_0011.py` (ruoli reali): RLS abilitata e forzata, privilegi, isolamento positivo e negativo (senza contesto, altra azienda, FK composta, DELETE, manutenzione), vincoli, trigger, downgrade e risalita.
+- `test_sessioni_api.py` (PostgreSQL reale, ticket e refresh veri, orologio finto): emissione solo a flusso completato, token mai nel database, ticket senza riga o revocato, 29 giorni senza richieste e scadenza assoluta a 30 giorni (il rinnovo non la estende), grazia di 60 s e riuso, refresh alterato o di altro client (401 uniforme), chiavi precedenti, revisione cambiata, logout idempotente, elenco e revoca solo delle proprie sessioni, isolamento fra aziende, cambio password, cookie (attributi), Origin e CSRF, refresh e logout web.
+
+### Residui (non PASS), da fare
+| Residuo | Nota |
+|---|---|
+| WebSocket legato alla sessione | Oggi `ticket` nell'URL (W-ARC-008): da sostituire con cookie (web, Origin obbligatorio) o intestazione/primo messaggio di autenticazione entro 5 s (Android), con timer di scadenza e ricontrollo ogni 60 s. Fino ad allora la revoca chiude solo i socket della replica locale |
+| Scambio `hcm.revoche` fra repliche | Fanout con coda esclusiva per replica, pubblicazione dopo il commit, solo id opachi, fail-safe |
+| Client web e mobile | `frontend/src/api/client.ts` (credenziali same-origin, CSRF, un solo rinnovo alla volta) e `mobile/src/auth` (SecureStore `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, mutex) con test vitest/jest: non iniziati |
+| `device_id` | Non c'è (serve l'identificativo di dispositivo di W-APP-011); `device_label` è nullo |
+| Logout con visite non inviate (W-APP-011) | Scelta consigliata: impedirlo; da decidere con quel pacchetto |
+| Pulizia delle sessioni scadute | Nessun job: le righe restano (audit); da pianificare |
+| Verifica della revisione sul WebSocket e sul refresh fra repliche | Vale la rilettura del database a ogni richiesta; il ricontrollo periodico del socket arriva con il WebSocket legato alla sessione |
+| Migrazione `session` e `last_activity_at` | Aggiornamento solo in `carica_attore` (non nei percorsi statici di `_blocca_attore` e `permessi_servizio`, che usano l'orologio di sistema) |
+| TBD-09, TBD-22, TBD-11 | Parametri (30 giorni, 15 minuti, 60 s) fissati dal piano: da confermare con il titolare |
+| `HCM_WS_ORIGINI` come lista Origin anche del web | Rinomina in una variabile unica da fare con l'infrastruttura |

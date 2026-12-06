@@ -278,16 +278,30 @@ class Hub:
             await self._chiudi(c)
         return len(da_chiudere)
 
-    async def revoca_account(self, tenant_id: uuid.UUID, account_id: uuid.UUID) -> int:
-        """Chiude i WebSocket dell'account (sospensione, disattivazione). Solo di questo tenant e account.
+    async def revoca_sessione(self, tenant_id: uuid.UUID, sessione_id: str) -> int:
+        """Chiude i WebSocket di UNA sessione (revoca singola, logout). Solo di questo tenant (W-SEC-004)."""
+        da_chiudere = [
+            c for c in self.connessioni if c.sessione.id == sessione_id and c.sessione.tenant_id == tenant_id
+        ]
+        for c in da_chiudere:
+            await self._chiudi(c)
+        return len(da_chiudere)
 
-        Vale per le connessioni di questa replica; le altre repliche rivalutano all'evento successivo
-        (residuo: sessioni persistenti e revoca distribuita in W-SEC-004).
+    async def revoca_account(
+        self, tenant_id: uuid.UUID, account_id: uuid.UUID, tranne: str | None = None
+    ) -> int:
+        """Chiude i WebSocket dell'account (sospensione, disattivazione). Solo di questo tenant e account.
+        `tranne`: id di una sessione da lasciare aperta (revoca delle altre sessioni).
+
+        Vale per le connessioni di questa replica; le altre repliche le chiude la verifica periodica del
+        WebSocket (residuo: scambio di revoca fra repliche).
         """
         da_chiudere = [
             c
             for c in self.connessioni
-            if c.sessione.account_id == account_id and c.sessione.tenant_id == tenant_id
+            if c.sessione.account_id == account_id
+            and c.sessione.tenant_id == tenant_id
+            and (tranne is None or c.sessione.id != tranne)
         ]
         for c in da_chiudere:
             await self._chiudi(c)

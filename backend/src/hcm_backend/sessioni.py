@@ -1,0 +1,492 @@
+"""Sessioni persistenti: emissione, rinnovo del refresh con rotazione, revoca e elenco (W-SEC-004).
+
+REQ-SEC-004, CA-SEC-004-01; HCM-04 SEC-POL-010 (nessun timeout di inattivita) e SEC-POL-011; HCM-07 `session`;
+HCM-08 API-006.
+
+- Una sessione nasce solo a un accesso COMPLETATO (password, ed eventualmente cambio e TOTP), nella stessa
+  transazione dell'esito. Il ticket (15 minuti) e il titolo breve della sessione; il refresh token e il titolo
+  lungo e non e mai nel database: solo il digest SHA-256 corrente e il precedente.
+- Scadenza assoluta di 30 giorni dall'emissione, mai estesa dal rinnovo. Nessuna scadenza per inattivita.
+- Refresh token: `azienda(16) || sessione(16) || generazione(4) || casuale(32) || MAC(16)`, base64url. Il MAC
+  (HMAC-SHA256 con una chiave derivata dal segreto d'ambiente, chiavi precedenti accettate in verifica) si
+  controlla a tempo costante PRIMA di leggere l'azienda e di impostare qualunque contesto: un prefisso
+  alterato non arriva al database.
+- Rotazione sotto `FOR UPDATE`: il token della generazione corrente ruota (generazione + 1). Il token della
+  generazione precedente e accettato una volta entro 60 s (risposta persa, richieste concorrenti dello
+  stesso client) e ruota senza revoca; oltre i 60 s, o un token piu vecchio, e RIUSO: la sessione si revoca
+  (`refresh_reuse`), si registra l'audit e la risposta e il 401 uniforme. La revoca si committa prima di
+  rispondere (la transazione non si annulla con l'errore).
+- Ogni esito negativo del rinnovo e lo stesso 401 (nessun indizio su sessione, account o motivo).
+- Audit con soli codici fissi e UUID: mai token, digest, username o origine.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import hmac
+import secrets
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from hcm_backend import audit, contesto, identita, osservabilita
+from hcm_backend.account import NonAutenticato, NonTrovato, Orologio, adesso_utc
+from hcm_backend.realtime import Sessione
+from hcm_backend.ticket import TicketEmesso, TicketHMAC, derivata
+
+VALIDITA_ASSOLUTA = timedelta(days=30)
+GRAZIA = timedelta(seconds=60)
+LUNGHEZZA_REFRESH = 112  # 84 byte (azienda 16 + sessione 16 + generazione 4 + casuale 32 + MAC 16)
+LUNGHEZZA_MAC = 16
+_ALFABETO = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+Client = Literal["web", "android"]
+CLIENT_AMMESSI: tuple[Client, ...] = ("web", "android")
+
+COOKIE_ACCESSO = "__Host-hcm_at"
+COOKIE_REFRESH = "__Host-hcm_rt"
+COOKIE_CSRF = "__Host-hcm_csrf"
+INTESTAZIONE_CSRF = "X-CSRF-Token"
+INTESTAZIONE_CLIENT = "X-HCM-Client"
+
+A_RINNOVO = "auth.refresh"
+A_RIUSO = "auth.refresh_reuse"
+A_LOGOUT = "auth.logout"
+A_REVOCA = "auth.session_revoke"
+A_REVOCA_ALTRE = "auth.session_revoke_others"
+
+
+class SessioneNonValida(NonAutenticato):
+    """401 uniforme del rinnovo: il motivo vero va solo nell'audit."""
+
+
+class RichiestaRefresh(BaseModel):
+    """Corpo di `/auth/refresh` e `/auth/logout` per il client Android; il client web usa il cookie."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    refresh_token: str | None = Field(default=None, max_length=256)
+
+
+class SessionePubblica(BaseModel):
+    """Una sessione dell'account, senza segreti (HCM-08: `/me/sessions`)."""
+
+    id: uuid.UUID
+    client_kind: str
+    device_label: str | None
+    issued_at: datetime
+    last_activity_at: datetime
+    expires_at: datetime
+    current: bool
+
+
+class ElencoSessioni(BaseModel):
+    items: list[SessionePubblica]
+
+
+class Revocate(BaseModel):
+    revoked: int
+
+
+class ProfiloPubblico(BaseModel):
+    """`GET /me`: chi e l'utente autenticato, dal database (mai dal ticket)."""
+
+    account_id: uuid.UUID
+    role: str
+    display_name: str
+    site_ids: list[uuid.UUID]
+    session_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class RefreshLetto:
+    tenant_id: uuid.UUID
+    sessione_id: uuid.UUID
+    generazione: int
+    digest: bytes
+
+
+def _mac(chiave: bytes, corpo: bytes) -> bytes:
+    return hmac.new(chiave, b"refresh:" + corpo, hashlib.sha256).digest()[:LUNGHEZZA_MAC]
+
+
+_SESSIONE_CORRENTE = text(
+    "SELECT s.id, s.account_id, s.client_kind, s.auth_revision, s.refresh_digest, s.refresh_generation, "
+    "s.previous_refresh_digest, s.rotated_at, s.absolute_expires_at, s.revoked_at, "
+    "a.status, a.auth_revision FROM session s "
+    "JOIN account a ON a.tenant_id = s.tenant_id AND a.id = s.account_id "
+    "WHERE s.tenant_id = :t AND s.id = :s FOR UPDATE OF s"
+)
+_PROFILO = text("SELECT display_name FROM account WHERE tenant_id = :t AND id = :a")
+_RUOTA = text(
+    "UPDATE session SET refresh_digest = :nuovo, refresh_generation = refresh_generation + 1, "
+    "previous_refresh_digest = :vecchio, rotated_at = :now, last_activity_at = :now "
+    "WHERE tenant_id = :t AND id = :s"
+)
+_REVOCA = text(
+    "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
+    "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL"
+)
+_INSERISCI = text(
+    "INSERT INTO session (id, tenant_id, account_id, client_kind, device_label, auth_revision, "
+    "refresh_digest, issued_at, absolute_expires_at, last_activity_at) "
+    "VALUES (:s, :t, :a, :k, :l, :r, :d, :now, :scade, :now)"
+)
+_ELENCO = text(
+    "SELECT id, client_kind, device_label, issued_at, last_activity_at, absolute_expires_at FROM session "
+    "WHERE tenant_id = :t AND account_id = :a AND revoked_at IS NULL AND absolute_expires_at > :now "
+    "ORDER BY issued_at DESC, id LIMIT 100"
+)
+_REVOCA_PROPRIA = text(
+    "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :a "
+    "WHERE tenant_id = :t AND id = :s AND account_id = :a AND revoked_at IS NULL "
+    "AND absolute_expires_at > :now"
+)
+_REVOCA_ALTRE = text(
+    "UPDATE session SET revoked_at = :now, revoked_reason = 'revoke_others', revoked_by = :a "
+    "WHERE tenant_id = :t AND account_id = :a AND id <> :s AND revoked_at IS NULL"
+)
+_REVISIONE_SESSIONE = text(
+    "UPDATE session SET auth_revision = :r WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL "
+    "AND auth_revision <= :r"
+)
+
+
+class ServizioSessioni:
+    """Ciclo di vita delle sessioni; usa il motore e il registro di audit del servizio di accesso."""
+
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        registro: audit.RegistroAudit,
+        emettitore: TicketHMAC,
+        segreto: str,
+        precedenti: Sequence[str] = (),
+        orologio: Orologio = adesso_utc,
+    ) -> None:
+        self.engine = engine
+        self.registro = registro
+        self.emettitore = emettitore
+        self._chiave = derivata(segreto, "refresh")
+        self._verifica = [self._chiave, *(derivata(v, "refresh") for v in precedenti)]
+        self._csrf = [derivata(v, "csrf") for v in (segreto, *precedenti)]
+        self.orologio = orologio
+
+    # -- refresh token -----------------------------------------------------------------------------
+
+    def _nuovo_refresh(
+        self, tenant_id: uuid.UUID, sessione_id: uuid.UUID, generazione: int
+    ) -> tuple[str, bytes]:
+        corpo = tenant_id.bytes + sessione_id.bytes + generazione.to_bytes(4, "big") + secrets.token_bytes(32)
+        token = base64.urlsafe_b64encode(corpo + _mac(self._chiave, corpo)).rstrip(b"=").decode()
+        return token, hashlib.sha256(corpo).digest()
+
+    def leggi_refresh(self, token: str) -> RefreshLetto | None:
+        """Il contenuto di un refresh token autentico, altrimenti None. Il MAC si verifica prima di usare
+        qualunque campo (azienda, sessione, generazione); chiavi precedenti accettate."""
+        if len(token) != LUNGHEZZA_REFRESH or not _ALFABETO.issuperset(token):
+            return None
+        try:
+            grezzo = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        except (binascii.Error, ValueError):
+            return None
+        if base64.urlsafe_b64encode(grezzo).rstrip(b"=").decode() != token:
+            return None  # una sola forma per ogni token
+        corpo, mac = grezzo[:-LUNGHEZZA_MAC], grezzo[-LUNGHEZZA_MAC:]
+        if len(corpo) != 68 or not any(hmac.compare_digest(mac, _mac(k, corpo)) for k in self._verifica):
+            return None
+        try:
+            tenant = uuid.UUID(bytes=corpo[:16])
+            contesto.tenant_di(tenant)
+            sessione = uuid.UUID(bytes=corpo[16:32])
+        except (ValueError, contesto.ErroreContestoTenant):
+            return None
+        generazione = int.from_bytes(corpo[32:36], "big")
+        if generazione < 1:
+            return None
+        return RefreshLetto(tenant, sessione, generazione, hashlib.sha256(corpo).digest())
+
+    # -- CSRF (cookie web) ---------------------------------------------------------------------------
+
+    @staticmethod
+    def _valore_csrf(chiave: bytes, sid: uuid.UUID) -> str:
+        mac = hmac.new(chiave, b"csrf:" + sid.bytes, hashlib.sha256).digest()
+        return base64.urlsafe_b64encode(mac).rstrip(b"=").decode()
+
+    def csrf(self, sid: uuid.UUID) -> str:
+        """Token CSRF legato alla sessione (HMAC): lo legge il JavaScript del sito e lo rimanda
+        nell'intestazione `X-CSRF-Token`; un sito terzo non lo conosce."""
+        return self._valore_csrf(self._csrf[0], sid)
+
+    def csrf_valido(self, sid: uuid.UUID, valore: str | None) -> bool:
+        if not valore or len(valore) > 64:
+            return False
+        return any(hmac.compare_digest(valore, self._valore_csrf(k, sid)) for k in self._csrf)
+
+    # -- audit -------------------------------------------------------------------------------------
+
+    def _audit(
+        self,
+        azione: str,
+        esito: audit.Esito,
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID | None,
+        motivo: str = "",
+        oggetto: str = "",
+        *,
+        verificato: bool = True,
+    ) -> None:
+        self.registro.registra(
+            audit.EventoAudit(
+                action_code=azione,
+                actor_ref=account_id,
+                tenant_ref=tenant_id,
+                target_ref=account_id,
+                scope_site_id=None,
+                outcome=esito,
+                correlation_id=osservabilita.correlazione_corrente() or "",
+                reason_code=motivo,
+                attore_verificato=verificato,
+                object_code=oggetto,
+            )
+        )
+
+    # -- emissione ---------------------------------------------------------------------------------
+
+    async def emetti(
+        self,
+        conn: AsyncConnection,
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        revisione: int,
+        client: Client,
+        adesso: datetime,
+        etichetta: str | None = None,
+    ) -> TicketEmesso:
+        """Crea la sessione nella transazione dell'esito dell'accesso e restituisce ticket e refresh."""
+        if client not in CLIENT_AMMESSI:
+            raise ValueError("client non ammesso")
+        sid = uuid.uuid4()
+        refresh, digest = self._nuovo_refresh(tenant_id, sid, 1)
+        scade = adesso + VALIDITA_ASSOLUTA
+        await conn.execute(
+            _INSERISCI,
+            {"s": sid, "t": tenant_id, "a": account_id, "k": client, "l": etichetta, "r": revisione,
+             "d": digest, "now": adesso, "scade": scade},
+        )  # fmt: skip
+        return self._ticket(tenant_id, account_id, revisione, sid, refresh, client, scade)
+
+    def _ticket(
+        self,
+        tenant_id: uuid.UUID,
+        account_id: uuid.UUID,
+        revisione: int,
+        sid: uuid.UUID,
+        refresh: str | None,
+        client: str,
+        scade: datetime,
+    ) -> TicketEmesso:
+        t = self.emettitore.emetti(tenant_id, account_id, revisione, sid)
+        return TicketEmesso(t.valore, t.scade_il, refresh, sid, client, scade)
+
+    async def avanza_revisione(
+        self, conn: AsyncConnection, sessione: Sessione, revisione: int
+    ) -> uuid.UUID | None:
+        """Dopo un'operazione che aumenta `auth_revision` (cambio password, TOTP): la sessione corrente
+        segue la nuova revisione, tutte le altre sessioni dell'account decadono (revisione diversa)."""
+        sid = identita.id_sessione(sessione)
+        if sid is None:
+            return None
+        await conn.execute(_REVISIONE_SESSIONE, {"r": revisione, "t": sessione.tenant_id, "s": sid})
+        return sid
+
+    def riemetti_ticket(
+        self, sessione: Sessione, sid: uuid.UUID | None, revisione: int, scade: datetime | None = None
+    ) -> TicketEmesso:
+        """Ticket nuovo per la stessa sessione (nessun refresh nuovo: quello in uso resta valido)."""
+        if sessione.account_id is None:
+            raise SessioneNonValida("sessione_non_valida")
+        t = self.emettitore.emetti(sessione.tenant_id, sessione.account_id, revisione, sid)
+        return TicketEmesso(t.valore, t.scade_il, None, sid, None, scade)
+
+    # -- rinnovo -----------------------------------------------------------------------------------
+
+    async def rinnova(self, token: str, client: Client) -> TicketEmesso:
+        """`POST /auth/refresh`. Ogni rifiuto e `SessioneNonValida` (401 uniforme)."""
+        letto = self.leggi_refresh(token)
+        if letto is None:
+            raise SessioneNonValida("refresh_non_valido")
+        adesso = self.orologio()
+        esito: TicketEmesso | None = None
+        motivo = "refresh_non_valido"
+        account_id: uuid.UUID | None = None
+        riuso = False
+        tenant_id = letto.tenant_id  # gia autenticato dal MAC del refresh
+        async with contesto.transazione_async(self.engine, tenant_id) as conn:
+            riga = (
+                await conn.execute(_SESSIONE_CORRENTE, {"t": letto.tenant_id, "s": letto.sessione_id})
+            ).one_or_none()
+            if riga is not None:
+                account_id = riga[1]
+                if riga[9] is not None:
+                    motivo = "sessione_revocata"
+                elif riga[8] <= adesso:
+                    motivo = "sessione_scaduta"
+                elif str(riga[2]) != client:
+                    motivo = "client_diverso"
+                elif riga[10] != identita.ATTIVO or int(riga[3]) != int(riga[11]):
+                    motivo = "account_o_revisione"
+                else:
+                    corrente, precedente = bytes(riga[4]), (None if riga[6] is None else bytes(riga[6]))
+                    generazione = int(riga[5])
+                    uguale = hmac.compare_digest
+                    if letto.generazione == generazione and uguale(letto.digest, corrente):
+                        ammesso = True
+                    elif (
+                        precedente is not None
+                        and letto.generazione == generazione - 1
+                        and uguale(letto.digest, precedente)
+                        and riga[7] is not None
+                        and adesso - riga[7] <= GRAZIA
+                    ):
+                        ammesso = True  # ripetizione entro la grazia: ruota senza revoca
+                    else:
+                        ammesso = False
+                        # Un token di una generazione gia superata (oltre la grazia, o piu vecchio) e RIUSO.
+                        riuso = letto.generazione < generazione
+                        motivo = "refresh_riutilizzato" if riuso else "refresh_non_valido"
+                    if ammesso:
+                        nuovo, digest = self._nuovo_refresh(
+                            letto.tenant_id, letto.sessione_id, generazione + 1
+                        )
+                        await conn.execute(
+                            _RUOTA,
+                            {"nuovo": digest, "vecchio": corrente, "now": adesso, "t": letto.tenant_id,
+                             "s": letto.sessione_id},
+                        )  # fmt: skip
+                        esito = self._ticket(
+                            letto.tenant_id, riga[1], int(riga[3]), letto.sessione_id, nuovo, client, riga[8]
+                        )
+                    elif riuso:
+                        await conn.execute(
+                            _REVOCA,
+                            {"t": letto.tenant_id, "s": letto.sessione_id, "now": adesso,
+                             "motivo": "refresh_reuse", "by": None},
+                        )  # fmt: skip
+        # La transazione e committata (anche la revoca per riuso) prima di rispondere.
+        if esito is None:
+            if riuso:
+                self._audit(
+                    A_RIUSO, "negato", letto.tenant_id, account_id, "refresh_riutilizzato", verificato=False
+                )
+            self._audit(A_RINNOVO, "negato", letto.tenant_id, account_id, motivo, verificato=False)
+            raise SessioneNonValida(motivo)
+        self._audit(A_RINNOVO, "consentito", letto.tenant_id, account_id, oggetto="ticket")
+        return esito
+
+    # -- revoca ed elenco --------------------------------------------------------------------------
+
+    async def logout(self, sessione: Sessione) -> None:
+        """Revoca la sessione del ticket (idempotente)."""
+        sid = identita.id_sessione(sessione)
+        if sid is None:
+            return
+        await self._revoca_sid(sessione.tenant_id, sid, sessione.account_id, "logout")
+
+    async def logout_da_refresh(self, token: str) -> None:
+        """Logout con il solo refresh token (il ticket puo essere scaduto). Token non valido: nulla."""
+        letto = self.leggi_refresh(token)
+        if letto is not None:
+            await self._revoca_sid(letto.tenant_id, letto.sessione_id, None, "logout")
+
+    async def _revoca_sid(
+        self, tenant_id: uuid.UUID, sid: uuid.UUID, account_id: uuid.UUID | None, motivo: str
+    ) -> None:
+        async with contesto.transazione_async(self.engine, tenant_id) as conn:
+            r = await conn.execute(
+                _REVOCA,
+                {"t": tenant_id, "s": sid, "now": self.orologio(), "motivo": motivo, "by": account_id},
+            )
+        if r.rowcount:
+            self._audit(A_LOGOUT, "consentito", tenant_id, account_id, oggetto="session")
+
+    async def _valida(self, conn: AsyncConnection, sessione: Sessione) -> identita.Attore:
+        """Sessione, account e revisione verificati nella transazione della richiesta (come ogni rotta)."""
+        attore = await identita.carica_attore(conn, sessione, self.orologio())
+        if attore is None:
+            raise SessioneNonValida("sessione_non_valida")
+        return attore
+
+    async def profilo(self, sessione: Sessione) -> ProfiloPubblico:
+        async with contesto.transazione_async(self.engine, sessione) as conn:
+            attore = await self._valida(conn, sessione)
+            riga = (await conn.execute(_PROFILO, {"t": sessione.tenant_id, "a": attore.account_id})).one()
+        return ProfiloPubblico(
+            account_id=attore.account_id,
+            role=attore.ruolo,
+            display_name=str(riga[0]),
+            site_ids=sorted(attore.site_ids, key=str),
+            session_id=identita.id_sessione(sessione),
+        )
+
+    async def elenco(self, sessione: Sessione) -> ElencoSessioni:
+        if sessione.account_id is None:
+            raise SessioneNonValida("sessione_non_valida")
+        corrente = identita.id_sessione(sessione)
+        async with contesto.transazione_async(self.engine, sessione) as conn:
+            await self._valida(conn, sessione)
+            righe = (
+                await conn.execute(
+                    _ELENCO, {"t": sessione.tenant_id, "a": sessione.account_id, "now": self.orologio()}
+                )
+            ).all()
+        return ElencoSessioni(
+            items=[
+                SessionePubblica(
+                    id=r[0],
+                    client_kind=str(r[1]),
+                    device_label=r[2],
+                    issued_at=r[3],
+                    last_activity_at=r[4],
+                    expires_at=r[5],
+                    current=r[0] == corrente,
+                )
+                for r in righe
+            ]
+        )
+
+    async def revoca_una(self, sessione: Sessione, sid: uuid.UUID) -> None:
+        """Revoca una sessione PROPRIA. Sessione altrui, inesistente o gia chiusa: stesso 404."""
+        if sessione.account_id is None:
+            raise SessioneNonValida("sessione_non_valida")
+        async with contesto.transazione_async(self.engine, sessione) as conn:
+            await self._valida(conn, sessione)
+            r = await conn.execute(
+                _REVOCA_PROPRIA,
+                {"t": sessione.tenant_id, "s": sid, "a": sessione.account_id, "now": self.orologio(),
+                 "motivo": "user_revoke"},
+            )  # fmt: skip
+        if not r.rowcount:
+            raise NonTrovato("sessione_non_disponibile", sessione.account_id)
+        self._audit(A_REVOCA, "consentito", sessione.tenant_id, sessione.account_id, oggetto="session")
+
+    async def revoca_altre(self, sessione: Sessione) -> Revocate:
+        """Revoca tutte le sessioni dell'account tranne quella corrente."""
+        corrente = identita.id_sessione(sessione)
+        if sessione.account_id is None or corrente is None:
+            raise SessioneNonValida("sessione_non_valida")
+        async with contesto.transazione_async(self.engine, sessione) as conn:
+            await self._valida(conn, sessione)
+            r = await conn.execute(
+                _REVOCA_ALTRE,
+                {"t": sessione.tenant_id, "a": sessione.account_id, "s": corrente, "now": self.orologio()},
+            )
+        self._audit(A_REVOCA_ALTRE, "consentito", sessione.tenant_id, sessione.account_id, oggetto="session")
+        return Revocate(revoked=r.rowcount)

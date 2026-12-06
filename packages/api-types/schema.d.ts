@@ -46,6 +46,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Auth Logout
+         * @description Revoca la sessione corrente (idempotente: 204 anche senza sessione o gia revocata) e, per il client
+         *     web, cancella i cookie. Funziona anche con il ticket scaduto, purche il refresh sia valido.
+         */
+        post: operations["auth_logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/password/initial-change": {
         parameters: {
             query?: never;
@@ -61,6 +82,29 @@ export interface paths {
          *     TOTP e attivo, la sfida `totp_required`.
          */
         post: operations["auth_password_initial_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Auth Refresh
+         * @description Rinnovo del ticket con rotazione del refresh token (W-SEC-004). Client web: refresh nel cookie
+         *     HttpOnly, Origin e `X-CSRF-Token` obbligatori (403 altrimenti). Client Android: refresh nel corpo.
+         *     Ogni altro rifiuto (token alterato, scaduto, revocato, riusato, account non attivo) e lo stesso 401.
+         *     Il client deve fare un solo rinnovo alla volta: il token precedente vale una volta sola per 60 s.
+         */
+        post: operations["auth_refresh"];
         delete?: never;
         options?: never;
         head?: never;
@@ -107,6 +151,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Profilo
+         * @description Chi e l'utente autenticato (letto dal database): ruolo, nome, sedi e sessione corrente.
+         */
+        get: operations["me_profilo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/password/change": {
         parameters: {
             query?: never;
@@ -122,6 +186,66 @@ export interface paths {
          */
         post: operations["me_password_change"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Sessioni
+         * @description Le proprie sessioni attive (mai quelle di altri account), senza segreti.
+         */
+        get: operations["me_sessioni"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sessions/revoke-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Sessioni Revoca Altre
+         * @description Revoca tutte le proprie sessioni tranne quella corrente.
+         */
+        post: operations["me_sessioni_revoca_altre"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Me Sessione Revoca
+         * @description Revoca una propria sessione. Sessione di un altro account, inesistente o gia chiusa: stesso 404.
+         */
+        delete: operations["me_sessione_revoca"];
         options?: never;
         head?: never;
         patch?: never;
@@ -525,6 +649,11 @@ export interface components {
             /** Site Id */
             site_id: string | null;
         };
+        /** ElencoSessioni */
+        ElencoSessioni: {
+            /** Items */
+            items: components["schemas"]["SessionePubblica"][];
+        };
         /**
          * ErroreCampo
          * @description Un campo non valido: nome e codice dell'errore, mai il valore ricevuto.
@@ -544,6 +673,12 @@ export interface components {
             challenge?: string | null;
             /** Challenge Expires At */
             challenge_expires_at?: string | null;
+            /** Refresh Token */
+            refresh_token?: string | null;
+            /** Session Expires At */
+            session_expires_at?: string | null;
+            /** Session Id */
+            session_id?: string | null;
             /**
              * Status
              * @enum {string}
@@ -685,6 +820,25 @@ export interface components {
             type: string;
         };
         /**
+         * ProfiloPubblico
+         * @description `GET /me`: chi e l'utente autenticato, dal database (mai dal ticket).
+         */
+        ProfiloPubblico: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Display Name */
+            display_name: string;
+            /** Role */
+            role: string;
+            /** Session Id */
+            session_id: string | null;
+            /** Site Ids */
+            site_ids: string[];
+        };
+        /**
          * ReimpostazionePassword
          * @description Reset manuale (HCM-04 §5.3): nuova password temporanea mostrata una sola volta, come alla creazione.
          */
@@ -697,6 +851,11 @@ export interface components {
              * Format: date-time
              */
             temp_expires_at: string;
+        };
+        /** Revocate */
+        Revocate: {
+            /** Revoked */
+            revoked: number;
         };
         /** RichiestaCambioIniziale */
         RichiestaCambioIniziale: {
@@ -725,6 +884,14 @@ export interface components {
             /** Username */
             username: string;
         };
+        /**
+         * RichiestaRefresh
+         * @description Corpo di `/auth/refresh` e `/auth/logout` per il client Android; il client web usa il cookie.
+         */
+        RichiestaRefresh: {
+            /** Refresh Token */
+            refresh_token?: string | null;
+        };
         /** RichiestaTotp */
         RichiestaTotp: {
             /** Challenge */
@@ -746,6 +913,38 @@ export interface components {
             /** Current Password */
             current_password: string;
         };
+        /**
+         * SessionePubblica
+         * @description Una sessione dell'account, senza segreti (HCM-08: `/me/sessions`).
+         */
+        SessionePubblica: {
+            /** Client Kind */
+            client_kind: string;
+            /** Current */
+            current: boolean;
+            /** Device Label */
+            device_label: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Issued At
+             * Format: date-time
+             */
+            issued_at: string;
+            /**
+             * Last Activity At
+             * Format: date-time
+             */
+            last_activity_at: string;
+        };
         /** SostituisciDeleghe */
         SostituisciDeleghe: {
             /** Delegations */
@@ -765,7 +964,7 @@ export interface components {
          */
         TicketPubblico: {
             /** Ticket */
-            ticket: string;
+            ticket?: string | null;
             /**
              * Ticket Expires At
              * Format: date-time
@@ -967,6 +1166,46 @@ export interface operations {
             };
         };
     };
+    auth_logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RichiestaRefresh"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Origin o token CSRF non validi (web) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     auth_password_initial_change: {
         parameters: {
             query?: never;
@@ -991,6 +1230,77 @@ export interface operations {
             };
             /** @description Credenziali o sfida non valide (risposta uniforme) */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Troppi tentativi */
+            429: {
+                headers: {
+                    /** @description Secondi di attesa */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    auth_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RichiestaRefresh"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsitoAccessoPubblico"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Origin o token CSRF non validi (client web) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1139,6 +1449,55 @@ export interface operations {
             };
         };
     };
+    me_profilo: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfiloPubblico"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     me_password_change: {
         parameters: {
             query?: never;
@@ -1208,6 +1567,162 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_sessioni: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoSessioni"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_sessioni_revoca_altre: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Revocate"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_sessione_revoca: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Sessione non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Autenticazione non configurata */
