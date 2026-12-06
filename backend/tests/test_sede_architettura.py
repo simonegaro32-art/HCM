@@ -1,0 +1,109 @@
+"""Architettura delle rotte di sede (W-HUB-016): senza database, sempre eseguita (mai SKIPPED).
+
+Ogni rotta `S` (qualunque nome abbia il parametro dopo il segmento `sites`) deve: usare UNA volta la guardia
+`sessione_sede` (che dipende da `sessione_tenant`), non leggere `site_id` ne `tenant_id` dal percorso, e se
+scrive (metodo non di lettura) richiamare `sedi.verifica_in` nella propria transazione (TOCTOU). Il controllo
+e esso stesso provato su rotte difettose. App con `engine=None` (nessun database) e la rotta di prova.
+"""
+
+from __future__ import annotations
+
+import ast
+import inspect
+import textwrap
+import uuid
+from typing import Any
+
+from fastapi import Depends, FastAPI
+from fastapi.routing import APIRoute
+
+from hcm_backend import audit
+from hcm_backend.config import Settings
+from hcm_backend.main import create_app
+from tests.account_ambiente import Orologio
+from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP
+from tests.sede_ambiente import PERCORSO, aggiungi_prova
+
+LETTURA = {"GET", "HEAD", "OPTIONS"}
+
+
+def parametro_di_sede(percorso: str) -> str | None:
+    """Nome del segmento parametrico subito dopo `sites`, qualunque sia (None: non e una rotta di sede)."""
+    parti = percorso.strip("/").split("/")
+    for i, parte in enumerate(parti[:-1]):
+        if parte == "sites" and parti[i + 1].startswith("{") and parti[i + 1].endswith("}"):
+            return parti[i + 1][1:-1]
+    return None
+
+
+def rotte_di_sede(app: FastAPI) -> list[APIRoute]:
+    return [r for r in app.routes if isinstance(r, APIRoute) and parametro_di_sede(r.path) is not None]
+
+
+def chiama_verifica_in(rotta: APIRoute) -> bool:
+    albero = ast.parse(textwrap.dedent(inspect.getsource(rotta.endpoint)))
+    return any(
+        isinstance(n, ast.Call)
+        and (
+            (isinstance(n.func, ast.Attribute) and n.func.attr == "verifica_in")
+            or (isinstance(n.func, ast.Name) and n.func.id == "verifica_in")
+        )
+        for n in ast.walk(albero)
+    )
+
+
+def difetti(app: FastAPI) -> list[str]:
+    cattive: list[str] = []
+    for rotta in rotte_di_sede(app):
+        nomi = [d.call.__name__ for d in rotta.dependant.dependencies if d.call is not None]
+        propri = {p.name for p in rotta.dependant.path_params}
+        sede = parametro_di_sede(rotta.path)
+        if nomi.count("sessione_sede") != 1 or sede in propri or "tenant_id" in propri:
+            cattive.append(f"{rotta.path}: guardia mancante o percorso letto dal gestore")
+        elif set(rotta.methods or ()) - LETTURA and not chiama_verifica_in(rotta):
+            cattive.append(f"{rotta.path}: scrive senza verifica_in nella propria transazione")
+    return cattive
+
+
+def app_di_prova() -> FastAPI:
+    app = create_app(
+        Settings(database_url="", environment="test", ticket_chiave=CHIAVE_TICKET, totp_chiave=CHIAVE_TOTP),
+        registro_audit=audit.RegistroSenzaDatabase(),
+    )
+    assert app.state.engine is None, "nessun database: il controllo non ne ha bisogno"
+    aggiungi_prova(app, [], audit.RegistroSenzaDatabase(), Orologio())
+    return app
+
+
+def test_ogni_rotta_di_sede_usa_la_guardia_e_rilegge_nella_propria_transazione() -> None:
+    app = app_di_prova()
+    assert [r.path for r in rotte_di_sede(app)] == [PERCORSO], "il controllo non e vuoto"
+    assert difetti(app) == []
+    guardia = next(d for r in rotte_di_sede(app) for d in r.dependant.dependencies if d.call is not None)
+    assert [x.call.__name__ for x in guardia.dependencies if x.call is not None] == ["sessione_tenant"]
+
+
+def test_il_controllo_segnala_le_rotte_difettose_con_qualunque_nome_del_parametro() -> None:
+    app = app_di_prova()
+    guardia = app.state.sessione_sede
+
+    async def nuda() -> dict[str, str]:
+        return {}
+
+    async def legge_il_percorso(site_id: uuid.UUID) -> dict[str, str]:
+        return {}
+
+    async def scrive_senza_rilettura(sede: Any = Depends(guardia)) -> dict[str, str]:  # noqa: B008
+        return {}
+
+    app.add_api_route("/api/v1/tenants/{tenant_id}/sites/{sede_x}/nuda", nuda, methods=["GET"])
+    app.add_api_route("/api/v1/tenants/{tenant_id}/sites/{site_id}/legge", legge_il_percorso, methods=["GET"])
+    app.add_api_route(
+        "/api/v1/tenants/{tenant_id}/sites/{s}/scrive", scrive_senza_rilettura, methods=["POST"]
+    )
+    segnalate = difetti(app)
+    assert len(segnalate) == 3
+    assert any("sede_x}/nuda" in x and "guardia" in x for x in segnalate)
+    assert any("/legge" in x and "guardia" in x for x in segnalate)
+    assert any("{s}/scrive" in x and "verifica_in" in x for x in segnalate)
+    assert parametro_di_sede("/api/v1/tenants/{tenant_id}/sites") is None

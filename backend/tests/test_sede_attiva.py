@@ -9,34 +9,29 @@ Ogni prova negativa ha il suo controllo positivo.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterator
-from typing import Any, cast
+from collections.abc import Awaitable, Callable, Iterator
+from datetime import timedelta
+from typing import Any
 
 import psycopg
 import pytest
-from fastapi import Depends, FastAPI
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
 
-from hcm_backend import identita, migrate, permessi, sedi
+from hcm_backend import account, audit, identita, migrate, permessi, sedi
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, PWD, Banco, esegui, utente
+from tests.sede_ambiente import OPERAZIONE, aggiungi_prova
 
 pytestmark = pytest.mark.db
 D, A, O = identita.DIREZIONE, identita.AMMINISTRATIVO, identita.OPERATORE  # noqa: E741
-OPERAZIONE = "prova_sede_scrittura"
-
-
-class CorpoProva(BaseModel):
-    nota: str
 
 
 class Amb:
     def __init__(self, banco: Banco, client: TestClient, scritture: list[uuid.UUID]) -> None:
         self.banco, self.client, self.scritture = banco, client, scritture
+        self.fra: Callable[[], Awaitable[None]] | None = None  # azione fra la guardia e la scrittura
 
     def accesso(self, az: Azienda, nome: str, pw: str) -> dict[str, str]:
         r = self.client.post(
@@ -76,6 +71,19 @@ class Amb:
                 (azione, azione, motivo, motivo),
             ).fetchall()
 
+    def verificati(self, az: Azienda, motivo: str) -> list[bool]:
+        """`attore_verificato` degli eventi con quel motivo."""
+        with psycopg.connect(self.banco.owner) as c:
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            return [
+                r[0]
+                for r in c.execute(
+                    "SELECT attore_verificato FROM security_audit_event WHERE reason_code = %s "
+                    "ORDER BY occurred_at, id",
+                    (motivo,),
+                )
+            ]
+
     def contesto_db(self, az: Azienda) -> list[Any]:
         with psycopg.connect(self.banco.owner) as c:
             c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
@@ -95,21 +103,16 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
     )
     banco.audit.collega(app)
     scritture: list[uuid.UUID] = []
-    guardia = Depends(app.state.sessione_sede)
+    ambiente: list[Amb] = []
 
-    async def scrittura(corpo: CorpoProva, sede: sedi.SedeAttiva = guardia) -> dict[str, str]:
-        scritture.append(sede.site_id)
-        return {"ok": "ok"}
+    async def fra() -> None:
+        if ambiente and ambiente[0].fra is not None:
+            await ambiente[0].fra()
 
-    app.add_api_route(
-        "/api/v1/tenants/{tenant_id}/sites/{site_id}/prova",
-        scrittura,
-        methods=["POST"],
-        operation_id=OPERAZIONE,
-        include_in_schema=False,
-    )
+    aggiungi_prova(app, scritture, banco.audit, banco.orologio, fra)
     with TestClient(app) as client:
-        yield Amb(banco, client, scritture)
+        ambiente.append(Amb(banco, client, scritture))
+        yield ambiente[0]
     migrate.run(owner_dsn, "downgrade", "base")
 
 
@@ -272,6 +275,10 @@ def test_sede_malformata_e_404_prima_della_validazione(amb: Amb, az: Azienda) ->
     senza_ticket = amb.client.post(f"/api/v1/tenants/{az.id}/sites/non-un-uuid/prova", json={"nota": "x"})
     assert senza_ticket.status_code == 401
     assert len(amb.eventi(az, motivo="sede_non_disponibile")) == 1 + 3 + 2
+    # I1: la sede malformata non ha letto il database -> attore NON verificato (come `tenant_diverso`);
+    # la sede ignota (1) e stata invece valutata sul database con l'attore riletto -> verificato.
+    verificati = amb.verificati(az, "sede_non_disponibile")
+    assert sorted(verificati) == [False] * 5 + [True]
     assert amb.scritture == []
     assert amb.scrivi(az, az.s1, h).status_code == 200  # controllo positivo
 
@@ -363,36 +370,77 @@ def test_il_contesto_cade_con_la_revoca_e_con_la_scadenza(amb: Amb, az: Azienda)
     assert amb.scritture == [az.s1, az.s1]
 
 
-# --- architettura -----------------------------------------------------------------------------------------
+# --- TOCTOU: la scrittura rilegge ambito e contesto nella propria transazione (I2) ------------------------
 
 
-def rotte_di_sede(app: Any) -> list[APIRoute]:
-    return [r for r in app.routes if isinstance(r, APIRoute) and "{site_id}" in r.path]
+def _owner_esegue(amb: Amb, az: Azienda, sql: str, parametri: tuple[Any, ...]) -> None:
+    with psycopg.connect(amb.banco.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute(sql, parametri)
 
 
-def rotte_senza_guardia(app: Any) -> list[str]:
-    cattive = []
-    for rotta in rotte_di_sede(app):
-        nomi = [d.call.__name__ for d in rotta.dependant.dependencies if d.call is not None]
-        propri = {p.name for p in rotta.dependant.path_params}
-        if nomi.count("sessione_sede") != 1 or "site_id" in propri or "tenant_id" in propri:
-            cattive.append(rotta.path)
-    return cattive
+def test_cambio_di_contesto_fra_guardia_e_scrittura_non_scrive_sulla_sede_vecchia(
+    amb: Amb, az: Azienda
+) -> None:
+    _, _, h = amb.utente(az, D, [az.s1, az.s2])
+    assert amb.scegli(h, az.s1).status_code == 200
+
+    async def cambia_scheda() -> None:  # un'altra scheda sceglie s2 dopo la guardia
+        amb.fra = None
+        _owner_esegue(amb, az, "UPDATE session SET context_site_id = %s", (az.s2,))
+
+    amb.fra = cambia_scheda
+    r = amb.scrivi(az, az.s1, h)  # la guardia vede s1; la scrittura rilegge s2
+    assert r.status_code == 409 and r.json()["code"] == "contesto_sede_diverso"
+    assert amb.scritture == [], "nessuna scrittura sulla sede non piu attiva"
+    negati = amb.eventi(az, motivo="contesto_sede_diverso")
+    assert len(negati) == 1 and negati[0][:2] == (f"sede.{OPERAZIONE}", "negato") and negati[0][3] == az.s1
+    assert amb.scrivi(az, az.s2, h).status_code == 200 and amb.scritture == [az.s2]  # controllo positivo
 
 
-def test_ogni_rotta_di_sede_usa_la_guardia_e_non_legge_il_percorso(amb: Amb) -> None:
-    app = cast(FastAPI, amb.client.app)
-    assert rotte_di_sede(app), "il controllo non e vuoto: c'e la rotta di prova"
-    assert rotte_senza_guardia(app) == []
-    guardia = next(d for r in rotte_di_sede(app) for d in r.dependant.dependencies if d.call is not None)
-    assert [x.call.__name__ for x in guardia.dependencies if x.call is not None] == ["sessione_tenant"]
+def test_sede_tolta_dall_ambito_fra_guardia_e_scrittura_e_404_senza_effetti(amb: Amb, az: Azienda) -> None:
+    account_id, _, h = amb.utente(az, D, [az.s1, az.s2])
+    assert amb.scegli(h, az.s1).status_code == 200
 
-    # il controllo e esso stesso provato: una rotta di sede senza guardia viene segnalata
-    async def nuda() -> dict[str, str]:
-        return {}
+    async def togli_ambito() -> None:
+        amb.fra = None
+        _owner_esegue(
+            amb,
+            az,
+            "UPDATE account_site_scope SET revoked_at = now(), revoked_by = account_id "
+            "WHERE account_id = %s AND site_id = %s",
+            (account_id, az.s1),
+        )
 
-    app.add_api_route("/api/v1/tenants/{tenant_id}/sites/{site_id}/nuda", nuda, methods=["GET"])
-    try:
-        assert rotte_senza_guardia(app) == ["/api/v1/tenants/{tenant_id}/sites/{site_id}/nuda"]
-    finally:
-        app.router.routes.pop()
+    amb.fra = togli_ambito
+    r = amb.scrivi(az, az.s1, h)
+    assert r.status_code == 404 and amb.scritture == []
+    assert len(amb.eventi(az, motivo="sede_non_disponibile")) == 1
+
+
+def test_scrittura_del_contesto_su_sessione_scaduta_fra_verifica_e_scrittura_e_401(
+    amb: Amb, az: Azienda
+) -> None:
+    """Ramo `rowcount == 0` di `imposta_contesto` (M3): la sessione e valida alla verifica e scaduta alla
+    scrittura (orologio iniettato, due letture); nessun contesto scritto, negazione registrata."""
+    _, _, h = amb.utente(az, D, [az.s1])
+    sessione = amb.banco.emettitore.verifica_ticket(h["Authorization"].removeprefix("Bearer "))
+    assert sessione is not None
+    base = amb.banco.orologio()
+    letture: list[int] = []
+
+    def orologio() -> Any:
+        letture.append(1)
+        return base if len(letture) == 1 else base + timedelta(days=31)
+
+    async def scenario(engine: Any) -> None:
+        servizio = sedi.ServizioSedi(engine, audit.RegistroAuditDb(engine), orologio)
+        with pytest.raises(account.NonAutenticato):
+            await servizio.imposta_contesto(sessione, az.s1)
+
+    esegui(amb.banco.app, scenario)
+    assert len(letture) == 2, "verifica e scrittura hanno letto l'orologio una volta ciascuna"
+    assert amb.contesto_db(az) == [None], "nessuna scrittura"
+    negati = amb.eventi(az, sedi.A_CONTESTO, "sessione_non_valida")
+    assert len(negati) == 1 and negati[0][1] == "negato"
+    assert amb.scegli(h, az.s1).status_code == 200  # controllo positivo: con l'orologio vero si scrive

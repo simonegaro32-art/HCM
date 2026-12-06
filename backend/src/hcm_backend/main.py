@@ -605,13 +605,20 @@ def create_app(
                 sede_malformata = True
         if sede_malformata or any(tuple(e["loc"][:2]) == ("path", "site_id") for e in exc.errors()):
             operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
-            try:
-                async with account.registra_negazioni(
-                    registro, sessione, f"{sedi.A_PREFISSO_GUARDIA}{operazione}"
-                ):
-                    raise account.NonTrovato("sede_non_disponibile")
-            except account.NonTrovato:
-                return errori.risposta(request, status.HTTP_404_NOT_FOUND)
+            # Il database non e stato letto: l'account dell'attore non e verificato (`verificato=False`), come
+            # in `registra_tenant_diverso`. Azienda e attore vengono dall'identita, mai dal percorso.
+            evento = account.evento_audit(
+                sessione,
+                f"{sedi.A_PREFISSO_GUARDIA}{operazione}",
+                "negato",
+                None,
+                [],
+                "sede_non_disponibile",
+                verificato=False,
+            )
+            if evento is not None:
+                await registro.registra(evento)
+            return errori.risposta(request, status.HTTP_404_NOT_FOUND)
         return None
 
     errori.installa(app, prima_della_validazione)

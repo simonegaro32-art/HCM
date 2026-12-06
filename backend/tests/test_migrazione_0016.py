@@ -64,6 +64,15 @@ def test_colonna_nullable_e_fk_composta(schema: str) -> None:
         assert "(tenant_id, context_site_id)" in definizione[0] and "site(tenant_id, id)" in definizione[0]
 
 
+def test_indice_su_tenant_e_contesto(schema: str) -> None:
+    with come(schema) as c:
+        definizione = c.execute(
+            "SELECT indexdef FROM pg_indexes "
+            "WHERE tablename = 'session' AND indexname = 'session_context_site_idx'"
+        ).fetchone()
+    assert definizione is not None and "(tenant_id, context_site_id)" in definizione[0]
+
+
 def test_rls_invariata_e_privilegi(schema: str) -> None:
     with come(schema) as c:
         assert c.execute(
@@ -139,6 +148,9 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str) -> None:
         assert c.execute(
             "SELECT count(*) FROM pg_constraint WHERE conname = 'session_context_site_fk'"
         ).fetchone() == (0,)
+        assert c.execute(
+            "SELECT count(*) FROM pg_indexes WHERE indexname = 'session_context_site_idx'"
+        ).fetchone() == (0,)
         assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0015",)
         assert c.execute("SELECT id FROM session WHERE id = %s", (sid,)).fetchone() == (
             sid,
@@ -149,4 +161,7 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str) -> None:
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
         assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0016",)
+        assert c.execute(
+            "SELECT count(*) FROM pg_indexes WHERE indexname = 'session_context_site_idx'"
+        ).fetchone() == (1,)
         assert c.execute("SELECT context_site_id FROM session WHERE id = %s", (sid,)).fetchone() == (None,)
