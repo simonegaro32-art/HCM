@@ -2,7 +2,7 @@
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
 Ultimo aggiornamento: 2026-12-06 ~15:00 (Roma), sessione cloud Claude Code (M03: ondata 2 unita tranne W-SEC-005, che attende una scelta del titolare; ondata 3 avviata con W-SEC-009 in PR).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…36). Record di M01: `docs/m01/README.md`.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…37). Record di M01: `docs/m01/README.md`.
 
 ```yaml
 work_key: W-SEC-009             # ondata 3 di M03 (avviata prima di W-SEC-005 su indicazione del coordinatore: nessuna dipendenza)
@@ -17,11 +17,12 @@ verification_state: NOT_RUN     # locale: 853 test backend, 118 harness, 17 RLS 
 last_verified_commit: 8fa5576
 changed_files: [backend/src/hcm_backend/*, backend/src/hcm_backend/migrations/versions/0012_audit_sicurezza.py, backend/tests/*, backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
 checks:
-  executed: ["W-SEC-004 (PR #65) e W-SEC-006 (PR #67) unite con ci-ok verde", "W-SEC-009: revisione indipendente (0 bloccanti, 4 importanti, 5 minori), correzioni in 8fa5576, controlli locali verdi"]
+  executed: ["DEC-37: graphify ammesso come skill esterna (PR #70, unita con ci-ok verde il 2026-12-06, sessione separata dal thread M03)", "W-SEC-004 (PR #65) e W-SEC-006 (PR #67) unite con ci-ok verde", "W-SEC-009: revisione indipendente (0 bloccanti, 4 importanti, 5 minori), correzioni in 8fa5576, controlli locali verdi"]
   not_run: [ci-ok su W-SEC-009, seconda revisione delle correzioni, prova del difetto (PR sintetica senza policy sull'audit), prove su browser e dispositivo reali, staging (DEC-17)]
   failed: []
 blocking_tbd: []   # TBD-11/13/22 provvisori restrittivi, non bloccanti
 open_decisions: ["W-SEC-005: forma della richiesta di recupero accesso (codice azienda + email?), scheda 2026-12-06", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06; implementato: permessi separati sessioni.*.gestire)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/README.md da confermare prima del PASS"]
+residui_harness: ["graphify: aggiungere uv tool install graphifyy==0.9.127 allo script di configurazione dell'ambiente cloud (impostazione del titolare); senza, gli hook graphify restano inattivi"]
 deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn): aggiornare Expo tra il 12 e il 20 dicembre"]
 uso:
   modello: non registrato
