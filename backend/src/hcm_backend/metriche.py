@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from prometheus_client import REGISTRY, Histogram, start_http_server
+from prometheus_client import REGISTRY, Counter, Histogram, start_http_server
 from prometheus_client.core import GaugeMetricFamily
 from prometheus_client.registry import Collector
 
@@ -33,6 +33,14 @@ API_DURATA = Histogram(
     "Durata delle richieste API",
     ["metodo", "rotta", "classe"],
     buckets=(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+)
+# Audit di sicurezza (W-SEC-009): contatori senza etichette, mai un riferimento ad aziende o persone.
+AUDIT_SCRITTURA_FALLITA = Counter(
+    "hcm_audit_scrittura_fallita_total",
+    "Scritture dell'audit di una negazione non riuscite (risposta invariata)",
+)
+AUDIT_NON_REGISTRATO = Counter(
+    "hcm_audit_non_registrato_total", "Eventi di audit non registrati perche il database non e configurato"
 )
 STATO_DIR_DEFAULT = "/var/lib/hcm-stato"
 

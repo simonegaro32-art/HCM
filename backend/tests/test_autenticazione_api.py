@@ -68,6 +68,7 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Ambiente]:
         registro_audit=banco.audit,
         orologio=banco.orologio,
     )
+    banco.audit.collega(app)
     with TestClient(app) as client:
         yield Ambiente(banco, client)
     migrate.run(owner_dsn, "downgrade", "base")

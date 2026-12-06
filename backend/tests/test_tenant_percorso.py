@@ -110,32 +110,58 @@ def test_dinamico_ogni_rotta_con_il_tenant_di_un_altro_e_404_uniforme_senza_effe
     assert ok.status_code == 200
 
 
-def test_sul_mismatch_nessuna_query_ne_connessione(env: Env) -> None:
+# Atteso RAFFORZATO da W-SEC-009 (prima: nessuna query e nessuna connessione sul mismatch). Ora il mismatch
+# scrive la prova: l'unica attivita ammessa sul database e quella dell'audit, con contesto = tenant
+# dell'IDENTITA. Niente letto di B, niente altra tabella, nessun valore di B in alcun parametro.
+AMMESSE = (
+    "SELECT set_config('hcm.tenant_id'",
+    "SELECT current_setting('hcm.tenant_id'",
+    "INSERT INTO security_audit_event",
+    "INSERT INTO security_alert",
+    "SELECT count(*) FROM security_audit_event",
+)
+
+
+def test_sul_mismatch_solo_l_audit_nel_tenant_dell_identita_e_niente_dell_altra_azienda(env: Env) -> None:
     a, b = env.azienda(), env.azienda()
     _, h = env.utente(a, D)
     bersaglio, _ = env.utente(b, O)
     sync_engine = env.client.app.state.engine.sync_engine  # type: ignore[attr-defined]
-    conteggio = {"query": 0, "connessioni": 0}
+    istruzioni: list[tuple[str, str]] = []
+    connessioni = {"n": 0}
 
-    def query(*_: Any) -> None:
-        conteggio["query"] += 1
+    def query(conn: Any, cursor: Any, statement: str, parameters: Any, *_: Any) -> None:
+        istruzioni.append((statement, repr(parameters)))
 
     def connessione(*_: Any) -> None:
-        conteggio["connessioni"] += 1
+        connessioni["n"] += 1
 
     event.listen(sync_engine, "before_cursor_execute", query)
     event.listen(sync_engine.pool, "checkout", connessione)
     try:
         risposte = richieste(env, a, b, bersaglio, h)
         assert all(r.status_code == 404 for _, r in risposte)
-        assert conteggio == {"query": 0, "connessioni": 0}, "il confronto precede ogni accesso al database"
-        assert (
-            env.client.get(env.url(a), headers=h).status_code == 200
-        )  # controllo positivo: il contatore conta
-        assert conteggio["query"] > 0 and conteggio["connessioni"] > 0
+        mismatch = list(istruzioni)
+        assert mismatch and connessioni["n"] > 0, "il contatore conta (e l'audit usa il database)"
+        for statement, parametri in mismatch:
+            assert statement.startswith(AMMESSE), f"istruzione non ammessa sul mismatch: {statement[:80]}"
+            assert str(b.id) not in parametri and b.id.hex not in parametri, "nulla dell'altra azienda"
+            assert str(bersaglio) not in parametri, "nemmeno l'id del bersaglio indicato nel percorso"
+        scritture = [p for st, p in mismatch if st.startswith("INSERT INTO security_audit_event")]
+        assert len(scritture) == len(risposte), "una prova per ogni richiesta respinta"
+        assert all(str(a.id) in p for p in scritture), "il tenant dell'evento e quello dell'identita"
+        contesti = [p for st, p in mismatch if st.startswith("SELECT set_config")]
+        assert contesti and all(str(a.id) in p for p in contesti), "contesto RLS = identita, mai il percorso"
+        mismatch_n = len(mismatch)
+        assert env.client.get(env.url(a), headers=h).status_code == 200  # controllo positivo
+        assert len(istruzioni) > mismatch_n + 1, "con il proprio tenant il database si legge davvero"
     finally:
         event.remove(sync_engine, "before_cursor_execute", query)
         event.remove(sync_engine.pool, "checkout", connessione)
+    # La prova sta nel registro dell'identita (A) e l'altra azienda (B) non ha nulla di nuovo.
+    ra = righe(env.owner, a, "SELECT count(*) FROM security_audit_event WHERE reason_code = 'tenant_diverso'")
+    rb = righe(env.owner, b, "SELECT count(*) FROM security_audit_event")
+    assert ra[0][0] == len(risposte) and rb[0][0] == 0
 
 
 def test_ogni_rotta_con_tenant_usa_la_dipendenza_unica(env: Env) -> None:

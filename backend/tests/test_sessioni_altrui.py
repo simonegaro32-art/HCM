@@ -94,6 +94,7 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
         registro_audit=banco.audit,
         orologio=banco.orologio,
     )
+    banco.audit.collega(app)
     with TestClient(app) as client:
         yield Amb(banco, client, TestClient(app, base_url=ORIGINE_WEB))
     migrate.run(owner_dsn, "downgrade", "base")
@@ -682,7 +683,18 @@ def test_audit_prima_della_notifica_e_notifica_guasta_non_fa_fallire_la_risposta
         for e in amb.banco.audit.eventi
         if e.outcome == "consentito" and e.action_code.startswith("sessioni.")
     ]
-    assert [(e.actor_ref, e.target_ref, e.tenant_ref) for e in ok] == [(d_id, o_id, az.id)] * 3
+    # Atteso CAMBIATO da W-SEC-009 (prima: `target_ref` = account bersaglio per tutti e tre): la revoca di UNA
+    # sessione ha per bersaglio la SESSIONE (chiude il residuo "audit senza id sessione"), con l'account come
+    # soggetto; revoke-all (anche quella senza nulla da chiudere) resta sull'account.
+    sessione_revocata = uuid.UUID(t1["session_id"])
+    assert [
+        (e.action_code, e.actor_ref, e.target_type, e.target_ref, e.subject_account_ref, e.tenant_ref)
+        for e in ok
+    ] == [
+        (sessioni_altrui.A_REVOCA, d_id, "session", sessione_revocata, o_id, az.id),
+        (sessioni_altrui.A_REVOCA_TUTTE, d_id, "account", o_id, o_id, az.id),
+        (sessioni_altrui.A_REVOCA_TUTTE, d_id, "account", o_id, o_id, az.id),
+    ]
 
 
 def test_nessun_segreto_nei_log_e_nell_audit(amb: Amb, az: Azienda) -> None:
@@ -719,7 +731,7 @@ def test_revoca_admin_fra_due_repliche(owner_dsn: str, app_dsn: str) -> None:
         banco = Banco(owner_dsn, app_dsn)
 
         def replica() -> TestClient:
-            return TestClient(
+            client = TestClient(
                 create_app(
                     Settings(
                         database_url=app_dsn,
@@ -733,6 +745,8 @@ def test_revoca_admin_fra_due_repliche(owner_dsn: str, app_dsn: str) -> None:
                     orologio=banco.orologio,
                 )
             )
+            banco.audit.collega(client.app)
+            return client
 
         az = azienda_nuova(owner_dsn)
         _, d_nome = utente(owner_dsn, az, ruolo=D)

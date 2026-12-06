@@ -861,6 +861,7 @@ def test_audit_e_log_senza_credenziali_codici_token_username_o_origine(
         assert set(vars(e)) == {
             "action_code", "actor_ref", "tenant_ref", "target_ref", "scope_site_id", "outcome",
             "correlation_id", "reason_code", "attore_verificato", "object_code",
+            "target_type", "subject_account_ref", "actor_kind", "client_kind",  # W-SEC-009: codici e UUID
         }  # fmt: skip
     ignoti = [e for e in banco.audit.eventi if e.reason_code == "utente_sconosciuto"]
     assert ignoti and all(

@@ -253,7 +253,7 @@ class _Cattura:
     def __init__(self) -> None:
         self.eventi: list[audit.EventoAudit] = []
 
-    def registra(self, evento: audit.EventoAudit) -> None:
+    async def registra(self, evento: audit.EventoAudit, conn: object = None) -> None:
         self.eventi.append(evento)
 
 

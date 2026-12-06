@@ -151,7 +151,10 @@ def create_app(
     autorizzazione = autorizzazione or emettitore or realtime.NessunaAutorizzazione()
     hub = realtime.Hub(autorizzazione)
     servizio_allegati = allegati or settings.servizio_allegati()
-    registro = registro_audit or audit.RegistroAuditLog()
+    # Registro di sicurezza su database (W-SEC-009); senza database non c'e dove scrivere e si conta soltanto.
+    registro: audit.RegistroAudit = registro_audit or (
+        audit.RegistroAuditDb(engine) if engine is not None else audit.RegistroSenzaDatabase()
+    )
     servizio_account = (
         account.ServizioAccount(engine, registro, impatti, orologio) if engine is not None else None
     )
@@ -485,10 +488,16 @@ def create_app(
 
     # --- Gestione account (W-SEC-002; HCM-08 API-006): il tenant del percorso si confronta con l'identita ---
 
-    def registra_tenant_diverso(request: Request, sessione: realtime.Sessione, attore: uuid.UUID) -> None:
-        """Audit di una richiesta con tenant del percorso diverso o malformato (404 uniforme)."""
+    async def registra_tenant_diverso(
+        request: Request, sessione: realtime.Sessione, attore: uuid.UUID
+    ) -> None:
+        """Audit di una richiesta con tenant del percorso diverso o malformato (404 uniforme).
+
+        Si scrive nel tenant dell'IDENTITA (mai in quello del percorso: l'altra azienda non vede ne riceve
+        nulla) con una transazione breve; unica istruzione: l'INSERT dell'evento e dell'alert, senza leggere
+        nulla dell'altra azienda. Se la scrittura fallisce la risposta resta il 404 uniforme."""
         operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
-        registro.registra(
+        await registro.registra(
             audit.EventoAudit(
                 action_code=AZIONI_AUDIT.get(operazione, f"account.{operazione}"),
                 actor_ref=attore,
@@ -501,7 +510,7 @@ def create_app(
             )
         )
 
-    def sessione_tenant(
+    async def sessione_tenant(
         request: Request, tenant_id: uuid.UUID, authorization: Annotated[str | None, Header()] = None
     ) -> realtime.Sessione:
         """Unico punto che legge `tenant_id` dal percorso (DEC-31): lo confronta con l'identita e restituisce
@@ -510,11 +519,11 @@ def create_app(
         if sessione.account_id is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
         if sessione.tenant_id != tenant_id:  # diverso = non disponibile, prima di ogni accesso al database
-            registra_tenant_diverso(request, sessione, sessione.account_id)
+            await registra_tenant_diverso(request, sessione, sessione.account_id)
             raise HTTPException(status.HTTP_404_NOT_FOUND)
         return sessione
 
-    def prima_della_validazione(request: Request, exc: RequestValidationError) -> JSONResponse | None:
+    async def prima_della_validazione(request: Request, exc: RequestValidationError) -> JSONResponse | None:
         """Identita prima della validazione sotto `/api/v1/tenants/` (minore m1).
 
         FastAPI valida corpo e formato del percorso prima delle dipendenze: senza questo gestore un JSON
@@ -539,7 +548,7 @@ def create_app(
         except ValueError:
             diverso = True
         if diverso or any(tuple(e["loc"][:2]) == ("path", "tenant_id") for e in exc.errors()):
-            registra_tenant_diverso(request, sessione, sessione.account_id)
+            await registra_tenant_diverso(request, sessione, sessione.account_id)
             return errori.risposta(request, status.HTTP_404_NOT_FOUND)
         return None
 
