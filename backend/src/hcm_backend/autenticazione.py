@@ -81,6 +81,12 @@ ATTESA_MASSIMA = 15 * 60  # secondi
 DECADIMENTO = timedelta(hours=1)  # quiete dopo la quale il contatore dello username riparte
 ORIGINE_MASSIMO = 20  # tentativi falliti per finestra
 ORIGINE_FINESTRA = timedelta(minutes=10)
+AGGREGAZIONE_LIMITATI = timedelta(minutes=10)  # un solo evento `troppi_tentativi` per azienda/azione/soggetto
+_LIMITATO_GIA_REGISTRATO = text(
+    "SELECT 1 FROM security_audit_event WHERE tenant_id = :t AND action_code = :a "
+    "AND reason_code = 'troppi_tentativi' AND subject_account_ref IS NOT DISTINCT FROM :s "
+    "AND occurred_at > clock_timestamp() - :w LIMIT 1"
+)
 _ALFABETO_TOKEN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 LUNGHEZZA_TOKEN = 86  # 64 byte (azienda 16 + casuali 32 + MAC 16) in base64url senza padding
 LUNGHEZZA_MAC = 16
@@ -449,6 +455,31 @@ class ServizioAutenticazione:
             conn,
         )
 
+    async def _audit_limitato(
+        self, azione: str, tenant_id: uuid.UUID, account_id: uuid.UUID | None, client: Client | None
+    ) -> None:
+        """Rifiuto per limitazione dei tentativi (`troppi_tentativi`): al massimo UN evento per
+        azienda, azione e soggetto in ogni finestra di `AGGREGAZIONE_LIMITATI`.
+        Il registro e immutabile: senza questo ogni richiesta respinta di un attaccante non autenticato
+        aggiungerebbe una riga per sempre (anche sul segnaposto). Le credenziali errate prima della soglia
+        restano eventi singoli (al massimo la soglia per
+        finestra). Il legame con la conservazione e residuo di W-SEC-008 (TBD-13). Due richieste concorrenti
+        possono scrivere due righe: il limite e per finestra, non esatto."""
+        try:
+            async with contesto.transazione_async(self.engine, tenant_id) as conn:
+                gia = (
+                    await conn.execute(
+                        _LIMITATO_GIA_REGISTRATO,
+                        {"t": tenant_id, "a": azione, "s": account_id, "w": AGGREGAZIONE_LIMITATI},
+                    )
+                ).first()
+        except Exception as exc:  # il controllo non deve mai cambiare la risposta (429)
+            audit.segnala_scrittura_fallita(exc)
+            return
+        if gia is None:
+            await self._audit(azione, "negato", tenant_id, account_id, "troppi_tentativi", verificato=False,
+                              client=client)  # fmt: skip
+
     def _chiave(self, genere: Literal["account", "origin"], valore: str) -> bytes:
         return hmac.new(self._chiave_limiti, f"{genere}:{valore}".encode(), hashlib.sha256).digest()
 
@@ -619,9 +650,7 @@ class ServizioAutenticazione:
         async with contesto.transazione_async(self.engine, tenant_id) as conn:
             attesa = await self._prenota(conn, tenant_id, ka, ko, adesso)
         if attesa is not None:
-            await self._audit(
-                A_LOGIN, "negato", tenant_id, None, "troppi_tentativi", verificato=False, client=client
-            )
+            await self._audit_limitato(A_LOGIN, tenant_id, None, client)
             raise TroppiTentativi(attesa)
         await asyncio.to_thread(password.verifica, hash_fittizio(), password_in)
         # Azienda segnaposto: l'evento sta sotto il suo tenant, che nessuna Direzione puo leggere.
@@ -649,9 +678,7 @@ class ServizioAutenticazione:
         async with contesto.transazione_async(self.engine, tenant_id) as conn:
             attesa = await self._prenota(conn, tenant_id, ka, ko, adesso)
         if attesa is not None:
-            await self._audit(
-                A_LOGIN, "negato", tenant_id, None, "troppi_tentativi", verificato=False, client=client
-            )
+            await self._audit_limitato(A_LOGIN, tenant_id, None, client)
             raise TroppiTentativi(attesa)
 
         async with contesto.transazione_async(self.engine, tenant_id) as conn:
@@ -815,10 +842,7 @@ class ServizioAutenticazione:
                             client=client,
                         )  # fmt: skip
         if attesa is not None:
-            await self._audit(
-                A_TOTP_VERIFICA, "negato", tenant_id, account_id, "troppi_tentativi", verificato=False,
-                client=client,
-            )  # fmt: skip
+            await self._audit_limitato(A_TOTP_VERIFICA, tenant_id, account_id, client)
             raise TroppiTentativi(attesa)
         if esito is None:
             await self._audit(

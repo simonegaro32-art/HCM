@@ -519,6 +519,35 @@ def test_richieste_parallele_non_superano_il_limite(
     assert conta_verifiche.count("verifica") == 5
 
 
+def test_rifiuti_gia_limitati_scrivono_un_solo_evento_per_finestra(
+    banco: Banco, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """W-SEC-009: il registro e immutabile, quindi un attaccante non autenticato non puo far crescere la
+    tabella con ogni richiesta respinta: oltre la soglia, UN evento `troppi_tentativi` per azienda, azione e
+    finestra (le credenziali errate prima della soglia restano eventi singoli)."""
+    _, nome = utente(banco.owner, az)
+    sql_limitati = (
+        "SELECT count(*) FROM security_audit_event WHERE action_code = 'auth.login' "
+        "AND reason_code = 'troppi_tentativi'"
+    )
+    sql_errate = (
+        "SELECT count(*) FROM security_audit_event WHERE action_code = 'auth.login' "
+        "AND reason_code = 'password_errata'"
+    )
+    for _ in range(5):
+        assert type(esito_aut(banco, az, nome, PWD_2)) is CredenzialiNonValide
+    assert leggi(banco.owner, az, sql_errate) == [(5,)], "prima della soglia: un evento per tentativo"
+    assert leggi(banco.owner, az, sql_limitati) == [(0,)]
+    for _ in range(12):
+        assert isinstance(esito_aut(banco, az, nome, PWD_2), TroppiTentativi)
+    assert leggi(banco.owner, az, sql_limitati) == [(1,)], "12 rifiuti limitati: una sola riga"
+    assert leggi(banco.owner, az, sql_errate) == [(5,)]
+    # controllo positivo: con la finestra azzerata (una finestra nuova) il rifiuto si registra ancora
+    monkeypatch.setattr(autenticazione, "AGGREGAZIONE_LIMITATI", timedelta(0))
+    assert isinstance(esito_aut(banco, az, nome, PWD_2), TroppiTentativi)
+    assert leggi(banco.owner, az, sql_limitati) == [(2,)]
+
+
 def test_limite_per_origine_venti_falliti_ogni_dieci_minuti(banco: Banco, az: Azienda) -> None:
     for i in range(20):  # venti username diversi dalla stessa origine: nessuno supera il proprio limite
         assert type(esito_aut(banco, az, f"utente.{i:02d}", PWD_2)) is CredenzialiNonValide

@@ -547,11 +547,106 @@ def test_risoluzione_una_volta_sola_non_riapre_e_non_sblocca_la_limitazione(env:
     assert no == ("alert", "avviso_gia_risolto")
     # il blocco tecnico e intatto
     assert riga(env.owner, az, blocco) == prima and prima is not None and prima[0] == 9
-    # un nuovo evento dello stesso gruppo non riapre ne duplica l'avviso risolto
+    # un nuovo evento dello stesso gruppo (stessa ora) NON riapre il risolto e NON e silenziato: apre un
+    # avviso nuovo (indice unico parziale sugli aperti), con le proprie occorrenze
     env.client.get(env.url(altra), headers=hd)
-    tutti = avvisi_di(env, az, hd)
-    gruppo = [a for a in tutti if a["rule_code"] == "tenant_diverso"]
-    assert len(gruppo) == 1 and gruppo[0]["state"] == "risolto" and gruppo[0]["occurrences"] == 1
+    env.client.get(env.url(altra), headers=hd)
+    gruppo = [a for a in avvisi_di(env, az, hd) if a["rule_code"] == "tenant_diverso"]
+    stati = sorted((a["state"], a["occurrences"]) for a in gruppo)
+    assert stati == [("aperto", 2), ("risolto", 1)], stati
+
+
+def test_risolvere_un_avviso_fuori_ambito_o_ignoto_e_404_con_audit(env: Env) -> None:
+    """Il 404 uniforme (id ignoto o fuori dall'ambito della D parziale) lascia una riga di audit: prima non
+    ne lasciava, perche l'errore non portava un motivo."""
+    az = env.azienda()
+    _, pieno = env.utente(az, D, [az.s1, az.s2])
+    parziale, hq = env.utente(az, D, [az.s1])
+    x, _ = env.utente(az, O, [az.s1])
+    scrivi(env, evento(az.id, x, motivo="auto_escalation", scope_site_id=az.s2))  # alert alta, sede s2
+    fuori = next(a for a in avvisi_di(env, az, pieno) if a["rule_code"] == "negazione_critica")
+    assert avvisi_di(env, az, hq) == [], "la D parziale non vede l'avviso della sede s2"
+    corpo = {"resolution_code": "falso_positivo"}
+    ignoto = uuid.uuid4()
+    for bersaglio in (uuid.UUID(fuori["id"]), ignoto):
+        r = env.client.post(url_avvisi(az, bersaglio, "resolve"), headers=hq, json=corpo)
+        assert r.status_code == 404, r.text
+    righe_audit = righe(
+        env.owner,
+        az,
+        "SELECT target_type, target_ref, actor_ref FROM security_audit_event "
+        "WHERE action_code = 'audit.alert_risolvi' AND reason_code = 'avviso_non_disponibile' "
+        "ORDER BY target_ref",
+    )
+    assert sorted(righe_audit) == sorted(
+        [("alert", uuid.UUID(fuori["id"]), parziale), ("alert", ignoto, parziale)]
+    )
+    # controllo positivo: la D piena la risolve e l'avviso della sede non e stato toccato dai 404
+    assert avvisi_di(env, az, pieno)[0]["state"] == "aperto"
+    assert (
+        env.client.post(url_avvisi(az, fuori["id"], "resolve"), headers=pieno, json=corpo).status_code == 200
+    )
+
+
+def test_a_e_o_con_query_o_corpo_malformati_ricevono_403_con_audit_e_la_d_il_422(env: Env) -> None:
+    az = env.azienda()
+    _, hd = env.utente(az, D, [az.s1, az.s2])
+    a, ha = env.utente(az, A, [az.s1])
+    o, ho = env.utente(az, O, [az.s1])
+    malformate = [
+        {},  # periodo mancante
+        {"from": "ieri", "to": "domani"},
+        {**periodo(), "outcome": "forse"},
+        {**periodo(), "limit": "molti"},
+        {**periodo(), "actor_ref": "non-un-uuid"},
+        {**periodo(), "cursor": "xx"},
+    ]
+    for chi, h in ((a, ha), (o, ho)):
+        for q in malformate:
+            r = env.client.get(url_audit(az), headers=h, params=q)
+            assert r.status_code == 403, (q, r.text)
+            assert "ieri" not in r.text and "forse" not in r.text
+        r = env.client.get(url_avvisi(az), headers=h, params={"state": "forse", "limit": "0"})
+        assert r.status_code == 403
+        r = env.client.post(url_avvisi(az, uuid.uuid4(), "resolve"), headers=h, json={"x": 1})
+        assert r.status_code == 403
+        nega = righe(
+            env.owner,
+            az,
+            "SELECT action_code, reason_code FROM security_audit_event WHERE actor_ref = %s "
+            "AND outcome = 'negato' ORDER BY action_code",
+            chi,
+        )
+        assert len(nega) == len(malformate) + 2, "una negazione registrata per ogni richiesta"
+        assert {r_[1] for r_ in nega} == {"ruolo_non_consentito"}
+    # positivo: la Direzione con la stessa query malformata riceve il 422 (e la consultazione valida il 200)
+    for q in malformate:
+        assert env.client.get(url_audit(az), headers=hd, params=q).status_code == 422, q
+    assert env.client.get(url_audit(az), headers=hd, params=periodo()).status_code == 200
+
+
+def test_la_ricerca_per_attore_registra_l_account_cercato_come_bersaglio(env: Env) -> None:
+    az = env.azienda()
+    direttore, hd = env.utente(az, D, [az.s1, az.s2])
+    cercato, _ = env.utente(az, O, [az.s1])
+    assert audit_di(env, az, hd, actor_ref=str(cercato)).status_code == 200
+    assert audit_di(env, az, hd).status_code == 200
+    sql = (
+        "SELECT object_code, target_type, target_ref FROM security_audit_event "
+        "WHERE action_code = 'audit.consultazione' AND actor_ref = %s ORDER BY object_code"
+    )
+    assert righe(env.owner, az, sql, direttore) == [
+        ("eventi", None, None),
+        ("eventi_per_attore", "account", cercato),
+    ]
+
+
+def test_tenant_diverso_non_dichiara_l_attore_verificato(env: Env) -> None:
+    az, altra = env.azienda(), env.azienda()
+    _, hd = env.utente(az, D, [az.s1, az.s2])
+    assert env.client.get(env.url(altra), headers=hd).status_code == 404
+    voci = [e for e in audit_di(env, az, hd).json()["items"] if e["reason_code"] == "tenant_diverso"]
+    assert len(voci) == 1 and voci[0]["attore_verificato"] is False
 
 
 # ===== eventi non attribuibili e atomicita ============================================================
