@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 
 AMBIENTI_PROTETTI = frozenset({"staging", "produzione"})
+ADATTATORE_EMAIL_FINTO = "finto"
 
 
 class ConfigurazioneNonSicura(RuntimeError):
@@ -40,6 +41,11 @@ class Settings:
     ticket_chiavi_precedenti: tuple[str, ...] = field(default=(), repr=False)
     totp_chiave: str | None = field(default=None, repr=False)
     totp_chiavi_precedenti: tuple[str, ...] = field(default=(), repr=False)
+    # Recupero dell'accesso (W-SEC-005, DEC-37): indirizzo pubblico dell'hub (base dei link nelle email) e
+    # adattatore email. DEC-27: l'unico valore ammesso e `finto` (nessun servizio esterno). Senza entrambi le
+    # rotte di recupero e di verifica dell'email rispondono 503.
+    url_pubblico: str | None = None
+    email_adattatore: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -64,6 +70,8 @@ class Settings:
             totp_chiavi_precedenti=tuple(
                 v for v in os.environ.get("HCM_TOTP_CHIAVI_PRECEDENTI", "").split(",") if v
             ),
+            url_pubblico=os.environ.get("HCM_URL_PUBBLICO") or None,
+            email_adattatore=os.environ.get("HCM_EMAIL_ADATTATORE") or None,
         )
 
     def verifica(self) -> None:
@@ -84,6 +92,10 @@ class Settings:
                 problemi.append(f"{nome}_PRECEDENTI senza {nome}")
         if self.ticket_chiave and self.ticket_chiave == self.totp_chiave:
             problemi.append("HCM_TOTP_CHIAVE uguale a HCM_TICKET_CHIAVE")  # chiavi distinte per funzione
+        if self.email_adattatore not in (None, ADATTATORE_EMAIL_FINTO):
+            problemi.append("HCM_EMAIL_ADATTATORE: solo 'finto' e ammesso (DEC-27)")
+        if self.url_pubblico is not None and not self._url_pubblico_valido():
+            problemi.append("HCM_URL_PUBBLICO non valido (https obbligatorio fuori da dev, nessun percorso)")
         if self.environment in AMBIENTI_PROTETTI:
             if not self.ticket_chiave:
                 problemi.append("HCM_TICKET_CHIAVE assente")  # senza, nessuno puo accedere: non si parte
@@ -99,6 +111,29 @@ class Settings:
                 problemi.append("HCM_S3_URL senza TLS (https://)")
         if problemi:
             raise ConfigurazioneNonSicura("; ".join(problemi))
+
+    def _url_pubblico_valido(self) -> bool:
+        """Base dei link nelle email: https (http solo in `dev`), un host, nessuna credenziale, percorso,
+        query o frammento (il link aggiunge il proprio percorso e il token nel frammento)."""
+        try:
+            parti = urlsplit(self.url_pubblico or "")
+            _ = parti.port  # solleva ValueError se la porta e fuori formato
+        except ValueError:
+            return False
+        schemi = {"https"} | ({"http"} if self.environment == "dev" else set())
+        return (
+            parti.scheme in schemi
+            and bool(parti.hostname)
+            and parti.username is None
+            and parti.password is None
+            and parti.path in ("", "/")
+            and not parti.query
+            and not parti.fragment
+        )
+
+    def recupero_configurato(self) -> bool:
+        """Recupero e verifica email servibili: indirizzo pubblico e adattatore email (finto) presenti."""
+        return bool(self.url_pubblico) and self.email_adattatore == ADATTATORE_EMAIL_FINTO
 
     def servizio_allegati(self) -> Allegati | None:
         """Servizio allegati se storage, antivirus, database e segreto sono configurati."""

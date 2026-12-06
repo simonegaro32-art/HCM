@@ -10,6 +10,8 @@ Regole (VALORI PROVVISORI, da confermare dal titolare; soglie da calibrare, TBD-
   `deny_non_ammesso`, al primo.
 - `permessi_modificati` (informativa): ogni cambio RIUSCITO di eccezioni o deleghe (D2), raggruppato per
   account bersaglio e ora.
+- `secondo_fattore_reimpostato` (informativa, D9): ogni reset RIUSCITO del TOTP di un account da parte di un
+  responsabile (`account.reset_totp`), raggruppato per account bersaglio e ora.
 - `accessi_negati_ripetuti` (media): 10 negazioni di uno stesso attore verificato in 15 minuti.
 - `login_falliti_ripetuti` (media): 10 accessi o verifiche del secondo fattore falliti sullo stesso account in
   15 minuti.
@@ -46,13 +48,17 @@ AZIONI_PERMESSI = frozenset(
         "permessi.delega.revocata",
     }
 )
-AZIONI_ACCESSO = ("auth.login", "auth.totp_verify")
+# Il completamento del recupero con TOTP errato conta come accesso fallito (W-SEC-005): e un modo di
+# indovinare il secondo fattore, come `auth.totp_verify`.
+AZIONI_ACCESSO = ("auth.login", "auth.totp_verify", "auth.recovery_complete")
+AZIONE_RESET_TOTP = "account.reset_totp"
 
 TENANT_DIVERSO = "tenant_diverso"
 NEGAZIONE_CRITICA = "negazione_critica"
 PERMESSI_MODIFICATI = "permessi_modificati"
 ACCESSI_NEGATI = "accessi_negati_ripetuti"
 LOGIN_FALLITI = "login_falliti_ripetuti"
+SECONDO_FATTORE_REIMPOSTATO = "secondo_fattore_reimpostato"
 
 _CREA = text(
     "INSERT INTO security_alert (tenant_id, rule_code, severity, dedup_key, subject_ref, scope_site_id, "
@@ -104,6 +110,8 @@ async def valuta(
     if evento.outcome == "consentito":
         if evento.action_code in AZIONI_PERMESSI:
             await _crea(conn, evento, evento_id, PERMESSI_MODIFICATI, "informativa", soggetto)
+        if evento.action_code == AZIONE_RESET_TOTP:
+            await _crea(conn, evento, evento_id, SECONDO_FATTORE_REIMPOSTATO, "informativa", soggetto)
         return
     attore = evento.actor_ref
     if evento.reason_code == TENANT_DIVERSO:

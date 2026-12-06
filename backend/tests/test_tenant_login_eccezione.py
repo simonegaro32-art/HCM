@@ -1,6 +1,7 @@
-"""Eccezione DEC-35 al "tenant solo dall'identita": un solo campo, una sola rotta (W-SEC-003).
+"""Eccezioni DEC-35 e DEC-37 al "tenant solo dall'identita": un solo campo, due sole rotte (W-SEC-003/005).
 
-Il codice azienda e ammesso SOLO nel corpo di `POST /api/v1/auth/login` (`company_code`). Questo test legge il
+Il codice azienda e ammesso SOLO nel corpo di `POST /api/v1/auth/login` (DEC-35) e di `POST
+/api/v1/auth/recovery/start` (DEC-37), sempre come `company_code`. Questo test legge il
 contratto OpenAPI dell'app vera, risolve i `$ref`, e verifica che in TUTTE le altre rotte (pubbliche o no) non
 compaia alcun parametro (percorso, query, header, cookie) o campo del corpo che indichi un'azienda, tranne il
 parametro di percorso `tenant_id` delle rotte sotto `/api/v1/tenants/{tenant_id}` (DEC-31: confrontato con
@@ -20,7 +21,9 @@ from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 
 NOME_TENANT = re.compile(r"tenant|azienda|company", re.IGNORECASE)
-ECCEZIONE = ("post", "/api/v1/auth/login", "body", "company_code")  # DEC-35: l'unica
+ECCEZIONE = ("post", "/api/v1/auth/login", "body", "company_code")  # DEC-35
+ECCEZIONE_RECUPERO = ("post", "/api/v1/auth/recovery/start", "body", "company_code")  # DEC-37
+ECCEZIONI = {ECCEZIONE, ECCEZIONE_RECUPERO}  # e nessun'altra: `recovery/complete` compresa
 METODI = {"get", "post", "put", "patch", "delete"}
 
 
@@ -82,8 +85,8 @@ def ingressi_d_azienda() -> set[tuple[str, str, str, str]]:
     return trovati
 
 
-def test_solo_il_login_accetta_un_codice_d_azienda() -> None:
-    assert ingressi_d_azienda() == {ECCEZIONE}
+def test_solo_il_login_e_l_avvio_del_recupero_accettano_un_codice_d_azienda() -> None:
+    assert ingressi_d_azienda() == ECCEZIONI
 
 
 def test_il_controllo_dinamico_e_esso_stesso_provato() -> None:
@@ -100,6 +103,9 @@ def test_le_rotte_pubbliche_di_accesso_rifiutano_campi_d_azienda_in_piu() -> Non
     corpi = {
         "/api/v1/auth/totp/verify": {"challenge": "A" * 86, "code": "123456"},
         "/api/v1/auth/password/initial-change": {"challenge": "A" * 86, "new_password": "x"},
+        # W-SEC-005: nemmeno il completamento del recupero o la verifica dell'email accettano un'azienda
+        "/api/v1/auth/recovery/complete": {"token": "A" * 86, "new_password": "x"},
+        "/api/v1/me/email/verification/complete": {"token": "A" * 86},
     }
     for percorso, corpo in corpi.items():
         for extra in ({"company_code": "x"}, {"tenant_id": str(uuid.uuid4())}, {"azienda": "x"}):
@@ -115,3 +121,29 @@ def test_il_login_con_un_campo_in_piu_o_senza_codice_e_422() -> None:
     assert client.post("/api/v1/auth/login", json={"username": "u", "password": "p"}).status_code == 422
     # positivo: la forma valida arriva al servizio (non configurato in questo ambiente senza chiavi: 503)
     assert client.post("/api/v1/auth/login", json=base).status_code == 503
+
+
+def test_l_avvio_del_recupero_con_un_campo_in_piu_o_senza_codice_e_422() -> None:
+    client = TestClient(app())
+    base = {"company_code": "x", "email": "a@esempio.test"}
+    for extra in ({"tenant_id": str(uuid.uuid4())}, {"azienda": "x"}, {"company": "x"}, {"username": "u"}):
+        r = client.post("/api/v1/auth/recovery/start", json={**base, **extra})
+        assert r.status_code == 422, extra
+        assert {e["field"] for e in r.json()["field_errors"]} == {"sconosciuto"}, (
+            "mai il nome scelto dal client"
+        )
+    assert client.post("/api/v1/auth/recovery/start", json={"email": "a@esempio.test"}).status_code == 422
+    assert client.post("/api/v1/auth/recovery/start", json={"company_code": "x"}).status_code == 422
+    # positivo: la forma valida arriva al servizio (non configurato in questo ambiente: 503)
+    assert client.post("/api/v1/auth/recovery/start", json=base).status_code == 503
+
+
+def test_l_avvio_del_recupero_non_si_lascia_dirigere_da_query_o_intestazioni() -> None:
+    client = TestClient(app())
+    base = {"company_code": "x", "email": "a@esempio.test"}
+    r = client.post(
+        "/api/v1/auth/recovery/start?tenant_id=" + str(uuid.uuid4()) + "&company_code=altra",
+        json=base,
+        headers={"X-Tenant-Id": str(uuid.uuid4()), "X-Company-Code": "altra"},
+    )
+    assert r.status_code == 503, "parametri e intestazioni d'azienda ignorati: conta solo il corpo"

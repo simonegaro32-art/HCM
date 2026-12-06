@@ -5,10 +5,12 @@ Estende `test_tenant_percorso.py` (che vigila su `main.py`) a ogni modulo del pa
    nessun parametro di un gestore con quel nome, tranne il parametro di percorso di
    `main.sessione_tenant` (DEC-31);
 2. nessun accesso a `path_params`, `query_params`, `headers`, `cookies` con una chiave che indichi il tenant;
-3. nessun modello di input (`BaseModel`) con campi tenant/azienda/company, tranne l'UNICA eccezione nominata
-   di DEC-35: il campo `company_code` di `RichiestaLogin` (corpo di `POST /auth/login`, codice azienda
-   risolto lato server; scheda del titolare 2026-12-04). Il test dinamico `test_tenant_login_eccezione.py`
-   verifica che nessun'altra rotta accetti un codice o un identificativo d'azienda;
+3. nessun modello di input (`BaseModel`) con campi tenant/azienda/company, tranne le DUE eccezioni nominate:
+   il campo `company_code` di `RichiestaLogin` (corpo di `POST /auth/login`, DEC-35, scheda del titolare
+   2026-12-04) e quello di `RichiestaRecuperoAvvio` (corpo di `POST /auth/recovery/start`, DEC-37, scheda del
+   titolare 2026-12-06): il codice azienda e risolto lato server, non e un'identita. Il test dinamico
+   `test_tenant_login_eccezione.py` verifica che nessun'altra rotta accetti un codice o un identificativo
+   d'azienda (`recovery/complete` compresa);
 4. `set_config` e `hcm.tenant_id` solo in `contesto.py`;
 5. `contesto.transazione*` e `contesto.imposta*` ricevono una `Sessione` o un `Attore`, oppure il loro
    `.tenant_id` (moduli di identita: main, account, permessi, identita); negli altri moduli (job, integrita,
@@ -38,8 +40,11 @@ MODULI_IDENTITA = {"main.py", "account.py", "permessi.py", "identita.py"}
 IDENTITA = {"sessione", "attore", "s"}
 NOMI_CHIAMANTE = {"tenant_id", "tenant", "t", "origine"}
 CONSENTITO_FUNZIONE = {("main.py", "sessione_tenant")}
-# DEC-35: eccezione esplicita e nominata (file, modello, campo); non una rinomina del campo.
-CAMPI_CONSENTITI = {("autenticazione.py", "RichiestaLogin", "company_code")}
+# DEC-35 e DEC-37: eccezioni esplicite e nominate (file, modello, campo); non una rinomina del campo.
+CAMPI_CONSENTITI = {
+    ("autenticazione.py", "RichiestaLogin", "company_code"),
+    ("recupero.py", "RichiestaRecuperoAvvio", "company_code"),
+}
 
 
 def moduli() -> list[Path]:
@@ -207,6 +212,7 @@ def test_il_controllo_rileva_i_difetti() -> None:
             "class M(BaseModel):\n    tenant_id: str",
             "class M(BaseModel):\n    azienda: str",
             "class RichiestaLogin(BaseModel):\n    company_code: str",  # altro file: non e l'eccezione
+            "class RichiestaRecuperoAvvio(BaseModel):\n    company_code: str",  # altro file
             "class Altro(BaseModel):\n    company_code: str",
             "def f(x):\n    return text(\"SELECT set_config('hcm.tenant_id', 'x', true)\")",
             "def f(dati):\n    contesto.transazione_async(engine, dati.tenant_id)",
@@ -223,6 +229,14 @@ def test_il_controllo_rileva_i_difetti() -> None:
         "def g(request, tenant_id):\n    EventoAudit(tenant_ref=tenant_id)",
         "def g(request):\n    EventoAudit(tenant_ref=request.tenant_id)",
         "def g(request):\n    EventoAudit(tenant_ref=uuid.UUID(request.path_params['x']))",
+    ]
+    cattivi["recupero.py"] = [
+        "class RichiestaRecuperoCompleta(BaseModel):\n    company_code: str",  # DEC-37: solo `recovery/start`
+        "class RichiestaRecuperoAvvio(BaseModel):\n    tenant_id: str",  # altro campo dello stesso modello
+        "class RichiestaRecuperoAvvio(BaseModel):\n    azienda: str",
+        "class RichiestaEmailCompleta(BaseModel):\n    company_code: str",
+        "class RichiestaLogin(BaseModel):\n    company_code: str",  # il login e un'altra eccezione, altro file
+        "def f(x):\n    contesto.transazione_async(engine, x.tenant_id)",
     ]
     cattivi["sessioni.py"] = [
         "def g(dati):\n    EventoAudit(tenant_ref=dati.tenant_id)",
@@ -248,6 +262,10 @@ def test_il_controllo_rileva_i_difetti() -> None:
             "def g(sessione):\n    EventoAudit(tenant_ref=sessione.tenant_id)",
         ],
         "autenticazione.py": ["class RichiestaLogin(BaseModel):\n    company_code: str"],  # DEC-35
+        "recupero.py": [
+            "class RichiestaRecuperoAvvio(BaseModel):\n    company_code: str",  # DEC-37
+            "def f(tenant_id):\n    contesto.transazione_async(engine, tenant_id)",
+        ],
         "contesto.py": ["X = \"SELECT set_config('hcm.tenant_id', :t, true)\""],
     }
     for nome, frammenti in buoni.items():

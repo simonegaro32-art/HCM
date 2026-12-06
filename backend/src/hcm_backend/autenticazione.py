@@ -91,6 +91,9 @@ _ALFABETO_TOKEN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxy
 LUNGHEZZA_TOKEN = 86  # 64 byte (azienda 16 + casuali 32 + MAC 16) in base64url senza padding
 LUNGHEZZA_MAC = 16
 
+GENERI_ACCESSO = ("account", "origin")
+GENERI_RECUPERO = ("recovery_key", "recovery_origin")  # avvio del recupero (DEC-37)
+
 Stato = Literal["authenticated", "totp_required", "password_change_required"]
 
 # Codici fissi delle azioni di audit (mai input).
@@ -336,9 +339,9 @@ _PER_ID_BLOCCA = text(
     "SELECT username_normalized, status, auth_revision, role_code FROM account "
     "WHERE tenant_id = :t AND id = :a FOR NO KEY UPDATE"
 )
-_AZIENDA_PER_CODICE = text("SELECT azienda_id, attiva FROM login_azienda_per_codice(:c)")
+AZIENDA_PER_CODICE = text("SELECT azienda_id, attiva FROM login_azienda_per_codice(:c)")
 _CRED_LEGGI = text("SELECT password_hash, must_change, temp_expires_at FROM auth_cred_leggi(:a)")
-_CRED_IMPOSTA = text("SELECT auth_cred_imposta(:a, :h, :alg, :mc, :scade, :now)")
+CRED_IMPOSTA = text("SELECT auth_cred_imposta(:a, :h, :alg, :mc, :scade, :now)")
 _TOTP_LEGGI = text(
     "SELECT encrypted_secret, key_version, enabled_at, last_accepted_counter FROM auth_totp_leggi(:a)"
 )
@@ -353,11 +356,11 @@ _SFIDA_LEGGI = text(
     "JOIN account a ON a.tenant_id = c.tenant_id AND a.id = c.account_id "
     "WHERE c.tenant_id = :t AND c.token_digest = :d FOR NO KEY UPDATE OF c, a"
 )
-_SFIDA_TENTATIVO = text("UPDATE auth_challenge SET attempts = attempts + 1 WHERE tenant_id = :t AND id = :id")
-_SFIDA_CONSUMA = text(
+SFIDA_TENTATIVO = text("UPDATE auth_challenge SET attempts = attempts + 1 WHERE tenant_id = :t AND id = :id")
+SFIDA_CONSUMA = text(
     "UPDATE auth_challenge SET consumed_at = :now WHERE tenant_id = :t AND id = :id AND consumed_at IS NULL"
 )
-_SFIDE_ANNULLA = text(
+SFIDE_ANNULLA = text(
     "UPDATE auth_challenge SET consumed_at = :now WHERE tenant_id = :t AND account_id = :a AND kind = :k "
     "AND consumed_at IS NULL"
 )
@@ -366,7 +369,7 @@ _SFIDA_NUOVA = text(
     "expires_at) VALUES (:t, :a, :k, :d, :r, :now, :scade)"
 )
 _BLOCCA_ACCOUNT = text("SELECT 1 FROM account WHERE tenant_id = :t AND id = :a FOR NO KEY UPDATE")
-_REVISIONE = text(  # condizionata a stato e revisione attesi: mai sovrascrive un cambio concorrente
+REVISIONE = text(  # condizionata a stato e revisione attesi: mai sovrascrive un cambio concorrente
     "UPDATE account SET auth_revision = auth_revision + 1 WHERE tenant_id = :t AND id = :a "
     "AND status = 'attivo' AND auth_revision = :rev RETURNING auth_revision"
 )
@@ -382,7 +385,7 @@ _EVENTO_STATO = text(
 )
 
 
-class _StatoCambiato(Exception):
+class StatoCambiato(Exception):
     """Stato o revisione dell'account diversi da quelli letti sotto blocco: la transazione si annulla."""
 
 
@@ -415,7 +418,7 @@ class ServizioAutenticazione:
         self.sessioni = ServizioSessioni(engine, registro, emettitore, segreto_limiti, precedenti, orologio)
         self.cifratore = cifratore
         self._chiave_limiti = derivata(segreto_limiti, "limitazione")
-        self._chiave_sfide = derivata(segreto_limiti, "sfida")
+        self.chiave_sfide = derivata(segreto_limiti, "sfida")
         hash_fittizio()  # precalcolato all'avvio: il primo accesso non paga il costo di un hash in piu
         self.orologio = orologio
 
@@ -455,7 +458,7 @@ class ServizioAutenticazione:
             conn,
         )
 
-    async def _audit_limitato(
+    async def audit_limitato(
         self, azione: str, tenant_id: uuid.UUID, account_id: uuid.UUID | None, client: Client | None
     ) -> None:
         """Rifiuto per limitazione dei tentativi (`troppi_tentativi`): al massimo UN evento per
@@ -480,28 +483,36 @@ class ServizioAutenticazione:
             await self._audit(azione, "negato", tenant_id, account_id, "troppi_tentativi", verificato=False,
                               client=client)  # fmt: skip
 
-    def _chiave(self, genere: Literal["account", "origin"], valore: str) -> bytes:
+    def chiave(self, genere: str, valore: str) -> bytes:
         return hmac.new(self._chiave_limiti, f"{genere}:{valore}".encode(), hashlib.sha256).digest()
 
-    def _chiavi(self, username: str, origine: str) -> tuple[bytes, bytes]:
-        return self._chiave("account", chiave_username(username)), self._chiave("origin", origine[:64] or "-")
+    def chiavi(self, username: str, origine: str) -> tuple[bytes, bytes]:
+        return self.chiave("account", chiave_username(username)), self.chiave("origin", origine[:64] or "-")
 
-    async def _prenota(
-        self, conn: AsyncConnection, tenant_id: uuid.UUID, ka: bytes, ko: bytes, adesso: datetime
+    async def prenota(
+        self,
+        conn: AsyncConnection,
+        tenant_id: uuid.UUID,
+        ka: bytes,
+        ko: bytes,
+        adesso: datetime,
+        generi: tuple[str, str] = GENERI_ACCESSO,
     ) -> int | None:
         """Prenota un tentativo per username e per origine. None = via libera (contatori aumentati);
         altrimenti i secondi di attesa (nessun contatore cambia: una richiesta bloccata non rinnova
-        il blocco).
-        Righe bloccate sempre nello stesso ordine (account, origin): niente deadlock."""
+        il blocco). `generi` sceglie la coppia di contatori: accesso, oppure avvio del recupero (DEC-37:
+        stessi limiti del login, contatori distinti).
+        Righe bloccate sempre nello stesso ordine (chiave, origine): niente deadlock."""
         base = {"t": tenant_id, "now": adesso}
+        g_a, g_o = generi
         stato: dict[str, tuple[int, datetime, datetime | None, datetime]] = {}
-        for genere, chiave in (("account", ka), ("origin", ko)):
+        for genere, chiave in ((g_a, ka), (g_o, ko)):
             p = {**base, "k": genere, "d": chiave}
             await conn.execute(_THR_ASSICURA, p)
             r = (await conn.execute(_THR_BLOCCA, p)).one()
             stato[genere] = (int(r[0]), r[1], r[2], r[3])
-        f_a, w_a, blocco_a, agg_a = stato["account"]
-        f_o, w_o, _, _ = stato["origin"]
+        f_a, w_a, blocco_a, agg_a = stato[g_a]
+        f_o, w_o, _, _ = stato[g_o]
         if adesso - agg_a > DECADIMENTO and (blocco_a is None or blocco_a <= adesso):
             f_a, blocco_a = 0, None
         if adesso >= w_o + ORIGINE_FINESTRA:
@@ -516,52 +527,50 @@ class ServizioAutenticazione:
         f_a += 1
         attesa = ritardo(f_a)
         nuovo_blocco = adesso + timedelta(seconds=attesa) if attesa else None
-        await conn.execute(
-            _THR_SCRIVI, {**base, "k": "account", "d": ka, "f": f_a, "w": w_a, "b": nuovo_blocco}
-        )
-        await conn.execute(_THR_SCRIVI, {**base, "k": "origin", "d": ko, "f": f_o + 1, "w": w_o, "b": None})
+        await conn.execute(_THR_SCRIVI, {**base, "k": g_a, "d": ka, "f": f_a, "w": w_a, "b": nuovo_blocco})
+        await conn.execute(_THR_SCRIVI, {**base, "k": g_o, "d": ko, "f": f_o + 1, "w": w_o, "b": None})
         return None
 
-    async def _rimborsa_origine(
+    async def rimborsa_origine(
         self, conn: AsyncConnection, tenant_id: uuid.UUID, ko: bytes, adesso: datetime
     ) -> None:
         """L'origine conta i tentativi FALLITI: un passo superato restituisce il tentativo prenotato."""
         await conn.execute(_THR_RIMBORSA, {"t": tenant_id, "d": ko, "now": adesso})
 
-    async def _completa_limiti(
+    async def completa_limiti(
         self, conn: AsyncConnection, tenant_id: uuid.UUID, ka: bytes, ko: bytes, adesso: datetime
     ) -> None:
         """Accesso completato: si azzera il contatore dello username e si rimborsa l'origine."""
         await conn.execute(_THR_AZZERA, {"t": tenant_id, "d": ka, "now": adesso})
-        await self._rimborsa_origine(conn, tenant_id, ko, adesso)
+        await self.rimborsa_origine(conn, tenant_id, ko, adesso)
 
     # -- letture ---------------------------------------------------------------------------------
 
     @staticmethod
-    async def _avanza(conn: AsyncConnection, query: Any, parametri: dict[str, Any]) -> int:
+    async def avanza(conn: AsyncConnection, query: Any, parametri: dict[str, Any]) -> int:
         """Avanza `auth_revision` solo se stato e revisione sono ancora quelli attesi (UPDATE condizionato),
-        altrimenti `_StatoCambiato`: un cambio concorrente non si sovrascrive mai."""
+        altrimenti `StatoCambiato`: un cambio concorrente non si sovrascrive mai."""
         r = (await conn.execute(query, parametri)).scalar_one_or_none()
         if r is None:
-            raise _StatoCambiato
+            raise StatoCambiato
         return int(r)
 
     @staticmethod
-    async def _blocca_attore(conn: AsyncConnection, sessione: Sessione) -> identita.Attore | None:
+    async def blocca_attore(conn: AsyncConnection, sessione: Sessione) -> identita.Attore | None:
         """Blocca la riga dell'account PRIMA di rileggere l'attore: stato e revisione letti dopo il blocco
         non cambiano fino al commit (disattivazioni e reset concorrenti attendono)."""
         await conn.execute(_BLOCCA_ACCOUNT, {"t": sessione.tenant_id, "a": sessione.account_id})
         return await identita.carica_attore(conn, sessione)
 
     @staticmethod
-    async def _credenziale(
+    async def credenziale(
         conn: AsyncConnection, account_id: uuid.UUID
     ) -> tuple[str, bool, datetime | None] | None:
         r = (await conn.execute(_CRED_LEGGI, {"a": account_id})).one_or_none()
         return None if r is None else (str(r[0]), bool(r[1]), r[2])
 
     @staticmethod
-    async def _totp_attivo(conn: AsyncConnection, account_id: uuid.UUID) -> bool:
+    async def totp_attivo(conn: AsyncConnection, account_id: uuid.UUID) -> bool:
         r = (await conn.execute(_TOTP_LEGGI, {"a": account_id})).one_or_none()
         return r is not None and r[2] is not None
 
@@ -574,8 +583,8 @@ class ServizioAutenticazione:
         tipo: Literal["totp", "password_change"],
         adesso: datetime,
     ) -> Sfida:
-        await conn.execute(_SFIDE_ANNULLA, {"t": tenant_id, "a": account_id, "k": tipo, "now": adesso})
-        token, digest = nuovo_token(tenant_id, self._chiave_sfide)
+        await conn.execute(SFIDE_ANNULLA, {"t": tenant_id, "a": account_id, "k": tipo, "now": adesso})
+        token, digest = nuovo_token(tenant_id, self.chiave_sfide)
         scade = adesso + VALIDITA_SFIDA
         await conn.execute(
             _SFIDA_NUOVA,
@@ -622,7 +631,7 @@ class ServizioAutenticazione:
         dell'azienda segnaposto), stesso Argon2 fittizio e stesso 401 di una password errata."""
         codice = normalizza_codice(codice_azienda)
         async with self.engine.connect() as conn:  # nessun contesto: la funzione restituisce solo l'id
-            r = (await conn.execute(_AZIENDA_PER_CODICE, {"c": codice or ""})).one()
+            r = (await conn.execute(AZIENDA_PER_CODICE, {"c": codice or ""})).one()
         tenant_id, attiva = r[0], bool(r[1])
         if codice is not None and attiva:
             return await self.autentica(tenant_id, username, password_in, origine, client, dispositivo)
@@ -645,12 +654,12 @@ class ServizioAutenticazione:
         il codice normalizzato. Altrimenti 20 tentativi con codici inventati esaurirebbero un contatore
         d'origine unico e da quel momento gli ignoti darebbero 429 mentre gli attivi 401 (enumerazione)."""
         adesso = self.orologio()
-        ka = self._chiave("account", f"{codice}/{chiave_username(username)}")
-        ko = self._chiave("origin", f"{codice}/{origine[:64] or '-'}")
+        ka = self.chiave("account", f"{codice}/{chiave_username(username)}")
+        ko = self.chiave("origin", f"{codice}/{origine[:64] or '-'}")
         async with contesto.transazione_async(self.engine, tenant_id) as conn:
-            attesa = await self._prenota(conn, tenant_id, ka, ko, adesso)
+            attesa = await self.prenota(conn, tenant_id, ka, ko, adesso)
         if attesa is not None:
-            await self._audit_limitato(A_LOGIN, tenant_id, None, client)
+            await self.audit_limitato(A_LOGIN, tenant_id, None, client)
             raise TroppiTentativi(attesa)
         await asyncio.to_thread(password.verifica, hash_fittizio(), password_in)
         # Azienda segnaposto: l'evento sta sotto il suo tenant, che nessuna Direzione puo leggere.
@@ -674,11 +683,11 @@ class ServizioAutenticazione:
         obbligatorio, poi TOTP se attivo). Ogni rifiuto e `CredenzialiNonValide` (401) o
         `TroppiTentativi` (429)."""
         adesso = self.orologio()
-        ka, ko = self._chiavi(username, origine)
+        ka, ko = self.chiavi(username, origine)
         async with contesto.transazione_async(self.engine, tenant_id) as conn:
-            attesa = await self._prenota(conn, tenant_id, ka, ko, adesso)
+            attesa = await self.prenota(conn, tenant_id, ka, ko, adesso)
         if attesa is not None:
-            await self._audit_limitato(A_LOGIN, tenant_id, None, client)
+            await self.audit_limitato(A_LOGIN, tenant_id, None, client)
             raise TroppiTentativi(attesa)
 
         async with contesto.transazione_async(self.engine, tenant_id) as conn:
@@ -694,7 +703,7 @@ class ServizioAutenticazione:
             )
             if riga is not None:
                 account_id, stato, revisione = riga[0], str(riga[1]), int(riga[2])
-            cred = await self._credenziale(conn, account_id) if account_id is not None else None
+            cred = await self.credenziale(conn, account_id) if account_id is not None else None
 
         # Un solo Argon2 per ramo: contro l'hash vero o, se manca, contro quello fittizio.
         corretta = await asyncio.to_thread(
@@ -727,10 +736,10 @@ class ServizioAutenticazione:
             if ora is None or str(ora[1]) != stato or int(ora[2]) != revisione:
                 esito = None  # cambiato nel frattempo (sospensione, reset, cambio): non si concede
             else:
-                await self._rimborsa_origine(conn, tenant_id, ko, adesso)
+                await self.rimborsa_origine(conn, tenant_id, ko, adesso)
                 if aggiornato is not None:
                     await conn.execute(
-                        _CRED_IMPOSTA,
+                        CRED_IMPOSTA,
                         {"a": account_id, "h": aggiornato, "alg": parametri_algoritmo(aggiornato),
                          "mc": False, "scade": None, "now": adesso},
                     )  # fmt: skip
@@ -740,7 +749,7 @@ class ServizioAutenticazione:
                             conn, tenant_id, account_id, revisione, "password_change", adesso
                         )
                     )
-                elif await self._totp_attivo(conn, account_id):
+                elif await self.totp_attivo(conn, account_id):
                     esito = EsitoAccesso(
                         sfida=await self._emetti_sfida(conn, tenant_id, account_id, revisione, "totp", adesso)
                     )
@@ -803,7 +812,7 @@ class ServizioAutenticazione:
     ) -> EsitoAccesso:
         """Secondo passo: codice TOTP per la sfida `totp`. Una transazione (prenota, controlla, consuma)."""
         adesso = self.orologio()
-        letto = leggi_token(token, self._chiave_sfide)
+        letto = leggi_token(token, self.chiave_sfide)
         if letto is None:
             raise CredenzialiNonValide("sfida_non_valida")
         tenant_id, digest = letto
@@ -813,19 +822,19 @@ class ServizioAutenticazione:
             sfida = await self._leggi_sfida(conn, tenant_id, digest, "totp", ("attivo",), adesso)
             if sfida is not None:
                 account_id = sfida.account_id
-                ka, ko = self._chiave("account", sfida.username), self._chiave("origin", origine[:64] or "-")
-                attesa = await self._prenota(conn, tenant_id, ka, ko, adesso)
+                ka, ko = self.chiave("account", sfida.username), self.chiave("origin", origine[:64] or "-")
+                attesa = await self.prenota(conn, tenant_id, ka, ko, adesso)
                 if attesa is None:
-                    await conn.execute(_SFIDA_TENTATIVO, {"t": tenant_id, "id": sfida.id})
-                    motivo = await self._controlla_codice(conn, tenant_id, sfida.account_id, codice, adesso)
+                    await conn.execute(SFIDA_TENTATIVO, {"t": tenant_id, "id": sfida.id})
+                    motivo = await self.controlla_codice(conn, tenant_id, sfida.account_id, codice, adesso)
                     if not motivo:
                         consumata = await conn.execute(
-                            _SFIDA_CONSUMA, {"t": tenant_id, "id": sfida.id, "now": adesso}
+                            SFIDA_CONSUMA, {"t": tenant_id, "id": sfida.id, "now": adesso}
                         )
                         if consumata.rowcount != 1:
                             motivo = "sfida_non_valida"
                     if not motivo:
-                        await self._completa_limiti(conn, tenant_id, ka, ko, adesso)
+                        await self.completa_limiti(conn, tenant_id, ka, ko, adesso)
                         esito = EsitoAccesso(
                             ticket=await self._ticket(
                                 conn,
@@ -842,7 +851,7 @@ class ServizioAutenticazione:
                             client=client,
                         )  # fmt: skip
         if attesa is not None:
-            await self._audit_limitato(A_TOTP_VERIFICA, tenant_id, account_id, client)
+            await self.audit_limitato(A_TOTP_VERIFICA, tenant_id, account_id, client)
             raise TroppiTentativi(attesa)
         if esito is None:
             await self._audit(
@@ -851,7 +860,7 @@ class ServizioAutenticazione:
             raise CredenzialiNonValide(motivo)
         return esito
 
-    async def _controlla_codice(
+    async def controlla_codice(
         self,
         conn: AsyncConnection,
         tenant_id: uuid.UUID,
@@ -889,7 +898,7 @@ class ServizioAutenticazione:
         """Cambio password obbligatorio (primo accesso o dopo un reset), con la sola sfida `password_change`.
         Completa l'accesso (ticket) oppure, con TOTP attivo, emette la sfida `totp`."""
         adesso = self.orologio()
-        letto = leggi_token(token, self._chiave_sfide)
+        letto = leggi_token(token, self.chiave_sfide)
         if letto is None:
             raise CredenzialiNonValide("sfida_non_valida")
         tenant_id, digest = letto
@@ -899,8 +908,8 @@ class ServizioAutenticazione:
             )
             cred = None
             if sfida is not None:
-                await conn.execute(_SFIDA_TENTATIVO, {"t": tenant_id, "id": sfida.id})
-                cred = await self._credenziale(conn, sfida.account_id)
+                await conn.execute(SFIDA_TENTATIVO, {"t": tenant_id, "id": sfida.id})
+                cred = await self.credenziale(conn, sfida.account_id)
         if (
             sfida is None
             or cred is None
@@ -927,7 +936,7 @@ class ServizioAutenticazione:
             )  # fmt: skip
             raise RichiestaNonValida(password.UGUALE_ALLA_PRECEDENTE, sfida.account_id, campo="new_password")
         nuovo_hash = await asyncio.to_thread(password.calcola_hash, nuova)
-        ka = self._chiave("account", sfida.username)
+        ka = self.chiave("account", sfida.username)
         esito: EsitoAccesso | None = None
         try:
             async with contesto.transazione_async(self.engine, tenant_id) as conn:
@@ -938,17 +947,17 @@ class ServizioAutenticazione:
                 if (
                     ancora is not None
                     and (
-                        await conn.execute(_SFIDA_CONSUMA, {"t": tenant_id, "id": ancora.id, "now": adesso})
+                        await conn.execute(SFIDA_CONSUMA, {"t": tenant_id, "id": ancora.id, "now": adesso})
                     ).rowcount
                     == 1
                 ):
                     await conn.execute(
-                        _CRED_IMPOSTA,
+                        CRED_IMPOSTA,
                         {"a": ancora.account_id, "h": nuovo_hash, "alg": parametri_algoritmo(nuovo_hash),
                          "mc": False, "scade": None, "now": adesso},
                     )  # fmt: skip
                     if ancora.stato == "in_attesa":  # primo accesso: in_attesa -> attivo, con evento di stato
-                        revisione = await self._avanza(
+                        revisione = await self.avanza(
                             conn,
                             _PRIMO_ACCESSO,
                             {"t": tenant_id, "a": ancora.account_id, "now": adesso, "rev": ancora.revisione},
@@ -959,12 +968,12 @@ class ServizioAutenticazione:
                              "cid": osservabilita.correlazione_corrente() or ""},
                         )  # fmt: skip
                     else:  # dopo un reset l'account e gia attivo: cambia solo la revisione di autenticazione
-                        revisione = await self._avanza(
+                        revisione = await self.avanza(
                             conn,
-                            _REVISIONE,
+                            REVISIONE,
                             {"t": tenant_id, "a": ancora.account_id, "rev": ancora.revisione},
                         )
-                    if await self._totp_attivo(conn, ancora.account_id):
+                    if await self.totp_attivo(conn, ancora.account_id):
                         esito = EsitoAccesso(
                             sfida=await self._emetti_sfida(
                                 conn, tenant_id, ancora.account_id, revisione, "totp", adesso
@@ -981,7 +990,7 @@ class ServizioAutenticazione:
                         A_CAMBIO_INIZIALE, "consentito", tenant_id, sfida.account_id,
                         oggetto="ticket" if esito.ticket else "totp", conn=conn, client=client,
                     )  # fmt: skip
-        except _StatoCambiato:  # sospeso, disattivato o resettato in concorrenza: nulla cambia
+        except StatoCambiato:  # sospeso, disattivato o resettato in concorrenza: nulla cambia
             esito = None
         if esito is None:
             await self._audit(
@@ -993,13 +1002,13 @@ class ServizioAutenticazione:
 
     # -- operazioni dell'utente autenticato (/me) -------------------------------------------------
 
-    async def _attore_o_401(self, conn: AsyncConnection, sessione: Sessione) -> identita.Attore:
+    async def attore_o_401(self, conn: AsyncConnection, sessione: Sessione) -> identita.Attore:
         attore = await identita.carica_attore(conn, sessione, self.orologio())
         if attore is None:
             raise NonAutenticato("sessione_non_valida")
         return attore
 
-    async def _username(self, conn: AsyncConnection, tenant_id: uuid.UUID, account_id: uuid.UUID) -> str:
+    async def nome_utente(self, conn: AsyncConnection, tenant_id: uuid.UUID, account_id: uuid.UUID) -> str:
         r = (await conn.execute(_PER_ID, {"t": tenant_id, "a": account_id})).one()
         return str(r[0])
 
@@ -1013,8 +1022,8 @@ class ServizioAutenticazione:
         async with registra_negazioni(self.registro, sessione, A_CAMBIO):
             tenant_id = sessione.tenant_id
             async with contesto.transazione_async(self.engine, sessione) as conn:
-                attore = await self._attore_o_401(conn, sessione)
-                username = await self._username(conn, tenant_id, attore.account_id)
+                attore = await self.attore_o_401(conn, sessione)
+                username = await self.nome_utente(conn, tenant_id, attore.account_id)
                 errore_politica = ""
                 try:
                     password.valida_nuova(nuova, username)
@@ -1022,10 +1031,10 @@ class ServizioAutenticazione:
                     errore_politica = exc.codice
                 attesa, cred = None, None
                 if not errore_politica:
-                    ka, ko = self._chiavi(username, origine)
-                    attesa = await self._prenota(conn, tenant_id, ka, ko, adesso)
+                    ka, ko = self.chiavi(username, origine)
+                    attesa = await self.prenota(conn, tenant_id, ka, ko, adesso)
                     if attesa is None:
-                        cred = await self._credenziale(conn, attore.account_id)
+                        cred = await self.credenziale(conn, attore.account_id)
             if errore_politica:
                 raise RichiestaNonValida(errore_politica, attore.account_id, campo="new_password")
             if attesa is not None:
@@ -1038,21 +1047,21 @@ class ServizioAutenticazione:
                 )
             nuovo_hash = await asyncio.to_thread(password.calcola_hash, nuova)
             async with contesto.transazione_async(self.engine, sessione) as conn:
-                if await self._blocca_attore(conn, sessione) is None:  # cambiato nel frattempo
+                if await self.blocca_attore(conn, sessione) is None:  # cambiato nel frattempo
                     raise NonAutenticato("sessione_non_valida")
                 try:
-                    revisione = await self._avanza(
-                        conn, _REVISIONE, {"t": tenant_id, "a": attore.account_id, "rev": attore.revisione}
+                    revisione = await self.avanza(
+                        conn, REVISIONE, {"t": tenant_id, "a": attore.account_id, "rev": attore.revisione}
                     )
-                except _StatoCambiato:  # reset o sospensione concorrenti: la password non si sovrascrive
+                except StatoCambiato:  # reset o sospensione concorrenti: la password non si sovrascrive
                     raise NonAutenticato("sessione_non_valida", attore.account_id) from None
                 await conn.execute(
-                    _CRED_IMPOSTA,
+                    CRED_IMPOSTA,
                     {"a": attore.account_id, "h": nuovo_hash, "alg": parametri_algoritmo(nuovo_hash),
                      "mc": False, "scade": None, "now": adesso},
                 )  # fmt: skip
                 sid = await self.sessioni.avanza_revisione(conn, sessione, revisione)
-                await self._completa_limiti(conn, tenant_id, ka, ko, adesso)
+                await self.completa_limiti(conn, tenant_id, ka, ko, adesso)
                 await self._audit(A_CAMBIO, "consentito", tenant_id, attore.account_id, conn=conn)
         t = self.sessioni.riemetti_ticket(sessione, sid, revisione)
         return TicketPubblico(ticket=t.valore, ticket_expires_at=t.scade_il)
@@ -1062,8 +1071,8 @@ class ServizioAutenticazione:
         adesso = self.orologio()
         async with registra_negazioni(self.registro, sessione, A_TOTP_SETUP):
             async with contesto.transazione_async(self.engine, sessione) as conn:
-                attore = await self._attore_o_401(conn, sessione)
-                if await self._totp_attivo(conn, attore.account_id):
+                attore = await self.attore_o_401(conn, sessione)
+                if await self.totp_attivo(conn, attore.account_id):
                     raise ConflittoRisorsa("totp_gia_attivo", attore.account_id)
                 segreto = totp.nuovo_segreto()
                 cifrato = self.cifratore.cifra(segreto, sessione.tenant_id, attore.account_id)
@@ -1071,7 +1080,7 @@ class ServizioAutenticazione:
                     _TOTP_PREPARA,
                     {"a": attore.account_id, "s": cifrato, "v": self.cifratore.versione, "now": adesso},
                 )
-                username = await self._username(conn, sessione.tenant_id, attore.account_id)
+                username = await self.nome_utente(conn, sessione.tenant_id, attore.account_id)
                 await self._audit(
                     A_TOTP_SETUP, "consentito", sessione.tenant_id, attore.account_id, conn=conn
                 )
@@ -1091,18 +1100,18 @@ class ServizioAutenticazione:
             attesa: int | None = None
             cred = None
             async with contesto.transazione_async(self.engine, sessione) as conn:
-                attore = await self._attore_o_401(conn, sessione)
-                ka, ko = self._chiavi(await self._username(conn, tenant_id, attore.account_id), origine)
-                attesa = await self._prenota(conn, tenant_id, ka, ko, adesso)
+                attore = await self.attore_o_401(conn, sessione)
+                ka, ko = self.chiavi(await self.nome_utente(conn, tenant_id, attore.account_id), origine)
+                attesa = await self.prenota(conn, tenant_id, ka, ko, adesso)
                 if attesa is None:
-                    cred = await self._credenziale(conn, attore.account_id)
+                    cred = await self.credenziale(conn, attore.account_id)
             if attesa is not None:
                 raise TroppiTentativi(attesa)
             if cred is None or not await asyncio.to_thread(password.verifica, cred[0], corrente):
                 raise PasswordCorrenteErrata("password_errata", attore.account_id)
             motivo = ""
             async with contesto.transazione_async(self.engine, sessione) as conn:
-                if await self._blocca_attore(conn, sessione) is None:
+                if await self.blocca_attore(conn, sessione) is None:
                     raise NonAutenticato("sessione_non_valida", attore.account_id)
                 riga = (await conn.execute(_TOTP_LEGGI, {"a": attore.account_id})).one_or_none()
                 if riga is None:
@@ -1129,15 +1138,15 @@ class ServizioAutenticazione:
                             motivo = "totp_gia_attivo"
                         else:
                             try:
-                                revisione = await self._avanza(
+                                revisione = await self.avanza(
                                     conn,
-                                    _REVISIONE,
+                                    REVISIONE,
                                     {"t": tenant_id, "a": attore.account_id, "rev": attore.revisione},
                                 )
-                            except _StatoCambiato:
+                            except StatoCambiato:
                                 raise NonAutenticato("sessione_non_valida", attore.account_id) from None
                             sid = await self.sessioni.avanza_revisione(conn, sessione, revisione)
-                            await self._completa_limiti(conn, tenant_id, ka, ko, adesso)
+                            await self.completa_limiti(conn, tenant_id, ka, ko, adesso)
                             await self._audit(
                                 A_TOTP_ATTIVA, "consentito", tenant_id, attore.account_id, conn=conn
                             )
@@ -1164,14 +1173,14 @@ class ServizioAutenticazione:
             motivo = ""
             cred = None
             async with contesto.transazione_async(self.engine, sessione) as conn:
-                attore = await self._attore_o_401(conn, sessione)
-                ka, ko = self._chiavi(await self._username(conn, tenant_id, attore.account_id), origine)
-                if not await self._totp_attivo(conn, attore.account_id):
+                attore = await self.attore_o_401(conn, sessione)
+                ka, ko = self.chiavi(await self.nome_utente(conn, tenant_id, attore.account_id), origine)
+                if not await self.totp_attivo(conn, attore.account_id):
                     motivo = "totp_non_attivo"
                 else:
-                    attesa = await self._prenota(conn, tenant_id, ka, ko, adesso)
+                    attesa = await self.prenota(conn, tenant_id, ka, ko, adesso)
                     if attesa is None:
-                        cred = await self._credenziale(conn, attore.account_id)
+                        cred = await self.credenziale(conn, attore.account_id)
             if motivo:
                 raise ConflittoRisorsa(motivo, attore.account_id)
             if attesa is not None:
@@ -1179,21 +1188,21 @@ class ServizioAutenticazione:
             if cred is None or not await asyncio.to_thread(password.verifica, cred[0], corrente):
                 raise PasswordCorrenteErrata("password_errata", attore.account_id)
             async with contesto.transazione_async(self.engine, sessione) as conn:
-                if await self._blocca_attore(conn, sessione) is None:
+                if await self.blocca_attore(conn, sessione) is None:
                     raise NonAutenticato("sessione_non_valida")
-                motivo = await self._controlla_codice(conn, tenant_id, attore.account_id, codice, adesso)
+                motivo = await self.controlla_codice(conn, tenant_id, attore.account_id, codice, adesso)
                 if not motivo:
                     try:
-                        revisione = await self._avanza(
+                        revisione = await self.avanza(
                             conn,
-                            _REVISIONE,
+                            REVISIONE,
                             {"t": tenant_id, "a": attore.account_id, "rev": attore.revisione},
                         )
-                    except _StatoCambiato:
+                    except StatoCambiato:
                         raise NonAutenticato("sessione_non_valida", attore.account_id) from None
                     await conn.execute(_TOTP_ELIMINA, {"a": attore.account_id})
                     sid = await self.sessioni.avanza_revisione(conn, sessione, revisione)
-                    await self._completa_limiti(conn, tenant_id, ka, ko, adesso)
+                    await self.completa_limiti(conn, tenant_id, ka, ko, adesso)
                     await self._audit(A_TOTP_DISATTIVA, "consentito", tenant_id, attore.account_id, conn=conn)
             if motivo:
                 raise RichiestaNonValida("codice_non_valido", attore.account_id, campo="code")
