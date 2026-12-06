@@ -8,8 +8,11 @@
  *   completamento. Un solo messaggio per qualunque credenziale sbagliata.
  * - Mai cancellare la coda locale: DEC-30. Si perde l'accesso, non i dati.
  * - Il logout è rifiutato se l'account ha operazioni non ancora inviate.
+ * - Biometria: fail closed. Un errore nel leggere la preferenza porta all'Accesso, mai allo sblocco saltato.
+ * - Corse: un contatore di generazione cresce a ogni cambio di sessione (401, logout, chiusura locale, login);
+ *   dopo ogni attesa asincrona non si scrive lo stato se la generazione o la fase attesa sono cambiate.
  */
-import { type Biometria, serveSblocco } from "./biometria-pura";
+import { type Biometria, type Istante, serveSblocco } from "./biometria-pura";
 import { SessioneMobile, type ArchivioRefresh } from "./sessione-pura";
 
 export interface ArchivioIdentita {
@@ -62,6 +65,8 @@ export interface OpzioniGestore {
   readonly contaPendenti: (identita: Identita) => Promise<number>;
   readonly fetchImpl?: typeof fetch;
   readonly ora?: () => number;
+  /** Tempo monotono in ms (default `performance.now`, se assente `ora`); iniettabile per i test. */
+  readonly monotono?: () => number;
 }
 
 const INTESTAZIONI = { "content-type": "application/json", "X-HCM-Client": "android" } as const;
@@ -74,15 +79,19 @@ export class GestoreAccesso {
   private readonly ascoltatori = new Set<() => void>();
   private readonly http: typeof fetch;
   private readonly ora: () => number;
+  private readonly monotono: () => number;
+  private generazione = 0;
   readonly sessione: SessioneMobile;
   private challenge: string | null = null;
   private pulizia: Promise<void> = Promise.resolve();
-  private inBackgroundDa: number | null = null;
+  private inBackgroundDa: Istante | null = null;
   private identitaCorrente: Identita | null = null;
 
   constructor(private readonly o: OpzioniGestore) {
     this.http = o.fetchImpl ?? globalThis.fetch.bind(globalThis);
     this.ora = o.ora ?? Date.now;
+    const perf = (globalThis as { performance?: { now?: () => number } }).performance;
+    this.monotono = o.monotono ?? (typeof perf?.now === "function" ? () => perf.now!() : this.ora);
     this.sessione = new SessioneMobile({
       baseUrl: o.baseUrl,
       archivio: o.archivio,
@@ -107,9 +116,14 @@ export class GestoreAccesso {
 
   /** Il server ha rifiutato il refresh (401): si svuota tutto tranne la coda e si torna all'Accesso. */
   private suScaduta(): void {
+    this.generazione += 1;
     this.identitaCorrente = null;
     this.challenge = null;
-    this.pulizia = this.o.identita.cancella().catch(() => undefined);
+    // Nuovo login = biometria off: la preferenza non passa all'account successivo.
+    this.pulizia = Promise.all([
+      this.o.identita.cancella().catch(() => undefined),
+      this.o.biometria.disattiva().catch(() => undefined),
+    ]).then(() => undefined);
     this.imposta(accessoVuoto(MSG_SESSIONE_TERMINATA));
   }
 
@@ -125,18 +139,28 @@ export class GestoreAccesso {
     }
     this.identitaCorrente = identita;
     if (!(await this.sbloccoSeServe())) return;
+    if (this.stato.fase === "sblocco") this.imposta({ fase: "avvio" }); // sbloccato: si prosegue con la verifica
     await this.verifica(identita);
   }
 
   /** Rinnovo senza password; riusabile come "Riprova verifica". */
   async verifica(identita: Identita | null = this.identitaCorrente): Promise<void> {
     if (identita === null) return;
+    const g = this.generazione;
     const ok = await this.sessione.rinnova();
     await this.pulizia;
-    if (this.stato.fase === "accesso") return; // 401: già passato all'Accesso
-    this.imposta({ fase: "attiva", identita, verificata: ok, biometriaAttiva: await this.biometriaAttiva() });
+    if (g !== this.generazione || this.inAccessoOSblocco()) return; // 401 o sblocco in corso
+    const biometriaAttiva = await this.biometriaAttiva();
+    if (g !== this.generazione || this.inAccessoOSblocco()) return;
+    this.imposta({ fase: "attiva", identita, verificata: ok, biometriaAttiva });
   }
 
+  private inAccessoOSblocco(): boolean {
+    const fase: StatoSessione["fase"] = this.stato.fase;
+    return fase === "accesso" || fase === "sblocco";
+  }
+
+  /** Solo per l'etichetta della UI: un errore vale `false`. NON usare per decidere lo sblocco. */
   private async biometriaAttiva(): Promise<boolean> {
     try {
       return await this.o.biometria.abilitata();
@@ -159,17 +183,37 @@ export class GestoreAccesso {
 
   // --- Biometria -----------------------------------------------------------------------------------
 
-  /** `true` se si può proseguire. Se serve e fallisce: login completo, senza toccare il server né la coda. */
+  /**
+   * `true` se si può proseguire. Se serve e fallisce: login completo, senza toccare il server né la coda.
+   * Fail closed: se la preferenza non si legge, si va all'Accesso. `false` anche se la sessione cambia
+   * durante l'attesa (401, logout, nuovo login): in quel caso lo stato lo ha già deciso chi l'ha cambiata.
+   */
   private async sbloccoSeServe(): Promise<boolean> {
-    const abilitata = await this.biometriaAttiva();
-    if (!serveSblocco({ abilitata, inBackgroundDa: this.inBackgroundDa, ora: this.ora() })) return true;
+    const g = this.generazione;
+    let serve: boolean;
+    let illeggibile = false;
+    try {
+      const abilitata = await this.o.biometria.abilitata();
+      serve = serveSblocco({
+        abilitata,
+        inBackgroundDa: this.inBackgroundDa,
+        ora: { sistema: this.ora(), monotono: this.monotono() },
+      });
+    } catch {
+      serve = true; // preferenza illeggibile: non si può escludere che sia attiva
+      illeggibile = true;
+    }
+    if (g !== this.generazione) return false;
+    if (!serve) return true;
     this.imposta({ fase: "sblocco" });
     let ok = false;
     try {
+      if (illeggibile) throw new Error("preferenza illeggibile"); // niente prompt: l'esito non sarebbe attendibile
       ok = this.o.biometria.disponibile() && (await this.o.biometria.sblocca());
     } catch {
       ok = false;
     }
+    if (g !== this.generazione || this.stato.fase !== "sblocco") return false;
     if (ok) return true;
     await this.chiudiLocalmente();
     this.imposta(accessoVuoto(null, MSG_SBLOCCO_FALLITO));
@@ -178,35 +222,43 @@ export class GestoreAccesso {
 
   /** Dimentica la sessione sul dispositivo (non la revoca sul server, non tocca la coda). */
   private async chiudiLocalmente(): Promise<void> {
+    this.generazione += 1;
     this.identitaCorrente = null;
     this.challenge = null;
-    await this.o.archivio.cancella();
+    await this.sessione.dimenticaLocalmente(); // ticket in memoria a null + refresh cancellato, senza server
     await this.o.identita.cancella();
     await this.o.biometria.disattiva().catch(() => undefined);
   }
 
   suBackground(): void {
-    this.inBackgroundDa = this.ora();
+    this.inBackgroundDa = { sistema: this.ora(), monotono: this.monotono() };
   }
 
-  /** Ripresa dal background: con biometria attiva e almeno 5 minuti di assenza serve lo sblocco. */
+  /** Ripresa dal background: con biometria attiva e almeno 5 minuti di assenza (o orologio manomesso) serve lo sblocco. */
   async suRipresa(): Promise<void> {
     const s = this.stato;
     if (s.fase !== "attiva") {
       this.inBackgroundDa = null;
       return;
     }
+    const g = this.generazione;
     if (!(await this.sbloccoSeServe())) return;
+    if (g !== this.generazione || this.stato.fase !== "sblocco") return;
     this.inBackgroundDa = null;
     this.imposta(s);
   }
 
   async attivaBiometria(): Promise<boolean> {
-    const s = this.stato;
-    if (s.fase !== "attiva" || !this.o.biometria.disponibile()) return false;
+    if (this.stato.fase !== "attiva" || !this.o.biometria.disponibile()) return false;
+    const g = this.generazione;
     try {
       await this.o.biometria.attiva();
     } catch {
+      return false;
+    }
+    const s = this.stato;
+    if (g !== this.generazione || s.fase !== "attiva") {
+      await this.o.biometria.disattiva().catch(() => undefined); // la sessione è cambiata: nessuna preferenza residua
       return false;
     }
     this.imposta({ ...s, biometriaAttiva: true });
@@ -214,9 +266,10 @@ export class GestoreAccesso {
   }
 
   async disattivaBiometria(): Promise<void> {
-    const s = this.stato;
+    const g = this.generazione;
     await this.o.biometria.disattiva();
-    if (s.fase === "attiva") this.imposta({ ...s, biometriaAttiva: false });
+    const s = this.stato;
+    if (g === this.generazione && s.fase === "attiva") this.imposta({ ...s, biometriaAttiva: false });
   }
 
   // --- Accesso -------------------------------------------------------------------------------------
@@ -297,17 +350,33 @@ export class GestoreAccesso {
 
   /** Solo qui il ticket entra in memoria e il refresh nell'archivio sicuro; poi si legge l'identità da GET /me. */
   private async completa(ticket: string, refreshToken: string, errore: string): Promise<void> {
-    await this.sessione.avvia({ ticket, refresh_token: refreshToken });
-    const identita = await this.leggiProfilo();
-    if (identita === null) {
-      await this.sessione.esci();
-      return this.impostaAccesso({ inCorso: false, errore });
+    this.generazione += 1; // nuovo login: ogni operazione asincrona precedente è superata
+    const g = this.generazione;
+    try {
+      await this.sessione.avvia({ ticket, refresh_token: refreshToken });
+      const identita = await this.leggiProfilo();
+      if (g !== this.generazione) return; // 401 durante la lettura del profilo: l'Accesso è già impostato
+      if (identita === null) {
+        await this.sessione.esci();
+        return this.impostaAccesso({ inCorso: false, errore });
+      }
+      await this.o.identita.salva(JSON.stringify(identita));
+      // Nuovo login = biometria disattiva (P1): la preferenza di un account precedente non si eredita.
+      await this.o.biometria.disattiva().catch(() => undefined);
+      if (g !== this.generazione) return;
+      this.identitaCorrente = identita;
+      this.challenge = null;
+      this.inBackgroundDa = null;
+      this.imposta({ fase: "attiva", identita, verificata: true, biometriaAttiva: false });
+    } catch {
+      try {
+        await this.sessione.esci(); // best effort
+      } catch {
+        /* si esce comunque */
+      }
+      if (g !== this.generazione) return;
+      this.impostaAccesso({ inCorso: false, errore });
     }
-    await this.o.identita.salva(JSON.stringify(identita));
-    this.identitaCorrente = identita;
-    this.challenge = null;
-    this.inBackgroundDa = null;
-    this.imposta({ fase: "attiva", identita, verificata: true, biometriaAttiva: false });
   }
 
   private async leggiProfilo(): Promise<Identita | null> {
@@ -325,7 +394,11 @@ export class GestoreAccesso {
 
   // --- Logout --------------------------------------------------------------------------------------
 
-  /** Esce solo se l'account non ha operazioni in attesa di invio. La coda non si cancella mai. */
+  /**
+   * Esce solo se l'account non ha operazioni in attesa di invio. La coda non si cancella mai.
+   * NOTA (scelta provvisoria, da confermare con il titolare): le voci in stato "conflitto" NON contano come
+   * pendenti, quindi con soli conflitti il logout è consentito (la coda resta comunque sul dispositivo).
+   */
   async esci(): Promise<{ readonly ok: true } | { readonly ok: false; readonly messaggio: string }> {
     const s = this.stato;
     if (s.fase !== "attiva") return { ok: true };

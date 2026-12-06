@@ -23,16 +23,31 @@ export interface Biometria {
   sblocca(): Promise<boolean>;
 }
 
-export interface ContestoSblocco {
-  readonly abilitata: boolean;
-  /** Millisecondi epoch di quando l'app è andata in background; `null` se è un avvio a freddo. */
-  readonly inBackgroundDa: number | null;
-  readonly ora: number;
+/** Un istante letto con due orologi: ora di sistema (modificabile dall'utente) e tempo monotono. */
+export interface Istante {
+  /** Millisecondi epoch (`Date.now`). */
+  readonly sistema: number;
+  /** Millisecondi da un'origine arbitraria che non torna indietro (`performance.now`). */
+  readonly monotono: number;
 }
 
-/** Avvio a freddo (`inBackgroundDa` nullo) o ripresa dopo almeno 5 minuti: serve lo sblocco. */
+export interface ContestoSblocco {
+  readonly abilitata: boolean;
+  /** Istante in cui l'app è andata in background; `null` se è un avvio a freddo. */
+  readonly inBackgroundDa: Istante | null;
+  readonly ora: Istante;
+}
+
+/**
+ * Avvio a freddo (`inBackgroundDa` nullo) o ripresa: serve lo sblocco se l'ora di sistema è tornata indietro
+ * (orologio manomesso), se l'ora di sistema o il tempo monotono indicano almeno 5 minuti di assenza, o se il
+ * tempo monotono è negativo (origine cambiata, es. riavvio del processo). Spostare l'orologio non basta.
+ */
 export function serveSblocco(c: ContestoSblocco): boolean {
   if (!c.abilitata) return false;
   if (c.inBackgroundDa === null) return true;
-  return c.ora - c.inBackgroundDa >= SOGLIA_BACKGROUND_MS;
+  const dSistema = c.ora.sistema - c.inBackgroundDa.sistema;
+  const dMonotono = c.ora.monotono - c.inBackgroundDa.monotono;
+  if (!Number.isFinite(dSistema) || !Number.isFinite(dMonotono)) return true;
+  return dSistema < 0 || dSistema >= SOGLIA_BACKGROUND_MS || dMonotono < 0 || dMonotono >= SOGLIA_BACKGROUND_MS;
 }

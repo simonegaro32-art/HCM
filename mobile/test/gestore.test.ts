@@ -11,7 +11,7 @@ import {
   type Identita,
 } from "../src/auth/gestore-pura";
 import type { ArchivioRefresh } from "../src/auth/sessione-pura";
-import { type Ambito, ArchivioMemoria, Coda } from "../src/sync/coda";
+import { type Ambito, type Archivio, ArchivioMemoria, Coda, type Voce } from "../src/sync/coda";
 
 const BASE = "https://api.prova";
 const PWD = "password-di-prova";
@@ -37,13 +37,18 @@ class BioFinta implements Biometria {
   hardware = true;
   esito = true;
   sblocchi = 0;
+  erroreLettura = false;
+  /** Se impostata, `sblocca` ed `attiva` aspettano questa promessa (per simulare il prompt aperto). */
+  attesa: Promise<void> | null = null;
   disponibile() {
     return this.hardware;
   }
   async abilitata() {
+    if (this.erroreLettura) throw new Error("lettura");
     return this.attivaPref;
   }
   async attiva() {
+    await this.attesa;
     if (!this.esito) throw new Error("annullata");
     this.attivaPref = true;
   }
@@ -52,6 +57,7 @@ class BioFinta implements Biometria {
   }
   async sblocca() {
     this.sblocchi += 1;
+    await this.attesa;
     return this.esito;
   }
 }
@@ -108,6 +114,7 @@ function nuovo(o: Opz = {}, pendenti = 0) {
   const identita = new Mem();
   const bio = new BioFinta();
   let t = 1_000_000;
+  let m = 5_000;
   const g = new GestoreAccesso({
     baseUrl: BASE,
     archivio: refresh,
@@ -116,8 +123,22 @@ function nuovo(o: Opz = {}, pendenti = 0) {
     contaPendenti: async () => pendenti,
     fetchImpl: srv.impl,
     ora: () => t,
+    monotono: () => m,
   });
-  return { g, srv, refresh, identita, bio, avanza: (ms: number) => (t += ms) };
+  return {
+    g,
+    srv,
+    refresh,
+    identita,
+    bio,
+    /** Avanzano insieme orologio di sistema e tempo monotono. */
+    avanza: (ms: number) => {
+      t += ms;
+      m += ms;
+    },
+    /** Sposta solo l'orologio di sistema (manomissione). */
+    spostaOrologio: (ms: number) => (t += ms),
+  };
 }
 
 async function conSessione(o: Opz & { pendenti?: number } = {}) {
@@ -125,6 +146,55 @@ async function conSessione(o: Opz & { pendenti?: number } = {}) {
   x.refresh.valore = "R-0";
   x.identita.valore = JSON.stringify(IDENT);
   return x;
+}
+
+/** Archivio in memoria che registra ogni scrittura (inserisci/aggiorna/rimuovi). */
+function archivioSpia() {
+  const base = new ArchivioMemoria();
+  const mutazioni: string[] = [];
+  const archivio: Archivio = {
+    inserisci: async (v: Voce) => {
+      mutazioni.push("inserisci:" + v.id);
+      return base.inserisci(v);
+    },
+    elenca: () => base.elenca(),
+    aggiorna: async (v: Voce) => {
+      mutazioni.push("aggiorna:" + v.id);
+      return base.aggiorna(v);
+    },
+    rimuovi: async (id: string) => {
+      mutazioni.push("rimuovi:" + id);
+      return base.rimuovi(id);
+    },
+  };
+  return { archivio, mutazioni };
+}
+
+/** Gestore con coda finta collegata: `contaPendenti` legge la coda dell'account. */
+async function conCoda() {
+  const { archivio, mutazioni } = archivioSpia();
+  const coda = new Coda({ ambito: IDENT, archivio, nuovoId: () => "v1" });
+  await coda.accoda("evento", { n: 1 });
+  mutazioni.length = 0;
+  const srv = serverFinto();
+  const refresh = new Mem();
+  const identita = new Mem();
+  const bio = new BioFinta();
+  let t = 1_000_000;
+  const g = new GestoreAccesso({
+    baseUrl: BASE,
+    archivio: refresh,
+    identita,
+    biometria: bio,
+    contaPendenti: async () => (await coda.pendenti()).length,
+    fetchImpl: srv.impl,
+    ora: () => t,
+    monotono: () => t,
+  });
+  const avanza = (ms: number) => (t += ms);
+  refresh.valore = "R-0";
+  identita.valore = JSON.stringify(IDENT);
+  return { g, srv, refresh, identita, bio, coda, mutazioni, avanza };
 }
 
 describe("avvio con sessione persistente", () => {
@@ -144,9 +214,10 @@ describe("avvio con sessione persistente", () => {
 
   it("401 sul rinnovo: Sessione terminata, refresh e identità svuotati, coda conservata", async () => {
     const x = await conSessione();
-    const archivio = new ArchivioMemoria();
+    const { archivio, mutazioni } = archivioSpia();
     const coda = new Coda({ ambito: IDENT, archivio, nuovoId: () => "v1" });
     await coda.accoda("evento", { n: 1 });
+    mutazioni.length = 0;
     x.srv.s.refreshValido = false;
     await x.g.avvia();
     expect(x.g.corrente).toMatchObject({ fase: "accesso", avviso: MSG_SESSIONE_TERMINATA });
@@ -154,6 +225,7 @@ describe("avvio con sessione persistente", () => {
     expect(x.identita.valore).toBeNull();
     expect(x.g.sessione.autenticata).toBe(false);
     expect(await coda.pendenti()).toHaveLength(1);
+    expect(mutazioni).toEqual([]); // nessuna rimozione né aggiornamento della coda
   });
 
   it("rete assente: resta nell'app, sessione non verificata, refresh conservato", async () => {
@@ -348,10 +420,13 @@ describe("biometria facoltativa", () => {
   });
 
   it("attiva: sblocco fallito o annullato -> login completo, coda e server intatti", async () => {
-    const x = await conSessione();
+    const x = await conCoda();
     x.bio.attivaPref = true;
     x.bio.esito = false;
     await x.g.avvia();
+    expect(x.mutazioni).toEqual([]); // coda intatta: nessuna rimozione né aggiornamento
+    expect(await x.coda.pendenti()).toHaveLength(1);
+    expect(x.g.sessione.autenticata).toBe(false);
     expect(x.g.corrente).toMatchObject({ fase: "accesso", passo: "credenziali", errore: MSG_SBLOCCO_FALLITO });
     expect(x.refresh.valore).toBeNull();
     expect(x.srv.s.chiamate).toHaveLength(0); // nessuna chiamata al server: né rinnovo né logout
@@ -376,5 +451,220 @@ describe("biometria facoltativa", () => {
     x.avanza(SOGLIA_BACKGROUND_MS);
     await x.g.suRipresa();
     expect(x.g.corrente).toMatchObject({ fase: "accesso", errore: MSG_SBLOCCO_FALLITO });
+  });
+});
+
+describe("biometria: orologio manomesso", () => {
+  async function attiva() {
+    const x = await conSessione();
+    await x.g.avvia();
+    await x.g.attivaBiometria();
+    return x;
+  }
+
+  it("orologio di sistema spostato indietro: lo sblocco serve comunque", async () => {
+    const x = await attiva();
+    x.g.suBackground();
+    x.avanza(SOGLIA_BACKGROUND_MS + 1_000); // passa il tempo reale
+    x.spostaOrologio(-(SOGLIA_BACKGROUND_MS + 60_000)); // l'utente riporta indietro l'ora: delta di sistema negativo
+    await x.g.suRipresa();
+    expect(x.bio.sblocchi).toBe(1);
+  });
+
+  it("orologio indietro con poco tempo reale trascorso: serve lo sblocco (delta negativo)", async () => {
+    const x = await attiva();
+    x.g.suBackground();
+    x.avanza(1_000);
+    x.spostaOrologio(-10_000);
+    await x.g.suRipresa();
+    expect(x.bio.sblocchi).toBe(1);
+  });
+
+  it("orologio di sistema fermo ma tempo monotono oltre soglia: serve lo sblocco", async () => {
+    const x = await attiva();
+    x.g.suBackground();
+    x.avanza(SOGLIA_BACKGROUND_MS);
+    x.spostaOrologio(-SOGLIA_BACKGROUND_MS); // il sistema sembra non essere passato
+    // delta sistema = 0 (non negativo, sotto soglia), delta monotono = soglia
+    await x.g.suRipresa();
+    expect(x.bio.sblocchi).toBe(1);
+  });
+
+  it("assenza breve con orologi coerenti: nessuno sblocco", async () => {
+    const x = await attiva();
+    x.g.suBackground();
+    x.avanza(SOGLIA_BACKGROUND_MS - 1);
+    await x.g.suRipresa();
+    expect(x.bio.sblocchi).toBe(0);
+  });
+});
+
+describe("biometria: fail closed e chiusura locale", () => {
+  it("errore nel leggere la preferenza: Accesso, nessuna chiamata al server", async () => {
+    const x = await conSessione();
+    x.bio.erroreLettura = true;
+    await x.g.avvia();
+    expect(x.g.corrente).toMatchObject({ fase: "accesso", errore: MSG_SBLOCCO_FALLITO });
+    expect(x.g.sessione.autenticata).toBe(false);
+    expect(x.refresh.valore).toBeNull();
+    expect(x.srv.s.chiamate).toHaveLength(0);
+  });
+
+  it("errore nel leggere la preferenza alla ripresa: Accesso, ticket azzerato", async () => {
+    const x = await conSessione();
+    await x.g.avvia();
+    expect(x.g.sessione.autenticata).toBe(true);
+    x.bio.erroreLettura = true;
+    x.g.suBackground();
+    await x.g.suRipresa();
+    expect(x.g.corrente).toMatchObject({ fase: "accesso", errore: MSG_SBLOCCO_FALLITO });
+    expect(x.g.sessione.autenticata).toBe(false);
+  });
+
+  it("ripresa con sblocco fallito: il ticket in memoria è azzerato", async () => {
+    const x = await conSessione();
+    await x.g.avvia();
+    await x.g.attivaBiometria();
+    expect(x.g.sessione.autenticata).toBe(true);
+    x.bio.esito = false;
+    x.g.suBackground();
+    x.avanza(SOGLIA_BACKGROUND_MS);
+    const chiamate = x.srv.s.chiamate.length;
+    await x.g.suRipresa();
+    expect(x.g.corrente.fase).toBe("accesso");
+    expect(x.g.sessione.autenticata).toBe(false);
+    expect(x.srv.s.chiamate).toHaveLength(chiamate); // nessuna chiamata al server
+  });
+
+  it("ripresa con sblocco fallito: coda intatta", async () => {
+    const x = await conCoda();
+    await x.g.avvia();
+    await x.g.attivaBiometria();
+    x.bio.esito = false;
+    x.g.suBackground();
+    x.avanza(SOGLIA_BACKGROUND_MS);
+    await x.g.suRipresa();
+    expect(x.g.corrente.fase).toBe("accesso");
+    expect(x.mutazioni).toEqual([]);
+    expect(await x.coda.pendenti()).toHaveLength(1);
+  });
+});
+
+describe("biometria: nuovo accesso", () => {
+  it("401, poi login: preferenza assente e stato off", async () => {
+    const x = await conSessione();
+    x.bio.attivaPref = true;
+    await x.g.avvia();
+    expect(x.g.corrente.fase).toBe("attiva");
+    x.srv.s.refreshValido = false;
+    await x.g.sessione.rinnova(); // 401
+    expect(x.g.corrente).toMatchObject({ fase: "accesso", avviso: MSG_SESSIONE_TERMINATA });
+    expect(x.bio.attivaPref).toBe(false);
+    x.srv.s.refreshValido = true;
+    await x.g.accedi(AZ, UT, PWD);
+    expect(x.g.corrente).toMatchObject({ fase: "attiva", biometriaAttiva: false });
+    expect(x.bio.attivaPref).toBe(false);
+  });
+
+  it("login con preferenza rimasta attiva: il nuovo login la disattiva", async () => {
+    const x = nuovo();
+    x.bio.attivaPref = true;
+    await x.g.avvia();
+    await x.g.accedi(AZ, UT, PWD);
+    expect(x.g.corrente).toMatchObject({ fase: "attiva", biometriaAttiva: false });
+    expect(x.bio.attivaPref).toBe(false);
+  });
+});
+
+describe("corse con cambio di sessione", () => {
+  it("401 durante il prompt biometrico alla ripresa: resta Accesso", async () => {
+    const x = await conSessione();
+    await x.g.avvia();
+    await x.g.attivaBiometria();
+    let rilascia!: () => void;
+    x.bio.attesa = new Promise<void>((ok) => (rilascia = ok));
+    x.g.suBackground();
+    x.avanza(SOGLIA_BACKGROUND_MS);
+    const ripresa = x.g.suRipresa();
+    await Promise.resolve();
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(x.g.corrente.fase).toBe("sblocco");
+    x.srv.s.refreshValido = false;
+    await x.g.sessione.rinnova(); // 401 mentre il prompt è aperto
+    expect(x.g.corrente).toMatchObject({ fase: "accesso", avviso: MSG_SESSIONE_TERMINATA });
+    rilascia();
+    await ripresa;
+    expect(x.g.corrente).toMatchObject({ fase: "accesso", avviso: MSG_SESSIONE_TERMINATA });
+    expect(x.g.sessione.autenticata).toBe(false);
+  });
+
+  it("verifica che finisce durante lo sblocco non mostra Home", async () => {
+    const x = await conSessione();
+    await x.g.avvia();
+    await x.g.attivaBiometria();
+    let rilascia!: () => void;
+    // il rinnovo parte (retry "Riprova verifica") mentre la ripresa apre il prompt
+    x.bio.attesa = new Promise<void>((ok) => (rilascia = ok));
+    x.g.suBackground();
+    x.avanza(SOGLIA_BACKGROUND_MS);
+    const ripresa = x.g.suRipresa();
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(x.g.corrente.fase).toBe("sblocco");
+    await x.g.verifica(); // termina durante "sblocco"
+    expect(x.g.corrente.fase).toBe("sblocco");
+    x.bio.esito = false;
+    rilascia();
+    await ripresa;
+    expect(x.g.corrente.fase).toBe("accesso");
+  });
+
+  it("attivazione biometria in corso e 401: non resta alcuna preferenza né stato Home", async () => {
+    const x = await conSessione();
+    await x.g.avvia();
+    let rilascia!: () => void;
+    x.bio.attesa = new Promise<void>((ok) => (rilascia = ok));
+    const att = x.g.attivaBiometria();
+    await new Promise((ok) => setTimeout(ok, 0));
+    x.srv.s.refreshValido = false;
+    await x.g.sessione.rinnova();
+    rilascia();
+    expect(await att).toBe(false);
+    expect(x.g.corrente.fase).toBe("accesso");
+    expect(x.bio.attivaPref).toBe(false);
+  });
+});
+
+describe("completamento accesso con errori", () => {
+  it("errore nel salvataggio: Accesso uniforme, inCorso false, sessione chiusa", async () => {
+    const x = nuovo();
+    const identita = new Mem();
+    identita.salva = async () => {
+      throw new Error("archivio");
+    };
+    const g = new GestoreAccesso({
+      baseUrl: BASE,
+      archivio: x.refresh,
+      identita,
+      biometria: x.bio,
+      contaPendenti: async () => 0,
+      fetchImpl: x.srv.impl,
+    });
+    await g.avvia();
+    await g.accedi(AZ, UT, PWD);
+    expect(g.corrente).toMatchObject({ fase: "accesso", errore: MSG_ACCESSO_NON_RIUSCITO, inCorso: false });
+    expect(g.sessione.autenticata).toBe(false);
+    expect(x.refresh.valore).toBeNull();
+    expect(x.srv.s.chiamate.some((c) => c.url.endsWith("/logout"))).toBe(true);
+  });
+
+  it("errore nell'archivio del refresh: Accesso uniforme, inCorso false", async () => {
+    const x = nuovo();
+    x.refresh.salva = async () => {
+      throw new Error("keystore");
+    };
+    await x.g.avvia();
+    await x.g.accedi(AZ, UT, PWD);
+    expect(x.g.corrente).toMatchObject({ fase: "accesso", errore: MSG_ACCESSO_NON_RIUSCITO, inCorso: false });
+    expect(x.g.sessione.autenticata).toBe(false);
   });
 });

@@ -97,6 +97,15 @@ export class SessioneMobile {
     return new Request(r, { headers: intestazioni });
   }
 
+  /**
+   * Chiusura solo locale: ticket in memoria a null e refresh cancellato. Nessuna chiamata al server
+   * (non revoca la sessione lato server): usata quando lo sblocco locale fallisce.
+   */
+  async dimenticaLocalmente(): Promise<void> {
+    this.ticket = null;
+    await this.o.archivio.cancella();
+  }
+
   /** Logout: revoca la sessione sul server (anche col ticket scaduto, grazie al refresh) e svuota tutto. */
   async esci(): Promise<void> {
     const refresh = await this.o.archivio.leggi();
