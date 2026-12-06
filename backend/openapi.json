@@ -252,6 +252,20 @@
         "title": "ConfigurazioneTotp",
         "type": "object"
       },
+      "ContestoPubblico": {
+        "properties": {
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_id"
+        ],
+        "title": "ContestoPubblico",
+        "type": "object"
+      },
       "CreaAccount": {
         "additionalProperties": false,
         "properties": {
@@ -386,6 +400,22 @@
           "effective_from"
         ],
         "title": "EccezionePubblica",
+        "type": "object"
+      },
+      "ElencoSedi": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SedePubblica"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ElencoSedi",
         "type": "object"
       },
       "ElencoSessioni": {
@@ -1235,8 +1265,29 @@
             "title": "Account Id",
             "type": "string"
           },
+          "context_site_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Site Id"
+          },
           "display_name": {
             "title": "Display Name",
+            "type": "string"
+          },
+          "organization_id": {
+            "format": "uuid",
+            "title": "Organization Id",
+            "type": "string"
+          },
+          "organization_name": {
+            "title": "Organization Name",
             "type": "string"
           },
           "role": {
@@ -1262,6 +1313,13 @@
             },
             "title": "Site Ids",
             "type": "array"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/SedePubblica"
+            },
+            "title": "Sites",
+            "type": "array"
           }
         },
         "required": [
@@ -1269,7 +1327,11 @@
           "role",
           "display_name",
           "site_ids",
-          "session_id"
+          "session_id",
+          "organization_id",
+          "organization_name",
+          "sites",
+          "context_site_id"
         ],
         "title": "ProfiloPubblico",
         "type": "object"
@@ -1352,6 +1414,23 @@
           "new_password"
         ],
         "title": "RichiestaCambioPassword",
+        "type": "object"
+      },
+      "RichiestaContesto": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST /me/context`: la sola sede. L'azienda e quella della sessione.",
+        "properties": {
+          "site_id": {
+            "description": "Sede operativa da rendere attiva per la sessione",
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_id"
+        ],
+        "title": "RichiestaContesto",
         "type": "object"
       },
       "RichiestaEmailAvvio": {
@@ -1641,6 +1720,36 @@
           "resolution_code"
         ],
         "title": "RisoluzioneAvviso",
+        "type": "object"
+      },
+      "SedePubblica": {
+        "description": "Una sede dell'ambito dell'attore (mai di altre aziende).",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "timezone"
+        ],
+        "title": "SedePubblica",
         "type": "object"
       },
       "SessioneAccount": {
@@ -2833,6 +2942,106 @@
           }
         },
         "summary": "Me Profilo",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/me/context": {
+      "post": {
+        "description": "Seleziona la sede operativa attiva della sessione corrente (hub D/A, REQ-HUB-016). Non amplia i\npermessi: la sede deve stare nell'ambito dell'account; vale solo per questa sessione.",
+        "operationId": "me_contesto_imposta",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaContesto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContestoPubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo Direzione e Amministrativo"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Sede non disponibile (anche di altra azienda)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Contesto Imposta",
         "tags": [
           "auth"
         ]
@@ -6972,6 +7181,106 @@
         "summary": "Sicurezza Audit Elenco",
         "tags": [
           "sicurezza"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites": {
+      "get": {
+        "description": "Le sedi nell'ambito dell'attore (solo D e A): mai sedi non assegnate né di altre aziende.",
+        "operationId": "sedi_elenco",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElencoSedi"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Sedi Elenco",
+        "tags": [
+          "sedi"
         ]
       }
     },

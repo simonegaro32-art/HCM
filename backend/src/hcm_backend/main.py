@@ -50,6 +50,7 @@ from hcm_backend import (
     permessi_servizio,
     realtime,
     recupero,
+    sedi,
     sessioni,
     sessioni_altrui,
     sicurezza,
@@ -82,6 +83,7 @@ AZIONI_AUDIT = {
     "sicurezza_audit_elenco": sicurezza.A_CONSULTAZIONE,
     "sicurezza_avvisi_elenco": sicurezza.A_CONSULTAZIONE,
     "sicurezza_avviso_risolvi": sicurezza.A_RISOLVI,
+    "sedi_elenco": sedi.A_ELENCO,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -182,6 +184,7 @@ def create_app(
     servizio_permessi = (
         permessi_servizio.ServizioPermessi(servizio_account) if servizio_account is not None else None
     )
+    servizio_sedi = sedi.ServizioSedi(engine, registro, orologio) if engine is not None else None
     servizio_sicurezza = (
         sicurezza.ServizioSicurezza(servizio_account) if servizio_account is not None else None
     )
@@ -590,6 +593,25 @@ def create_app(
         if diverso or any(tuple(e["loc"][:2]) == ("path", "tenant_id") for e in exc.errors()):
             await registra_tenant_diverso(request, sessione, sessione.account_id)
             return errori.risposta(request, status.HTTP_404_NOT_FOUND)
+        # Rotte di sede (`/tenants/{t}/sites/{s}/...`, W-HUB-016): una sede malformata e un 404 uniforme
+        # prima della validazione del corpo, come una sede non disponibile (stessa risposta, stesso audit).
+        # Il confronto con l'ambito e con il contesto resta alla dipendenza `sessione_sede`.
+        parti = request.url.path.split("/")
+        sede_malformata = False
+        if len(parti) > 6 and parti[5] == "sites":
+            try:
+                uuid.UUID(parti[6])
+            except ValueError:  # segmento grezzo: vale anche con un corpo JSON malformato
+                sede_malformata = True
+        if sede_malformata or any(tuple(e["loc"][:2]) == ("path", "site_id") for e in exc.errors()):
+            operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
+            try:
+                async with account.registra_negazioni(
+                    registro, sessione, f"{sedi.A_PREFISSO_GUARDIA}{operazione}"
+                ):
+                    raise account.NonTrovato("sede_non_disponibile")
+            except account.NonTrovato:
+                return errori.risposta(request, status.HTTP_404_NOT_FOUND)
         return None
 
     errori.installa(app, prima_della_validazione)
@@ -608,8 +630,38 @@ def create_app(
     # Per questo la dipendenza e il valore predefinito e non un alias di Annotated.
     identita_tenant = Depends(sessione_tenant)
 
+    def sedi_o_503() -> sedi.ServizioSedi:
+        if servizio_sedi is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_sedi
+
+    async def sessione_sede(
+        request: Request, site_id: uuid.UUID, sessione: realtime.Sessione = identita_tenant
+    ) -> sedi.SedeAttiva:
+        """Unico punto che legge `site_id` dal percorso delle rotte `S` (W-HUB-016): dopo `sessione_tenant`
+        (DEC-31) verifica che la sede sia nell'ambito dell'attore (404 uniforme) e coincida con la sede attiva
+        della sessione (409 `contesto_sede_diverso`). Restituisce la sede verificata: i gestori non leggono
+        mai il segmento del percorso."""
+        operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
+        await sedi_o_503().verifica(sessione, site_id, operazione)
+        return sedi.SedeAttiva(sessione, site_id)
+
+    # Per le prove: le rotte `S` nascono con i pacchetti operativi; la prova ne registra una nella sua app.
+    app.state.sessione_sede = sessione_sede
+
     def con_etag(response: Response, a: account.AccountPubblico) -> None:
         response.headers["ETag"] = f'"{a.version}"'
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites",
+        response_model=sedi.ElencoSedi,
+        tags=["sedi"],
+        operation_id="sedi_elenco",
+        responses={k: v for k, v in ERRORI_LETTURA.items() if k in (401, 403, 404, 503)},
+    )
+    async def sedi_elenco(sessione: realtime.Sessione = identita_tenant) -> sedi.ElencoSedi:
+        """Le sedi nell'ambito dell'attore (solo D e A): mai sedi non assegnate né di altre aziende."""
+        return await sedi_o_503().elenco(sessione)
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/accounts",
@@ -1527,6 +1579,25 @@ def create_app(
     async def me_profilo(sessione: realtime.Sessione = identita_me) -> sessioni.ProfiloPubblico:
         """Chi e l'utente autenticato (letto dal database): ruolo, nome, sedi e sessione corrente."""
         return await sessioni_o_503().profilo(sessione)
+
+    @app.post(
+        "/api/v1/me/context",
+        response_model=sedi.ContestoPubblico,
+        tags=["auth"],
+        operation_id="me_contesto_imposta",
+        responses={
+            401: ERRORI_ME[401],
+            403: {"model": errori.Problema, "description": "Solo Direzione e Amministrativo"},
+            404: {"model": errori.Problema, "description": "Sede non disponibile (anche di altra azienda)"},
+            503: ERRORI_ME[503],
+        },
+    )
+    async def me_contesto_imposta(
+        dati: sedi.RichiestaContesto, sessione: realtime.Sessione = identita_me
+    ) -> sedi.ContestoPubblico:
+        """Seleziona la sede operativa attiva della sessione corrente (hub D/A, REQ-HUB-016). Non amplia i
+        permessi: la sede deve stare nell'ambito dell'account; vale solo per questa sessione."""
+        return await sedi_o_503().imposta_contesto(sessione, dati.site_id)
 
     @app.get(
         "/api/v1/me/sessions",

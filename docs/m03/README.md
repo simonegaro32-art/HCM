@@ -26,7 +26,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-SEC-009 Registro di sicurezza e alert | — | IMPLEMENTED (PR #68, unita) | Verifica parziale come nella sezione dedicata (valori D2-D8 provvisori) |
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
-| 4 | W-HUB-016 | — | NOT_STARTED | NOT_RUN |
+| 4 | W-HUB-016 | da aprire | IN_REVIEW parte 1 (server, branch `claude/project-thread-20xlia`); parte 2 (hub) NOT_STARTED | Locale PASS parziale (sezione dedicata); CI NOT_RUN; E2E su browser NOT_RUN (U6) |
 | 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | — | NOT_STARTED (decisioni DEC-28…30 prese) | NOT_RUN |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
@@ -787,3 +787,45 @@ Immutabilità operativa dello storico e rettifica tracciata. REQ-HIS-001, CA-HIS
 | Downgrade: una rettifica poteva arrivare fra il conteggio e il DROP | Corretto: `LOCK TABLE ... SHARE ROW EXCLUSIVE` prima del conteggio |
 | Negazione `chiave_non_ammessa` senza evento e sede nell'audit | Corretto |
 | Funzione del trigger senza `search_path` fisso | Corretto (`SET search_path = public, pg_temp`, nomi qualificati) |
+
+## W-HUB-016 — parte 1 (server): evidenze e residui (branch `claude/project-thread-20xlia`)
+
+Una sede operativa alla volta. REQ-HUB-016, CA-HUB-016-01 («passare da una sede a un'altra; dati e bozze separati, rifiuto modifica con ID di sede diversa»), HCM-08 API-002 (`S`, `M`), `POST /me/context` e `GET T/sites` (D/A), HCM-09, DEC-31, DEC-36. Migrazione `0016_contesto_sede`. Questa consegna è solo backend: l'hub (parte 2: accesso, header azienda/sede, selettore, bozze in memoria per sede) arriva dopo.
+
+### Scelte PROVVISORIE da confermare dal titolare
+| Id | Valore adottato | Nota |
+|---|---|---|
+| U1 | Sede attiva = sede nel percorso `S` (`/tenants/{t}/sites/{s}/...`) più contesto salvato nella sessione lato server (`session.context_site_id`) con `POST /me/context {site_id}`. Nessun header `X-HCM-Site`, nessuna sede nel ticket | Il ticket resta senza ambiti; il contesto cade con la revoca/scadenza della sessione (DEC-36) |
+| U2 | Prova del rifiuto con una rotta `S` registrata SOLO nell'app di prova (assente dall'OpenAPI di produzione) + test architetturale che obbliga ogni rotta con `{site_id}` a usare la guardia `sessione_sede` e a non leggere il percorso. Le scritture a livello `T` con `site_id` nel corpo (deleghe, eccezioni, rettifiche) restano SENZA controllo del contesto (gestione della Direzione) | Provvisorio: da riesaminare quando nascono le rotte operative di sede (M06) |
+| U3 | (parte 2) accesso minimo nell'hub: codice azienda, username, password (DEC-35) e passo TOTP | Frontend |
+| U4 | (parte 2) una sola sede: selezionata da sola e visibile nell'header; più sedi: scelta esplicita con conferma; l'ultima sede NON si ricorda tra sessioni (restrittivo) | Il titolare può cambiarlo |
+| U5 | (parte 2) font di sistema e token proposti in un solo file, provvisori finché il titolare non conferma (DEC-22) | Frontend |
+| U6 | Playwright non registrato (DEC-16): L07 su browser NOT_RUN; prove con Vitest + Testing Library e integrazione | Frontend |
+
+Scelte tecniche della parte 1 (restrittive, registrate qui):
+- `POST /me/context` e `GET T/sites`: solo D e A (O: 403 con audit `ruolo_non_consentito`). Il contesto non amplia i permessi: l'ambito resta quello dell'account riletto dal database a ogni richiesta; una sede di un'altra azienda, inesistente o fuori ambito dà lo stesso 404 uniforme.
+- Guardia `sessione_sede` (dipende da `sessione_tenant`, DEC-31): sede del percorso fra le sedi dell'attore (altrimenti 404 e audit `sede_non_disponibile`) e uguale al contesto della sessione (altrimenti 409 `contesto_sede_diverso`, audit con `scope_site_id`). Senza contesto: 409 (fail closed), anche per O, che non può sceglierne uno. Sede tolta dall'ambito: il contesto non vale più (`/me` restituisce `context_site_id` nullo) e la richiesta sulla sede tolta è 404.
+- `site_id` malformato sotto `/tenants/{t}/sites/`: 404 uniforme prima della validazione, anche con corpo JSON malformato (esteso `prima_della_validazione`).
+- `GET /me`: aggiunti `organization_id`, `organization_name`, `sites` (id, code, name, timezone) e `context_site_id`; i nomi evitano «tenant/azienda/company» per non indebolire il controllo AST di DEC-31 (nessuna eccezione nuova in `CAMPI_CONSENTITI`). Nessun dato di altre aziende.
+- Ultima scrittura vince fra due schede della stessa sessione: la scheda che non ha cambiato sede riceve 409 e deve riselezionare; sessioni diverse dello stesso account hanno contesti indipendenti.
+
+### Cosa è stato fatto
+- Migrazione `0016`: `session.context_site_id` nullable, FK composta `(tenant_id, context_site_id)` verso `site (tenant_id, id)`; RLS invariata (FORCE, una policy FOR ALL con USING e WITH CHECK); nessun nuovo privilegio; trigger `session_invarianti` invariato (su sessione revocata nessuna colonna cambia). Downgrade: elimina colonna e FK; i contesti si perdono (gli utenti riselezionano la sede); sessioni intatte.
+- Modulo `sedi.py` (servizio, modelli, `SedeAttiva`, errore 409), rotte `GET /tenants/{t}/sites` (`sedi_elenco`) e `POST /me/context` (`me_contesto_imposta`), `app.state.sessione_sede` esposto per le prove.
+- Adeguamenti a test esistenti (nessun test negativo né policy RLS toccati): revisione di testa `0015` diventa `0016` in 8 asserzioni.
+- Contratto: `backend/openapi.json` e `packages/api-types/schema.d.ts` rigenerati.
+
+### Prove (esito locale, PostgreSQL 16, ruolo applicativo reale)
+| Prova | Esito locale |
+|---|---|
+| `tests/test_sede_attiva.py` (16): `/me` con azienda, sedi e contesto senza fughe; elenco sedi (ambito, O 403, altro tenant 404); scelta del contesto e audit; O 403; sede di altra azienda, fuori ambito e inesistente = stesso 404; corpo rigido; contesto A e scrittura su B = 409 senza effetti; senza contesto 409; sede altrui nel percorso 404 con audit e tenant diverso; sede malformata 404 prima della validazione (anche JSON malformato); sede tolta; due schede e due sessioni; il contesto non amplia i permessi (delega su una sede non vale sull'altra); revoca e scadenza; ogni rotta `{site_id}` usa la guardia (e il controllo rileva una rotta senza guardia) | PASS |
+| `tests/test_migrazione_0016.py` (5): colonna e FK composta, RLS/FORCE/policy, positivo e negativi con ruolo applicativo (altra azienda, senza contesto, manutenzione), sessione revocata, downgrade e risalita | PASS |
+| Suite backend completa | 993 passed, 20 skipped (broker assente: NOT_RUN) |
+| `ruff check`, `ruff format --check`, `mypy`, tipi e test frontend (12), `tests/harness` (118) | PASS |
+| CI, revisione indipendente, E2E su browser | NOT_RUN |
+
+### Residui
+- Rotte operative di sede (M06): oggi la guardia è provata solo su una rotta di prova (U2); le scritture a livello `T` con `site_id` nel corpo non controllano il contesto.
+- O non sceglie la sede (HCM-08: «nessuna sede arbitraria per O»): la «sede corrente effettiva» dell'O (assegnazioni) è da definire con M06/W-APP-011; per ora le rotte `S` rispondono 409 a O.
+- Nessuna notifica `scope_changed` all'hub al cambio di sede o di ambito (residuo già aperto di W-SEC-004).
+- Parte 2 (hub) e prove su browser: NOT_STARTED.
