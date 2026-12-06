@@ -66,3 +66,66 @@ def test_contratto_openapi_delle_rotte_delle_sessioni_altrui() -> None:
     }  # fmt: skip
     assert set(schemi["Revocate"]["properties"]) == {"revoked"}
     assert set(schemi["ElencoSessioniAccount"]["properties"]) == {"items", "truncated"}
+
+
+class _Orig:
+    def __init__(self, sqlstate: str) -> None:
+        self.sqlstate = sqlstate
+
+
+def _errore_db(sqlstate: str) -> Exception:
+    from sqlalchemy.exc import DBAPIError
+
+    return DBAPIError("stmt", {}, _Orig(sqlstate))  # type: ignore[arg-type]
+
+
+def _conta(errori: list[Exception], esito: str = "ok") -> tuple[list[int], object]:
+    chiamate: list[int] = []
+
+    async def operazione() -> str:
+        chiamate.append(1)
+        if len(chiamate) <= len(errori):
+            raise errori[len(chiamate) - 1]
+        return esito
+
+    return chiamate, operazione
+
+
+def test_ripeti_su_stallo_ripete_solo_il_40p01_e_poi_riesce() -> None:
+    import asyncio
+
+    chiamate, op = _conta([_errore_db("40P01"), _errore_db("40P01")])
+    assert asyncio.run(sessioni.ripeti_su_stallo(op)) == "ok"  # type: ignore[arg-type]
+    assert len(chiamate) == 3
+
+
+@pytest.mark.parametrize("sqlstate", ["40001", "23514", "57014"])
+def test_ripeti_su_stallo_non_ripete_altri_errori_del_database(sqlstate: str) -> None:
+    import asyncio
+
+    from sqlalchemy.exc import DBAPIError
+
+    chiamate, op = _conta([_errore_db(sqlstate)])
+    with pytest.raises(DBAPIError):
+        asyncio.run(sessioni.ripeti_su_stallo(op))  # type: ignore[arg-type]
+    assert len(chiamate) == 1
+
+
+def test_ripeti_su_stallo_non_ripete_errori_di_dominio() -> None:
+    import asyncio
+
+    chiamate, op = _conta([sessioni.SessioneNonValida()])
+    with pytest.raises(sessioni.SessioneNonValida):
+        asyncio.run(sessioni.ripeti_su_stallo(op))  # type: ignore[arg-type]
+    assert len(chiamate) == 1
+
+
+def test_ripeti_su_stallo_si_arrende_dopo_i_tentativi_previsti() -> None:
+    import asyncio
+
+    from sqlalchemy.exc import DBAPIError
+
+    chiamate, op = _conta([_errore_db("40P01")] * (sessioni.TENTATIVI_STALLO + 2))
+    with pytest.raises(DBAPIError):
+        asyncio.run(sessioni.ripeti_su_stallo(op))  # type: ignore[arg-type]
+    assert len(chiamate) == sessioni.TENTATIVI_STALLO
