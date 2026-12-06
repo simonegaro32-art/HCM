@@ -215,6 +215,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Contesto Imposta
+         * @description Seleziona la sede operativa attiva della sessione corrente (hub D/A, REQ-HUB-016). Non amplia i
+         *     permessi: la sede deve stare nell'ambito dell'account; vale solo per questa sessione.
+         */
+        post: operations["me_contesto_imposta"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/email/verification/complete": {
         parameters: {
             query?: never;
@@ -773,6 +794,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sedi Elenco
+         * @description Le sedi nell'ambito dell'attore (solo D e A): mai sedi non assegnate né di altre aziende.
+         */
+        get: operations["sedi_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -927,6 +968,14 @@ export interface components {
             /** Secret */
             secret: string;
         };
+        /** ContestoPubblico */
+        ContestoPubblico: {
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+        };
         /** CreaAccount */
         CreaAccount: {
             /** Display Name */
@@ -986,6 +1035,11 @@ export interface components {
             permission_key: string;
             /** Site Id */
             site_id: string | null;
+        };
+        /** ElencoSedi */
+        ElencoSedi: {
+            /** Items */
+            items: components["schemas"]["SedePubblica"][];
         };
         /** ElencoSessioni */
         ElencoSessioni: {
@@ -1301,6 +1355,8 @@ export interface components {
              * Format: uuid
              */
             account_id: string;
+            /** Context Site Id */
+            context_site_id: string | null;
             /** Display Name */
             display_name: string;
             /** Role */
@@ -1309,6 +1365,15 @@ export interface components {
             session_id: string | null;
             /** Site Ids */
             site_ids: string[];
+            /** Sites */
+            sites: components["schemas"]["SedePubblica"][];
+            /**
+             * Tenant Id
+             * Format: uuid
+             */
+            tenant_id: string;
+            /** Tenant Name */
+            tenant_name: string;
         };
         /**
          * ReimpostazionePassword
@@ -1342,6 +1407,18 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /**
+         * RichiestaContesto
+         * @description Corpo di `POST /me/context`: la sola sede. L'azienda e quella della sessione.
+         */
+        RichiestaContesto: {
+            /**
+             * Site Id
+             * Format: uuid
+             * @description Sede operativa da rendere attiva per la sessione
+             */
+            site_id: string;
         };
         /** RichiestaEmailAvvio */
         RichiestaEmailAvvio: {
@@ -1460,6 +1537,23 @@ export interface components {
              * @enum {string}
              */
             resolution_code: "verificato_nessuna_azione" | "misura_adottata" | "falso_positivo";
+        };
+        /**
+         * SedePubblica
+         * @description Una sede dell'ambito dell'attore (mai di altre aziende).
+         */
+        SedePubblica: {
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Timezone */
+            timezone: string;
         };
         /**
          * SessioneAccount
@@ -2217,6 +2311,77 @@ export interface operations {
             };
             /** @description Credenziali o sfida non valide (risposta uniforme) */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_contesto_imposta: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaContesto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContestoPubblico"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo Direzione e Amministrativo */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Sede non disponibile (anche di altra azienda) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4684,6 +4849,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    sedi_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoSedi"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

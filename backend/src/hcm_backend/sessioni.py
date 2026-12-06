@@ -40,7 +40,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import audit, contesto, identita, osservabilita
+from hcm_backend import audit, contesto, identita, osservabilita, sedi
 from hcm_backend.account import NonAutenticato, NonTrovato, Orologio, adesso_utc
 from hcm_backend.realtime import Sessione
 from hcm_backend.ticket import TicketEmesso, TicketHMAC, derivata
@@ -160,6 +160,12 @@ class ProfiloPubblico(BaseModel):
     display_name: str
     site_ids: list[uuid.UUID]
     session_id: uuid.UUID | None
+    # Hub (W-HUB-016): la sola azienda dell'attore, le sue sedi nell'ambito e la sede attiva della sessione
+    # (None se non scelta o non piu nell'ambito). Mai dati di altre aziende.
+    tenant_id: uuid.UUID  # DEC-40: eccezione nominata (solo uscita, la propria azienda)
+    tenant_name: str
+    sites: list[sedi.SedePubblica]
+    context_site_id: uuid.UUID | None
 
 
 @dataclass(frozen=True)
@@ -564,12 +570,21 @@ class ServizioSessioni:
         async with contesto.transazione_async(self.engine, sessione) as conn:
             attore = await self._valida(conn, sessione)
             riga = (await conn.execute(_PROFILO, {"t": sessione.tenant_id, "a": attore.account_id})).one()
+            nome_org = await sedi.nome_azienda(conn, attore)
+            # U7 (provvisoria): fuori dall'hub D/A niente sedi ne contesto, come `GET T/sites` (403)
+            nell_hub = attore.ruolo in sedi.RUOLI_HUB
+            elenco_sedi = await sedi.sedi_attore(conn, attore) if nell_hub else []
+            sede_attiva = await sedi.contesto_attivo(conn, sessione, attore) if nell_hub else None
         return ProfiloPubblico(
             account_id=attore.account_id,
             role=attore.ruolo,
             display_name=str(riga[0]),
             site_ids=sorted(attore.site_ids, key=str),
             session_id=identita.id_sessione(sessione),
+            tenant_id=attore.tenant_id,
+            tenant_name=nome_org,
+            sites=elenco_sedi,
+            context_site_id=sede_attiva,
         )
 
     async def elenco(self, sessione: Sessione) -> ElencoSessioni:

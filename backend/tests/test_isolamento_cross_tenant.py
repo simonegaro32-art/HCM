@@ -12,6 +12,7 @@ oggi l'API si prova con un autenticatore di prova che vive solo sul server.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
@@ -425,8 +426,21 @@ def test_api_nessun_parametro_o_corpo_dichiara_il_tenant() -> None:
             assert dichiara == ("{tenant_id}" in percorso), f"{percorso}: parametro e segmento non coincidono"
         if "{tenant_id}" in percorso:
             assert percorso.startswith(prefisso) and percorso.count("{tenant_id}") == 1, percorso
+    # DEC-40: eccezione nominata, solo in USCITA. `ProfiloPubblico` (risposta di GET /me) mostra
+    # la propria azienda con `tenant_id` e `tenant_name`; lo schema non deve mai comparire in un
+    # corpo di richiesta o in un parametro.
+    solo_uscita = {"ProfiloPubblico": {"tenant_id", "tenant_name"}}
+    for operazioni in spec["paths"].values():
+        for metodo, op in operazioni.items():
+            if metodo == "parameters":
+                continue
+            ingresso = json.dumps([op.get("requestBody", {}), op.get("parameters", [])])
+            for nome in solo_uscita:
+                riferimento = f'#/components/schemas/{nome}"'
+                assert riferimento not in ingresso, f"{nome}: DEC-40 ammesso solo in uscita"
     for nome, schema in spec.get("components", {}).get("schemas", {}).items():
-        assert not vietati & set(schema.get("properties", {})), f"{nome}: tenant nel corpo"
+        proprieta = set(schema.get("properties", {})) - solo_uscita.get(nome, set())
+        assert not vietati & proprieta, f"{nome}: tenant nel corpo"
 
 
 def test_un_solo_punto_imposta_il_contesto_tenant() -> None:
