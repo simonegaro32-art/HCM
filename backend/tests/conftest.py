@@ -204,4 +204,7 @@ def env(owner_dsn: str, app_dsn: str) -> Iterator[Any]:
         holder["e"] = Env(owner_dsn, app_dsn, client)
         holder["e"].audit.collega(app)  # le prove scrivono anche sul registro reale (W-SEC-009)
         yield holder["e"]
+    from tests.account_ambiente import svuota_rettifiche_di_prova
+
+    svuota_rettifiche_di_prova(owner_dsn)  # il downgrade 0015 rifiuta le rettifiche (PER-064)
     migrate.run(owner_dsn, "downgrade", "base")

@@ -9,7 +9,9 @@ Immutabilita e rettifica (W-HIS-001; REQ-HIS-001, CA-HIS-001-01; BR-HIS-001, PER
 si modifica ne si cancella (privilegi e trigger della migrazione 0015, proprietario compreso, e nessuna
 rotta di modifica). Un errore si corregge con un NUOVO evento `rettifica` che punta all'originale
 (`corrects_event_id`), che resta identico. VALORI PROVVISORI (restrittivi, da confermare dal titolare):
-- solo gli eventi di una `visita` si rettificano (quelli di `account_permessi` sono fatti di sistema);
+- solo gli eventi di una `visita` di tipo `EVENTI_RETTIFICABILI` (orari effettivi, visita completata: PER-027)
+  si rettificano (gli altri eventi, e quelli di `account_permessi`, sono fatti di sistema: 409);
+- before/after della rettifica ammettono solo le chiavi gia presenti nell'evento originale (422 altrimenti);
 - una sola rettifica per evento, mai una rettifica di una rettifica;
 - chiave `operativo.visita.rettificare` (PER-027) sulla sede dell'evento (D con A*, A con C; O mai);
 - motivo obbligatorio; evento di un'altra azienda o di una sede fuori ambito: 404 uniforme;
@@ -73,6 +75,11 @@ TipoAggregato = Literal["account_permessi", "visita"]  # elenco chiuso, come il 
 TIPI_AGGREGATO: tuple[str, ...] = get_args(TipoAggregato)
 TIPO_RETTIFICA = "rettifica"
 AGGREGATI_RETTIFICABILI = ("visita",)
+# VALORI PROVVISORI (PER-027: orari effettivi, riapertura di una visita completata); gemella in 0015
+EVENTI_RETTIFICABILI = ("visita.orari_effettivi", "visita.completata")
+VINCOLO_UNA_RETTIFICA = "operational_history_event_una_rettifica"
+VINCOLO_RETTIFICA_DI_RETTIFICA = "storico_rettifica_di_rettifica"
+VINCOLO_NON_RETTIFICABILE = "storico_evento_non_rettificabile"
 CODICE = r"^[a-z][a-z0-9_.]{2,63}$"
 _VALORE = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,99}$")
 _CHIAVE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -147,6 +154,32 @@ def _verifica_stato(stato: dict[str, str] | None) -> None:
     for chiave, valore in (stato or {}).items():
         if not _CHIAVE.fullmatch(chiave) or not _VALORE.fullmatch(valore):
             raise ValueError("storico: before/after ammette solo codici e id (nessun testo libero)")
+
+
+def _verifica_chiavi_ammesse(originale: dict[str, Any], richiesta: RichiestaRettifica) -> None:
+    """Una rettifica puo ripetere solo le chiavi dell'originale (mai chiavi o dati nuovi dal client)."""
+    ammesse: set[str] = set()
+    for lato in ("before", "after"):
+        contenuto = originale.get(lato)
+        if isinstance(contenuto, dict):
+            ammesse |= set(contenuto)
+    for lato in ("before", "after"):
+        richiesto = getattr(richiesta, lato)
+        if richiesto is not None and not set(richiesto) <= ammesse:
+            raise RichiestaNonValida("chiave_non_ammessa", campo=lato)
+
+
+def _motivo_conflitto(exc: IntegrityError) -> str | None:
+    """Conflitto noto dal codice SQLSTATE e dal nome del vincolo; None se sconosciuto."""
+    sqlstate = getattr(exc.orig, "sqlstate", None)
+    vincolo = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+    if sqlstate == "23505" and vincolo == VINCOLO_UNA_RETTIFICA:
+        return "evento_gia_rettificato"
+    if sqlstate == "23514" and vincolo == VINCOLO_RETTIFICA_DI_RETTIFICA:
+        return "rettifica_non_rettificabile"
+    if sqlstate == "23514" and vincolo == VINCOLO_NON_RETTIFICABILE:
+        return "evento_non_rettificabile"
+    return None
 
 
 async def registra(
@@ -248,7 +281,8 @@ class ServizioStorico:
             originale = (
                 await conn.execute(
                     text(
-                        "SELECT site_id, aggregate_type, aggregate_id, corrects_event_id "
+                        "SELECT site_id, aggregate_type, aggregate_id, event_type, corrects_event_id, "
+                        "before_after_minimal "
                         "FROM operational_history_event WHERE tenant_id = :t AND id = :id"
                     ),
                     {"t": attore.tenant_id, "id": event_id},
@@ -262,8 +296,14 @@ class ServizioStorico:
                     "sede_non_consentita", target=event_id, sedi={originale.site_id}, oggetto=CH_RETTIFICA
                 )
             sedi = {originale.site_id}
-            if originale.aggregate_type not in AGGREGATI_RETTIFICABILI or originale.corrects_event_id:
+            if originale.corrects_event_id:
+                raise ConflittoRisorsa("rettifica_non_rettificabile", target=event_id, sedi=sedi)
+            if (
+                originale.aggregate_type not in AGGREGATI_RETTIFICABILI
+                or originale.event_type not in EVENTI_RETTIFICABILI
+            ):
                 raise ConflittoRisorsa("evento_non_rettificabile", target=event_id, sedi=sedi)
+            _verifica_chiavi_ammesse(originale.before_after_minimal, richiesta)
             try:
                 async with conn.begin_nested():
                     nuovo = await registra(
@@ -279,8 +319,11 @@ class ServizioStorico:
                         reason_code=richiesta.reason_code,
                         corrects_event_id=event_id,
                     )
-            except IntegrityError as exc:  # doppio invio o corsa: una sola rettifica per evento
-                raise ConflittoRisorsa("evento_gia_rettificato", target=event_id, sedi=sedi) from exc
+            except IntegrityError as exc:
+                motivo = _motivo_conflitto(exc)
+                if motivo is None:
+                    raise  # altro vincolo: non e un conflitto noto, non si maschera
+                raise ConflittoRisorsa(motivo, target=event_id, sedi=sedi) from exc
             consentita = evento_audit(
                 attore,
                 A_RETTIFICA,

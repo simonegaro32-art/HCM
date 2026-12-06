@@ -30,9 +30,14 @@ Rettifica (BR-HIS-001: un errore si corregge con un nuovo evento, l'originale no
   rettifica di una rettifica (trigger BEFORE INSERT, che verifica anche l'aggregato 'visita': gli eventi di
   sistema `account_permessi` non si rettificano). VALORI PROVVISORI, da confermare dal titolare.
 
-Rollback: `downgrade` toglie trigger, colonna, vincoli e funzioni di questa migrazione; le righe restano e le
-eventuali rettifiche diventano eventi ordinari (`rettifica.scollegata`, con il motivo) senza il riferimento
-all'originale.
+- solo alcuni eventi di visita si rettificano (elenco chiuso coerente con PER-027: orari effettivi e
+  riapertura di una visita completata; costante `EVENTI_RETTIFICABILI`, controllata dal trigger).
+  VALORI PROVVISORI, da confermare dal titolare.
+
+Rollback (fail closed, PER-064: lo storico non si riscrive nemmeno in migrazione): `downgrade` NON modifica
+alcuna riga e non tocca FORCE RLS. Se esiste anche una sola rettifica fallisce con un errore chiaro e nessuna
+modifica (DDL transazionale); senza rettifiche toglie trigger, colonna, vincoli e funzioni di questa
+migrazione. Per tornare indietro con rettifiche serve una decisione del titolare (procedura W-SEC-008).
 Lo storico di 0014 non va perso. Nessun passo manuale sui volumi esistenti: le righe di 0014 rispettano i
 nuovi vincoli (before/after sono dizionari di stringhe); se una riga esterna non li rispettasse, l'upgrade
 fallisce senza modificare nulla (DDL transazionale).
@@ -55,9 +60,13 @@ depends_on = None
 TABELLA = "operational_history_event"
 FK_RETTIFICA = "tenant_id, corrects_event_id, site_id, aggregate_type, aggregate_id"
 CHIAVE_RETTIFICA = "tenant_id, id, site_id, aggregate_type, aggregate_id"
+# Eventi di visita rettificabili (PER-027: orari effettivi e riapertura di una visita completata).
+# VALORI PROVVISORI; la costante gemella e `storico.EVENTI_RETTIFICABILI` (un test le confronta).
+EVENTI_RETTIFICABILI = ("visita.orari_effettivi", "visita.completata")
 
 
 def upgrade() -> None:
+    elenco = ", ".join(f"'{e}'" for e in EVENTI_RETTIFICABILI)
     # 1. privilegi: si riparte da zero (0005 darebbe DML completo alle tabelle future)
     op.execute(f"REVOKE ALL ON {TABELLA} FROM hcm_runtime")
     op.execute(f"REVOKE ALL ON {TABELLA} FROM hcm_maintenance")
@@ -89,13 +98,16 @@ def upgrade() -> None:
     )
 
     # 3. forma interna di before_after_minimal: before e after assenti, null o oggetti piatti di stringhe
+    # Modalita strict e senza `silent`: nessun errore soppresso, quindi nessun NULL che farebbe passare il
+    # CHECK (before o after null); i valori interni si esaminano solo se before/after sono oggetti.
     op.execute(
         f"""
         ALTER TABLE {TABELLA} ADD CONSTRAINT operational_history_event_forma_piatta CHECK (
-            NOT jsonb_path_exists(before_after_minimal,
-                '$.* ? (@.type() != "object" && @.type() != "null")')
-            AND NOT jsonb_path_exists(before_after_minimal, 'strict $.*.* ? (@.type() != "string")',
-                '{{}}'::jsonb, true)
+            jsonb_typeof(before_after_minimal) = 'object'
+            AND NOT jsonb_path_exists(before_after_minimal,
+                'strict $.* ? (@.type() != "object" && @.type() != "null")')
+            AND NOT jsonb_path_exists(before_after_minimal,
+                'strict $.* ? (@.type() == "object").* ? (@.type() != "string")')
         )
         """
     )
@@ -125,13 +137,23 @@ def upgrade() -> None:
         f"""
         CREATE FUNCTION storico_operativo_rettifica_valida() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
-            -- l'originale e di una visita e non e a sua volta una rettifica (stessa azienda: FK composta)
+            -- l'originale non e a sua volta una rettifica (stessa azienda: FK composta)
+            IF EXISTS (
+                SELECT 1 FROM {TABELLA} o
+                WHERE o.tenant_id = NEW.tenant_id AND o.id = NEW.corrects_event_id
+                  AND o.corrects_event_id IS NOT NULL
+            ) THEN
+                RAISE EXCEPTION 'storico operativo: una rettifica non si rettifica'
+                    USING ERRCODE = '23514', CONSTRAINT = 'storico_rettifica_di_rettifica';
+            END IF;
+            -- l'originale e di una visita e di un tipo rettificabile (elenco chiuso)
             IF NOT EXISTS (
                 SELECT 1 FROM {TABELLA} o
                 WHERE o.tenant_id = NEW.tenant_id AND o.id = NEW.corrects_event_id
-                  AND o.aggregate_type = 'visita' AND o.corrects_event_id IS NULL
+                  AND o.aggregate_type = 'visita' AND o.event_type IN ({elenco})
             ) THEN
-                RAISE EXCEPTION 'storico operativo: l''evento non e rettificabile' USING ERRCODE = '23514';
+                RAISE EXCEPTION 'storico operativo: l''evento non e rettificabile'
+                    USING ERRCODE = '23514', CONSTRAINT = 'storico_evento_non_rettificabile';
             END IF;
             RETURN NEW;
         END
@@ -146,17 +168,32 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # I trigger di immutabilita cadono per primi: il rollback e un'operazione del proprietario. Le rettifiche
-    # diventano eventi ordinari `rettifica.scollegata` (il codice `rettifica` e riservato alle rettifiche e il
-    # riferimento all'originale sta per sparire): cosi una risalita non trova righe incoerenti.
+    # Fail closed (PER-064): nessuna riga dello storico viene riscritta. Con FORCE RLS anche il proprietario
+    # vede solo l'azienda del contesto: si esamina ogni azienda (come 0013) senza togliere FORCE.
+    op.execute(
+        """
+        DO $$
+        DECLARE v_t uuid; v_n bigint; v_tot bigint := 0;
+        BEGIN
+            FOR v_t IN SELECT id FROM public.tenant LOOP
+                PERFORM set_config('hcm.tenant_id', v_t::text, true);
+                SELECT count(*) INTO v_n FROM public.operational_history_event
+                    WHERE corrects_event_id IS NOT NULL;
+                v_tot := v_tot + v_n;
+            END LOOP;
+            PERFORM set_config('hcm.tenant_id', '', true);
+            IF v_tot > 0 THEN
+                RAISE EXCEPTION 'downgrade 0015 rifiutato: esistono % rettifiche nello storico operativo; '
+                    'lo storico non si riscrive (PER-064). Nessuna modifica eseguita.', v_tot
+                    USING ERRCODE = '55000';
+            END IF;
+        END
+        $$
+        """
+    )
     for suffisso in ("no_update", "no_delete", "no_truncate"):
         op.execute(f"DROP TRIGGER {TABELLA}_{suffisso} ON {TABELLA}")
     op.execute(f"ALTER TABLE {TABELLA} DROP CONSTRAINT operational_history_event_rettifica_coerente")
-    op.execute(f"ALTER TABLE {TABELLA} NO FORCE ROW LEVEL SECURITY")  # il proprietario vede ogni azienda
-    op.execute(
-        f"UPDATE {TABELLA} SET event_type = 'rettifica.scollegata' WHERE corrects_event_id IS NOT NULL"
-    )
-    op.execute(f"ALTER TABLE {TABELLA} FORCE ROW LEVEL SECURITY")
     op.execute(f"DROP TRIGGER {TABELLA}_rettifica_valida ON {TABELLA}")
     op.execute("DROP FUNCTION storico_operativo_rettifica_valida()")
     op.execute(f"DROP INDEX {TABELLA}_una_rettifica")

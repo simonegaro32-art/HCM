@@ -20,16 +20,25 @@ from tests.test_storico_api import (
     audit_di,
     conta,
     eccezioni,
-    semina_visita,
     storico_di,
     url_storico,
+)
+from tests.test_storico_api import (
+    semina_visita as _semina,
 )
 
 pytestmark = pytest.mark.db
 D, A, O = identita.DIREZIONE, identita.AMMINISTRATIVO, identita.OPERATORE  # noqa: E741
 CH = "operativo.visita.rettificare"
 MOTIVO = "errore_di_registrazione"
+RETTIFICABILE = "visita.orari_effettivi"  # PER-027: elenco chiuso (storico.EVENTI_RETTIFICABILI)
 CORPO: dict[str, Any] = {"reason_code": MOTIVO, "before": {"slot": "s2"}, "after": {"slot": "s1"}}
+
+
+def semina_visita(
+    env: Env, az: Azienda, sede: uuid.UUID, attore: uuid.UUID, n: int = 1, evento: str = RETTIFICABILE
+) -> list[uuid.UUID]:
+    return _semina(env, az, sede, attore, n, evento)
 
 
 @pytest.fixture(autouse=True)
@@ -138,13 +147,13 @@ def test_rettifica_negata_a_operatore_e_ad_amministrativo_senza_la_chiave(env: E
     ok = rettifica(env, az, ha, ev)
     assert ok.status_code == 201, ok.text
 
-    # A con deny sulla chiave: negato (403 o 404 uniforme come sede non consentita), nessun nuovo evento
+    # A con deny sulla chiave: negato (404 uniforme come sede non consentita, H4), nessun nuovo evento
     (altro,) = semina_visita(env, az, az.s1, direttore)
     deny = {"permission_key": CH, "site_id": None, "effect": "deny"}
     assert eccezioni(env, az, hd, amministrativo, [deny]).status_code == 200
     ha2 = env.intestazioni(az, amministrativo)
     r = rettifica(env, az, ha2, altro)
-    assert r.status_code in (403, 404)
+    assert r.status_code == 404
     assert conta(env, az, "operational_history_event", "corrects_event_id = %s", altro) == 0
 
 
@@ -224,6 +233,8 @@ def test_eventi_di_sistema_rettifica_di_rettifica_e_doppio_invio_409(env: Env) -
         {"reason_code": MOTIVO},  # nessuno fra before e after
         {"reason_code": MOTIVO, "after": {"nome": "Mario Rossi"}},  # testo libero nel valore
         {"reason_code": MOTIVO, "after": {"slot": {"annidato": "x"}}},  # non piatto
+        {"reason_code": MOTIVO, "after": {"nome": "s1"}},  # chiave non presente nell'originale
+        {"reason_code": MOTIVO, "before": {"slot": "s1", "extra": "s2"}},  # una chiave in piu
         {
             "reason_code": MOTIVO,
             "after": {"slot": "s1"},
@@ -256,3 +267,40 @@ def test_la_lettura_mostra_la_rettifica_senza_nascondere_l_originale(env: Env) -
     assert len(voci) == 2 and {v["corrects_event_id"] for v in voci} == {None, str(ev)}
     assert storico_di(env, az, hd, event_type="rettifica").json()["items"][0]["corrects_event_id"] == str(ev)
     assert audit_di(env, az, hd).status_code == 200  # l'audit di sicurezza e separato e resta leggibile
+
+
+def test_evento_di_visita_di_altro_tipo_non_si_rettifica_409(env: Env) -> None:
+    az = env.azienda()
+    direttore, hd = env.utente(az, D, [az.s1])
+    (spostata,) = semina_visita(env, az, az.s1, direttore, evento="visita.spostata")
+    r = rettifica(env, az, hd, spostata)
+    assert r.status_code == 409
+    assert conta(env, az, "operational_history_event", "event_type = 'rettifica'") == 0
+    for tipo in ("visita.orari_effettivi", "visita.completata"):  # positivi
+        (ok,) = semina_visita(env, az, az.s1, direttore, evento=tipo)
+        assert rettifica(env, az, hd, ok).status_code == 201
+    assert conta(env, az, "operational_history_event", "event_type = 'rettifica'") == 2
+
+
+def test_chiavi_della_rettifica_solo_quelle_dell_originale(env: Env) -> None:
+    az = env.azienda()
+    direttore, hd = env.utente(az, D, [az.s1])
+    (ev,) = semina_visita(env, az, az.s1, direttore)
+    r = rettifica(env, az, hd, ev, {"reason_code": MOTIVO, "after": {"nome": "s1"}})
+    assert r.status_code == 422
+    assert conta(env, az, "operational_history_event", "event_type = 'rettifica'") == 0
+    ok = rettifica(env, az, hd, ev, {"reason_code": MOTIVO, "after": {"slot": "s3"}})  # positivo
+    assert ok.status_code == 201
+
+
+def test_json_malformato_riceve_422_prima_del_controllo_di_ruolo(env: Env) -> None:
+    """Limite noto (come W-SEC-009): il parsing del JSON precede la dipendenza di ruolo."""
+    az = env.azienda()
+    direttore, _ = env.utente(az, D, [az.s1])
+    _, ho = env.utente(az, O, [az.s1])
+    (ev,) = semina_visita(env, az, az.s1, direttore)
+    r = env.client.post(
+        url_rettifica(az, ev), headers={**ho, "content-type": "application/json"}, content="{non json"
+    )
+    assert r.status_code == 422
+    assert conta(env, az, "operational_history_event", "event_type = 'rettifica'") == 0

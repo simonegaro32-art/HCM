@@ -16,7 +16,7 @@ import psycopg
 import pytest
 
 from hcm_backend import migrate, storico
-from tests.account_ambiente import azienda_nuova, inserisci
+from tests.account_ambiente import azienda_nuova, inserisci, svuota_rettifiche_di_prova
 
 pytestmark = pytest.mark.db
 TABELLA = "operational_history_event"
@@ -27,12 +27,14 @@ INS = (
     "VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s) RETURNING id"
 )
 MOTIVO = "errore_di_registrazione"
+RETTIFICABILE = "visita.orari_effettivi"
 
 
 @pytest.fixture(scope="module")
 def schema(owner_dsn: str) -> Iterator[str]:
     migrate.run(owner_dsn, "upgrade", "head")
     yield owner_dsn
+    svuota_rettifiche_di_prova(owner_dsn)  # il downgrade 0015 rifiuta le rettifiche (PER-064)
     migrate.run(owner_dsn, "downgrade", "base")
 
 
@@ -52,7 +54,7 @@ def evento(
     *,
     tipo: str = "visita",
     aggregato: uuid.UUID | None = None,
-    nome: str = "visita.spostata",
+    nome: str = RETTIFICABILE,
     contenuto: dict[str, Any] | None = None,
     motivo: str | None = None,
     corregge: uuid.UUID | None = None,
@@ -155,7 +157,7 @@ def test_immutabilita_per_il_runtime_e_per_il_proprietario(schema: str, app_dsn:
     with come(schema, a.id) as c:
         assert c.execute(f"SELECT count(*), min(event_type) FROM {TABELLA}").fetchone() == (  # noqa: S608
             1,
-            "visita.spostata",
+            RETTIFICABILE,
         )
 
 
@@ -169,12 +171,25 @@ def test_immutabilita_per_il_runtime_e_per_il_proprietario(schema: str, app_dsn:
         {"before": {"k": ["x"]}},  # array
         {"before": "testo"},  # non un oggetto
         {"after": ["x"]},  # array al posto dell'oggetto
+        {"after": None, "before": {"x": 1}},  # lato null: l'altro lato va comunque controllato
+        {"after": {"x": 1}, "before": None},
+        {"after": None, "before": {"x": ["1"]}},
+        {"after": None, "before": {"x": None}},
+        {"before": None, "after": {"x": {"y": "z"}}},
     ],
 )
 def test_forma_piatta_di_before_after(schema: str, app_dsn: str, contenuto: dict[str, Any]) -> None:
     a = azienda_nuova(schema)
     ua = inserisci(schema, a, "direzione", [a.s1])
-    for valido in ({}, {"before": {"k": "v"}, "after": None}, {"after": {"k": "v", "j": "w"}}):
+    validi: tuple[dict[str, Any], ...] = (
+        {},
+        {"before": {"k": "v"}, "after": None},
+        {"after": {"k": "v", "j": "w"}},
+        {"before": None, "after": None},
+        {"before": None, "after": {"k": "v"}},
+        {"before": {}, "after": {}},
+    )
+    for valido in validi:
         evento(app_dsn, a.id, a.s1, ua, contenuto=valido)  # positivi
     with pytest.raises(psycopg.errors.CheckViolation):
         evento(app_dsn, a.id, a.s1, ua, contenuto=contenuto)
@@ -257,11 +272,63 @@ def test_rettifica_non_attraversa_le_aziende(schema: str, app_dsn: str) -> None:
     rettifica(app_dsn, b.id, ev_b, ub)  # positivo: B rettifica il proprio
 
 
-def test_downgrade_e_risalita_con_righe(schema: str, app_dsn: str) -> None:
+def test_costante_degli_eventi_rettificabili_coincide_con_il_trigger(schema: str) -> None:
+    assert storico.EVENTI_RETTIFICABILI == versione_0015().EVENTI_RETTIFICABILI
+    with come(schema) as c:
+        r = c.execute(
+            "SELECT prosrc FROM pg_proc WHERE proname = 'storico_operativo_rettifica_valida'"
+        ).fetchone()
+    assert r is not None
+    assert all(f"'{tipo}'" in r[0] for tipo in storico.EVENTI_RETTIFICABILI)
+
+
+def versione_0015() -> Any:
+    import importlib
+
+    return importlib.import_module("hcm_backend.migrations.versions.0015_storico_immutabile")
+
+
+def test_solo_eventi_di_visita_dell_elenco_chiuso_si_rettificano(schema: str, app_dsn: str) -> None:
+    a = azienda_nuova(schema)
+    ua = inserisci(schema, a, "direzione", [a.s1])
+    for tipo in storico.EVENTI_RETTIFICABILI:  # positivi
+        rettifica(app_dsn, a.id, evento(app_dsn, a.id, a.s1, ua, nome=tipo), ua)
+    altro = evento(app_dsn, a.id, a.s1, ua, nome="visita.spostata")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        rettifica(app_dsn, a.id, altro, ua)
+
+
+def test_downgrade_con_rettifiche_e_rifiutato_senza_modifiche(schema: str, app_dsn: str) -> None:
     a = azienda_nuova(schema)
     ua = inserisci(schema, a, "direzione", [a.s1])
     originale = evento(app_dsn, a.id, a.s1, ua)
     nuova = rettifica(app_dsn, a.id, originale, ua)
+    with pytest.raises(Exception, match="rettifiche"):
+        migrate.run(schema, "downgrade", "0014")
+    with come(schema, a.id) as c:
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0015",)
+        assert c.execute(
+            f"SELECT id, event_type, corrects_event_id FROM {TABELLA} "  # noqa: S608
+            "WHERE id IN (%s, %s) ORDER BY occurred_at",
+            (originale, nuova),
+        ).fetchall() == [(originale, RETTIFICABILE, None), (nuova, "rettifica", originale)]
+        assert forza_rls(c)
+        assert c.execute(
+            "SELECT count(*) FROM pg_trigger WHERE tgrelid = %s::regclass AND tgname LIKE %s",
+            (TABELLA, f"{TABELLA}_no_%"),
+        ).fetchone() == (3,)
+
+
+def forza_rls(c: psycopg.Connection[Any]) -> bool:
+    r = c.execute("SELECT relforcerowsecurity FROM pg_class WHERE oid = %s::regclass", (TABELLA,)).fetchone()
+    return bool(r and r[0])
+
+
+def test_downgrade_senza_rettifiche_e_risalita(schema: str, app_dsn: str) -> None:
+    svuota_rettifiche_di_prova(schema)  # rettifiche sintetiche dei test precedenti
+    a = azienda_nuova(schema)
+    ua = inserisci(schema, a, "direzione", [a.s1])
+    originale = evento(app_dsn, a.id, a.s1, ua)
     migrate.run(schema, "downgrade", "0014")
     with come(schema, a.id) as c:
         assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0014",)
@@ -270,17 +337,19 @@ def test_downgrade_e_risalita_con_righe(schema: str, app_dsn: str) -> None:
             "WHERE attrelid = %s::regclass AND attname = 'corrects_event_id'",
             (TABELLA,),
         ).fetchone() == (0,)
-        assert c.execute(  # le righe restano, la rettifica diventa un evento ordinario
-            f"SELECT event_type FROM {TABELLA} WHERE id IN (%s, %s) ORDER BY event_type",  # noqa: S608
-            (originale, nuova),
-        ).fetchall() == [("rettifica.scollegata",), ("visita.spostata",)]
+        assert c.execute(  # le righe restano identiche
+            f"SELECT event_type FROM {TABELLA} WHERE id = %s",  # noqa: S608
+            (originale,),
+        ).fetchall() == [(RETTIFICABILE,)]
+        assert forza_rls(c)  # FORCE RLS mai disattivato
         assert c.execute(
             "SELECT count(*) FROM pg_proc WHERE proname LIKE 'storico_operativo_%'"
         ).fetchone() == (0,)
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
         assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0015",)
-        assert c.execute(f"SELECT count(*) FROM {TABELLA}").fetchone() == (2,)  # noqa: S608
+        assert c.execute(f"SELECT count(*) FROM {TABELLA}").fetchone() == (1,)  # noqa: S608
+        assert forza_rls(c)
     with come(schema, a.id) as c, pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
         c.execute(f"DELETE FROM {TABELLA}")  # noqa: S608
     evento(app_dsn, a.id, a.s1, ua)  # dopo la risalita lo storico funziona di nuovo
