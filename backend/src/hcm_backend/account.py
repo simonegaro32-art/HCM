@@ -808,7 +808,7 @@ class ServizioAccount:
         (W-SEC-001): riassegnarla non le fa rivivere. I `deny` NON si revocano: sono restrizioni e restano
         attivi, cosi riassegnare la sede non cancella un limite imposto dalla Direzione (scelta piu
         restrittiva del piano: il D puo toglierli con la sostituzione dell'insieme). Gli eventi si registrano
-        dopo il commit."""
+        nella stessa transazione, dal chiamante (W-SEC-009)."""
         parametri = {
             "actor": attore.account_id,
             "t": attore.tenant_id,

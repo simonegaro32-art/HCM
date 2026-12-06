@@ -20,8 +20,9 @@ stato), poi attore e bersaglio si rileggono (le sedi commesse durante l'attesa c
 sessioni parte nella stessa transazione, con `revoked_reason = 'admin'` e `revoked_by` = attore.
 Il rinnovo del refresh blocca la riga della sessione (`FOR UPDATE`): o vince la revoca (il rinnovo riceve
 il 401 uniforme) o vince il rinnovo (la revoca poi chiude la sessione ruotata). `auth_revision` non
-cambia: gli altri ticket dell'account, cioe le altre sessioni, restano validi. Dopo il commit: audit, poi
-notifica (chiusura dei WebSocket qui e, via `hcm.revoche`, sulle altre repliche).
+cambia: gli altri ticket dell'account, cioe le altre sessioni, restano validi. L'audit e scritto nella
+stessa transazione (W-SEC-009); dopo il commit, una sola volta,
+la notifica (chiusura dei WebSocket qui e, via `hcm.revoche`, sulle altre repliche).
 
 Risposte: 404 uniforme per account assente, fuori ambito, non gestibile o di un altro tenant e per sessione
 di un altro account, scaduta, gia chiusa o decaduta (si elencano solo le attive); 403 per ruolo, auto,

@@ -841,7 +841,10 @@ def test_audit_e_log_senza_credenziali_codici_token_username_o_origine(
         segreti.append(codice)
         con_servizio(banco, lambda s: s.verifica_totp(sfida_totp.token, codice, ORIGINE))
     fuori = capfd.readouterr()
-    tracce = repr(log) + caplog.text + fuori.out + fuori.err + repr(banco.audit.eventi)
+    # W-SEC-009: anche le righe scritte davvero nel registro di sicurezza (tutte le colonne)
+    righe_db = leggi(banco.owner, az, "SELECT * FROM security_audit_event ORDER BY occurred_at")
+    assert len(righe_db) == len(banco.audit.eventi) > 0
+    tracce = repr(log) + caplog.text + fuori.out + fuori.err + repr(banco.audit.eventi) + repr(righe_db)
     for segreto_prova in segreti:
         assert segreto_prova not in tracce, f"compare nei log o nell'audit: {segreto_prova[:6]}..."
     assert "$argon2" not in tracce and "clara" not in tracce and "dario" not in tracce
