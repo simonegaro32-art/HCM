@@ -49,6 +49,7 @@ from hcm_backend import (
     permessi_servizio,
     realtime,
     sessioni,
+    sessioni_altrui,
     totp,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
@@ -69,6 +70,9 @@ AZIONI_AUDIT = {
     "permessi_lettura": permessi_servizio.A_LETTURA,
     "permessi_eccezioni_sostituisci": permessi_servizio.A_ECCEZIONI,
     "permessi_deleghe_sostituisci": permessi_servizio.A_DELEGHE,
+    "sessioni_account_elenco": sessioni_altrui.A_ELENCO,
+    "sessioni_account_revoca": sessioni_altrui.A_REVOCA,
+    "sessioni_account_revoca_tutte": sessioni_altrui.A_REVOCA_TUTTE,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -301,6 +305,11 @@ def create_app(
         return Health(status="ok", version=__version__)
 
     servizio_sessioni = servizio_auth.sessioni if servizio_auth is not None else None
+    servizio_altrui = (
+        sessioni_altrui.ServizioSessioniAltrui(servizio_account, servizio_sessioni)
+        if servizio_account is not None and servizio_sessioni is not None
+        else None
+    )
 
     def modalita_web(request: Request) -> bool:
         """Client web (cookie HttpOnly) se dichiara `X-HCM-Client: web`; altrimenti Bearer (Android, API)."""
@@ -794,6 +803,54 @@ def create_app(
             await rivaluta_ws(sessione, account_id)
         return esito.vista
 
+    # --- Sessioni di altri account (W-SEC-006; solo D e A, chiavi sessioni.*.gestire) ---
+
+    def altrui_o_503() -> sessioni_altrui.ServizioSessioniAltrui:
+        if servizio_altrui is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_altrui
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/sessions",
+        response_model=sessioni_altrui.ElencoSessioniAccount,
+        tags=["sessioni"],
+        operation_id="sessioni_account_elenco",
+        responses=ERRORI_LETTURA,
+    )
+    async def sessioni_account_elenco(
+        account_id: uuid.UUID, sessione: realtime.Sessione = identita_tenant
+    ) -> sessioni_altrui.ElencoSessioniAccount:
+        """Sessioni attive di un altro account gestibile (famiglia di sistema, attivita), senza segreti."""
+        return await altrui_o_503().elenca(sessione, account_id)
+
+    @app.delete(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/sessions/{session_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["sessioni"],
+        operation_id="sessioni_account_revoca",
+        responses=ERRORI_LETTURA,
+    )
+    async def sessioni_account_revoca(
+        account_id: uuid.UUID, session_id: uuid.UUID, sessione: realtime.Sessione = identita_tenant
+    ) -> Response:
+        """Revoca una sessione di un altro account; le altre sessioni dello stesso account continuano.
+        Sessione di un altro account, scaduta o gia chiusa: 404 uniforme. Niente If-Match."""
+        await altrui_o_503().revoca(sessione, account_id, session_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/sessions/revoke-all",
+        response_model=sessioni.Revocate,
+        tags=["sessioni"],
+        operation_id="sessioni_account_revoca_tutte",
+        responses=ERRORI_LETTURA,
+    )
+    async def sessioni_account_revoca_tutte(
+        account_id: uuid.UUID, sessione: realtime.Sessione = identita_tenant
+    ) -> sessioni.Revocate:
+        """Revoca tutte le sessioni attive di un altro account: risposta con il numero di sessioni chiuse."""
+        return await altrui_o_503().revoca_tutte(sessione, account_id)
+
     # --- Accesso (W-SEC-003; HCM-08 API-006; DEC-35). `POST /auth/login` e la sola rotta con un campo
     # d'azienda (`company_code` nel corpo, risolto lato server). Le altre non hanno parametri d'azienda: la
     # ricavano dalla sfida (titolo opaco emesso e autenticato dal server) o dal ticket.
@@ -805,6 +862,11 @@ def create_app(
 
     def origine_di(request: Request) -> str:
         return request.client.host if request.client else ""
+
+    def dispositivo_di(request: Request) -> str:
+        """Etichetta del dispositivo (W-SEC-006): solo la famiglia del sistema operativo, da un vocabolario
+        fisso. Lo User-Agent grezzo non si salva, non si espone e non si scrive nei log."""
+        return sessioni.etichetta_dispositivo(request.headers.get("user-agent"))
 
     def sessione_me(
         request: Request, authorization: Annotated[str | None, Header()] = None
@@ -903,7 +965,12 @@ def create_app(
         if web:
             controlla_origine(request)
         esito = await auth_o_503().accedi(
-            dati.company_code, dati.username, dati.password, origine_di(request), "web" if web else "android"
+            dati.company_code,
+            dati.username,
+            dati.password,
+            origine_di(request),
+            "web" if web else "android",
+            dispositivo_di(request),
         )
         return esito_pubblico(request, response, esito)
 
@@ -922,7 +989,11 @@ def create_app(
         if web:
             controlla_origine(request)
         esito = await auth_o_503().verifica_totp(
-            dati.challenge, dati.code, origine_di(request), "web" if web else "android"
+            dati.challenge,
+            dati.code,
+            origine_di(request),
+            "web" if web else "android",
+            dispositivo_di(request),
         )
         return esito_pubblico(request, response, esito)
 
@@ -942,7 +1013,7 @@ def create_app(
         if web:
             controlla_origine(request)
         esito = await auth_o_503().cambio_iniziale(
-            dati.challenge, dati.new_password, "web" if web else "android"
+            dati.challenge, dati.new_password, "web" if web else "android", dispositivo_di(request)
         )
         return esito_pubblico(request, response, esito)
 
