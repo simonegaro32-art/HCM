@@ -475,7 +475,7 @@ class ServizioAutenticazione:
                 ).first()
         except Exception as exc:  # il controllo non deve mai cambiare la risposta (429)
             audit.segnala_scrittura_fallita(exc)
-            return
+            gia = None  # nel dubbio l'evento si scrive comunque (meglio un duplicato di una prova mancante)
         if gia is None:
             await self._audit(azione, "negato", tenant_id, account_id, "troppi_tentativi", verificato=False,
                               client=client)  # fmt: skip

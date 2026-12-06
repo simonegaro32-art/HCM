@@ -11,7 +11,7 @@ Regole (VALORI PROVVISORI, da confermare dal titolare; soglie da calibrare, TBD-
 - `permessi_modificati` (informativa): ogni cambio RIUSCITO di eccezioni o deleghe (D2), raggruppato per
   account bersaglio e ora.
 - `accessi_negati_ripetuti` (media): 10 negazioni di uno stesso attore verificato in 15 minuti.
-- `login_falliti_ripetuti` (media): 20 accessi o verifiche del secondo fattore falliti sullo stesso account in
+- `login_falliti_ripetuti` (media): 10 accessi o verifiche del secondo fattore falliti sullo stesso account in
   15 minuti.
 
 Raggruppamento dei duplicati: un avviso per regola, soggetto e ora (`dedup_key`); gli eventi successivi dello
@@ -34,7 +34,7 @@ if TYPE_CHECKING:  # nessuna importazione a runtime: `audit` importa questo modu
 
 FINESTRA = timedelta(minutes=15)
 SOGLIA_NEGATI = 10
-SOGLIA_LOGIN = 20
+SOGLIA_LOGIN = 10  # il limitatore per username lascia passare ~13 fallimenti in 15 minuti (TBD-22)
 NEGAZIONI_CRITICHE = frozenset(
     {"auto_escalation", "non_delegabile", "eccezione_non_ammessa", "deny_non_ammesso"}
 )
@@ -117,6 +117,10 @@ async def valuta(
         if negati >= SOGLIA_NEGATI:
             await _crea(conn, evento, evento_id, ACCESSI_NEGATI, "media", attore)
     if soggetto is not None and evento.action_code in AZIONI_ACCESSO:
+        if evento.reason_code == "troppi_tentativi":
+            # Il limitatore lascia passare pochi fallimenti veri e `troppi_tentativi` e unico per
+            # finestra (D8): il primo rifiuto per limitazione su un account noto e gia una raffica.
+            await _crea(conn, evento, evento_id, LOGIN_FALLITI, "media", soggetto)
         falliti = (
             await conn.execute(
                 _CONTA_LOGIN,

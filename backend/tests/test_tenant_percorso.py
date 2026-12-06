@@ -182,6 +182,9 @@ def test_ogni_rotta_con_tenant_usa_la_dipendenza_unica(env: Env) -> None:
                 interne = [x.call.__name__ for x in d.dependencies if x.call is not None]
                 assert interne == ["sessione_tenant"], (rotta.path, interne)
                 assert not d.path_params, rotta.path
+                # il controllo non legge query, header ne corpo: solo il confronto del tenant
+                assert not d.query_params and not d.header_params and not d.body_params, rotta.path
+                assert not d.cookie_params, rotta.path
         # Nessun parametro del gestore e chiamato tenant_id: solo la dipendenza lo dichiara.
         propri = {p.name for p in rotta.dependant.path_params}
         assert "tenant_id" not in propri, rotta.path

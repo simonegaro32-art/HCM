@@ -151,6 +151,10 @@ def upgrade() -> None:
         "(tenant_id, subject_account_ref, action_code, occurred_at) WHERE subject_account_ref IS NOT NULL"
     )
     op.execute(
+        "CREATE INDEX security_audit_event_limitati_idx ON security_audit_event "
+        "(tenant_id, action_code, occurred_at) WHERE reason_code = 'troppi_tentativi'"
+    )
+    op.execute(
         "CREATE UNIQUE INDEX security_alert_dedup_aperto ON security_alert "
         "(tenant_id, rule_code, dedup_key) WHERE state = 'aperto'"
     )

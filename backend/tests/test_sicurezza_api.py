@@ -424,7 +424,7 @@ def test_la_finestra_di_15_minuti_non_conta_gli_eventi_vecchi(env: Env) -> None:
     assert len(conta_avvisi(env, az, "accessi_negati_ripetuti")) == 1, "10 recenti: si"
 
 
-def test_soglia_login_falliti_diciannove_no_venti_si_per_account(env: Env) -> None:
+def test_soglia_login_falliti_nove_no_dieci_si_per_account(env: Env) -> None:
     az = env.azienda()
     bersaglio, _ = env.utente(az, O, [az.s1])
     altro, _ = env.utente(az, O, [az.s1])
@@ -435,9 +435,9 @@ def test_soglia_login_falliti_diciannove_no_venti_si_per_account(env: Env) -> No
             attore_verificato=False,
         )  # fmt: skip
 
-    for _ in range(19):
+    for _ in range(9):
         scrivi(env, fallito(bersaglio))
-    assert conta_avvisi(env, az, "login_falliti_ripetuti") == [], "19 falliti: nessun alert"
+    assert conta_avvisi(env, az, "login_falliti_ripetuti") == [], "9 falliti: nessun alert"
     scrivi(env, fallito(altro))
     assert conta_avvisi(env, az, "login_falliti_ripetuti") == [], "un altro account non somma"
     scrivi(env, fallito(bersaglio))
@@ -451,7 +451,7 @@ def test_soglia_login_falliti_diciannove_no_venti_si_per_account(env: Env) -> No
     assert [r for r in conta_avvisi(env, az, "login_falliti_ripetuti") if r[2] == migliore] == []
     # fuori finestra
     vecchio, _ = env.utente(az, O, [az.s1])
-    semina_vecchi(env, az, 19, vecchio, "auth.login", minuti_fa=40)
+    semina_vecchi(env, az, 9, vecchio, "auth.login", minuti_fa=40)
     scrivi(env, fallito(vecchio))
     assert [r for r in conta_avvisi(env, az, "login_falliti_ripetuti") if r[2] == vecchio] == []
 
@@ -623,6 +623,30 @@ def test_a_e_o_con_query_o_corpo_malformati_ricevono_403_con_audit_e_la_d_il_422
     for q in malformate:
         assert env.client.get(url_audit(az), headers=hd, params=q).status_code == 422, q
     assert env.client.get(url_audit(az), headers=hd, params=periodo()).status_code == 200
+
+
+def test_corpo_non_json_sulla_risoluzione_e_422_anche_per_a_e_o_residuo_dichiarato(env: Env) -> None:
+    """Un corpo che non e JSON (`{`) e rifiutato da FastAPI PRIMA delle dipendenze: A e O ricevono 422 senza
+    audit, non 403. Residuo dichiarato (rimedio: leggere il corpo grezzo e validarlo nel servizio, ma si
+    perderebbe lo schema del corpo nel contratto OpenAPI). Nessuna riga e nessun dato letto."""
+    az = env.azienda()
+    _, hd = env.utente(az, D, [az.s1, az.s2])
+    a, ha = env.utente(az, A, [az.s1])
+    intestazioni = {"Content-Type": "application/json"}
+    for h in (ha, hd):
+        r = env.client.post(
+            url_avvisi(az, uuid.uuid4(), "resolve"), headers={**h, **intestazioni}, content="{"
+        )
+        assert r.status_code == 422, r.text
+        assert r.json()["code"] == "richiesta_non_valida"
+    assert riga(env.owner, az, "SELECT count(*) FROM security_audit_event WHERE actor_ref = %s", a) == (0,), (
+        "nessun audit per il corpo non JSON di A (residuo)"
+    )
+    # controllo positivo: con un corpo JSON valido A riceve il 403 e l'audit
+    r = env.client.post(
+        url_avvisi(az, uuid.uuid4(), "resolve"), headers=ha, json={"resolution_code": "falso_positivo"}
+    )
+    assert r.status_code == 403
 
 
 def test_la_ricerca_per_attore_registra_l_account_cercato_come_bersaglio(env: Env) -> None:
