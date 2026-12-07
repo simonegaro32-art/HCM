@@ -359,6 +359,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sync/handshake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Sync Handshake
+         * @description Handshake di sincronizzazione (O, Android): stato del titolo offline presentato e nuovi titoli,
+         *     uno per sede nell'ambito, solo se sessione, account, azienda e dispositivo sono validi. Un titolo
+         *     scaduto o revocato non si riattiva mai: ne nasce uno nuovo. L'azienda e quella della sessione.
+         */
+        post: operations["me_sync_handshake"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/totp/activate": {
         parameters: {
             query?: never;
@@ -1096,6 +1118,28 @@ export interface components {
             /** Ticket Expires At */
             ticket_expires_at?: string | null;
         };
+        /** EsitoHandshake */
+        EsitoHandshake: {
+            /** Device Revoked */
+            device_revoked: boolean;
+            /** Grants */
+            grants: components["schemas"]["TitoloPubblico"][];
+            /** Offline Grant Expires At */
+            offline_grant_expires_at: string | null;
+            /**
+             * Presented Grant Status
+             * @description Stato del titolo presentato AL MOMENTO DELLA PRESENTAZIONE (ora del server). Un titolo `valido` viene comunque sostituito, nella stessa risposta, dai nuovi titoli di `grants` (uno per sede e dispositivo): dopo la risposta il titolo presentato non e piu attivo.
+             * @enum {string}
+             */
+            presented_grant_status: "valido" | "scaduto" | "revocato" | "assente";
+            /** Scope Revision */
+            scope_revision: number;
+            /**
+             * Server Time
+             * Format: date-time
+             */
+            server_time: string;
+        };
         /** EsitoStato */
         EsitoStato: {
             account: components["schemas"]["AccountPubblico"];
@@ -1433,6 +1477,23 @@ export interface components {
             token: string;
         };
         /**
+         * RichiestaHandshake
+         * @description Corpo di `POST /me/sync/handshake`: nessun campo d'azienda (DEC-31).
+         */
+        RichiestaHandshake: {
+            /**
+             * App Instance Id
+             * Format: uuid
+             * @description Identificativo dell'installazione, generato dall'app
+             */
+            app_instance_id: string;
+            /**
+             * Grant Id
+             * @description Titolo offline presentato, se ce n'e uno
+             */
+            grant_id?: string | null;
+        };
+        /**
          * RichiestaLogin
          * @description Corpo di `POST /auth/login` (DEC-35). `company_code` e l'UNICO campo d'azienda ammesso in tutta l'API
          *     (eccezione nominata nel test di guardia): il server lo risolve, non lo si usa come identita.
@@ -1650,6 +1711,32 @@ export interface components {
              * Format: date-time
              */
             ticket_expires_at: string;
+        };
+        /**
+         * TitoloPubblico
+         * @description Un titolo offline emesso: mai segreti (l'identificativo non e un token di accesso).
+         */
+        TitoloPubblico: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Issued At
+             * Format: date-time
+             */
+            issued_at: string;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -2781,6 +2868,77 @@ export interface operations {
                 };
             };
             /** @description Sessione non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_sync_handshake: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaHandshake"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsitoHandshake"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore con il client Android */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Titolo non disponibile (anche se altrui) */
             404: {
                 headers: {
                     [name: string]: unknown;

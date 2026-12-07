@@ -27,7 +27,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
-| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78 (APP-011) | W-APP-011 IN_REVIEW; gli altri NOT_STARTED (decisioni DEC-28…30 prese) | APP-011: Vitest 67 PASS, revisione indipendente (7 rilievi corretti); emulatore NOT_RUN |
+| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78 (APP-011), #79 (OFF-003 parte 1) | W-APP-011 IMPLEMENTED (PR #78 unita); W-OFF-003 parte 1 (server) IN_REVIEW; gli altri NOT_STARTED | APP-011: CI PASS, emulatore con accesso vero PASS; OFF-003 parte 1: pytest PASS in locale, revisione indipendente (5 rilievi corretti) |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
 ## W-ARC-005 — piano (hcm-plan)
@@ -878,6 +878,19 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | Biometria facoltativa con `expo-secure-store` (`requireAuthentication`), nessuna libreria nuova; fail closed, orologio di sistema + monotono, generazione contro le corse | Vitest PASS; prompt reale NOT_RUN |
 | Permessi di posizione bloccati in `app.json` + test statico | PASS |
 | Scelte provvisorie da confermare col titolare | P1 biometria spenta per default; P2 sblocco a freddo e dopo 5 min in background (blocco locale, la sessione non si chiude); P3 logout impedito con pendenti, consentito con soli conflitti; P4 coda per account; P5 fallimento biometrico -> accesso completo |
-| Prova su emulatore/dispositivo (L08), permesso biometrico nel manifest finale, `performance.now` in background su Android | NOT_RUN (TBD-23) |
+| Prova su emulatore in CI con accesso vero a un server di prova (scelta del titolare 2026-12-07): accesso, DB cifrato, sessione e coda dopo il riavvio | PASS (android-build) |
+| Prompt biometrico reale, permesso biometrico nel manifest finale, `performance.now` in background su Android | NOT_RUN (TBD-23) |
 | Cambio iniziale della password nell'app | Residuo: solo avviso, si fa dall'hub |
 | Voci della coda create prima della migrazione locale 2 (senza account) | Restano cifrate e invisibili: decidere migrazione o pulizia con dati veri |
+
+## W-OFF-003 — parte 1 (server): evidenze e residui (branch `claude/project-thread-20xlia`)
+| Voce | Stato |
+|---|---|
+| Migrazione 0017: `device`, `offline_grant`, `session.device_id` (FK composte, RLS forzata, niente DELETE, trigger di immutabilità e revoca solo NULL -> valore, CHECK 24 h, controlli in INSERT su dispositivo/sessione revocati e scadenza oltre la sessione) | pytest PASS (up/down/up) |
+| `POST /api/v1/me/sync/handshake`: solo O e client android; titolo scaduto mai esteso; revoca prevale su scadenza; scadenza naturale della sessione non registrata come revoca; sessione legata al primo dispositivo (altra installazione: 403) | pytest PASS |
+| Revisione indipendente (DEC-26): 2 importanti e 3 minori | Corretti con test |
+| Valori provvisori da confermare col titolare | Q1 24 h dall'handshake con tetto alla scadenza assoluta della sessione; Q2 solo O e client android; Q3 un titolo per ogni sede dell'O; Q4 (app) orologio indietro di oltre 2 min = scaduto; Q5 un titolo attivo per dispositivo e sede (precedenti `superseded`); Q6 dispositivo revocato: nessun titolo e sessioni legate revocate; Q7 nessuna pulizia dei titoli (TBD-13) |
+| Revoca implicita: sessione revocata o `auth_revision` aumentata (anche cambio password) revocano i titoli emessi prima | Restrittivo, da confermare |
+| Identità del dispositivo dichiarata dal client (`app_instance_id`), legata alla sessione al primo handshake | Residuo: nessuna attestazione del dispositivo (TBD-23) |
+| `sync_cursor`, wipe, visita in corso (DEC-29), pendenti "da verificare" (DEC-30), rotta di revoca del dispositivo | W-OFF-001/002, W-SEC-007 |
+| Parte 2 (app: titolo locale, stati valido/scaduto/revocato, handshake alla riconnessione) | NOT_STARTED |
