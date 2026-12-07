@@ -18,7 +18,8 @@ Principi:
   (con le loro rettifiche) per transazione (PROVVISORIO). Esecuzione prevista: giornaliera (PROVVISORIO),
   fuori dal percorso critico; lo schedulatore non e ancora cablato (come il ciclo di manutenzione).
 - Audit `retention.applicata` nella STESSA transazione del lotto: solo categoria, conteggi ed esito
-  (`object_code` = `<categoria>:c<cancellati>:a<anonimizzati>:k<conservati>`), nessun id e nessun contenuto.
+  (`object_code` = `<categoria>:c<cancellati>:a<anonimizzati>:k<conservati>`; c, a e k contano sempre RIGHE:
+  per lo storico un evento e le sue rettifiche sono piu righe), nessun id e nessun contenuto.
   Se l'audit fallisce, il lotto torna indietro. Un lotto che fallisce lascia un evento `negato` best effort.
 - Nessun dato cancellato in audit o log: il log ha solo categoria, conteggi e classe dell'errore.
 - Anonimizzazione (solo `audit_sicurezza`): i riferimenti diventano NULL, senza hash ne pseudonimi stabili
@@ -250,7 +251,7 @@ def _lotto_storico(
         if decidi(record, regole, blocchi, adesso) == "cancella":
             da_cancellare += [m.id for m in gruppo]  # l'evento e le sue rettifiche, mai da solo
         else:
-            esito.conteggi.conservati += 1
+            esito.conteggi.conservati += len(gruppo)  # righe, come i cancellati
     if da_cancellare:
         # Un solo comando: la FK della rettifica si verifica a fine istruzione.
         if conn.execute(_STORICO_CANCELLA, {"ids": da_cancellare}).rowcount != len(da_cancellare):

@@ -32,7 +32,9 @@ Trigger di immutabilita (0012, 0015): non si modificano i file vecchi. Qui si so
 DELETE (storico, evento, avviso) e BEFORE UPDATE (evento) con trigger che puntano a NUOVE funzioni: ammettono
 l'eccezione solo se `current_user = 'hcm_retention'` e solo per la forma consentita (cancellazione di un
 avviso soltanto se risolto; aggiornamento dell'evento soltanto se azzera i riferimenti, senza altro
-cambiamento).
+cambiamento). Trigger AFTER DELETE per istruzione (tabella di transizione) aggiungono la forma consentita:
+una rettifica si cancella solo con il suo evento originale nella stessa istruzione, e nessuna riga di storico
+o di audit coperta da un legal hold attivo della stessa azienda (rifiuto 55000, rollback dell'istruzione).
 TRUNCATE, UPDATE dello storico e UPDATE dell'avviso restano vietati a tutti. Limite noto: un DBA con DDL o un
 superutente puo ancora aggirare i trigger.
 
@@ -282,6 +284,64 @@ def upgrade() -> None:
         $$
         """
     )
+    # La forma consentita nel database (DEC-48), per hcm_retention, a fine istruzione (transizione):
+    # (a) una rettifica si cancella solo insieme al suo evento originale, nella stessa istruzione;
+    # (b) nessuna riga coperta da un legal hold attivo della stessa azienda (chiude anche la corsa fra la
+    # lettura dei blocchi e la DELETE). Per gli altri ruoli la cancellazione e gia rifiutata per riga.
+    op.execute(
+        """
+        CREATE FUNCTION retention_storico_forma() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = public, pg_temp AS $$
+        BEGIN
+            IF current_user <> 'hcm_retention' THEN
+                RETURN NULL;
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM old_rows r WHERE r.corrects_event_id IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM old_rows o
+                                  WHERE o.tenant_id = r.tenant_id AND o.id = r.corrects_event_id)
+            ) THEN
+                RAISE EXCEPTION 'storico operativo: una rettifica si cancella solo con il suo originale'
+                    USING ERRCODE = '55000';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM old_rows r JOIN public.legal_hold h
+                  ON h.tenant_id = r.tenant_id AND h.category = 'storico_operativo'
+                 AND h.aggregate_ref IN (r.aggregate_id, r.actor_account_id)
+                 AND h.imposed_at <= clock_timestamp()
+                 AND (h.lifted_at IS NULL OR h.lifted_at > clock_timestamp())
+            ) THEN
+                RAISE EXCEPTION 'storico operativo: riga coperta da un legal hold attivo'
+                    USING ERRCODE = '55000';
+            END IF;
+            RETURN NULL;
+        END
+        $$
+        """
+    )
+    op.execute(
+        """
+        CREATE FUNCTION retention_audit_forma() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = public, pg_temp AS $$
+        BEGIN
+            IF current_user <> 'hcm_retention' THEN
+                RETURN NULL;
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM old_rows r JOIN public.legal_hold h
+                  ON h.tenant_id = r.tenant_id AND h.category = 'audit_sicurezza'
+                 AND h.aggregate_ref IN (r.actor_ref, r.target_ref, r.subject_account_ref)
+                 AND h.imposed_at <= clock_timestamp()
+                 AND (h.lifted_at IS NULL OR h.lifted_at > clock_timestamp())
+            ) THEN
+                RAISE EXCEPTION 'registro di sicurezza: riga coperta da un legal hold attivo'
+                    USING ERRCODE = '55000';
+            END IF;
+            RETURN NULL;
+        END
+        $$
+        """
+    )
     op.execute("DROP TRIGGER operational_history_event_no_delete ON operational_history_event")
     op.execute(
         "CREATE TRIGGER operational_history_event_no_delete BEFORE DELETE ON operational_history_event "
@@ -301,6 +361,15 @@ def upgrade() -> None:
     op.execute(
         "CREATE TRIGGER security_alert_no_delete BEFORE DELETE ON security_alert "
         "FOR EACH ROW EXECUTE FUNCTION retention_alert_cancellabile()"
+    )
+
+    op.execute(
+        "CREATE TRIGGER operational_history_event_forma AFTER DELETE ON operational_history_event "
+        "REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION retention_storico_forma()"
+    )
+    op.execute(
+        "CREATE TRIGGER security_audit_event_forma AFTER DELETE ON security_audit_event "
+        "REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION retention_audit_forma()"
     )
 
     # Privilegi minimi di hcm_retention (DEC-48)
@@ -367,7 +436,11 @@ def downgrade() -> None:
         "CREATE TRIGGER security_alert_no_delete BEFORE DELETE ON security_alert "
         "FOR EACH ROW EXECUTE FUNCTION security_registro_immutabile()"
     )
+    op.execute("DROP TRIGGER operational_history_event_forma ON operational_history_event")
+    op.execute("DROP TRIGGER security_audit_event_forma ON security_audit_event")
     for funzione in (
+        "retention_storico_forma",
+        "retention_audit_forma",
         "retention_storico_cancellabile",
         "retention_audit_cancellabile",
         "retention_audit_anonimizzabile",

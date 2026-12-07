@@ -47,10 +47,10 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 RUNTIME = "hcm_runtime"
 MANUTENZIONE = "hcm_maintenance"
 # W-SEC-008, DEC-48: ruolo di login della conservazione (nome fisso: i trigger lo cercano per nome).
-# Password di prova costante e sintetica; il ruolo e senza BYPASSRLS e, come `hcm_runtime`, e condiviso
-# fra i test.
+# Password casuale per sessione. Il nome e fisso (ruolo di cluster): lo si crea con un commento marcatore;
+# se esiste gia senza il marcatore non e di questi test, NON lo si tocca e i test si fermano.
 RETENTION = "hcm_retention"
-PW_RETENTION = "prova-retention-sintetica-0001"
+MARCATORE_RETENTION = "hcm-test-effimero"
 
 
 def _dsn(role: str, password: str, dbname: str) -> str:
@@ -59,6 +59,34 @@ def _dsn(role: str, password: str, dbname: str) -> str:
     host = parts.hostname or "localhost"
     netloc = f"{role}:{password}@{host}" + (f":{parts.port}" if parts.port else "")
     return urlunsplit((parts.scheme, netloc, f"/{dbname}", parts.query, ""))
+
+
+def _prepara_retention(admin: psycopg.Connection[Any], password: str) -> bool:
+    """Crea `hcm_retention` (login, NOBYPASSRLS) con una password casuale e un commento marcatore.
+
+    Se il ruolo esiste ed e marcato (residuo di una sessione interrotta) se ne rinnova la password; se esiste
+    senza marcatore appartiene a qualcun altro: nessun ALTER, il test si ferma. Ritorna True se va eliminato.
+    """
+    attrs = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
+    riga = admin.execute(
+        "SELECT shobj_description(oid, 'pg_authid') FROM pg_roles WHERE rolname = %s", (RETENTION,)
+    ).fetchone()
+    if riga is not None and riga[0] != MARCATORE_RETENTION:
+        raise pytest.UsageError(
+            f"il ruolo {RETENTION} esiste gia e non e di questi test: usare un PostgreSQL effimero"
+        )
+    verbo = "CREATE" if riga is None else "ALTER"
+    admin.execute(
+        sql.SQL(f"{verbo} ROLE {{}} {attrs} PASSWORD {{}}").format(
+            sql.Identifier(RETENTION), sql.Literal(password)
+        )
+    )
+    admin.execute(
+        sql.SQL("COMMENT ON ROLE {} IS {}").format(
+            sql.Identifier(RETENTION), sql.Literal(MARCATORE_RETENTION)
+        )
+    )
+    return True
 
 
 @pytest.fixture(scope="session")
@@ -74,23 +102,14 @@ def ruoli_db() -> Iterator[tuple[str, str, str]]:
     owner, app, maint = f"hcm_mig_{suffix}", f"hcm_app_{suffix}", f"hcm_mnt_{suffix}"
     dbname = f"hcm_test_{suffix}"
     pw_owner, pw_app, pw_maint = secrets.token_hex(16), secrets.token_hex(16), secrets.token_hex(16)
+    pw_retention = secrets.token_hex(16)
     attrs = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
     with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
         if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (RUNTIME,)).fetchone():
             admin.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOBYPASSRLS").format(sql.Identifier(RUNTIME)))
         if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (MANUTENZIONE,)).fetchone():
             admin.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOBYPASSRLS").format(sql.Identifier(MANUTENZIONE)))
-        retention_attrs = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
-        verbo = (
-            "ALTER"
-            if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (RETENTION,)).fetchone()
-            else "CREATE"
-        )
-        admin.execute(
-            sql.SQL(f"{verbo} ROLE {{}} {retention_attrs} PASSWORD {{}}").format(
-                sql.Identifier(RETENTION), sql.Literal(PW_RETENTION)
-            )
-        )
+        retention_creato = _prepara_retention(admin, pw_retention)
         for role, pw, extra in (
             (owner, pw_owner, ""),
             (app, pw_app, f" IN ROLE {RUNTIME}"),
@@ -107,7 +126,7 @@ def ruoli_db() -> Iterator[tuple[str, str, str]]:
     try:
         dsn_owner = _dsn(owner, pw_owner, dbname)
         STATO["owner_dsn"] = dsn_owner
-        STATO["retention_dsn"] = _dsn(RETENTION, PW_RETENTION, dbname)
+        STATO["retention_dsn"] = _dsn(RETENTION, pw_retention, dbname)
         yield dsn_owner, _dsn(app, pw_app, dbname), _dsn(maint, pw_maint, dbname)
     finally:
         STATO.clear()
@@ -115,6 +134,8 @@ def ruoli_db() -> Iterator[tuple[str, str, str]]:
             admin.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(dbname)))
             for role in (maint, app, owner):
                 admin.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
+            if retention_creato:
+                admin.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(RETENTION)))
 
 
 @pytest.fixture(scope="session")

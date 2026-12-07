@@ -15,6 +15,7 @@ import psycopg
 import pytest
 import structlog
 from sqlalchemy import Engine, create_engine
+from sqlalchemy.exc import OperationalError
 
 from hcm_backend import conservazione, migrate, osservabilita
 from hcm_backend.conservazione import ErroreConservazione
@@ -118,7 +119,7 @@ def test_le_tre_righe_del_ca_con_il_ruolo_di_conservazione(
         ).fetchall()
     assert eventi == [
         ("sistema", None, "audit_sicurezza:c0:a1:k2", "consentito", None, None),
-        ("sistema", None, "storico_operativo:c2:a0:k2", "consentito", None, None),
+        ("sistema", None, "storico_operativo:c2:a0:k3", "consentito", None, None),
     ]
     assert esito.per_categoria["audit_sicurezza"].anonimizzati == 1
     # nessun dato cancellato o anonimizzato nei log: solo categoria, conteggi e classe dell'errore
@@ -257,6 +258,35 @@ def test_se_l_audit_fallisce_la_cancellazione_torna_indietro(
             c.execute(f"GRANT INSERT ({mig.INSERT_EVENTO}) ON {AUDIT} TO hcm_retention")
     conservazione.applica(motore, a.id, ORA)  # controllo positivo: ripristinato l'audit, il job cancella
     assert amb.esistono(app_dsn, a.id, STORICO, [s]) == set()
+
+
+def test_blocco_inserito_fra_la_lettura_e_la_cancellazione_viene_rifiutato(
+    schema: str, app_dsn: str, motore: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, d = _azienda(schema)
+    amb.regola(schema, a.id, "storico_operativo", "cancella")
+    agg = uuid.uuid4()
+    s = amb.storico(schema, a.id, a.s1, d, SCADUTO, aggregato=agg)
+    originale = conservazione._leggi_blocchi
+
+    def leggi_poi_blocca(conn: object, tenant_id: uuid.UUID, categoria: str) -> list[conservazione.Blocco]:
+        letti = originale(conn, tenant_id, categoria)
+        assert letti == [], "il job non vede ancora alcun blocco"
+        amb.blocco(schema, a.id, "storico_operativo", agg, d)  # un'altra sessione, gia confermata
+        return letti
+
+    monkeypatch.setattr(conservazione, "_leggi_blocchi", leggi_poi_blocca)
+    with pytest.raises(OperationalError, match="legal hold attivo") as exc:
+        conservazione.applica(motore, a.id, ORA)
+    assert isinstance(exc.value.orig, psycopg.errors.ObjectNotInPrerequisiteState)
+    monkeypatch.undo()
+    assert amb.esistono(app_dsn, a.id, STORICO, [s]) == {s}, "la cancellazione e tornata indietro"
+    with come(app_dsn, a.id) as c:  # nessun audit parziale: solo l'evento negato senza conteggi
+        assert c.execute(
+            f"SELECT outcome, object_code FROM {AUDIT} WHERE action_code = 'retention.applicata'"  # noqa: S608
+        ).fetchall() == [("negato", "storico_operativo:c0:a0:k0")]
+    conservazione.applica(motore, a.id, ORA)  # ora il blocco e noto: si conserva
+    assert amb.esistono(app_dsn, a.id, STORICO, [s]) == {s}
 
 
 def test_un_lotto_che_fallisce_lascia_un_evento_negato_senza_dati(

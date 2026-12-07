@@ -64,6 +64,18 @@ def test_hcm_retention_non_ha_bypassrls_ne_ddl_ne_proprieta(schema: str, retenti
         assert c.execute(
             "SELECT count(*) FROM pg_auth_members WHERE member = 'hcm_retention'::regrole"
         ).fetchone() == (0,)
+        # e nessuno e membro DI hcm_retention (nessuno eredita i suoi privilegi)
+        assert c.execute(
+            "SELECT count(*) FROM pg_auth_members WHERE roleid = 'hcm_retention'::regrole"
+        ).fetchone() == (0,)
+        # nessuna funzione SECURITY DEFINER di questo pacchetto e nessuna eseguibile da hcm_retention (le
+        # funzioni DEFINER di 0009 restano, ma con EXECUTE revocato a chi non e il runtime di autenticazione)
+        assert c.execute(
+            "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+            "WHERE n.nspname = 'public' AND p.prosecdef "
+            "AND (p.proname LIKE 'retention\\_%' OR p.proname LIKE 'legal\\_hold%' "
+            "OR has_function_privilege('hcm_retention', p.oid, 'EXECUTE'))"
+        ).fetchone() == (0,)
     with psycopg.connect(retention_dsn) as c:
         assert c.execute("SELECT current_user").fetchone() == ("hcm_retention",)
 
@@ -196,6 +208,51 @@ def test_hcm_retention_cancella_solo_nella_forma_ammessa(
         assert c.execute("DELETE FROM security_audit_event WHERE id = %s", (e_risolto,)).rowcount == 1
         assert c.execute("DELETE FROM operational_history_event WHERE id = %s", (s,)).rowcount == 1
     assert amb.esistono(app_dsn, a.id, "security_alert", [risolto, aperto]) == {aperto}
+
+
+def test_una_rettifica_da_sola_non_si_cancella_con_il_suo_originale_si(
+    schema: str, retention_dsn: str, app_dsn: str
+) -> None:
+    a = azienda_nuova(schema)
+    d = inserisci(schema, a, "direzione", [a.s1])
+    o = amb.storico(schema, a.id, a.s1, d, amb.SCADUTO)
+    r = amb.storico(schema, a.id, a.s1, d, amb.SCADUTO, corregge=o)
+    with come(retention_dsn, a.id) as c, pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+        c.execute("DELETE FROM operational_history_event WHERE id = %s", (r,))  # la rettifica da sola
+    assert amb.esistono(app_dsn, a.id, "operational_history_event", [o, r]) == {o, r}
+    with come(retention_dsn, a.id) as c:  # positivo: insieme al suo originale, in una sola istruzione
+        assert c.execute("DELETE FROM operational_history_event WHERE id IN (%s, %s)", (o, r)).rowcount == 2
+    assert amb.esistono(app_dsn, a.id, "operational_history_event", [o, r]) == set()
+
+
+def test_righe_coperte_da_un_blocco_attivo_non_si_cancellano_nel_database(
+    schema: str, retention_dsn: str, app_dsn: str
+) -> None:
+    a, b = azienda_nuova(schema), azienda_nuova(schema)
+    d = inserisci(schema, a, "direzione", [a.s1])
+    db = inserisci(schema, b, "direzione", [b.s1])
+    agg = uuid.uuid4()
+    s = amb.storico(schema, a.id, a.s1, d, amb.SCADUTO, aggregato=agg)
+    libero = amb.storico(schema, a.id, a.s1, d, amb.SCADUTO)
+    e = amb.audit(schema, a.id, amb.SCADUTO, attore=d, bersaglio=d)
+    hold_s = amb.blocco(schema, a.id, "storico_operativo", agg, d)
+    hold_e = amb.blocco(schema, a.id, "audit_sicurezza", d, d)
+    amb.blocco(schema, b.id, "storico_operativo", agg, db)  # blocco di un'altra azienda: non conta per A
+    for sql, args in (
+        ("DELETE FROM operational_history_event WHERE id = %s", (s,)),
+        ("DELETE FROM security_audit_event WHERE id = %s", (e,)),
+    ):
+        with come(retention_dsn, a.id) as c, pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
+            c.execute(sql, args)
+    assert amb.esistono(app_dsn, a.id, "operational_history_event", [s]) == {s}
+    assert amb.esistono(app_dsn, a.id, "security_audit_event", [e]) == {e}
+    with come(retention_dsn, a.id) as c:  # positivo: senza blocco sull'aggregato si cancella
+        assert c.execute("DELETE FROM operational_history_event WHERE id = %s", (libero,)).rowcount == 1
+    amb.revoca_blocco(schema, a.id, hold_s, d)
+    amb.revoca_blocco(schema, a.id, hold_e, d)
+    with come(retention_dsn, a.id) as c:  # positivo: blocchi revocati
+        assert c.execute("DELETE FROM operational_history_event WHERE id = %s", (s,)).rowcount == 1
+        assert c.execute("DELETE FROM security_audit_event WHERE id = %s", (e,)).rowcount == 1
 
 
 def test_l_aggiornamento_dell_evento_ammette_solo_l_anonimizzazione(
