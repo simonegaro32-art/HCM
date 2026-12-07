@@ -39,6 +39,8 @@ from hcm_backend.db import sync_url
 SCAMBIO = Exchange("hcm.eventi", type="fanout", durable=True)
 # Revoche di sessione fra repliche (W-SEC-004): solo identificativi opachi, mai payload di dominio.
 SCAMBIO_REVOCHE = Exchange("hcm.revoche", type="fanout", durable=True)
+FRAME_REVOCA = "session_revoked"
+FRAME_WIPE = "device_wipe_requested"  # DEC-43: sessione limitata, il client rinnova e rifa l handshake
 INTERVALLO_RICONTROLLO = 60.0  # secondi: il WebSocket rilegge la propria sessione dal database
 LIMITE_RECUPERO = 500
 
@@ -290,10 +292,10 @@ class Hub:
             except Exception:  # client già disconnesso: recupererà col cursore
                 self.rimuovi(c)
 
-    async def _chiudi(self, c: Connessione) -> None:
+    async def _chiudi(self, c: Connessione, frame: str = FRAME_REVOCA) -> None:
         self.rimuovi(c)
         try:
-            await c.websocket.send_json({"kind": "session_revoked"})
+            await c.websocket.send_json({"kind": frame})
             await c.websocket.close(code=1008)
         except Exception:  # noqa: S110 (già chiusa)
             pass
@@ -304,13 +306,15 @@ class Hub:
             await self._chiudi(c)
         return len(da_chiudere)
 
-    async def revoca_sessione(self, tenant_id: uuid.UUID, sessione_id: str) -> int:
-        """Chiude i WebSocket di UNA sessione (revoca singola, logout). Solo di questo tenant (W-SEC-004)."""
+    async def revoca_sessione(self, tenant_id: uuid.UUID, sessione_id: str, frame: str = FRAME_REVOCA) -> int:
+        """Chiude i WebSocket di UNA sessione (revoca singola, logout). Solo di questo tenant (W-SEC-004).
+        `frame`: ultimo messaggio (`session_revoked`, oppure `device_wipe_requested` per una sessione
+        limitata dal wipe: il client rinnova e rifa l'handshake senza uscire)."""
         da_chiudere = [
             c for c in self.connessioni if c.sessione.id == sessione_id and c.sessione.tenant_id == tenant_id
         ]
         for c in da_chiudere:
-            await self._chiudi(c)
+            await self._chiudi(c, frame)
         return len(da_chiudere)
 
     async def revoca_account(

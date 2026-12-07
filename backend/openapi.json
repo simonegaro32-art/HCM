@@ -676,6 +676,41 @@
         "title": "EsitoAccessoPubblico",
         "type": "object"
       },
+      "EsitoConfermaWipe": {
+        "description": "Stato registrato della conferma (la stessa risposta se ripetuta: la prima dichiarazione prevale).",
+        "properties": {
+          "acknowledged_at": {
+            "format": "date-time",
+            "title": "Acknowledged At",
+            "type": "string"
+          },
+          "pending_count": {
+            "title": "Pending Count",
+            "type": "integer"
+          },
+          "result": {
+            "enum": [
+              "completo",
+              "parziale_pendenti"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "status": {
+            "const": "confermato",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "acknowledged_at",
+          "result",
+          "pending_count"
+        ],
+        "title": "EsitoConfermaWipe",
+        "type": "object"
+      },
       "EsitoHandshake": {
         "properties": {
           "device_revoked": {
@@ -720,6 +755,19 @@
             "format": "date-time",
             "title": "Server Time",
             "type": "string"
+          },
+          "wipe": {
+            "anyOf": [
+              {
+                "const": "richiesto",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`richiesto`: il dispositivo cancella i dati locali e conferma con `POST /me/sync/wipe-ack` (DEC-43, DEC-44). Con il wipe richiesto non ci sono titoli nuovi.",
+            "title": "Wipe"
           }
         },
         "required": [
@@ -1561,6 +1609,40 @@
         "title": "RichiestaCambioPassword",
         "type": "object"
       },
+      "RichiestaConfermaWipe": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST /me/sync/wipe-ack`: l'esito e DICHIARATO dal dispositivo (DEC-44). `completo` ha zero\nattivita in attesa, `parziale_pendenti` almeno una (le attivita non inviate restano cifrate sul telefono,\nda verificare).",
+        "properties": {
+          "app_instance_id": {
+            "description": "Identificativo dell'installazione, generato dall'app",
+            "format": "uuid",
+            "title": "App Instance Id",
+            "type": "string"
+          },
+          "pending_count": {
+            "description": "Attivita non inviate rimaste sul telefono",
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Pending Count",
+            "type": "integer"
+          },
+          "result": {
+            "enum": [
+              "completo",
+              "parziale_pendenti"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_instance_id",
+          "result",
+          "pending_count"
+        ],
+        "title": "RichiestaConfermaWipe",
+        "type": "object"
+      },
       "RichiestaContesto": {
         "additionalProperties": false,
         "description": "Corpo di `POST /me/context`: la sola sede. L'azienda e quella della sessione.",
@@ -1891,6 +1973,28 @@
           "code"
         ],
         "title": "RichiestaTotpDisattiva",
+        "type": "object"
+      },
+      "RichiestaWipeDispositivo": {
+        "additionalProperties": false,
+        "description": "Corpo del wipe (valore C: motivazione e conferma sensibile). Il motivo e un codice; il riconoscimento\ndel rischio (le attivita non inviate restano cifrate sul telefono, DEC-44) e un letterale obbligatorio.",
+        "properties": {
+          "reason_code": {
+            "pattern": "^[a-z][a-z_]{2,39}$",
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "unsynced_risk_acknowledged": {
+            "const": true,
+            "title": "Unsynced Risk Acknowledged",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reason_code",
+          "unsynced_risk_acknowledged"
+        ],
+        "title": "RichiestaWipeDispositivo",
         "type": "object"
       },
       "RisoluzioneAvviso": {
@@ -4017,6 +4121,116 @@
         ]
       }
     },
+    "/api/v1/me/sync/wipe-ack": {
+      "post": {
+        "description": "Conferma della cancellazione remota (DEC-43): solo la sessione legata al dispositivo con wipe\nconsegnato. L'esito (`completo` o `parziale_pendenti` con il numero di attivita in attesa) e\ndichiarato dal dispositivo. Poi si chiudono le sessioni legate. Ripetuta: 200 con la prima.",
+        "operationId": "me_sync_wipe_conferma",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaConfermaWipe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsitoConfermaWipe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Dispositivo non disponibile (anche se altrui)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Wipe non richiesto o non ancora consegnato"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Sync Wipe Conferma",
+        "tags": [
+          "offline"
+        ]
+      }
+    },
     "/api/v1/me/totp/activate": {
       "post": {
         "description": "Attiva il TOTP con password corrente e prova del primo codice; le altre sessioni cessano.",
@@ -5629,6 +5843,144 @@
           }
         },
         "summary": "Dispositivi Account Revoca",
+        "tags": [
+          "sessioni"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/accounts/{account_id}/devices/{device_id}/wipe": {
+      "post": {
+        "description": "Chiede la cancellazione remota del telefono di un operatore (chiave `dispositivo.wipe`, motivazione\ne conferma del rischio). Revoca il dispositivo e i titoli; le sessioni legate restano ma limitate al\nsolo wipe fino alla conferma (DEC-43). Non annullabile; ripetuta, 200 con lo stesso stato.",
+        "operationId": "dispositivi_account_wipe",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaWipeDispositivo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispositivoAccount"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'account",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Dispositivi Account Wipe",
         "tags": [
           "sessioni"
         ]

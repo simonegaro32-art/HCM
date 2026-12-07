@@ -30,10 +30,13 @@ _ATTORE = text(
 )
 # Sessione persistente (W-SEC-004): non revocata, entro la scadenza assoluta, con la stessa `auth_revision`
 # dell'account (JOIN con `account`). Stessa transazione e stesso contesto RLS della rilettura dell'attore.
+# La colonna `limitata` (DEC-43): la sessione e legata a un dispositivo con wipe richiesto e non confermato.
 _SESSIONE = text(
-    "SELECT s.last_activity_at FROM session s "
+    "SELECT s.last_activity_at, COALESCE(d.wipe_requested_at IS NOT NULL AND d.wipe_ack_at IS NULL, false) "
+    "FROM session s "
     "JOIN account a ON a.tenant_id = s.tenant_id AND a.id = s.account_id "
     "JOIN tenant t ON t.id = s.tenant_id AND t.status = 'attivo' "
+    "LEFT JOIN device d ON d.tenant_id = s.tenant_id AND d.id = s.device_id "
     "WHERE s.tenant_id = :t AND s.id = :s AND s.account_id = :a AND s.revoked_at IS NULL "
     "AND s.absolute_expires_at > :now AND s.auth_revision = a.auth_revision"
 )
@@ -52,6 +55,12 @@ _DELEGHE = text(
     "SELECT kind, site_id FROM delegation "
     "WHERE tenant_id = :t AND account_id = :a AND revoked_at IS NULL ORDER BY kind, site_id"
 )
+
+
+class SessioneLimitata(Exception):
+    """Sessione legata a un dispositivo con cancellazione remota richiesta e non confermata (DEC-43): ammette
+    solo rinnovo, handshake, conferma del wipe e logout. L'unico punto che la solleva e `carica_attore`; il
+    gestore di `main` la mappa su 403 `dispositivo_in_cancellazione`, il WebSocket la rifiuta."""
 
 
 @dataclass(frozen=True)
@@ -107,10 +116,13 @@ def id_sessione(sessione: Sessione) -> uuid.UUID | None:
         return None
 
 
-async def sessione_valida(conn: AsyncConnection, sessione: Sessione, adesso: datetime) -> bool:
+async def sessione_valida(
+    conn: AsyncConnection, sessione: Sessione, adesso: datetime, *, ammetti_limitata: bool = False
+) -> bool:
     """Una sessione persistente vale solo se la riga esiste, non e revocata, non e scaduta in assoluto e ha
     la revisione dell'account. Aggiorna `last_activity_at` al massimo ogni 5 minuti (nessun timeout di
-    inattivita, SEC-POL-010)."""
+    inattivita, SEC-POL-010). Una sessione limitata dal wipe (DEC-43) vale solo con `ammetti_limitata`:
+    altrimenti solleva `SessioneLimitata`."""
     sid = id_sessione(sessione)
     if sid is None or sessione.account_id is None:
         return False
@@ -121,6 +133,8 @@ async def sessione_valida(conn: AsyncConnection, sessione: Sessione, adesso: dat
     ).one_or_none()
     if riga is None:
         return False
+    if riga[1] and not ammetti_limitata:
+        raise SessioneLimitata
     if riga[0] < adesso - AGGIORNA_ATTIVITA:
         await conn.execute(
             _ATTIVITA,
@@ -130,13 +144,20 @@ async def sessione_valida(conn: AsyncConnection, sessione: Sessione, adesso: dat
 
 
 async def carica_attore(
-    conn: AsyncConnection, sessione: Sessione, adesso: datetime | None = None
+    conn: AsyncConnection,
+    sessione: Sessione,
+    adesso: datetime | None = None,
+    *,
+    ammetti_limitata: bool = False,
 ) -> Attore | None:
     """Attore attivo della sessione, o None (account assente, di altra azienda, non attivo, senza account).
 
     Il contesto tenant deve essere gia impostato dal modulo `contesto` nella stessa transazione: l'account di
     un'altra azienda non e visibile (RLS) e produce lo stesso None di un account inesistente. Ruolo, ambiti,
     eccezioni e deleghe si rileggono a ogni richiesta (nessuna cache): una revoca ha effetto subito.
+
+    Sessione limitata dal wipe (DEC-43): `SessioneLimitata`, salvo `ammetti_limitata` (solo handshake e
+    conferma del wipe). Qui, e solo qui, si decide che cosa ammette una sessione limitata.
     """
     if sessione.account_id is None:
         return None
@@ -152,7 +173,9 @@ async def carica_attore(
     persistente = id_sessione(sessione) is not None
     if sessione.da_ticket and not persistente:
         return None
-    if persistente and not await sessione_valida(conn, sessione, adesso or datetime.now(UTC)):
+    if persistente and not await sessione_valida(
+        conn, sessione, adesso or datetime.now(UTC), ammetti_limitata=ammetti_limitata
+    ):
         return None
     base = Attore(
         sessione.account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]), revisione=int(riga[2])

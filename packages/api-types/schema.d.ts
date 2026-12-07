@@ -381,6 +381,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sync/wipe-ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Sync Wipe Conferma
+         * @description Conferma della cancellazione remota (DEC-43): solo la sessione legata al dispositivo con wipe
+         *     consegnato. L'esito (`completo` o `parziale_pendenti` con il numero di attivita in attesa) e
+         *     dichiarato dal dispositivo. Poi si chiudono le sessioni legate. Ripetuta: 200 con la prima.
+         */
+        post: operations["me_sync_wipe_conferma"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/totp/activate": {
         parameters: {
             query?: never;
@@ -561,6 +583,28 @@ export interface paths {
          *     Idempotente: ripetuta, 200 con lo stesso stato. Dispositivo di un altro account: 404 uniforme.
          */
         post: operations["dispositivi_account_revoca"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/accounts/{account_id}/devices/{device_id}/wipe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dispositivi Account Wipe
+         * @description Chiede la cancellazione remota del telefono di un operatore (chiave `dispositivo.wipe`, motivazione
+         *     e conferma del rischio). Revoca il dispositivo e i titoli; le sessioni legate restano ma limitate al
+         *     solo wipe fino alla conferma (DEC-43). Non annullabile; ripetuta, 200 con lo stesso stato.
+         */
+        post: operations["dispositivi_account_wipe"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1197,6 +1241,29 @@ export interface components {
             /** Ticket Expires At */
             ticket_expires_at?: string | null;
         };
+        /**
+         * EsitoConfermaWipe
+         * @description Stato registrato della conferma (la stessa risposta se ripetuta: la prima dichiarazione prevale).
+         */
+        EsitoConfermaWipe: {
+            /**
+             * Acknowledged At
+             * Format: date-time
+             */
+            acknowledged_at: string;
+            /** Pending Count */
+            pending_count: number;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "completo" | "parziale_pendenti";
+            /**
+             * Status
+             * @constant
+             */
+            status: "confermato";
+        };
         /** EsitoHandshake */
         EsitoHandshake: {
             /** Device Revoked */
@@ -1218,6 +1285,11 @@ export interface components {
              * Format: date-time
              */
             server_time: string;
+            /**
+             * Wipe
+             * @description `richiesto`: il dispositivo cancella i dati locali e conferma con `POST /me/sync/wipe-ack` (DEC-43, DEC-44). Con il wipe richiesto non ci sono titoli nuovi.
+             */
+            wipe?: "richiesto" | null;
         };
         /** EsitoStato */
         EsitoStato: {
@@ -1532,6 +1604,30 @@ export interface components {
             new_password: string;
         };
         /**
+         * RichiestaConfermaWipe
+         * @description Corpo di `POST /me/sync/wipe-ack`: l'esito e DICHIARATO dal dispositivo (DEC-44). `completo` ha zero
+         *     attivita in attesa, `parziale_pendenti` almeno una (le attivita non inviate restano cifrate sul telefono,
+         *     da verificare).
+         */
+        RichiestaConfermaWipe: {
+            /**
+             * App Instance Id
+             * Format: uuid
+             * @description Identificativo dell'installazione, generato dall'app
+             */
+            app_instance_id: string;
+            /**
+             * Pending Count
+             * @description Attivita non inviate rimaste sul telefono
+             */
+            pending_count: number;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "completo" | "parziale_pendenti";
+        };
+        /**
          * RichiestaContesto
          * @description Corpo di `POST /me/context`: la sola sede. L'azienda e quella della sessione.
          */
@@ -1674,6 +1770,20 @@ export interface components {
             code: string;
             /** Current Password */
             current_password: string;
+        };
+        /**
+         * RichiestaWipeDispositivo
+         * @description Corpo del wipe (valore C: motivazione e conferma sensibile). Il motivo e un codice; il riconoscimento
+         *     del rischio (le attivita non inviate restano cifrate sul telefono, DEC-44) e un letterale obbligatorio.
+         */
+        RichiestaWipeDispositivo: {
+            /** Reason Code */
+            reason_code: string;
+            /**
+             * Unsynced Risk Acknowledged
+             * @constant
+             */
+            unsynced_risk_acknowledged: true;
         };
         /**
          * RisoluzioneAvviso
@@ -3075,6 +3185,86 @@ export interface operations {
             };
         };
     };
+    me_sync_wipe_conferma: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaConfermaWipe"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsitoConfermaWipe"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Dispositivo non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Wipe non richiesto o non ancora consegnato */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     me_totp_activate: {
         parameters: {
             query?: never;
@@ -4021,6 +4211,83 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RichiestaRevocaDispositivo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'account */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispositivoAccount"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    dispositivi_account_wipe: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                account_id: string;
+                device_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaWipeDispositivo"];
             };
         };
         responses: {
