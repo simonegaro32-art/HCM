@@ -2,6 +2,8 @@
 """Aiuto minimo per la prova su emulatore: legge la UI con uiautomator, attende testi, tocca pulsanti.
 
 Uso: android_ui.py <adb> attendi "<testo>" <secondi> | android_ui.py <adb> tocca "<testo>"
+     android_ui.py <adb> scrivi "<etichetta del campo>" "<valore>"   (campo cercato per accessibilityLabel)
+Il valore da scrivere non viene mai stampato (può essere una password di prova).
 """
 from __future__ import annotations
 
@@ -41,6 +43,34 @@ def attendi(adb: str, testo: str, secondi: float) -> ET.Element:
     sys.exit(1)
 
 
+def centro(nodo: ET.Element, nome: str) -> tuple[int, int]:
+    m = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", nodo.get("bounds", ""))
+    if not m:
+        print(f"ERRORE: posizione di {nome!r} sconosciuta")
+        sys.exit(1)
+    x1, y1, x2, y2 = map(int, m.groups())
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def scrivi(adb: str, etichetta: str, valore: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", valore):
+        sys.exit("ERRORE: valore non ammesso per `input text` (solo lettere, cifre, . _ -)")
+    fine = time.monotonic() + 10
+    while time.monotonic() < fine:
+        for n in nodi(adb):
+            if n.get("content-desc", "").casefold() == etichetta.casefold():
+                x, y = centro(n, etichetta)
+                subprocess.run([adb, "shell", "input", "tap", str(x), str(y)], check=True, timeout=30)
+                time.sleep(1)
+                subprocess.run([adb, "shell", "input", "text", valore], check=True, timeout=30, capture_output=True)
+                print(f"scritto nel campo: {etichetta!r}")
+                time.sleep(1)
+                return
+        time.sleep(1)
+    print(f"ERRORE: campo {etichetta!r} non trovato")
+    sys.exit(1)
+
+
 def tocca(adb: str, testo: str) -> None:
     nodo = attendi(adb, testo, 10)
     m = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", nodo.get("bounds", ""))
@@ -59,5 +89,7 @@ if __name__ == "__main__":
         attendi(adb, testo, float(sys.argv[4]))
     elif azione == "tocca":
         tocca(adb, testo)
+    elif azione == "scrivi":
+        scrivi(adb, testo, sys.argv[4])
     else:
         sys.exit(f"azione sconosciuta: {azione}")
