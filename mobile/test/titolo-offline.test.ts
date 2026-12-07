@@ -72,30 +72,61 @@ const bio: Biometria = {
 
 interface Hs {
   stato: number;
-  corpo: (adesso: number, richiesta: Record<string, unknown>) => unknown;
+  corpo: (adesso: number, richiesta: Record<string, unknown>) => Record<string, unknown>;
   rete: boolean;
   attesa: Promise<void> | null;
+}
+
+interface Srv {
+  refreshValido: boolean;
+  chiamate: { url: string; corpo: Record<string, unknown> }[];
+  sedi: string[];
+  emessi: Map<string, { exp: number; sostituito: boolean }>;
+  contatore: number;
+  hs: Hs;
+  refreshN: number;
 }
 
 function setup(o: { identita?: Identita; pendenti?: () => Promise<number> } = {}) {
   const identita = o.identita ?? IDENT;
   const t = { sistema: T0, monotono: 1000 };
-  const srv = {
+  const srv: Srv = {
     refreshValido: true,
     chiamate: [] as { url: string; corpo: Record<string, unknown> }[],
+    sedi: ["s1"] as string[],
+    /** Grant emessi dal finto server: id -> scadenza e stato (come titolo_offline.py: a ogni handshake id NUOVI). */
+    emessi: new Map<string, { exp: number; sostituito: boolean }>(),
+    contatore: 0,
     hs: {
       stato: 200,
       rete: true,
       attesa: null,
-      corpo: (adesso: number) => ({
-        server_time: iso(adesso),
-        scope_revision: 1,
-        presented_grant_status: "assente",
-        device_revoked: false,
-        offline_grant_expires_at: iso(adesso + 8 * ORA),
-        grants: [{ id: "g1", site_id: "s1", issued_at: iso(adesso), expires_at: iso(adesso + 8 * ORA) }],
-      }),
-    } as Hs,
+      corpo: (adesso: number, richiesta: Record<string, unknown>) => {
+        const id = richiesta["grant_id"];
+        const noto = typeof id === "string" ? srv.emessi.get(id) : undefined;
+        let presentato = "assente";
+        if (typeof id === "string") {
+          if (noto === undefined) presentato = "assente";
+          else if (noto.sostituito) presentato = "revocato";
+          else presentato = noto.exp <= adesso ? "scaduto" : "valido";
+        }
+        for (const e of srv.emessi.values()) e.sostituito = true; // i precedenti diventano `superseded`
+        const grants = srv.sedi.map((sede) => {
+          srv.contatore += 1;
+          const nuovo = `g${srv.contatore}`;
+          srv.emessi.set(nuovo, { exp: adesso + 8 * ORA, sostituito: false });
+          return { id: nuovo, site_id: sede, issued_at: iso(adesso), expires_at: iso(adesso + 8 * ORA) };
+        });
+        return {
+          server_time: iso(adesso),
+          scope_revision: 1,
+          presented_grant_status: presentato,
+          device_revoked: false,
+          offline_grant_expires_at: iso(adesso + 8 * ORA),
+          grants,
+        };
+      },
+    },
     refreshN: 0,
   };
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -229,6 +260,16 @@ describe("titolo offline: stati e regole pure", () => {
     expect(applicaHandshake(titolo(), r, adesso, true)!.expiresAt).toBe(T0 + ORA);
   });
 
+  it("valido a T0, handshake a T0+20h con grants vuoti: scadenza invariata", () => {
+    const t = titolo({ expiresAt: T0 + 30 * ORA, grants: [{ id: "g1", siteId: "s1", expiresAt: T0 + 30 * ORA }] });
+    const adesso = ora(T0 + 20 * ORA);
+    const r = leggiRisposta({ server_time: iso(T0 + 20 * ORA), presented_grant_status: "valido", device_revoked: false, grants: [] })!;
+    const dopo = applicaHandshake(t, r, adesso, true)!;
+    expect(dopo.serverTime).toBe(T0);
+    expect(dopo.ricevutoSistema).toBe(T0);
+    expect(dopo.expiresAt).toBe(T0 + 30 * ORA);
+  });
+
   it("risposta malformata: ignorata", () => {
     expect(leggiRisposta({ server_time: "no" })).toBeNull();
     expect(leggiRisposta(null)).toBeNull();
@@ -246,34 +287,76 @@ describe("handshake nel gestore", () => {
     await x.g.handshake();
     expect(x.handshakes()[1]!.corpo["app_instance_id"]).toBe("uuid-1");
     expect(x.handshakes()[1]!.corpo["grant_id"]).toBe("g1");
+    expect(x.g.titolo.stato).toBe("valido");
     expect(x.inst.v).toBe("uuid-1");
   });
 
-  it("la riconnessione non riattiva un titolo scaduto: serve un grant nuovo", async () => {
+  it("la riconnessione non riattiva un titolo scaduto: serve un grant nuovo (attraversa la sostituzione)", async () => {
     const x = setup();
-    await x.g.avvia();
+    await x.g.avvia(); // g1
     x.avanza(9 * ORA);
     expect(x.g.titolo.stato).toBe("scaduto");
-    x.srv.hs.corpo = (a) => ({
-      server_time: iso(a),
-      scope_revision: 1,
-      presented_grant_status: "scaduto",
-      device_revoked: false,
-      offline_grant_expires_at: null,
-      grants: [{ id: "g1", site_id: "s1", issued_at: iso(a), expires_at: iso(a + ORA) }],
-    });
+    // il server sostituisce g1 con g2 ma il client non ripresenta un grant scaduto in locale
+    const corpoServer = x.srv.hs.corpo;
+    x.srv.hs.corpo = (a, rich) => {
+      const c = corpoServer(a, rich) as { grants: { id: string }[] };
+      return { ...c, grants: [{ ...c.grants[0]!, id: "g1" }] }; // il server ripropone l'id vecchio
+    };
     await x.g.suRiconnessione();
+    expect(x.handshakes()[1]!.corpo["grant_id"]).toBeUndefined();
     expect(x.g.titolo.stato).toBe("scaduto");
-    x.srv.hs.corpo = (a) => ({
-      server_time: iso(a),
-      scope_revision: 1,
-      presented_grant_status: "scaduto",
-      device_revoked: false,
-      offline_grant_expires_at: iso(a + ORA),
-      grants: [{ id: "g2", site_id: "s1", issued_at: iso(a), expires_at: iso(a + ORA) }],
-    });
+    x.srv.hs.corpo = corpoServer;
     await x.g.suRiconnessione();
     expect(x.g.titolo.stato).toBe("valido");
+  });
+
+  it("tre handshake consecutivi: sempre valido, la scadenza avanza, mai revocato dal server", async () => {
+    const x = setup();
+    await x.g.avvia(); // g1
+    const scadenze: number[] = [x.g.titolo.scadeIlLocale!];
+    for (let i = 0; i < 4; i++) {
+      x.avanza(2 * ORA);
+      await x.g.handshake();
+      expect(x.g.titolo.stato).toBe("valido");
+      scadenze.push(x.g.titolo.scadeIlLocale!);
+    }
+    for (let i = 1; i < scadenze.length; i++) expect(scadenze[i]!).toBeGreaterThan(scadenze[i - 1]!);
+    const presentati = x.handshakes().map((h) => h.corpo["grant_id"]);
+    expect(presentati).toEqual([undefined, "g1", "g2", "g3", "g4"]);
+    const salvato = JSON.parse(x.titoli.m.get("t-1/a-1")!);
+    expect(salvato.grants.map((g: { id: string }) => g.id)).toEqual(["g5"]);
+    expect(salvato.scartati).toEqual(["g1", "g2", "g3", "g4"]);
+  });
+
+  it("da 2 sedi a 1 sede: il grant della sede tolta sparisce", async () => {
+    const x = setup();
+    x.srv.sedi = ["s1", "s2"];
+    await x.g.avvia();
+    expect(JSON.parse(x.titoli.m.get("t-1/a-1")!).grants).toHaveLength(2);
+    x.srv.sedi = ["s1"];
+    x.avanza(MIN);
+    await x.g.handshake();
+    const salvato = JSON.parse(x.titoli.m.get("t-1/a-1")!);
+    expect(salvato.grants.map((g: { siteId: string }) => g.siteId)).toEqual(["s1"]);
+    expect(x.g.titolo.stato).toBe("valido");
+  });
+
+  it("valido con grants vuoti: scadenza locale invariata (serverTime e istanti non si spostano)", async () => {
+    const x = setup();
+    await x.g.avvia();
+    const prima = x.g.titolo.scadeIlLocale;
+    x.avanza(20 * ORA / 3); // 6h40
+    x.srv.hs.corpo = (a) => ({
+      server_time: iso(a),
+      scope_revision: 1,
+      presented_grant_status: "valido",
+      device_revoked: false,
+      offline_grant_expires_at: null,
+      grants: [],
+    });
+    await x.g.handshake();
+    expect(x.g.titolo.stato).toBe("valido");
+    expect(x.g.titolo.scadeIlLocale).toBe(prima! + 0);
   });
 
   it("orologio indietro oltre 2 minuti -> scaduto", async () => {
@@ -377,24 +460,82 @@ describe("handshake nel gestore", () => {
     expect(y.inst.v).toBe("uuid-1"); // installazione condivisa, non legata all'account
   });
 
-  it("stesso account dopo il logout: il vecchio grant non si riattiva, uno nuovo sì", async () => {
+  it("stesso account dopo il logout: il vecchio grant non si riattiva, uno nuovo (dopo la sostituzione) sì", async () => {
     const x = setup();
-    await x.g.avvia();
+    await x.g.avvia(); // g1
+    x.avanza(MIN);
+    await x.g.handshake(); // g2 sostituisce g1
     await x.g.esci();
     const y = setup();
     y.titoli.m = x.titoli.m;
-    await y.g.avvia(); // il server ripresenta g1
-    expect(y.g.titolo.stato).toBe("revocato");
+    y.srv.emessi = x.srv.emessi;
+    y.srv.contatore = x.srv.contatore;
+    await y.g.avvia(); // nuovo login: il server emette g3 (id nuovo); g1 e g2 restano scartati
+    expect(y.handshakes()[0]!.corpo["grant_id"]).toBeUndefined();
+    expect(y.g.titolo.stato).toBe("valido");
+    const salvato = JSON.parse(y.titoli.m.get("t-1/a-1")!);
+    expect(salvato.grants.map((g: { id: string }) => g.id)).toEqual(["g3"]);
+    expect(salvato.scartati).toEqual(expect.arrayContaining(["g1", "g2"]));
+    // se il server ripropone un vecchio id scartato non lo riattiva
+    y.avanza(MIN);
     y.srv.hs.corpo = (a) => ({
       server_time: iso(a),
       scope_revision: 1,
-      presented_grant_status: "assente",
+      presented_grant_status: "valido",
       device_revoked: false,
-      offline_grant_expires_at: iso(a + ORA),
+      offline_grant_expires_at: null,
       grants: [{ id: "g2", site_id: "s1", issued_at: iso(a), expires_at: iso(a + ORA) }],
     });
     await y.g.handshake();
-    expect(y.g.titolo.stato).toBe("valido");
+    expect(JSON.parse(y.titoli.m.get("t-1/a-1")!).grants.map((g: { id: string }) => g.id)).toEqual(["g3"]);
+  });
+
+  it("403 poi riavvio senza rete: il titolo non risulta valido", async () => {
+    const x = setup();
+    await x.g.avvia();
+    expect(x.g.titolo.stato).toBe("valido");
+    x.srv.hs.stato = 403;
+    await x.g.handshake();
+    expect(x.g.titolo.stato).toBe("non_disponibile");
+    expect(JSON.parse(x.titoli.m.get("t-1/a-1")!).revocato).toBe(true);
+    const n = x.handshakes().length;
+    await x.g.handshake();
+    expect(x.handshakes()).toHaveLength(n);
+    const y = setup();
+    y.titoli.m = x.titoli.m;
+    y.srv.hs.rete = false;
+    await y.g.avvia();
+    expect(y.g.titolo.stato).not.toBe("valido");
+    expect(y.g.titolo.stato).toBe("revocato");
+  });
+
+  it("404 sul grant presentato: scartato e non ripresentato; mai presentare grant scaduti in locale", async () => {
+    const x = setup();
+    await x.g.avvia(); // g1
+    x.srv.hs.stato = 404;
+    await x.g.handshake();
+    expect(x.handshakes()[1]!.corpo["grant_id"]).toBe("g1");
+    expect(JSON.parse(x.titoli.m.get("t-1/a-1")!).scartati).toContain("g1");
+    expect(x.g.titolo.stato).toBe("scaduto");
+    await x.g.handshake();
+    expect(x.handshakes()[2]!.corpo["grant_id"]).toBeUndefined(); // non ripresentato
+    x.srv.hs.stato = 200;
+    await x.g.handshake();
+    expect(x.g.titolo.stato).toBe("valido"); // il titolo si sblocca con grant nuovi
+    // grant scaduto in locale: non si presenta
+    x.avanza(9 * ORA);
+    await x.g.handshake();
+    expect(x.handshakes().at(-1)!.corpo["grant_id"]).toBeUndefined();
+  });
+
+  it("401 sull'handshake con refresh valido: un solo rinnovo, nessuna rotazione ulteriore", async () => {
+    const x = setup();
+    await x.g.avvia();
+    const prima = x.srv.refreshN;
+    x.srv.hs.stato = 401;
+    await x.g.handshake();
+    expect(x.g.corrente.fase).toBe("accesso");
+    expect(x.srv.refreshN).toBe(prima + 1); // quello della fetch di sessione, nessun secondo rinnovo
   });
 
   it("handshake in volo durante logout/401: nessuna scrittura dopo", async () => {

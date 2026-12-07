@@ -17,6 +17,7 @@ import { SessioneMobile, type ArchivioRefresh } from "./sessione-pura";
 import {
   applicaHandshake,
   grantDaPresentare,
+  scartaGrant,
   leggiRisposta,
   leggiSalvato,
   revoca,
@@ -567,7 +568,7 @@ export class GestoreAccesso {
     let presentato: string | null;
     try {
       const idApp = await this.idInstallazione(t);
-      presentato = grantDaPresentare(this.titoloLocale);
+      presentato = grantDaPresentare(this.titoloLocale, this.istanti());
       r = await this.sessione.fetch(`${this.o.baseUrl}/api/v1/me/sync/handshake`, {
         method: "POST",
         headers: INTESTAZIONI,
@@ -578,16 +579,23 @@ export class GestoreAccesso {
     }
     if (g !== this.generazione) return;
     if (r.status === 401) {
-      // Il rinnovo condiviso ha già deciso se la sessione è finita (suScaduta); altrimenti lo si verifica ora.
-      const rinnovata = await this.sessione.rinnova();
-      if (g !== this.generazione) return;
-      if (rinnovata) await this.terminaPerHandshake(g);
+      // La fetch di sessione ha già tentato un solo rinnovo (e, se rifiutato, suScaduta ha cambiato generazione).
+      // Se la generazione è la stessa, il rinnovo non è riuscito (ticket assente) o il server rifiuta comunque la
+      // sessione (ticket presente ma 401): sessione terminata, senza ruotare di nuovo il refresh.
+      await this.terminaPerHandshake(g);
       return;
     }
     if (r.status === 403) {
+      // Non disponibile: revocato anche su disco (un riavvio offline non lo riporta valido), nessuna ripetizione.
+      this.azzeraTitolo(identita);
       this.titoloNonDisponibile = true;
-      this.titoloLocale = null;
+      await this.scritture;
       this.notificaTitolo();
+      return;
+    }
+    if (r.status === 404 || r.status === 422) {
+      // Grant presentato sconosciuto o non valido per il server: non si ripresenta più.
+      if (presentato !== null) await this.scrivi(g, identita, scartaGrant(this.titoloLocale, presentato));
       return;
     }
     if (!r.ok) return;

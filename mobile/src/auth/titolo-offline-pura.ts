@@ -104,10 +104,31 @@ function unisci(a: readonly string[], b: readonly string[]): string[] {
   return [...new Set([...a, ...b])].slice(-MAX_SCARTATI);
 }
 
-/** Grant da presentare al server: quello che fissa la scadenza del titolo locale. */
-export function grantDaPresentare(t: TitoloLocale | null): string | null {
-  if (t === null || t.grants.length === 0) return null;
-  return [...t.grants].sort((x, y) => x.expiresAt - y.expiresAt)[0]!.id;
+/**
+ * Grant da presentare al server: il più recente ricevuto (quello dell'ultima risposta, scadenza più lontana),
+ * mai uno già scaduto in locale né uno scartato.
+ */
+export function grantDaPresentare(t: TitoloLocale | null, ora: Istanti): string | null {
+  if (t === null || t.revocato) return null;
+  const adesso = oraStimata(t, ora);
+  const vivi = t.grants.filter((g) => g.expiresAt > adesso && !t.scartati.includes(g.id));
+  if (vivi.length === 0) return null;
+  return [...vivi].sort((x, y) => y.expiresAt - x.expiresAt)[0]!.id;
+}
+
+/**
+ * Il server non riconosce il grant presentato (404/422): non si ripresenta più. Se non restano grant il titolo
+ * vale "scaduto" (mai revocato: nessuna decisione del server); la scadenza non si sposta mai in avanti.
+ */
+export function scartaGrant(t: TitoloLocale | null, id: string): TitoloLocale | null {
+  if (t === null || t.revocato) return t;
+  const grants = t.grants.filter((g) => g.id !== id);
+  return {
+    ...t,
+    grants,
+    expiresAt: grants.length === 0 ? 0 : t.expiresAt,
+    scartati: unisci(t.scartati, [id]),
+  };
 }
 
 /** Titolo locale marcato revocato (logout, 401, sblocco fallito, revoca del server). I grant diventano "scartati". */
@@ -120,8 +141,11 @@ export function revoca(t: TitoloLocale | null): TitoloLocale | null {
  * Nuovo titolo locale dopo un handshake riuscito. Regole:
  * - revoca del server (titolo presentato `revocato`/`assente`, o dispositivo revocato) -> revocato, nessun grant nuovo;
  * - titolo presentato `scaduto` -> la scadenza locale si abbassa all'ora del server (mai si alza);
- * - titolo locale revocato o scaduto: si sostituisce solo con grant nuovi (id mai visti) e ancora vivi;
- * - titolo locale valido: scadenza dei grant già noti invariata, grant nuovi aggiunti; mai estensioni.
+ * - grants non vuoti (id non scartati, ancora vivi): l'insieme diventa ESATTAMENTE quello del server (a ogni handshake
+ *   il server emette id nuovi e sostituisce i precedenti: quelli vecchi, anche di sedi tolte, vanno in `scartati`);
+ *   serverTime e istanti di ricezione si aggiornano insieme; un grant con lo stesso id di uno noto tiene la scadenza
+ *   più vicina; con titolo locale scaduto o revocato i grant già noti restano morti;
+ * - nessun grant utilizzabile: il titolo locale resta com'è (scadenza, serverTime e istanti invariati insieme).
  */
 export function applicaHandshake(
   attuale: TitoloLocale | null,
@@ -138,34 +162,32 @@ export function applicaHandshake(
   if (corrente !== null && r.presentedGrantStatus === "scaduto") {
     corrente = { ...corrente, expiresAt: Math.min(corrente.expiresAt, r.serverTime) };
   }
-  const stava = valutaTitolo(corrente, ora).stato;
-  const vivo = stava === "valido";
-  const scartatiBase = corrente?.scartati ?? [];
-  const noti = new Map((vivo ? corrente!.grants : []).map((g) => [g.id, g]));
-  const morti = new Set(scartatiBase);
-  if (corrente !== null && !vivo) for (const g of corrente.grants) morti.add(g.id);
-  const risultato = new Map<string, GrantLocale>(noti);
+  const vivo = valutaTitolo(corrente, ora).stato === "valido";
+  const precedenti = corrente?.grants ?? [];
+  const morti = new Set(corrente?.scartati ?? []);
+  if (!vivo) for (const g of precedenti) morti.add(g.id);
+  const noti = new Map(precedenti.map((g) => [g.id, g]));
+  const nuovi: GrantLocale[] = [];
   for (const g of r.grants) {
     if (g.expiresAt <= r.serverTime || morti.has(g.id)) continue;
     const gia = noti.get(g.id);
-    risultato.set(g.id, gia === undefined ? g : { ...gia, expiresAt: Math.min(gia.expiresAt, g.expiresAt) });
+    nuovi.push(gia === undefined ? g : { ...gia, expiresAt: Math.min(gia.expiresAt, g.expiresAt) });
   }
-  if (risultato.size === 0) {
+  if (nuovi.length === 0) {
     if (corrente === null) return null;
-    // niente di vivo: il titolo locale resta com'è (scaduto o revocato), con le sue scadenze
-    return { ...corrente, scartati: unisci(scartatiBase, [...morti]) };
+    return { ...corrente, scartati: unisci(corrente.scartati, [...morti]) };
   }
-  const grants = [...risultato.values()];
-  const rinnovato = !vivo || r.grants.length > 0;
+  const tenuti = new Set(nuovi.map((g) => g.id));
+  const sostituiti = precedenti.map((g) => g.id).filter((id) => !tenuti.has(id));
   return {
     versione: 1,
-    grants,
-    expiresAt: Math.min(...grants.map((g) => g.expiresAt)),
-    serverTime: rinnovato ? r.serverTime : (corrente?.serverTime ?? r.serverTime),
+    grants: nuovi,
+    expiresAt: Math.min(...nuovi.map((g) => g.expiresAt)),
+    serverTime: r.serverTime,
     ricevutoSistema: ora.sistema,
     ricevutoMonotono: ora.monotono,
     revocato: false,
-    scartati: unisci(scartatiBase, [...morti]),
+    scartati: unisci(unisci(corrente?.scartati ?? [], [...morti]), sostituiti),
   };
 }
 
