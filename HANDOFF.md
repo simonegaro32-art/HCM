@@ -21,7 +21,7 @@ checks:
   failed: []
 blocking_tbd: []   # TBD-11/12/13 non bloccanti; valori provvisori H1-H8 in docs/m03/pacchetti/W-HIS-001.md
 open_decisions: ["W-HIS-001: valori provvisori H1-H8 (solo visite rettificabili, una rettifica per evento, chiave PER-027) da confermare", "W-SEC-005: valori provvisori (link 30 min, 3 invii/ora, TOTP richiesto nel recupero) in docs/m03/pacchetti/W-SEC-005.md", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/pacchetti/W-SEC-009.md da confermare prima del PASS", "W-HUB-016: scelte provvisorie U1-U7 in docs/m03/pacchetti/W-HUB-016.md (sede nel percorso + contesto di sessione, solo D/A, ultima sede non ricordata)"]
-residui_harness: ["graphify: aggiungere uv tool install graphifyy==0.9.127 allo script di configurazione dell'ambiente cloud (impostazione del titolare); senza, gli hook graphify restano inattivi"]
+residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (verificato 2026-12-07: graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti (doc Claude Code 'Projects', 'What threads pick up from your repositories'; prova 2026-12-07: scrittura in .claude/ non bloccata da HK-02). Quindi nei thread: grafo da generare a mano con graphify update . (circa 9 s) e perimetro HK-02 solo come regola scritta più controlli CI; gli hook valgono solo in sessioni non di progetto o eseguite sul computer del titolare"]
 deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn): aggiornare Expo tra il 12 e il 20 dicembre"]
 uso:
   modello: claude-opus-5-5
