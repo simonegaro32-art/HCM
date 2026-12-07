@@ -149,6 +149,13 @@ def svuota_privacy_di_prova(owner: str) -> None:
     with psycopg.connect(owner) as c:
         if not c.execute("SELECT to_regclass('deletion_reconciliation_marker')").fetchone()[0]:  # type: ignore[index]
             return
+        if c.execute("SELECT to_regclass('privacy_action_preview')").fetchone()[0]:  # type: ignore[index]
+            # 0024: il downgrade rifiuta le anteprime (prova dell'autorizzazione): solo nei test si tolgono
+            c.execute("ALTER TABLE privacy_action_preview DISABLE TRIGGER USER")
+            for (tenant,) in c.execute("SELECT id FROM tenant").fetchall():
+                c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+                c.execute("DELETE FROM privacy_action_preview")
+            c.execute("ALTER TABLE privacy_action_preview ENABLE TRIGGER USER")
         c.execute("ALTER TABLE deletion_reconciliation_marker DISABLE TRIGGER USER")
         c.execute("ALTER TABLE account DISABLE TRIGGER USER")
         for (tenant,) in c.execute("SELECT id FROM tenant").fetchall():

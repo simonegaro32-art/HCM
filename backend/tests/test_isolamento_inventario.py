@@ -29,6 +29,7 @@ ATTESE = {
     "auth_throttle",
     "credential",
     "deletion_reconciliation_marker",
+    "privacy_action_preview",
     "delegation",
     "device",
     "offline_grant",

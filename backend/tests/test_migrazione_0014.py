@@ -216,5 +216,5 @@ def test_downgrade_e_risalita_con_righe(schema: str, app_dsn: str) -> None:
         assert c.execute(f"SELECT count(*) FROM {TABELLA}").fetchone() == (0,), (  # noqa: S608
             "il rollback perde lo storico: solo su ambienti di prova o dopo un'esportazione"
         )
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0023",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0024",)
     inserisci_evento(app_dsn, a.id, a.s1, ua)  # dopo la risalita lo storico funziona di nuovo
