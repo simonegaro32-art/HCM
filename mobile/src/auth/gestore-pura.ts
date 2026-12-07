@@ -12,6 +12,7 @@
  * - Corse: un contatore di generazione cresce a ogni cambio di sessione (401, logout, chiusura locale, login);
  *   dopo ogni attesa asincrona non si scrive lo stato se la generazione o la fase attesa sono cambiate.
  */
+import type { VistaPorta } from "./porta-offline-pura";
 import { type Biometria, type Istante, serveSblocco } from "./biometria-pura";
 import { SessioneMobile, type ArchivioRefresh } from "./sessione-pura";
 import {
@@ -20,6 +21,7 @@ import {
   scartaGrant,
   leggiRisposta,
   leggiSalvato,
+  oraStimata,
   revoca,
   valutaTitolo,
   type TitoloLocale,
@@ -122,6 +124,8 @@ export class GestoreAccesso {
   /** 403 dall'handshake (D/A, o altra installazione): nessun titolo e nessuna nuova richiesta in questa sessione. */
   private titoloNonDisponibile = false;
   private handshakeInCorso: Promise<void> | null = null;
+  /** `true` solo dopo un handshake riuscito nella connessione corrente (W-OFF-001, V4). */
+  private handshakeOk = false;
   private scritture: Promise<void> = Promise.resolve();
 
   constructor(private readonly o: OpzioniGestore) {
@@ -158,6 +162,7 @@ export class GestoreAccesso {
   /** Il server ha rifiutato il refresh (401): si svuota tutto tranne la coda e si torna all'Accesso. */
   private suScaduta(): void {
     this.generazione += 1;
+    this.handshakeOk = false;
     const precedente = this.identitaCorrente;
     this.identitaCorrente = null;
     this.challenge = null;
@@ -269,6 +274,7 @@ export class GestoreAccesso {
   /** Dimentica la sessione sul dispositivo (non la revoca sul server, non tocca la coda). */
   private async chiudiLocalmente(): Promise<void> {
     this.generazione += 1;
+    this.handshakeOk = false;
     const precedente = this.identitaCorrente;
     this.identitaCorrente = null;
     this.challenge = null;
@@ -400,6 +406,7 @@ export class GestoreAccesso {
   /** Solo qui il ticket entra in memoria e il refresh nell'archivio sicuro; poi si legge l'identità da GET /me. */
   private async completa(ticket: string, refreshToken: string, errore: string): Promise<void> {
     this.generazione += 1; // nuovo login: ogni operazione asincrona precedente è superata
+    this.handshakeOk = false;
     const g = this.generazione;
     try {
       await this.sessione.avvia({ ticket, refresh_token: refreshToken });
@@ -487,6 +494,40 @@ export class GestoreAccesso {
     return valutaTitolo(this.titoloLocale, this.istanti());
   }
 
+  /** Vista per la porta del lavoro offline (W-OFF-001). */
+  vistaPorta(): VistaPorta {
+    return { stato: this.titolo.stato, titolo: this.titoloNonDisponibile ? null : this.titoloLocale };
+  }
+
+  istantiCorrenti() {
+    return this.istanti();
+  }
+
+  /** Ora del server stimata adesso, o `null` senza titolo. */
+  oraServerStimata(): number | null {
+    return this.titoloLocale === null ? null : oraStimata(this.titoloLocale, this.istanti());
+  }
+
+  /** Grant da registrare all'apertura di un'operazione: lo stesso che si presenta al server. */
+  grantCorrente(): string | null {
+    return grantDaPresentare(this.titoloLocale, this.istanti());
+  }
+
+  /** `true` se, nella connessione corrente, un handshake è andato a buon fine. */
+  get handshakeRiuscito(): boolean {
+    return this.handshakeOk;
+  }
+
+  /** La connessione è caduta: servirà un nuovo handshake riuscito prima di ogni invio. */
+  suReteAssente(): void {
+    this.handshakeOk = false;
+  }
+
+  /** Attende l'eventuale handshake in corso (non ne avvia uno). */
+  async attendiHandshakeInCorso(): Promise<void> {
+    await this.handshakeInCorso;
+  }
+
   private notificaTitolo(): void {
     const s = this.stato;
     if (s.fase === "attiva") this.imposta({ ...s }); // stessa sessione: solo per far rileggere `titolo`
@@ -564,6 +605,7 @@ export class GestoreAccesso {
     const identita = this.identitaCorrente;
     if (t === undefined || identita === null || this.stato.fase !== "attiva") return;
     const g = this.generazione;
+    this.handshakeOk = false; // si riconquista solo con un esito positivo di questo tentativo
     let r: Response;
     let presentato: string | null;
     try {
@@ -609,6 +651,8 @@ export class GestoreAccesso {
     const ora = this.istanti();
     const nuovo = applicaHandshake(this.titoloLocale, risposta, ora, presentato !== null);
     await this.scrivi(g, identita, nuovo);
+    if (g === this.generazione) this.handshakeOk = true; // risposta valida del server applicata
+    this.notificaTitolo();
   }
 
   /** Il server rifiuta la sessione anche dopo un rinnovo riuscito: stessa uscita del 401 sul rinnovo. */

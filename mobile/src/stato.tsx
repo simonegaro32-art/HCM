@@ -9,8 +9,20 @@ import { GestoreAccesso, type Identita, type StatoSessione } from "./auth/gestor
 import type { VistaTitolo } from "./auth/titolo-offline-pura";
 import { URL_API } from "./config";
 import { apriDatabase, type DatabaseAperto } from "./db/database";
-import { ArchivioSqlite } from "./sync/archivio-sqlite";
-import { Coda } from "./sync/coda";
+import { ArchivioOperazioneSqlite, ArchivioSqlite } from "./sync/archivio-sqlite";
+import { Coda, type Porta } from "./sync/coda";
+
+/** Porta del lavoro offline legata al gestore e al DB dell'account (W-OFF-001). */
+function creaPorta(gestore: GestoreAccesso, aperto: DatabaseAperto): Porta {
+  return {
+    vista: () => gestore.vistaPorta(),
+    istanti: () => gestore.istantiCorrenti(),
+    oraServerStimata: () => gestore.oraServerStimata(),
+    grantId: () => gestore.grantCorrente(),
+    handshakeRiuscito: () => gestore.handshakeRiuscito,
+    operazioni: new ArchivioOperazioneSqlite(aperto.db),
+  };
+}
 
 export type StatoApp =
   | { readonly fase: "avvio" }
@@ -40,7 +52,7 @@ const ContestoAzioni = createContext<AzioniSessione | null>(null);
 
 export function FornitoreStato({ children }: { children: ReactNode }) {
   const dbRef = useRef<DatabaseAperto | null>(null);
-  const gestore = useMemo(
+  const gestore: GestoreAccesso = useMemo(
     () =>
       new GestoreAccesso({
         baseUrl: URL_API,
@@ -51,7 +63,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
         contaPendenti: async (ambito) => {
           const aperto = dbRef.current;
           if (aperto === null) throw new Error("database non pronto");
-          return (await new Coda({ archivio: new ArchivioSqlite(aperto.db), ambito, nuovoId: randomUUID }).pendenti()).length;
+          return (await new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore, aperto), ambito, nuovoId: randomUUID }).pendenti()).length;
         },
       }),
     [],
@@ -82,6 +94,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
     let eraRaggiungibile: boolean | undefined;
     const rete = addNetworkStateListener((e) => {
       const ora = e.isInternetReachable === true;
+      if (!ora) gestore.suReteAssente();
       if (ora && eraRaggiungibile !== true) void gestore.suRiconnessione();
       eraRaggiungibile = ora;
     });
@@ -96,11 +109,11 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
   const coda = useMemo(
     () =>
       db !== null && identita !== null
-        ? new Coda({ archivio: new ArchivioSqlite(db.db), ambito: identita, nuovoId: randomUUID })
+        ? new Coda({ archivio: new ArchivioSqlite(db.db), porta: creaPorta(gestore, db), ambito: identita, nuovoId: randomUUID })
         : null,
     // L'identità è un oggetto nuovo a ogni stato: la coda si ricrea solo se cambia l'account.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [db, identita?.tenantId, identita?.accountId],
+    [db, gestore, identita?.tenantId, identita?.accountId],
   );
 
   let stato: StatoApp;

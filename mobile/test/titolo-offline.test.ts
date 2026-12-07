@@ -1,3 +1,4 @@
+import { portaAperta } from "./aiuti-porta";
 import { describe, expect, it } from "vitest";
 
 import type { Biometria } from "../src/auth/biometria-pura";
@@ -155,7 +156,7 @@ function setup(o: { identita?: Identita; pendenti?: () => Promise<number> } = {}
   const titoli = new TitoliMem();
   const inst = new Inst();
   const memoria = new ArchivioMemoria();
-  const coda = new Coda({ ambito: identita, archivio: memoria, nuovoId: () => "v1" });
+  const coda = new Coda({ porta: portaAperta(), ambito: identita, archivio: memoria, nuovoId: () => "v1" });
   let n = 0;
   const g = new GestoreAccesso({
     baseUrl: BASE,

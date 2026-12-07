@@ -58,11 +58,15 @@ export function oraStimata(t: TitoloLocale, ora: Istanti): number {
   return t.serverTime + trascorso(t, ora);
 }
 
+/** Orologio del telefono indietro oltre la tolleranza rispetto al server o alla ricezione (fail closed). */
+export function orologioIndietro(t: TitoloLocale, ora: Istanti): boolean {
+  return ora.sistema < t.serverTime - TOLLERANZA_OROLOGIO_MS || ora.sistema < t.ricevutoSistema - TOLLERANZA_OROLOGIO_MS;
+}
+
 export function valutaTitolo(t: TitoloLocale | null, ora: Istanti): VistaTitolo {
   if (t === null) return { stato: "assente", scadeIlLocale: null };
   if (t.revocato) return { stato: "revocato", scadeIlLocale: null };
-  const indietro =
-    ora.sistema < t.serverTime - TOLLERANZA_OROLOGIO_MS || ora.sistema < t.ricevutoSistema - TOLLERANZA_OROLOGIO_MS;
+  const indietro = orologioIndietro(t, ora);
   if (indietro || oraStimata(t, ora) >= t.expiresAt) return { stato: "scaduto", scadeIlLocale: null };
   return { stato: "valido", scadeIlLocale: ora.sistema + (t.expiresAt - oraStimata(t, ora)) };
 }

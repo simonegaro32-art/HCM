@@ -1,17 +1,33 @@
 import { useEffect, useState } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 
-import { useStatoApp } from "../stato";
+import { puoMostrareContenuto } from "../auth/porta-offline-pura";
+import { useAzioniSessione, useStatoApp } from "../stato";
 import type { Voce } from "../sync/coda";
 
 export function Coda() {
   const stato = useStatoApp();
+  const { gestore } = useAzioniSessione();
   const [voci, setVoci] = useState<Voce[]>([]);
+  const mostra = puoMostrareContenuto(gestore.vistaPorta());
 
   useEffect(() => {
     if (stato.fase !== "pronta") return;
     void Promise.all([stato.coda.pendenti(), stato.coda.conflitti()]).then(([p, c]) => setVoci([...p, ...c]));
   }, [stato]);
+
+  // V5: con il lavoro offline non valido restano solo i conteggi; il contenuto non si mostra.
+  if (!mostra) {
+    const attesa = voci.filter((v) => v.stato === "in_attesa").length;
+    const conflitti = voci.length - attesa;
+    return (
+      <View style={stili.riga}>
+        <Text>Operazioni in attesa di invio: {attesa}</Text>
+        <Text>Operazioni da verificare: {conflitti}</Text>
+        <Text>Il contenuto si vede solo con il lavoro offline valido: collegati a internet.</Text>
+      </View>
+    );
+  }
 
   return (
     <FlatList

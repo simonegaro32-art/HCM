@@ -5,7 +5,9 @@ import { Button, StyleSheet, Text, View } from "react-native";
 
 import type { Rotte } from "../rotte";
 import { useAzioniSessione, useStatoApp } from "../stato";
+import { statoOperazione, testoNegato, type StatoOperazione } from "../auth/porta-offline-pura";
 import { testoTitolo } from "../auth/titolo-offline-pura";
+import { AzioneNegata } from "../sync/coda";
 import { trasportoNonDisponibile } from "../sync/trasporto";
 
 export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
@@ -14,10 +16,30 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
   const rete = useNetworkState();
   const [pendenti, setPendenti] = useState(0);
   const [messaggio, setMessaggio] = useState("");
+  const [operazione, setOperazione] = useState<StatoOperazione>("nessuna");
 
   const aggiorna = useCallback(async () => {
-    if (stato.fase === "pronta") setPendenti((await stato.coda.pendenti()).length);
-  }, [stato]);
+    if (stato.fase !== "pronta") return;
+    setPendenti((await stato.coda.pendenti()).length);
+    setOperazione(statoOperazione(gestore.vistaPorta(), await stato.coda.operazioneAperta(), gestore.istantiCorrenti()));
+  }, [stato, gestore]);
+
+  // Esegue un'azione della porta: se l'handshake dopo l'accesso è ancora in corso lo si attende (non si rifiuta
+  // per sempre); un'azione negata si spiega in parole e non cambia nulla.
+  const eseguiAzione = useCallback(
+    async (azione: () => Promise<unknown>, riuscita: string) => {
+      setMessaggio("");
+      try {
+        await gestore.attendiHandshakeInCorso();
+        await azione();
+        setMessaggio(riuscita);
+      } catch (e) {
+        setMessaggio(e instanceof AzioneNegata ? testoNegato(e.motivo) : "Operazione non riuscita. Riprova.");
+      }
+      await aggiorna();
+    },
+    [gestore, aggiorna],
+  );
 
   useEffect(() => {
     void aggiorna();
@@ -26,9 +48,12 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
   // La scadenza passa col tempo: si rilegge lo stato del titolo ogni 30 secondi.
   const [, setTic] = useState(0);
   useEffect(() => {
-    const id = setInterval(() => setTic((n) => n + 1), 30_000);
+    const id = setInterval(() => {
+      setTic((n) => n + 1);
+      void aggiorna();
+    }, 30_000);
     return () => clearInterval(id);
-  }, []);
+  }, [aggiorna]);
 
   if (stato.fase !== "pronta") return null; // Home esiste solo con la sessione pronta (App.tsx)
 
@@ -48,16 +73,28 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
       <Text style={stili.testo}>Operazioni in attesa di invio: {pendenti}</Text>
       <Button
         title="Registra evento di prova"
-        onPress={async () => {
-          await stato.coda.accoda("prova", { nota: "evento sintetico di prova" });
-          await aggiorna();
-        }}
+        onPress={() => void eseguiAzione(() => stato.coda.accoda("prova", { nota: "evento sintetico di prova" }), "")}
       />
+      {operazione === "nessuna" ? (
+        <Button title="Avvia operazione di prova" onPress={() => void eseguiAzione(() => stato.coda.apriOperazione(), "")} />
+      ) : (
+        <>
+          <Text style={stili.testo}>{testoOperazione(operazione)}</Text>
+          <Button title="Termina operazione di prova" onPress={() => void eseguiAzione(() => stato.coda.chiudiOperazione(), "")} />
+        </>
+      )}
       <Button
         title="Sincronizza"
         onPress={async () => {
+          await gestore.handshake(); // V4: prima di ogni invio serve un handshake riuscito
           const esito = await stato.coda.sincronizza(trasportoNonDisponibile);
-          setMessaggio(esito.erroreRete ? "Server non raggiungibile: le operazioni restano in coda." : `Confermate: ${esito.confermate}`);
+          setMessaggio(
+            esito.bloccato
+              ? "Non riesco a verificare il lavoro offline con il server: le operazioni restano in coda."
+              : esito.erroreRete
+                ? "Server non raggiungibile: le operazioni restano in coda."
+                : `Confermate: ${esito.confermate}`,
+          );
           await aggiorna();
         }}
       />
@@ -81,6 +118,17 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
       {messaggio !== "" && <Text style={stili.testo}>{messaggio}</Text>}
     </View>
   );
+}
+
+function testoOperazione(s: StatoOperazione): string {
+  switch (s) {
+    case "in_corso":
+      return "Operazione di prova in corso";
+    case "solo_chiusura":
+      return "Lavoro offline scaduto: puoi solo terminare l'operazione in corso. Non se ne possono avviare altre.";
+    default:
+      return "Operazione di prova da verificare: non si può più terminare dal telefono.";
+  }
 }
 
 const stili = StyleSheet.create({

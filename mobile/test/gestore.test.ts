@@ -1,3 +1,4 @@
+import { portaAperta } from "./aiuti-porta";
 import { describe, expect, it } from "vitest";
 
 import { type Biometria, SOGLIA_BACKGROUND_MS } from "../src/auth/biometria-pura";
@@ -173,7 +174,7 @@ function archivioSpia() {
 /** Gestore con coda finta collegata: `contaPendenti` legge la coda dell'account. */
 async function conCoda() {
   const { archivio, mutazioni } = archivioSpia();
-  const coda = new Coda({ ambito: IDENT, archivio, nuovoId: () => "v1" });
+  const coda = new Coda({ porta: portaAperta(), ambito: IDENT, archivio, nuovoId: () => "v1" });
   await coda.accoda("evento", { n: 1 });
   mutazioni.length = 0;
   const srv = serverFinto();
@@ -215,7 +216,7 @@ describe("avvio con sessione persistente", () => {
   it("401 sul rinnovo: Sessione terminata, refresh e identità svuotati, coda conservata", async () => {
     const x = await conSessione();
     const { archivio, mutazioni } = archivioSpia();
-    const coda = new Coda({ ambito: IDENT, archivio, nuovoId: () => "v1" });
+    const coda = new Coda({ porta: portaAperta(), ambito: IDENT, archivio, nuovoId: () => "v1" });
     await coda.accoda("evento", { n: 1 });
     mutazioni.length = 0;
     x.srv.s.refreshValido = false;
@@ -370,8 +371,8 @@ describe("coda legata all'account", () => {
     const archivio = new ArchivioMemoria();
     let n = 0;
     const nuovoId = () => `id-${++n}`;
-    const codaA = new Coda({ ambito: A, archivio, nuovoId });
-    const codaB = new Coda({ ambito: B, archivio, nuovoId });
+    const codaA = new Coda({ porta: portaAperta(), ambito: A, archivio, nuovoId });
+    const codaB = new Coda({ porta: portaAperta(), ambito: B, archivio, nuovoId });
     await codaA.accoda("evento", { di: "A" });
     await codaB.accoda("evento", { di: "B" });
     await archivio.inserisci({
