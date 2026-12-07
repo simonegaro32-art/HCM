@@ -19,14 +19,21 @@ Regole:
   (solo categoria storico) piu le sedi attive dell'account omonimo. La Direzione che copre TUTTE le sedi
   dell'azienda opera su ogni oggetto, anche senza sede; con mandato parziale solo su oggetti con almeno una
   sede, tutte nel proprio mandato. Impostare un blocco fuori mandato: 403 `ambito_insufficiente` (anche per
-  un oggetto sconosciuto: non si distingue). Elencare: solo i propri; togliere un blocco fuori mandato: 404
+  un oggetto sconosciuto: non si distingue). Per `audit_sicurezza` le sedi sono quelle delle RIGHE di audit
+  coperte dal riferimento (attore, bersaglio o soggetto), non le sedi correnti dell'account: una riga senza
+  sede o con sede fuori mandato lascia agire solo la Direzione piena (L2). Elencare: solo i propri;
+  togliere un blocco fuori mandato: 404
   uniforme (come id assente o di altra azienda).
+- Conflitto d'interesse (L6, PROVVISORIO): nessuna Direzione, piena o parziale, impone o toglie un blocco il
+  cui riferimento e il proprio account: 403 `conflitto_interessi` con audit di negazione (nel rilascio, dopo
+  l'esistenza del blocco e prima del mandato). Lo fa un'altra Direzione.
 - Un solo blocco attivo per categoria e riferimento: il secondo e 409 `transizione_non_valida`.
 - Rilascio: il blocco non si cancella (append-only): si valorizzano `lifted_at` e `lifted_by`. Una seconda
   richiesta di rilascio e 409 (PROVVISORIO, come la risoluzione di un avviso), senza nuovo audit.
 - Audit nella stessa transazione: `conservazione.blocco_legale.crea` e `.rilascia` (id del blocco come
   bersaglio, `object_code` = `<categoria>:<motivo>`); mai il riferimento ne dati personali. Nessun
-  avviso nuovo.
+  avviso nuovo. L'elenco riuscito registra `conservazione.blocco_legale.elenca` (consentito, `object_code`
+  `elenco`, nessun bersaglio): solo codici (L5).
 - Il tenant del percorso non arriva qui: lo confronta `sessione_tenant` con l'identita (DEC-31).
 """
 
@@ -68,23 +75,33 @@ LIMITE_PAGINA = 100
 Motivo = Literal["contenzioso", "richiesta_autorita", "indagine_interna", "conservazione_contrattuale"]
 MOTIVI: tuple[str, ...] = get_args(Motivo)
 
-_SEDI_DEL_BLOCCO = (
-    "COALESCE(ARRAY(SELECT e.site_id FROM operational_history_event e "
-    "WHERE e.tenant_id = h.tenant_id AND h.category = 'storico_operativo' "
-    "AND e.aggregate_id = h.aggregate_ref "
-    "UNION SELECT s.site_id FROM account_site_scope s WHERE s.tenant_id = h.tenant_id "
-    "AND s.account_id = h.aggregate_ref AND s.revoked_at IS NULL), CAST('{}' AS uuid[]))"
+# Storico: sedi degli eventi con quell'aggregato piu le sedi attive dell'account omonimo. Audit di sicurezza
+# (L2): le sedi delle RIGHE di audit coperte dal riferimento (attore, bersaglio o soggetto), non le sedi
+# correnti dell'account; una riga senza sede lascia un NULL nell'array, che non sta in nessun mandato.
+_SEDI_STORICO = (
+    "SELECT e.site_id FROM operational_history_event e WHERE e.tenant_id = {t} AND e.aggregate_id = {r} "
+    "UNION SELECT s.site_id FROM account_site_scope s WHERE s.tenant_id = {t} AND s.account_id = {r} "
+    "AND s.revoked_at IS NULL"
 )
+_SEDI_AUDIT = (
+    "SELECT DISTINCT a.scope_site_id FROM security_audit_event a WHERE a.tenant_id = {t} "
+    "AND ({r} = a.actor_ref OR {r} = a.target_ref OR {r} = a.subject_account_ref)"
+)
+
+
+def _sedi(t: str, r: str, categoria: str) -> str:
+    return (
+        f"CASE WHEN {categoria} = 'audit_sicurezza' THEN ARRAY({_SEDI_AUDIT.format(t=t, r=r)}) "
+        f"ELSE ARRAY({_SEDI_STORICO.format(t=t, r=r)}) END"
+    )
+
+
+_SEDI_DEL_BLOCCO = _sedi("h.tenant_id", "h.aggregate_ref", "h.category")
 _COLONNE = (
     "h.id, h.category, h.aggregate_ref, h.basis_ref AS reason_code, h.imposed_at, h.authorized_by, "
     "h.lifted_at, h.lifted_by"
 )
-_SEDI_OGGETTO = text(
-    "SELECT COALESCE(ARRAY(SELECT e.site_id FROM operational_history_event e "
-    "WHERE e.tenant_id = :t AND CAST(:c AS text) = 'storico_operativo' AND e.aggregate_id = :r "
-    "UNION SELECT s.site_id FROM account_site_scope s WHERE s.tenant_id = :t AND s.account_id = :r "
-    "AND s.revoked_at IS NULL), CAST('{}' AS uuid[]))"
-)
+_SEDI_OGGETTO = text("SELECT " + _sedi(":t", ":r", "CAST(:c AS text)"))
 _ATTIVO = text(
     "SELECT 1 FROM legal_hold WHERE tenant_id = :t AND category = :c AND aggregate_ref = :r "
     "AND lifted_at IS NULL"
@@ -171,6 +188,10 @@ class ServizioBloccoLegale:
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
             attore, sedi, tutte = await self._direzione(conn, sessione)
+            if (
+                dati.aggregate_ref == attore.account_id
+            ):  # conflitto d'interesse (L6): nessuna D, nemmeno piena
+                raise NonConsentito("conflitto_interessi", oggetto=CH_BLOCCO)
             sedi_oggetto = frozenset(
                 (
                     await conn.execute(
@@ -201,7 +222,7 @@ class ServizioBloccoLegale:
                 A_CREA,
                 "consentito",
                 nuovo,
-                sedi_oggetto,
+                sedi_oggetto - {None},
                 oggetto=f"{dati.category}:{dati.reason_code}",
                 tipo=TIPO_BERSAGLIO,
             )
@@ -263,7 +284,10 @@ class ServizioBloccoLegale:
                     parametri,
                 )
             ).all()
-        pagina = righe[:limite]
+            pagina = righe[:limite]
+            evento = evento_audit(attore, A_ELENCO, "consentito", None, set(), oggetto="elenco")
+            if evento is not None:
+                await self.registro.registra(evento, conn)
         return PaginaBlocchiLegali(
             items=[_pubblico(r) for r in pagina],
             next_cursor=codifica_cursore(pagina[-1].imposed_at, pagina[-1].id)
@@ -283,6 +307,8 @@ class ServizioBloccoLegale:
             attore, sedi, tutte = await self._direzione(conn, sessione)
             riga = (await self._leggi(conn, attore.tenant_id, blocco_id, blocca=True)).one_or_none()
             sedi_blocco = frozenset(riga.sedi) if riga is not None else frozenset()
+            if riga is not None and riga.aggregate_ref == attore.account_id:  # conflitto d'interesse (L6)
+                raise NonConsentito("conflitto_interessi", oggetto=CH_BLOCCO)
             if riga is None or (not tutte and not (sedi_blocco and sedi_blocco <= sedi)):
                 # stessa risposta per id assente, altra azienda o fuori mandato (il motivo e solo per l'audit)
                 raise NonTrovato("blocco_non_disponibile", blocco_id)
@@ -296,7 +322,7 @@ class ServizioBloccoLegale:
                 A_RILASCIA,
                 "consentito",
                 blocco_id,
-                sedi_blocco,
+                sedi_blocco - {None},
                 oggetto=f"{riga.category}:{riga.reason_code}",
                 tipo=TIPO_BERSAGLIO,
             )

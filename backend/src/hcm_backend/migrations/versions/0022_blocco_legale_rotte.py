@@ -13,11 +13,16 @@ solo:
 - Indice unico parziale `legal_hold_unico_attivo` su (tenant_id, category, aggregate_ref) dove
   `lifted_at IS NULL`: un solo blocco attivo per categoria e riferimento (il secondo e un conflitto).
   La creazione fallisce, senza modifiche, se esistono gia blocchi attivi duplicati.
+- Trigger `legal_hold_lifted_non_futuro` (funzione nuova; la 0021 non cambia):
+  rifiuta (23514) una revoca con `lifted_at` oltre `clock_timestamp()` piu 5 secondi di tolleranza. Una
+  revoca datata nel futuro darebbe l'impressione di un blocco gia tolto che il job leggerebbe come ancora
+  attivo, o viceversa; l'ora della revoca e quella del database.
 
-Rollback (fail closed): `downgrade` toglie i privilegi del runtime e l'indice unico. Nessun dato si tocca e
-nessun blocco si perde: i blocchi attivi restano attivi e continuano a impedire la cancellazione (il job di
-conservazione li legge come prima); dopo il rollback solo il proprietario puo imporli o toglierli. Per questo
-non serve alcun rifiuto del rollback. Nessun passo manuale.
+Rollback (fail closed): `downgrade` toglie trigger e funzione, i privilegi del runtime e l'indice unico.
+Nessun dato si tocca e nessun blocco si perde: i blocchi attivi restano
+attivi e continuano a impedire la cancellazione (il job di conservazione li legge come prima); dopo il
+rollback solo il proprietario puo imporli o toglierli. Per questo non serve alcun rifiuto del rollback.
+Nessun passo manuale.
 
 Revision ID: 0022
 Revises: 0021
@@ -43,9 +48,28 @@ def upgrade() -> None:
         "CREATE UNIQUE INDEX legal_hold_unico_attivo ON legal_hold (tenant_id, category, aggregate_ref) "
         "WHERE lifted_at IS NULL"
     )
+    op.execute(
+        """
+        CREATE FUNCTION legal_hold_lifted_non_futuro() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NEW.lifted_at IS NOT NULL AND NEW.lifted_at > clock_timestamp() + interval '5 seconds' THEN
+                RAISE EXCEPTION 'legal_hold: lifted_at nel futuro'
+                    USING ERRCODE = '23514', CONSTRAINT = 'legal_hold_lifted_non_futuro';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER legal_hold_lifted_non_futuro BEFORE INSERT OR UPDATE ON legal_hold "
+        "FOR EACH ROW EXECUTE FUNCTION legal_hold_lifted_non_futuro()"
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER legal_hold_lifted_non_futuro ON legal_hold")
+    op.execute("DROP FUNCTION legal_hold_lifted_non_futuro()")
     op.execute("DROP INDEX legal_hold_unico_attivo")
     op.execute(f"REVOKE INSERT ({COLONNE_INSERT}) ON legal_hold FROM hcm_runtime")
     op.execute(f"REVOKE UPDATE ({COLONNE_UPDATE}) ON legal_hold FROM hcm_runtime")

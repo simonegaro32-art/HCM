@@ -127,6 +127,28 @@ def test_il_runtime_scrive_solo_per_la_direzione_e_solo_la_revoca(schema: str, a
     amb.svuota_conservazione_di_prova(schema)
 
 
+def test_il_database_rifiuta_una_revoca_nel_futuro_e_ammette_la_tolleranza(schema: str, app_dsn: str) -> None:
+    a = azienda_nuova(schema)
+    d = inserisci(schema, a, "direzione", [a.s1])
+    ins = (
+        "INSERT INTO legal_hold (tenant_id, category, aggregate_ref, basis_ref, authorized_by) "
+        "VALUES (%s, 'storico_operativo', %s, 'contenzioso', %s) RETURNING id"
+    )
+    with come(app_dsn, a.id) as c:
+        hold = c.execute(ins, (a.id, uuid.uuid4(), d)).fetchone()
+    assert hold is not None
+    sql = "UPDATE legal_hold SET lifted_at = clock_timestamp() + %s::interval, lifted_by = %s WHERE id = %s"
+    with come(app_dsn, a.id) as c, pytest.raises(psycopg.errors.CheckViolation, match="futuro"):
+        c.execute(sql, ("1 hour", d, hold[0]))
+    with come(app_dsn, a.id) as c, pytest.raises(psycopg.errors.CheckViolation, match="futuro"):
+        c.execute(sql, ("1 minute", d, hold[0]))
+    with come(schema, a.id) as c:  # nessuna revoca e passata
+        assert c.execute("SELECT lifted_at FROM legal_hold WHERE id = %s", (hold[0],)).fetchone() == (None,)
+    with come(app_dsn, a.id) as c:  # positivo: entro la tolleranza (clock skew) la revoca passa
+        assert c.execute(sql, ("1 second", d, hold[0])).rowcount == 1
+    amb.svuota_conservazione_di_prova(schema)
+
+
 def test_downgrade_toglie_privilegi_e_indice_senza_perdere_blocchi_e_la_risalita_li_ridona(
     schema: str, app_dsn: str
 ) -> None:

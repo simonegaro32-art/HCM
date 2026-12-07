@@ -108,9 +108,14 @@ def test_crea_elenca_e_rilascia_con_audit_di_soli_codici(env: Env) -> None:
     assert r.json()["state"] == "rilasciato" and r.json()["lifted_by"] == str(d)
     assert [x["state"] for x in env.client.get(url(az), headers=h).json()["items"]] == ["rilasciato"]
     assert env.client.get(url(az), headers=h, params={"state": "attivo"}).json()["items"] == []
-    assert codici(env) == [(CREA, "consentito"), (RILASCIA, "consentito")]
+    consultazioni = [c for c in codici(env) if c == (ELENCA, "consentito")]
+    assert len(consultazioni) == 4  # ogni elenco riuscito e registrato (L5); qui si guardano le scritture
+    assert [c for c in codici(env) if c != (ELENCA, "consentito")] == [
+        (CREA, "consentito"),
+        (RILASCIA, "consentito"),
+    ]
     # audit: solo codici e UUID, mai il riferimento ne dati personali
-    for e in env.audit.eventi:
+    for e in (e for e in env.audit.eventi if e.action_code != ELENCA):
         assert e.actor_ref == d and e.target_ref == uuid.UUID(nuovo["id"]) and e.target_type == "legal_hold"
         assert re.fullmatch(r"storico_operativo:contenzioso", e.object_code)
         assert str(rif) not in repr(e)
@@ -120,8 +125,14 @@ def test_crea_elenca_e_rilascia_con_audit_di_soli_codici(env: Env) -> None:
         "SELECT action_code, object_code, target_ref FROM security_audit_event WHERE action_code LIKE %s",
         "conservazione.blocco_legale.%",
     )
-    assert sorted(r[0] for r in nel_db) == [CREA, RILASCIA]
-    assert all(r[1] == "storico_operativo:contenzioso" and r[2] == uuid.UUID(nuovo["id"]) for r in nel_db)
+    assert sorted(r[0] for r in nel_db if r[0] != ELENCA) == [CREA, RILASCIA]
+    assert sum(1 for r in nel_db if r[0] == ELENCA) == 4  # consultazioni: solo codice, nessun bersaglio
+    assert all(
+        r[1] == "storico_operativo:contenzioso" and r[2] == uuid.UUID(nuovo["id"])
+        for r in nel_db
+        if r[0] != ELENCA
+    )
+    assert all(r[1] == "elenco" and r[2] is None for r in nel_db if r[0] == ELENCA)
 
 
 def test_ca_his_003_01_il_blocco_impedisce_la_cancellazione_e_il_rilascio_la_riabilita(
@@ -263,6 +274,8 @@ def test_direzione_con_mandato_parziale_solo_su_oggetti_delle_proprie_sedi(env: 
     # l'account con sede S2 e fuori mandato, quello con sede S1 no
     s2_acc, _ = env.utente(az, O, [az.s2])
     s1_acc, _ = env.utente(az, O, [az.s1])
+    amb.audit(env.owner, az.id, RECENTE, bersaglio=s2_acc, sede=az.s2)  # righe di audit: le sedi del blocco
+    amb.audit(env.owner, az.id, RECENTE, bersaglio=s1_acc, sede=az.s1)
     assert env.client.post(url(az), headers=hq, json=corpo(s2_acc, "audit_sicurezza")).status_code == 403
     assert env.client.post(url(az), headers=hq, json=corpo(s1_acc, "audit_sicurezza")).status_code == 201
     # la Direzione piena puo tutto, anche un oggetto senza sede
@@ -277,6 +290,74 @@ def test_direzione_con_mandato_parziale_solo_su_oggetti_delle_proprie_sedi(env: 
     assert righe(env.owner, az, "SELECT count(*) FROM legal_hold WHERE lifted_at IS NOT NULL") == [(0,)]
     assert env.client.post(url(az, ok["id"], "release"), headers=hq).status_code == 200
     assert parz
+
+
+def test_audit_sicurezza_le_sedi_sono_quelle_delle_righe_di_audit_non_dell_account(env: Env) -> None:
+    az = env.azienda()
+    _, hp = env.utente(az, D, [az.s1, az.s2])
+    _, hq = env.utente(az, D, [az.s1])
+    # account con sede attiva S1 ma righe di audit anche in S2, o senza sede, o nessuna riga
+    misto, senza, nessuna, pulito = (env.utente(az, O, [az.s1])[0] for _ in range(4))
+    amb.audit(env.owner, az.id, RECENTE, bersaglio=misto, sede=az.s1)
+    amb.audit(env.owner, az.id, RECENTE, attore=misto, sede=az.s2)
+    amb.audit(env.owner, az.id, RECENTE, bersaglio=senza, sede=az.s1)
+    amb.audit(env.owner, az.id, RECENTE, bersaglio=senza, senza_sede=True)
+    amb.audit(env.owner, az.id, RECENTE, bersaglio=pulito, sede=az.s1)
+    amb.audit(env.owner, az.id, RECENTE, attore=pulito, sede=az.s1)
+    for fuori in (misto, senza, nessuna):  # negativi: D parziale non impone
+        r = env.client.post(url(az), headers=hq, json=corpo(fuori, "audit_sicurezza"))
+        assert r.status_code == 403, r.text
+    assert conta(env, az) == 0 and (CREA, "negato") in codici(env)
+    pos = env.client.post(url(az), headers=hq, json=corpo(pulito, "audit_sicurezza"))
+    assert pos.status_code == 201, pos.text  # positivo: tutte le righe nel mandato
+    # la D piena impone su tutti; la D parziale non rilascia quelli fuori mandato (404 uniforme)
+    blocchi = [metti(env, az, hp, x, categoria="audit_sicurezza") for x in (misto, senza, nessuna)]
+    for b in blocchi:
+        assert env.client.post(url(az, b["id"], "release"), headers=hq).status_code == 404
+    assert righe(env.owner, az, "SELECT count(*) FROM legal_hold WHERE lifted_at IS NOT NULL") == [(0,)]
+    assert env.client.post(url(az, pos.json()["id"], "release"), headers=hq).status_code == 200
+    for b in blocchi:  # positivo: la D piena rilascia
+        assert env.client.post(url(az, b["id"], "release"), headers=hp).status_code == 200
+
+
+@pytest.mark.parametrize("categoria", ["audit_sicurezza", "storico_operativo"])
+def test_nessuna_direzione_agisce_sul_proprio_account(env: Env, categoria: str) -> None:
+    az = env.azienda()
+    pieno, hp = env.utente(az, D, [az.s1, az.s2])
+    parz, hq = env.utente(az, D, [az.s1])
+    altro, _ = env.utente(az, O, [az.s1])
+    amb.audit(env.owner, az.id, RECENTE, bersaglio=parz, sede=az.s1)
+    amb.audit(env.owner, az.id, RECENTE, bersaglio=altro, sede=az.s1)
+    for chi, h in ((pieno, hp), (parz, hq)):
+        env.audit.eventi.clear()
+        r = env.client.post(url(az), headers=h, json=corpo(chi, categoria))
+        assert r.status_code == 403, r.text
+        assert codici(env) == [(CREA, "negato")] and env.audit.eventi[0].actor_ref == chi
+    assert conta(env, az) == 0
+    # rilascio: i blocchi sui loro account, imposti da un'altra D piena, non li tolgono gli interessati
+    _, hp2 = env.utente(az, D, [az.s1, az.s2])
+    sul_pieno = metti(env, az, hp2, pieno, categoria=categoria)
+    sul_parz = metti(env, az, hp2, parz, categoria=categoria)
+    for blocco, h in ((sul_pieno, hp), (sul_parz, hq)):
+        env.audit.eventi.clear()
+        assert env.client.post(url(az, blocco["id"], "release"), headers=h).status_code == 403
+        assert codici(env) == [(RILASCIA, "negato")]
+    assert righe(env.owner, az, "SELECT count(*) FROM legal_hold WHERE lifted_at IS NOT NULL") == [(0,)]
+    # positivo: la D piena agisce su un altro account; un'altra D toglie i blocchi sugli account interessati
+    ok = metti(env, az, hp, altro, categoria=categoria)
+    assert env.client.post(url(az, ok["id"], "release"), headers=hp).status_code == 200
+    for blocco in (sul_pieno, sul_parz):
+        assert env.client.post(url(az, blocco["id"], "release"), headers=hp2).status_code == 200
+
+
+def test_l_elenco_riuscito_e_nel_registro_solo_con_codici(env: Env) -> None:
+    az = env.azienda()
+    d, h = env.utente(az, D, [az.s1, az.s2])
+    metti(env, az, h, uuid.uuid4())
+    env.audit.eventi.clear()
+    assert env.client.get(url(az), headers=h).status_code == 200
+    assert codici(env) == [(blocco_legale.A_ELENCO, "consentito")]
+    assert env.audit.eventi[0].actor_ref == d and env.audit.eventi[0].target_ref is None
 
 
 # --- Un solo blocco attivo, rilascio una volta sola ------------------------------------------------------
