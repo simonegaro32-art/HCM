@@ -160,7 +160,7 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str) -> None:
         ).fetchone() == (True, True)
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0017",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0018",)
         assert c.execute(
             "SELECT count(*) FROM pg_indexes WHERE indexname = 'session_context_site_idx'"
         ).fetchone() == (1,)

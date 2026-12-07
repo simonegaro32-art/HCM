@@ -43,6 +43,7 @@ from hcm_backend import (
     autenticazione,
     contesto,
     db,
+    dispositivi_altrui,
     errori,
     identita,
     metriche,
@@ -82,6 +83,8 @@ AZIONI_AUDIT = {
     "sessioni_account_elenco": sessioni_altrui.A_ELENCO,
     "sessioni_account_revoca": sessioni_altrui.A_REVOCA,
     "sessioni_account_revoca_tutte": sessioni_altrui.A_REVOCA_TUTTE,
+    "dispositivi_account_elenco": dispositivi_altrui.A_ELENCO,
+    "dispositivi_account_revoca": dispositivi_altrui.A_REVOCA,
     "sicurezza_audit_elenco": sicurezza.A_CONSULTAZIONE,
     "sicurezza_avvisi_elenco": sicurezza.A_CONSULTAZIONE,
     "sicurezza_avviso_risolvi": sicurezza.A_RISOLVI,
@@ -356,6 +359,12 @@ def create_app(
     servizio_altrui = (
         sessioni_altrui.ServizioSessioniAltrui(servizio_account, servizio_sessioni)
         if servizio_account is not None and servizio_sessioni is not None
+        else None
+    )
+
+    servizio_dispositivi = (
+        dispositivi_altrui.ServizioDispositiviAltrui(servizio_altrui, servizio_titolo)
+        if servizio_altrui is not None and servizio_titolo is not None
         else None
     )
 
@@ -1016,6 +1025,43 @@ def create_app(
     ) -> sessioni.Revocate:
         """Revoca tutte le sessioni attive di un altro account: risposta con il numero di sessioni chiuse."""
         return await altrui_o_503().revoca_tutte(sessione, account_id)
+
+    # --- Dispositivi di altri account (W-SEC-007; solo D e A, chiave sessioni.ordinari.gestire) ---
+
+    def dispositivi_o_503() -> dispositivi_altrui.ServizioDispositiviAltrui:
+        if servizio_dispositivi is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_dispositivi
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/devices",
+        response_model=dispositivi_altrui.ElencoDispositiviAccount,
+        tags=["sessioni"],
+        operation_id="dispositivi_account_elenco",
+        responses=ERRORI_LETTURA,
+    )
+    async def dispositivi_account_elenco(
+        account_id: uuid.UUID, sessione: realtime.Sessione = identita_tenant
+    ) -> dispositivi_altrui.ElencoDispositiviAccount:
+        """Dispositivi di un operatore gestibile, con lo stato del wipe. Mai l'id dell'installazione."""
+        return await dispositivi_o_503().elenca(sessione, account_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/devices/{device_id}/revoke",
+        response_model=dispositivi_altrui.DispositivoAccount,
+        tags=["sessioni"],
+        operation_id="dispositivi_account_revoca",
+        responses=ERRORI_LETTURA,
+    )
+    async def dispositivi_account_revoca(
+        account_id: uuid.UUID,
+        device_id: uuid.UUID,
+        dati: dispositivi_altrui.RichiestaRevocaDispositivo,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> dispositivi_altrui.DispositivoAccount:
+        """Revoca il dispositivo di un operatore (motivo `admin`) con le sessioni legate e i titoli offline.
+        Idempotente: ripetuta, 200 con lo stesso stato. Dispositivo di un altro account: 404 uniforme."""
+        return await dispositivi_o_503().revoca(sessione, account_id, device_id, dati)
 
     # --- Registro di sicurezza e alert (W-SEC-009; HCM-08 API-024; solo la Direzione, PER-060) ---
 

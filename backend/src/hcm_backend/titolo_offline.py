@@ -29,8 +29,8 @@ Regole del servizio:
   le sessioni legate. `scope_revision` e l'`auth_revision`
   dell'account (nessuna colonna `scope_revision` nel modello di sessione di DEC-36).
 - Audit con soli codici fissi e UUID: mai token ne `app_instance_id`.
-- `revoca_dispositivo` e solo una funzione di servizio (la rotta e di W-SEC-007): oggi solo il proprietario
-  del dispositivo puo revocarlo; la revoca amministrativa spetta a W-SEC-007.
+- `revoca_dispositivo` e la revoca del PROPRIETARIO (solo servizio); la revoca amministrativa di D e A e in
+  `dispositivi_altrui` (W-SEC-007), che riusa `chiudi_dispositivo` con motivo `admin`.
 """
 
 from __future__ import annotations
@@ -116,8 +116,9 @@ _REVOCA_TITOLI_DISPOSITIVO = text(
 )
 # Stesse colonne delle revoche di `sessioni.py` (`_REVOCA_PROPRIA`): motivo `user_revoke` o `admin`.
 _REVOCA_SESSIONI_DISPOSITIVO = text(
-    "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :a "
-    "WHERE tenant_id = :t AND device_id = :d AND revoked_at IS NULL RETURNING id"
+    "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
+    "WHERE tenant_id = :t AND device_id = :d AND revoked_at IS NULL AND absolute_expires_at > :now "
+    "RETURNING id"
 )
 
 
@@ -341,43 +342,65 @@ class ServizioTitoloOffline:
         await conn.execute(_VISTO, {"t": attore.tenant_id, "d": riga[0], "now": adesso})
         return riga[0], False
 
+    async def chiudi_dispositivo(
+        self,
+        conn: AsyncConnection,
+        tenant: uuid.UUID,
+        account_id: uuid.UUID,
+        dispositivo: uuid.UUID,
+        da: uuid.UUID,
+        motivo: str,
+        adesso: datetime,
+    ) -> tuple[bool, list[uuid.UUID]]:
+        """Revoca il dispositivo di `account_id` nella transazione del chiamante: sessioni legate (revoked_by
+        = `da`), poi il dispositivo, poi i titoli. Restituisce (revocato ora, sessioni chiuse). Dispositivo
+        di un altro account o inesistente: 404 uniforme. L'autorizzazione e del chiamante."""
+        if motivo not in MOTIVI_DISPOSITIVO:
+            raise ValueError("motivo non ammesso")
+        parametri = {"t": tenant, "d": dispositivo, "a": account_id}
+        if (await conn.execute(_DISPOSITIVO_PROPRIO, parametri)).one_or_none() is None:
+            raise account.NonTrovato("dispositivo_non_disponibile", dispositivo)
+        par_sessioni = {
+            "t": tenant, "d": dispositivo, "by": da, "now": adesso,
+            "motivo": "admin" if motivo == "admin" else "user_revoke",
+        }  # fmt: skip
+        # stesso ordine di blocco dell'handshake: prima le sessioni, poi il dispositivo, poi di nuovo le
+        # sessioni (un primo handshake concorrente puo legarne una tra i due passi)
+        chiuse = [r[0] for r in await conn.execute(_REVOCA_SESSIONI_DISPOSITIVO, par_sessioni)]
+        ora = (
+            await conn.execute(_REVOCA_DISPOSITIVO, parametri | {"now": adesso, "motivo": motivo})
+        ).rowcount
+        chiuse += [r[0] for r in await conn.execute(_REVOCA_SESSIONI_DISPOSITIVO, par_sessioni)]
+        if ora:
+            await conn.execute(_REVOCA_TITOLI_DISPOSITIVO, {"t": tenant, "d": dispositivo, "now": adesso})
+        return bool(ora), chiuse
+
+    async def notifica_chiuse(self, tenant: uuid.UUID, chiuse: list[uuid.UUID]) -> None:
+        """Dopo il commit: chiude i WebSocket delle sessioni revocate. Mai un errore verso il chiamante."""
+        if self.notifica is None:
+            return
+        for sid in chiuse:
+            try:
+                await self.notifica(tenant, f"p{sid.hex}", None, None)
+            except Exception as exc:
+                osservabilita.log().warning("sessione.notifica_fallita", errore=exc.__class__.__name__)
+
     async def revoca_dispositivo(
         self, sessione: Sessione, dispositivo: uuid.UUID, motivo: str = "user"
     ) -> bool:
         """Revoca un dispositivo PROPRIO e tutti i suoi titoli (motivo `device`). Idempotente: True se ha
-        revocato ora, False se era gia revocato. Altrui o inesistente: 404 uniforme. Rotta: W-SEC-007."""
-        if motivo not in MOTIVI_DISPOSITIVO:
-            raise ValueError("motivo non ammesso")
+        revocato ora, False se era gia revocato. Altrui o inesistente: 404 uniforme. La revoca da parte di
+        D e A passa da `dispositivi_altrui` (W-SEC-007), che usa `chiudi_dispositivo`."""
         async with (
             account.registra_negazioni(self.registro, sessione, A_REVOCA_DISPOSITIVO, "device"),
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
             adesso = self.orologio()
             attore = await self._attore(conn, sessione, adesso)
-            parametri = {"t": attore.tenant_id, "d": dispositivo, "a": attore.account_id}
-            if (await conn.execute(_DISPOSITIVO_PROPRIO, parametri)).one_or_none() is None:
-                raise account.NonTrovato("dispositivo_non_disponibile", dispositivo)
-            # stesso ordine di blocco dell'handshake: prima le sessioni, poi il dispositivo
-            chiuse = [
-                r[0]
-                for r in await conn.execute(
-                    _REVOCA_SESSIONI_DISPOSITIVO,
-                    {"t": attore.tenant_id, "d": dispositivo, "a": attore.account_id, "now": adesso,
-                     "motivo": "admin" if motivo == "admin" else "user_revoke"},
-                )
-            ]  # fmt: skip
-            ora = (
-                await conn.execute(_REVOCA_DISPOSITIVO, parametri | {"now": adesso, "motivo": motivo})
-            ).rowcount
+            ora, chiuse = await self.chiudi_dispositivo(
+                conn, attore.tenant_id, attore.account_id, dispositivo, attore.account_id, motivo, adesso
+            )
             if ora:
-                await conn.execute(
-                    _REVOCA_TITOLI_DISPOSITIVO, {"t": attore.tenant_id, "d": dispositivo, "now": adesso}
-                )
                 await self._registra(conn, attore, A_REVOCA_DISPOSITIVO, dispositivo, "device", motivo)
-        if self.notifica is not None:  # dopo il commit: chiude i WebSocket delle sessioni revocate
-            for sid in chiuse:
-                try:
-                    await self.notifica(sessione.tenant_id, f"p{sid.hex}", None, None)
-                except Exception as exc:
-                    osservabilita.log().warning("sessione.notifica_fallita", errore=exc.__class__.__name__)
-        return bool(ora)
+        await self.notifica_chiuse(sessione.tenant_id, chiuse)  # dopo il commit
+        return ora

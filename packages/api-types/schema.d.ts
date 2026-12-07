@@ -526,6 +526,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/accounts/{account_id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dispositivi Account Elenco
+         * @description Dispositivi di un operatore gestibile, con lo stato del wipe. Mai l'id dell'installazione.
+         */
+        get: operations["dispositivi_account_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/accounts/{account_id}/devices/{device_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dispositivi Account Revoca
+         * @description Revoca il dispositivo di un operatore (motivo `admin`) con le sessioni legate e i titoli offline.
+         *     Idempotente: ripetuta, 200 con lo stesso stato. Dispositivo di un altro account: 404 uniforme.
+         */
+        post: operations["dispositivi_account_revoca"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/accounts/{account_id}/permission-exceptions": {
         parameters: {
             query?: never;
@@ -1041,6 +1082,37 @@ export interface components {
              */
             site_id: string;
         };
+        /**
+         * DispositivoAccount
+         * @description Un dispositivo di un altro account: mai l'installazione, token o dati del telefono.
+         */
+        DispositivoAccount: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /**
+             * Platform
+             * @constant
+             */
+            platform: "android";
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Revoked Reason */
+            revoked_reason: ("user" | "admin" | "account") | null;
+            wipe: components["schemas"]["StatoWipe"];
+        };
         /** EccezionePubblica */
         EccezionePubblica: {
             /**
@@ -1057,6 +1129,13 @@ export interface components {
             permission_key: string;
             /** Site Id */
             site_id: string | null;
+        };
+        /** ElencoDispositiviAccount */
+        ElencoDispositiviAccount: {
+            /** Items */
+            items: components["schemas"]["DispositivoAccount"][];
+            /** Truncated */
+            truncated: boolean;
         };
         /** ElencoSedi */
         ElencoSedi: {
@@ -1567,6 +1646,14 @@ export interface components {
             /** Reason Code */
             reason_code: string;
         };
+        /**
+         * RichiestaRevocaDispositivo
+         * @description Corpo della revoca: il motivo e un codice (come gli altri motivi), mai testo libero.
+         */
+        RichiestaRevocaDispositivo: {
+            /** Reason Code */
+            reason_code: string;
+        };
         /** RichiestaTotp */
         RichiestaTotp: {
             /** Challenge */
@@ -1698,6 +1785,27 @@ export interface components {
              * @constant
              */
             status: "accepted";
+        };
+        /**
+         * StatoWipe
+         * @description Stato della cancellazione remota: mai l'attore ne dati del telefono.
+         */
+        StatoWipe: {
+            /** Acknowledged At */
+            acknowledged_at: string | null;
+            /** Delivered At */
+            delivered_at: string | null;
+            /** Pending Count */
+            pending_count: number | null;
+            /** Requested At */
+            requested_at: string | null;
+            /** Result */
+            result: ("completo" | "parziale_pendenti") | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "nessuno" | "richiesto" | "consegnato" | "confermato";
         };
         /**
          * TicketPubblico
@@ -3812,6 +3920,155 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    dispositivi_account_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                account_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'account */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoDispositiviAccount"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    dispositivi_account_revoca: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                account_id: string;
+                device_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaRevocaDispositivo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'account */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DispositivoAccount"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */
