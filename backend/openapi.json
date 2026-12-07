@@ -1899,7 +1899,12 @@
         "description": "Corpo della revoca: il motivo e un codice (come gli altri motivi), mai testo libero.",
         "properties": {
           "reason_code": {
-            "pattern": "^[a-z][a-z_]{2,39}$",
+            "enum": [
+              "dispositivo_perso",
+              "dispositivo_rubato",
+              "compromissione_sospetta",
+              "cessazione_uso"
+            ],
             "title": "Reason Code",
             "type": "string"
           }
@@ -1980,7 +1985,12 @@
         "description": "Corpo del wipe (valore C: motivazione e conferma sensibile). Il motivo e un codice; il riconoscimento\ndel rischio (le attivita non inviate restano cifrate sul telefono, DEC-44) e un letterale obbligatorio.",
         "properties": {
           "reason_code": {
-            "pattern": "^[a-z][a-z_]{2,39}$",
+            "enum": [
+              "dispositivo_perso",
+              "dispositivo_rubato",
+              "compromissione_sospetta",
+              "cessazione_uso"
+            ],
             "title": "Reason Code",
             "type": "string"
           },

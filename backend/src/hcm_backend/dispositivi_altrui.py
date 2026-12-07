@@ -43,15 +43,14 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from hcm_backend import contesto, permessi
 from hcm_backend.account import (
-    _CODICE_MOTIVO,
     Bersaglio,
     NonConsentito,
     NonTrovato,
@@ -63,6 +62,12 @@ from hcm_backend.realtime import Sessione
 from hcm_backend.sessioni import ripeti_su_stallo
 from hcm_backend.sessioni_altrui import CH_ORDINARI, ServizioSessioniAltrui
 from hcm_backend.titolo_offline import SESSIONI_LEGATE, ServizioTitoloOffline
+
+# Motivi ammessi per revoca e wipe del dispositivo (W-SEC-012 W3). ELENCO PROVVISORIO, da confermare dal
+# titolare prima di G-M03 (TBD-22). Il tipo e chiuso: un codice fuori elenco e un 422.
+MotivoDispositivo = Literal[
+    "dispositivo_perso", "dispositivo_rubato", "compromissione_sospetta", "cessazione_uso"
+]
 
 A_ELENCO = "dispositivi.account.elenco"
 A_REVOCA = "dispositivi.account.revoca"
@@ -122,7 +127,7 @@ class RichiestaRevocaDispositivo(BaseModel):
     """Corpo della revoca: il motivo e un codice (come gli altri motivi), mai testo libero."""
 
     model_config = ConfigDict(extra="forbid")
-    reason_code: Annotated[str, Field(pattern=_CODICE_MOTIVO)]
+    reason_code: MotivoDispositivo
 
 
 class RichiestaWipeDispositivo(BaseModel):
@@ -130,7 +135,7 @@ class RichiestaWipeDispositivo(BaseModel):
     del rischio (le attivita non inviate restano cifrate sul telefono, DEC-44) e un letterale obbligatorio."""
 
     model_config = ConfigDict(extra="forbid")
-    reason_code: Annotated[str, Field(pattern=_CODICE_MOTIVO)]
+    reason_code: MotivoDispositivo
     unsynced_risk_acknowledged: Literal[True]
 
 

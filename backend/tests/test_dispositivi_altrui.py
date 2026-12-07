@@ -24,7 +24,7 @@ az = base.az
 
 pytestmark = pytest.mark.db
 HANDSHAKE = "/api/v1/me/sync/handshake"
-MOTIVO = {"reason_code": "telefono_smarrito"}
+MOTIVO = {"reason_code": "dispositivo_perso"}
 
 
 def lista(az: Azienda | uuid.UUID, account_id: Any) -> str:
@@ -142,7 +142,7 @@ def test_d_elenca_e_revoca_un_dispositivo_il_resto_continua(amb: Amb, az: Aziend
 
     # audit: un solo evento, codici fissi, bersaglio il dispositivo, soggetto l'account; mai segreti
     ev = eventi(amb, dispositivi_altrui.A_REVOCA)
-    assert len(ev) == 1 and ev[0].outcome == "consentito" and ev[0].reason_code == "telefono_smarrito"
+    assert len(ev) == 1 and ev[0].outcome == "consentito" and ev[0].reason_code == "dispositivo_perso"
     assert ev[0].target_ref == t1["did"] and ev[0].subject_account_ref == o_id and ev[0].actor_ref == d_id
     assert ev[0].target_type == "device" and ev[0].object_code == "device"
     nuovi = amb.banco.audit.eventi[eventi_prima:]
@@ -344,7 +344,8 @@ def test_cross_tenant_e_dispositivo_di_un_altro_account_sono_404_uniformi(amb: A
         {"reason_code": "X"},
         {"reason_code": "con spazi"},
         {"reason_code": "ab"},
-        {"reason_code": "ok_motivo", "x": 1},
+        {"reason_code": "dispositivo_perso", "x": 1},
+        {"reason_code": "telefono_smarrito"},  # forma valida ma fuori dall'elenco chiuso (W-SEC-012)
     ],
 )
 def test_il_motivo_e_un_codice_e_il_corpo_e_chiuso(amb: Amb, az: Azienda, corpo: dict[str, Any]) -> None:

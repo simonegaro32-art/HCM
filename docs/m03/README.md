@@ -27,7 +27,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
-| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#83 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002 IMPLEMENTED (PR #78-#82); W-SEC-007 parte 1 e 2 server IMPLEMENTED (PR #83-#85), parte app IN_REVIEW; W-SEC-012 NOT_STARTED | W-SEC-007 parte 1: pytest 1103 PASS; parte 2 server: pytest 1138 PASS, revisione indipendente con 2 rilievi importanti (uno corretto, uno al titolare) |
+| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#83 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002 IMPLEMENTED (PR #78-#82); W-SEC-007 parte 1 e 2 server IMPLEMENTED (PR #83-#85), parte app IN_REVIEW; W-SEC-012 IN_REVIEW (branch `w-sec-012`, sezione dedicata) | W-SEC-007 parte 1: pytest 1103 PASS; parte 2 server: pytest 1138 PASS, revisione indipendente con 2 rilievi importanti (uno corretto, uno al titolare) |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
 ## W-ARC-005 — piano (hcm-plan)
@@ -949,14 +949,14 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | Revisione indipendente (DEC-26) | 2 importanti, 4 minori: R1 (500 su corpo non valido) corretto; R3, R5 corretti; R2, R4, R6 sotto |
 | W1. Dispositivo già cancellato e confermato non era più cancellabile se riusato con la stessa installazione (vincolo `device_istanza_key` di 0017) | Risolto con DEC-46, migrazione 0019 (indice unico parziale sulle righe attive; nuova riga al primo handshake dopo la conferma); pytest PASS |
 | W2. Una sessione non ancora legata (prima del suo handshake) non è limitata; lo diventa al primo handshake | Residuo dichiarato |
-| W3. `reason_code` libero entro `^[a-z][a-z_]{2,39}$` (anche nella revoca): meglio un elenco chiuso di motivi | Residuo, da chiudere con W-SEC-012 o M04 |
+| W3. `reason_code` libero entro `^[a-z][a-z_]{2,39}$` (anche nella revoca): meglio un elenco chiuso di motivi | CHIUSO con W-SEC-012: elenco chiuso (provvisorio) su revoca e wipe |
 | W4. Se la risposta del wipe-ack si perde, il telefono riceve 401 e deve rifare accesso e handshake (`wipe=null`; dal DEC-46 `device_revoked=false`, nuova riga attiva, e la ripetizione del wipe-ack resta 200 idempotente) | Da gestire nell'app (parte 2 app) |
 | Test con broker (`HCM_BROKER_URL`): diffusione del frame wipe fra repliche | NOT_RUN in locale |
 | W5. Revisione indipendente di DEC-46 | OK, nessun bloccante; rilievi bassi sotto |
 | W6. Il wipe-ack ripetuto risponde con la riga confermata dell'installazione anche se la sessione è legata alla riga nuova (nessuna scrittura, nessun accesso fra account) | Scelta voluta per l'idempotenza; da rivedere se si preferisce 409 |
 | W7. Dopo un riuso reale il downgrade di 0019 fallisce di proposito: il rollback richiede una decisione del titolare | Da scrivere nel runbook di rilascio (M12) |
 | W8. Elenco dispositivi con `LIMIT 100` senza paginazione: con molti riusi le righe vecchie possono non comparire | Paginazione con le schermate dell'hub (M04) |
-| W9. Prove mancanti: titolo della riga vecchia presentato sulla riga nuova; concorrenza wipe-ack / primo handshake della nuova sessione | Da aggiungere con W-SEC-012 |
+| W9. Prove mancanti: titolo della riga vecchia presentato sulla riga nuova; concorrenza wipe-ack / primo handshake della nuova sessione | CHIUSO con W-SEC-012: `backend/tests/test_wipe_riuso_installazione.py` (pytest PASS) |
 
 ## W-SEC-007 — parte app: evidenze e residui
 | Voce | Stato |
@@ -971,3 +971,26 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | A3. Client WebSocket assente nell'app: `suFrameWs` pronto e provato, da collegare con la schermata di lavoro | M04/M06 |
 | A4. Prova su telefono reale (SecureStore, Keystore, `getEnrolledLevelAsync`) e con backend reale | NOT_RUN (emulatore CI: solo accesso) |
 | A5. Se il processo muore dopo la pulizia ma prima di salvare `ack_perso`, il wipe non risulta confermato | Innocuo: il server riconsegna il wipe al prossimo handshake |
+
+## W-SEC-012 — evidenze e residui (branch `w-sec-012`)
+REQ-SEC-012, CA-SEC-012-01, TV-SEC-012 (HCM-14:487), HCM-04 §8.3, HCM-10 INF-024. Migrazione 0020 (nessuna tabella nuova).
+
+| Voce | Stato |
+|---|---|
+| Migrazione 0020: il CHECK `security_alert_rule_code_check` ammette anche `export_anomalo` e `dispositivo_intervento`; downgrade come 0013 (CHECK precedente NOT VALID, righe conservate, privilegi e RLS invariati); up/down/up con righe | pytest PASS (`test_migrazione_0020.py`) |
+| `export_anomalo` (media): almeno 3 esportazioni consentite (azione che inizia con `avvisi.PREFISSO_EXPORT` = `privacy.export`) dello stesso attore in 60 minuti, valutate in `avvisi.valuta` nella stessa transazione dell'audit; soggetto = attore; raggruppamento per ora come le altre regole; NESSUNA sospensione né blocco (account, sessioni e titoli intatti) | pytest PASS: 2 no, 3 sì, 4a aumenta `occurrences`; fuori finestra, negati, altre azioni e altri attori non contano |
+| `dispositivo_intervento`: revoca (informativa) e wipe (media) del dispositivo di un operatore; soggetto = operatore; sede come le altre regole; revoca e wipe hanno gruppi distinti (la gravità del wipe non si perde dietro l'avviso della revoca); la seconda richiesta idempotente non scrive né audit né avviso | pytest PASS |
+| Negazioni (A fuori sede, O): audit di negazione, nessun avviso; A e O non leggono `/security/alerts` (403); D vede gli avvisi | pytest PASS |
+| Isolamento: eventi e avvisi di B non contano per A, D di A non vede avvisi di B, il ruolo applicativo con contesto di A non legge righe di B; D con mandato parziale vede solo avvisi della propria sede, quelli senza sede solo D piena | pytest PASS (ruolo applicativo reale) |
+| Nessun dato personale (username, nome, email) in avvisi, audit e log | pytest PASS |
+| W3 chiuso: `reason_code` di revoca e wipe del dispositivo è `Literal` chiuso (`dispositivo_perso`, `dispositivo_rubato`, `compromissione_sospetta`, `cessazione_uso`); fuori elenco = 422. Ordine: 401 (dipendenza) -> 422 (corpo) -> 403/404 (ruolo e ambito, nel servizio): un O con motivo fuori elenco riceve 422 e nessun audit di negazione. `MotivoStato` e reset TOTP invariati. OpenAPI e `packages/api-types/schema.d.ts` rigenerati, `tsc` PASS; `mobile/` e `frontend/` non usano questi campi | pytest PASS |
+| W9 chiuso (DEC-46): titolo della riga vecchia presentato sulla riga nuova = 404 uniforme (`titolo_non_disponibile`), nessun titolo legato, nessuna riga creata (la transazione si annulla), riga vecchia invariata; concorrenza conferma wipe / primo handshake della sessione nuova (barriera, 5 ripetizioni): mai due righe attive, convergenza in ogni ordine | pytest PASS |
+| V1. Valori PROVVISORI da confermare dal titolare prima di G-M03 (TBD-22): soglia 3 e finestra 60 minuti dell'export; gravità media (export, wipe) e informativa (revoca); elenco dei quattro `reason_code` | Da confermare |
+| R1. Il fallimento della scrittura dell'avviso annulla l'azione (fail closed, stessa transazione dell'audit): se fallisce la scrittura, il wipe non si registra | Scelta voluta, residuo dichiarato |
+| R2. Raggruppamento per ora: un'esportazione anomala a cavallo dell'ora può dare due avvisi | Residuo dichiarato |
+| R2b. Conteggio dell'export senza serializzazione: due esportazioni concorrenti possono vedere entrambe 2 e l'avviso arriva alla successiva | Residuo; lock consultivo per attore con W-SEC-011 |
+| R3. L'esportazione è solo simulata (eventi scritti col registro): le rotte `privacy.export*` arrivano con W-SEC-011, che deve usare `avvisi.PREFISSO_EXPORT` | Residuo |
+| R4. "O segnala dispositivo perso" non ha rotta (M04/M06): oggi interviene solo D o A | Residuo |
+| R5. Il downgrade di 0020 seguito da quello di 0013 e dalla risalita di 0013 fallisce se esistono avvisi delle regole nuove (il CHECK validato di 0013 non le ammette): le righe sono prova e non si cancellano | Residuo dichiarato (runbook M12) |
+| R6. Un `grant_id` di un'altra riga presentato nel primo handshake dopo il riuso fa fallire l'intero handshake (404): l'app, che cancella i titoli col wipe, non lo presenta | Residuo dichiarato |
+| Revisione indipendente (DEC-26) | NOT_RUN |

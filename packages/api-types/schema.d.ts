@@ -1747,8 +1747,11 @@ export interface components {
          * @description Corpo della revoca: il motivo e un codice (come gli altri motivi), mai testo libero.
          */
         RichiestaRevocaDispositivo: {
-            /** Reason Code */
-            reason_code: string;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "dispositivo_perso" | "dispositivo_rubato" | "compromissione_sospetta" | "cessazione_uso";
         };
         /** RichiestaTotp */
         RichiestaTotp: {
@@ -1777,8 +1780,11 @@ export interface components {
          *     del rischio (le attivita non inviate restano cifrate sul telefono, DEC-44) e un letterale obbligatorio.
          */
         RichiestaWipeDispositivo: {
-            /** Reason Code */
-            reason_code: string;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "dispositivo_perso" | "dispositivo_rubato" | "compromissione_sospetta" | "cessazione_uso";
             /**
              * Unsynced Risk Acknowledged
              * @constant
