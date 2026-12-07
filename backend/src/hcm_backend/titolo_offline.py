@@ -7,7 +7,8 @@ DEC-31 (il tenant mai dal client), DEC-36 (modello di sessione). Valori provviso
 Regole del servizio:
 
 - Scadenza e revoca sono condizioni INDIPENDENTI e la revoca PREVALE. Un titolo e `revocato` se ha
-  `revoked_at`, se la sua sessione e revocata o scaduta in assoluto, se l'account non e attivo o ha
+  `revoked_at`, se la sua sessione e revocata (la scadenza naturale della sessione NON e una revoca: il
+  titolo e limitato dalla scadenza assoluta della sessione e scade con essa), se l'account non e attivo o ha
   un'`auth_revision` diversa da `revocation_version`, se l'azienda non e attiva, se il dispositivo e
   revocato o se la sede non e piu nell'ambito; altrimenti e `scaduto` se `expires_at <= ora del server`;
   altrimenti `valido`. L'ora e SEMPRE quella del server, mai quella del telefono.
@@ -20,7 +21,12 @@ Regole del servizio:
 - Nuovi titoli (Q3): uno per ogni sede nell'ambito attuale dell'O; `expires_at` = minimo fra ora + 24 ore
   e la scadenza assoluta della sessione (Q1); i titoli attivi dello stesso dispositivo e sede diventano
   `superseded` (Q5). Dispositivo revocato: nessun titolo nuovo (Q6). Nessuna pulizia dei titoli (Q7).
-- Alla rilevazione di una revoca si registra `revoked_at` e il motivo. `scope_revision` e l'`auth_revision`
+- Alla rilevazione di una revoca si registra `revoked_at` e il motivo (con l'audit), SOLO se il titolo non e
+  ancora scaduto: la riga di un titolo scaduto non si modifica mai, anche se lo stato riportato e `revocato`.
+- Sessione e dispositivo (HCM-07 `session.device_id`, scelta provvisoria restrittiva): al primo handshake la
+  sessione si lega al dispositivo e il legame non cambia piu; l'handshake della stessa sessione con
+  un'altra installazione e un 403 uniforme (audit `dispositivo_diverso`). Revocare il dispositivo revoca
+  le sessioni legate. `scope_revision` e l'`auth_revision`
   dell'account (nessuna colonna `scope_revision` nel modello di sessione di DEC-36).
 - Audit con soli codici fissi e UUID: mai token ne `app_instance_id`.
 - `revoca_dispositivo` e solo una funzione di servizio (la rotta e di W-SEC-007): oggi solo il proprietario
@@ -30,6 +36,7 @@ Regole del servizio:
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -38,7 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita
+from hcm_backend import account, audit, contesto, identita, osservabilita
 from hcm_backend.realtime import Sessione
 
 VALIDITA = timedelta(hours=24)  # DEC-28, provvisorio
@@ -52,8 +59,11 @@ MOTIVI_REVOCA = ("session", "device", "account", "scope", "superseded", "tenant"
 MOTIVI_DISPOSITIVO = ("user", "admin", "account")  # codici fissi della revoca di un dispositivo
 
 _SESSIONE = text(
-    "SELECT client_kind, absolute_expires_at FROM session "
-    "WHERE tenant_id = :t AND id = :s AND account_id = :a AND revoked_at IS NULL"
+    "SELECT client_kind, absolute_expires_at, device_id FROM session "
+    "WHERE tenant_id = :t AND id = :s AND account_id = :a AND revoked_at IS NULL FOR UPDATE"
+)
+_LEGA_SESSIONE = text(
+    "UPDATE session SET device_id = :d WHERE tenant_id = :t AND id = :s AND device_id IS NULL"
 )
 _DISPOSITIVO = text(
     "SELECT id, revoked_at FROM device WHERE tenant_id = :t AND account_id = :a AND app_instance_id = :i "
@@ -67,7 +77,7 @@ _NUOVO_DISPOSITIVO = text(
 _VISTO = text("UPDATE device SET last_seen_at = :now WHERE tenant_id = :t AND id = :d AND revoked_at IS NULL")
 _TITOLO = text(
     "SELECT g.id, g.scope_site_id, g.expires_at, g.revocation_version, g.revoked_at, g.revoked_reason, "
-    "s.revoked_at, s.absolute_expires_at, a.status, a.auth_revision, t.status, d.revoked_at, "
+    "s.revoked_at, a.status, a.auth_revision, t.status, d.revoked_at, "
     "EXISTS (SELECT 1 FROM account_site_scope x WHERE x.tenant_id = g.tenant_id "
     "AND x.account_id = g.account_id AND x.site_id = g.scope_site_id AND x.revoked_at IS NULL) "
     "FROM offline_grant g "
@@ -79,7 +89,7 @@ _TITOLO = text(
 )
 _REVOCA_TITOLO = text(
     "UPDATE offline_grant SET revoked_at = :now, revoked_reason = :motivo "
-    "WHERE tenant_id = :t AND id = :g AND revoked_at IS NULL"
+    "WHERE tenant_id = :t AND id = :g AND revoked_at IS NULL AND expires_at > :now"
 )
 _SEDI = text(
     "SELECT site_id FROM account_site_scope WHERE tenant_id = :t AND account_id = :a AND revoked_at IS NULL "
@@ -102,7 +112,12 @@ _REVOCA_DISPOSITIVO = text(
 _DISPOSITIVO_PROPRIO = text("SELECT 1 FROM device WHERE tenant_id = :t AND id = :d AND account_id = :a")
 _REVOCA_TITOLI_DISPOSITIVO = text(
     "UPDATE offline_grant SET revoked_at = :now, revoked_reason = 'device' "
-    "WHERE tenant_id = :t AND device_id = :d AND revoked_at IS NULL"
+    "WHERE tenant_id = :t AND device_id = :d AND revoked_at IS NULL AND expires_at > :now"
+)
+# Stesse colonne delle revoche di `sessioni.py` (`_REVOCA_PROPRIA`): motivo `user_revoke` o `admin`.
+_REVOCA_SESSIONI_DISPOSITIVO = text(
+    "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :a "
+    "WHERE tenant_id = :t AND device_id = :d AND revoked_at IS NULL RETURNING id"
 )
 
 
@@ -127,7 +142,13 @@ class TitoloPubblico(BaseModel):
 class EsitoHandshake(BaseModel):
     server_time: datetime
     scope_revision: int
-    presented_grant_status: Stato
+    presented_grant_status: Stato = Field(
+        description=(
+            "Stato del titolo presentato AL MOMENTO DELLA PRESENTAZIONE (ora del server). Un titolo `valido` "
+            "viene comunque sostituito, nella stessa risposta, dai nuovi titoli di `grants` (uno per sede "
+            "e dispositivo): dopo la risposta il titolo presentato non e piu attivo."
+        )
+    )
     device_revoked: bool
     offline_grant_expires_at: datetime | None
     grants: list[TitoloPubblico]
@@ -144,7 +165,6 @@ class TitoloLetto:
     revoked_at: datetime | None
     revoked_reason: str | None
     session_revoked_at: datetime | None
-    session_expires_at: datetime
     account_status: str
     account_revision: int
     tenant_status: str
@@ -159,7 +179,7 @@ def valuta(titolo: TitoloLetto, adesso: datetime) -> tuple[Stato, str | None]:
     motivo: str | None = None
     if titolo.tenant_status != "attivo":
         motivo = "tenant"
-    elif titolo.session_revoked_at is not None or titolo.session_expires_at <= adesso:
+    elif titolo.session_revoked_at is not None:
         motivo = "session"
     elif titolo.account_status != identita.ATTIVO:
         motivo = "account"
@@ -181,6 +201,10 @@ class ServizioTitoloOffline:
         self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
     ) -> None:
         self.engine, self.registro, self.orologio = engine, registro, orologio
+        # Come `ServizioSessioni.notifica`: `(azienda, sessione, account, tranne)`, dopo il commit.
+        self.notifica: (
+            Callable[[uuid.UUID, str | None, uuid.UUID | None, str | None], Awaitable[None]] | None
+        ) = None
 
     async def _attore(self, conn: AsyncConnection, sessione: Sessione, adesso: datetime) -> identita.Attore:
         attore = await identita.carica_attore(conn, sessione, adesso)
@@ -217,8 +241,8 @@ class ServizioTitoloOffline:
         if riga is None:  # inesistente, di un altro account, dispositivo o azienda: stesso 404
             raise account.NonTrovato("titolo_non_disponibile")
         return TitoloLetto(
-            riga[0], riga[1], riga[2], int(riga[3]), riga[4], riga[5], riga[6], riga[7], str(riga[8]),
-            int(riga[9]), str(riga[10]), riga[11], bool(riga[12]),
+            riga[0], riga[1], riga[2], int(riga[3]), riga[4], riga[5], riga[6], str(riga[7]),
+            int(riga[8]), str(riga[9]), riga[10], bool(riga[11]),
         )  # fmt: skip
 
     async def handshake(self, sessione: Sessione, dati: RichiestaHandshake) -> EsitoHandshake:
@@ -243,12 +267,22 @@ class ServizioTitoloOffline:
                 raise account.NonConsentito("client_non_consentito")
             scade_sessione: datetime = riga[1]
             dispositivo, revocato = await self._dispositivo(conn, attore, dati.app_instance_id, adesso)
+            if riga[2] is None:  # primo handshake della sessione: il legame al dispositivo non cambia piu
+                await conn.execute(_LEGA_SESSIONE, {"t": attore.tenant_id, "s": sid, "d": dispositivo})
+            elif riga[2] != dispositivo:  # un'altra installazione sulla stessa sessione: 403 uniforme
+                raise account.NonConsentito("dispositivo_diverso")
 
             stato: Stato = "assente"
             if dati.grant_id is not None:
                 titolo = await self._leggi_titolo(conn, attore, dispositivo, dati.grant_id)
                 stato, motivo = valuta(titolo, adesso)
-                if stato == "revocato" and titolo.revoked_at is None and motivo is not None:
+                # la revoca si registra solo su un titolo ancora attivo: uno scaduto non si tocca mai
+                if (
+                    stato == "revocato"
+                    and titolo.revoked_at is None
+                    and motivo is not None
+                    and titolo.expires_at > adesso
+                ):
                     await conn.execute(
                         _REVOCA_TITOLO,
                         {"t": attore.tenant_id, "g": titolo.id, "now": adesso, "motivo": motivo},
@@ -323,6 +357,15 @@ class ServizioTitoloOffline:
             parametri = {"t": attore.tenant_id, "d": dispositivo, "a": attore.account_id}
             if (await conn.execute(_DISPOSITIVO_PROPRIO, parametri)).one_or_none() is None:
                 raise account.NonTrovato("dispositivo_non_disponibile", dispositivo)
+            # stesso ordine di blocco dell'handshake: prima le sessioni, poi il dispositivo
+            chiuse = [
+                r[0]
+                for r in await conn.execute(
+                    _REVOCA_SESSIONI_DISPOSITIVO,
+                    {"t": attore.tenant_id, "d": dispositivo, "a": attore.account_id, "now": adesso,
+                     "motivo": "admin" if motivo == "admin" else "user_revoke"},
+                )
+            ]  # fmt: skip
             ora = (
                 await conn.execute(_REVOCA_DISPOSITIVO, parametri | {"now": adesso, "motivo": motivo})
             ).rowcount
@@ -331,4 +374,10 @@ class ServizioTitoloOffline:
                     _REVOCA_TITOLI_DISPOSITIVO, {"t": attore.tenant_id, "d": dispositivo, "now": adesso}
                 )
                 await self._registra(conn, attore, A_REVOCA_DISPOSITIVO, dispositivo, "device", motivo)
+        if self.notifica is not None:  # dopo il commit: chiude i WebSocket delle sessioni revocate
+            for sid in chiuse:
+                try:
+                    await self.notifica(sessione.tenant_id, f"p{sid.hex}", None, None)
+                except Exception as exc:
+                    osservabilita.log().warning("sessione.notifica_fallita", errore=exc.__class__.__name__)
         return bool(ora)

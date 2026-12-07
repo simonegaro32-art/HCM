@@ -329,6 +329,70 @@ def test_trigger_dispositivo_identita_immutabile_e_revocato_non_cambia(
         )
 
 
+def test_trigger_inserimento_titolo_rifiuta_dispositivo_o_sessione_non_validi(
+    app_dsn: str, schema: str, mondo: dict[str, Any]
+) -> None:
+    a, ua = mondo["a"], mondo["ua"]
+    titolo(app_dsn, a, ua, mondo["da"], mondo["sa"])  # positivo
+    # dispositivo revocato
+    rev = dispositivo(app_dsn, a, ua)
+    with come(app_dsn, a.id) as c:
+        c.execute("UPDATE device SET revoked_at = %s, revoked_reason = 'user' WHERE id = %s", (T0, rev))
+    with pytest.raises(psycopg.errors.CheckViolation, match="dispositivo e revocato"):
+        titolo(app_dsn, a, ua, rev, mondo["sa"])
+    # sessione revocata
+    sr = sessione(app_dsn, a, ua)
+    with come(app_dsn, a.id) as c:
+        c.execute("UPDATE session SET revoked_at = %s, revoked_reason = 'logout' WHERE id = %s", (T0, sr))
+    with pytest.raises(psycopg.errors.CheckViolation, match="sessione e revocata"):
+        titolo(app_dsn, a, ua, mondo["da"], sr)
+    # oltre la scadenza assoluta della sessione (sessione di 30 giorni, titolo emesso a fine vita)
+    with pytest.raises(psycopg.errors.CheckViolation, match="scadenza assoluta"):
+        titolo(app_dsn, a, ua, mondo["da"], mondo["sa"], emesso=T0 + timedelta(days=29, hours=12))
+    titolo(app_dsn, a, ua, mondo["da"], mondo["sa"], emesso=T0 + timedelta(days=29), durata=timedelta(days=1))
+    # sessione legata a un altro dispositivo
+    sl = sessione(app_dsn, a, ua)
+    with come(app_dsn, a.id) as c:
+        c.execute("UPDATE session SET device_id = %s WHERE id = %s", (mondo["da"], sl))
+    altro = dispositivo(app_dsn, a, ua)
+    with pytest.raises(psycopg.errors.CheckViolation, match="altro dispositivo"):
+        titolo(app_dsn, a, ua, altro, sl)
+    titolo(app_dsn, a, ua, mondo["da"], sl)  # positivo: il proprio dispositivo
+
+
+def test_legame_sessione_dispositivo_una_volta_e_fk_composta(app_dsn: str, mondo: dict[str, Any]) -> None:
+    a = mondo["a"]
+    with come(app_dsn, a.id) as c:  # NULL -> valore
+        c.execute("UPDATE session SET device_id = %s WHERE id = %s", (mondo["da"], mondo["sa"]))
+    with come(app_dsn, a.id) as c, pytest.raises(psycopg.errors.CheckViolation):  # cambia
+        c.execute(
+            "UPDATE session SET device_id = %s WHERE id = %s",
+            (dispositivo(app_dsn, a, mondo["ua"]), mondo["sa"]),
+        )
+    with come(app_dsn, a.id) as c, pytest.raises(psycopg.errors.CheckViolation):  # torna a NULL
+        c.execute("UPDATE session SET device_id = NULL WHERE id = %s", (mondo["sa"],))
+    with (
+        come(app_dsn, a.id) as c,
+        pytest.raises(psycopg.errors.ForeignKeyViolation),
+    ):  # dispositivo di un altro account
+        c.execute("UPDATE session SET device_id = %s WHERE id = %s", (mondo["da"], mondo["sa2"]))
+
+
+def test_motivo_revoca_dispositivo_elenco_chiuso(app_dsn: str, mondo: dict[str, Any]) -> None:
+    a = mondo["a"]
+    for motivo in ("user", "admin", "account"):
+        did = dispositivo(app_dsn, a, mondo["ua"])
+        with come(app_dsn, a.id) as c:
+            c.execute(
+                "UPDATE device SET revoked_at = %s, revoked_reason = %s WHERE id = %s", (T0, motivo, did)
+            )
+    did = dispositivo(app_dsn, a, mondo["ua"])
+    with come(app_dsn, a.id) as c, pytest.raises(psycopg.errors.CheckViolation):
+        c.execute(
+            "UPDATE device SET revoked_at = %s, revoked_reason = 'altro_motivo' WHERE id = %s", (T0, did)
+        )
+
+
 def test_downgrade_e_risalita(schema: str, app_dsn: str, mondo: dict[str, Any]) -> None:
     a = mondo["a"]
     titolo(app_dsn, a, mondo["ua"], mondo["da"], mondo["sa"])
@@ -337,10 +401,15 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str, mondo: dict[str, Any]) 
         for t in TABELLE:
             assert c.execute("SELECT to_regclass(%s)", (t,)).fetchone() == (None,)
         assert c.execute(
-            "SELECT count(*) FROM pg_proc WHERE proname IN ('device_invarianti', 'offline_grant_invarianti')"
+            "SELECT count(*) FROM pg_proc WHERE proname IN "
+            "('device_invarianti', 'offline_grant_invarianti', 'session_device_legame')"
         ).fetchone() == (0,)
         assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0016",)
         assert c.execute("SELECT id FROM session WHERE id = %s", (mondo["sa"],)).fetchone() == (mondo["sa"],)
+        assert c.execute(
+            "SELECT count(*) FROM information_schema.columns "
+            "WHERE table_name = 'session' AND column_name = 'device_id'"
+        ).fetchone() == (0,)
         assert (
             c.execute("SELECT count(*) FROM account").fetchone() is not None
         )  # le tabelle precedenti restano

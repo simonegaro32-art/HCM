@@ -179,9 +179,8 @@ def test_un_altro_dispositivo_non_sostituisce_i_titoli(
     amb: Amb, az: Azienda, op: tuple[uuid.UUID, str]
 ) -> None:
     _, nome = op
-    h = amb.accedi(az, nome)
-    amb.hs(h, uuid.uuid4())
-    amb.hs(h, uuid.uuid4())
+    amb.hs(amb.accedi(az, nome), uuid.uuid4())
+    amb.hs(amb.accedi(az, nome), uuid.uuid4())  # un'altra sessione: ogni sessione ha il suo dispositivo
     assert len(attivi(amb, az)) == 4
     assert len({v[7] for v in amb.titoli(az).values()}) == 2
 
@@ -255,17 +254,14 @@ def test_il_titolo_scade_alla_scadenza_esatta_dell_orologio_del_server(
 
 
 def presenta_dopo(
-    amb: Amb, az: Azienda, nome: str, evento: Any, attesa: str, scaduto: bool = False
+    amb: Amb, az: Azienda, nome: str, evento: Any, attesa: str
 ) -> tuple[dict[str, Any], uuid.UUID]:
-    """Titolo emesso, un evento di revoca, poi nuovo accesso e handshake col titolo (non scaduto o, con
-    `scaduto`, gia oltre le 24 ore)."""
+    """Titolo emesso, un evento di revoca, poi nuovo accesso e handshake col titolo (non scaduto): la revoca
+    si registra sulla riga con il motivo vero."""
     app = uuid.uuid4()
     titolo = amb.hs(amb.accedi(az, nome), app).json()["grants"][0]["id"]
     evento(app, titolo)
-    if scaduto:
-        amb.banco.avanza(hours=30)
-    else:
-        amb.banco.avanza(minutes=1)
+    amb.banco.avanza(minutes=1)
     esito = amb.hs(amb.accedi(az, nome), app, titolo).json()
     assert esito["presented_grant_status"] == "revocato", esito
     riga = amb.titoli(az)[uuid.UUID(titolo)]
@@ -333,7 +329,10 @@ def test_dispositivo_revocato_revoca_i_titoli_e_non_ne_emette_di_nuovi(
     h = {"Authorization": f"Bearer {corpo['ticket']}"}
     titolo = amb.hs(h, app).json()["grants"][0]["id"]
     did = amb.sql(az, "SELECT id FROM device")[0][0]
-    sessione = amb.banco.emettitore.verifica_ticket(corpo["ticket"])
+    corpo2 = amb.login(az, nome)  # un'altra sessione dello stesso account (non legata): revoca e poi usa
+    altra = {"Authorization": f"Bearer {corpo2['ticket']}"}
+    assert amb.sql(az, "SELECT count(*) FROM session WHERE device_id = %s", did) == [(1,)]
+    sessione = amb.banco.emettitore.verifica_ticket(corpo2["ticket"])
     assert sessione is not None
 
     async def revoca(engine: AsyncEngine) -> tuple[bool, bool]:
@@ -343,22 +342,110 @@ def test_dispositivo_revocato_revoca_i_titoli_e_non_ne_emette_di_nuovi(
     assert esegui(app_dsn, revoca) == (True, False), "idempotente"
     assert {v[6] for v in amb.titoli(az).values()} == {"device"}
     prima = len(amb.titoli(az))
-    r = amb.hs(h, app, titolo).json()
+    # la sessione legata al dispositivo e revocata con esso: la stessa sessione non puo piu nulla (401)
+    assert amb.hs(h, app, titolo).status_code == 401
+    assert amb.sql(az, "SELECT revoked_at, revoked_reason FROM session WHERE device_id = %s", did) == [
+        (T0, "user_revoke")
+    ]
+    # una sessione nuova con la stessa installazione: titolo revocato, nessun titolo nuovo
+    r = amb.hs(altra, app, titolo).json()
     assert r["presented_grant_status"] == "revocato" and r["device_revoked"] is True
     assert r["grants"] == [] and r["offline_grant_expires_at"] is None
     assert len(amb.titoli(az)) == prima, "nessun titolo nuovo per un dispositivo revocato"
-    # un altro dispositivo dello stesso account non e toccato (positivo)
-    assert len(amb.hs(h, uuid.uuid4()).json()["grants"]) == 2
+    # un altro dispositivo dello stesso account (sessione nuova) non e toccato (positivo)
+    assert len(amb.hs(amb.accedi(az, nome), uuid.uuid4()).json()["grants"]) == 2
 
 
-def test_la_revoca_prevale_sulla_scadenza(amb: Amb, az: Azienda, op: tuple[uuid.UUID, str]) -> None:
+def test_revoca_del_dispositivo_non_si_aggira_con_un_altra_installazione_sulla_stessa_sessione(
+    amb: Amb, az: Azienda, op: tuple[uuid.UUID, str]
+) -> None:
     _, nome = op
+    app, nuova = uuid.uuid4(), uuid.uuid4()
+    h = amb.accedi(az, nome)
+    assert amb.hs(h, app).status_code == 200
+    # positivo: la stessa installazione sulla stessa sessione continua a funzionare
+    assert amb.hs(h, app).status_code == 200
+    amb.sql(az, "UPDATE device SET revoked_at = %s, revoked_reason = 'user'", T0)  # revoca senza sessioni
+    prima = amb.titoli(az)
+    r = amb.hs(h, nuova)
+    assert r.status_code == 403
+    assert amb.titoli(az) == prima, "nessun titolo per la nuova installazione"
+    assert len(amb.sql(az, "SELECT id FROM device")) == 1, "il rifiuto non lascia un dispositivo"
+    assert [e[1] for e in amb.eventi(az, "offline.handshake") if e[0] == "negato"] == ["dispositivo_diverso"]
+    # il 403 e uniforme rispetto agli altri 403
+    _, altro = utente(amb.banco.owner, az, ruolo=D, sedi=[az.s1])
+    per_ruolo = amb.hs(amb.accedi(az, altro), uuid.uuid4())
+    assert per_ruolo.status_code == 403
+    assert senza_correlazione(per_ruolo.json()) == senza_correlazione(r.json())
 
-    def revoca_dispositivo(app: uuid.UUID, titolo: str) -> None:
-        amb.sql(az, "UPDATE device SET revoked_at = %s, revoked_reason = 'admin'", T0)
 
-    # scaduto E revocato: lo stato e revocato, con il motivo vero
-    presenta_dopo(amb, az, nome, revoca_dispositivo, "device", scaduto=True)
+def test_il_legame_sessione_dispositivo_non_cambia(amb: Amb, az: Azienda, op: tuple[uuid.UUID, str]) -> None:
+    _, nome = op
+    h = amb.accedi(az, nome)
+    amb.hs(h, uuid.uuid4())
+    legame = amb.sql(az, "SELECT id, device_id FROM session WHERE device_id IS NOT NULL")
+    assert len(legame) == 1
+    altro = uuid.uuid4()
+    with pytest.raises(psycopg.errors.CheckViolation):
+        amb.sql(az, "UPDATE session SET device_id = %s WHERE id = %s", altro, legame[0][0])
+
+
+def test_la_revoca_prevale_sulla_scadenza_ma_la_riga_scaduta_non_si_tocca(
+    amb: Amb, az: Azienda, op: tuple[uuid.UUID, str]
+) -> None:
+    _, nome = op
+    app = uuid.uuid4()
+    titolo = amb.hs(amb.accedi(az, nome), app).json()["grants"][0]["id"]
+    amb.sql(az, "UPDATE device SET revoked_at = %s, revoked_reason = 'admin'", T0)
+    amb.sql(az, "UPDATE session SET revoked_at = %s, revoked_reason = 'logout'", T0)
+    prima = amb.titoli(az)
+    amb.banco.avanza(hours=30)
+    audit_prima = len(amb.eventi(az, "offline.grant_revoke"))
+    # scaduto E con una revoca reale (dispositivo): lo stato e revocato, ma la riga non cambia
+    esito = amb.hs(amb.accedi(az, nome), app, titolo).json()
+    assert esito["presented_grant_status"] == "revocato" and esito["device_revoked"] is True
+    assert amb.titoli(az) == prima, "un titolo scaduto non si modifica"
+    assert len(amb.eventi(az, "offline.grant_revoke")) == audit_prima, "nessun audit di revoca"
+
+
+def test_revoca_gia_registrata_prevale_sulla_scadenza(
+    amb: Amb, az: Azienda, op: tuple[uuid.UUID, str]
+) -> None:
+    _, nome = op
+    app = uuid.uuid4()
+    titolo = amb.hs(amb.accedi(az, nome), app).json()["grants"][0]["id"]
+    amb.sql(
+        az,
+        "UPDATE offline_grant SET revoked_at = %s, revoked_reason = 'scope' WHERE id = %s",
+        T0,
+        uuid.UUID(titolo),
+    )
+    prima = amb.titoli(az)[uuid.UUID(titolo)]
+    amb.banco.avanza(hours=30)
+    assert amb.hs(amb.accedi(az, nome), app, titolo).json()["presented_grant_status"] == "revocato"
+    assert amb.titoli(az)[uuid.UUID(titolo)] == prima
+
+
+def test_titolo_limitato_dalla_sessione_assoluta_presentato_dopo_e_scaduto_non_revocato(
+    amb: Amb, az: Azienda, op: tuple[uuid.UUID, str]
+) -> None:
+    """La scadenza naturale della sessione non e una revoca: il titolo e solo scaduto e la riga non cambia."""
+    _, nome = op
+    app = uuid.uuid4()
+    corpo = amb.login(az, nome)
+    amb.banco.avanza(days=29, hours=23)
+    r = amb.client.post("/api/v1/auth/refresh", json={"refresh_token": corpo["refresh_token"]})
+    h = {"Authorization": f"Bearer {r.json()['ticket']}"}
+    titolo = amb.hs(h, app).json()["grants"][0]["id"]
+    prima = amb.titoli(az)
+    assert prima[uuid.UUID(titolo)][3] == T0 + timedelta(days=30), "limitato dalla sessione"
+    amb.banco.avanza(hours=2)  # la sessione e scaduta in assoluto, il titolo con essa
+    esito = amb.hs(amb.accedi(az, nome), app, titolo).json()  # un nuovo login: nuova sessione
+    assert esito["presented_grant_status"] == "scaduto"
+    dopo = amb.titoli(az)
+    assert dopo[uuid.UUID(titolo)] == prima[uuid.UUID(titolo)], "riga identica"
+    assert dopo[uuid.UUID(titolo)][5] is None
+    assert amb.eventi(az, "offline.grant_revoke") == []
 
 
 def test_revoca_dispositivo_di_un_altro_account_e_404(
@@ -391,7 +478,7 @@ def letto(**kw: Any) -> titolo_offline.TitoloLetto:
     base: dict[str, Any] = {
         "id": uuid.uuid4(), "site_id": uuid.uuid4(), "expires_at": T0 + Q, "revocation_version": 1,
         "revoked_at": None, "revoked_reason": None, "session_revoked_at": None,
-        "session_expires_at": T0 + timedelta(days=30), "account_status": "attivo", "account_revision": 1,
+        "account_status": "attivo", "account_revision": 1,
         "tenant_status": "attivo", "device_revoked_at": None, "site_in_scope": True,
     }  # fmt: skip
     return titolo_offline.TitoloLetto(**(base | kw))
@@ -403,7 +490,6 @@ def letto(**kw: Any) -> titolo_offline.TitoloLetto:
         ({"revoked_at": T0, "revoked_reason": "superseded"}, "superseded"),
         ({"tenant_status": "sospeso"}, "tenant"),
         ({"session_revoked_at": T0}, "session"),
-        ({"session_expires_at": T0 + timedelta(hours=1)}, "session"),
         ({"account_status": "sospeso"}, "account"),
         ({"account_status": "disattivato"}, "account"),
         ({"account_revision": 2}, "account"),
@@ -483,7 +569,7 @@ def test_titolo_di_altro_account_dispositivo_o_azienda_e_404_uniforme(
     risposte = [
         amb.hs(h, app, mio),  # positivo (il proprio, stesso dispositivo)
         amb.hs(h, app, suo),  # altro account (e altro dispositivo)
-        amb.hs(h, uuid.uuid4(), mio),  # altro dispositivo dello stesso account
+        amb.hs(amb.accedi(az, nome), uuid.uuid4(), mio),  # altro dispositivo dello stesso account
         amb.hs(h, app, titoli_b),  # altra azienda
         amb.hs(h, app, inesistente),
     ]

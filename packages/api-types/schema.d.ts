@@ -1128,6 +1128,7 @@ export interface components {
             offline_grant_expires_at: string | null;
             /**
              * Presented Grant Status
+             * @description Stato del titolo presentato AL MOMENTO DELLA PRESENTAZIONE (ora del server). Un titolo `valido` viene comunque sostituito, nella stessa risposta, dai nuovi titoli di `grants` (uno per sede e dispositivo): dopo la risposta il titolo presentato non e piu attivo.
              * @enum {string}
              */
             presented_grant_status: "valido" | "scaduto" | "revocato" | "assente";

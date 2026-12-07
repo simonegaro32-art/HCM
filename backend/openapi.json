@@ -614,6 +614,7 @@
             "title": "Offline Grant Expires At"
           },
           "presented_grant_status": {
+            "description": "Stato del titolo presentato AL MOMENTO DELLA PRESENTAZIONE (ora del server). Un titolo `valido` viene comunque sostituito, nella stessa risposta, dai nuovi titoli di `grants` (uno per sede e dispositivo): dopo la risposta il titolo presentato non e piu attivo.",
             "enum": [
               "valido",
               "scaduto",

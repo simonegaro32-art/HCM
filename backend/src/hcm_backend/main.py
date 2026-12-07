@@ -1251,6 +1251,8 @@ def create_app(
 
     if servizio_sessioni is not None:
         servizio_sessioni.notifica = diffondi_revoca
+    if servizio_titolo is not None:
+        servizio_titolo.notifica = diffondi_revoca
 
     async def revoca_account_dopo_commit(t: uuid.UUID, account_id: uuid.UUID) -> None:
         """Dopo il commit di un avanzamento di `auth_revision` (reset della password o del TOTP, recupero):

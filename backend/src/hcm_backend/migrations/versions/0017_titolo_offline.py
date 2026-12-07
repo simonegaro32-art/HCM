@@ -23,8 +23,14 @@ RLS: ENABLE + FORCE e una policy FOR ALL con USING e WITH CHECK sul tenant, come
 runtime SELECT, INSERT, UPDATE (nessun DELETE: i titoli e i dispositivi restano per l'audit, Q7: nessuna
 pulizia); il ruolo di manutenzione non ha privilegi.
 
-Rollback: `downgrade` elimina `offline_grant`, `device`, i trigger e le funzioni; dispositivi e titoli si
-perdono (i telefoni rifanno l'handshake e ricevono titoli nuovi; i titoli gia emessi non sono piu
+Sessione e dispositivo: `session.device_id` (nullable, FK composta `(tenant_id, account_id, device_id)` verso
+`device`, trigger `session_device_legame`: solo NULL -> valore). Il trigger INSERT di `offline_grant` rifiuta
+dispositivo revocato, sessione revocata, `expires_at` oltre la scadenza assoluta della sessione e sessione
+legata a un altro dispositivo. `device.revoked_reason` e un elenco chiuso (user, admin, account).
+
+Rollback: `downgrade` elimina il legame `session.device_id` (colonna, FK, indice,
+trigger), `offline_grant`, `device`, i trigger e le funzioni; dispositivi e titoli si perdono
+(i telefoni rifanno l'handshake e ricevono titoli nuovi; i titoli gia emessi non sono piu
 verificabili: il server non li riconosce piu, fail closed). Nessuna tabella precedente e toccata.
 
 Revision ID: 0017
@@ -66,7 +72,7 @@ def upgrade() -> None:
             created_at timestamptz NOT NULL,
             last_seen_at timestamptz NOT NULL,
             revoked_at timestamptz,
-            revoked_reason text CHECK (revoked_reason ~ '^[a-z][a-z_]{2,39}$'),
+            revoked_reason text CHECK (revoked_reason IN ('user', 'admin', 'account')),
             CONSTRAINT device_tenant_id_id_key UNIQUE (tenant_id, id),
             CONSTRAINT device_tenant_account_id_key UNIQUE (tenant_id, account_id, id),
             CONSTRAINT device_istanza_key UNIQUE (tenant_id, account_id, app_instance_id),
@@ -143,17 +149,35 @@ def upgrade() -> None:
     op.execute(
         """
         CREATE FUNCTION offline_grant_invarianti() RETURNS trigger LANGUAGE plpgsql AS $$
+        DECLARE
+            sessione record;
         BEGIN
             IF TG_OP = 'INSERT' THEN
                 IF NEW.revoked_at IS NOT NULL THEN
                     RAISE EXCEPTION 'offline_grant: un titolo nasce non revocato' USING ERRCODE = '23514';
                 END IF;
-                IF NOT EXISTS (
-                    SELECT 1 FROM session s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.session_id
-                    AND s.account_id = NEW.account_id
-                ) THEN
+                SELECT s.account_id, s.revoked_at, s.absolute_expires_at, s.device_id
+                INTO sessione FROM session s WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.session_id;
+                IF NOT FOUND OR sessione.account_id <> NEW.account_id THEN
                     RAISE EXCEPTION 'offline_grant: la sessione non e dell''account del titolo'
                         USING ERRCODE = '23514';
+                END IF;
+                IF sessione.revoked_at IS NOT NULL THEN
+                    RAISE EXCEPTION 'offline_grant: la sessione e revocata' USING ERRCODE = '23514';
+                END IF;
+                IF NEW.expires_at > sessione.absolute_expires_at THEN
+                    RAISE EXCEPTION 'offline_grant: il titolo non supera la scadenza assoluta della sessione'
+                        USING ERRCODE = '23514';
+                END IF;
+                IF sessione.device_id IS NOT NULL AND sessione.device_id <> NEW.device_id THEN
+                    RAISE EXCEPTION 'offline_grant: la sessione e legata a un altro dispositivo'
+                        USING ERRCODE = '23514';
+                END IF;
+                IF EXISTS (
+                    SELECT 1 FROM device d WHERE d.tenant_id = NEW.tenant_id AND d.id = NEW.device_id
+                    AND d.revoked_at IS NOT NULL
+                ) THEN
+                    RAISE EXCEPTION 'offline_grant: il dispositivo e revocato' USING ERRCODE = '23514';
                 END IF;
                 RETURN NEW;
             END IF;
@@ -178,9 +202,39 @@ def upgrade() -> None:
         "CREATE TRIGGER offline_grant_invarianti BEFORE INSERT OR UPDATE ON offline_grant "
         "FOR EACH ROW EXECUTE FUNCTION offline_grant_invarianti()"
     )
+    # Legame sessione-dispositivo (HCM-07 `session.device_id`): nullable, FK composta, NULL -> valore.
+    # I privilegi di `session` sono sulla tabella (0011): nessun GRANT di colonna da aggiungere.
+    op.execute(
+        "ALTER TABLE session ADD COLUMN device_id uuid, "
+        "ADD CONSTRAINT session_device_fk FOREIGN KEY (tenant_id, account_id, device_id) "
+        "REFERENCES device (tenant_id, account_id, id)"
+    )
+    op.execute(
+        "CREATE INDEX session_device_idx ON session (tenant_id, device_id) WHERE device_id IS NOT NULL"
+    )
+    op.execute(
+        """
+        CREATE FUNCTION session_device_legame() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF OLD.device_id IS NOT NULL THEN
+                RAISE EXCEPTION 'session: il legame con il dispositivo non cambia' USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER session_device_legame BEFORE UPDATE OF device_id ON session "
+        "FOR EACH ROW WHEN (OLD.device_id IS DISTINCT FROM NEW.device_id) "
+        "EXECUTE FUNCTION session_device_legame()"
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER session_device_legame ON session")
+    op.execute("DROP FUNCTION session_device_legame()")
+    op.execute("ALTER TABLE session DROP COLUMN device_id")  # elimina anche FK e indice
     op.execute("DROP TABLE offline_grant")  # elimina anche trigger e indici
     op.execute("DROP FUNCTION offline_grant_invarianti()")
     op.execute("DROP TABLE device")
