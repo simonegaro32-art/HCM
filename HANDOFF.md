@@ -1,13 +1,13 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-07 (Roma), sessione cloud Claude Code (M03: W-APP-011 unita in PR #78, W-OFF-003 parte 1 in PR).
+Ultimo aggiornamento: 2026-12-07 (Roma), sessione cloud Claude Code (M03: W-OFF-003 parte 1 unita in PR #79, parte 2 app in PR).
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…40). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-OFF-003             # ondata 5 di M03, parte 1 (server)
+work_key: W-OFF-003             # ondata 5 di M03, parte 2 (app)
 milestone: M03
-baseline_commit: ce16ff7     # main dopo PR #78 (W-APP-011)
+baseline_commit: 154d67e     # main dopo PR #79 (W-OFF-003 parte 1)
 branch: claude/project-thread-20xlia
 pr: da aprire
 requirements: [REQ-HUB-016]
@@ -16,8 +16,8 @@ implementation_state: IN_REVIEW
 verification_state: NOT_RUN     # locale: 1002 test backend verdi (20 skipped, broker assente), harness 118, tipi frontend; manca ci-ok; E2E su browser NOT_RUN (DEC-16); parte 2 (hub) NOT_STARTED
 changed_files: [backend/src/hcm_backend/{sedi,main,sessioni,errori}.py, migrations/versions/0016_contesto_sede.py, backend/tests/{test_sede_attiva,test_migrazione_0016}.py + adeguamenti della testa 0015->0016, backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
 checks:
-  executed: ["W-APP-011 unita (PR #78), emulatore con accesso vero in CI", "W-OFF-003 parte 1: pytest con PostgreSQL (1059 passed), ruff, mypy, harness, revisione indipendente con 5 rilievi corretti"]
-  not_run: [ci-ok sulla PR di W-OFF-003 parte 1, prompt biometrico reale, staging (DEC-17)]
+  executed: ["W-OFF-003 parte 1 unita (PR #79, ci-ok verde)", "W-OFF-003 parte 2: verifica-tipi, Vitest 94, revisione indipendente con 6 rilievi corretti"]
+  not_run: [ci-ok sulla PR di W-OFF-003 parte 2, prompt biometrico reale, staging (DEC-17)]
   failed: []
 blocking_tbd: []   # TBD-11/12/13 non bloccanti; valori provvisori H1-H8 in docs/m03/README.md
 open_decisions: ["W-HIS-001: valori provvisori H1-H8 (solo visite rettificabili, una rettifica per evento, chiave PER-027) da confermare", "W-SEC-005: valori provvisori (link 30 min, 3 invii/ora, TOTP richiesto nel recupero) in docs/m03/README.md", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/README.md da confermare prima del PASS", "W-HUB-016: scelte provvisorie U1-U7 in docs/m03/README.md (sede nel percorso + contesto di sessione, solo D/A, ultima sede non ricordata)"]
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Unire la PR di W-OFF-003 parte 1 con ci-ok verde; poi W-OFF-003 parte 2 (app: titolo offline locale e handshake) e il resto dell'ondata 5."
+next_action: "Unire la PR di W-OFF-003 parte 2 con ci-ok verde; poi W-OFF-001 (validità offline limitata, DEC-28/29), W-OFF-002, W-SEC-007, W-SEC-012."
 ```
 
 ## Stato M01

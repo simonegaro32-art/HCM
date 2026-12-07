@@ -27,7 +27,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
-| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78 (APP-011), #79 (OFF-003 parte 1) | W-APP-011 IMPLEMENTED (PR #78 unita); W-OFF-003 parte 1 (server) IN_REVIEW; gli altri NOT_STARTED | APP-011: CI PASS, emulatore con accesso vero PASS; OFF-003 parte 1: pytest PASS in locale, revisione indipendente (5 rilievi corretti) |
+| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78, #79, #80 | W-APP-011 IMPLEMENTED (PR #78); W-OFF-003 parte 1 IMPLEMENTED (PR #79), parte 2 app IN_REVIEW; gli altri NOT_STARTED | APP-011 e OFF-003 parte 1: CI PASS; OFF-003 parte 2: Vitest 94 PASS, revisione indipendente (6 rilievi corretti) |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
 ## W-ARC-005 — piano (hcm-plan)
@@ -893,4 +893,15 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | Revoca implicita: sessione revocata o `auth_revision` aumentata (anche cambio password) revocano i titoli emessi prima | Restrittivo, da confermare |
 | Identità del dispositivo dichiarata dal client (`app_instance_id`), legata alla sessione al primo handshake | Residuo: nessuna attestazione del dispositivo (TBD-23) |
 | `sync_cursor`, wipe, visita in corso (DEC-29), pendenti "da verificare" (DEC-30), rotta di revoca del dispositivo | W-OFF-001/002, W-SEC-007 |
-| Parte 2 (app: titolo locale, stati valido/scaduto/revocato, handshake alla riconnessione) | NOT_STARTED |
+| Parte 2 (app) | Vedi sezione seguente |
+
+## W-OFF-003 — parte 2 (app): evidenze e residui
+| Voce | Stato |
+|---|---|
+| Titolo locale per azienda+account nell'archivio sicuro; stati valido/scaduto/revocato/assente; il client non estende mai la scadenza; i grant ricevuti sostituiscono esattamente i precedenti (scadenza dall'ultimo contatto, DEC-28); sede tolta -> grant sparisce | Vitest PASS |
+| Orologio: ora del server + tempo trascorso (massimo fra sistema e monotono); orologio indietro di oltre 2 min = scaduto (Q4) | Vitest PASS |
+| Handshake dopo accesso, rinnovo e riconnessione; 401 -> sessione terminata con coda conservata; 403 -> "non disponibile" e titolo revocato anche su disco; 404 sul grant presentato -> scartato; rete assente -> nessun cambiamento | Vitest PASS |
+| Revisione indipendente (DEC-26): 1 bloccante (grant sostituiti segnati revocati), 2 importanti, 3 minori | Corretti con test |
+| Home: riga di stato del lavoro offline; nessun blocco delle funzioni | Il blocco dell'uso offline e la visita in corso (DEC-29) sono di W-OFF-001 |
+| 401 sull'handshake dopo un rinnovo fallito per sola rete: la sessione termina | Restrittivo, coda conservata |
+| Tempo monotono azzerato dal riavvio dell'app; listener di rete senza test (nativo); prova su emulatore della riga di stato | Residui; la CI emulatore riprova accesso, DB e coda |

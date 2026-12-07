@@ -5,6 +5,7 @@ import { Button, StyleSheet, Text, View } from "react-native";
 
 import type { Rotte } from "../rotte";
 import { useAzioniSessione, useStatoApp } from "../stato";
+import { testoTitolo } from "../auth/titolo-offline-pura";
 import { trasportoNonDisponibile } from "../sync/trasporto";
 
 export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
@@ -22,6 +23,13 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
     void aggiorna();
   }, [aggiorna]);
 
+  // La scadenza passa col tempo: si rilegge lo stato del titolo ogni 30 secondi.
+  const [, setTic] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTic((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
   if (stato.fase !== "pronta") return null; // Home esiste solo con la sessione pronta (App.tsx)
 
   return (
@@ -35,6 +43,7 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
         </>
       )}
       <Text style={stili.testo}>Database locale cifrato (SQLCipher {stato.versioneCifratura})</Text>
+      <Text style={stili.testo}>{testoTitolo(gestore.titolo)}</Text>
       <Text style={stili.testo}>Rete: {rete.isInternetReachable ? "disponibile" : "assente o sconosciuta"}</Text>
       <Text style={stili.testo}>Operazioni in attesa di invio: {pendenti}</Text>
       <Button
