@@ -171,7 +171,7 @@ def test_wipe_online_richiesta_consegna_conferma_e_sessioni_chiuse(amb: Amb, az:
     for azione in (dispositivi_altrui.A_WIPE, titolo_offline.A_WIPE_CONSEGNA, titolo_offline.A_WIPE_CONFERMA):
         assert len(eventi(amb, azione)) == 1, azione
     ev = eventi(amb, dispositivi_altrui.A_WIPE)[0]
-    assert ev.outcome == "consentito" and ev.reason_code == "telefono_smarrito" and ev.actor_ref == d_id
+    assert ev.outcome == "consentito" and ev.reason_code == "dispositivo_perso" and ev.actor_ref == d_id
     assert ev.target_ref == t1["did"] and ev.target_type == "device" and ev.subject_account_ref == o_id
     assert eventi(amb, titolo_offline.A_WIPE_CONFERMA)[0].reason_code == "completo"
     nuovi = repr(amb.banco.audit.eventi[prima:])
@@ -267,7 +267,9 @@ def test_seconda_richiesta_stesso_stato_senza_nuovo_audit(amb: Amb, az: Azienda)
     t = telefono(amb, az, o_nome)
     r1 = chiedi(amb, az, hd, o_id, t["did"])
     prima = len(amb.banco.audit.eventi)
-    r2 = chiedi(amb, az, hd, o_id, t["did"], reason_code="altro_motivo", unsynced_risk_acknowledged=True)
+    r2 = chiedi(
+        amb, az, hd, o_id, t["did"], reason_code="dispositivo_rubato", unsynced_risk_acknowledged=True
+    )
     assert r2.status_code == 200 and r2.json() == r1.json()
     assert len(eventi(amb, dispositivi_altrui.A_WIPE)) == 1 and len(amb.banco.audit.eventi) == prima
     assert hs(amb, t).json()["wipe"] == "richiesto"
@@ -366,9 +368,10 @@ def test_su_se_stessi_cross_tenant_e_dispositivo_altrui_sono_negati(amb: Amb) ->
 @pytest.mark.parametrize(
     "corpo",
     [
-        {"reason_code": "telefono_smarrito"},  # manca il riconoscimento del rischio
-        {"reason_code": "telefono_smarrito", "unsynced_risk_acknowledged": False},
-        {"reason_code": "telefono_smarrito", "unsynced_risk_acknowledged": "true"},
+        {"reason_code": "dispositivo_perso"},  # manca il riconoscimento del rischio
+        {"reason_code": "dispositivo_perso", "unsynced_risk_acknowledged": False},
+        {"reason_code": "dispositivo_perso", "unsynced_risk_acknowledged": "true"},
+        {"reason_code": "telefono_smarrito", "unsynced_risk_acknowledged": True},  # fuori elenco (W-SEC-012)
         {"unsynced_risk_acknowledged": True},
         {"reason_code": "Testo libero con spazi", "unsynced_risk_acknowledged": True},
         {**CORPO, "extra": 1},

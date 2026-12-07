@@ -12,9 +12,15 @@ Regole (VALORI PROVVISORI, da confermare dal titolare; soglie da calibrare, TBD-
   account bersaglio e ora.
 - `secondo_fattore_reimpostato` (informativa, D9): ogni reset RIUSCITO del TOTP di un account da parte di un
   responsabile (`account.reset_totp`), raggruppato per account bersaglio e ora.
+- `export_anomalo` (media, W-SEC-012): almeno 3 esportazioni consentite (azione che inizia con
+  `PREFISSO_EXPORT`) dello stesso attore in 60 minuti. Nessuna sospensione, nessun blocco: solo l'avviso.
+- `dispositivo_intervento` (W-SEC-012): revoca (informativa) o cancellazione remota (media) del dispositivo
+  di un operatore da parte di D o A; soggetto l'operatore.
 - `accessi_negati_ripetuti` (media): 10 negazioni di uno stesso attore verificato in 15 minuti.
 - `login_falliti_ripetuti` (media): 10 accessi o verifiche del secondo fattore falliti sullo stesso account in
   15 minuti.
+
+Soglie, finestre e gravita di `export_anomalo` e `dispositivo_intervento` sono PROVVISORIE (TBD-22).
 
 Raggruppamento dei duplicati: un avviso per regola, soggetto e ora (`dedup_key`); gli eventi successivi dello
 stesso gruppo aumentano `occurrences` finche l'avviso e aperto. Un avviso risolto non si riapre e non silenzia
@@ -52,6 +58,14 @@ AZIONI_PERMESSI = frozenset(
 # indovinare il secondo fattore, come `auth.totp_verify`.
 AZIONI_ACCESSO = ("auth.login", "auth.totp_verify", "auth.recovery_complete")
 AZIONE_RESET_TOTP = "account.reset_totp"
+# W-SEC-012. Prefisso delle azioni di esportazione (le rotte `privacy.export*` arrivano con W-SEC-011, che
+# deve usare questa costante). Soglia e finestra provvisorie (TBD-22).
+PREFISSO_EXPORT = "privacy.export"
+FINESTRA_EXPORT = timedelta(minutes=60)
+SOGLIA_EXPORT = 3
+# Codici di azione di `dispositivi_altrui` (duplicati qui: `avvisi` non importa i moduli di dominio).
+AZIONE_DISPOSITIVO_REVOCA = "dispositivi.account.revoca"
+AZIONE_DISPOSITIVO_WIPE = "dispositivi.account.wipe"
 
 TENANT_DIVERSO = "tenant_diverso"
 NEGAZIONE_CRITICA = "negazione_critica"
@@ -59,12 +73,14 @@ PERMESSI_MODIFICATI = "permessi_modificati"
 ACCESSI_NEGATI = "accessi_negati_ripetuti"
 LOGIN_FALLITI = "login_falliti_ripetuti"
 SECONDO_FATTORE_REIMPOSTATO = "secondo_fattore_reimpostato"
+EXPORT_ANOMALO = "export_anomalo"
+DISPOSITIVO_INTERVENTO = "dispositivo_intervento"
 
 _CREA = text(
     "INSERT INTO security_alert (tenant_id, rule_code, severity, dedup_key, subject_ref, scope_site_id, "
     "event_ref) "
     "VALUES (:t, :regola, :gravita, "
-    "coalesce(CAST(:soggetto AS text), 'nessuno') || ':' || "
+    "coalesce(CAST(:soggetto AS text), 'nessuno') || CAST(:gruppo AS text) || ':' || "
     "to_char(date_trunc('hour', clock_timestamp() AT TIME ZONE 'UTC'), 'YYYYMMDDHH24'), "
     ":soggetto_uuid, :sede, :evento) "
     "ON CONFLICT (tenant_id, rule_code, dedup_key) WHERE state = 'aperto' DO UPDATE "
@@ -74,6 +90,11 @@ _CONTA_NEGATI = text(
     "SELECT count(*) FROM security_audit_event WHERE tenant_id = :t AND actor_ref = :a "
     "AND outcome = 'negato' "
     "AND attore_verificato AND occurred_at > clock_timestamp() - :finestra"
+)
+_CONTA_EXPORT = text(
+    "SELECT count(*) FROM security_audit_event WHERE tenant_id = :t AND actor_ref = :a "
+    "AND outcome = 'consentito' AND starts_with(action_code, :prefisso) "
+    "AND occurred_at > clock_timestamp() - :finestra"
 )
 _CONTA_LOGIN = text(
     "SELECT count(*) FROM security_audit_event WHERE tenant_id = :t AND subject_account_ref = :a "
@@ -88,6 +109,7 @@ async def _crea(
     regola: str,
     gravita: str,
     soggetto: uuid.UUID | None,
+    gruppo: str = "",
 ) -> None:
     await conn.execute(
         _CREA,
@@ -96,6 +118,7 @@ async def _crea(
             "regola": regola,
             "gravita": gravita,
             "soggetto": None if soggetto is None else str(soggetto),
+            "gruppo": gruppo,
             "soggetto_uuid": soggetto,
             "sede": evento.scope_site_id,
             "evento": evento_id,
@@ -112,6 +135,24 @@ async def valuta(
             await _crea(conn, evento, evento_id, PERMESSI_MODIFICATI, "informativa", soggetto)
         if evento.action_code == AZIONE_RESET_TOTP:
             await _crea(conn, evento, evento_id, SECONDO_FATTORE_REIMPOSTATO, "informativa", soggetto)
+        if evento.action_code == AZIONE_DISPOSITIVO_REVOCA:
+            await _crea(conn, evento, evento_id, DISPOSITIVO_INTERVENTO, "informativa", soggetto)
+        if evento.action_code == AZIONE_DISPOSITIVO_WIPE:
+            await _crea(conn, evento, evento_id, DISPOSITIVO_INTERVENTO, "media", soggetto, ":wipe")
+        if evento.action_code.startswith(PREFISSO_EXPORT) and evento.actor_ref is not None:
+            esportazioni = (
+                await conn.execute(
+                    _CONTA_EXPORT,
+                    {
+                        "t": evento.tenant_ref,
+                        "a": evento.actor_ref,
+                        "prefisso": PREFISSO_EXPORT,
+                        "finestra": FINESTRA_EXPORT,
+                    },
+                )
+            ).scalar_one()
+            if esportazioni >= SOGLIA_EXPORT:
+                await _crea(conn, evento, evento_id, EXPORT_ANOMALO, "media", evento.actor_ref)
         return
     attore = evento.actor_ref
     if evento.reason_code == TENANT_DIVERSO:
