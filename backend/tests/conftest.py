@@ -46,6 +46,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 RUNTIME = "hcm_runtime"
 MANUTENZIONE = "hcm_maintenance"
+# W-SEC-008, DEC-48: ruolo di login della conservazione (nome fisso: i trigger lo cercano per nome).
+# Password di prova costante e sintetica; il ruolo e senza BYPASSRLS e, come `hcm_runtime`, e condiviso
+# fra i test.
+RETENTION = "hcm_retention"
+PW_RETENTION = "prova-retention-sintetica-0001"
 
 
 def _dsn(role: str, password: str, dbname: str) -> str:
@@ -75,6 +80,17 @@ def ruoli_db() -> Iterator[tuple[str, str, str]]:
             admin.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOBYPASSRLS").format(sql.Identifier(RUNTIME)))
         if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (MANUTENZIONE,)).fetchone():
             admin.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOBYPASSRLS").format(sql.Identifier(MANUTENZIONE)))
+        retention_attrs = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
+        verbo = (
+            "ALTER"
+            if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (RETENTION,)).fetchone()
+            else "CREATE"
+        )
+        admin.execute(
+            sql.SQL(f"{verbo} ROLE {{}} {retention_attrs} PASSWORD {{}}").format(
+                sql.Identifier(RETENTION), sql.Literal(PW_RETENTION)
+            )
+        )
         for role, pw, extra in (
             (owner, pw_owner, ""),
             (app, pw_app, f" IN ROLE {RUNTIME}"),
@@ -91,6 +107,7 @@ def ruoli_db() -> Iterator[tuple[str, str, str]]:
     try:
         dsn_owner = _dsn(owner, pw_owner, dbname)
         STATO["owner_dsn"] = dsn_owner
+        STATO["retention_dsn"] = _dsn(RETENTION, PW_RETENTION, dbname)
         yield dsn_owner, _dsn(app, pw_app, dbname), _dsn(maint, pw_maint, dbname)
     finally:
         STATO.clear()
@@ -116,6 +133,13 @@ def app_dsn(ruoli_db: tuple[str, str, str]) -> str:
 def maint_dsn(ruoli_db: tuple[str, str, str]) -> str:
     """DSN del ruolo di manutenzione: NOBYPASSRLS, nessun DDL, legge solo l'elenco dei tenant (W-ARC-005)."""
     return ruoli_db[2]
+
+
+@pytest.fixture(scope="session")
+def retention_dsn(ruoli_db: tuple[str, str, str]) -> str:
+    """DSN del ruolo di conservazione `hcm_retention` (DEC-48): NOBYPASSRLS, solo i privilegi della 0021."""
+    del ruoli_db
+    return STATO["retention_dsn"]
 
 
 STATO: dict[str, str] = {}

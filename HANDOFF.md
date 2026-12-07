@@ -2,22 +2,22 @@
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
 Ultimo aggiornamento: 2026-12-07 (Roma), sessione cloud Claude Code (M03: W-SEC-007 server e DEC-46 unite, parte app in PR).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…47). Record di M01: `docs/m01/README.md`.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…51). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-SEC-012             # ondata 5 di M03 (ultimo pacchetto)
+work_key: W-SEC-008             # ondata 6 di M03 (primo pacchetto)
 milestone: M03
 baseline_commit: 2d315af     # main dopo PR #84 (W-SEC-007 parte 2 server)
-branch: w-sec-012   # commit locale, nessun push
+branch: w-sec-008   # commit locale, nessun push (base 6543738, contiene W-SEC-012)
 pr: da aprire
-requirements: [REQ-SEC-012]
-acceptance: [CA-SEC-012-01, TV-SEC-012]
-implementation_state: IN_REVIEW   # W-SEC-012
-verification_state: NOT_RUN     # locale: pytest backend 1175 PASS / 20 SKIPPED (broker), ruff, mypy, harness 118, rls 17, baseline OK, tsc; revisione indipendente (DEC-26) non eseguita; manca ci-ok
-changed_files: [backend/src/hcm_backend/{avvisi,dispositivi_altrui}.py, backend/src/hcm_backend/migrations/versions/0020_avvisi_incidenti.py, backend/openapi.json, packages/api-types/schema.d.ts, backend/tests/{test_avvisi_incidenti,test_migrazione_0020,test_wipe_riuso_installazione}.py, backend/tests (testa migrazione 0020, motivi), docs/m03/README.md, HANDOFF.md]
+requirements: [REQ-SEC-008]
+acceptance: [CA-SEC-008-01, TV-SEC-008]
+implementation_state: IN_REVIEW   # W-SEC-008 (W-SEC-012 sul ramo base, da unire)
+verification_state: NOT_RUN     # locale: pytest backend 1221 PASS / 20 SKIPPED (broker), ruff, mypy; TV-SEC-008 al massimo PARZIALE (TBD-13); revisione indipendente (DEC-26) non eseguita; manca ci-ok
+changed_files: [backend/src/hcm_backend/conservazione.py, backend/src/hcm_backend/migrations/versions/0021_conservazione.py, backend/tests/{conftest,conservazione_ambiente,test_conservazione_decidi,test_conservazione_job,test_migrazione_0021,test_isolamento_inventario}.py, backend/tests (testa migrazione 0021), infrastructure/compose/{compose.yaml,env.example,postgres/01_ruoli.sh}, docs/DECISIONI.md (DEC-48…51), docs/m03/README.md, HANDOFF.md]
 checks:
-  executed: ["W-SEC-012: pytest 1175 passed 20 skipped, ruff, mypy, harness 118, rls 17, check_baseline, openapi --check, tsc"]
-  not_run: [ci-ok su W-SEC-012, revisione indipendente W-SEC-012, test con broker, prova reale di Keystore/biometria/root (TBD-23), staging (DEC-17)]
+  executed: ["W-SEC-008: pytest 1221 passed 20 skipped, ruff, mypy, harness, rls, check_baseline"]
+  not_run: [ci-ok su W-SEC-008 e W-SEC-012, revisione indipendente W-SEC-008, validazione legale delle regole (TBD-13), test con broker, prova reale di Keystore/biometria/root (TBD-23), staging (DEC-17)]
   failed: []
 blocking_tbd: []   # TBD-11/12/13 non bloccanti; valori provvisori H1-H8 in docs/m03/README.md
 open_decisions: ["W-HIS-001: valori provvisori H1-H8 (solo visite rettificabili, una rettifica per evento, chiave PER-027) da confermare", "W-SEC-005: valori provvisori (link 30 min, 3 invii/ora, TOTP richiesto nel recupero) in docs/m03/README.md", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/README.md da confermare prima del PASS", "W-HUB-016: scelte provvisorie U1-U7 in docs/m03/README.md (sede nel percorso + contesto di sessione, solo D/A, ultima sede non ricordata)"]
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Aprire la PR di W-SEC-012 (branch w-sec-012, commit locale, nessun push) e unirla con ci-ok verde; poi ondata 6: W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 (export: usare avvisi.PREFISSO_EXPORT). Valori provvisori da presentare in blocco prima di G-M03 (H, D, U, P, Q, A1-A2, V1 di W-SEC-012)."
+next_action: "W-HIS-003 (legal hold: rotte solo Direzione, DEC-49; tabella e trigger già in 0021); poi W-HIS-002 (DEC-50) e W-SEC-011 (DEC-51, export con avvisi.PREFISSO_EXPORT). Aprire le PR di W-SEC-012 e W-SEC-008 e unirle con ci-ok verde. Valori provvisori da presentare in blocco prima di G-M03 (H, D, U, P, Q, A1-A2, V1 di W-SEC-012; P1-P7 di W-SEC-008)."
 ```
 
 ## Stato M01

@@ -87,6 +87,9 @@ services:
       # Login hcm_maint del ruolo di manutenzione (W-ARC-005): facoltativo finché relay e riconcilia su tutte le aziende
       # non hanno un processo dedicato; se vuoto lo script crea solo il ruolo di gruppo hcm_maintenance.
       HCM_DB_MAINT_PASSWORD: ${HCM_DB_MAINT_PASSWORD:-}
+      # Login hcm_retention della conservazione (W-SEC-008, DEC-48): facoltativo finché il job non ha un processo
+      # dedicato; il ruolo nasce sempre (la migrazione 0021 lo richiede), la password solo se valorizzata.
+      HCM_DB_RETENTION_PASSWORD: ${HCM_DB_RETENTION_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - walarchivio:/wal
