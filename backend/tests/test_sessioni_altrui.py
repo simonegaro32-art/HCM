@@ -23,7 +23,12 @@ from fastapi.testclient import TestClient
 from hcm_backend import account, identita, jobs, migrate, realtime, sessioni, sessioni_altrui
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
-from tests.account_ambiente import Azienda, azienda_nuova, senza_correlazione
+from tests.account_ambiente import (
+    Azienda,
+    azienda_nuova,
+    senza_correlazione,
+    svuota_dispositivi_riusati_di_prova,
+)
 from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, PWD, Banco, esegui, utente
 from tests.conftest import BROKER_URL
 
@@ -97,6 +102,7 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
     banco.audit.collega(app)
     with TestClient(app) as client:
         yield Amb(banco, client, TestClient(app, base_url=ORIGINE_WEB))
+    svuota_dispositivi_riusati_di_prova(owner_dsn)  # il downgrade 0019 rifiuta le installazioni riusate
     migrate.run(owner_dsn, "downgrade", "base")
 
 

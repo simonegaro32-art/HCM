@@ -77,7 +77,11 @@ _LEGA_SESSIONE = text(
 )
 _DISPOSITIVO = text(
     "SELECT id, revoked_at, wipe_requested_at, wipe_delivered_at, wipe_ack_at FROM device "
-    "WHERE tenant_id = :t AND account_id = :a AND app_instance_id = :i FOR UPDATE"
+    "WHERE tenant_id = :t AND account_id = :a AND app_instance_id = :i "
+    # DEC-46: piu righe per la stessa installazione (una sola attiva). Si sceglie: l'attiva; poi quella con
+    # wipe non confermato (puo essere solo l'ultima); poi la piu recente. Ordine totale e deterministico.
+    "ORDER BY (revoked_at IS NULL) DESC, (wipe_ack_at IS NULL) DESC, created_at DESC, "
+    "revoked_at DESC NULLS LAST, id DESC LIMIT 1 FOR UPDATE"
 )
 _CONSEGNA_WIPE = text(
     "UPDATE device SET wipe_delivered_at = :now WHERE tenant_id = :t AND id = :d "
@@ -89,7 +93,14 @@ _CONFERMA_WIPE = text(
 )
 _DISPOSITIVO_CONFERMA = text(
     "SELECT id, wipe_requested_at, wipe_requested_by, wipe_delivered_at, wipe_ack_at "
-    "FROM device WHERE tenant_id = :t AND account_id = :a AND app_instance_id = :i FOR UPDATE"
+    "FROM device WHERE tenant_id = :t AND account_id = :a AND app_instance_id = :i "
+    # DEC-46: la sessione deve essere legata a una riga di QUESTA installazione (:d). Fra le righe: quella con
+    # wipe da confermare, altrimenti la confermata piu recente (ripetizione idempotente), altrimenti la piu
+    # recente. Ordine totale e deterministico.
+    "AND EXISTS (SELECT 1 FROM device b WHERE b.tenant_id = :t AND b.id = :d AND b.account_id = :a "
+    "AND b.app_instance_id = :i) "
+    "ORDER BY (wipe_requested_at IS NOT NULL AND wipe_ack_at IS NULL) DESC, wipe_ack_at DESC NULLS LAST, "
+    "created_at DESC, id DESC LIMIT 1 FOR UPDATE"
 )
 _LEGAME_SESSIONE = text(
     "SELECT device_id FROM session WHERE tenant_id = :t AND id = :s AND account_id = :a "
@@ -105,7 +116,7 @@ SESSIONI_LEGATE = text(
 _NUOVO_DISPOSITIVO = text(
     "INSERT INTO device (tenant_id, account_id, app_instance_id, platform, created_at, last_seen_at) "
     "VALUES (:t, :a, :i, 'android', :now, :now) ON CONFLICT (tenant_id, account_id, app_instance_id) "
-    "DO NOTHING RETURNING id"
+    "WHERE revoked_at IS NULL DO NOTHING RETURNING id"
 )
 _VISTO = text("UPDATE device SET last_seen_at = :now WHERE tenant_id = :t AND id = :d AND revoked_at IS NULL")
 _TITOLO = text(
@@ -434,10 +445,15 @@ class ServizioTitoloOffline:
             # stesso ordine di blocco dell'handshake: prima la sessione, poi il dispositivo
             par_sessione = {"t": attore.tenant_id, "s": sid, "a": attore.account_id}
             legata = (await conn.execute(_LEGAME_SESSIONE, par_sessione)).one_or_none()
-            riga = (await conn.execute(_DISPOSITIVO_CONFERMA, parametri)).one_or_none()
+            # DEC-46: l'installazione puo avere piu righe; la sessione deve essere legata a una di esse
+            riga = (
+                None
+                if legata is None
+                else (await conn.execute(_DISPOSITIVO_CONFERMA, parametri | {"d": legata[0]})).one_or_none()
+            )
             # installazione sconosciuta, di un altro account o azienda, o sessione non legata a QUESTO
             # dispositivo: lo stesso 404 uniforme
-            if riga is None or legata is None or legata[0] != riga[0]:
+            if riga is None or legata is None:
                 raise account.NonTrovato("dispositivo_non_disponibile")
             dispositivo = riga[0]
             if riga[4] is None:  # prima conferma: richiesta e consegna devono esserci
@@ -473,11 +489,14 @@ class ServizioTitoloOffline:
         transazione: due handshake dello stesso dispositivo si serializzano."""
         parametri = {"t": attore.tenant_id, "a": attore.account_id, "i": istanza}
         riga = (await conn.execute(_DISPOSITIVO, parametri)).one_or_none()
-        if riga is None:
+        # DEC-46: un'installazione gia cancellata (wipe confermato) e riusata: nuova riga, la vecchia resta
+        # intatta. Senza wipe, o con wipe non confermato, la riga trovata resta quella dell'installazione.
+        if riga is None or (riga[1] is not None and riga[4] is not None):
             nuovo = (await conn.execute(_NUOVO_DISPOSITIVO, parametri | {"now": adesso})).one_or_none()
             if nuovo is not None:
                 return nuovo[0], False, None
-            riga = (await conn.execute(_DISPOSITIVO, parametri)).one()  # creato da un handshake concorrente
+            # creato da un handshake concorrente (indice parziale): rilettura, ora vince la riga attiva
+            riga = (await conn.execute(_DISPOSITIVO, parametri)).one()
         wipe: Literal["richiesto"] | None = "richiesto" if riga[2] is not None and riga[4] is None else None
         if riga[1] is not None:
             return riga[0], True, wipe  # revocato: non si tocca nemmeno `last_seen_at`

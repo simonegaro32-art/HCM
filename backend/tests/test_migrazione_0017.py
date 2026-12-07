@@ -415,7 +415,7 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str, mondo: dict[str, Any]) 
         )  # le tabelle precedenti restano
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0018",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0019",)
         for t in TABELLE:
             assert c.execute(
                 "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = %s", (t,)
