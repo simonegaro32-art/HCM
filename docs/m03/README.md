@@ -27,7 +27,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
-| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#83 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002 IMPLEMENTED (PR #78-#82); W-SEC-007 parte 1 IN_REVIEW (PR #83); W-SEC-012 NOT_STARTED | W-SEC-007 parte 1: pytest 1103 PASS, revisione indipendente OK (3 rilievi bassi corretti) |
+| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#83 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002 IMPLEMENTED (PR #78-#82); W-SEC-007 parte 1 IMPLEMENTED (PR #83), parte 2 server IN_REVIEW; W-SEC-012 NOT_STARTED | W-SEC-007 parte 1: pytest 1103 PASS; parte 2 server: pytest 1138 PASS, revisione indipendente con 2 rilievi importanti (uno corretto, uno al titolare) |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
 ## W-ARC-005 — piano (hcm-plan)
@@ -934,5 +934,21 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | `GET .../accounts/{id}/devices` e `POST .../devices/{id}/revoke` per D/A (chiave `sessioni.ordinari.gestire`, PER-012; solo dispositivi di operatori; A solo dentro il proprio ambito; mai `app_instance_id`); la revoca chiude sessioni e titoli e avvisa i WebSocket | pytest PASS |
 | Revisione indipendente (DEC-26) | OK; R1-R3 bassi corretti |
 | Decisioni del titolare per la parte 2 | DEC-43 (sessioni limitate al solo wipe), DEC-44 (attività non inviate tenute cifrate "da verificare"), DEC-45 (`expo-local-authentication`) |
-| Rotta di wipe, consegna nell'handshake, conferma, app | Parte 2 |
+| Rotta di wipe, consegna nell'handshake, conferma | Parte 2 server, sotto |
+| App (esecuzione wipe, blocco schermo) | Parte 2 app |
 | Schermate dell'hub per i dispositivi (UI-ADM-03) | M04 |
+
+## W-SEC-007 — parte 2 (server): evidenze e residui
+| Voce | Stato |
+|---|---|
+| `POST .../accounts/{a}/devices/{d}/wipe` per D/A (chiave `dispositivo.wipe` su ogni sede dell'operatore, corpo `{reason_code, unsynced_risk_acknowledged: true}`); revoca dispositivo e titoli, non le sessioni (DEC-43); idempotente, non annullabile | pytest PASS |
+| Sessione limitata: controllo unico in `identita.carica_attore`; ogni rotta non pubblica tranne handshake e wipe-ack risponde 403 `dispositivo_in_cancellazione` (enumerazione da OpenAPI), anche con corpo non valido; WebSocket rifiutato o chiuso con frame `device_wipe_requested` | pytest PASS |
+| Handshake con campo `wipe`, prima consegna registrata; `POST /api/v1/me/sync/wipe-ack` (`completo` / `parziale_pendenti` con `pending_count`), alla conferma chiude le sessioni legate | pytest PASS |
+| Audit: `dispositivi.account.wipe`, `offline.wipe_delivered`, `offline.wipe_ack`, negazioni `sessione.limitata_negata` (al più una per sessione al minuto per replica); solo codici e UUID | pytest PASS |
+| Concorrenza wipe / primo handshake (barriera, 5 ripetizioni); revoca dopo wipe chiude anche le sessioni limitate | pytest PASS |
+| Revisione indipendente (DEC-26) | 2 importanti, 4 minori: R1 (500 su corpo non valido) corretto; R3, R5 corretti; R2, R4, R6 sotto |
+| W1. Dispositivo già cancellato e confermato non è più cancellabile se riusato con la stessa installazione (vincolo `device_istanza_key` di 0017) | Scelta chiesta al titolare il 2026-12-07; "torna cancellabile" richiede una migrazione |
+| W2. Una sessione non ancora legata (prima del suo handshake) non è limitata; lo diventa al primo handshake | Residuo dichiarato |
+| W3. `reason_code` libero entro `^[a-z][a-z_]{2,39}$` (anche nella revoca): meglio un elenco chiuso di motivi | Residuo, da chiudere con W-SEC-012 o M04 |
+| W4. Se la risposta del wipe-ack si perde, il telefono riceve 401 e deve rifare accesso e handshake (`wipe=null`, `device_revoked=true`) | Da gestire nell'app (parte 2 app) |
+| Test con broker (`HCM_BROKER_URL`): diffusione del frame wipe fra repliche | NOT_RUN in locale |
