@@ -3,7 +3,9 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { addNetworkStateListener } from "expo-network";
 import { AppState } from "react-native";
 
-import { archivioIdentita, archivioInstallazione, archivioRevocaPendente, archivioSicuro, archivioTitolo } from "./auth/archivio-sicuro";
+import { archivioFlagWipe, archivioIdentita, archivioInstallazione, archivioRevocaPendente, archivioSicuro, archivioTitolo } from "./auth/archivio-sicuro";
+import { livelloBloccoSchermo } from "./auth/blocco-schermo";
+import { contaVociTenute, marcaPendentiWipe } from "./auth/wipe-pura";
 import { biometriaSicura } from "./auth/biometria";
 import { GestoreAccesso, type Identita, type StatoSessione } from "./auth/gestore-pura";
 import type { VistaTitolo } from "./auth/titolo-offline-pura";
@@ -28,7 +30,7 @@ export type StatoApp =
   | { readonly fase: "avvio" }
   | { readonly fase: "errore"; readonly messaggio: string }
   | { readonly fase: "sblocco" }
-  | Extract<StatoSessione, { fase: "accesso" }>
+  | Extract<StatoSessione, { fase: "accesso" | "blocco_schermo" | "wipe" }>
   | {
       readonly fase: "pronta";
       readonly coda: Coda;
@@ -52,6 +54,9 @@ const ContestoAzioni = createContext<AzioniSessione | null>(null);
 
 export function FornitoreStato({ children }: { children: ReactNode }) {
   const dbRef = useRef<DatabaseAperto | null>(null);
+  /** Apertura del DB condivisa: il wipe ripreso all'avvio deve aspettarla (l'apertura è asincrona). */
+  const dbPromessa = useRef<Promise<DatabaseAperto> | null>(null);
+  const ottieniDb = (): Promise<DatabaseAperto> => (dbPromessa.current ??= apriDatabase());
   /** Coda corrente: la marcatura di revoca usa la STESSA istanza del giro di invio (attende il giro in volo). */
   const codaRef = useRef<Coda | null>(null);
   const ambitoCoda = useRef<Identita | null>(null);
@@ -63,6 +68,20 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
         identita: archivioIdentita,
         biometria: biometriaSicura,
         titolo: { archivio: archivioTitolo, revocaPendente: archivioRevocaPendente, installazione: archivioInstallazione, nuovoUuid: randomUUID },
+        bloccoSchermo: livelloBloccoSchermo,
+        wipe: {
+          flag: archivioFlagWipe,
+          // Tutte le voci non inviate, di ogni account: restano nel DB cifrato, marcate "da verificare" (DEC-44).
+          marcaPendenti: async () => marcaPendentiWipe(new ArchivioSqlite((await ottieniDb()).db)),
+          contaTenute: async () => contaVociTenute(new ArchivioSqlite((await ottieniDb()).db)),
+          cancellaDati: async (ambito) => {
+            await new ArchivioOperazioneSqlite((await ottieniDb()).db).rimuoviTutte();
+            if (ambito !== null) {
+              await archivioTitolo.cancella(ambito);
+              await archivioRevocaPendente.cancella(ambito);
+            }
+          },
+        },
         contaPendenti: async (ambito) => {
           const aperto = dbRef.current;
           if (aperto === null) throw new Error("database non pronto");
@@ -90,7 +109,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let attivo = true;
-    apriDatabase().then(
+    ottieniDb().then(
       (aperto) => {
         dbRef.current = aperto;
         if (attivo) setDb(aperto);

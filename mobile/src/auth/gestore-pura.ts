@@ -16,6 +16,21 @@ import type { VistaPorta } from "./porta-offline-pura";
 import { type Biometria, type Istante, serveSblocco } from "./biometria-pura";
 import { SessioneMobile, type ArchivioRefresh } from "./sessione-pura";
 import {
+  MSG_BLOCCO_SCHERMO_ANCORA_ASSENTE,
+  MSG_WIPE_ERRORE_LOCALE,
+  MSG_WIPE_ERRORE_RETE,
+  MSG_WIPE_ERRORE_RIFIUTO,
+  classificaFrame,
+  esitoDaConteggio,
+  inviaConferma,
+  rottaDelWipe,
+  valutaBloccoSchermo,
+  type ArchivioFlagWipe,
+  type FlagWipe,
+  type FrameWs,
+  type VistaWipe,
+} from "./wipe-pura";
+import {
   applicaHandshake,
   grantDaPresentare,
   scartaGrant,
@@ -58,6 +73,22 @@ export interface OpzioniTitolo {
   readonly nuovoUuid: () => string;
 }
 
+/**
+ * Cancellazione remota (W-SEC-007, DEC-44). Le voci della coda non inviate restano cifrate e passano a
+ * "da_verificare"; si cancellano marcatore dell'operazione aperta, titolo, marcatura di revoca e preferenze.
+ */
+export interface OpzioniWipe {
+  readonly flag: ArchivioFlagWipe;
+  /** Marca "da_verificare" le voci non inviate di ogni account (le tiene cifrate). Idempotente. */
+  readonly marcaPendenti: () => Promise<void>;
+  /** Voci rimaste sul telefono dopo la pulizia: è il numero dichiarato al server. */
+  readonly contaTenute: () => Promise<number>;
+  /** Cancella il marcatore dell'operazione aperta, il titolo e la marcatura di revoca (nessuna voce della coda). */
+  readonly cancellaDati: (identita: Identita | null) => Promise<void>;
+  readonly attendi?: (ms: number) => Promise<void>;
+  readonly pause?: readonly number[];
+}
+
 export interface ArchivioIdentita {
   leggi(): Promise<string | null>;
   salva(valore: string): Promise<void>;
@@ -74,6 +105,10 @@ export type PassoAccesso = "credenziali" | "totp" | "cambio_password";
 export type StatoSessione =
   | { readonly fase: "avvio" }
   | { readonly fase: "sblocco" }
+  /** Il telefono non ha un blocco schermo (DEC-45): nessun dato aperto finché non lo imposta. */
+  | { readonly fase: "blocco_schermo"; readonly identita: Identita; readonly errore: string | null }
+  /** Cancellazione remota in corso o conclusa (DEC-43/44): nessun dato di lavoro. */
+  | { readonly fase: "wipe"; readonly vista: VistaWipe }
   | {
       readonly fase: "accesso";
       readonly passo: PassoAccesso;
@@ -118,6 +153,13 @@ export interface OpzioniGestore {
   readonly suRevoca?: (identita: Identita) => Promise<void>;
   /** Titolo offline (W-OFF-003). Assente: l'handshake non parte (es. test dell'accesso). */
   readonly titolo?: OpzioniTitolo;
+  /** Cancellazione remota. Richiede `titolo` (serve l'identificativo dell'installazione). */
+  readonly wipe?: OpzioniWipe;
+  /**
+   * Livello di blocco schermo del telefono (`getEnrolledLevelAsync` di expo-local-authentication: 0 = nessuno).
+   * Assente: nessun controllo (test). Se lancia, vale "assente" (fail closed).
+   */
+  readonly bloccoSchermo?: () => Promise<number>;
   readonly fetchImpl?: typeof fetch;
   readonly ora?: () => number;
   /** Tempo monotono in ms (default `performance.now`, se assente `ora`); iniettabile per i test. */
@@ -156,6 +198,12 @@ export class GestoreAccesso {
   private readonly revocheInSospeso = new Map<string, Identita>();
   /** `device_revoked` dell'ultimo handshake riuscito: solo per il testo della Home. */
   private dispositivoRevocatoNoto = false;
+  /** Wipe avviato e non ancora chiuso dall'utente: nessun altro cambio di stato di sessione. */
+  private wipeAttivo = false;
+  private wipeInCorso: Promise<void> | null = null;
+  private flagWipe: FlagWipe | null = null;
+  private identitaWipe: Identita | null = null;
+  private vistaWipe: VistaWipe = { passo: "in_corso", pendenti: 0, confermato: false, errore: null };
 
   constructor(private readonly o: OpzioniGestore) {
     this.http = o.fetchImpl ?? globalThis.fetch.bind(globalThis);
@@ -170,6 +218,11 @@ export class GestoreAccesso {
       // Dopo ogni rinnovo riuscito a sessione attiva si ripete l'handshake (quello in volo è condiviso).
       suRinnovo: () => {
         if (this.stato.fase === "attiva") void this.handshake();
+      },
+      // 403 dispositivo_in_cancellazione su una rotta ordinaria: si rifà l'handshake, che porta wipe="richiesto".
+      suDispositivoInCancellazione: (percorso) => {
+        if (this.wipeAttivo || rottaDelWipe(percorso) || this.stato.fase !== "attiva") return;
+        void this.handshake();
       },
     });
   }
@@ -195,6 +248,11 @@ export class GestoreAccesso {
 
   /** Il server ha rifiutato il refresh (401): si svuota tutto tranne la coda e si torna all'Accesso. */
   private suScaduta(): void {
+    if (this.wipeAttivo) {
+      // Durante il wipe la sessione persa non cambia schermata: lo gestisce il wipe (conferma non arrivata).
+      this.handshakeOk = false;
+      return;
+    }
     this.generazione += 1;
     this.handshakeOk = false;
     const precedente = this.identitaCorrente;
@@ -214,6 +272,19 @@ export class GestoreAccesso {
   /** Avvio a freddo. */
   async avvia(): Promise<void> {
     this.inBackgroundDa = null;
+    // Wipe interrotto: si riprende PRIMA di ogni altra cosa (sblocco, rinnovo, handshake).
+    this.flagWipe = await this.leggiFlagWipe();
+    const flag = this.flagWipe;
+    if (flag !== null && flag.fase !== "ack_perso") {
+      const refresh = await this.o.archivio.leggi();
+      if (flag.fase === "da_confermare" && refresh === null) {
+        // Conferma già avvenuta: le credenziali si cancellano solo dopo l'ack. Il flusso è chiuso.
+        await this.cancellaFlagWipe();
+      } else {
+        this.identitaWipe = this.leggiIdentita(await this.o.identita.leggi());
+        return this.avviaWipe(this.identitaWipe, flag);
+      }
+    }
     const identita = this.leggiIdentita(await this.o.identita.leggi());
     const refresh = await this.o.archivio.leggi();
     if (refresh === null || identita === null) {
@@ -223,6 +294,10 @@ export class GestoreAccesso {
     }
     this.identitaCorrente = identita;
     await this.caricaTitolo(identita);
+    if (!(await this.bloccoSchermoOk())) {
+      this.imposta({ fase: "blocco_schermo", identita, errore: null });
+      return;
+    }
     if (!(await this.sbloccoSeServe())) return;
     if (this.stato.fase === "sblocco") this.imposta({ fase: "avvio" }); // sbloccato: si prosegue con la verifica
     await this.verifica(identita);
@@ -333,6 +408,11 @@ export class GestoreAccesso {
       return;
     }
     const g = this.generazione;
+    if (!(await this.bloccoSchermoOk())) {
+      if (g === this.generazione && this.stato.fase === "attiva") this.imposta({ fase: "blocco_schermo", identita: s.identita, errore: null });
+      return;
+    }
+    if (g !== this.generazione || this.inAccessoOSblocco()) return;
     if (!(await this.sbloccoSeServe())) return;
     if (g !== this.generazione || this.stato.fase !== "sblocco") return;
     this.inBackgroundDa = null;
@@ -460,6 +540,11 @@ export class GestoreAccesso {
       this.challenge = null;
       this.inBackgroundDa = null;
       await this.caricaTitolo(identita);
+      if (g !== this.generazione) return;
+      if (!(await this.bloccoSchermoOk())) {
+        if (g === this.generazione) this.imposta({ fase: "blocco_schermo", identita, errore: null });
+        return;
+      }
       if (g !== this.generazione) return;
       this.imposta({ fase: "attiva", identita, verificata: true, biometriaAttiva: false });
       void this.handshake();
@@ -632,7 +717,7 @@ export class GestoreAccesso {
    * cambiata) non si scrive nulla.
    */
   handshake(): Promise<void> {
-    if (this.o.titolo === undefined || this.titoloNonDisponibile) {
+    if (this.o.titolo === undefined || this.titoloNonDisponibile || this.wipeAttivo) {
       this.handshakeOk = false;
       return Promise.resolve();
     }
@@ -729,6 +814,16 @@ export class GestoreAccesso {
       return;
     }
     if (risposta === null || g !== this.generazione) return;
+    if (risposta.wipe === "richiesto") {
+      // DEC-43/44: niente titoli nuovi e niente revoca ordinaria; si esegue il wipe e si conferma.
+      this.identitaWipe = identita;
+      await this.avviaWipe(identita, null);
+      return;
+    }
+    if (risposta.deviceRevoked && this.flagWipe?.fase === "ack_perso") {
+      // W4: conferma persa, ma il wipe locale è già stato fatto. Il flusso si chiude senza ripeterlo.
+      await this.cancellaFlagWipe();
+    }
     const ora = this.istanti();
     const nuovo = applicaHandshake(this.titoloLocale, risposta, ora, presentato !== null);
     // Regola A: SOLO `device_revoked=true` (200) marca le voci locali, PRIMA di salvare il titolo revocato, così un
@@ -776,5 +871,176 @@ export class GestoreAccesso {
     });
     this.scritture = lavoro.then(() => undefined, () => undefined);
     return lavoro.catch(() => false); // salvataggio fallito: titolo non applicato
+  }
+
+  // --- Blocco schermo (DEC-45) -----------------------------------------------------------------------
+
+  /** `false` se il telefono non ha blocco schermo o non si riesce a saperlo (fail closed). */
+  private async bloccoSchermoOk(): Promise<boolean> {
+    const livello = this.o.bloccoSchermo;
+    if (livello === undefined) return true;
+    try {
+      return valutaBloccoSchermo(await livello()) === "presente";
+    } catch {
+      return false;
+    }
+  }
+
+  /** "Ho impostato il blocco schermo": si ricontrolla e, se c'è, si prosegue con la verifica della sessione. */
+  async riprovaBloccoSchermo(): Promise<void> {
+    const s = this.stato;
+    if (s.fase !== "blocco_schermo") return;
+    const g = this.generazione;
+    const ok = await this.bloccoSchermoOk();
+    if (g !== this.generazione || this.stato.fase !== "blocco_schermo") return;
+    if (!ok) {
+      this.imposta({ ...s, errore: MSG_BLOCCO_SCHERMO_ANCORA_ASSENTE });
+      return;
+    }
+    this.imposta({ fase: "avvio" });
+    await this.verifica(s.identita);
+  }
+
+  // --- Cancellazione remota (W-SEC-007, DEC-43/44) -----------------------------------------------------
+
+  private async leggiFlagWipe(): Promise<FlagWipe | null> {
+    try {
+      return (await this.o.wipe?.flag.leggi()) ?? null;
+    } catch {
+      return null; // illeggibile: non si può dedurre un wipe; il server lo riconsegna finché non è confermato
+    }
+  }
+
+  private async cancellaFlagWipe(): Promise<void> {
+    try {
+      await this.o.wipe?.flag.cancella();
+      this.flagWipe = null;
+    } catch {
+      /* resta: si riprova al prossimo handshake o avvio (idempotente) */
+    }
+  }
+
+  /** Un solo wipe alla volta. */
+  private avviaWipe(identita: Identita | null, flag: FlagWipe | null): Promise<void> {
+    this.wipeInCorso ??= this.eseguiWipe(identita, flag).finally(() => {
+      this.wipeInCorso = null;
+    });
+    return this.wipeInCorso;
+  }
+
+  private mostraWipe(parziale: Partial<VistaWipe>): void {
+    this.vistaWipe = { ...this.vistaWipe, ...parziale };
+    this.imposta({ fase: "wipe", vista: this.vistaWipe });
+  }
+
+  /** Dimentica la sessione sul telefono, dopo l'ack (o dopo un 401 sull'ack). */
+  private async chiudiCredenziali(): Promise<void> {
+    await this.sessione.dimenticaLocalmente();
+    await this.o.identita.cancella();
+    this.identitaCorrente = null;
+  }
+
+  /**
+   * Passi (tutti idempotenti): flag "in_corso" -> voci non inviate "da_verificare" -> cancella dati -> preferenze ->
+   * conta -> flag "da_confermare" -> ack con ritentativi -> credenziali -> flag cancellato. Un errore locale lascia
+   * la schermata "riprova" (mai un ack `completo` senza pulizia riuscita).
+   */
+  private async eseguiWipe(identita: Identita | null, flagIniziale: FlagWipe | null): Promise<void> {
+    const w = this.o.wipe;
+    const t = this.o.titolo;
+    if (w === undefined || t === undefined) return;
+    this.wipeAttivo = true;
+    this.generazione += 1; // ogni operazione asincrona nata prima è superata
+    this.handshakeOk = false;
+    this.challenge = null;
+    this.titoloLocale = null;
+    this.titoloNonDisponibile = false;
+    this.revocheInSospeso.clear();
+    this.dispositivoRevocatoNoto = true;
+    let flag = flagIniziale;
+    this.vistaWipe = { passo: "in_corso", pendenti: flag?.pendenti ?? 0, confermato: false, errore: null };
+    this.mostraWipe({});
+    if (flag === null || flag.fase === "in_corso") {
+      try {
+        await w.flag.salva({ fase: "in_corso" });
+        this.flagWipe = { fase: "in_corso" };
+        await w.marcaPendenti();
+        await w.cancellaDati(identita);
+        await this.o.biometria.disattiva();
+        const e = esitoDaConteggio(await w.contaTenute());
+        flag = { fase: "da_confermare", esito: e.esito, pendenti: e.pendenti };
+        await w.flag.salva(flag);
+        this.flagWipe = flag;
+      } catch {
+        this.mostraWipe({ passo: "riprova", errore: MSG_WIPE_ERRORE_LOCALE });
+        return;
+      }
+    }
+    if (flag.esito === undefined || flag.pendenti === undefined) {
+      this.mostraWipe({ passo: "riprova", errore: MSG_WIPE_ERRORE_LOCALE });
+      return;
+    }
+    this.mostraWipe({ passo: "conferma", pendenti: flag.pendenti });
+    let esito;
+    try {
+      esito = await inviaConferma({
+        fetchSessione: this.sessione.fetch,
+        baseUrl: this.o.baseUrl,
+        appInstanceId: await this.idInstallazione(t),
+        esito: flag.esito,
+        pendenti: flag.pendenti,
+        attendi: w.attendi ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))),
+        ...(w.pause !== undefined ? { pause: w.pause } : {}),
+      });
+    } catch {
+      this.mostraWipe({ passo: "riprova", errore: MSG_WIPE_ERRORE_RETE });
+      return;
+    }
+    try {
+      if (esito === "confermato") {
+        await this.chiudiCredenziali();
+        await w.flag.cancella();
+        this.flagWipe = null;
+        this.mostraWipe({ passo: "concluso", confermato: true, errore: null });
+      } else if (esito === "sessione_persa") {
+        // W4: il rinnovo ha preso 401 (ack forse arrivato, risposta persa). Logout locale; l'accesso sarà richiesto
+        // alla prossima apertura. Il flag si cancella al primo handshake con wipe=null e device_revoked=true.
+        const perso: FlagWipe = { ...flag, fase: "ack_perso" };
+        await w.flag.salva(perso);
+        this.flagWipe = perso;
+        await this.chiudiCredenziali();
+        this.mostraWipe({ passo: "concluso", confermato: false, errore: null });
+      } else {
+        this.mostraWipe({ passo: "riprova", errore: esito === "rete" ? MSG_WIPE_ERRORE_RETE : MSG_WIPE_ERRORE_RIFIUTO });
+      }
+    } catch {
+      this.mostraWipe({ passo: "riprova", errore: MSG_WIPE_ERRORE_LOCALE });
+    }
+  }
+
+  /** "Riprovare" dalla schermata del wipe (pulizia o conferma non riuscite). */
+  async riprovaWipe(): Promise<void> {
+    const s = this.stato;
+    if (s.fase !== "wipe" || s.vista.passo !== "riprova") return;
+    await this.avviaWipe(this.identitaWipe, this.flagWipe);
+  }
+
+  /** Dalla schermata finale all'Accesso. */
+  chiudiWipe(): void {
+    const s = this.stato;
+    if (s.fase !== "wipe" || s.vista.passo !== "concluso") return;
+    this.wipeAttivo = false;
+    this.imposta(accessoVuoto());
+  }
+
+  /**
+   * Frame del WebSocket (non c'è ancora un client nell'app: lo userà la schermata di lavoro). `device_wipe_requested`
+   * -> rinnovo e nuovo handshake, NON logout; `session_revoked` e il resto non cambiano nulla qui.
+   */
+  async suFrameWs(grezzo: unknown): Promise<FrameWs> {
+    const tipo = classificaFrame(grezzo);
+    if (tipo !== "wipe_richiesto" || this.wipeAttivo || this.stato.fase !== "attiva") return tipo;
+    if (await this.sessione.rinnova()) await this.handshake();
+    return tipo;
   }
 }

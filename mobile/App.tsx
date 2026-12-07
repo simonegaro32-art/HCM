@@ -5,8 +5,10 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import type { Rotte, RotteAccesso } from "./src/rotte";
 import { Accesso, Attesa } from "./src/schermate/Accesso";
+import { BloccoSchermo } from "./src/schermate/BloccoSchermo";
 import { Coda } from "./src/schermate/Coda";
 import { Home } from "./src/schermate/Home";
+import { Wipe } from "./src/schermate/Wipe";
 import { FornitoreStato, useStatoApp } from "./src/stato";
 
 const Stack = createNativeStackNavigator<Rotte & RotteAccesso>();
@@ -23,6 +25,10 @@ function Navigazione() {
         </>
       ) : stato.fase === "accesso" ? (
         <Stack.Screen name="Accesso" component={Accesso} options={{ title: "HCM" }} />
+      ) : stato.fase === "wipe" ? (
+        <Stack.Screen name="Accesso" component={Wipe} options={{ title: "HCM", headerBackVisible: false }} />
+      ) : stato.fase === "blocco_schermo" ? (
+        <Stack.Screen name="Accesso" component={BloccoSchermo} options={{ title: "HCM" }} />
       ) : (
         <Stack.Screen name="Accesso" component={Attesa} options={{ title: "HCM" }} />
       )}

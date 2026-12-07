@@ -101,6 +101,10 @@ export class ArchivioOperazioneSqlite implements ArchivioOperazione {
     await this.db.runAsync("DELETE FROM operazione_aperta WHERE tenant_id = ? AND account_id = ?", [a.tenantId, a.accountId]);
   }
 
+  async rimuoviTutte(): Promise<void> {
+    await this.db.runAsync("DELETE FROM operazione_aperta");
+  }
+
   /** Una sola transazione SQLite: la voce e il marcatore si scrivono insieme o per niente. */
   async apriConVoce(a: Ambito, o: OperazioneAperta, voce: Voce, voci: Archivio): Promise<void> {
     await this.db.withTransactionAsync(async () => {

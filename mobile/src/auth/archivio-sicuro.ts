@@ -2,6 +2,7 @@ import * as SecureStore from "expo-secure-store";
 
 import type { ArchivioIdentita, ArchivioInstallazione, ArchivioRevocaPendente, ArchivioTitolo, Identita } from "./gestore-pura";
 import type { ArchivioRefresh } from "./sessione-pura";
+import { leggiFlag, type ArchivioFlagWipe } from "./wipe-pura";
 
 const NOME = "hcm.sessione.refresh.v1";
 // Android Keystore; THIS_DEVICE_ONLY: il refresh non segue backup o migrazioni su altri dispositivi.
@@ -48,4 +49,13 @@ export const archivioRevocaPendente: ArchivioRevocaPendente = {
   leggi: async (i) => (await SecureStore.getItemAsync(chiaveRevoca(i), OPZIONI)) !== null,
   imposta: (i) => SecureStore.setItemAsync(chiaveRevoca(i), "1", OPZIONI),
   cancella: (i) => SecureStore.deleteItemAsync(chiaveRevoca(i), OPZIONI),
+};
+
+const NOME_WIPE = "hcm.wipe.ripresa.v1";
+
+/** Flag di ripresa del wipe (W-SEC-007): sopravvive alla chiusura dell'app; non contiene dati personali. */
+export const archivioFlagWipe: ArchivioFlagWipe = {
+  leggi: async () => leggiFlag(await SecureStore.getItemAsync(NOME_WIPE, OPZIONI)),
+  salva: (f) => SecureStore.setItemAsync(NOME_WIPE, JSON.stringify(f), OPZIONI),
+  cancella: () => SecureStore.deleteItemAsync(NOME_WIPE, OPZIONI),
 };
