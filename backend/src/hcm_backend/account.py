@@ -427,7 +427,8 @@ def versione_da_if_match(valore: str | None) -> int:
 _COLONNE = (
     "a.id, a.username_normalized, a.display_name, a.role_code, a.status, a.version, a.created_at, "
     "a.updated_at, COALESCE((SELECT array_agg(s.site_id ORDER BY s.site_id) FROM account_site_scope s "
-    "WHERE s.tenant_id = a.tenant_id AND s.account_id = a.id AND s.revoked_at IS NULL), '{}') AS site_ids"
+    "WHERE s.tenant_id = a.tenant_id AND s.account_id = a.id AND s.revoked_at IS NULL), '{}') AS site_ids, "
+    "a.privacy_state"
 )
 _PER_ID = text(f"SELECT {_COLONNE} FROM account a WHERE a.tenant_id = :t AND a.id = :id")  # noqa: S608
 _PER_ID_BLOCCO = text(
@@ -469,6 +470,7 @@ class Bersaglio:
     creato: datetime
     aggiornato: datetime
     site_ids: frozenset[uuid.UUID]
+    privacy: str = "normale"  # `privacy_state` (W-HIS-002): normale, limitato, anonimizzato
 
     @classmethod
     def da_riga(cls, r: tuple[object, ...]) -> Bersaglio:
@@ -482,6 +484,7 @@ class Bersaglio:
             creato=r[6],  # type: ignore[arg-type]
             aggiornato=r[7],  # type: ignore[arg-type]
             site_ids=frozenset(r[8]),  # type: ignore[call-overload]
+            privacy=str(r[9]),
         )
 
     def pubblico(self, visibili: frozenset[uuid.UUID]) -> AccountPubblico:
@@ -1060,6 +1063,9 @@ class ServizioAccount:
                 raise TransizioneNonValida("auto_riduzione", b.id, sedi_audit)
             if nuovo is None:
                 raise TransizioneNonValida("transizione_non_valida", b.id, sedi_audit)
+            if azione is Azione.RIATTIVA and b.privacy != "normale":
+                # trattamento limitato (W-HIS-002): il database lo rifiuterebbe (CHECK); qui un 409 chiaro
+                raise TransizioneNonValida("trattamento_limitato", b.id, sedi_audit)
             if (
                 riduce
                 and b.ruolo == DIREZIONE

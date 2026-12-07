@@ -42,6 +42,7 @@ from hcm_backend import (
     audit,
     autenticazione,
     blocco_legale,
+    cancellazione_account,
     contesto,
     db,
     dispositivi_altrui,
@@ -95,6 +96,8 @@ AZIONI_AUDIT = {
     "blocco_legale_elenco": blocco_legale.A_ELENCO,
     "blocco_legale_crea": blocco_legale.A_CREA,
     "blocco_legale_rilascia": blocco_legale.A_RILASCIA,
+    "account_anonimizza": cancellazione_account.A_ANONIMIZZA,
+    "account_limita": cancellazione_account.A_LIMITA,
     "sedi_elenco": sedi.A_ELENCO,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
@@ -411,6 +414,12 @@ def create_app(
     servizio_dispositivi = (
         dispositivi_altrui.ServizioDispositiviAltrui(servizio_altrui, servizio_titolo)
         if servizio_altrui is not None and servizio_titolo is not None
+        else None
+    )
+
+    servizio_cancellazione = (
+        cancellazione_account.ServizioCancellazioneAccount(servizio_account, servizio_sessioni, servizio_auth)
+        if servizio_account is not None
         else None
     )
 
@@ -1217,6 +1226,70 @@ def create_app(
         """Risolve un avviso aperto con un codice fisso (una volta sola, poi 409). Non toglie alcun blocco
         tecnico, come la limitazione dei tentativi di accesso."""
         return await sicurezza_o_503().risolvi(sessione, alert_id, dati.resolution_code)
+
+    # --- Cancellazione lecita dell'account (W-HIS-002; PER-062/063; DEC-50): solo la Direzione ---
+
+    def cancellazione_o_503() -> cancellazione_account.ServizioCancellazioneAccount:
+        if servizio_cancellazione is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_cancellazione
+
+    async def privacy_account(
+        sessione: realtime.Sessione,
+        account_id: uuid.UUID,
+        azione: Literal["anonimizza", "limita"],
+        dati: cancellazione_account.RichiestaPrivacyAccount,
+        response: Response,
+        if_match: str | None,
+    ) -> cancellazione_account.EsitoPrivacyAccount:
+        servizio = cancellazione_o_503()
+        versione = account.versione_da_if_match(if_match)
+        funzione = servizio.anonimizza if azione == "anonimizza" else servizio.limita
+        esito = await funzione(sessione, account_id, dati, versione)
+        response.headers["ETag"] = f'"{esito.version}"'
+        if esito.applied:  # dopo il commit: i WebSocket dell'account si chiudono
+            try:
+                await hub.revoca_account(sessione.tenant_id, account_id)
+            except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
+                osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+        return esito
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/anonymize",
+        response_model=cancellazione_account.EsitoPrivacyAccount,
+        tags=["privacy"],
+        operation_id="account_anonimizza",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_anonimizza(
+        account_id: uuid.UUID,
+        dati: cancellazione_account.RichiestaPrivacyAccount,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> cancellazione_account.EsitoPrivacyAccount:
+        """Anonimizza un account in modo irreversibile (DEC-50): username, email e nome non tornano, sessioni
+        e dispositivi chiusi, credenziali cancellate; resta l'id opaco. Solo Direzione, mai su se stessa;
+        409 con un blocco legale attivo. Ripetuta: 200 con `applied: false`. If-Match obbligatorio."""
+        return await privacy_account(sessione, account_id, "anonimizza", dati, response, if_match)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/restrict",
+        response_model=cancellazione_account.EsitoPrivacyAccount,
+        tags=["privacy"],
+        operation_id="account_limita",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def account_limita(
+        account_id: uuid.UUID,
+        dati: cancellazione_account.RichiestaPrivacyAccount,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> cancellazione_account.EsitoPrivacyAccount:
+        """Limita il trattamento: accesso bloccato (sospeso, non riattivabile), dati conservati. Solo
+        Direzione, mai su se stessa. La revoca della limitazione non e prevista (residuo)."""
+        return await privacy_account(sessione, account_id, "limita", dati, response, if_match)
 
     # --- Blocco legale di conservazione (W-HIS-003; HCM-08 API-024; DEC-49: solo la Direzione) ---
 

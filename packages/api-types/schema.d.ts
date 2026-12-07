@@ -508,6 +508,28 @@ export interface paths {
         patch: operations["account_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/accounts/{account_id}/anonymize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Anonimizza
+         * @description Anonimizza un account in modo irreversibile (DEC-50): username, email e nome non tornano, sessioni
+         *     e dispositivi chiusi, credenziali cancellate; resta l'id opaco. Solo Direzione, mai su se stessa;
+         *     409 con un blocco legale attivo. Ripetuta: 200 con `applied: false`. If-Match obbligatorio.
+         */
+        post: operations["account_anonimizza"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/accounts/{account_id}/deactivate": {
         parameters: {
             query?: never;
@@ -707,6 +729,27 @@ export interface paths {
          *     verificata, se c'e. Non tocca password, stato, ruolo, ambiti o deleghe.
          */
         post: operations["account_reset_totp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/accounts/{account_id}/restrict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Account Limita
+         * @description Limita il trattamento: accesso bloccato (sospeso, non riattivabile), dati conservati. Solo
+         *     Direzione, mai su se stessa. La revoca della limitazione non e prevista (residuo).
+         */
+        post: operations["account_limita"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1381,6 +1424,31 @@ export interface components {
              */
             wipe?: "richiesto" | null;
         };
+        /**
+         * EsitoPrivacyAccount
+         * @description Esito: id opaco e stato, mai un dato personale (nemmeno quello nuovo).
+         */
+        EsitoPrivacyAccount: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Applied */
+            applied: boolean;
+            /**
+             * Privacy State
+             * @enum {string}
+             */
+            privacy_state: "limitato" | "anonimizzato";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "in_attesa" | "attivo" | "sospeso" | "disattivato";
+            /** Version */
+            version: number;
+        };
         /** EsitoStato */
         EsitoStato: {
             account: components["schemas"]["AccountPubblico"];
@@ -1798,6 +1866,17 @@ export interface components {
             password: string;
             /** Username */
             username: string;
+        };
+        /**
+         * RichiestaPrivacyAccount
+         * @description Corpo di `POST .../anonymize` e `.../restrict`: solo il motivo, da elenco chiuso.
+         */
+        RichiestaPrivacyAccount: {
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "richiesta_interessato" | "obbligo_legale" | "fine_rapporto" | "decisione_titolare";
         };
         /**
          * RichiestaRecuperoAvvio
@@ -4044,6 +4123,110 @@ export interface operations {
             };
         };
     };
+    account_anonimizza: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                account_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaPrivacyAccount"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'account */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsitoPrivacyAccount"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     account_disattiva: {
         parameters: {
             query?: never;
@@ -4882,6 +5065,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountPubblico"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    account_limita: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                account_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaPrivacyAccount"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'account */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsitoPrivacyAccount"];
                 };
             };
             /** @description Non autenticato */
