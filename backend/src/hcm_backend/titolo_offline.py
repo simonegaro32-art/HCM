@@ -117,7 +117,8 @@ _REVOCA_TITOLI_DISPOSITIVO = text(
 # Stesse colonne delle revoche di `sessioni.py` (`_REVOCA_PROPRIA`): motivo `user_revoke` o `admin`.
 _REVOCA_SESSIONI_DISPOSITIVO = text(
     "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
-    "WHERE tenant_id = :t AND device_id = :d AND revoked_at IS NULL RETURNING id"
+    "WHERE tenant_id = :t AND device_id = :d AND revoked_at IS NULL AND absolute_expires_at > :now "
+    "RETURNING id"
 )
 
 
@@ -359,18 +360,17 @@ class ServizioTitoloOffline:
         parametri = {"t": tenant, "d": dispositivo, "a": account_id}
         if (await conn.execute(_DISPOSITIVO_PROPRIO, parametri)).one_or_none() is None:
             raise account.NonTrovato("dispositivo_non_disponibile", dispositivo)
-        # stesso ordine di blocco dell'handshake: prima le sessioni, poi il dispositivo
-        chiuse = [
-            r[0]
-            for r in await conn.execute(
-                _REVOCA_SESSIONI_DISPOSITIVO,
-                {"t": tenant, "d": dispositivo, "by": da, "now": adesso,
-                 "motivo": "admin" if motivo == "admin" else "user_revoke"},
-            )
-        ]  # fmt: skip
+        par_sessioni = {
+            "t": tenant, "d": dispositivo, "by": da, "now": adesso,
+            "motivo": "admin" if motivo == "admin" else "user_revoke",
+        }  # fmt: skip
+        # stesso ordine di blocco dell'handshake: prima le sessioni, poi il dispositivo, poi di nuovo le
+        # sessioni (un primo handshake concorrente puo legarne una tra i due passi)
+        chiuse = [r[0] for r in await conn.execute(_REVOCA_SESSIONI_DISPOSITIVO, par_sessioni)]
         ora = (
             await conn.execute(_REVOCA_DISPOSITIVO, parametri | {"now": adesso, "motivo": motivo})
         ).rowcount
+        chiuse += [r[0] for r in await conn.execute(_REVOCA_SESSIONI_DISPOSITIVO, par_sessioni)]
         if ora:
             await conn.execute(_REVOCA_TITOLI_DISPOSITIVO, {"t": tenant, "d": dispositivo, "now": adesso})
         return bool(ora), chiuse

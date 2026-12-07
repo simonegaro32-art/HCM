@@ -128,6 +128,21 @@ def test_ciclo_sul_dispositivo_revocato_e_il_solo_cambio_ammesso(app_dsn: str, m
             c.execute(sql, (d,))
 
 
+def test_dispositivo_revocato_congela_anche_una_colonna_futura(
+    schema: str, app_dsn: str, mondo: dict[str, Any]
+) -> None:
+    a, d, adm = mondo["a"], mondo["d"], mondo["adm"]
+    _revoca(app_dsn, a, d)
+    with pytest.raises(psycopg.errors.CheckViolation), come(schema, a.id) as c:  # tutto annullato in uscita
+        c.execute("ALTER TABLE device ADD COLUMN futura integer")
+        c.execute(RICHIESTA, (T0, adm, d))  # positivo: le colonne wipe restano ammesse
+        c.execute("UPDATE device SET futura = 1 WHERE id = %s", (d,))
+    with come(schema, a.id) as c:  # controllo: lo schema non e cambiato
+        assert not c.execute(
+            "SELECT 1 FROM information_schema.columns WHERE table_name = 'device' AND column_name = 'futura'"
+        ).fetchall()
+
+
 def test_il_wipe_puo_precedere_la_revoca(app_dsn: str, mondo: dict[str, Any]) -> None:
     a, d, adm = mondo["a"], mondo["d"], mondo["adm"]
     assert _esegui(app_dsn, a, RICHIESTA, T0, adm, d) == 1

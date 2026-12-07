@@ -11,9 +11,10 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
+import psycopg
 import pytest
 
-from hcm_backend import dispositivi_altrui, openapi, permessi
+from hcm_backend import contesto, dispositivi_altrui, openapi, permessi
 from tests import test_sessioni_altrui as base
 from tests.account_ambiente import T0, Azienda, azienda_nuova
 from tests.test_sessioni_altrui import UA_ANDROID, A, Amb, D, O, nega_con_deny, nuovo
@@ -382,3 +383,96 @@ def test_la_revoca_del_proprietario_resta_com_era(amb: Amb, az: Azienda) -> None
     assert amb.righe(az, "SELECT revoked_reason FROM session WHERE id = %s", t["sessione"]) == [
         ("user_revoke",)
     ]
+
+
+def test_deny_su_una_sola_sede_dell_operatore_da_403(amb: Amb, az: Azienda) -> None:
+    d_id, d_nome = nuovo(amb, az, D, [az.s1, az.s2])
+    a_id, a_nome = nuovo(amb, az, A, [az.s1, az.s2])
+    o_id, o_nome = nuovo(amb, az, O, [az.s1, az.s2])
+    t = telefono(amb, az, o_nome)
+    ha = amb.bearer(amb.login(az, a_nome))
+    assert amb.client.get(lista(az, o_id), headers=ha).status_code == 200  # positivo prima del deny
+    nega_con_deny(amb, az, a_id, "sessioni.ordinari.gestire", az.s2, d_id)
+    assert amb.client.get(lista(az, o_id), headers=ha).status_code == 403
+    assert amb.client.post(revoca(az, o_id, t["did"]), headers=ha, json=MOTIVO).status_code == 403
+    assert stato(amb, az, t["did"])[0] is None
+    hd = amb.bearer(amb.login(az, d_nome))
+    assert amb.client.get(lista(az, o_id), headers=hd).status_code == 200  # positivo: D non e toccato
+
+
+def test_deny_della_chiave_ordinari_non_si_scrive_per_d_e_d_resta_abilitato(amb: Amb, az: Azienda) -> None:
+    """Un `deny` ha per bersaglio solo operatori e amministrativi (trigger DB): per D non puo esistere, quindi
+    non puo togliergli la chiave; D continua a elencare e revocare."""
+    d_id, d_nome = nuovo(amb, az, D, [az.s1, az.s2])
+    o_id, o_nome = nuovo(amb, az, O, [az.s1])
+    t = telefono(amb, az, o_nome)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        nega_con_deny(amb, az, d_id, "sessioni.ordinari.gestire", None, d_id)
+    hd = amb.bearer(amb.login(az, d_nome))
+    assert amb.client.get(lista(az, o_id), headers=hd).status_code == 200
+    assert amb.client.post(revoca(az, o_id, t["did"]), headers=hd, json=MOTIVO).status_code == 200
+
+
+def test_seconda_revoca_con_sole_sessioni_scadute_non_scrive_ne_notifica(amb: Amb, az: Azienda) -> None:
+    from hcm_backend import titolo_offline
+    from tests.auth_ambiente import esegui
+
+    _, o_nome = nuovo(amb, az, O)
+    t = telefono(amb, az, o_nome)
+    s = amb.banco.emettitore.verifica_ticket(t["h"]["Authorization"].split()[1])
+    assert s is not None
+
+    async def scenario(engine: Any) -> Any:
+        sv = titolo_offline.ServizioTitoloOffline(engine, amb.banco.audit, amb.banco.orologio)
+        return await sv.revoca_dispositivo(s, t["did"])
+
+    assert esegui(amb.banco.app, scenario) is True
+    # un nuovo accesso lega una sessione al dispositivo revocato; poi scade (scadenza assoluta)
+    nuovo_h = amb.bearer(amb.login(az, o_nome, UA_ANDROID))
+    r = amb.client.post(HANDSHAKE, headers=nuovo_h, json={"app_instance_id": str(t["istanza"])})
+    assert r.status_code == 200 and r.json()["device_revoked"] is True
+    assert (
+        len(amb.righe(az, "SELECT 1 FROM session WHERE device_id = %s AND revoked_at IS NULL", t["did"])) == 1
+    )
+    amb.banco.avanza(days=400)
+    prima = len(amb.banco.audit.eventi)
+
+    proprietario = amb.righe(az, "SELECT account_id FROM device WHERE id = %s", t["did"])[0][0]
+
+    async def chiusura(engine: Any) -> Any:
+        sv = titolo_offline.ServizioTitoloOffline(engine, amb.banco.audit, amb.banco.orologio)
+        async with contesto.transazione_async(engine, az.id) as conn:
+            return await sv.chiudi_dispositivo(
+                conn, az.id, proprietario, t["did"], uuid.uuid4(), "user", amb.banco.orologio()
+            )
+
+    ora, chiuse = esegui(amb.banco.app, chiusura)
+    assert (ora, chiuse) == (False, []) and len(amb.banco.audit.eventi) == prima
+
+
+def test_revoca_dopo_un_nuovo_accesso_sul_dispositivo_gia_revocato(amb: Amb, az: Azienda) -> None:
+    d_id, d_nome = nuovo(amb, az, D, [az.s1, az.s2])
+    o_id, o_nome = nuovo(amb, az, O, [az.s1])
+    t = telefono(amb, az, o_nome)
+    h = amb.bearer(amb.login(az, d_nome))
+    assert amb.client.post(revoca(az, o_id, t["did"]), headers=h, json=MOTIVO).status_code == 200
+    # nuovo accesso: l'handshake lega una nuova sessione al dispositivo gia revocato (device_revoked)
+    nuovo_h = amb.bearer(amb.login(az, o_nome, UA_ANDROID))
+    r = amb.client.post(HANDSHAKE, headers=nuovo_h, json={"app_instance_id": str(t["istanza"])})
+    assert r.status_code == 200 and r.json()["device_revoked"] is True
+    legate = amb.righe(az, "SELECT id FROM session WHERE device_id = %s AND revoked_at IS NULL", t["did"])
+    assert len(legate) == 1, "la nuova sessione e legata al dispositivo revocato"
+    eventi_prima = len(eventi(amb, dispositivi_altrui.A_REVOCA))
+    # il dispositivo e gia revocato: la ripetizione chiude comunque la sessione rimasta legata
+    with amb.client.websocket_connect("/api/v1/ws", headers=nuovo_h) as ws:
+        r2 = amb.client.post(revoca(az, o_id, t["did"]), headers=h, json=MOTIVO)
+        assert r2.status_code == 200, r2.text
+        assert ws.receive_json() == {"kind": "session_revoked"}
+    assert amb.righe(az, "SELECT id FROM session WHERE device_id = %s AND revoked_at IS NULL", t["did"]) == []
+    assert amb.righe(az, "SELECT revoked_reason, revoked_by FROM session WHERE id = %s", legate[0][0]) == [
+        ("admin", d_id)
+    ]
+    assert len(eventi(amb, dispositivi_altrui.A_REVOCA)) == eventi_prima + 1
+    # una terza chiamata non ha piu nulla da fare: nessun nuovo audit
+    assert amb.client.post(revoca(az, o_id, t["did"]), headers=h, json=MOTIVO).status_code == 200
+    assert len(eventi(amb, dispositivi_altrui.A_REVOCA)) == eventi_prima + 1

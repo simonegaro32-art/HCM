@@ -65,6 +65,7 @@ CREATE OR REPLACE FUNCTION device_invarianti() RETURNS trigger LANGUAGE plpgsql 
 DECLARE
     passi_prima integer;
     passi_dopo integer;
+    resto device;
 BEGIN
     IF (NEW.id, NEW.tenant_id, NEW.account_id, NEW.app_instance_id, NEW.platform, NEW.created_at)
        IS DISTINCT FROM
@@ -72,10 +73,14 @@ BEGIN
     THEN
         RAISE EXCEPTION 'device: identita e creazione non cambiano' USING ERRCODE = '23514';
     END IF;
-    IF OLD.revoked_at IS NOT NULL AND
-       (NEW.revoked_at, NEW.revoked_reason, NEW.last_seen_at)
-       IS DISTINCT FROM (OLD.revoked_at, OLD.revoked_reason, OLD.last_seen_at)
-    THEN
+    resto := NEW;
+    resto.wipe_requested_at := OLD.wipe_requested_at;
+    resto.wipe_requested_by := OLD.wipe_requested_by;
+    resto.wipe_delivered_at := OLD.wipe_delivered_at;
+    resto.wipe_ack_at := OLD.wipe_ack_at;
+    resto.wipe_result := OLD.wipe_result;
+    resto.wipe_pending_count := OLD.wipe_pending_count;
+    IF OLD.revoked_at IS NOT NULL AND resto IS DISTINCT FROM OLD THEN
         RAISE EXCEPTION 'device: un dispositivo revocato non cambia' USING ERRCODE = '23514';
     END IF;
     IF (OLD.wipe_requested_at IS NOT NULL AND
