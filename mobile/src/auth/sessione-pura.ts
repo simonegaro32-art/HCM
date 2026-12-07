@@ -8,6 +8,8 @@
  * 60 s, ma un salvataggio perso oltre la grazia revoca la sessione per sospetto riuso).
  */
 
+import { eInCancellazione } from "./wipe-pura";
+
 export interface ArchivioRefresh {
   leggi(): Promise<string | null>;
   salva(refresh: string): Promise<void>;
@@ -27,6 +29,11 @@ export interface OpzioniSessioneMobile {
   suSessioneScaduta?: () => void;
   /** Chiamata dopo ogni rinnovo riuscito (refresh nuovo già salvato). */
   suRinnovo?: () => void;
+  /**
+   * Chiamata quando una rotta risponde 403 `dispositivo_in_cancellazione` (DEC-43): serve rifare l'handshake,
+   * che porta `wipe="richiesto"`. Riceve il percorso della richiesta.
+   */
+  suDispositivoInCancellazione?: (percorso: string) => void;
 }
 
 export class SessioneMobile {
@@ -86,6 +93,16 @@ export class SessioneMobile {
 
   /** `fetch` con il ticket Bearer; su 401 un solo rinnovo condiviso e un solo nuovo tentativo. */
   readonly fetch: typeof fetch = async (input, init) => {
+    // Il percorso si calcola PRIMA dell'invio: un Request con corpo, una volta usato, non si può ricostruire.
+    const percorso = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).pathname;
+    const r = await this.fetchConRinnovo(input, init);
+    if (r.status === 403 && this.o.suDispositivoInCancellazione !== undefined && (await eInCancellazione(r))) {
+      this.o.suDispositivoInCancellazione(percorso);
+    }
+    return r;
+  };
+
+  private readonly fetchConRinnovo: typeof fetch = async (input, init) => {
     const richiesta = new Request(input, init);
     const copia = richiesta.clone();
     const prima = await this.http(this.conTicket(richiesta));

@@ -7,6 +7,8 @@ export interface ArchivioOperazione {
   /** Sostituisce l'eventuale marcatore dell'account. */
   salva(ambito: Ambito, operazione: OperazioneAperta): Promise<void>;
   rimuovi(ambito: Ambito): Promise<void>;
+  /** Cancellazione remota (DEC-44): toglie i marcatori di tutti gli account. Idempotente. */
+  rimuoviTutte(): Promise<void>;
   /** Atomico: inserisce la voce nella coda e salva il marcatore; se uno dei due fallisce non resta nessuno dei due. */
   apriConVoce(ambito: Ambito, operazione: OperazioneAperta, voce: Voce, voci: Archivio): Promise<void>;
   /** Atomico: inserisce la voce nella coda e rimuove il marcatore; se uno dei due fallisce non cambia nulla. */
@@ -27,6 +29,9 @@ export class ArchivioOperazioneMemoria implements ArchivioOperazione {
   }
   async rimuovi(a: Ambito): Promise<void> {
     this.righe.delete(this.chiave(a));
+  }
+  async rimuoviTutte(): Promise<void> {
+    this.righe.clear();
   }
   // Simula la transazione: se il secondo passo fallisce, il primo si annulla.
   async apriConVoce(a: Ambito, o: OperazioneAperta, voce: Voce, voci: Archivio): Promise<void> {

@@ -77,6 +77,8 @@ export interface RispostaHandshake {
   readonly serverTime: number;
   readonly presentedGrantStatus: StatoPresentato;
   readonly deviceRevoked: boolean;
+  /** `richiesto`: il server chiede la cancellazione dei dati del telefono (DEC-43). Altro valore o assente: `null`. */
+  readonly wipe: "richiesto" | null;
   readonly grants: readonly GrantLocale[];
 }
 
@@ -101,7 +103,7 @@ export function leggiRisposta(corpo: unknown): RispostaHandshake | null {
     if (typeof r["id"] !== "string" || typeof r["site_id"] !== "string" || exp === null) return null;
     grants.push({ id: r["id"], siteId: r["site_id"], expiresAt: exp });
   }
-  return { serverTime, presentedGrantStatus: stato, deviceRevoked: c["device_revoked"], grants };
+  return { serverTime, presentedGrantStatus: stato, deviceRevoked: c["device_revoked"], wipe: c["wipe"] === "richiesto" ? "richiesto" : null, grants };
 }
 
 function unisci(a: readonly string[], b: readonly string[]): string[] {

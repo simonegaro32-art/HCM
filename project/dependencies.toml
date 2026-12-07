@@ -947,6 +947,18 @@ alternative = "react-native-get-random-values"
 approvazione = "W-ARC-004, delega del titolare DEC-20"
 
 [[pacchetto]]
+nome = "expo-local-authentication"
+versione = "58.0.3"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Verifica che il telefono abbia un blocco schermo (PIN, sequenza, password o biometria) prima di aprire i dati (REQ-SEC-007)"
+alternative = "controllo nativo scritto in proprio (non per Android e iPhone insieme); expo-secure-store non espone il livello di blocco"
+approvazione = "DEC-45, W-SEC-007 parte app"
+
+[[pacchetto]]
 nome = "expo-network"
 versione = "58.0.5"
 ecosistema = "npm"

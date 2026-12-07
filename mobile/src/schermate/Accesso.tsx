@@ -99,7 +99,7 @@ function Campo(p: { etichetta: string; valore: string; cambia: (v: string) => vo
   );
 }
 
-function Pulsante(p: { titolo: string; onPress: () => void; disabilitato?: boolean; secondario?: boolean }) {
+export function Pulsante(p: { titolo: string; onPress: () => void; disabilitato?: boolean; secondario?: boolean }) {
   return (
     <Pressable
       accessibilityRole="button"
