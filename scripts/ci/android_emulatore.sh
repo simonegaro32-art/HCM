@@ -62,6 +62,8 @@ done
 "$ADB" reverse tcp:18000 tcp:18000
 "$ADB" logcat -c
 ui() { python3 "$QUI/android_ui.py" "$ADB" "$@"; }
+# PIN del solo emulatore di prova (nessun dato reale): serve al controllo del blocco schermo.
+PIN_EMULATORE="$(( RANDOM % 9000 + 1000 ))"
 
 avvia() {
   "$ADB" shell am force-stop "$PACCHETTO"
@@ -78,6 +80,11 @@ prova() {
   # Chiude la tastiera solo se è aperta (il tasto Indietro senza tastiera chiuderebbe l'app).
   if "$ADB" shell dumpsys input_method | grep -q 'mInputShown=true'; then "$ADB" shell input keyevent 4; sleep 1; fi
   ui tocca "Accedere" || return 1
+  # W-SEC-007 (DEC-45): l'emulatore nasce senza blocco schermo, quindi l'app deve fermarsi prima dei dati.
+  # Poi si imposta un PIN di prova (solo emulatore) e l'app deve proseguire.
+  ui attendi "Serve il blocco schermo" 60 || return 1
+  "$ADB" shell locksettings set-pin "$PIN_EMULATORE" >/dev/null || return 1
+  ui tocca "Ho impostato il blocco schermo" || return 1
   ui attendi "Database locale cifrato (SQLCipher" 60 || return 1
   ui attendi "Operazioni in attesa di invio: 0" 10 || return 1
   ui tocca "Registra evento di prova" || return 1
