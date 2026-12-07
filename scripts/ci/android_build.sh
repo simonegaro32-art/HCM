@@ -21,6 +21,33 @@ echo "distributionSha256Sum=${GRADLE_BIN_SHA256}" >> "$proprieta"
 grep -qx "expo.sqlite.useSQLCipher=true" android/gradle.properties || { echo "SQLCipher non attivo"; exit 1; }
 grep -q 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml || { echo "allowBackup non disattivato"; exit 1; }
 
+# 3b. Server di prova della CI (scelta del titolare 2026-12-07): con EXPO_PUBLIC_HCM_API_URL=http://localhost:<porta>
+#     l'APK può parlare in chiaro SOLO con localhost/127.0.0.1 (il server raggiunto con `adb reverse`);
+#     ogni altro host resta solo HTTPS. Qualsiasi altro indirizzo http:// è rifiutato.
+URL_API="${EXPO_PUBLIC_HCM_API_URL:-}"
+case "$URL_API" in
+  "" | https://*) ;;
+  http://localhost:* | http://127.0.0.1:*)
+    mkdir -p android/app/src/main/res/xml
+    cat > android/app/src/main/res/xml/hcm_rete_prova.xml <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+  <base-config cleartextTrafficPermitted="false" />
+  <domain-config cleartextTrafficPermitted="true">
+    <domain includeSubdomains="false">localhost</domain>
+    <domain includeSubdomains="false">127.0.0.1</domain>
+  </domain-config>
+</network-security-config>
+XML
+    manifest=android/app/src/main/AndroidManifest.xml
+    grep -q 'networkSecurityConfig' "$manifest" && { echo "networkSecurityConfig già presente: controllare"; exit 1; }
+    sed -i 's|<application |<application android:networkSecurityConfig="@xml/hcm_rete_prova" |' "$manifest"
+    grep -q 'android:networkSecurityConfig="@xml/hcm_rete_prova"' "$manifest" || { echo "rete di prova non applicata"; exit 1; }
+    echo "APK di prova: HTTP in chiaro solo verso localhost (${URL_API})"
+    ;;
+  *) echo "EXPO_PUBLIC_HCM_API_URL non ammesso nell'APK di prova: ${URL_API}"; exit 1 ;;
+esac
+
 # 4. APK release (JS incorporato, nessun server Metro) per telefoni ed emulatori arm64 (Mac Apple Silicon)
 #    e x86_64 (emulatore della CI). Firmato con la chiave
 #    di debug del modello: solo per prove interne; la chiave di firma vera resta del titolare (DEC-19).

@@ -287,7 +287,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if git diff --name-only "$BASE" HEAD | grep -qE '^(mobile/|scripts/|project/|\.github/workflows/)'; then
+          if git diff --name-only "$BASE" HEAD | grep -qE '^(mobile/|backend/|infrastructure/|scripts/|project/|\.github/workflows/)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"; echo "Nessun file dell'app Android cambiato: job non applicabile"
@@ -319,11 +319,20 @@ jobs:
         run: echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
       - name: Build APK standalone (senza Expo Go)
         if: steps.changed.outputs.run == 'true'
+        env:
+          # Server di prova raggiunto con adb reverse: HTTP in chiaro ammesso solo verso localhost (android_build.sh).
+          EXPO_PUBLIC_HCM_API_URL: http://localhost:18000
         run: scripts/ci/android_build.sh
-      - name: Prova su emulatore (avvio, DB cifrato, coda conservata dopo il riavvio)
+      - name: Server di prova con operatore sintetico (W-APP-011, scelta del titolare 2026-12-07)
+        if: steps.changed.outputs.run == 'true'
+        timeout-minutes: 15
+        run: scripts/ci/android_server_prova.sh "$RUNNER_TEMP/hcm_prova.env"
+      - name: Prova su emulatore (accesso, DB cifrato, sessione e coda conservate dopo il riavvio)
         if: steps.changed.outputs.run == 'true'
         timeout-minutes: 20
-        run: scripts/ci/android_emulatore.sh mobile/android/app/build/outputs/apk/release/app-release.apk
+        run: |
+          set -a; . "$RUNNER_TEMP/hcm_prova.env"; set +a
+          scripts/ci/android_emulatore.sh mobile/android/app/build/outputs/apk/release/app-release.apk
       - name: APK di prova come artefatto della CI
         if: steps.changed.outputs.run == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

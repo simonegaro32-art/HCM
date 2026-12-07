@@ -4,6 +4,8 @@ import type { Archivio, StatoVoce, Voce } from "./coda";
 
 interface Riga {
   id: string;
+  tenant_id: string | null;
+  account_id: string | null;
   tipo: string;
   dati: string;
   creata: number;
@@ -19,8 +21,8 @@ export class ArchivioSqlite implements Archivio {
 
   async inserisci(v: Voce): Promise<void> {
     await this.db.runAsync(
-      "INSERT INTO coda_sync (id, tipo, dati, creata, tentativi, prossimo_tentativo, stato, motivo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      [v.id, v.tipo, v.dati, v.creata, v.tentativi, v.prossimoTentativo, v.stato, v.motivo],
+      "INSERT INTO coda_sync (id, tenant_id, account_id, tipo, dati, creata, tentativi, prossimo_tentativo, stato, motivo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [v.id, v.tenantId, v.accountId, v.tipo, v.dati, v.creata, v.tentativi, v.prossimoTentativo, v.stato, v.motivo],
     );
   }
 
@@ -28,6 +30,8 @@ export class ArchivioSqlite implements Archivio {
     const righe = await this.db.getAllAsync<Riga>("SELECT * FROM coda_sync ORDER BY creata, id");
     return righe.map((r) => ({
       id: r.id,
+      tenantId: r.tenant_id,
+      accountId: r.account_id,
       tipo: r.tipo,
       dati: r.dati,
       creata: r.creata,

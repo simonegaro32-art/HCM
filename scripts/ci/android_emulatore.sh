@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Prova dell'APK su emulatore Android in CI (W-ARC-004, CA-ARC-004-01, ARCH-VAL-024):
-# installa l'APK standalone, apre l'app (DB cifrato), registra un'operazione offline,
-# chiude l'app e la riapre: l'operazione deve essere ancora in coda.
-# Uso: scripts/ci/android_emulatore.sh <apk>
+# Prova dell'APK su emulatore Android in CI (W-ARC-004, CA-ARC-004-01, ARCH-VAL-024; W-APP-011):
+# installa l'APK standalone, apre l'app, fa l'accesso vero contro il server di prova
+# (scripts/ci/android_server_prova.sh), registra un'operazione offline (DB cifrato),
+# chiude l'app e la riapre: la sessione resta senza password e l'operazione è ancora in coda.
+# Uso: HCM_PROVA_AZIENDA=.. HCM_PROVA_UTENTE=.. HCM_PROVA_PASSWORD=.. scripts/ci/android_emulatore.sh <apk>
 set -euo pipefail
 APK="$1"
 API=34
@@ -56,6 +57,9 @@ done
 "$ADB" shell settings put global animator_duration_scale 0
 
 "$ADB" install -r "$APK"
+# Server di prova (scripts/ci/android_server_prova.sh) raggiunto dall'emulatore come localhost:18000.
+: "${HCM_PROVA_AZIENDA:?}" "${HCM_PROVA_UTENTE:?}" "${HCM_PROVA_PASSWORD:?}"
+"$ADB" reverse tcp:18000 tcp:18000
 "$ADB" logcat -c
 ui() { python3 "$QUI/android_ui.py" "$ADB" "$@"; }
 
@@ -66,13 +70,22 @@ avvia() {
 
 prova() {
   avvia || return 1
+  # W-APP-011: l'app parte dalla schermata di accesso; accesso vero contro il server di prova della CI.
+  ui attendi "Codice azienda" 60 || return 1
+  ui scrivi "Codice azienda" "$HCM_PROVA_AZIENDA" || return 1
+  ui scrivi "Nome utente" "$HCM_PROVA_UTENTE" || return 1
+  ui scrivi "Password" "$HCM_PROVA_PASSWORD" || return 1
+  # Chiude la tastiera solo se è aperta (il tasto Indietro senza tastiera chiuderebbe l'app).
+  if "$ADB" shell dumpsys input_method | grep -q 'mInputShown=true'; then "$ADB" shell input keyevent 4; sleep 1; fi
+  ui tocca "Accedere" || return 1
   ui attendi "Database locale cifrato (SQLCipher" 60 || return 1
   ui attendi "Operazioni in attesa di invio: 0" 10 || return 1
   ui tocca "Registra evento di prova" || return 1
   ui attendi "Operazioni in attesa di invio: 1" 10 || return 1
   ui tocca "Sincronizza" || return 1
   ui attendi "le operazioni restano in coda" 10 || return 1
-  # Riavvio dell'app: la coda è nel DB cifrato e deve sopravvivere.
+  # Riavvio dell'app: la sessione resta (rinnovo con il refresh, senza password) e la coda è nel DB
+  # cifrato e deve sopravvivere.
   avvia || return 1
   ui attendi "Database locale cifrato (SQLCipher" 60 || return 1
   ui attendi "Operazioni in attesa di invio: 1" 10 || return 1

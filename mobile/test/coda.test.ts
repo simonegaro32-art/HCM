@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ArchivioMemoria, Coda, type Esito, type Trasporto, type VoceInviata } from "../src/sync/coda";
+import { type Ambito, ArchivioMemoria, Coda, type Esito, type Trasporto, type VoceInviata } from "../src/sync/coda";
+
+const AMBITO: Ambito = { tenantId: "t-1", accountId: "a-1" };
 
 function orologio(inizio = 1_000_000) {
   let t = inizio;
@@ -38,7 +40,7 @@ class ServerFinto implements Trasporto {
 }
 
 function nuovaCoda(archivio = new ArchivioMemoria(), tempo = orologio(), nuovoId = contatoreId()) {
-  return { coda: new Coda({ archivio, nuovoId, ora: tempo.ora, attesaBaseMs: 1_000, attesaMassimaMs: 8_000 }), archivio, tempo };
+  return { coda: new Coda({ ambito: AMBITO, archivio, nuovoId, ora: tempo.ora, attesaBaseMs: 1_000, attesaMassimaMs: 8_000 }), archivio, tempo };
 }
 
 describe("coda di sincronizzazione offline", () => {
@@ -198,7 +200,7 @@ describe("coda di sincronizzazione offline", () => {
 
   it("rispetta la dimensione del lotto", async () => {
     const archivio = new ArchivioMemoria();
-    const coda = new Coda({ archivio, nuovoId: contatoreId(), lotto: 2 });
+    const coda = new Coda({ ambito: AMBITO, archivio, nuovoId: contatoreId(), lotto: 2 });
     const server = new ServerFinto();
     for (let i = 0; i < 5; i += 1) await coda.accoda("evento", { i });
     expect((await coda.sincronizza(server)).inviate).toBe(2);
@@ -211,6 +213,6 @@ describe("coda di sincronizzazione offline", () => {
     await expect(coda.accoda("evento", undefined)).rejects.toThrow("non serializzabili");
     await coda.accoda("evento", {});
     await expect(coda.accoda("evento", {})).rejects.toThrow("ID già presente");
-    expect(() => new Coda({ archivio: new ArchivioMemoria(), nuovoId: contatoreId(), lotto: 0 })).toThrow();
+    expect(() => new Coda({ ambito: AMBITO, archivio: new ArchivioMemoria(), nuovoId: contatoreId(), lotto: 0 })).toThrow();
   });
 });
