@@ -27,7 +27,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
-| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78, #79, #80 | W-APP-011 IMPLEMENTED (PR #78); W-OFF-003 parte 1 IMPLEMENTED (PR #79), parte 2 app IN_REVIEW; gli altri NOT_STARTED | APP-011 e OFF-003 parte 1: CI PASS; OFF-003 parte 2: Vitest 94 PASS, revisione indipendente (6 rilievi corretti) |
+| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78, #79, #80, #81 | W-APP-011 e W-OFF-003 IMPLEMENTED (PR #78-#80); W-OFF-001 IN_REVIEW (PR #81); gli altri NOT_STARTED | W-OFF-001: Vitest 131 PASS, revisione indipendente (8 rilievi corretti); CI emulatore sulla PR |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
 ## W-ARC-005 — piano (hcm-plan)
@@ -905,3 +905,14 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | Home: riga di stato del lavoro offline; nessun blocco delle funzioni | Il blocco dell'uso offline e la visita in corso (DEC-29) sono di W-OFF-001 |
 | 401 sull'handshake dopo un rinnovo fallito per sola rete: la sessione termina | Restrittivo, coda conservata |
 | Tempo monotono azzerato dal riavvio dell'app; listener di rete senza test (nativo); prova su emulatore della riga di stato | Residui; la CI emulatore riprova accesso, DB e coda |
+
+## W-OFF-001 — evidenze e residui (app)
+| Voce | Stato |
+|---|---|
+| Porta offline (`porta-offline-pura.ts`): nuove operazioni solo con titolo valido; con titolo scaduto si chiude solo l'operazione aperta (DEC-29), marcata `dopo_scadenza` con il grant dell'apertura; mai cancellazioni per scadenza | Vitest PASS |
+| Operazione aperta (segnaposto della visita, migrazione locale 3): una per account, atomica con la voce in coda (transazione SQLite), sopravvive al riavvio | Vitest PASS (archivio in memoria); SQLite reale solo su emulatore |
+| Coda protetta: cifrata e per account (W-APP-011); con titolo non valido si vedono solo i conteggi; nessun invio senza handshake riuscito e titolo salvato | Vitest PASS |
+| Revisione indipendente (DEC-26): 3 importanti, 5 minori | Corretti con test |
+| Valori provvisori da confermare col titolare | V1 nuova operazione solo con titolo valido anche online; V2 chiusura entro 2 h dalla scadenza (scheda inviata al titolare); V3 con revoca la chiusura è negata e l'operazione resta "da verificare"; V4 nessun invio senza handshake riuscito; V5 coda solo conteggi con titolo non valido |
+| Visita reale, ricezione e revisione amministrativa dei pendenti "dopo scadenza", blocco dei dati scaricati in cache | M06 |
+| Canale di consegna dei pendenti dopo una revoca (V6, API-018 TBD) | Da decidere col titolare con W-SEC-007 / M06 |
