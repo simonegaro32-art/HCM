@@ -258,3 +258,25 @@ def svuota_rettifiche_di_prova(owner_dsn: str) -> None:
         conn.execute(
             "ALTER TABLE operational_history_event ENABLE TRIGGER operational_history_event_no_delete"
         )
+
+
+def svuota_dispositivi_riusati_di_prova(owner_dsn: str) -> None:
+    """Solo per i test: separa le righe `device` revocate della stessa installazione (DEC-46) prima di un
+    `downgrade`, che per 0019 le rifiuta in modo esplicito.
+
+    Il proprietario sospende il solo trigger di immutabilita (DDL, come `svuota_rettifiche_di_prova`) e
+    assegna alle righe revocate un'installazione casuale, per ogni azienda, nella stessa transazione, poi lo
+    ripristina. Le righe restano (le FK da sessioni e titoli non si toccano). Nessuna via analoga nell'app.
+    """
+    with psycopg.connect(owner_dsn) as conn:
+        if not conn.execute("SELECT to_regclass('device')").fetchone()[0]:  # type: ignore[index]
+            return
+        conn.execute("ALTER TABLE device DISABLE TRIGGER device_invarianti")
+        for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
+            conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            conn.execute(
+                "UPDATE device d SET app_instance_id = gen_random_uuid() WHERE d.revoked_at IS NOT NULL "
+                "AND EXISTS (SELECT 1 FROM device e WHERE e.tenant_id = d.tenant_id "
+                "AND e.account_id = d.account_id AND e.app_instance_id = d.app_instance_id AND e.id <> d.id)"
+            )
+        conn.execute("ALTER TABLE device ENABLE TRIGGER device_invarianti")

@@ -160,11 +160,11 @@ def test_wipe_online_richiesta_consegna_conferma_e_sessioni_chiuse(amb: Amb, az:
     w = next(i["wipe"] for i in voce if i["id"] == str(t1["did"]))
     assert w["status"] == "confermato" and w["result"] == "completo" and w["pending_count"] == 0
 
-    # un nuovo accesso sul telefono: dispositivo revocato, nessun wipe pendente, nessun titolo
+    # un nuovo accesso sul telefono (DEC-46): installazione gia cancellata, nuova riga attiva, nessun wipe
     nuovo_h = amb.bearer(amb.login(az, o_nome, UA_ANDROID))
     r2 = hs(amb, t1, nuovo_h)
-    assert r2.status_code == 200 and r2.json()["wipe"] is None and r2.json()["device_revoked"] is True
-    assert r2.json()["grants"] == []
+    assert r2.status_code == 200 and r2.json()["wipe"] is None and r2.json()["device_revoked"] is False
+    assert r2.json()["grants"], "il telefono riusato riceve titoli sulla riga nuova"
     assert amb.client.get("/api/v1/me", headers=nuovo_h).status_code == 200, "non e piu limitata"
 
     # audit: un evento per passo, codici fissi; mai l'installazione ne un token
@@ -179,7 +179,7 @@ def test_wipe_online_richiesta_consegna_conferma_e_sessioni_chiuse(amb: Amb, az:
 
     # dati del server intatti
     assert amb.righe(az, "SELECT status FROM account WHERE id = %s", o_id) == [("attivo",)]
-    assert amb.righe(az, "SELECT count(*) FROM device WHERE account_id = %s", o_id) == [(2,)]
+    assert amb.righe(az, "SELECT count(*) FROM device WHERE account_id = %s", o_id) == [(3,)]
     assert amb.righe(az, "SELECT count(*) FROM account_site_scope WHERE account_id = %s", o_id)[0][0] == 2
 
 
@@ -761,3 +761,165 @@ def test_wipe_e_primo_handshake_concorrenti_convergono(amb: Amb, az: Azienda) ->
     assert r.status_code == 200 and r.json()["wipe"] == "richiesto"
     assert ack(amb, t, h2).status_code == 200
     assert not sessione_aperta(amb, az, corpo["session_id"]) and not sessione_aperta(amb, az, t["sessione"])
+
+
+# --- DEC-46 (W1): installazione riusata dopo il wipe confermato ----------
+
+
+def righe_istanza(amb: Amb, az: Azienda, istanza: Any) -> list[tuple[Any, ...]]:
+    return amb.righe(
+        az,
+        "SELECT id, revoked_at IS NULL, wipe_ack_at IS NOT NULL FROM device WHERE app_instance_id = %s "
+        "ORDER BY revoked_at IS NULL, id",
+        istanza,
+    )
+
+
+def cancella(amb: Amb, az: Azienda, hd: dict[str, str], o_id: Any, t: dict[str, Any]) -> None:
+    assert chiedi(amb, az, hd, o_id, t["did"]).status_code == 200
+    assert hs(amb, t).json()["wipe"] == "richiesto"
+    assert ack(amb, t).status_code == 200
+
+
+def test_installazione_riusata_dopo_il_wipe_confermato_si_cancella_di_nuovo(amb: Amb, az: Azienda) -> None:
+    _, d_nome = nuovo(amb, az, D)
+    o_id, o_nome = nuovo(amb, az, O)
+    hd = amb.bearer(amb.login(az, d_nome))
+    t = telefono(amb, az, o_nome)
+    vecchio = t["did"]
+    cancella(amb, az, hd, o_id, t)
+    prima = stato_wipe(amb, az, vecchio)
+    # positivo: la sessione appena aperta e legata a una riga NUOVA e attiva
+    h2 = amb.bearer(amb.login(az, o_nome, UA_ANDROID))
+    r = hs(amb, t, h2)
+    assert r.status_code == 200 and r.json()["wipe"] is None and r.json()["device_revoked"] is False
+    righe = righe_istanza(amb, az, t["istanza"])
+    assert len(righe) == 2 and righe[0] == (vecchio, False, True) and righe[1][1:] == (True, False)
+    nuovo_id = righe[1][0]
+    assert nuovo_id != vecchio
+    assert hs(amb, t, h2).json()["device_revoked"] is False and len(righe_istanza(amb, az, t["istanza"])) == 2
+    # l'elenco mostra entrambe le righe
+    elenco = {i["id"]: i for i in amb.client.get(lista(az, o_id), headers=hd).json()["items"]}
+    assert elenco[str(vecchio)]["wipe"]["status"] == "confermato"
+    assert (
+        elenco[str(nuovo_id)]["wipe"]["status"] == "nessuno"
+        and elenco[str(nuovo_id)]["revoked_reason"] is None
+    )
+    # nuovo wipe sulla riga nuova: richiesta, consegna, conferma; i dati della riga vecchia non cambiano
+    assert chiedi(amb, az, hd, o_id, nuovo_id).status_code == 200
+    assert amb.client.get("/api/v1/me", headers=h2).status_code == 403
+    assert hs(amb, t, h2).json()["wipe"] == "richiesto"
+    c = ack(amb, t, h2, result="parziale_pendenti", pending_count=2)
+    assert c.status_code == 200 and c.json()["result"] == "parziale_pendenti", c.text
+    assert not sessione_aperta(
+        amb, az, h2 and amb.righe(az, "SELECT id FROM session WHERE device_id = %s", nuovo_id)[0][0]
+    )
+    assert stato_wipe(amb, az, vecchio) == prima
+    assert stato_wipe(amb, az, nuovo_id)[3] is not None and len(righe_istanza(amb, az, t["istanza"])) == 2
+    # ripetuta la conferma sulla riga nuova: 200 idempotente (la sessione e chiusa: 401 e atteso)
+    assert ack(amb, t, h2).status_code == 401
+    # una seconda richiesta di wipe sulla riga vecchia confermata resta 200 idempotente
+    assert chiedi(amb, az, hd, o_id, vecchio).status_code == 200
+    assert stato_wipe(amb, az, vecchio) == prima and len(righe_istanza(amb, az, t["istanza"])) == 2
+
+
+def test_wipe_ack_ripetuto_dopo_conferma_e_idempotente_senza_creare_righe(amb: Amb, az: Azienda) -> None:
+    _, d_nome = nuovo(amb, az, D)
+    o_id, o_nome = nuovo(amb, az, O)
+    hd = amb.bearer(amb.login(az, d_nome))
+    t = telefono(amb, az, o_nome)
+    assert chiedi(amb, az, hd, o_id, t["did"]).status_code == 200
+    assert hs(amb, t).json()["wipe"] == "richiesto"
+    primo = ack(amb, t)
+    assert primo.status_code == 200
+    # nuovo accesso: l'handshake dopo la conferma crea la riga nuova (DEC-46)
+    assert len(righe_istanza(amb, az, t["istanza"])) == 1
+    h2 = amb.bearer(amb.login(az, o_nome, UA_ANDROID))
+    assert hs(amb, t, h2).json()["device_revoked"] is False
+    assert len(righe_istanza(amb, az, t["istanza"])) == 2
+    # ripetizione dell'ack da una sessione legata alla riga nuova: 200 idempotente sulla riga confermata,
+    # stessa risposta, nessuna riga creata, nessun audit di conferma in piu
+    n_eventi = len(eventi(amb, titolo_offline.A_WIPE_CONFERMA))
+    seconda = ack(amb, t, h2, result="parziale_pendenti", pending_count=9)
+    assert seconda.status_code == 200 and seconda.json() == primo.json()
+    assert len(righe_istanza(amb, az, t["istanza"])) == 2
+    assert len(eventi(amb, titolo_offline.A_WIPE_CONFERMA)) == n_eventi == 1
+    assert stato_wipe(amb, az, t["did"])[4:6] == ("completo", 0)
+    # negativo: una sessione legata a un'ALTRA installazione non conferma questa (404 uniforme)
+    altro = telefono(amb, az, o_nome)
+    assert ack(amb, t, altro["h"]).status_code == 404
+
+
+def test_senza_wipe_o_con_wipe_non_confermato_la_riga_non_cambia(amb: Amb, az: Azienda) -> None:
+    _, d_nome = nuovo(amb, az, D)
+    o_id, o_nome = nuovo(amb, az, O)
+    hd = amb.bearer(amb.login(az, d_nome))
+    # revocato senza wipe: resta revocato, nessuna riga nuova
+    t1 = telefono(amb, az, o_nome)
+    assert amb.client.post(revoca(az, o_id, t1["did"]), headers=hd, json=MOTIVO).status_code == 200
+    h = amb.bearer(amb.login(az, o_nome, UA_ANDROID))
+    r = hs(amb, t1, h)
+    assert r.status_code == 200 and r.json()["device_revoked"] is True and r.json()["wipe"] is None
+    assert len(righe_istanza(amb, az, t1["istanza"])) == 1
+    # wipe richiesto e non confermato: si consegna, nessuna riga nuova
+    t2 = telefono(amb, az, o_nome)
+    assert chiedi(amb, az, hd, o_id, t2["did"]).status_code == 200
+    h = amb.bearer(amb.login(az, o_nome, UA_ANDROID))
+    assert hs(amb, t2, h).json()["wipe"] == "richiesto"
+    assert hs(amb, t2, h).json()["wipe"] == "richiesto"
+    assert len(righe_istanza(amb, az, t2["istanza"])) == 1
+
+
+def test_secondo_ciclo_e_terzo_riuso_e_revoca_della_riga_nuova_senza_wipe(amb: Amb, az: Azienda) -> None:
+    _, d_nome = nuovo(amb, az, D)
+    o_id, o_nome = nuovo(amb, az, O)
+    hd = amb.bearer(amb.login(az, d_nome))
+    t = telefono(amb, az, o_nome)
+    cancella(amb, az, hd, o_id, t)
+    h2 = amb.bearer(amb.login(az, o_nome, UA_ANDROID))
+    assert hs(amb, t, h2).json()["device_revoked"] is False
+    n2 = righe_istanza(amb, az, t["istanza"])[1][0]  # l'attiva e l'ultima
+    t2 = {**t, "h": h2, "did": n2}
+    cancella(amb, az, hd, o_id, t2)
+    h3 = amb.bearer(amb.login(az, o_nome, UA_ANDROID))
+    assert hs(amb, t, h3).json()["device_revoked"] is False
+    righe = righe_istanza(amb, az, t["istanza"])
+    assert sorted(x[1:] for x in righe) == [(False, True), (False, True), (True, False)]
+    assert righe[2][1:] == (True, False)  # l'ordinamento mette l'attiva per ultima
+    n3 = righe[2][0]
+    # revoca (senza wipe) della terza riga: resta revocata, nessuna quarta riga
+    assert amb.client.post(revoca(az, o_id, n3), headers=hd, json=MOTIVO).status_code == 200
+    h4 = amb.bearer(amb.login(az, o_nome, UA_ANDROID))
+    r = hs(amb, t, h4)
+    assert r.json()["device_revoked"] is True and len(righe_istanza(amb, az, t["istanza"])) == 3
+
+
+def test_due_handshake_concorrenti_dopo_la_conferma_creano_una_sola_riga_attiva(
+    amb: Amb, az: Azienda
+) -> None:
+    import threading
+
+    _, d_nome = nuovo(amb, az, D)
+    o_id, o_nome = nuovo(amb, az, O)
+    hd = amb.bearer(amb.login(az, d_nome))
+    t = telefono(amb, az, o_nome)
+    cancella(amb, az, hd, o_id, t)
+    h1, h2 = (amb.bearer(amb.login(az, o_nome, UA_ANDROID)) for _ in range(2))
+    barriera = threading.Barrier(2)
+    esiti: list[Any] = []
+
+    def lancia(h: dict[str, str]) -> None:
+        barriera.wait()
+        esiti.append(hs(amb, t, h))
+
+    fili = [threading.Thread(target=lancia, args=(h,)) for h in (h1, h2)]
+    for f in fili:
+        f.start()
+    for f in fili:
+        f.join(30)
+    assert [e.status_code for e in esiti] == [200, 200], [e.text for e in esiti]
+    assert all(e.json()["device_revoked"] is False for e in esiti)
+    righe = righe_istanza(amb, az, t["istanza"])
+    assert len(righe) == 2 and sum(1 for x in righe if x[1]) == 1
+    attiva = next(x[0] for x in righe if x[1])
+    assert amb.righe(az, "SELECT count(*) FROM session WHERE device_id = %s", attiva) == [(2,)]

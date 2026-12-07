@@ -947,8 +947,13 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | Audit: `dispositivi.account.wipe`, `offline.wipe_delivered`, `offline.wipe_ack`, negazioni `sessione.limitata_negata` (al più una per sessione al minuto per replica); solo codici e UUID | pytest PASS |
 | Concorrenza wipe / primo handshake (barriera, 5 ripetizioni); revoca dopo wipe chiude anche le sessioni limitate | pytest PASS |
 | Revisione indipendente (DEC-26) | 2 importanti, 4 minori: R1 (500 su corpo non valido) corretto; R3, R5 corretti; R2, R4, R6 sotto |
-| W1. Dispositivo già cancellato e confermato non è più cancellabile se riusato con la stessa installazione (vincolo `device_istanza_key` di 0017) | Scelta chiesta al titolare il 2026-12-07; "torna cancellabile" richiede una migrazione |
+| W1. Dispositivo già cancellato e confermato non era più cancellabile se riusato con la stessa installazione (vincolo `device_istanza_key` di 0017) | Risolto con DEC-46, migrazione 0019 (indice unico parziale sulle righe attive; nuova riga al primo handshake dopo la conferma); pytest PASS |
 | W2. Una sessione non ancora legata (prima del suo handshake) non è limitata; lo diventa al primo handshake | Residuo dichiarato |
 | W3. `reason_code` libero entro `^[a-z][a-z_]{2,39}$` (anche nella revoca): meglio un elenco chiuso di motivi | Residuo, da chiudere con W-SEC-012 o M04 |
-| W4. Se la risposta del wipe-ack si perde, il telefono riceve 401 e deve rifare accesso e handshake (`wipe=null`, `device_revoked=true`) | Da gestire nell'app (parte 2 app) |
+| W4. Se la risposta del wipe-ack si perde, il telefono riceve 401 e deve rifare accesso e handshake (`wipe=null`; dal DEC-46 `device_revoked=false`, nuova riga attiva, e la ripetizione del wipe-ack resta 200 idempotente) | Da gestire nell'app (parte 2 app) |
 | Test con broker (`HCM_BROKER_URL`): diffusione del frame wipe fra repliche | NOT_RUN in locale |
+| W5. Revisione indipendente di DEC-46 | OK, nessun bloccante; rilievi bassi sotto |
+| W6. Il wipe-ack ripetuto risponde con la riga confermata dell'installazione anche se la sessione è legata alla riga nuova (nessuna scrittura, nessun accesso fra account) | Scelta voluta per l'idempotenza; da rivedere se si preferisce 409 |
+| W7. Dopo un riuso reale il downgrade di 0019 fallisce di proposito: il rollback richiede una decisione del titolare | Da scrivere nel runbook di rilascio (M12) |
+| W8. Elenco dispositivi con `LIMIT 100` senza paginazione: con molti riusi le righe vecchie possono non comparire | Paginazione con le schermate dell'hub (M04) |
+| W9. Prove mancanti: titolo della riga vecchia presentato sulla riga nuova; concorrenza wipe-ack / primo handshake della nuova sessione | Da aggiungere con W-SEC-012 |
