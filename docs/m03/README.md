@@ -27,7 +27,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
-| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#82 | W-APP-011, W-OFF-003, W-OFF-001 IMPLEMENTED (PR #78-#81); W-OFF-002 IN_REVIEW (PR #82); W-SEC-007, W-SEC-012 NOT_STARTED | W-OFF-002: pytest 8 prove di revoca PASS, Vitest 159 PASS, revisione indipendente (R1-R6 corretti) |
+| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#83 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002 IMPLEMENTED (PR #78-#82); W-SEC-007 parte 1 IN_REVIEW (PR #83); W-SEC-012 NOT_STARTED | W-SEC-007 parte 1: pytest 1103 PASS, revisione indipendente OK (3 rilievi bassi corretti) |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
 ## W-ARC-005 — piano (hcm-plan)
@@ -926,3 +926,13 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | DEC-30 | Realizzata solo in parte: nessun canale di consegna dei pendenti dopo revoca |
 | Rotta di disattivazione dell'azienda (simulata via SQL) e revoca amministrativa del dispositivo | M04 / W-SEC-007 |
 | Reinstallazione dopo dispositivo revocato: nuovo `app_instance_id`, nuovi titoli | Da trattare in W-SEC-007 |
+
+## W-SEC-007 — parte 1 (server): evidenze e residui
+| Voce | Stato |
+|---|---|
+| Migrazione 0018: stato della cancellazione remota su `device` (richiesta, consegna, conferma con esito e numero di attività trattenute), un passo alla volta da NULL a valore anche su un dispositivo revocato; il resto della riga revocata resta congelato | pytest PASS (up/down/up, negativi) |
+| `GET .../accounts/{id}/devices` e `POST .../devices/{id}/revoke` per D/A (chiave `sessioni.ordinari.gestire`, PER-012; solo dispositivi di operatori; A solo dentro il proprio ambito; mai `app_instance_id`); la revoca chiude sessioni e titoli e avvisa i WebSocket | pytest PASS |
+| Revisione indipendente (DEC-26) | OK; R1-R3 bassi corretti |
+| Decisioni del titolare per la parte 2 | DEC-43 (sessioni limitate al solo wipe), DEC-44 (attività non inviate tenute cifrate "da verificare"), DEC-45 (`expo-local-authentication`) |
+| Rotta di wipe, consegna nell'handshake, conferma, app | Parte 2 |
+| Schermate dell'hub per i dispositivi (UI-ADM-03) | M04 |
