@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { addNetworkStateListener } from "expo-network";
 import { AppState } from "react-native";
 
-import { archivioIdentita, archivioInstallazione, archivioSicuro, archivioTitolo } from "./auth/archivio-sicuro";
+import { archivioIdentita, archivioInstallazione, archivioRevocaPendente, archivioSicuro, archivioTitolo } from "./auth/archivio-sicuro";
 import { biometriaSicura } from "./auth/biometria";
 import { GestoreAccesso, type Identita, type StatoSessione } from "./auth/gestore-pura";
 import type { VistaTitolo } from "./auth/titolo-offline-pura";
@@ -52,6 +52,9 @@ const ContestoAzioni = createContext<AzioniSessione | null>(null);
 
 export function FornitoreStato({ children }: { children: ReactNode }) {
   const dbRef = useRef<DatabaseAperto | null>(null);
+  /** Coda corrente: la marcatura di revoca usa la STESSA istanza del giro di invio (attende il giro in volo). */
+  const codaRef = useRef<Coda | null>(null);
+  const ambitoCoda = useRef<Identita | null>(null);
   const gestore: GestoreAccesso = useMemo(
     () =>
       new GestoreAccesso({
@@ -59,11 +62,22 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
         archivio: archivioSicuro,
         identita: archivioIdentita,
         biometria: biometriaSicura,
-        titolo: { archivio: archivioTitolo, installazione: archivioInstallazione, nuovoUuid: randomUUID },
+        titolo: { archivio: archivioTitolo, revocaPendente: archivioRevocaPendente, installazione: archivioInstallazione, nuovoUuid: randomUUID },
         contaPendenti: async (ambito) => {
           const aperto = dbRef.current;
           if (aperto === null) throw new Error("database non pronto");
-          return (await new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore, aperto), ambito, nuovoId: randomUUID }).pendenti()).length;
+          // In attesa e "da verificare": le voci revocate contano come non inviate (il logout resta impedito).
+          return new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore, aperto), ambito, nuovoId: randomUUID }).nonInviate();
+        },
+        suRevoca: async (ambito) => {
+          const aperto = dbRef.current;
+          if (aperto === null) throw new Error("database non pronto");
+          const c = codaRef.current;
+          const stessa = c !== null && ambitoCoda.current?.tenantId === ambito.tenantId && ambitoCoda.current.accountId === ambito.accountId;
+          await (stessa
+            ? c
+            : new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore, aperto), ambito, nuovoId: randomUUID })
+          ).marcaDaVerificare();
         },
       }),
     [],
@@ -115,6 +129,9 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [db, gestore, identita?.tenantId, identita?.accountId],
   );
+
+  codaRef.current = coda;
+  ambitoCoda.current = identita;
 
   let stato: StatoApp;
   if (errore !== null) stato = { fase: "errore", messaggio: errore };

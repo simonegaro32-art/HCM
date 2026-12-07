@@ -19,7 +19,9 @@ export function Coda() {
 
   useEffect(() => {
     if (stato.fase !== "pronta") return;
-    void Promise.all([stato.coda.pendenti(), stato.coda.conflitti()]).then(([p, c]) => setVoci([...p, ...c]));
+    void Promise.all([stato.coda.pendenti(), stato.coda.conflitti(), stato.coda.daVerificare()]).then(([p, c, d]) =>
+      setVoci([...p, ...c, ...d]),
+    );
   }, [stato]);
 
   // V5: con il lavoro offline non valido restano solo i conteggi; il contenuto non si mostra.

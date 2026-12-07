@@ -122,3 +122,10 @@ export function testoNegato(motivo: MotivoNegato): string {
       return "Il lavoro offline non è ancora disponibile: collegati a internet.";
   }
 }
+
+/** Testo in Home con accesso revocato (W-OFF-002, DEC-30): i pendenti restano sul telefono, decide l'amministrativo. */
+export const MSG_REVOCATO =
+  "Accesso revocato: le operazioni non inviate restano sul telefono e saranno verificate dall'amministrativo.";
+
+/** Titolo locale revocato senza `device_revoked` (401, 403, grant non più valido): nessuna colpa del lavoro svolto. */
+export const MSG_LAVORO_OFFLINE_NON_VALIDO = "Lavoro offline non valido: collegati a internet e accedi di nuovo.";

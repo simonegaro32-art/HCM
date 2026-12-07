@@ -1,6 +1,6 @@
 import * as SecureStore from "expo-secure-store";
 
-import type { ArchivioIdentita, ArchivioInstallazione, ArchivioTitolo, Identita } from "./gestore-pura";
+import type { ArchivioIdentita, ArchivioInstallazione, ArchivioRevocaPendente, ArchivioTitolo, Identita } from "./gestore-pura";
 import type { ArchivioRefresh } from "./sessione-pura";
 
 const NOME = "hcm.sessione.refresh.v1";
@@ -39,4 +39,13 @@ const NOME_INSTALLAZIONE = "hcm.installazione.v1";
 export const archivioInstallazione: ArchivioInstallazione = {
   leggi: () => SecureStore.getItemAsync(NOME_INSTALLAZIONE, OPZIONI),
   salva: (v) => SecureStore.setItemAsync(NOME_INSTALLAZIONE, v, OPZIONI),
+};
+
+const chiaveRevoca = (i: Identita) => `hcm.revoca.pendente.v1.${i.tenantId}.${i.accountId}`.replace(/[^A-Za-z0-9._-]/g, "_");
+
+/** Marcatura in sospeso per tenant+account (W-OFF-002): sopravvive al riavvio. */
+export const archivioRevocaPendente: ArchivioRevocaPendente = {
+  leggi: async (i) => (await SecureStore.getItemAsync(chiaveRevoca(i), OPZIONI)) !== null,
+  imposta: (i) => SecureStore.setItemAsync(chiaveRevoca(i), "1", OPZIONI),
+  cancella: (i) => SecureStore.deleteItemAsync(chiaveRevoca(i), OPZIONI),
 };

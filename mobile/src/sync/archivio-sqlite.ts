@@ -52,8 +52,21 @@ export class ArchivioSqlite implements Archivio {
     if (esito.changes !== 1) throw new Error(`ID assente: ${v.id}`);
   }
 
+  async aggiornaSe(v: Voce, statoAtteso: StatoVoce): Promise<boolean> {
+    const esito = await this.db.runAsync(
+      "UPDATE coda_sync SET tentativi = ?, prossimo_tentativo = ?, stato = ?, motivo = ? WHERE id = ? AND stato = ?",
+      [v.tentativi, v.prossimoTentativo, v.stato, v.motivo, v.id, statoAtteso],
+    );
+    return esito.changes === 1;
+  }
+
   async rimuovi(id: string): Promise<void> {
     await this.db.runAsync("DELETE FROM coda_sync WHERE id = ?", [id]);
+  }
+
+  async rimuoviSe(id: string, statoAtteso: StatoVoce): Promise<boolean> {
+    const esito = await this.db.runAsync("DELETE FROM coda_sync WHERE id = ? AND stato = ?", [id, statoAtteso]);
+    return esito.changes === 1;
   }
 }
 
