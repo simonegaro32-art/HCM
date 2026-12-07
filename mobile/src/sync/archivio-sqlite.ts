@@ -1,6 +1,8 @@
 import type { SQLiteDatabase } from "expo-sqlite";
 
-import type { Archivio, StatoVoce, Voce } from "./coda";
+import type { OperazioneAperta } from "../auth/porta-offline-pura";
+import type { Ambito, Archivio, StatoVoce, Voce } from "./coda";
+import type { ArchivioOperazione } from "./operazione-aperta";
 
 interface Riga {
   id: string;
@@ -52,5 +54,52 @@ export class ArchivioSqlite implements Archivio {
 
   async rimuovi(id: string): Promise<void> {
     await this.db.runAsync("DELETE FROM coda_sync WHERE id = ?", [id]);
+  }
+}
+
+interface RigaOperazione {
+  operazione_id: string;
+  aperta_il_server_stimato: number;
+  aperta_con_grant_id: string;
+}
+
+/** Marcatore dell'operazione aperta sul DB cifrato (migrazione 3). */
+export class ArchivioOperazioneSqlite implements ArchivioOperazione {
+  constructor(private readonly db: SQLiteDatabase) {}
+
+  async leggi(a: Ambito): Promise<OperazioneAperta | null> {
+    const r = await this.db.getFirstAsync<RigaOperazione>(
+      "SELECT operazione_id, aperta_il_server_stimato, aperta_con_grant_id FROM operazione_aperta WHERE tenant_id = ? AND account_id = ?",
+      [a.tenantId, a.accountId],
+    );
+    return r === null
+      ? null
+      : { operazioneId: r.operazione_id, apertaIlServerStimato: r.aperta_il_server_stimato, apertaConGrantId: r.aperta_con_grant_id };
+  }
+
+  async salva(a: Ambito, o: OperazioneAperta): Promise<void> {
+    await this.db.runAsync(
+      "INSERT OR REPLACE INTO operazione_aperta (tenant_id, account_id, operazione_id, aperta_il_server_stimato, aperta_con_grant_id) VALUES (?, ?, ?, ?, ?)",
+      [a.tenantId, a.accountId, o.operazioneId, o.apertaIlServerStimato, o.apertaConGrantId],
+    );
+  }
+
+  async rimuovi(a: Ambito): Promise<void> {
+    await this.db.runAsync("DELETE FROM operazione_aperta WHERE tenant_id = ? AND account_id = ?", [a.tenantId, a.accountId]);
+  }
+
+  /** Una sola transazione SQLite: la voce e il marcatore si scrivono insieme o per niente. */
+  async apriConVoce(a: Ambito, o: OperazioneAperta, voce: Voce, voci: Archivio): Promise<void> {
+    await this.db.withTransactionAsync(async () => {
+      await voci.inserisci(voce);
+      await this.salva(a, o);
+    });
+  }
+
+  async chiudiConVoce(a: Ambito, voce: Voce, voci: Archivio): Promise<void> {
+    await this.db.withTransactionAsync(async () => {
+      await voci.inserisci(voce);
+      await this.rimuovi(a);
+    });
   }
 }

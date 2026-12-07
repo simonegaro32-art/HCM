@@ -12,6 +12,7 @@
  * - Corse: un contatore di generazione cresce a ogni cambio di sessione (401, logout, chiusura locale, login);
  *   dopo ogni attesa asincrona non si scrive lo stato se la generazione o la fase attesa sono cambiate.
  */
+import type { VistaPorta } from "./porta-offline-pura";
 import { type Biometria, type Istante, serveSblocco } from "./biometria-pura";
 import { SessioneMobile, type ArchivioRefresh } from "./sessione-pura";
 import {
@@ -20,6 +21,7 @@ import {
   scartaGrant,
   leggiRisposta,
   leggiSalvato,
+  oraStimata,
   revoca,
   valutaTitolo,
   type TitoloLocale,
@@ -122,6 +124,10 @@ export class GestoreAccesso {
   /** 403 dall'handshake (D/A, o altra installazione): nessun titolo e nessuna nuova richiesta in questa sessione. */
   private titoloNonDisponibile = false;
   private handshakeInCorso: Promise<void> | null = null;
+  /** `true` solo dopo un handshake riuscito nella connessione corrente (W-OFF-001, V4). */
+  private handshakeOk = false;
+  /** Cresce a ogni caduta di connessione: un handshake nato prima non può riabilitare l'invio. */
+  private connessione = 0;
   private scritture: Promise<void> = Promise.resolve();
 
   constructor(private readonly o: OpzioniGestore) {
@@ -158,6 +164,7 @@ export class GestoreAccesso {
   /** Il server ha rifiutato il refresh (401): si svuota tutto tranne la coda e si torna all'Accesso. */
   private suScaduta(): void {
     this.generazione += 1;
+    this.handshakeOk = false;
     const precedente = this.identitaCorrente;
     this.identitaCorrente = null;
     this.challenge = null;
@@ -269,6 +276,7 @@ export class GestoreAccesso {
   /** Dimentica la sessione sul dispositivo (non la revoca sul server, non tocca la coda). */
   private async chiudiLocalmente(): Promise<void> {
     this.generazione += 1;
+    this.handshakeOk = false;
     const precedente = this.identitaCorrente;
     this.identitaCorrente = null;
     this.challenge = null;
@@ -400,6 +408,7 @@ export class GestoreAccesso {
   /** Solo qui il ticket entra in memoria e il refresh nell'archivio sicuro; poi si legge l'identità da GET /me. */
   private async completa(ticket: string, refreshToken: string, errore: string): Promise<void> {
     this.generazione += 1; // nuovo login: ogni operazione asincrona precedente è superata
+    this.handshakeOk = false;
     const g = this.generazione;
     try {
       await this.sessione.avvia({ ticket, refresh_token: refreshToken });
@@ -487,6 +496,41 @@ export class GestoreAccesso {
     return valutaTitolo(this.titoloLocale, this.istanti());
   }
 
+  /** Vista per la porta del lavoro offline (W-OFF-001). */
+  vistaPorta(): VistaPorta {
+    return { stato: this.titolo.stato, titolo: this.titoloNonDisponibile ? null : this.titoloLocale };
+  }
+
+  istantiCorrenti() {
+    return this.istanti();
+  }
+
+  /** Ora del server stimata adesso, o `null` senza titolo. */
+  oraServerStimata(): number | null {
+    return this.titoloLocale === null ? null : oraStimata(this.titoloLocale, this.istanti());
+  }
+
+  /** Grant da registrare all'apertura di un'operazione: lo stesso che si presenta al server. */
+  grantCorrente(): string | null {
+    return grantDaPresentare(this.titoloLocale, this.istanti());
+  }
+
+  /** `true` se, nella connessione corrente, un handshake è andato a buon fine. */
+  get handshakeRiuscito(): boolean {
+    return this.handshakeOk;
+  }
+
+  /** La connessione è caduta: servirà un nuovo handshake riuscito prima di ogni invio. */
+  suReteAssente(): void {
+    this.connessione += 1;
+    this.handshakeOk = false;
+  }
+
+  /** Attende l'eventuale handshake in corso (non ne avvia uno). */
+  async attendiHandshakeInCorso(): Promise<void> {
+    await this.handshakeInCorso;
+  }
+
   private notificaTitolo(): void {
     const s = this.stato;
     if (s.fase === "attiva") this.imposta({ ...s }); // stessa sessione: solo per far rileggere `titolo`
@@ -544,7 +588,10 @@ export class GestoreAccesso {
    * cambiata) non si scrive nulla.
    */
   handshake(): Promise<void> {
-    if (this.o.titolo === undefined || this.titoloNonDisponibile) return Promise.resolve();
+    if (this.o.titolo === undefined || this.titoloNonDisponibile) {
+      this.handshakeOk = false;
+      return Promise.resolve();
+    }
     this.handshakeInCorso ??= this.eseguiHandshake().finally(() => {
       this.handshakeInCorso = null;
     });
@@ -560,10 +607,12 @@ export class GestoreAccesso {
   }
 
   private async eseguiHandshake(): Promise<void> {
+    this.handshakeOk = false; // prima di ogni uscita anticipata: si riconquista solo con un esito positivo
     const t = this.o.titolo;
     const identita = this.identitaCorrente;
     if (t === undefined || identita === null || this.stato.fase !== "attiva") return;
     const g = this.generazione;
+    const c = this.connessione;
     let r: Response;
     let presentato: string | null;
     try {
@@ -608,7 +657,10 @@ export class GestoreAccesso {
     if (risposta === null || g !== this.generazione) return;
     const ora = this.istanti();
     const nuovo = applicaHandshake(this.titoloLocale, risposta, ora, presentato !== null);
-    await this.scrivi(g, identita, nuovo);
+    const applicato = await this.scrivi(g, identita, nuovo);
+    // Solo se il titolo è davvero stato salvato e applicato, nella stessa sessione e senza cadute di rete.
+    if (applicato && g === this.generazione && c === this.connessione) this.handshakeOk = true;
+    this.notificaTitolo();
   }
 
   /** Il server rifiuta la sessione anche dopo un rinnovo riuscito: stessa uscita del 401 sul rinnovo. */
@@ -620,17 +672,18 @@ export class GestoreAccesso {
   }
 
   /** Scrittura serializzata: se nel frattempo la sessione è cambiata non si scrive (né in memoria né su disco). */
-  private scrivi(g: number, identita: Identita, nuovo: TitoloLocale | null): Promise<void> {
+  private async scrivi(g: number, identita: Identita, nuovo: TitoloLocale | null): Promise<boolean> {
     const t = this.o.titolo;
-    if (t === undefined) return Promise.resolve();
+    if (t === undefined) return false;
     const lavoro = this.scritture.then(async () => {
-      if (g !== this.generazione) return;
+      if (g !== this.generazione) return false;
       if (nuovo !== null) await t.archivio.salva(identita, JSON.stringify(nuovo));
-      if (g !== this.generazione) return; // 401/logout durante il salvataggio: ci pensa azzeraTitolo
+      if (g !== this.generazione) return false; // 401/logout durante il salvataggio: ci pensa azzeraTitolo
       this.titoloLocale = nuovo;
       this.notificaTitolo();
+      return true;
     });
-    this.scritture = lavoro.catch(() => undefined);
-    return this.scritture;
+    this.scritture = lavoro.then(() => undefined, () => undefined);
+    return lavoro.catch(() => false); // salvataggio fallito: titolo non applicato
   }
 }

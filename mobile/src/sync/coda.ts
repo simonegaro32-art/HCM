@@ -18,6 +18,18 @@
  *   alla migrazione 2).
  */
 
+import {
+  puoOperare,
+  puoInviare,
+  type DecisionePorta,
+  type MotivoNegato,
+  type OperazioneAperta,
+  type TipoAzione,
+  type VistaPorta,
+} from "../auth/porta-offline-pura";
+import type { Istanti } from "../auth/titolo-offline-pura";
+import type { ArchivioOperazione } from "./operazione-aperta";
+
 /** Account autenticato a cui la coda è legata. */
 export interface Ambito {
   readonly tenantId: string;
@@ -69,8 +81,31 @@ export interface Trasporto {
   invia(voci: readonly VoceInviata[]): Promise<readonly Esito[]>;
 }
 
+/**
+ * Porta del lavoro offline (W-OFF-001): ogni accodamento e ogni invio passano da qui. Obbligatoria.
+ * `grantId` è il grant da registrare all'apertura di un'operazione.
+ */
+export interface Porta {
+  vista(): VistaPorta;
+  istanti(): Istanti;
+  /** Ora del server stimata (ms epoch) e grant corrente, per l'apertura. */
+  oraServerStimata(): number | null;
+  grantId(): string | null;
+  /** `true` solo dopo un handshake riuscito nella stessa connessione (V4). */
+  handshakeRiuscito(): boolean;
+  readonly operazioni: ArchivioOperazione;
+}
+
+/** Azione negata dalla porta: nulla è stato accodato né cancellato. */
+export class AzioneNegata extends Error {
+  constructor(readonly motivo: MotivoNegato) {
+    super(`azione negata: ${motivo}`);
+  }
+}
+
 export interface Opzioni {
   readonly archivio: Archivio;
+  readonly porta: Porta;
   readonly ambito: Ambito;
   readonly nuovoId: () => string;
   readonly ora?: () => number;
@@ -85,9 +120,11 @@ export interface Resoconto {
   readonly conflitti: number;
   readonly daRitentare: number;
   readonly erroreRete: boolean;
+  /** `true`: nessun invio perché manca un handshake riuscito (V4); la coda è intatta. */
+  readonly bloccato: boolean;
 }
 
-const VUOTO: Resoconto = { inviate: 0, confermate: 0, conflitti: 0, daRitentare: 0, erroreRete: false };
+const VUOTO: Resoconto = { inviate: 0, confermate: 0, conflitti: 0, daRitentare: 0, erroreRete: false, bloccato: false };
 
 export class Coda {
   private readonly archivio: Archivio;
@@ -97,10 +134,13 @@ export class Coda {
   private readonly lotto: number;
   private readonly attesaBaseMs: number;
   private readonly attesaMassimaMs: number;
+  private readonly porta: Porta;
   private inCorso = false;
+  private serie: Promise<unknown> = Promise.resolve();
 
   constructor(opzioni: Opzioni) {
     this.archivio = opzioni.archivio;
+    this.porta = opzioni.porta;
     this.ambito = opzioni.ambito;
     this.nuovoId = opzioni.nuovoId;
     this.ora = opzioni.ora ?? Date.now;
@@ -110,12 +150,81 @@ export class Coda {
     if (this.lotto < 1) throw new Error("lotto deve essere almeno 1");
   }
 
-  async accoda(tipo: string, dati: unknown): Promise<string> {
+  /** Esegue le azioni della porta una alla volta (apri/chiudi/evento non si sovrappongono). */
+  private inSerie<T>(lavoro: () => Promise<T>): Promise<T> {
+    const r = this.serie.then(lavoro, lavoro);
+    this.serie = r.catch(() => undefined);
+    return r;
+  }
+
+  private async decidi(tipo: TipoAzione): Promise<{ decisione: DecisionePorta; aperta: OperazioneAperta | null }> {
+    const aperta = await this.porta.operazioni.leggi(this.ambito);
+    return { decisione: puoOperare(this.porta.vista(), aperta, tipo, this.porta.istanti()), aperta };
+  }
+
+  /** L'operazione aperta dell'account (marcatore locale), o `null`. */
+  operazioneAperta(): Promise<OperazioneAperta | null> {
+    return this.porta.operazioni.leggi(this.ambito);
+  }
+
+  /** Accoda un evento. Passa dalla porta: con titolo non valido lancia `AzioneNegata`. */
+  accoda(tipo: string, dati: unknown): Promise<string> {
+    return this.inSerie(async () => {
+      const { decisione } = await this.decidi("evento");
+      if (decisione.esito !== "consenti") throw new AzioneNegata(decisione.esito === "nega" ? decisione.motivo : "scaduto");
+      return this.inserisci(tipo, dati);
+    });
+  }
+
+  /** Apre l'operazione (una sola per account): accoda "operazione_apri" e salva il marcatore. */
+  apriOperazione(): Promise<string> {
+    return this.inSerie(async () => {
+      const { decisione } = await this.decidi("apri");
+      if (decisione.esito !== "consenti") throw new AzioneNegata(decisione.esito === "nega" ? decisione.motivo : "scaduto");
+      const grantId = this.porta.grantId();
+      const server = this.porta.oraServerStimata();
+      if (grantId === null || server === null) throw new AzioneNegata("grant_mancante");
+      const operazioneId = this.nuovoId();
+      // Voce e marcatore in un'unica transazione: o entrambi o nessuno (niente voce orfana, niente doppia apertura).
+      const voce = this.creaVoce("operazione_apri", { operazione_id: operazioneId, grant_id: grantId });
+      await this.porta.operazioni.apriConVoce(
+        this.ambito,
+        { operazioneId, apertaIlServerStimato: server, apertaConGrantId: grantId },
+        voce,
+        this.archivio,
+      );
+      return operazioneId;
+    });
+  }
+
+  /**
+   * Chiude l'operazione aperta. Dopo la scadenza (solo_chiusura) il payload porta `dopo_scadenza: true`; in ogni
+   * caso riporta il grant usato all'apertura. Negata: il marcatore resta (l'operazione è "da verificare").
+   */
+  chiudiOperazione(): Promise<string> {
+    return this.inSerie(async () => {
+      const { decisione, aperta } = await this.decidi("chiudi");
+      if (decisione.esito === "nega" || aperta === null) throw new AzioneNegata(decisione.esito === "nega" ? decisione.motivo : "nessuna_operazione");
+      const dati: Record<string, unknown> = { operazione_id: aperta.operazioneId, grant_id: aperta.apertaConGrantId };
+      if (decisione.esito === "solo_chiusura") dati["dopo_scadenza"] = true;
+      const voce = this.creaVoce("operazione_chiudi", dati);
+      await this.porta.operazioni.chiudiConVoce(this.ambito, voce, this.archivio);
+      return voce.id;
+    });
+  }
+
+  private async inserisci(tipo: string, dati: unknown): Promise<string> {
+    const voce = this.creaVoce(tipo, dati);
+    await this.archivio.inserisci(voce);
+    return voce.id;
+  }
+
+  private creaVoce(tipo: string, dati: unknown): Voce {
     if (tipo.trim() === "") throw new Error("tipo obbligatorio");
     const serializzati = JSON.stringify(dati);
     if (serializzati === undefined) throw new Error("dati non serializzabili");
     const adesso = this.ora();
-    const voce: Voce = {
+    return {
       id: this.nuovoId(),
       tenantId: this.ambito.tenantId,
       accountId: this.ambito.accountId,
@@ -127,8 +236,6 @@ export class Coda {
       stato: "in_attesa",
       motivo: null,
     };
-    await this.archivio.inserisci(voce);
-    return voce.id;
   }
 
   /** Voci dell'account autenticato: l'unica porta di lettura verso l'interfaccia e il trasporto. */
@@ -148,6 +255,8 @@ export class Coda {
 
   /** Un giro di invio. Chiamate sovrapposte non inviano due volte le stesse voci. */
   async sincronizza(trasporto: Trasporto): Promise<Resoconto> {
+    // V4: nessun invio senza handshake riuscito nella stessa connessione (e senza revoca). La coda non si tocca.
+    if (!puoInviare(this.porta.handshakeRiuscito(), this.porta.vista())) return { ...VUOTO, bloccato: true };
     if (this.inCorso) return VUOTO;
     this.inCorso = true;
     try {
@@ -181,7 +290,7 @@ export class Coda {
       );
     } catch {
       for (const voce of pronte) await this.rinvia(voce, adesso);
-      return { ...VUOTO, inviate: pronte.length, daRitentare: pronte.length, erroreRete: true };
+      return { ...VUOTO, inviate: pronte.length, daRitentare: pronte.length, erroreRete: true, bloccato: false };
     }
 
     const perId = new Map<string, Esito>();
@@ -204,7 +313,7 @@ export class Coda {
         conflitti += 1;
       }
     }
-    return { inviate: pronte.length, confermate, conflitti, daRitentare, erroreRete: false };
+    return { inviate: pronte.length, confermate, conflitti, daRitentare, erroreRete: false, bloccato: false };
   }
 }
 

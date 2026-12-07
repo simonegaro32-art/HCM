@@ -16,4 +16,13 @@ export const MIGRAZIONI: readonly string[] = [
   `ALTER TABLE coda_sync ADD COLUMN tenant_id TEXT;
    ALTER TABLE coda_sync ADD COLUMN account_id TEXT;
    CREATE INDEX coda_sync_account ON coda_sync (tenant_id, account_id, creata, id);`,
+  // Migrazione 3 (W-OFF-001): marcatore dell'operazione aperta, al massimo una per account. Sopravvive al riavvio.
+  `CREATE TABLE operazione_aperta (
+     tenant_id TEXT NOT NULL,
+     account_id TEXT NOT NULL,
+     operazione_id TEXT NOT NULL,
+     aperta_il_server_stimato INTEGER NOT NULL,
+     aperta_con_grant_id TEXT NOT NULL,
+     PRIMARY KEY (tenant_id, account_id)
+   );`,
 ];
