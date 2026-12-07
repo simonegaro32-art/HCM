@@ -913,7 +913,7 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | Operazione aperta (segnaposto della visita, migrazione locale 3): una per account, atomica con la voce in coda (transazione SQLite), sopravvive al riavvio | Vitest PASS (archivio in memoria); SQLite reale solo su emulatore |
 | Coda protetta: cifrata e per account (W-APP-011); con titolo non valido si vedono solo i conteggi; nessun invio senza handshake riuscito e titolo salvato | Vitest PASS |
 | Revisione indipendente (DEC-26): 3 importanti, 5 minori | Corretti con test |
-| Valori provvisori da confermare col titolare | V1 nuova operazione solo con titolo valido anche online; V2 chiusura entro 2 h dalla scadenza (scheda inviata al titolare); V3 con revoca la chiusura è negata e l'operazione resta "da verificare"; V4 nessun invio senza handshake riuscito; V5 coda solo conteggi con titolo non valido |
+| Valori provvisori da confermare col titolare | V1 nuova operazione solo con titolo valido anche online; V2 chiusura entro 2 h dalla scadenza (**DEC-41**, confermato dal titolare); V3 con revoca la chiusura è negata e l'operazione resta "da verificare"; V4 nessun invio senza handshake riuscito; V5 coda solo conteggi con titolo non valido |
 | Visita reale, ricezione e revisione amministrativa dei pendenti "dopo scadenza", blocco dei dati scaricati in cache | M06 |
 | Canale di consegna dei pendenti dopo una revoca (V6, API-018 TBD) | Da decidere col titolare con W-SEC-007 / M06 |
 
@@ -922,7 +922,7 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 |---|---|
 | Server: 8 prove di revoca alla riconnessione (sessione revocata, account sospeso, permessi ridotti, cambio password, sede tolta, dispositivo revocato, azienda disattivata da fixture, cross-tenant): handshake rifiutato o titolo `revocato`, nessun titolo nuovo, dati server intatti (solo colonne di revoca da NULL a un motivo) | pytest PASS |
 | App: handshake prima di ogni invio; revoca applicata alla riconnessione; voci mai cancellate; scritture della coda condizionate allo stato; marcatura in sospeso persistente | Vitest PASS |
-| Regola provvisoria "opzione A" (scheda al titolare): il telefono marca `da_verificare` solo con `device_revoked`; con 401/403/titolo revocato le voci restano in attesa e partono dopo un nuovo accesso valido; la classificazione "da verificare" delle revoche vere la fa il server alla ricezione | Da confermare; canale di ricezione e revisione amministrativa: M06 (V6) |
+| Regola "opzione A" (**DEC-42**, scelta del titolare 2026-12-07): il telefono marca `da_verificare` solo con `device_revoked`; con 401/403/titolo revocato le voci restano in attesa e partono dopo un nuovo accesso valido; la classificazione "da verificare" delle revoche vere la fa il server alla ricezione | Approvata; canale di ricezione e revisione amministrativa: M06 (V6) |
 | DEC-30 | Realizzata solo in parte: nessun canale di consegna dei pendenti dopo revoca |
 | Rotta di disattivazione dell'azienda (simulata via SQL) e revoca amministrativa del dispositivo | M04 / W-SEC-007 |
 | Reinstallazione dopo dispositivo revocato: nuovo `app_instance_id`, nuovi titoli | Da trattare in W-SEC-007 |

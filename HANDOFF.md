@@ -2,7 +2,7 @@
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
 Ultimo aggiornamento: 2026-12-07 (Roma), sessione cloud Claude Code (M03: W-OFF-001 unita in PR #81, W-OFF-002 in PR).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…40). Record di M01: `docs/m01/README.md`.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…42). Record di M01: `docs/m01/README.md`.
 
 ```yaml
 work_key: W-OFF-002             # ondata 5 di M03
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Unire la PR di W-OFF-002 con ci-ok verde (regola provvisoria opzione A: scheda al titolare); poi W-SEC-007 (protezione locale e cancellazione remota) e W-SEC-012."
+next_action: "Unire la PR di W-OFF-002 con ci-ok verde (regola DEC-42); poi W-SEC-007 (protezione locale e cancellazione remota) e W-SEC-012."
 ```
 
 ## Stato M01
