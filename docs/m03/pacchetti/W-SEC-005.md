@@ -14,11 +14,11 @@ REQ-SEC-005, CA-SEC-005-01, TV-SEC-005 (HCM-14:480), HCM-04 SV-11. Scelta del ti
 - Adattatore email solo finto (DEC-27): `backend/src/hcm_backend/posta.py`, nessuna rete; token solo nel frammento del link dentro il messaggio, mai in log, audit o risposte.
 - Migrazione 0013 (colonne email su `account`, sfide `recovery`/`email_verification`, contatori e regola di alert nuovi) con analisi di rollback nel docstring: al downgrade le email verificate si perdono.
 
-### Valori PROVVISORI (TBD-22, da confermare prima del PASS)
+### Valori (confermati da DEC-52 e DEC-54)
 | Valore | Scelta provvisoria |
 |---|---|
 | Durata del link (recupero e verifica) | 30 minuti |
-| Invii di link per account | 3 all'ora |
+| Invii di link per account | Recupero: nessun tetto (DEC-52); verifica email: 3 all'ora |
 | Recupero con TOTP attivo | Serve anche il codice TOTP (opzione B); chi ha perso il TOTP passa dal reset di D/A |
 | Email unica per azienda | Sugli account non disattivati (DAT-TBD-01 resta al titolare) |
 
@@ -42,7 +42,7 @@ Al massimo PASS parziale di TV-SEC-005 finché i valori provvisori non sono conf
 | Recupero dell'ultimo account di Direzione | HCM-08:84; HCM-04:202, da formalizzare prima del rilascio |
 | Schermate del recupero (hub e app) | W-HUB-016 / W-APP-011 |
 | Tempi dell'avvio non identici fra i rami | Il ramo idoneo fa qualche istruzione SQL in più (contatore, annullamento, INSERT). Stato, corpo, intestazioni e soglia del 429 sono uguali (provato); i tempi non sono misurati. Rischio accettato in M03, attenuato dalla limitazione |
-| Disturbo del recupero altrui | Chi conosce codice azienda ed email può consumare i 3 invii l'ora e annullare il link legittimo (risposta sempre 202). Coerente con «come il login»; da rivedere con i valori TBD-22 |
+| Disturbo del recupero altrui | Chi conosce codice azienda ed email può chiedere più link e annullare quello legittimo (risposta sempre 202); frenato solo dal limite dell'avvio, come il login. Rischio accettato dal titolare (DEC-52) |
 | Guardia AST sul contesto | `recupero.py` può aprire un contesto da azienda in tutte le sue funzioni, non solo in `avvia` e in quelle che leggono il token: da restringere a un elenco `(file, funzione)` |
 | `auth_email_imposta` | Filtra solo gli account disattivati; lo stato `attivo` lo controlla il chiamante (`_leggi_link`). Barriera in più nel DB da valutare |
 | Privilegi a colonne su `account` (0013) | Ogni colonna futura richiede un GRANT esplicito al runtime: non tornare al GRANT di tabella |

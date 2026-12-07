@@ -170,6 +170,11 @@ def test_avvio_sempre_202_uguale_e_email_solo_agli_idonei(pulito: Rec) -> None:
     assert rec.avvia(f"  {_codice(alfa).upper()} ", f" {email.upper()} ").status_code == 202
     assert len(rec.messaggi(email, "recupero")) == 2
 
+    # DEC-52: nessun tetto di invii per account (prima erano 3 l'ora); il quarto invio parte.
+    assert rec.avvia(_codice(alfa), email).status_code == 202
+    assert rec.avvia(_codice(alfa), email).status_code == 202
+    assert len(rec.messaggi(email, "recupero")) == 4
+
 
 def test_nessuna_email_ne_token_in_audit(pulito: Rec, az: Azienda) -> None:
     rec = pulito

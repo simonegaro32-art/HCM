@@ -37,3 +37,14 @@ def test_old_parameters_flagged_for_rehash() -> None:
     assert pw.verifica(vecchio, PROVA), "il vecchio hash resta valido: nessun utente bloccato"
     assert pw.da_aggiornare(vecchio)
     assert not pw.da_aggiornare(pw.calcola_hash(PROVA))
+
+
+def test_temporanea_di_8_caratteri_solo_col_suo_hash() -> None:
+    """DEC-53: 8 caratteri ammessi solo per la password temporanea generata; la politica delle password
+    scelte resta 12-1024."""
+    temporanea = "Ab3dEf7h"
+    assert pw.verifica(pw.calcola_hash_temporanea(temporanea), temporanea)
+    with pytest.raises(pw.PasswordNonAmmessa):
+        pw.calcola_hash_temporanea(temporanea[:7])
+    with pytest.raises(pw.PasswordNonAmmessa):
+        pw.calcola_hash(temporanea)

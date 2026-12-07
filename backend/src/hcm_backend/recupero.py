@@ -78,7 +78,7 @@ from hcm_backend.realtime import Sessione
 from hcm_backend.sessioni import Client
 
 VALIDITA_LINK = timedelta(minutes=30)  # recupero e verifica (TBD-22 provvisorio)
-INVII_MASSIMI = 3  # invii di link per account all'ora (provvisorio)
+INVII_MASSIMI = 3  # invii di link di verifica email per account all'ora (il recupero non ha tetto, DEC-52)
 INVII_FINESTRA = timedelta(hours=1)
 
 A_AVVIO = "auth.recovery_start"
@@ -415,9 +415,8 @@ class ServizioRecupero:
                     motivo = "email_sconosciuta"
                 elif str(riga[1]) != "attivo":
                     motivo, bersaglio = "account_non_idoneo", riga[0]
-                elif not await self._consuma_invio(conn, tenant_id, riga[0], adesso):
-                    motivo, bersaglio = "troppi_tentativi", riga[0]
                 else:  # c'e una riga: l'email e quella normalizzata
+                    # DEC-52: nessun tetto di invii per account; resta il limite dell'avvio (`prenota`).
                     pendente = await self._emetti_recupero(
                         conn, tenant_id, riga[0], int(riga[2]), str(riga[3]), email_n or "", adesso
                     )

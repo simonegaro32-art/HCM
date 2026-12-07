@@ -161,7 +161,7 @@ def test_sv09_creazione_con_password_temporanea(env: Env, capsys: pytest.Capture
     assert r.status_code == 201
     corpo = r.json()
     password = corpo["password_temporanea"]
-    assert len(password) >= 16 and not set(password) & set("IlO01")
+    assert len(password) == 8 and not set(password) & set("IlO01")
     assert corpo["temp_expires_at"].startswith("2030-01-10T08:00:00"), "72 ore (TBD-22 provvisorio)"
     assert r.headers["cache-control"] == "no-store"
     nuovo = uuid.UUID(corpo["account"]["id"])

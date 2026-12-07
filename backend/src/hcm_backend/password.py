@@ -26,6 +26,7 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from hcm_backend.password_comuni import PASSWORD_COMUNI
 
 LUNGHEZZA_MINIMA = 12
+LUNGHEZZA_TEMPORANEA = 8  # solo password temporanee generate dal sistema (DEC-53)
 LUNGHEZZA_MASSIMA = 1024  # oltre, il calcolo diventa un vettore di negazione del servizio
 _HASHER = PasswordHasher(type=Type.ID)
 _NON_ALFANUMERICI = re.compile(r"[\W_]+")
@@ -62,6 +63,16 @@ def calcola_hash(password: str, hasher: PasswordHasher = _HASHER) -> str:
     normale = normalizza(password)
     if not LUNGHEZZA_MINIMA <= len(normale) <= LUNGHEZZA_MASSIMA:
         raise PasswordNonAmmessa(f"lunghezza ammessa {LUNGHEZZA_MINIMA}-{LUNGHEZZA_MASSIMA} caratteri")
+    return hasher.hash(normale)
+
+
+def calcola_hash_temporanea(password: str, hasher: PasswordHasher = _HASHER) -> str:
+    """Hash della password temporanea generata dal sistema (DEC-53): casuale, 8 caratteri, monouso con
+    cambio obbligatorio e scadenza. Fuori dalla politica delle password scelte (`LUNGHEZZA_MINIMA`), che
+    vale per ogni altra password; il login non la ricalcola mai (si ricalcola solo senza cambio obbligato)."""
+    normale = normalizza(password)
+    if not LUNGHEZZA_TEMPORANEA <= len(normale) <= LUNGHEZZA_MASSIMA:
+        raise PasswordNonAmmessa(f"lunghezza ammessa {LUNGHEZZA_TEMPORANEA}-{LUNGHEZZA_MASSIMA} caratteri")
     return hasher.hash(normale)
 
 
