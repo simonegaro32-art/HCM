@@ -36,7 +36,7 @@ def test_reset_matrice_ruoli_e_stato_sospeso_resta_sospeso(env: Env) -> None:
     r = env.client.post(url, headers={**hd, **env.se(az, op)})
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     corpo = r.json()
-    assert len(corpo["password_temporanea"]) >= 16 and corpo["account"]["status"] == "attivo"
+    assert len(corpo["password_temporanea"]) == 8 and corpo["account"]["status"] == "attivo"
     dopo = env.stato(az, op)
     assert dopo[1] == prima[1] + 1 and dopo[2] == prima[2] + 1, "versione e auth_revision avanzano"
     cred = riga(

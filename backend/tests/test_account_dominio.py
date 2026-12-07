@@ -168,7 +168,7 @@ def test_password_temporanea_alfabeto_e_lunghezza() -> None:
     generate = {account.genera_password_temporanea() for _ in range(50)}
     assert len(generate) == 50, "casuali"
     for p in generate:
-        assert len(p) >= 16
+        assert len(p) == 8  # DEC-53
         assert not set(p) & set("IlO01"), "nessun carattere ambiguo"
         assert re.fullmatch(r"[A-Za-z2-9]+", p)
 

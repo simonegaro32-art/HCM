@@ -20,7 +20,7 @@ Identita e tenant: il tenant del percorso si confronta con l'identita, il contes
 `contesto.transazione_async` con la sessione. Ruolo, stato e ambiti dell'attore si rileggono dal database a
 ogni richiesta (`identita.carica_attore`): una sospensione ha effetto subito.
 
-Password temporanea (TBD-22 provvisorio): generata con `secrets`, 20 caratteri senza ambigui, hash Argon2id,
+Password temporanea (DEC-53): generata con `secrets`, 8 caratteri senza ambigui, hash Argon2id,
 valida 72 ore; mostrata una sola volta nella risposta di creazione, mai in log, eccezioni, audit o storico.
 Nessun invito automatico (REQ-SEC-002).
 """
@@ -53,7 +53,7 @@ from hcm_backend.realtime import Sessione
 
 # TBD-22 provvisorio: validita della password temporanea (HCM-04 TBD-22, API-TBD-02), da confermare.
 VALIDITA_PASSWORD_TEMPORANEA = timedelta(hours=72)
-LUNGHEZZA_PASSWORD_TEMPORANEA = 20
+LUNGHEZZA_PASSWORD_TEMPORANEA = password.LUNGHEZZA_TEMPORANEA  # DEC-53
 # Senza caratteri ambigui (I, l, O, 0, 1): la password si detta o si copia a mano.
 ALFABETO_PASSWORD_TEMPORANEA = "".join(
     c for c in string.ascii_uppercase + string.ascii_lowercase + string.digits if c not in "IlO01"
@@ -757,7 +757,7 @@ class ServizioAccount:
                 )
             if not self._chiave_consentita(attore, dati.role_code, sedi):
                 raise self._nega(None, sedi, "permesso_negato")
-            hash_password = await asyncio.to_thread(password.calcola_hash, in_chiaro)
+            hash_password = await asyncio.to_thread(password.calcola_hash_temporanea, in_chiaro)
             p = {"t": attore.tenant_id, "id": nuovo, "now": adesso, "actor": attore.account_id}
             try:
                 await conn.execute(
@@ -1128,7 +1128,8 @@ class ServizioAccount:
         in_chiaro = genera_password_temporanea()
         adesso = self.orologio()
         scade = adesso + VALIDITA_PASSWORD_TEMPORANEA
-        hash_password = await asyncio.to_thread(password.calcola_hash, in_chiaro)  # fuori dalla transazione
+        # fuori dalla transazione
+        hash_password = await asyncio.to_thread(password.calcola_hash_temporanea, in_chiaro)
         async with (
             self._negazioni(sessione, "reset_password"),
             contesto.transazione_async(self.engine, sessione) as conn,
