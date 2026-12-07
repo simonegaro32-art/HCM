@@ -27,7 +27,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
-| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#83 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002 IMPLEMENTED (PR #78-#82); W-SEC-007 parte 1 IMPLEMENTED (PR #83), parte 2 server IN_REVIEW; W-SEC-012 NOT_STARTED | W-SEC-007 parte 1: pytest 1103 PASS; parte 2 server: pytest 1138 PASS, revisione indipendente con 2 rilievi importanti (uno corretto, uno al titolare) |
+| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#83 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002 IMPLEMENTED (PR #78-#82); W-SEC-007 parte 1 e 2 server IMPLEMENTED (PR #83-#85), parte app IN_REVIEW; W-SEC-012 NOT_STARTED | W-SEC-007 parte 1: pytest 1103 PASS; parte 2 server: pytest 1138 PASS, revisione indipendente con 2 rilievi importanti (uno corretto, uno al titolare) |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
 ## W-ARC-005 — piano (hcm-plan)
@@ -957,3 +957,17 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | W7. Dopo un riuso reale il downgrade di 0019 fallisce di proposito: il rollback richiede una decisione del titolare | Da scrivere nel runbook di rilascio (M12) |
 | W8. Elenco dispositivi con `LIMIT 100` senza paginazione: con molti riusi le righe vecchie possono non comparire | Paginazione con le schermate dell'hub (M04) |
 | W9. Prove mancanti: titolo della riga vecchia presentato sulla riga nuova; concorrenza wipe-ack / primo handshake della nuova sessione | Da aggiungere con W-SEC-012 |
+
+## W-SEC-007 — parte app: evidenze e residui
+| Voce | Stato |
+|---|---|
+| Esecutore del wipe (DEC-44, DEC-47): voci non inviate marcate `da_verificare` e tenute cifrate, anche quelle in conflitto (regola unica `contaNelWipe`); cancellati titoli offline e marcature di revoca di tutti gli account del telefono (indice `hcm.ambiti.v1`), operazione aperta e preferenze; conservati `app_instance_id` e chiave del DB; ack `completo`/`parziale_pendenti` con ritentativi (1 s, 3 s); credenziali cancellate solo dopo l'ack o un 401 | Vitest PASS |
+| Ripresa: flag persistente `in_corso` / `da_confermare` / `ack_perso`; lettura del flag in errore = `in_corso` (fail closed); `ack_perso` si chiude al primo handshake riuscito con `wipe=null` (anche con `device_revoked=false`, DEC-46) e non vale mai come pulizia già fatta | Vitest PASS |
+| 403 `dispositivo_in_cancellazione` su qualsiasi rotta → handshake e wipe; frame WS `device_wipe_requested` → rinnovo + handshake senza logout | Vitest PASS (client WS non ancora presente nell'app) |
+| Blocco schermo con `expo-local-authentication` 58.0.3 (DEC-45), registrata in `project/dependencies.toml` | Vitest PASS; registro, licenze e audit conformi |
+| Revisione indipendente (DEC-26) | 1 bloccante, 4 importanti, 3 minori: tutti corretti; I2 deciso dal titolare (DEC-47) |
+| A1. Senza blocco schermo l'app non apre l'area dati e mostra come impostarlo (il DoR non lo dice) | Valore provvisorio da confermare prima di G-M03 |
+| A2. Ack con 409: niente ritentativo, schermata "riprova", credenziali tenute | Valore provvisorio |
+| A3. Client WebSocket assente nell'app: `suFrameWs` pronto e provato, da collegare con la schermata di lavoro | M04/M06 |
+| A4. Prova su telefono reale (SecureStore, Keystore, `getEnrolledLevelAsync`) e con backend reale | NOT_RUN (emulatore CI: solo accesso) |
+| A5. Se il processo muore dopo la pulizia ma prima di salvare `ack_perso`, il wipe non risulta confermato | Innocuo: il server riconsegna il wipe al prossimo handshake |

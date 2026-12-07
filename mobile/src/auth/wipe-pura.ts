@@ -4,8 +4,7 @@
  *
  * Regole del wipe (DEC-44):
  * - le voci della coda non inviate NON si cancellano: restano nel DB cifrato e passano a "da_verificare";
- *   le voci in conflitto restano come sono e sono contate (regola in `contaNelWipe`: in attesa della scelta del
- *   titolare, cambiabile con una riga);
+ *   le voci in conflitto restano come sono e sono contate (regola in `contaNelWipe`, DEC-47);
  * - si cancellano marcatore dell'operazione aperta, titolo offline, marcatura di revoca, preferenze
  *   dell'account (biometria) e, DOPO la conferma del server, le credenziali di sessione;
  * - si conserva l'identificativo dell'installazione (`app_instance_id`) e la chiave del DB;
@@ -74,8 +73,7 @@ export async function marcaPendentiWipe(voci: Archivio): Promise<void> {
 
 /**
  * REGOLA UNICA sulle voci rimaste dopo il wipe: `true` = la voce resta sul telefono e va dichiarata al server.
- * Oggi restano e si contano tutte, comprese quelle in `conflitto` (già note al server, ma non si perdono): scelta
- * provvisoria, in attesa della scelta del titolare. Per escluderle: `return v.stato !== "conflitto";`.
+ * Restano e si contano tutte, comprese quelle in `conflitto` (già note al server, ma non si perdono): DEC-47.
  */
 export function contaNelWipe(_v: Voce): boolean {
   return true;

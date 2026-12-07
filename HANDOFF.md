@@ -1,11 +1,11 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-07 (Roma), sessione cloud Claude Code (M03: W-SEC-007 parte 2 server unita in PR #84, DEC-46 in PR).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…45). Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-07 (Roma), sessione cloud Claude Code (M03: W-SEC-007 server e DEC-46 unite, parte app in PR).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…47). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-SEC-007             # ondata 5 di M03, parte 2 (server)
+work_key: W-SEC-007             # ondata 5 di M03, parte app
 milestone: M03
 baseline_commit: 2d315af     # main dopo PR #84 (W-SEC-007 parte 2 server)
 branch: claude/project-thread-20xlia
@@ -13,8 +13,8 @@ pr: da aprire
 requirements: [vedi docs/m03/01_DoR_M03.md, W-SEC-007]
 acceptance: [vedi DoR W-SEC-007]
 implementation_state: IN_REVIEW
-verification_state: NOT_RUN     # locale: 1149 test backend verdi (20 skipped, broker assente), harness 118; revisione indipendente DEC-46 OK; manca ci-ok
-changed_files: [backend/src/hcm_backend/{identita,titolo_offline,dispositivi_altrui,main,errori,realtime}.py, backend/tests/test_wipe_remoto.py, backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
+verification_state: NOT_RUN     # locale: Vitest mobile 198 PASS, tipi, registro dipendenze, licenze, audit, harness 118; revisione indipendente con rilievi corretti; manca ci-ok
+changed_files: [mobile/src/auth/{wipe-pura,ambiti-pura,blocco-schermo,gestore-pura,sessione-pura,titolo-offline-pura,archivio-sicuro}.ts, mobile/src/schermate/{Wipe,BloccoSchermo,Accesso}.tsx, mobile/src/{stato.tsx,sync/*}, mobile/App.tsx, mobile/package*.json, project/dependencies.toml, mobile/test/{wipe,ambiti}.test.ts, docs/DECISIONI.md (DEC-47), docs/m03/README.md, HANDOFF.md]
 checks:
   executed: ["W-SEC-007 parte 1 unita (PR #83)", "W-SEC-007 parte 2 server: pytest 1138 passed, ruff, mypy, harness 118, revisione indipendente (R1, R3, R5 corretti)"]
   not_run: [ci-ok sulla PR di W-SEC-007 parte 2 server, test con broker, prova reale di Keystore/biometria/root (TBD-23), staging (DEC-17)]
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Unire la PR di DEC-46 (migrazione 0019) con ci-ok verde; poi W-SEC-007 parte app (esecuzione wipe DEC-44, frame device_wipe_requested, 401 dopo ack perso, expo-local-authentication DEC-45), poi W-SEC-012."
+next_action: "Unire la PR di W-SEC-007 parte app con ci-ok verde; poi W-SEC-012 (alert export_anomalo e dispositivo_intervento, TV-SEC-012), poi ondata 6 (W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011). Valori provvisori da presentare in blocco prima di G-M03 (H, D, U, P, Q, A1-A2)."
 ```
 
 ## Stato M01
