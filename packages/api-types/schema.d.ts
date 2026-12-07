@@ -882,6 +882,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/privacy/actions/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Privacy Azione Anteprima
+         * @description Anteprima di un'azione privacy (anonimizza o limita) senza alcun effetto: verifica ruolo, delega,
+         *     sede, blocco legale e la regola DEC-51. Monouso, valida 15 minuti, solo per chi l'ha chiesta.
+         */
+        post: operations["privacy_azione_anteprima"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/privacy/actions/{preview_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Privacy Azione Conferma
+         * @description Conferma un'anteprima: ricontrolla tutto con lo stato di adesso (una delega revocata nel frattempo
+         *     non produce effetti), la consuma e applica con la stessa funzione della rotta della Direzione.
+         *     Anteprima di un'altra persona o assente: 404; scaduta o gia usata: 409.
+         */
+        post: operations["privacy_azione_conferma"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/privacy/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Privacy Export Crea
+         * @description Esporta i dati dell'account indicato (Direzione, o Amministrativo con delega privacy sulle sedi
+         *     dell'account). Lo scopo e un codice da elenco chiuso. Il risultato e il corpo della risposta: non si
+         *     salva ne si mette in cache (`no-store`). Mai sul proprio account ne, per l'Amministrativo, su un
+         *     account della Direzione. Ogni esportazione e un evento `privacy.export.account` (alert sulle
+         *     esportazioni ripetute).
+         */
+        post: operations["privacy_export_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/retention/legal-holds": {
         parameters: {
             query?: never;
@@ -1094,6 +1161,40 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * AnteprimaAzione
+         * @description Anteprima monouso, senza effetti sull'account: valida fino a `expires_at`, solo per chi la chiese.
+         */
+        AnteprimaAzione: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "anonimizza" | "limita";
+            effects: components["schemas"]["EffettiAnteprima"];
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Preview Id
+             * Format: uuid
+             */
+            preview_id: string;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "richiesta_interessato" | "obbligo_legale" | "fine_rapporto" | "decisione_titolare";
+            /** Target Version */
+            target_version: number;
+        };
         /** AvvisoPubblico */
         AvvisoPubblico: {
             /**
@@ -1241,6 +1342,38 @@ export interface components {
              */
             temp_expires_at: string;
         };
+        /** DatiAccountEsportati */
+        DatiAccountEsportati: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Privacy State */
+            privacy_state: string;
+            /** Role Code */
+            role_code: string;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Username */
+            username: string;
+            /** Version */
+            version: number;
+        };
         /** DelegaPubblica */
         DelegaPubblica: {
             /**
@@ -1306,6 +1439,20 @@ export interface components {
             permission_key: string;
             /** Site Id */
             site_id: string | null;
+        };
+        /**
+         * EffettiAnteprima
+         * @description Che cosa toccherebbe l'azione: solo UUID e conteggi, mai un dato personale.
+         */
+        EffettiAnteprima: {
+            /** Active Devices */
+            active_devices: number;
+            /** Active Sessions */
+            active_sessions: number;
+            /** Irreversible */
+            irreversible: boolean;
+            /** Site Ids */
+            site_ids: string[];
         };
         /** ElencoDispositiviAccount */
         ElencoDispositiviAccount: {
@@ -1456,6 +1603,29 @@ export interface components {
             impatti: components["schemas"]["Impatto"][];
         };
         /**
+         * EsportazioneAccount
+         * @description L'export: restituito direttamente, mai salvato. Solo i dati dell'interessato (nessun terzo).
+         */
+        EsportazioneAccount: {
+            account: components["schemas"]["DatiAccountEsportati"];
+            /** Format Version */
+            format_version: string;
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /**
+             * Purpose Code
+             * @enum {string}
+             */
+            purpose_code: "richiesta_interessato" | "obbligo_legale" | "fine_rapporto" | "decisione_titolare";
+            /** Sites */
+            sites: components["schemas"]["SedeEsportata"][];
+            /** Status Events */
+            status_events: components["schemas"]["EventoStatoEsportato"][];
+        };
+        /**
          * EventoAuditPubblico
          * @description Un evento del registro: solo codici e riferimenti opachi.
          */
@@ -1523,6 +1693,20 @@ export interface components {
             kind: "event";
             /** Occurred At */
             occurred_at: string;
+        };
+        /** EventoStatoEsportato */
+        EventoStatoEsportato: {
+            /** From Status */
+            from_status: string | null;
+            /** Reason Code */
+            reason_code: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** To Status */
+            to_status: string;
         };
         /** EventoStoricoPubblico */
         EventoStoricoPubblico: {
@@ -1775,6 +1959,27 @@ export interface components {
             /** Revoked */
             revoked: number;
         };
+        /**
+         * RichiestaAnteprima
+         * @description Corpo di `POST .../privacy/actions/preview`: bersaglio, azione e motivo (elenco chiuso).
+         */
+        RichiestaAnteprima: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "anonimizza" | "limita";
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "richiesta_interessato" | "obbligo_legale" | "fine_rapporto" | "decisione_titolare";
+        };
         /** RichiestaCambioIniziale */
         RichiestaCambioIniziale: {
             /** Challenge */
@@ -1836,6 +2041,22 @@ export interface components {
         RichiestaEmailCompleta: {
             /** Token */
             token: string;
+        };
+        /**
+         * RichiestaEsportazione
+         * @description Corpo di `POST .../privacy/exports`: l'account interessato e lo scopo (elenco chiuso).
+         */
+        RichiestaEsportazione: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Purpose Code
+             * @enum {string}
+             */
+            purpose_code: "richiesta_interessato" | "obbligo_legale" | "fine_rapporto" | "decisione_titolare";
         };
         /**
          * RichiestaHandshake
@@ -2003,6 +2224,18 @@ export interface components {
              * @enum {string}
              */
             resolution_code: "verificato_nessuna_azione" | "misura_adottata" | "falso_positivo";
+        };
+        /** SedeEsportata */
+        SedeEsportata: {
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
         };
         /**
          * SedePubblica
@@ -5711,6 +5944,303 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    privacy_azione_anteprima: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaAnteprima"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnteprimaAzione"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    privacy_azione_conferma: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                preview_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsitoPrivacyAccount"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    privacy_export_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaEsportazione"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsportazioneAccount"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

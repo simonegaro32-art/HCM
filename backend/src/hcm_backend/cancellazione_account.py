@@ -54,7 +54,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict
@@ -64,8 +64,12 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from hcm_backend import autenticazione, contesto, identita, osservabilita, permessi, recupero
 from hcm_backend.account import (
     _BLOCCA_DIREZIONI,
+    _PER_ID,
+    _PER_ID_BLOCCO,
+    Bersaglio,
     NonAutenticato,
     NonConsentito,
+    NonTrovato,
     ServizioAccount,
     Stato,
     TransizioneNonValida,
@@ -73,15 +77,19 @@ from hcm_backend.account import (
     evento_audit,
     registra_negazioni,
 )
-from hcm_backend.identita import DIREZIONE
+from hcm_backend.identita import AMMINISTRATIVO, DIREZIONE, Attore
 from hcm_backend.realtime import Sessione
 from hcm_backend.sessioni import ServizioSessioni
 
 A_ANONIMIZZA = "privacy.account.anonimizza"
 A_LIMITA = "privacy.account.limita"
 A_RICONCILIA = "privacy.riconciliazione"
+A_ANTEPRIMA = "privacy.azione.anteprima"  # W-SEC-011
+A_CONFERMA = "privacy.azione.conferma"  # W-SEC-011: codice delle negazioni della conferma
 CH_CANCELLAZIONE = "gdpr.cancellazione"  # PER-063
 CH_LIMITAZIONE = "gdpr.rettifica_limitazione"  # PER-062
+OGG_AZIONE = "privacy.azione"  # oggetto canonico delle negazioni prima di conoscere l'azione
+CH_ESPORTAZIONE = "gdpr.ricerca_export"  # PER-061
 TIPO_BERSAGLIO = "account"
 Azione = Literal["anonimizza", "limita"]
 AZIONI: tuple[str, ...] = get_args(Azione)
@@ -89,7 +97,27 @@ AZIONI: tuple[str, ...] = get_args(Azione)
 Motivo = Literal["richiesta_interessato", "obbligo_legale", "fine_rapporto", "decisione_titolare"]
 MOTIVI: tuple[str, ...] = get_args(Motivo)
 
+DURATA_ANTEPRIMA = timedelta(minutes=15)  # VALORE PROVVISORIO (piano ondata 6), da confermare
+
 DEADLOCK, SERIALIZZAZIONE = "40P01", "40001"
+_ANTEPRIMA_CREA = text(
+    "INSERT INTO privacy_action_preview (tenant_id, actor_id, target_id, action, reason_code, "
+    "target_version, expires_at) VALUES (:t, :a, :b, :az, :m, :v, :scade) RETURNING id"
+)
+_ANTEPRIMA_LEGGI = text(
+    "SELECT id, target_id, action, reason_code, target_version, expires_at, consumed_at "
+    "FROM privacy_action_preview WHERE tenant_id = :t AND id = :id AND actor_id = :a FOR UPDATE"
+)
+_ANTEPRIMA_CONSUMA = text(
+    "UPDATE privacy_action_preview SET consumed_at = transaction_timestamp() "
+    "WHERE tenant_id = :t AND id = :id AND consumed_at IS NULL"
+)
+_CONTA_SESSIONI = text(
+    "SELECT count(*) FROM session WHERE tenant_id = :t AND account_id = :id AND revoked_at IS NULL"
+)
+_CONTA_DISPOSITIVI = text(
+    "SELECT count(*) FROM device WHERE tenant_id = :t AND account_id = :id AND revoked_at IS NULL"
+)
 _LOCK_DIREZIONE = text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))")
 _ACCOUNT_ANONIMIZZA = text(
     "UPDATE account SET username_normalized = 'anon-' || replace(gen_random_uuid()::text, '-', ''), "
@@ -160,6 +188,37 @@ class RichiestaPrivacyAccount(BaseModel):
     reason_code: Motivo
 
 
+class RichiestaAnteprima(BaseModel):
+    """Corpo di `POST .../privacy/actions/preview`: bersaglio, azione e motivo (elenco chiuso)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: uuid.UUID
+    action: Azione
+    reason_code: Motivo
+
+
+class EffettiAnteprima(BaseModel):
+    """Che cosa toccherebbe l'azione: solo UUID e conteggi, mai un dato personale."""
+
+    site_ids: list[uuid.UUID]
+    active_sessions: int
+    active_devices: int
+    irreversible: bool
+
+
+class AnteprimaAzione(BaseModel):
+    """Anteprima monouso, senza effetti sull'account: valida fino a `expires_at`, solo per chi la chiese."""
+
+    preview_id: uuid.UUID
+    account_id: uuid.UUID
+    action: Azione
+    reason_code: Motivo
+    target_version: int
+    expires_at: datetime
+    effects: EffettiAnteprima
+
+
 class EsitoPrivacyAccount(BaseModel):
     """Esito: id opaco e stato, mai un dato personale (nemmeno quello nuovo)."""
 
@@ -228,7 +287,7 @@ class ServizioCancellazioneAccount:
         versione: int,
     ) -> Esecuzione:
         codice = A_ANONIMIZZA if azione == "anonimizza" else A_LIMITA
-        chiave = CH_CANCELLAZIONE if azione == "anonimizza" else CH_LIMITAZIONE
+        chiave = _chiave(azione)
         adesso = self.orologio()
         async with (
             registra_negazioni(self.registro, sessione, codice, tipo_target=TIPO_BERSAGLIO),
@@ -237,57 +296,188 @@ class ServizioCancellazioneAccount:
             attore = await identita.carica_attore(conn, sessione, adesso)
             if attore is None:
                 raise NonAutenticato("sessione_non_valida")
-            if attore.ruolo != DIREZIONE:  # primo atto, prima di leggere il bersaglio (DEC-51, W-SEC-011)
-                raise NonConsentito("ruolo_non_consentito", oggetto=chiave)
-            if account_id == attore.account_id:
-                raise NonConsentito("auto_gestione", account_id, oggetto=chiave)
+            attore, b, visibili, direzioni = await self.autorizza(
+                conn, sessione, attore, account_id, chiave, adesso, delegato=False, scrittura=True
+            )
+            return await self._nucleo(
+                conn, attore, b, visibili, direzioni, azione, dati.reason_code, versione, codice, adesso
+            )
+
+    # --- Autorizzazione condivisa (rotte della Direzione, anteprima e conferma, esportazione) ---------
+
+    @staticmethod
+    def _ruolo_ammesso(attore: Attore, oggetto: str, delegato: bool) -> None:
+        """Primo atto, prima di leggere il bersaglio: la Direzione; con `delegato` anche l'Amministrativo con
+        almeno una delega GDPR attiva (la sede si controlla dopo). Gli altri: 403 (DEC-51, W-SEC-011)."""
+        if attore.ruolo == DIREZIONE:
+            return
+        if delegato and attore.ruolo == AMMINISTRATIVO:
+            if not any(d.tipo == "gdpr" for d in attore.deleghe):
+                raise NonConsentito("permesso_negato", oggetto=oggetto)
+            return
+        raise NonConsentito("ruolo_non_consentito", oggetto=oggetto)
+
+    async def autorizza(
+        self,
+        conn: Any,
+        sessione: Sessione,
+        attore: Attore,
+        account_id: uuid.UUID,
+        chiave: str,
+        adesso: datetime,
+        *,
+        delegato: bool,
+        scrittura: bool,
+    ) -> tuple[Attore, Bersaglio, frozenset[uuid.UUID], list[uuid.UUID]]:
+        """Ruolo, delega, auto-gestione, bersaglio, sedi e chiave del catalogo: tutti i controlli che valgono
+        alla richiesta E alla conferma (la delega si rilegge dal database ogni volta, nessuna cache).
+
+        Con `scrittura` si serializzano le Direzioni dell'azienda (almeno una resta). Ritorna l'attore
+        (riletto sotto lock), il bersaglio, le sedi visibili e le Direzioni attive bloccate."""
+        self._ruolo_ammesso(attore, chiave, delegato)
+        if account_id == attore.account_id:  # anche per l'Amministrativo delegato (DEC-51)
+            raise NonConsentito("auto_gestione", account_id, oggetto=chiave)
+        direzioni: list[uuid.UUID] = []
+        if scrittura and attore.ruolo == DIREZIONE:
             # Almeno una Direzione attiva resta: lock per azienda (come `integrity`) e sulle righe delle
             # Direzioni attive (come la sospensione), PRIMA del controllo; poi si rilegge l'attore.
             await conn.execute(_LOCK_DIREZIONE, {"chiave": f"account_direzione:{attore.tenant_id}"})
             direzioni = [r[0] for r in await conn.execute(_BLOCCA_DIREZIONI, {"t": attore.tenant_id})]
-            attore = await identita.carica_attore(conn, sessione, adesso)
-            if attore is None:  # l'altra Direzione, passata prima, lo ha disattivato o limitato
+            riletto = await identita.carica_attore(conn, sessione, adesso)
+            if riletto is None:  # l'altra Direzione, passata prima, lo ha disattivato o limitato
                 raise NonAutenticato("sessione_non_valida")
-            if attore.ruolo != DIREZIONE:
-                raise NonConsentito("ruolo_non_consentito", oggetto=chiave)
-            b = await self.servizio._bersaglio(conn, attore, account_id, blocca=True)
-            visibili = b.site_ids & attore.site_ids
-            if not b.site_ids <= attore.site_ids:
-                raise NonConsentito("ambito_insufficiente", b.id, visibili, chiave)
-            if not all(permessi.consentito(attore, chiave, s) for s in b.site_ids):
-                raise NonConsentito("permesso_negato", b.id, visibili, chiave)
-            if b.privacy == "anonimizzato" and azione == "limita":
+            attore = riletto
+            self._ruolo_ammesso(attore, chiave, delegato)
+        if attore.ruolo == DIREZIONE:
+            b = await self.servizio._bersaglio(conn, attore, account_id, blocca=scrittura)
+        else:
+            b = await self._bersaglio_delegato(conn, attore, account_id, blocca=scrittura)
+        visibili = b.site_ids & attore.site_ids
+        if b.ruolo == DIREZIONE and attore.ruolo != DIREZIONE:  # DEC-51
+            raise NonConsentito("direzione_non_delegabile", b.id, visibili, chiave)
+        if not b.site_ids <= attore.site_ids:
+            raise NonConsentito("ambito_insufficiente", b.id, visibili, chiave)
+        if not all(permessi.consentito(attore, chiave, s) for s in b.site_ids):
+            raise NonConsentito("permesso_negato", b.id, visibili, chiave)
+        return attore, b, visibili, direzioni
+
+    @staticmethod
+    async def _bersaglio_delegato(
+        conn: Any, attore: Attore, account_id: uuid.UUID, *, blocca: bool
+    ) -> Bersaglio:
+        """Il bersaglio per l'Amministrativo delegato: id assente, di un'altra azienda o senza sedi in comune
+        con le sue = 404 uniforme; un account della Direzione si distingue dopo (403, DEC-51)."""
+        riga = (
+            await conn.execute(
+                _PER_ID_BLOCCO if blocca else _PER_ID, {"t": attore.tenant_id, "id": account_id}
+            )
+        ).one_or_none()
+        if riga is None:
+            raise NonTrovato
+        b = Bersaglio.da_riga(tuple(riga))
+        if not b.site_ids & attore.site_ids:
+            raise NonTrovato("bersaglio_fuori_ambito", b.id)
+        return b
+
+    async def _nucleo(
+        self,
+        conn: Any,
+        attore: Attore,
+        b: Bersaglio,
+        visibili: frozenset[uuid.UUID],
+        direzioni: list[uuid.UUID],
+        azione: Azione,
+        motivo: str,
+        versione: int,
+        codice: str,
+        adesso: datetime,
+    ) -> Esecuzione:
+        """L'effetto, UNICO per la rotta della Direzione e per la conferma dell'anteprima: stato, versione,
+        blocco legale, ultima Direzione, parte sincrona, evento di stato e audit nella stessa transazione."""
+        chiave = _chiave(azione)
+        if b.privacy == "anonimizzato" and azione == "limita":
+            raise TransizioneNonValida("gia_anonimizzato", b.id, visibili)
+        if b.privacy == "anonimizzato" or (b.privacy == "limitato" and azione == "limita"):
+            esito = EsitoPrivacyAccount(
+                account_id=b.id,
+                privacy_state=b.privacy,  # type: ignore[arg-type]
+                status=b.stato,  # type: ignore[arg-type]
+                version=b.versione,
+                applied=False,
+            )
+            return Esecuzione(esito, attore.tenant_id, 0)
+        if b.versione != versione:
+            raise VersioneDiversa("versione_diversa", b.id, visibili)
+        if b.ruolo == DIREZIONE and b.stato == "attivo" and not [d for d in direzioni if d != b.id]:
+            raise TransizioneNonValida("ultimo_direzione", b.id, visibili)
+        if azione == "anonimizza" and await self._blocco_attivo(conn, attore.tenant_id, b.id):
+            raise TransizioneNonValida("blocco_legale_attivo", b.id, visibili)
+        try:
+            nuova_versione, sessioni = await self._applica_sincrono(
+                conn, attore.tenant_id, b.id, azione, adesso, attore.account_id
+            )
+        except IntegrityError as exc:
+            raise _errore_del_database(exc, b.id, visibili, chiave, attore.ruolo == AMMINISTRATIVO) from exc
+        nuovo_stato: Stato = (
+            "disattivato" if azione == "anonimizza" or b.stato == "disattivato" else "sospeso"
+        )
+        await self.servizio._evento(conn, attore, b.id, b.stato, nuovo_stato, motivo, None, adesso)
+        evento = evento_audit(
+            attore, codice, "consentito", b.id, visibili, motivo, oggetto=chiave, tipo=TIPO_BERSAGLIO
+        )
+        if evento is not None:
+            await self.registro.registra(evento, conn)
+        esito = EsitoPrivacyAccount(
+            account_id=b.id,
+            privacy_state="anonimizzato" if azione == "anonimizza" else "limitato",
+            status=nuovo_stato,
+            version=nuova_versione,
+            applied=True,
+        )
+        return Esecuzione(esito, attore.tenant_id, sessioni)
+
+    # --- Anteprima e conferma (W-SEC-011; HCM-08 API-024: nessun effetto in anteprima) ----------------
+
+    async def anteprima(self, sessione: Sessione, dati: RichiestaAnteprima) -> AnteprimaAzione:
+        """Verifica ruolo, delega, sede, DEC-51 e blocco legale SENZA alcun effetto sull'account e registra
+        l'anteprima monouso (15 minuti, legata ad attore, azienda e bersaglio)."""
+        chiave = _chiave(dati.action)
+        adesso = self.orologio()
+        async with (
+            registra_negazioni(self.registro, sessione, A_ANTEPRIMA, tipo_target=TIPO_BERSAGLIO),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            attore = await identita.carica_attore(conn, sessione, adesso)
+            if attore is None:
+                raise NonAutenticato("sessione_non_valida")
+            attore, b, visibili, _ = await self.autorizza(
+                conn, sessione, attore, dati.account_id, chiave, adesso, delegato=True, scrittura=False
+            )
+            if b.privacy == "anonimizzato":  # terminale: nessuna anteprima di una qualunque azione
                 raise TransizioneNonValida("gia_anonimizzato", b.id, visibili)
-            if b.privacy == "anonimizzato" or (b.privacy == "limitato" and azione == "limita"):
-                esito = EsitoPrivacyAccount(
-                    account_id=b.id,
-                    privacy_state=b.privacy,  # type: ignore[arg-type]
-                    status=b.stato,  # type: ignore[arg-type]
-                    version=b.versione,
-                    applied=False,
-                )
-                return Esecuzione(esito, attore.tenant_id, 0)
-            if b.versione != versione:
-                raise VersioneDiversa("versione_diversa", b.id, visibili)
-            if b.ruolo == DIREZIONE and b.stato == "attivo" and not [d for d in direzioni if d != b.id]:
-                raise TransizioneNonValida("ultimo_direzione", b.id, visibili)
-            if azione == "anonimizza" and await self._blocco_attivo(conn, attore.tenant_id, b.id):
+            if dati.action == "anonimizza" and await self._blocco_attivo(conn, attore.tenant_id, b.id):
                 raise TransizioneNonValida("blocco_legale_attivo", b.id, visibili)
-            try:
-                nuova_versione, sessioni = await self._applica_sincrono(
-                    conn, attore.tenant_id, b.id, azione, adesso, attore.account_id
+            p = {"t": attore.tenant_id, "id": b.id}
+            sessioni = (await conn.execute(_CONTA_SESSIONI, p)).scalar_one()
+            dispositivi = (await conn.execute(_CONTA_DISPOSITIVI, p)).scalar_one()
+            scade = adesso + DURATA_ANTEPRIMA
+            anteprima_id = (
+                await conn.execute(
+                    _ANTEPRIMA_CREA,
+                    {
+                        "t": attore.tenant_id,
+                        "a": attore.account_id,
+                        "b": b.id,
+                        "az": dati.action,
+                        "m": dati.reason_code,
+                        "v": b.versione,
+                        "scade": scade,
+                    },
                 )
-            except IntegrityError as exc:
-                raise _errore_del_database(exc, b.id, visibili, chiave) from exc
-            nuovo_stato: Stato = (
-                "disattivato" if azione == "anonimizza" or b.stato == "disattivato" else "sospeso"
-            )
-            await self.servizio._evento(
-                conn, attore, b.id, b.stato, nuovo_stato, dati.reason_code, None, adesso
-            )
+            ).scalar_one()
             evento = evento_audit(
                 attore,
-                codice,
+                A_ANTEPRIMA,
                 "consentito",
                 b.id,
                 visibili,
@@ -297,14 +487,74 @@ class ServizioCancellazioneAccount:
             )
             if evento is not None:
                 await self.registro.registra(evento, conn)
-            esito = EsitoPrivacyAccount(
+            return AnteprimaAzione(
+                preview_id=anteprima_id,
                 account_id=b.id,
-                privacy_state="anonimizzato" if azione == "anonimizza" else "limitato",
-                status=nuovo_stato,
-                version=nuova_versione,
-                applied=True,
+                action=dati.action,
+                reason_code=dati.reason_code,
+                target_version=b.versione,
+                expires_at=scade,
+                effects=EffettiAnteprima(
+                    site_ids=sorted(b.site_ids),
+                    active_sessions=int(sessioni),
+                    active_devices=int(dispositivi),
+                    irreversible=dati.action == "anonimizza",
+                ),
             )
-            return Esecuzione(esito, attore.tenant_id, sessioni)
+
+    async def conferma(self, sessione: Sessione, anteprima_id: uuid.UUID) -> EsitoPrivacyAccount:
+        """Conferma un'anteprima: RICONTROLLA ruolo, delega, sede, DEC-51, blocco legale e ultima Direzione
+        con lo stato di adesso, la consuma in modo atomico e applica con la STESSA funzione di dominio della
+        rotta della Direzione. Negata o fallita = nessun effetto e l'anteprima resta (se non scaduta)."""
+        try:
+            esecuzione = await self._conferma_tx(sessione, anteprima_id)
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) in (DEADLOCK, SERIALIZZAZIONE):
+                raise TransizioneNonValida("conflitto_concorrenza", None) from None
+            raise
+        if esecuzione.sessioni_chiuse and self.sessioni is not None:
+            await self.sessioni._notifica(esecuzione.tenant_id, None, esecuzione.esito.account_id, None)
+        return esecuzione.esito
+
+    async def _conferma_tx(self, sessione: Sessione, anteprima_id: uuid.UUID) -> Esecuzione:
+        adesso = self.orologio()
+        async with (
+            registra_negazioni(self.registro, sessione, A_CONFERMA, tipo_target=TIPO_BERSAGLIO),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            attore = await identita.carica_attore(conn, sessione, adesso)
+            if attore is None:
+                raise NonAutenticato("sessione_non_valida")
+            self._ruolo_ammesso(attore, OGG_AZIONE, True)  # prima di leggere l'anteprima
+            riga = (
+                await conn.execute(
+                    _ANTEPRIMA_LEGGI, {"t": attore.tenant_id, "id": anteprima_id, "a": attore.account_id}
+                )
+            ).one_or_none()
+            if riga is None:  # assente, di un'altra persona o di un'altra azienda: stessa risposta
+                raise NonTrovato("anteprima_non_trovata")
+            azione: Azione = riga.action
+            attore, b, visibili, direzioni = await self.autorizza(
+                conn, sessione, attore, riga.target_id, _chiave(azione), adesso, delegato=True, scrittura=True
+            )
+            if riga.consumed_at is not None:
+                raise TransizioneNonValida("anteprima_consumata", b.id, visibili)
+            if riga.expires_at <= adesso:
+                raise TransizioneNonValida("anteprima_scaduta", b.id, visibili)
+            await conn.execute(_ANTEPRIMA_CONSUMA, {"t": attore.tenant_id, "id": anteprima_id})
+            codice = A_ANONIMIZZA if azione == "anonimizza" else A_LIMITA
+            return await self._nucleo(
+                conn,
+                attore,
+                b,
+                visibili,
+                direzioni,
+                azione,
+                riga.reason_code,
+                riga.target_version,
+                codice,
+                adesso,
+            )
 
     @staticmethod
     async def _blocco_attivo(conn: Any, tenant_id: uuid.UUID, account_id: uuid.UUID) -> bool:
@@ -360,15 +610,25 @@ def _chiavi_da_valori(auth: autenticazione.ServizioAutenticazione, riga: Any) ->
     return chiavi
 
 
+def _chiave(azione: str) -> str:
+    return CH_CANCELLAZIONE if azione == "anonimizza" else CH_LIMITAZIONE
+
+
 def _errore_del_database(
-    exc: IntegrityError, account_id: uuid.UUID, sedi: frozenset[uuid.UUID], chiave: str
+    exc: IntegrityError,
+    account_id: uuid.UUID,
+    sedi: frozenset[uuid.UUID],
+    chiave: str,
+    delegato: bool = False,
 ) -> Exception:
     """Mappa il rifiuto del database (23514, HINT con codice fisso): mai 500, mai il testo dell'errore."""
     if getattr(exc.orig, "sqlstate", None) != "23514":
         return exc
     suggerimento = getattr(getattr(exc.orig, "diag", None), "message_hint", None)
-    if suggerimento == "attore_non_direzione":  # l'attore non e piu una Direzione attiva
-        return NonAutenticato("sessione_non_valida")
+    if suggerimento == "attore_non_direzione":
+        if delegato:  # delega revocata (o sede tolta) fra il controllo e la scrittura: nessun effetto
+            return NonConsentito("permesso_negato", account_id, sedi, chiave)
+        return NonAutenticato("sessione_non_valida")  # l'attore non e piu una Direzione attiva
     if suggerimento == "auto_gestione":
         return NonConsentito("auto_gestione", account_id, sedi, chiave)
     if suggerimento == "blocco_legale_attivo":

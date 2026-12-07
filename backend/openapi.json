@@ -73,6 +73,62 @@
         "title": "AccountPubblico",
         "type": "object"
       },
+      "AnteprimaAzione": {
+        "description": "Anteprima monouso, senza effetti sull'account: valida fino a `expires_at`, solo per chi la chiese.",
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "anonimizza",
+              "limita"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "effects": {
+            "$ref": "#/components/schemas/EffettiAnteprima"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "preview_id": {
+            "format": "uuid",
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "reason_code": {
+            "enum": [
+              "richiesta_interessato",
+              "obbligo_legale",
+              "fine_rapporto",
+              "decisione_titolare"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "target_version": {
+            "title": "Target Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "preview_id",
+          "account_id",
+          "action",
+          "reason_code",
+          "target_version",
+          "expires_at",
+          "effects"
+        ],
+        "title": "AnteprimaAzione",
+        "type": "object"
+      },
       "AvvisoPubblico": {
         "properties": {
           "detected_at": {
@@ -414,6 +470,74 @@
         "title": "CreazioneAccount",
         "type": "object"
       },
+      "DatiAccountEsportati": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "privacy_state": {
+            "title": "Privacy State",
+            "type": "string"
+          },
+          "role_code": {
+            "title": "Role Code",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "display_name",
+          "email",
+          "role_code",
+          "status",
+          "privacy_state",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "DatiAccountEsportati",
+        "type": "object"
+      },
       "DelegaPubblica": {
         "properties": {
           "granted_at": {
@@ -549,6 +673,39 @@
           "effective_from"
         ],
         "title": "EccezionePubblica",
+        "type": "object"
+      },
+      "EffettiAnteprima": {
+        "description": "Che cosa toccherebbe l'azione: solo UUID e conteggi, mai un dato personale.",
+        "properties": {
+          "active_devices": {
+            "title": "Active Devices",
+            "type": "integer"
+          },
+          "active_sessions": {
+            "title": "Active Sessions",
+            "type": "integer"
+          },
+          "irreversible": {
+            "title": "Irreversible",
+            "type": "boolean"
+          },
+          "site_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Site Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "site_ids",
+          "active_sessions",
+          "active_devices",
+          "irreversible"
+        ],
+        "title": "EffettiAnteprima",
         "type": "object"
       },
       "ElencoDispositiviAccount": {
@@ -928,6 +1085,57 @@
         "title": "EsitoStato",
         "type": "object"
       },
+      "EsportazioneAccount": {
+        "description": "L'export: restituito direttamente, mai salvato. Solo i dati dell'interessato (nessun terzo).",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/DatiAccountEsportati"
+          },
+          "format_version": {
+            "title": "Format Version",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "purpose_code": {
+            "enum": [
+              "richiesta_interessato",
+              "obbligo_legale",
+              "fine_rapporto",
+              "decisione_titolare"
+            ],
+            "title": "Purpose Code",
+            "type": "string"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/SedeEsportata"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
+          "status_events": {
+            "items": {
+              "$ref": "#/components/schemas/EventoStatoEsportato"
+            },
+            "title": "Status Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format_version",
+          "generated_at",
+          "purpose_code",
+          "account",
+          "sites",
+          "status_events"
+        ],
+        "title": "EsportazioneAccount",
+        "type": "object"
+      },
       "EventoAuditPubblico": {
         "description": "Un evento del registro: solo codici e riferimenti opachi.",
         "properties": {
@@ -1132,6 +1340,42 @@
           "occurred_at"
         ],
         "title": "EventoPubblico",
+        "type": "object"
+      },
+      "EventoStatoEsportato": {
+        "properties": {
+          "from_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Status"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "to_status": {
+            "title": "To Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_status",
+          "to_status",
+          "reason_code",
+          "recorded_at"
+        ],
+        "title": "EventoStatoEsportato",
         "type": "object"
       },
       "EventoStoricoPubblico": {
@@ -1757,6 +2001,42 @@
         "title": "Revocate",
         "type": "object"
       },
+      "RichiestaAnteprima": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST .../privacy/actions/preview`: bersaglio, azione e motivo (elenco chiuso).",
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "anonimizza",
+              "limita"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "reason_code": {
+            "enum": [
+              "richiesta_interessato",
+              "obbligo_legale",
+              "fine_rapporto",
+              "decisione_titolare"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "action",
+          "reason_code"
+        ],
+        "title": "RichiestaAnteprima",
+        "type": "object"
+      },
       "RichiestaCambioIniziale": {
         "additionalProperties": false,
         "properties": {
@@ -1886,6 +2166,33 @@
           "token"
         ],
         "title": "RichiestaEmailCompleta",
+        "type": "object"
+      },
+      "RichiestaEsportazione": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST .../privacy/exports`: l'account interessato e lo scopo (elenco chiuso).",
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "purpose_code": {
+            "enum": [
+              "richiesta_interessato",
+              "obbligo_legale",
+              "fine_rapporto",
+              "decisione_titolare"
+            ],
+            "title": "Purpose Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "purpose_code"
+        ],
+        "title": "RichiestaEsportazione",
         "type": "object"
       },
       "RichiestaHandshake": {
@@ -2244,6 +2551,30 @@
           "resolution_code"
         ],
         "title": "RisoluzioneAvviso",
+        "type": "object"
+      },
+      "SedeEsportata": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "title": "SedeEsportata",
         "type": "object"
       },
       "SedePubblica": {
@@ -8244,6 +8575,426 @@
         "summary": "Storico Operativo Rettifica",
         "tags": [
           "storico"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/privacy/actions/preview": {
+      "post": {
+        "description": "Anteprima di un'azione privacy (anonimizza o limita) senza alcun effetto: verifica ruolo, delega,\nsede, blocco legale e la regola DEC-51. Monouso, valida 15 minuti, solo per chi l'ha chiesta.",
+        "operationId": "privacy_azione_anteprima",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaAnteprima"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnteprimaAzione"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Privacy Azione Anteprima",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/privacy/actions/{preview_id}/confirm": {
+      "post": {
+        "description": "Conferma un'anteprima: ricontrolla tutto con lo stato di adesso (una delega revocata nel frattempo\nnon produce effetti), la consuma e applica con la stessa funzione della rotta della Direzione.\nAnteprima di un'altra persona o assente: 404; scaduta o gia usata: 409.",
+        "operationId": "privacy_azione_conferma",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preview_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Preview Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsitoPrivacyAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Privacy Azione Conferma",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/privacy/exports": {
+      "post": {
+        "description": "Esporta i dati dell'account indicato (Direzione, o Amministrativo con delega privacy sulle sedi\ndell'account). Lo scopo e un codice da elenco chiuso. Il risultato e il corpo della risposta: non si\nsalva ne si mette in cache (`no-store`). Mai sul proprio account ne, per l'Amministrativo, su un\naccount della Direzione. Ogni esportazione e un evento `privacy.export.account` (alert sulle\nesportazioni ripetute).",
+        "operationId": "privacy_export_crea",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaEsportazione"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsportazioneAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Privacy Export Crea",
+        "tags": [
+          "privacy"
         ]
       }
     },

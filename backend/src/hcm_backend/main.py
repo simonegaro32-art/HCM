@@ -52,6 +52,7 @@ from hcm_backend import (
     osservabilita,
     permessi,
     permessi_servizio,
+    privacy_export,
     realtime,
     recupero,
     sedi,
@@ -98,6 +99,9 @@ AZIONI_AUDIT = {
     "blocco_legale_rilascia": blocco_legale.A_RILASCIA,
     "account_anonimizza": cancellazione_account.A_ANONIMIZZA,
     "account_limita": cancellazione_account.A_LIMITA,
+    "privacy_export_crea": privacy_export.A_EXPORT,
+    "privacy_azione_anteprima": cancellazione_account.A_ANTEPRIMA,
+    "privacy_azione_conferma": cancellazione_account.A_CONFERMA,
     "sedi_elenco": sedi.A_ELENCO,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
@@ -420,6 +424,12 @@ def create_app(
     servizio_cancellazione = (
         cancellazione_account.ServizioCancellazioneAccount(servizio_account, servizio_sessioni, servizio_auth)
         if servizio_account is not None
+        else None
+    )
+
+    servizio_esportazione = (
+        privacy_export.ServizioEsportazione(servizio_cancellazione)
+        if servizio_cancellazione is not None
         else None
     )
 
@@ -1290,6 +1300,79 @@ def create_app(
         """Limita il trattamento: accesso bloccato (sospeso, non riattivabile), dati conservati. Solo
         Direzione, mai su se stessa. La revoca della limitazione non e prevista (residuo)."""
         return await privacy_account(sessione, account_id, "limita", dati, response, if_match)
+
+    # --- Strumenti GDPR delegabili (W-SEC-011; HCM-08 API-024; PER-061/062/063; DEC-51) ---
+
+    def esportazione_o_503() -> privacy_export.ServizioEsportazione:
+        if servizio_esportazione is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_esportazione
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/privacy/exports",
+        response_model=privacy_export.EsportazioneAccount,
+        tags=["privacy"],
+        operation_id="privacy_export_crea",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def privacy_export_crea(
+        dati: privacy_export.RichiestaEsportazione,
+        response: Response,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> privacy_export.EsportazioneAccount:
+        """Esporta i dati dell'account indicato (Direzione, o Amministrativo con delega privacy sulle sedi
+        dell'account). Lo scopo e un codice da elenco chiuso. Il risultato e il corpo della risposta: non si
+        salva ne si mette in cache (`no-store`). Mai sul proprio account ne, per l'Amministrativo, su un
+        account della Direzione. Ogni esportazione e un evento `privacy.export.account` (alert sulle
+        esportazioni ripetute)."""
+        esito = await esportazione_o_503().esporta(sessione, dati)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        return esito
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/privacy/actions/preview",
+        response_model=cancellazione_account.AnteprimaAzione,
+        status_code=status.HTTP_201_CREATED,
+        tags=["privacy"],
+        operation_id="privacy_azione_anteprima",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def privacy_azione_anteprima(
+        dati: cancellazione_account.RichiestaAnteprima,
+        response: Response,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> cancellazione_account.AnteprimaAzione:
+        """Anteprima di un'azione privacy (anonimizza o limita) senza alcun effetto: verifica ruolo, delega,
+        sede, blocco legale e la regola DEC-51. Monouso, valida 15 minuti, solo per chi l'ha chiesta."""
+        anteprima = await cancellazione_o_503().anteprima(sessione, dati)
+        response.headers["Cache-Control"] = "no-store"
+        return anteprima
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/privacy/actions/{preview_id}/confirm",
+        response_model=cancellazione_account.EsitoPrivacyAccount,
+        tags=["privacy"],
+        operation_id="privacy_azione_conferma",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def privacy_azione_conferma(
+        preview_id: uuid.UUID,
+        response: Response,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> cancellazione_account.EsitoPrivacyAccount:
+        """Conferma un'anteprima: ricontrolla tutto con lo stato di adesso (una delega revocata nel frattempo
+        non produce effetti), la consuma e applica con la stessa funzione della rotta della Direzione.
+        Anteprima di un'altra persona o assente: 404; scaduta o gia usata: 409."""
+        esito = await cancellazione_o_503().conferma(sessione, preview_id)
+        response.headers["ETag"] = f'"{esito.version}"'
+        response.headers["Cache-Control"] = "no-store"
+        if esito.applied:
+            try:
+                await hub.revoca_account(sessione.tenant_id, esito.account_id)
+            except Exception as exc:  # lo stato e gia committato: la risposta non deve fallire
+                osservabilita.log().warning("account.revoca_ws_fallita", errore=exc.__class__.__name__)
+        return esito
 
     # --- Blocco legale di conservazione (W-HIS-003; HCM-08 API-024; DEC-49: solo la Direzione) ---
 
