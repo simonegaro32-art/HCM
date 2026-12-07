@@ -111,6 +111,7 @@ def test_conferma_del_wipe_e_primo_handshake_della_sessione_nuova_in_concorrenza
             f.start()
         for f in fili:
             f.join(30)
+            assert not f.is_alive(), "stallo: un thread non è terminato in 30 s"
         assert esiti["ack"].status_code == 200, esiti["ack"].text
         assert esiti["hs"].status_code == 200, esiti["hs"].text
         # la conferma e registrata una volta sola sulla riga vecchia, che e revocata e non cambia piu

@@ -280,8 +280,11 @@ def test_cross_tenant_la_direzione_di_a_non_agisce_sui_dispositivi_di_b(amb: Amb
     t = telefono(amb, b, ob_nome)
     hd = accesso(amb, az, d_nome)
     r = amb.client.post(revoca(b, ob_id, t["did"]), headers=hd, json=MOTIVO)
-    assert r.status_code in (403, 404)
+    assert r.status_code == 404, r.text  # 404 uniforme (DEC-31), come test_dispositivi_altrui
     assert regola(amb, b, "dispositivo_intervento") == [] and regola(amb, az, "dispositivo_intervento") == []
+    # il tentativo lascia l'avviso tenant_diverso nell'azienda di chi ha provato, nessuno in B
+    assert regola(amb, az, "tenant_diverso") != []
+    assert regola(amb, b, "tenant_diverso") == []
 
 
 def test_mandato_parziale_vede_solo_gli_avvisi_della_propria_sede(amb: Amb, az: Azienda) -> None:
