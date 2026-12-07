@@ -7,6 +7,11 @@
 #   aziende: NOBYPASSRLS, nessun DDL, legge solo l'elenco degli id azienda e imposta il contesto di ciascuna
 #   (privilegi minimi concessi dalla migrazione 0006). Il login hcm_maint nasce solo se la password
 #   HCM_DB_MAINT_PASSWORD è nell'ambiente (il cablaggio in compose/env è da fare, vedi docs/m03/README.md);
+# - hcm_retention (W-SEC-008, DEC-48): ruolo di LOGIN della conservazione, l'unico che i trigger di immutabilità
+#   ammettono per cancellare o anonimizzare (current_user = 'hcm_retention'). NOBYPASSRLS, nessun DDL; privilegi
+#   minimi concessi dalla migrazione 0021. Il ruolo nasce sempre (la migrazione lo richiede); la password solo
+#   se HCM_DB_RETENTION_PASSWORD è nell'ambiente, altrimenti non può collegarsi (come hcm_maint, non ancora
+#   cablato in compose né in pg_hba.conf: il job di conservazione non ha ancora un processo dedicato);
 # - hcm_backup: solo REPLICATION per pg_basebackup (W-SEC-013), nessun accesso SQL ai dati.
 # Nessuno dei due è superutente o ha BYPASSRLS. Le password arrivano dal file env, mai dal repository.
 set -eu
@@ -21,7 +26,15 @@ ALTER DATABASE hcm OWNER TO hcm_migrator;
 REVOKE ALL ON DATABASE hcm FROM PUBLIC;
 GRANT CONNECT ON DATABASE hcm TO hcm_migrator, hcm_app;
 CREATE ROLE hcm_backup LOGIN REPLICATION NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'pw_bak';
+CREATE ROLE hcm_retention LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+GRANT CONNECT ON DATABASE hcm TO hcm_retention;
 SQL
+
+if [ -n "${HCM_DB_RETENTION_PASSWORD:-}" ]; then
+  psql -v ON_ERROR_STOP=1 -U postgres -d hcm -v pw_ret="$HCM_DB_RETENTION_PASSWORD" <<'SQL'
+ALTER ROLE hcm_retention PASSWORD :'pw_ret';
+SQL
+fi
 
 if [ -n "${HCM_DB_MAINT_PASSWORD:-}" ]; then
   psql -v ON_ERROR_STOP=1 -U postgres -d hcm -v pw_maint="$HCM_DB_MAINT_PASSWORD" <<'SQL'

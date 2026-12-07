@@ -32,7 +32,9 @@ ATTESE = {
     "device",
     "offline_grant",
     "operational_history_event",
+    "legal_hold",
     "permission_exception",
+    "retention_rule_revision",
     "security_alert",
     "security_audit_event",
     "session",
@@ -144,9 +146,11 @@ def test_il_registro_aziende_ha_rls_e_nessuna_colonna_tenant(conn: psycopg.Conne
     pol = conn.execute(
         "SELECT polname, polcmd FROM pg_policy WHERE polrelid = 'public.tenant'::regclass ORDER BY 1"
     ).fetchall()
-    assert pol == [("tenant_elenco", "r"), ("tenant_proprio", "r")], (
-        "solo SELECT: nessuna policy di scrittura"
-    )
+    assert pol == [
+        ("tenant_elenco", "r"),
+        ("tenant_elenco_retention", "r"),
+        ("tenant_proprio", "r"),
+    ], "solo SELECT: nessuna policy di scrittura"
 
 
 def test_site_ha_chiavi_per_le_fk_composte_e_codice_unico_per_azienda(conn: psycopg.Connection[Any]) -> None:
