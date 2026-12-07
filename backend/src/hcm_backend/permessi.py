@@ -142,6 +142,9 @@ _VOCI = (
     _p("vietato.storico.alterare", "64", "-", "-", "-"),
     _p("vietato.ripristino.da_hub", "65", "-", "-", "-"),
     _p("vietato.retention.vincoli", "66", "-", "-", "-"),
+    # Blocco legale di conservazione (W-HIS-003, DEC-49; SEC-POL-016): nessuna riga PER propria (precisa
+    # PER-064/066), solo la Direzione, non delegabile, mai ampliabile ne deniabile (vedi NON_DELEGABILI).
+    Permesso("conservazione.blocco_legale", (), Valore.S, Valore.NESSUNO, Valore.NESSUNO),
 )
 CATALOGO: MappingProxyType[str, Permesso] = MappingProxyType({v.chiave: v for v in _VOCI})
 if len(CATALOGO) != len(_VOCI):  # invariante dell'import: ogni chiave compare una sola volta
@@ -153,7 +156,12 @@ VIETATI = frozenset(c for c, v in CATALOGO.items() if c.startswith("vietato."))
 # Mai delegabili (ne con `allow` ne con deleghe), per qualunque effetto: PER 4, 8, 13, 15, 16, 17, 19 e 57-60
 # ("non delegabile") piu le operazioni vietate.
 _NON_DELEGABILI_PER = frozenset(f"PER-{n:03d}" for n in (4, 8, 13, 15, 16, 17, 19, 57, 58, 59, 60))
-NON_DELEGABILI = frozenset(c for c, v in CATALOGO.items() if _NON_DELEGABILI_PER & set(v.per)) | VIETATI
+CH_BLOCCO_LEGALE = "conservazione.blocco_legale"  # W-HIS-003, DEC-49: solo D, senza riga PER propria
+NON_DELEGABILI = (
+    frozenset(c for c, v in CATALOGO.items() if _NON_DELEGABILI_PER & set(v.per))
+    | VIETATI
+    | {CH_BLOCCO_LEGALE}
+)
 # Autoprotezione: ognuno recupera, gestisce le proprie sessioni e credenziali; nessun deny (PER-010/011/020).
 AUTOPROTETTE = frozenset({"recupero.proprio", "sessioni.proprie", "credenziali.proprie"})
 # Le deleghe sono per sede e coprono solo queste chiavi: configurazione 052-056, GDPR 061-063.

@@ -233,6 +233,88 @@
         "title": "BeforeAfterMinimo",
         "type": "object"
       },
+      "BloccoLegalePubblico": {
+        "description": "Un blocco: solo codici e riferimenti opachi. `reason_code` e uno dei `MOTIVI` per i blocchi creati\ndalle rotte; i blocchi inseriti dal proprietario (fixture) possono avere un altro codice sintetico.",
+        "properties": {
+          "aggregate_ref": {
+            "format": "uuid",
+            "title": "Aggregate Ref",
+            "type": "string"
+          },
+          "authorized_by": {
+            "format": "uuid",
+            "title": "Authorized By",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "storico_operativo",
+              "audit_sicurezza"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "imposed_at": {
+            "format": "date-time",
+            "title": "Imposed At",
+            "type": "string"
+          },
+          "lifted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lifted At"
+          },
+          "lifted_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lifted By"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "attivo",
+              "rilasciato"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "aggregate_ref",
+          "reason_code",
+          "state",
+          "imposed_at",
+          "authorized_by",
+          "lifted_at",
+          "lifted_by"
+        ],
+        "title": "BloccoLegalePubblico",
+        "type": "object"
+      },
       "ConfigurazioneTotp": {
         "description": "Mostrata una sola volta: il segreto non si puo rileggere.",
         "properties": {
@@ -1216,6 +1298,42 @@
         "title": "MotivoStato",
         "type": "object"
       },
+      "NuovoBloccoLegale": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST .../legal-holds`: categoria, riferimento opaco e motivo da elenco chiuso.",
+        "properties": {
+          "aggregate_ref": {
+            "format": "uuid",
+            "title": "Aggregate Ref",
+            "type": "string"
+          },
+          "category": {
+            "enum": [
+              "storico_operativo",
+              "audit_sicurezza"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "reason_code": {
+            "enum": [
+              "contenzioso",
+              "richiesta_autorita",
+              "indagine_interna",
+              "conservazione_contrattuale"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "aggregate_ref",
+          "reason_code"
+        ],
+        "title": "NuovoBloccoLegale",
+        "type": "object"
+      },
       "PaginaAccount": {
         "properties": {
           "as_of": {
@@ -1277,6 +1395,34 @@
           "next_cursor"
         ],
         "title": "PaginaAvvisi",
+        "type": "object"
+      },
+      "PaginaBlocchiLegali": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BloccoLegalePubblico"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "PaginaBlocchiLegali",
         "type": "object"
       },
       "PaginaEventi": {
@@ -2005,6 +2151,13 @@
           "unsynced_risk_acknowledged"
         ],
         "title": "RichiestaWipeDispositivo",
+        "type": "object"
+      },
+      "RilascioBloccoLegale": {
+        "additionalProperties": false,
+        "description": "Corpo (facoltativo) di `POST .../legal-holds/{id}/release`: nessun campo.",
+        "properties": {},
+        "title": "RilascioBloccoLegale",
         "type": "object"
       },
       "RisoluzioneAvviso": {
@@ -7677,6 +7830,430 @@
         "summary": "Storico Operativo Rettifica",
         "tags": [
           "storico"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/retention/legal-holds": {
+      "get": {
+        "description": "Blocchi di conservazione della propria azienda (solo Direzione), dal piu recente.",
+        "operationId": "blocco_legale_elenco",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "attivo",
+                    "rilasciato"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "storico_operativo",
+                    "audit_sicurezza"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^\\d{1,19}-[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginaBlocchiLegali"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Blocco Legale Elenco",
+        "tags": [
+          "conservazione"
+        ]
+      },
+      "post": {
+        "description": "Impone un blocco di conservazione su un riferimento (categoria e UUID) con un motivo da elenco\nchiuso. Solo Direzione, non delegabile; con mandato parziale solo su oggetti delle proprie sedi\n(403 altrimenti). Un solo blocco attivo per riferimento (409).",
+        "operationId": "blocco_legale_crea",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NuovoBloccoLegale"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BloccoLegalePubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Blocco Legale Crea",
+        "tags": [
+          "conservazione"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/retention/legal-holds/{hold_id}/release": {
+      "post": {
+        "description": "Toglie un blocco (non si cancella: resta come storia). Una volta sola: la seconda e 409. Blocco\nassente, di altra azienda o fuori mandato: 404 uniforme.",
+        "operationId": "blocco_legale_rilascia",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hold_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Hold Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RilascioBloccoLegale"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Dati"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BloccoLegalePubblico"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Blocco Legale Rilascia",
+        "tags": [
+          "conservazione"
         ]
       }
     },

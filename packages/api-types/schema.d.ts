@@ -839,6 +839,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/retention/legal-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Blocco Legale Elenco
+         * @description Blocchi di conservazione della propria azienda (solo Direzione), dal piu recente.
+         */
+        get: operations["blocco_legale_elenco"];
+        put?: never;
+        /**
+         * Blocco Legale Crea
+         * @description Impone un blocco di conservazione su un riferimento (categoria e UUID) con un motivo da elenco
+         *     chiuso. Solo Direzione, non delegabile; con mandato parziale solo su oggetti delle proprie sedi
+         *     (403 altrimenti). Un solo blocco attivo per riferimento (409).
+         */
+        post: operations["blocco_legale_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/retention/legal-holds/{hold_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Blocco Legale Rilascia
+         * @description Toglie un blocco (non si cancella: resta come storia). Una volta sola: la seconda e 409. Blocco
+         *     assente, di altra azienda o fuori mandato: 404 uniforme.
+         */
+        post: operations["blocco_legale_rilascia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/security/alerts": {
         parameters: {
             query?: never;
@@ -1064,6 +1111,49 @@ export interface components {
             before?: {
                 [key: string]: string;
             } | null;
+        };
+        /**
+         * BloccoLegalePubblico
+         * @description Un blocco: solo codici e riferimenti opachi. `reason_code` e uno dei `MOTIVI` per i blocchi creati
+         *     dalle rotte; i blocchi inseriti dal proprietario (fixture) possono avere un altro codice sintetico.
+         */
+        BloccoLegalePubblico: {
+            /**
+             * Aggregate Ref
+             * Format: uuid
+             */
+            aggregate_ref: string;
+            /**
+             * Authorized By
+             * Format: uuid
+             */
+            authorized_by: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "storico_operativo" | "audit_sicurezza";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Imposed At
+             * Format: date-time
+             */
+            imposed_at: string;
+            /** Lifted At */
+            lifted_at: string | null;
+            /** Lifted By */
+            lifted_by: string | null;
+            /** Reason Code */
+            reason_code: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "attivo" | "rilasciato";
         };
         /**
          * ConfigurazioneTotp
@@ -1459,6 +1549,27 @@ export interface components {
             /** Reason Note */
             reason_note?: string | null;
         };
+        /**
+         * NuovoBloccoLegale
+         * @description Corpo di `POST .../legal-holds`: categoria, riferimento opaco e motivo da elenco chiuso.
+         */
+        NuovoBloccoLegale: {
+            /**
+             * Aggregate Ref
+             * Format: uuid
+             */
+            aggregate_ref: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "storico_operativo" | "audit_sicurezza";
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "contenzioso" | "richiesta_autorita" | "indagine_interna" | "conservazione_contrattuale";
+        };
         /** PaginaAccount */
         PaginaAccount: {
             /**
@@ -1475,6 +1586,13 @@ export interface components {
         PaginaAvvisi: {
             /** Items */
             items: components["schemas"]["AvvisoPubblico"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** PaginaBlocchiLegali */
+        PaginaBlocchiLegali: {
+            /** Items */
+            items: components["schemas"]["BloccoLegalePubblico"][];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -1791,6 +1909,11 @@ export interface components {
              */
             unsynced_risk_acknowledged: true;
         };
+        /**
+         * RilascioBloccoLegale
+         * @description Corpo (facoltativo) di `POST .../legal-holds/{id}/release`: nessun campo.
+         */
+        RilascioBloccoLegale: Record<string, never>;
         /**
          * RisoluzioneAvviso
          * @description Corpo di `POST .../alerts/{id}/resolve`: un codice fisso, mai testo libero.
@@ -5256,6 +5379,245 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventoStoricoPubblico"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    blocco_legale_elenco: {
+        parameters: {
+            query?: {
+                state?: ("attivo" | "rilasciato") | null;
+                category?: ("storico_operativo" | "audit_sicurezza") | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginaBlocchiLegali"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    blocco_legale_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NuovoBloccoLegale"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BloccoLegalePubblico"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    blocco_legale_rilascia: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                hold_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RilascioBloccoLegale"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BloccoLegalePubblico"];
                 };
             };
             /** @description Non autenticato */

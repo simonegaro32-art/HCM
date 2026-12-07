@@ -112,6 +112,8 @@ def audit(
     attore: uuid.UUID | None = None,
     bersaglio: uuid.UUID | None = None,
     azione: str = "account.read",
+    sede: uuid.UUID | None = None,
+    senza_sede: bool = False,
 ) -> uuid.UUID:
     with psycopg.connect(owner_dsn) as c:
         _contesto(c, tenant)
@@ -128,7 +130,7 @@ def audit(
                 "account" if bersaglio else None,
                 bersaglio,
                 bersaglio,
-                uuid.uuid4(),
+                None if senza_sede else (sede or uuid.uuid4()),
                 CID + uuid.uuid4().hex[:6],
                 quando,
             ),
