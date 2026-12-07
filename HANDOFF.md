@@ -7,7 +7,7 @@ Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…54). Record di 
 ```yaml
 work_key: G-M03                 # gate di M03; prossima milestone M04 (configurazione aziendale)
 milestone: M03
-baseline_commit: e7585b6        # main dopo PR #93 (W-SEC-011, ultimo W di M03)
+baseline_commit: 5e423e0        # main dopo PR #94 (DEC-52/53/54)
 branch: claude/project-thread-20xlia
 pr: "#94 DEC-52/53/54; PR del report G-M03"
 requirements: []
