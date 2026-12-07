@@ -10,7 +10,8 @@ Questo file è l'**indice** di M03: piani, evidenze, prove, revisioni e residui 
 | Prerequisiti | G-M02 firmato il 2026-12-03 |
 | Avvio | 2026-12-03, ondata 1 (W-ARC-005) |
 | Ambiente | Solo locale e CI, nessun provider (DEC-27) |
-| Decisioni del titolare | DEC-27…30 (D-M03-01…04), tutte sull'opzione consigliata, 2026-12-03 |
+| Decisioni del titolare | DEC-27…54; valori provvisori confermati in blocco il 2026-12-08 (DEC-54, con DEC-52 e DEC-53) |
+| Gate | [G-M03_Report_Gate.md](G-M03_Report_Gate.md): PASS con residui proposto, da firmare |
 | Revisione baseline | 1.1, integrità OK sul commit `4632a77` |
 
 ## Pacchetti
@@ -20,17 +21,17 @@ Questo file è l'**indice** di M03: piani, evidenze, prove, revisioni e residui 
 | 1 | W-ARC-005 Isolamento multi-tenant | #53 | IMPLEMENTED (PR #54, unita dall'agente) | PASS nel perimetro M03-ondata 1 (CI PR #54; revisione indipendente: 11 rilievi corretti; prova difetto PR #55 rossa). API con sessioni vere da ripetere dopo W-SEC-004 |
 | 1 | W-SEC-002 Account | #57 | IMPLEMENTED (PR #58, unita dall'agente) | Verifica parziale: NOT_RUN per la modifica dei permessi (TV-SEC-002, ora coperta da W-SEC-001 in IN_REVIEW) e per visite impattate e proposta di gestione (SV-12 completo, M06). Revisione indipendente: rilievi corretti (sotto) |
 | 1 | W-SEC-001 RBAC e permessi individuali | #59 | IMPLEMENTED (PR #60, unita dall'agente) | Verifica parziale: TBD-22 aperto, al massimo PASS parziale di TV-SEC-001. Residui nella sezione dedicata |
-| 1 | W-LIF-007 Ruoli e autorizzazioni | — | IMPLEMENTED (branch `claude/w-lif-007-ruoli`, nessuna PR) | IN_REVIEW / NOT_RUN finché non gira la CI; TBD-22 aperto: al massimo PASS parziale di TV-LIF-007 |
+| 1 | W-LIF-007 Ruoli e autorizzazioni | — | IMPLEMENTED (PR #61, unita) | PASS (sezione dedicata) |
 | 2 | W-SEC-003 Accesso | — | IMPLEMENTED (PR #63, unita): login con codice azienda incluso (DEC-35) | Verifica parziale come nella sezione dedicata (residui elencati) |
 | 2 | W-SEC-004 Sessioni | — | IMPLEMENTED (PR #65, unita) | Verifica parziale come nella sezione dedicata (residui elencati) |
 | 2 | W-SEC-006 Sessioni di altri account | — | IMPLEMENTED (PR #67, unita) | Verifica parziale come nella sezione dedicata (residui elencati) |
 | 2 | W-SEC-005 Recupero accesso | — | IMPLEMENTED (PR #73, unita) | Verifica parziale come nella sezione dedicata (valori TBD-22 provvisori) |
 | 3 | W-SEC-009 Registro di sicurezza e alert | — | IMPLEMENTED (PR #68, unita) | Verifica parziale come nella sezione dedicata (valori D2-D8 provvisori) |
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
-| 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
-| 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
-| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#83 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002 IMPLEMENTED (PR #78-#82); W-SEC-007 parte 1 e 2 server IMPLEMENTED (PR #83-#85), parte app IN_REVIEW; W-SEC-012 IN_REVIEW (branch `w-sec-012`, sezione dedicata) | W-SEC-007 parte 1: pytest 1103 PASS; parte 2 server: pytest 1138 PASS, revisione indipendente con 2 rilievi importanti (uno corretto, uno al titolare) |
-| 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | W-SEC-008, W-HIS-003 IMPLEMENTED (PR #88, #89); W-HIS-002 IN_REVIEW (PR #92); W-SEC-011 IN_REVIEW (branch `w-sec-011b`) | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011: pytest PASS, TV al più PARZIALE (TBD-12/13) |
+| 3 | W-HIS-001 Immutabilità operativa | — | IMPLEMENTED (PR #75, unita) | PASS parziale: visite reali M06, messaggi M09 |
+| 4 | W-HUB-016 | #76, #77 | IMPLEMENTED (PR #76 server e #77 hub, unite) | Server e Vitest PASS; E2E su browser, contrasto AA e tastiera NOT_RUN (DEC-16) |
+| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | — | IMPLEMENTED (PR #78-#87, unite) | PASS; telefono fisico NOT_RUN (TBD-23) |
+| 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | IMPLEMENTED (PR #88, #89, #92, #93, unite) | PASS nel perimetro; validazione legale (TBD-12, TBD-13) al titolare |
 
 ## Record per pacchetto
 
