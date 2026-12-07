@@ -30,7 +30,7 @@ Questo file è l'**indice** di M03: piani, evidenze, prove, revisioni e residui 
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
 | 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#83 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002 IMPLEMENTED (PR #78-#82); W-SEC-007 parte 1 e 2 server IMPLEMENTED (PR #83-#85), parte app IN_REVIEW; W-SEC-012 IN_REVIEW (branch `w-sec-012`, sezione dedicata) | W-SEC-007 parte 1: pytest 1103 PASS; parte 2 server: pytest 1138 PASS, revisione indipendente con 2 rilievi importanti (uno corretto, uno al titolare) |
-| 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | W-SEC-008 IN_REVIEW (branch `w-sec-008`, sezione dedicata); W-HIS-003 IN_REVIEW (branch `w-his-003`, sezione dedicata); gli altri NOT_STARTED | W-SEC-008 e W-HIS-003: pytest locale PASS parziale (TBD-13); altri NOT_RUN |
+| 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | W-SEC-008, W-HIS-003 IMPLEMENTED (PR #88, #89); W-HIS-002 IN_REVIEW; W-SEC-011 IN_REVIEW | W-SEC-008, W-HIS-003, W-HIS-002: pytest PASS, TV al più PARZIALE (TBD-12/13); W-SEC-011 NOT_RUN |
 
 ## Record per pacchetto
 
@@ -56,6 +56,7 @@ Questo file è l'**indice** di M03: piani, evidenze, prove, revisioni e residui 
 | [W-SEC-012](pacchetti/W-SEC-012.md) | Risposta agli incidenti | V1 |
 | [W-SEC-008](pacchetti/W-SEC-008.md) | Conservazione, cancellazione e anonimizzazione | P1-P7 |
 | [W-HIS-003](pacchetti/W-HIS-003.md) | Conservazione lecita | L1-L6 |
+| [W-HIS-002](pacchetti/W-HIS-002.md) | Cancellazione lecita | A1-A7 |
 
 Per trovare un valore o un residuo senza aprire tutti i file: `grep -n "PROVVISOR" docs/m03/pacchetti/*.md` oppure `grep -rn "<parola>" docs/m03/pacchetti/`.
 

@@ -30,6 +30,11 @@ PRIVILEGI_RETENTION = {
     "security_audit_event": {"SELECT", "DELETE"},
     "retention_rule_revision": {"SELECT"},
     "legal_hold": {"SELECT"},
+    # 0023 (W-HIS-002, DEC-48/DEC-50, approvato dal titolare il 2026-12-07): passo asincrono
+    # dell'anonimizzazione, ammesso dai trigger solo su account anonimizzati; letture solo a colonne.
+    "credential": {"DELETE"},
+    "totp_credential": {"DELETE"},
+    "auth_challenge": {"DELETE"},
 }
 
 
@@ -111,6 +116,11 @@ def test_privilegi_di_hcm_retention_sono_i_minimi(schema: str) -> None:
                 "scope_site_id",
                 "correlation_id",
             )
+        } | {
+            # 0023 (W-HIS-002): azzeramento di email e nota nel passo asincrono, solo su account anonimizzati
+            ("account", "verified_email"),
+            ("account", "email_verified_at"),
+            ("account_status_event", "reason_note"),
         }
         assert c.execute(
             "SELECT has_column_privilege('hcm_retention', 'tenant', 'id', 'SELECT')"
@@ -515,7 +525,7 @@ def test_downgrade_con_regole_o_blocchi_e_rifiutato_senza_modifiche(schema: str)
     with pytest.raises(Exception, match="0021 rifiutato"):
         migrate.run(schema, "downgrade", "0020")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0022",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0023",)
         assert c.execute("SELECT count(*) FROM retention_rule_revision").fetchone() == (1,)
     assert _funzione_del_trigger(
         schema, "operational_history_event", "operational_history_event_no_delete"
@@ -562,7 +572,7 @@ def test_downgrade_senza_righe_risalita_e_privilegi(schema: str, retention_dsn: 
         c.execute("DELETE FROM operational_history_event")
     migrate.run(schema, "upgrade", "head")
     with come(schema) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0022",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0023",)
     # le righe di prima restano e dopo la risalita la conservazione funziona di nuovo
     assert amb.esistono(app_dsn, a.id, "operational_history_event", [s]) == {s}
     assert amb.esistono(app_dsn, a.id, "security_audit_event", [e]) == {e}

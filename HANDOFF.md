@@ -5,7 +5,7 @@ Ultimo aggiornamento: 2026-12-07 (Roma), sessione cloud Claude Code (M03: W-SEC-
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…51). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-HIS-003             # ondata 6 di M03 (secondo pacchetto, dopo W-SEC-008)
+work_key: W-HIS-002             # ondata 6 di M03 (terzo pacchetto)
 milestone: M03
 baseline_commit: 2d315af     # main dopo PR #84 (W-SEC-007 parte 2 server)
 branch: w-his-003   # commit locale, nessun push (base 954f7bd, contiene W-SEC-008)
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "W-HIS-002 (anonimizzazione account, DEC-50); poi W-SEC-011 (DEC-51, export con avvisi.PREFISSO_EXPORT). Aprire le PR di W-SEC-012, W-SEC-008 e W-HIS-003 e unirle con ci-ok verde (W-HIS-003 dipende da 0021: unire dopo W-SEC-008). Valori provvisori da presentare in blocco prima di G-M03 (H, D, U, P, Q, A1-A2, V1 di W-SEC-012; P1-P7 di W-SEC-008; L1-L5 di W-HIS-003)."
+next_action: "Unire la PR di W-HIS-002 con ci-ok verde; poi W-SEC-011 (branch locale w-sec-011, DEC-51, export con avvisi.PREFISSO_EXPORT): revisione, PR, merge. Poi preparare G-M03: valori provvisori in blocco al titolare (vedi tabella dell'indice docs/m03/README.md)."
 ```
 
 ## Stato M01

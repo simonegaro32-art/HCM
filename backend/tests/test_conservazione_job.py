@@ -21,6 +21,7 @@ from hcm_backend import conservazione, migrate, osservabilita
 from hcm_backend.conservazione import ErroreConservazione
 from hcm_backend.db import sync_url
 from tests import conservazione_ambiente as amb
+from tests import privacy_ambiente as pa
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci, svuota_rettifiche_di_prova
 from tests.conservazione_ambiente import ORA, RECENTE, SCADUTO
 from tests.test_migrazione_0017 import come
@@ -194,16 +195,39 @@ def test_il_job_non_tocca_un_altra_azienda_e_i_blocchi_non_viaggiano(
     assert amb.esistono(app_dsn, a.id, STORICO, [sa]) == {sa}, "con il blocco di A, A conserva"
     # a livello di database: col contesto di A non si cancella nulla di B, e senza contesto non si vede nulla
     sb2 = amb.storico(schema, b.id, b.s1, db, SCADUTO)
+    pa.popola(schema, a, da)  # credenziali, sfide e note di stato in A e in B
+    ob = inserisci(schema, b, "operatore", [b.s1])
+    pa.popola(schema, b, ob)
     with psycopg.connect(retention_dsn) as c:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(a.id),))
         assert c.execute(f"DELETE FROM {STORICO} WHERE tenant_id = %s", (b.id,)).rowcount == 0  # noqa: S608
         c.execute("SELECT set_config('hcm.tenant_id', '', true)")
         assert c.execute(f"SELECT count(*) FROM {STORICO}").fetchone() == (0,)  # noqa: S608
         assert c.execute(f"DELETE FROM {STORICO}").rowcount == 0  # noqa: S608
-        with pytest.raises(
-            psycopg.errors.InsufficientPrivilege
-        ):  # nessun altro dato: solo i privilegi della 0021
-            c.execute("SELECT count(*) FROM account")
+        # senza contesto non vede nessun account (RLS), anche se dalla 0023 legge alcune colonne
+        assert c.execute("SELECT count(*) FROM account").fetchone() == (0,)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):  # nessun privilegio sul resto
+            c.execute("SELECT count(*) FROM session")
+    # credenziali, sfide, eventi: senza contesto zero righe (RLS fail closed), col contesto di A mai B
+    tabelle = ("credential", "auth_challenge", "account_status_event")
+    with psycopg.connect(retention_dsn) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', '', true)")
+        for t in tabelle:
+            assert c.execute(f"SELECT count(*) FROM {t}").fetchone() == (0,), t  # noqa: S608
+    with psycopg.connect(retention_dsn) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(a.id),))
+        for t in tabelle:
+            assert c.execute(f"SELECT count(*) FROM {t} WHERE tenant_id = %s", (b.id,)).fetchone() == (  # noqa: S608
+                0,
+            ), t
+            assert c.execute(f"SELECT count(*) FROM {t} WHERE account_id = %s", (ob,)).fetchone() == (  # noqa: S608
+                0,
+            ), t
+        assert c.execute("SELECT count(*) FROM account WHERE tenant_id = %s", (b.id,)).fetchone() == (0,)
+        for t in tabelle:  # controllo positivo: le righe di A si vedono, la sonda non e cieca
+            n = c.execute(f"SELECT count(*) FROM {t} WHERE tenant_id = %s", (a.id,)).fetchone()  # noqa: S608
+            assert n is not None and n[0] >= 1, t
+        assert c.execute("SELECT count(*) FROM account WHERE tenant_id = %s", (a.id,)).fetchone() == (1,)
     assert amb.esistono(app_dsn, b.id, STORICO, [sb2]) == {sb2}
 
 

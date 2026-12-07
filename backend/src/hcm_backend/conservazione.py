@@ -22,6 +22,11 @@ Principi:
   per lo storico un evento e le sue rettifiche sono piu righe), nessun id e nessun contenuto.
   Se l'audit fallisce, il lotto torna indietro. Un lotto che fallisce lascia un evento `negato` best effort.
 - Nessun dato cancellato in audit o log: il log ha solo categoria, conteggi e classe dell'errore.
+- Completamento dell'anonimizzazione di un account (W-HIS-002, DEC-48/DEC-50, `completa_anonimizzazioni`): un
+  passo del job. La parte sincrona la fa il runtime (account disattivato, credenziali gia inutilizzabili);
+  qui, per gli account `anonimizzato`, si cancellano credenziali, secondo fattore e sfide e si azzerano le
+  note degli eventi di stato e l'email. I trigger della 0023 ammettono a `hcm_retention` solo questo, solo
+  per un account anonimizzato. Non dipende da una regola di conservazione: la decisione e gia presa (DEC-50).
 - Anonimizzazione (solo `audit_sicurezza`): i riferimenti diventano NULL, senza hash ne pseudonimi stabili
   (SEC-POL-017); il trigger della 0021 ammette solo quella forma. Le statistiche aggregate anonime sono M10.
 """
@@ -129,6 +134,7 @@ class Conteggi:
 @dataclass
 class EsitoAzienda:
     per_categoria: dict[str, Conteggi] = field(default_factory=dict)
+    account_completati: int = 0  # anonimizzazioni di account portate a termine (W-HIS-002)
 
 
 @dataclass
@@ -146,6 +152,27 @@ _BLOCCHI = text(
     "SELECT tenant_id, category, aggregate_ref, imposed_at, lifted_at FROM legal_hold WHERE category = :c"
 )
 _AZIENDA = text("SELECT count(*) FROM tenant WHERE id = :t")
+CATEGORIA_PRIVACY = "privacy_account"  # solo nell'`object_code` dell'audit del passo
+# Il passo non legge mai l'email ne le note (minimizzazione): scorre gli account anonimizzati per id e
+# azzera; l'email e scelta con `email_verified_at` (CHECK di 0013: NULL se e solo se lo e l'email) e le note
+# con un azzeramento che il trigger di 0023 salta (RETURN NULL) se la nota e gia NULL, cosi rowcount conta
+# solo le righe davvero cambiate e il passo e idempotente.
+_ANON_ACCOUNT = text(
+    "SELECT id FROM account WHERE privacy_state = 'anonimizzato' AND id > :dopo ORDER BY id LIMIT :lotto"
+)
+_ANON_CANCELLA = tuple(
+    text(f"DELETE FROM {tabella} WHERE account_id = ANY(CAST(:ids AS uuid[])) RETURNING account_id")  # noqa: S608
+    for tabella in ("credential", "totp_credential", "auth_challenge")
+)
+_ANON_EMAIL = text(
+    "UPDATE account SET verified_email = NULL, email_verified_at = NULL "
+    "WHERE id = ANY(CAST(:ids AS uuid[])) AND privacy_state = 'anonimizzato' "
+    "AND email_verified_at IS NOT NULL RETURNING id"
+)
+_ANON_NOTE = text(
+    "UPDATE account_status_event SET reason_note = NULL "
+    "WHERE account_id = ANY(CAST(:ids AS uuid[])) RETURNING account_id"
+)
 _STORICO_ORIGINALI = text(
     "SELECT id, occurred_at, aggregate_id, actor_account_id FROM operational_history_event "
     "WHERE corrects_event_id IS NULL AND occurred_at < :limite AND (occurred_at, id) > (:ct, :ci) "
@@ -346,6 +373,55 @@ def _registra_fallimento(engine: Engine, tenant_id: uuid.UUID, categoria: str) -
         osservabilita.log().error("retention.audit_fallimento_non_scritto", errore=exc.__class__.__name__)
 
 
+def _completa_lotto(
+    engine: Engine, tenant_id: uuid.UUID, lotto: int, dopo: uuid.UUID
+) -> tuple[int, int, int, int, uuid.UUID | None]:
+    """Un lotto in UNA transazione, con audit solo se cambia qualcosa: (esaminati, account toccati,
+    righe cancellate, note ed email azzerate, ultimo id)."""
+    with contesto.transazione(engine, tenant_id) as conn:
+        if conn.execute(_AZIENDA, {"t": tenant_id}).scalar_one() != 1:  # DAT-017: rivalida l'azienda
+            raise ErroreConservazione("azienda non disponibile")
+        ids = [r.id for r in conn.execute(_ANON_ACCOUNT, {"dopo": dopo, "lotto": lotto})]
+        if not ids:
+            return 0, 0, 0, 0, None
+        toccati: set[uuid.UUID] = set()
+        cancellate = 0
+        for q in _ANON_CANCELLA:
+            righe = conn.execute(q, {"ids": ids}).all()
+            cancellate += len(righe)
+            toccati.update(r[0] for r in righe)
+        note = 0
+        for q in (_ANON_NOTE, _ANON_EMAIL):
+            righe = conn.execute(q, {"ids": ids}).all()
+            note += len(righe)
+            toccati.update(r[0] for r in righe)
+        if toccati:
+            _registra_audit(conn, tenant_id, CATEGORIA_PRIVACY, Conteggi(cancellate, note, 0))
+        return len(ids), len(toccati), cancellate, note, ids[-1]
+
+
+def completa_anonimizzazioni(engine: Engine, tenant_id: uuid.UUID, lotto: int = LOTTO) -> int:
+    """Porta a termine le anonimizzazioni di account dell'azienda (DEC-48): torna il numero di account."""
+    totale = 0
+    try:
+        dopo = uuid.UUID(int=0)
+        while True:
+            esaminati, toccati, _, _, ultimo = _completa_lotto(engine, tenant_id, lotto, dopo)
+            totale += toccati
+            if esaminati < lotto or ultimo is None:
+                break
+            dopo = ultimo
+    except Exception as exc:
+        osservabilita.log().error(
+            "retention.fallita", categoria=CATEGORIA_PRIVACY, errore=exc.__class__.__name__
+        )
+        _registra_fallimento(engine, tenant_id, CATEGORIA_PRIVACY)
+        raise
+    if totale:
+        osservabilita.log().info("retention.account_anonimizzati_completati", account=totale)
+    return totale
+
+
 def applica(
     engine: Engine, tenant_id: uuid.UUID, adesso: datetime | None = None, lotto: int = LOTTO
 ) -> EsitoAzienda:
@@ -376,6 +452,7 @@ def applica(
             anonimizzati=totale.anonimizzati,
             conservati=totale.conservati,
         )
+    risultato.account_completati = completa_anonimizzazioni(engine, tenant_id, max(lotto, 1))
     return risultato
 
 
