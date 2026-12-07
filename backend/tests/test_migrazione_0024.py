@@ -113,14 +113,18 @@ def test_anteprima_rls_forzata_policy_con_using_e_with_check_e_fk_composte(schem
             "WHERE polrelid = %s::regclass",
             (TABELLA,),
         ).fetchall() == [(f"{TABELLA}_tenant", True, True, "*")]
-        assert c.execute(
-            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = %s::regclass "
-            "AND contype = 'f' ORDER BY 1",
-            (TABELLA,),
-        ).fetchall() == [
-            ("FOREIGN KEY (tenant_id) REFERENCES tenant(id)",),
-            ("FOREIGN KEY (tenant_id, actor_id) REFERENCES account(tenant_id, id)",),
-            ("FOREIGN KEY (tenant_id, target_id) REFERENCES account(tenant_id, id)",),
+        # Ordinamento in Python: ORDER BY in SQL dipende dalla collation (C in locale, en_US in CI).
+        assert sorted(
+            r[0]
+            for r in c.execute(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = %s::regclass "
+                "AND contype = 'f'",
+                (TABELLA,),
+            ).fetchall()
+        ) == [
+            "FOREIGN KEY (tenant_id) REFERENCES tenant(id)",
+            "FOREIGN KEY (tenant_id, actor_id) REFERENCES account(tenant_id, id)",
+            "FOREIGN KEY (tenant_id, target_id) REFERENCES account(tenant_id, id)",
         ]
         # solo UUID, codici e istanti: nessuna colonna di testo libero ne di dati personali
         assert {
