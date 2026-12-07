@@ -25,4 +25,25 @@ export const MIGRAZIONI: readonly string[] = [
      aperta_con_grant_id TEXT NOT NULL,
      PRIMARY KEY (tenant_id, account_id)
    );`,
+  // Migrazione 4 (W-OFF-002): nuovo stato di voce "da_verificare" (revoca con operazioni non inviate, DEC-30).
+  // SQLite non modifica un CHECK: si ricostruisce la tabella copiando tutte le voci (nessuna si perde) e si
+  // ricreano gli indici. Il DDL è eseguito in una transazione dal migratore.
+  `CREATE TABLE coda_sync_nuova (
+     id TEXT PRIMARY KEY NOT NULL,
+     tipo TEXT NOT NULL,
+     dati TEXT NOT NULL,
+     creata INTEGER NOT NULL,
+     tentativi INTEGER NOT NULL DEFAULT 0,
+     prossimo_tentativo INTEGER NOT NULL,
+     stato TEXT NOT NULL CHECK (stato IN ('in_attesa', 'conflitto', 'da_verificare')),
+     motivo TEXT,
+     tenant_id TEXT,
+     account_id TEXT
+   );
+   INSERT INTO coda_sync_nuova (id, tipo, dati, creata, tentativi, prossimo_tentativo, stato, motivo, tenant_id, account_id)
+     SELECT id, tipo, dati, creata, tentativi, prossimo_tentativo, stato, motivo, tenant_id, account_id FROM coda_sync;
+   DROP TABLE coda_sync;
+   ALTER TABLE coda_sync_nuova RENAME TO coda_sync;
+   CREATE INDEX coda_sync_ordine ON coda_sync (creata, id);
+   CREATE INDEX coda_sync_account ON coda_sync (tenant_id, account_id, creata, id);`,
 ];

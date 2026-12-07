@@ -122,3 +122,7 @@ export function testoNegato(motivo: MotivoNegato): string {
       return "Il lavoro offline non è ancora disponibile: collegati a internet.";
   }
 }
+
+/** Testo in Home con accesso revocato (W-OFF-002, DEC-30): i pendenti restano sul telefono, decide l'amministrativo. */
+export const MSG_REVOCATO =
+  "Accesso revocato: le operazioni non inviate restano sul telefono e saranno verificate dall'amministrativo.";

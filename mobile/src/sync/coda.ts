@@ -36,7 +36,14 @@ export interface Ambito {
   readonly accountId: string;
 }
 
-export type StatoVoce = "in_attesa" | "conflitto";
+/**
+ * "da_verificare" (W-OFF-002, DEC-30): voce non inviata di un account il cui accesso offline è stato revocato.
+ * Resta sul telefono, non si invia dal trasporto ordinario e non si cancella; decide l'amministrativo.
+ */
+export type StatoVoce = "in_attesa" | "conflitto" | "da_verificare";
+
+/** Motivo registrato sulle voci marcate alla revoca. */
+export const MOTIVO_REVOCA = "accesso revocato: da verificare dall'amministrativo";
 
 export interface Voce {
   readonly id: string;
@@ -136,6 +143,7 @@ export class Coda {
   private readonly attesaMassimaMs: number;
   private readonly porta: Porta;
   private inCorso = false;
+  private giroCorrente: Promise<unknown> = Promise.resolve();
   private serie: Promise<unknown> = Promise.resolve();
 
   constructor(opzioni: Opzioni) {
@@ -204,6 +212,8 @@ export class Coda {
   chiudiOperazione(): Promise<string> {
     return this.inSerie(async () => {
       const { decisione, aperta } = await this.decidi("chiudi");
+      // Revoca (V3): l'apertura è "da verificare", quindi l'operazione non si chiude più dal telefono, nemmeno con un nuovo titolo.
+      if (aperta !== null && (await this.apertaDaVerificare(aperta))) throw new AzioneNegata("revocato");
       if (decisione.esito === "nega" || aperta === null) throw new AzioneNegata(decisione.esito === "nega" ? decisione.motivo : "nessuna_operazione");
       const dati: Record<string, unknown> = { operazione_id: aperta.operazioneId, grant_id: aperta.apertaConGrantId };
       if (decisione.esito === "solo_chiusura") dati["dopo_scadenza"] = true;
@@ -249,6 +259,48 @@ export class Coda {
     return (await this.proprie()).filter((v) => v.stato === "in_attesa");
   }
 
+  /** Voci marcate alla revoca (W-OFF-002): non inviabili dal trasporto ordinario. */
+  async daVerificare(): Promise<Voce[]> {
+    return (await this.proprie()).filter((v) => v.stato === "da_verificare");
+  }
+
+  /** Voci non ancora arrivate al server: in attesa e da verificare (per il logout e per la Home). */
+  async nonInviate(): Promise<number> {
+    return (await this.proprie()).filter((v) => v.stato === "in_attesa" || v.stato === "da_verificare").length;
+  }
+
+  /** `true` se l'apertura dell'operazione aperta è tra le voci da verificare. */
+  private async apertaDaVerificare(aperta: OperazioneAperta): Promise<boolean> {
+    return (await this.daVerificare()).some((v) => {
+      if (v.tipo !== "operazione_apri") return false;
+      try {
+        return (JSON.parse(v.dati) as { operazione_id?: unknown }).operazione_id === aperta.operazioneId;
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  /** `true` se l'operazione aperta è bloccata dalla revoca (per la Home). */
+  async operazioneDaVerificare(): Promise<boolean> {
+    const aperta = await this.operazioneAperta();
+    return aperta !== null && (await this.apertaDaVerificare(aperta));
+  }
+
+  /**
+   * Revoca (DEC-30): le voci in attesa dell'account diventano "da_verificare". Nessuna si cancella né si invia;
+   * le voci di altri account e i conflitti non si toccano. Idempotente. Ritorna quante ne ha marcate.
+   */
+  async marcaDaVerificare(): Promise<number> {
+    return this.inSerie(async () => {
+      // Un giro già partito prima della revoca finisce prima: i suoi aggiornamenti non devono ripristinare "in_attesa".
+      await this.giroCorrente;
+      const voci = await this.pendenti();
+      for (const v of voci) await this.archivio.aggiorna({ ...v, stato: "da_verificare", motivo: MOTIVO_REVOCA });
+      return voci.length;
+    });
+  }
+
   async conflitti(): Promise<Voce[]> {
     return (await this.proprie()).filter((v) => v.stato === "conflitto");
   }
@@ -260,7 +312,9 @@ export class Coda {
     if (this.inCorso) return VUOTO;
     this.inCorso = true;
     try {
-      return await this.giro(trasporto);
+      const g = this.giro(trasporto);
+      this.giroCorrente = g.catch(() => undefined);
+      return await g;
     } finally {
       this.inCorso = false;
     }

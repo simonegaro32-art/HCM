@@ -5,7 +5,7 @@ import { Button, StyleSheet, Text, View } from "react-native";
 
 import type { Rotte } from "../rotte";
 import { useAzioniSessione, useStatoApp } from "../stato";
-import { statoOperazione, testoNegato, type StatoOperazione } from "../auth/porta-offline-pura";
+import { MSG_REVOCATO, statoOperazione, testoNegato, type StatoOperazione } from "../auth/porta-offline-pura";
 import { testoTitolo } from "../auth/titolo-offline-pura";
 import { AzioneNegata } from "../sync/coda";
 import { trasportoNonDisponibile } from "../sync/trasporto";
@@ -16,12 +16,19 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
   const rete = useNetworkState();
   const [pendenti, setPendenti] = useState(0);
   const [messaggio, setMessaggio] = useState("");
+  const [daVerificare, setDaVerificare] = useState(0);
   const [operazione, setOperazione] = useState<StatoOperazione>("nessuna");
 
   const aggiorna = useCallback(async () => {
     if (stato.fase !== "pronta") return;
     setPendenti((await stato.coda.pendenti()).length);
-    setOperazione(statoOperazione(gestore.vistaPorta(), await stato.coda.operazioneAperta(), gestore.istantiCorrenti()));
+    setDaVerificare((await stato.coda.daVerificare()).length);
+    // Revoca (V3): un'operazione la cui apertura è "da verificare" non si termina più dal telefono.
+    setOperazione(
+      (await stato.coda.operazioneDaVerificare())
+        ? "da_verificare"
+        : statoOperazione(gestore.vistaPorta(), await stato.coda.operazioneAperta(), gestore.istantiCorrenti()),
+    );
   }, [stato, gestore]);
 
   // Esegue un'azione della porta: se l'handshake dopo l'accesso è ancora in corso lo si attende (non si rifiuta
@@ -56,6 +63,7 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
   }, [aggiorna]);
 
   if (stato.fase !== "pronta") return null; // Home esiste solo con la sessione pronta (App.tsx)
+  const statoTitolo = gestore.titolo.stato;
 
   return (
     <View style={stili.pagina}>
@@ -71,6 +79,12 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
       <Text style={stili.testo}>{testoTitolo(gestore.titolo)}</Text>
       <Text style={stili.testo}>Rete: {rete.isInternetReachable ? "disponibile" : "assente o sconosciuta"}</Text>
       <Text style={stili.testo}>Operazioni in attesa di invio: {pendenti}</Text>
+      {(statoTitolo === "revocato" || daVerificare > 0) && (
+        <Text style={stili.avviso}>
+          {daVerificare > 0 ? `Operazioni da verificare: ${daVerificare}. ` : ""}
+          {MSG_REVOCATO}
+        </Text>
+      )}
       <Button
         title="Registra evento di prova"
         onPress={() => void eseguiAzione(() => stato.coda.accoda("prova", { nota: "evento sintetico di prova" }), "")}

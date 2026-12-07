@@ -63,7 +63,13 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
         contaPendenti: async (ambito) => {
           const aperto = dbRef.current;
           if (aperto === null) throw new Error("database non pronto");
-          return (await new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore, aperto), ambito, nuovoId: randomUUID }).pendenti()).length;
+          // In attesa e "da verificare": le voci revocate contano come non inviate (il logout resta impedito).
+          return new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore, aperto), ambito, nuovoId: randomUUID }).nonInviate();
+        },
+        suRevoca: async (ambito) => {
+          const aperto = dbRef.current;
+          if (aperto === null) throw new Error("database non pronto");
+          await new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore, aperto), ambito, nuovoId: randomUUID }).marcaDaVerificare();
         },
       }),
     [],
