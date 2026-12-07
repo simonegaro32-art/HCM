@@ -9,6 +9,12 @@ export function Coda() {
   const stato = useStatoApp();
   const { gestore } = useAzioniSessione();
   const [voci, setVoci] = useState<Voce[]>([]);
+  // V5 si rivaluta col tempo: la scadenza passa anche senza altri eventi (stesso intervallo della Home).
+  const [, setTic] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTic((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
   const mostra = puoMostrareContenuto(gestore.vistaPorta());
 
   useEffect(() => {

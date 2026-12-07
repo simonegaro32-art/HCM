@@ -86,15 +86,20 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
       <Button
         title="Sincronizza"
         onPress={async () => {
-          await gestore.handshake(); // V4: prima di ogni invio serve un handshake riuscito
-          const esito = await stato.coda.sincronizza(trasportoNonDisponibile);
-          setMessaggio(
-            esito.bloccato
-              ? "Non riesco a verificare il lavoro offline con il server: le operazioni restano in coda."
-              : esito.erroreRete
-                ? "Server non raggiungibile: le operazioni restano in coda."
-                : `Confermate: ${esito.confermate}`,
-          );
+          try {
+            await gestore.handshake(); // V4: prima di ogni invio serve un handshake riuscito
+            const esito = await stato.coda.sincronizza(trasportoNonDisponibile);
+            setMessaggio(
+              esito.bloccato
+                ? "Non riesco a verificare il lavoro offline con il server: le operazioni restano in coda."
+                : esito.erroreRete
+                  ? "Server non raggiungibile: le operazioni restano in coda."
+                  : `Confermate: ${esito.confermate}`,
+            );
+          } catch {
+            // Errore locale (non di rete): testo diverso da quello della rete, così non si confonde.
+            setMessaggio("Sincronizzazione non riuscita per un errore del telefono. Riprova.");
+          }
           await aggiorna();
         }}
       />

@@ -208,4 +208,71 @@ describe("invio solo dopo un handshake riuscito (V4)", () => {
     x.avanza(30 * ORA);
     expect(await x.coda.pendenti()).toHaveLength(1);
   });
+
+  it("sincronizza davvero con titolo scaduto e handshake riuscito: invia e conferma", async () => {
+    const x = nuova();
+    await x.coda.accoda("prova", {});
+    x.avanza(30 * ORA); // titolo scaduto
+    expect(x.porta.vista().stato).toBe("scaduto");
+    const spia = new Spia();
+    const esito = await x.coda.sincronizza(spia);
+    expect(esito.bloccato).toBe(false);
+    expect(esito.confermate).toBe(1);
+    expect(spia.chiamate).toBe(1);
+    expect(await x.coda.pendenti()).toHaveLength(0);
+  });
+});
+
+describe("apertura e chiusura atomiche (voce + marcatore)", () => {
+  class OperazioniGuaste extends ArchivioOperazioneMemoria {
+    falliscSalva = false;
+    falliscRimuovi = false;
+    override async salva(a: typeof AMBITO, o: OperazioneAperta) {
+      if (this.falliscSalva) throw new Error("salva fallito");
+      return super.salva(a, o);
+    }
+    override async rimuovi(a: typeof AMBITO) {
+      if (this.falliscRimuovi) throw new Error("rimuovi fallito");
+      return super.rimuovi(a);
+    }
+  }
+  const tipi = async (x: ReturnType<typeof nuova>) => (await x.archivio.elenca()).map((v) => v.tipo);
+
+  it("salva fallisce all'apertura: nessuna voce orfana, nessun marcatore; poi un solo tentativo riesce", async () => {
+    const operazioni = new OperazioniGuaste();
+    const x = nuova({ operazioni });
+    operazioni.falliscSalva = true;
+    await expect(x.coda.apriOperazione()).rejects.toThrow("salva fallito");
+    expect(await tipi(x)).toEqual([]);
+    expect(await x.coda.operazioneAperta()).toBeNull();
+    operazioni.falliscSalva = false;
+    await x.coda.apriOperazione();
+    expect(await tipi(x)).toEqual(["operazione_apri"]);
+    await expect(x.coda.apriOperazione()).rejects.toMatchObject({ motivo: "gia_aperta" });
+    expect(await tipi(x)).toEqual(["operazione_apri"]);
+  });
+
+  it("rimuovi fallisce alla chiusura: nessuna voce di chiusura, marcatore intatto; poi una sola chiusura", async () => {
+    const operazioni = new OperazioniGuaste();
+    const x = nuova({ operazioni });
+    await x.coda.apriOperazione();
+    operazioni.falliscRimuovi = true;
+    await expect(x.coda.chiudiOperazione()).rejects.toThrow("rimuovi fallito");
+    expect(await tipi(x)).toEqual(["operazione_apri"]);
+    expect(await x.coda.operazioneAperta()).not.toBeNull();
+    operazioni.falliscRimuovi = false;
+    await x.coda.chiudiOperazione();
+    expect(await tipi(x)).toEqual(["operazione_apri", "operazione_chiudi"]);
+    await expect(x.coda.chiudiOperazione()).rejects.toMatchObject({ motivo: "nessuna_operazione" });
+    expect(await tipi(x)).toEqual(["operazione_apri", "operazione_chiudi"]);
+  });
+
+  it("due apriOperazione in parallelo: una sola riesce, l'altra è negata gia_aperta", async () => {
+    const x = nuova();
+    const esiti = await Promise.allSettled([x.coda.apriOperazione(), x.coda.apriOperazione()]);
+    expect(esiti.filter((e) => e.status === "fulfilled")).toHaveLength(1);
+    const negata = esiti.find((e) => e.status === "rejected") as PromiseRejectedResult;
+    expect(negata.reason).toMatchObject({ motivo: "gia_aperta" });
+    expect(await tipi(x)).toEqual(["operazione_apri"]);
+  });
 });

@@ -185,8 +185,14 @@ export class Coda {
       const server = this.porta.oraServerStimata();
       if (grantId === null || server === null) throw new AzioneNegata("grant_mancante");
       const operazioneId = this.nuovoId();
-      await this.inserisci("operazione_apri", { operazione_id: operazioneId, grant_id: grantId });
-      await this.porta.operazioni.salva(this.ambito, { operazioneId, apertaIlServerStimato: server, apertaConGrantId: grantId });
+      // Voce e marcatore in un'unica transazione: o entrambi o nessuno (niente voce orfana, niente doppia apertura).
+      const voce = this.creaVoce("operazione_apri", { operazione_id: operazioneId, grant_id: grantId });
+      await this.porta.operazioni.apriConVoce(
+        this.ambito,
+        { operazioneId, apertaIlServerStimato: server, apertaConGrantId: grantId },
+        voce,
+        this.archivio,
+      );
       return operazioneId;
     });
   }
@@ -201,18 +207,24 @@ export class Coda {
       if (decisione.esito === "nega" || aperta === null) throw new AzioneNegata(decisione.esito === "nega" ? decisione.motivo : "nessuna_operazione");
       const dati: Record<string, unknown> = { operazione_id: aperta.operazioneId, grant_id: aperta.apertaConGrantId };
       if (decisione.esito === "solo_chiusura") dati["dopo_scadenza"] = true;
-      const id = await this.inserisci("operazione_chiudi", dati);
-      await this.porta.operazioni.rimuovi(this.ambito);
-      return id;
+      const voce = this.creaVoce("operazione_chiudi", dati);
+      await this.porta.operazioni.chiudiConVoce(this.ambito, voce, this.archivio);
+      return voce.id;
     });
   }
 
   private async inserisci(tipo: string, dati: unknown): Promise<string> {
+    const voce = this.creaVoce(tipo, dati);
+    await this.archivio.inserisci(voce);
+    return voce.id;
+  }
+
+  private creaVoce(tipo: string, dati: unknown): Voce {
     if (tipo.trim() === "") throw new Error("tipo obbligatorio");
     const serializzati = JSON.stringify(dati);
     if (serializzati === undefined) throw new Error("dati non serializzabili");
     const adesso = this.ora();
-    const voce: Voce = {
+    return {
       id: this.nuovoId(),
       tenantId: this.ambito.tenantId,
       accountId: this.ambito.accountId,
@@ -224,8 +236,6 @@ export class Coda {
       stato: "in_attesa",
       motivo: null,
     };
-    await this.archivio.inserisci(voce);
-    return voce.id;
   }
 
   /** Voci dell'account autenticato: l'unica porta di lettura verso l'interfaccia e il trasporto. */

@@ -126,6 +126,8 @@ export class GestoreAccesso {
   private handshakeInCorso: Promise<void> | null = null;
   /** `true` solo dopo un handshake riuscito nella connessione corrente (W-OFF-001, V4). */
   private handshakeOk = false;
+  /** Cresce a ogni caduta di connessione: un handshake nato prima non può riabilitare l'invio. */
+  private connessione = 0;
   private scritture: Promise<void> = Promise.resolve();
 
   constructor(private readonly o: OpzioniGestore) {
@@ -520,6 +522,7 @@ export class GestoreAccesso {
 
   /** La connessione è caduta: servirà un nuovo handshake riuscito prima di ogni invio. */
   suReteAssente(): void {
+    this.connessione += 1;
     this.handshakeOk = false;
   }
 
@@ -585,7 +588,10 @@ export class GestoreAccesso {
    * cambiata) non si scrive nulla.
    */
   handshake(): Promise<void> {
-    if (this.o.titolo === undefined || this.titoloNonDisponibile) return Promise.resolve();
+    if (this.o.titolo === undefined || this.titoloNonDisponibile) {
+      this.handshakeOk = false;
+      return Promise.resolve();
+    }
     this.handshakeInCorso ??= this.eseguiHandshake().finally(() => {
       this.handshakeInCorso = null;
     });
@@ -601,11 +607,12 @@ export class GestoreAccesso {
   }
 
   private async eseguiHandshake(): Promise<void> {
+    this.handshakeOk = false; // prima di ogni uscita anticipata: si riconquista solo con un esito positivo
     const t = this.o.titolo;
     const identita = this.identitaCorrente;
     if (t === undefined || identita === null || this.stato.fase !== "attiva") return;
     const g = this.generazione;
-    this.handshakeOk = false; // si riconquista solo con un esito positivo di questo tentativo
+    const c = this.connessione;
     let r: Response;
     let presentato: string | null;
     try {
@@ -650,8 +657,9 @@ export class GestoreAccesso {
     if (risposta === null || g !== this.generazione) return;
     const ora = this.istanti();
     const nuovo = applicaHandshake(this.titoloLocale, risposta, ora, presentato !== null);
-    await this.scrivi(g, identita, nuovo);
-    if (g === this.generazione) this.handshakeOk = true; // risposta valida del server applicata
+    const applicato = await this.scrivi(g, identita, nuovo);
+    // Solo se il titolo è davvero stato salvato e applicato, nella stessa sessione e senza cadute di rete.
+    if (applicato && g === this.generazione && c === this.connessione) this.handshakeOk = true;
     this.notificaTitolo();
   }
 
@@ -664,17 +672,18 @@ export class GestoreAccesso {
   }
 
   /** Scrittura serializzata: se nel frattempo la sessione è cambiata non si scrive (né in memoria né su disco). */
-  private scrivi(g: number, identita: Identita, nuovo: TitoloLocale | null): Promise<void> {
+  private async scrivi(g: number, identita: Identita, nuovo: TitoloLocale | null): Promise<boolean> {
     const t = this.o.titolo;
-    if (t === undefined) return Promise.resolve();
+    if (t === undefined) return false;
     const lavoro = this.scritture.then(async () => {
-      if (g !== this.generazione) return;
+      if (g !== this.generazione) return false;
       if (nuovo !== null) await t.archivio.salva(identita, JSON.stringify(nuovo));
-      if (g !== this.generazione) return; // 401/logout durante il salvataggio: ci pensa azzeraTitolo
+      if (g !== this.generazione) return false; // 401/logout durante il salvataggio: ci pensa azzeraTitolo
       this.titoloLocale = nuovo;
       this.notificaTitolo();
+      return true;
     });
-    this.scritture = lavoro.catch(() => undefined);
-    return this.scritture;
+    this.scritture = lavoro.then(() => undefined, () => undefined);
+    return lavoro.catch(() => false); // salvataggio fallito: titolo non applicato
   }
 }
