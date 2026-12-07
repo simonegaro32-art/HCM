@@ -1,26 +1,26 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-07 (Roma), sessione cloud Claude Code (M03: W-SEC-007 parte 1 unita in PR #83, parte 2 server in PR).
+Ultimo aggiornamento: 2026-12-07 (Roma), sessione cloud Claude Code (M03: W-SEC-007 parte 2 server unita in PR #84, DEC-46 in PR).
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…45). Record di M01: `docs/m01/README.md`.
 
 ```yaml
 work_key: W-SEC-007             # ondata 5 di M03, parte 2 (server)
 milestone: M03
-baseline_commit: ab48805     # main dopo PR #83 (W-SEC-007 parte 1)
+baseline_commit: 2d315af     # main dopo PR #84 (W-SEC-007 parte 2 server)
 branch: claude/project-thread-20xlia
 pr: da aprire
 requirements: [vedi docs/m03/01_DoR_M03.md, W-SEC-007]
 acceptance: [vedi DoR W-SEC-007]
 implementation_state: IN_REVIEW
-verification_state: NOT_RUN     # locale: 1138 test backend verdi (20 skipped, broker assente), harness 118; manca ci-ok
+verification_state: NOT_RUN     # locale: 1149 test backend verdi (20 skipped, broker assente), harness 118; revisione indipendente DEC-46 OK; manca ci-ok
 changed_files: [backend/src/hcm_backend/{identita,titolo_offline,dispositivi_altrui,main,errori,realtime}.py, backend/tests/test_wipe_remoto.py, backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
 checks:
   executed: ["W-SEC-007 parte 1 unita (PR #83)", "W-SEC-007 parte 2 server: pytest 1138 passed, ruff, mypy, harness 118, revisione indipendente (R1, R3, R5 corretti)"]
   not_run: [ci-ok sulla PR di W-SEC-007 parte 2 server, test con broker, prova reale di Keystore/biometria/root (TBD-23), staging (DEC-17)]
   failed: []
 blocking_tbd: []   # TBD-11/12/13 non bloccanti; valori provvisori H1-H8 in docs/m03/README.md
-open_decisions: ["W-SEC-007 W1: un dispositivo già cancellato deve tornare cancellabile se riusato? (scheda 2026-12-07; sì = migrazione su device_istanza_key)", "W-HIS-001: valori provvisori H1-H8 (solo visite rettificabili, una rettifica per evento, chiave PER-027) da confermare", "W-SEC-005: valori provvisori (link 30 min, 3 invii/ora, TOTP richiesto nel recupero) in docs/m03/README.md", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/README.md da confermare prima del PASS", "W-HUB-016: scelte provvisorie U1-U7 in docs/m03/README.md (sede nel percorso + contesto di sessione, solo D/A, ultima sede non ricordata)"]
+open_decisions: ["W-HIS-001: valori provvisori H1-H8 (solo visite rettificabili, una rettifica per evento, chiave PER-027) da confermare", "W-SEC-005: valori provvisori (link 30 min, 3 invii/ora, TOTP richiesto nel recupero) in docs/m03/README.md", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/README.md da confermare prima del PASS", "W-HUB-016: scelte provvisorie U1-U7 in docs/m03/README.md (sede nel percorso + contesto di sessione, solo D/A, ultima sede non ricordata)"]
 residui_harness: ["graphify: aggiungere uv tool install graphifyy==0.9.127 allo script di configurazione dell'ambiente cloud (impostazione del titolare); senza, gli hook graphify restano inattivi"]
 deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn): aggiornare Expo tra il 12 e il 20 dicembre"]
 uso:
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Unire la PR di W-SEC-007 parte 2 server con ci-ok verde; applicare la scelta del titolare su W1; poi parte 2 app (esecuzione wipe DEC-44, frame device_wipe_requested, 401 dopo ack perso, expo-local-authentication DEC-45), poi W-SEC-012."
+next_action: "Unire la PR di DEC-46 (migrazione 0019) con ci-ok verde; poi W-SEC-007 parte app (esecuzione wipe DEC-44, frame device_wipe_requested, 401 dopo ack perso, expo-local-authentication DEC-45), poi W-SEC-012."
 ```
 
 ## Stato M01

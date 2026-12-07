@@ -952,3 +952,8 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | W3. `reason_code` libero entro `^[a-z][a-z_]{2,39}$` (anche nella revoca): meglio un elenco chiuso di motivi | Residuo, da chiudere con W-SEC-012 o M04 |
 | W4. Se la risposta del wipe-ack si perde, il telefono riceve 401 e deve rifare accesso e handshake (`wipe=null`; dal DEC-46 `device_revoked=false`, nuova riga attiva, e la ripetizione del wipe-ack resta 200 idempotente) | Da gestire nell'app (parte 2 app) |
 | Test con broker (`HCM_BROKER_URL`): diffusione del frame wipe fra repliche | NOT_RUN in locale |
+| W5. Revisione indipendente di DEC-46 | OK, nessun bloccante; rilievi bassi sotto |
+| W6. Il wipe-ack ripetuto risponde con la riga confermata dell'installazione anche se la sessione è legata alla riga nuova (nessuna scrittura, nessun accesso fra account) | Scelta voluta per l'idempotenza; da rivedere se si preferisce 409 |
+| W7. Dopo un riuso reale il downgrade di 0019 fallisce di proposito: il rollback richiede una decisione del titolare | Da scrivere nel runbook di rilascio (M12) |
+| W8. Elenco dispositivi con `LIMIT 100` senza paginazione: con molti riusi le righe vecchie possono non comparire | Paginazione con le schermate dell'hub (M04) |
+| W9. Prove mancanti: titolo della riga vecchia presentato sulla riga nuova; concorrenza wipe-ack / primo handshake della nuova sessione | Da aggiungere con W-SEC-012 |
