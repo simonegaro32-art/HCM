@@ -41,6 +41,7 @@ from hcm_backend import (
     account,
     audit,
     autenticazione,
+    blocco_legale,
     contesto,
     db,
     dispositivi_altrui,
@@ -91,6 +92,9 @@ AZIONI_AUDIT = {
     "sicurezza_audit_elenco": sicurezza.A_CONSULTAZIONE,
     "sicurezza_avvisi_elenco": sicurezza.A_CONSULTAZIONE,
     "sicurezza_avviso_risolvi": sicurezza.A_RISOLVI,
+    "blocco_legale_elenco": blocco_legale.A_ELENCO,
+    "blocco_legale_crea": blocco_legale.A_CREA,
+    "blocco_legale_rilascia": blocco_legale.A_RILASCIA,
     "sedi_elenco": sedi.A_ELENCO,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
@@ -198,6 +202,9 @@ def create_app(
     )
     servizio_sicurezza = (
         sicurezza.ServizioSicurezza(servizio_account) if servizio_account is not None else None
+    )
+    servizio_blocco_legale = (
+        blocco_legale.ServizioBloccoLegale(servizio_account) if servizio_account is not None else None
     )
     servizio_storico = storico.ServizioStorico(servizio_account) if servizio_account is not None else None
     servizio_auth = (
@@ -1210,6 +1217,65 @@ def create_app(
         """Risolve un avviso aperto con un codice fisso (una volta sola, poi 409). Non toglie alcun blocco
         tecnico, come la limitazione dei tentativi di accesso."""
         return await sicurezza_o_503().risolvi(sessione, alert_id, dati.resolution_code)
+
+    # --- Blocco legale di conservazione (W-HIS-003; HCM-08 API-024; DEC-49: solo la Direzione) ---
+
+    def blocco_legale_o_503() -> blocco_legale.ServizioBloccoLegale:
+        if servizio_blocco_legale is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_blocco_legale
+
+    # Nessuna dipendenza di ruolo dedicata (la guardia DEC-31 di `test_tenant_percorso` ne ammette un elenco
+    # chiuso): il servizio controlla il ruolo come primo atto, prima di ogni lettura. Un corpo o una query
+    # malformati restano un 422 che precede il 403 (residuo dichiarato nel README di M03).
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/retention/legal-holds",
+        response_model=blocco_legale.PaginaBlocchiLegali,
+        tags=["conservazione"],
+        operation_id="blocco_legale_elenco",
+        responses=ERRORI_LETTURA,
+    )
+    async def blocco_legale_elenco(
+        state: Literal["attivo", "rilasciato"] | None = None,
+        category: Literal["storico_operativo", "audit_sicurezza"] | None = None,
+        cursor: Annotated[str | None, Query(pattern=sicurezza.CURSORE)] = None,
+        limit: int = Query(default=50, ge=1, le=blocco_legale.LIMITE_PAGINA),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> blocco_legale.PaginaBlocchiLegali:
+        """Blocchi di conservazione della propria azienda (solo Direzione), dal piu recente."""
+        return await blocco_legale_o_503().elenca(sessione, state, category, cursor, limit)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/retention/legal-holds",
+        response_model=blocco_legale.BloccoLegalePubblico,
+        status_code=status.HTTP_201_CREATED,
+        tags=["conservazione"],
+        operation_id="blocco_legale_crea",
+        responses=ERRORI_RISOLVI,
+    )
+    async def blocco_legale_crea(
+        dati: blocco_legale.NuovoBloccoLegale, sessione: realtime.Sessione = identita_tenant
+    ) -> blocco_legale.BloccoLegalePubblico:
+        """Impone un blocco di conservazione su un riferimento (categoria e UUID) con un motivo da elenco
+        chiuso. Solo Direzione, non delegabile; con mandato parziale solo su oggetti delle proprie sedi
+        (403 altrimenti). Un solo blocco attivo per riferimento (409)."""
+        return await blocco_legale_o_503().crea(sessione, dati)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/retention/legal-holds/{hold_id}/release",
+        response_model=blocco_legale.BloccoLegalePubblico,
+        tags=["conservazione"],
+        operation_id="blocco_legale_rilascia",
+        responses=ERRORI_RISOLVI,
+    )
+    async def blocco_legale_rilascia(
+        hold_id: uuid.UUID,
+        dati: blocco_legale.RilascioBloccoLegale | None = None,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> blocco_legale.BloccoLegalePubblico:
+        """Toglie un blocco (non si cancella: resta come storia). Una volta sola: la seconda e 409. Blocco
+        assente, di altra azienda o fuori mandato: 404 uniforme."""
+        return await blocco_legale_o_503().rilascia(sessione, hold_id)
 
     # --- Storico operativo di sede (W-LIF-008; HCM-08 `GET S/operational-history`; PER-028) ---
 

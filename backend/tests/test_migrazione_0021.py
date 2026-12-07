@@ -454,16 +454,17 @@ def test_blocco_lo_impone_e_lo_toglie_solo_la_direzione(
     amb.revoca_blocco(schema, a.id, hold, d)
     with come(schema, a.id) as c:
         assert c.execute("SELECT lifted_by FROM legal_hold WHERE id = %s", (hold,)).fetchone() == (d,)
-    # il runtime e la conservazione non scrivono blocchi (le rotte arrivano con W-HIS-003)
+    # la conservazione non scrive blocchi; il runtime solo con i privilegi di colonna di 0022 (W-HIS-003,
+    # provati in test_migrazione_0022): qui resta negato quanto non e delle rotte (DELETE)
+    with come(retention_dsn, a.id) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
+        c.execute(
+            "INSERT INTO legal_hold (tenant_id, category, aggregate_ref, basis_ref, authorized_by) "
+            "VALUES (%s, 'storico_operativo', gen_random_uuid(), 'finta:x', %s)",
+            (a.id, d),
+        )
+    with come(retention_dsn, a.id) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
+        c.execute("UPDATE legal_hold SET lifted_at = now(), lifted_by = %s", (d,))
     for dsn in (app_dsn, retention_dsn):
-        with come(dsn, a.id) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
-            c.execute(
-                "INSERT INTO legal_hold (tenant_id, category, aggregate_ref, basis_ref, authorized_by) "
-                "VALUES (%s, 'storico_operativo', gen_random_uuid(), 'finta:x', %s)",
-                (a.id, d),
-            )
-        with come(dsn, a.id) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
-            c.execute("UPDATE legal_hold SET lifted_at = now(), lifted_by = %s", (d,))
         with come(dsn, a.id) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
             c.execute("DELETE FROM legal_hold")
 
@@ -514,7 +515,7 @@ def test_downgrade_con_regole_o_blocchi_e_rifiutato_senza_modifiche(schema: str)
     with pytest.raises(Exception, match="0021 rifiutato"):
         migrate.run(schema, "downgrade", "0020")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0021",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0022",)
         assert c.execute("SELECT count(*) FROM retention_rule_revision").fetchone() == (1,)
     assert _funzione_del_trigger(
         schema, "operational_history_event", "operational_history_event_no_delete"
@@ -561,7 +562,7 @@ def test_downgrade_senza_righe_risalita_e_privilegi(schema: str, retention_dsn: 
         c.execute("DELETE FROM operational_history_event")
     migrate.run(schema, "upgrade", "head")
     with come(schema) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0021",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0022",)
     # le righe di prima restano e dopo la risalita la conservazione funziona di nuovo
     assert amb.esistono(app_dsn, a.id, "operational_history_event", [s]) == {s}
     assert amb.esistono(app_dsn, a.id, "security_audit_event", [e]) == {e}

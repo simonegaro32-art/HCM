@@ -1,0 +1,51 @@
+"""Rotte del blocco legale (legal hold): privilegi minimi del runtime (W-HIS-003; REQ-HIS-003, DEC-49).
+
+La tabella `legal_hold`, le sue invarianti (solo la Direzione impone e toglie, nessuna cancellazione, unico
+cambiamento ammesso la revoca) e RLS FORCE con policy USING e WITH CHECK sono di 0021 e NON cambiano. Qui
+solo:
+- `GRANT INSERT (tenant_id, category, aggregate_ref, basis_ref, authorized_by)` al runtime: `id` e
+  `imposed_at` hanno il default del database, `lifted_at` e `lifted_by` restano NULL. Nessun altro
+  privilegio di inserimento.
+- `GRANT UPDATE (lifted_at, lifted_by)` al runtime: l'unica modifica ammessa e la revoca (il trigger di 0021
+  la verifica e verifica che chi revoca sia un account `direzione` della stessa azienda).
+- Nessun DELETE, TRUNCATE, REFERENCES o TRIGGER al runtime; `hcm_retention` e `hcm_maintenance` restano
+  senza scritture sui blocchi.
+- Indice unico parziale `legal_hold_unico_attivo` su (tenant_id, category, aggregate_ref) dove
+  `lifted_at IS NULL`: un solo blocco attivo per categoria e riferimento (il secondo e un conflitto).
+  La creazione fallisce, senza modifiche, se esistono gia blocchi attivi duplicati.
+
+Rollback (fail closed): `downgrade` toglie i privilegi del runtime e l'indice unico. Nessun dato si tocca e
+nessun blocco si perde: i blocchi attivi restano attivi e continuano a impedire la cancellazione (il job di
+conservazione li legge come prima); dopo il rollback solo il proprietario puo imporli o toglierli. Per questo
+non serve alcun rifiuto del rollback. Nessun passo manuale.
+
+Revision ID: 0022
+Revises: 0021
+"""
+
+from __future__ import annotations
+
+from alembic import op
+
+revision = "0022"
+down_revision = "0021"
+branch_labels = None
+depends_on = None
+
+COLONNE_INSERT = "tenant_id, category, aggregate_ref, basis_ref, authorized_by"
+COLONNE_UPDATE = "lifted_at, lifted_by"
+
+
+def upgrade() -> None:
+    op.execute(f"GRANT INSERT ({COLONNE_INSERT}) ON legal_hold TO hcm_runtime")
+    op.execute(f"GRANT UPDATE ({COLONNE_UPDATE}) ON legal_hold TO hcm_runtime")
+    op.execute(
+        "CREATE UNIQUE INDEX legal_hold_unico_attivo ON legal_hold (tenant_id, category, aggregate_ref) "
+        "WHERE lifted_at IS NULL"
+    )
+
+
+def downgrade() -> None:
+    op.execute("DROP INDEX legal_hold_unico_attivo")
+    op.execute(f"REVOKE INSERT ({COLONNE_INSERT}) ON legal_hold FROM hcm_runtime")
+    op.execute(f"REVOKE UPDATE ({COLONNE_UPDATE}) ON legal_hold FROM hcm_runtime")

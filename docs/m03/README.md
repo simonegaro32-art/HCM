@@ -28,7 +28,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
 | 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78-#83 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002 IMPLEMENTED (PR #78-#82); W-SEC-007 parte 1 e 2 server IMPLEMENTED (PR #83-#85), parte app IN_REVIEW; W-SEC-012 IN_REVIEW (branch `w-sec-012`, sezione dedicata) | W-SEC-007 parte 1: pytest 1103 PASS; parte 2 server: pytest 1138 PASS, revisione indipendente con 2 rilievi importanti (uno corretto, uno al titolare) |
-| 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | W-SEC-008 IN_REVIEW (branch `w-sec-008`, sezione dedicata); gli altri NOT_STARTED | W-SEC-008: pytest locale PASS parziale (TBD-13); altri NOT_RUN |
+| 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | W-SEC-008 IN_REVIEW (branch `w-sec-008`, sezione dedicata); W-HIS-003 IN_REVIEW (branch `w-his-003`, sezione dedicata); gli altri NOT_STARTED | W-SEC-008 e W-HIS-003: pytest locale PASS parziale (TBD-13); altri NOT_RUN |
 
 ## W-ARC-005 — piano (hcm-plan)
 
@@ -1034,4 +1034,38 @@ REQ-SEC-008, CA-SEC-008-01, TV-SEC-008 (HCM-14:483), HCM-04 SEC-POL-016/017, HCM
 - **Forma consentita nel database:** trigger AFTER DELETE per istruzione (tabella di transizione) rifiutano per `hcm_retention` la cancellazione di una rettifica senza il suo originale nella stessa istruzione e di righe di storico o audit coperte da un legal hold attivo della stessa azienda: chiude la corsa fra la lettura dei blocchi e la DELETE (prova: blocco inserito in mezzo, lotto annullato, nessun audit di successo). Il rifiuto fa fallire il lotto, non lo salta.
 - **Unità di `object_code`:** c, a e k contano sempre RIGHE (per lo storico un evento con le sue rettifiche sono più righe).
 - Limite DDL: un DBA con DDL o un superutente aggira ancora i trigger.
+- Revisione indipendente (DEC-26): NOT_RUN. CI: NOT_RUN finché la PR non è aperta.
+
+## W-HIS-003 — evidenze e residui (branch `w-his-003`)
+REQ-HIS-003, CA-HIS-003-01 («la scadenza avvia il trattamento previsto; il legal hold impedisce la cancellazione non consentita»), SEC-POL-016, DAT-017/018/019, DEC-49. Base: W-SEC-008 (0021, `conservazione.py`). Solo backend.
+
+| Evidenza | Esito |
+|---|---|
+| Rotte (DEC-31, `/api/v1/tenants/{tenant_id}/retention/legal-holds`): `POST` (crea, 201), `GET` (elenco a chiave, filtri `state`, `category`), `POST .../{hold_id}/release` (rilascio). Modulo `blocco_legale.py`; ambito: categoria e UN riferimento opaco (UUID di aggregato o di account) come legge il job | pytest PASS |
+| Permesso: chiave `conservazione.blocco_legale` (nessuna riga PER propria: precisa PER-064/066), solo D; in `NON_DELEGABILI`, fuori da `ALLOW_AMMESSI` e dalle deleghe, `deny_ammesso` falso. Il servizio controlla il ruolo come primo atto, prima di ogni lettura | pytest PASS |
+| CA end to end via API con il job di `hcm_retention`: D impone il blocco → il job conserva l'evento scaduto (un evento scaduto senza blocco è cancellato); D lo toglie → il job cancella; un blocco rilasciato non blocca più e se ne può imporre uno nuovo; vale anche per l'audit di sicurezza | pytest PASS |
+| Negativi: A senza e con delega GDPR e O → 403 su tutte le rotte (corpo valido), nessuna riga cambia, audit di negazione; con corpo malformato 422, nessun effetto; altra azienda → 404 uniforme su tutte le rotte; D parziale fuori sede → 403 (creazione) e 404 (rilascio), elenco filtrato; corpo con campi extra, motivo o categoria fuori elenco, UUID malformato → 422; secondo blocco attivo e secondo rilascio → 409 | pytest PASS |
+| Audit nella stessa transazione: `conservazione.blocco_legale.crea` e `.rilascia` (negazioni con lo stesso codice o `.elenca`): bersaglio = id del blocco, `object_code` = `<categoria>:<motivo>`; mai il riferimento né dati personali. Nessun avviso nuovo | pytest PASS |
+| Migrazione 0022 (nessuna tabella nuova; RLS FORCE e policy con USING e WITH CHECK di 0021 invariate): al runtime solo `INSERT (tenant_id, category, aggregate_ref, basis_ref, authorized_by)` e `UPDATE (lifted_at, lifted_by)`; indice unico parziale sugli attivi. Il runtime non può DELETE, TRUNCATE, cambiare categoria, riferimento o autore, né togliere una revoca; il database rifiuta imposizione e revoca di un non-D e la scrittura fra aziende; `hcm_retention` resta senza scritture. Downgrade: toglie privilegi e indice, nessun blocco perso (restano attivi) | pytest PASS (`test_migrazione_0022.py`) |
+| Suite locale: pytest backend con DB 1244 PASS, 20 SKIPPED (broker assente = NOT_RUN); `tests/harness` 118 PASS; `tests/rls` PASS; ruff, ruff format, mypy PASS; `check_baseline.sh` OK | PASS locale |
+| Contratto: `openapi.json` e `schema.d.ts` rigenerati, `npm run verifica-tipi` PASS; guardie DEC-31 e test OpenAPI senza eccezioni nuove | PASS |
+
+Nei test esistenti sono cambiati solo i riferimenti alla testa della catena (`0021` → `0022`) e, in `test_migrazione_0021.py`, la prova «il runtime non scrive blocchi»: ora vale per `hcm_retention`, mentre per il runtime resta il DELETE negato (INSERT e UPDATE di colonna sono provati in `test_migrazione_0022.py`, per decisione di DEC-49 «le rotte arrivano con W-HIS-003»).
+
+### Valori PROVVISORI da confermare dal titolare
+| Voce | Valore |
+|---|---|
+| L1. Motivi | Elenco chiuso: `contenzioso`, `richiesta_autorita`, `indagine_interna`, `conservazione_contrattuale` (nessun testo libero); salvato in `basis_ref`. Il database non limita i valori ammessi dal runtime oltre la forma di `basis_ref` (la lista è nel codice) |
+| L2. Regola sulle sedi | Le sedi di un oggetto sono quelle degli eventi di storico con quell'aggregato (solo categoria storico) più le sedi attive dell'account omonimo. D che copre tutte le sedi: ogni oggetto, anche senza sede; D con mandato parziale: solo oggetti con almeno una sede, tutte nel mandato (fuori mandato o sconosciuto: 403 in creazione, 404 in rilascio, assente dall'elenco) |
+| L3. Rilascio | Append-only (`lifted_at`, `lifted_by`), nessun motivo di rilascio; il secondo rilascio è 409 `transizione_non_valida` (come la risoluzione di un avviso), senza nuovo audit di successo |
+| L4. Unicità | Un solo blocco attivo per categoria e riferimento; il secondo è 409 |
+| L5. Lettura | L'elenco non genera audit di consultazione (solo le negazioni); solo la Direzione lo legge |
+
+### Residui (non PASS)
+- TBD-13 / TV-SEC-008 restano al massimo PARZIALI (stessi della W-SEC-008): nessuna regola reale; il blocco è uno strumento senza regole validate.
+- **Ordine 403/422:** nessuna dipendenza di ruolo di rotta, perché la guardia DEC-31 (`test_tenant_percorso`, `CONTROLLI_DI_RUOLO`) ammette un elenco chiuso di nomi e non l'ho modificata: un A o un O con corpo o query malformati riceve 422 prima del 403 (nessun effetto, nessun dato). Per il 403 sempre per primo basta aggiungere una dipendenza e il suo nome all'elenco (decisione del titolare).
+- Il blocco è per UN riferimento: nessun blocco per intervallo, per persona su tutte le categorie o per intera azienda; un legal hold su un assistito richiede di conoscerne i riferimenti. Nessuna interfaccia nell'hub (W-HUB).
+- La ricerca delle sedi di un aggregato legge lo storico per `aggregate_id`: nessun indice dedicato (da misurare con volumi reali).
+- Il riferimento non è verificato contro l'esistenza dell'oggetto (un blocco preventivo su un UUID futuro è ammesso alla sola Direzione piena).
+- Una Direzione sospesa o disattivata dopo l'imposizione non toglie il blocco; il rilascio richiede una Direzione attiva.
 - Revisione indipendente (DEC-26): NOT_RUN. CI: NOT_RUN finché la PR non è aperta.
