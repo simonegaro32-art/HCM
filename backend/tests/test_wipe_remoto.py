@@ -109,7 +109,7 @@ def test_wipe_online_richiesta_consegna_conferma_e_sessioni_chiuse(amb: Amb, az:
         assert corpo["id"] == str(t1["did"]) and corpo["last_seen_at"] is not None
         assert corpo["wipe"]["status"] == "richiesto" and corpo["wipe"]["delivered_at"] is None
         assert corpo["revoked_reason"] == "admin" and str(t1["istanza"]) not in r.text
-        assert ws1.receive_json() == {"kind": "session_revoked"}, "il socket del telefono si chiude"
+        assert ws1.receive_json() == {"kind": "device_wipe_requested"}, "il socket del telefono si chiude"
 
     ric, da, cons, conf, *_, motivo = stato_wipe(amb, az, t1["did"])
     assert ric is not None and da == d_id and cons is None and conf is None and motivo == "admin"
@@ -656,3 +656,108 @@ def test_il_rinnovo_e_il_logout_restano_ammessi_con_sessione_limitata(amb: Amb, 
     assert (
         amb.client.post(HANDSHAKE, headers=nuovo_h, json={"app_instance_id": str(istanza)}).status_code == 401
     )
+
+
+# --- revisione indipendente: corpo malformato, audit, frame, revoca, concorrenza ----------
+
+
+def test_sessione_limitata_con_corpo_malformato_su_rotta_di_sede_e_403_mai_500(amb: Amb, az: Azienda) -> None:
+    from tests.sede_ambiente import aggiungi_prova
+
+    aggiungi_prova(amb.client.app, [], amb.banco.audit, amb.banco.orologio)  # type: ignore[arg-type]
+    _, d_nome = nuovo(amb, az, D, [az.s1, az.s2])
+    o_id, o_nome = nuovo(amb, az, O, [az.s1, az.s2])
+    hd = amb.bearer(amb.login(az, d_nome))
+    t = telefono(amb, az, o_nome)
+    url = f"/api/v1/tenants/{az.id}/sites/{az.s1}/prova"
+    # positivo: prima del wipe lo stesso corpo malformato e un 422 (non un 403 di cancellazione)
+    prima = amb.client.post(url, headers=t["h"] | JSON, content=b"{non json")
+    assert prima.status_code == 422
+    assert chiedi(amb, az, hd, o_id, t["did"]).status_code == 200
+    for corpo in (b"{non json", b'{"nota": 5}', b"{}"):
+        r = amb.client.post(url, headers=t["h"] | JSON, content=corpo)
+        assert r.status_code == 403 and codice(r) == CODICE_LIMITE, (corpo, r.status_code)
+    # corpo valido: stesso esito
+    r = amb.client.post(url, headers=t["h"], json={"nota": "x"})
+    assert r.status_code == 403 and codice(r) == CODICE_LIMITE
+
+
+JSON = {"Content-Type": "application/json"}
+
+
+def test_403_di_cancellazione_lascia_un_audit_negato_al_minuto_per_sessione(amb: Amb, az: Azienda) -> None:
+    _, d_nome = nuovo(amb, az, D)
+    o_id, o_nome = nuovo(amb, az, O)
+    hd = amb.bearer(amb.login(az, d_nome))
+    t = telefono(amb, az, o_nome)
+    altro = telefono(amb, az, o_nome)
+    assert chiedi(amb, az, hd, o_id, t["did"]).status_code == 200
+    assert eventi(amb, "sessione.limitata_negata") == [], "positivo: nessun audit prima della richiesta"
+    for _ in range(3):
+        assert amb.client.get("/api/v1/me", headers=t["h"]).status_code == 403
+    negati = eventi(amb, "sessione.limitata_negata")
+    assert len(negati) == 1, "al piu uno per sessione al minuto (in memoria, per replica)"
+    e = negati[0]
+    assert e.outcome == "negato" and e.reason_code == CODICE_LIMITE and e.actor_ref == o_id
+    assert e.object_code != "" and e.target_ref is None
+    assert str(t["istanza"]) not in repr(e) and t["h"]["Authorization"].split()[-1] not in repr(e)
+    # un'altra sessione limitata ha il suo evento; il telefono non limitato non ne produce
+    assert amb.client.get("/api/v1/me", headers=altro["h"]).status_code == 200
+    assert len(eventi(amb, "sessione.limitata_negata")) == 1
+
+
+def test_revoca_dopo_il_wipe_richiesto_chiude_anche_le_sessioni_limitate(amb: Amb, az: Azienda) -> None:
+    d_id, d_nome = nuovo(amb, az, D)
+    o_id, o_nome = nuovo(amb, az, O)
+    hd = amb.bearer(amb.login(az, d_nome))
+    t = telefono(amb, az, o_nome)
+    assert chiedi(amb, az, hd, o_id, t["did"]).status_code == 200
+    assert sessione_aperta(amb, az, t["sessione"]), "positivo: limitata ma aperta"
+    r = amb.client.post(revoca(az, o_id, t["did"]), headers=hd, json=MOTIVO)
+    assert r.status_code == 200, r.text
+    assert not sessione_aperta(amb, az, t["sessione"]), "la revoca chiude anche la sessione limitata"
+    assert amb.stato_sessione(az, t["sessione"]) == ("admin", d_id)
+    assert hs(amb, t).status_code == 401, "il telefono non puo piu consegnarsi il wipe"
+    ric, _, cons, conf, *_ = stato_wipe(amb, az, t["did"])
+    assert ric is not None and cons is None and conf is None, "il wipe resta richiesto, non consegnato"
+
+
+def test_wipe_e_primo_handshake_concorrenti_convergono(amb: Amb, az: Azienda) -> None:
+    import threading
+
+    _, d_nome = nuovo(amb, az, D)
+    o_id, o_nome = nuovo(amb, az, O)
+    hd = amb.bearer(amb.login(az, d_nome))
+    t = telefono(amb, az, o_nome)
+    corpo = amb.login(az, o_nome, UA_ANDROID)  # seconda sessione, non ancora legata al dispositivo
+    h2 = amb.bearer(corpo)
+    barriera = threading.Barrier(2)
+    esiti: dict[str, Any] = {}
+
+    def lancia(nome: str, fn: Any) -> None:
+        barriera.wait()
+        esiti[nome] = fn()
+
+    fili = [
+        threading.Thread(target=lancia, args=("wipe", lambda: chiedi(amb, az, hd, o_id, t["did"]))),
+        threading.Thread(
+            target=lancia,
+            args=(
+                "hs",
+                lambda: amb.client.post(HANDSHAKE, headers=h2, json={"app_instance_id": str(t["istanza"])}),
+            ),
+        ),
+    ]
+    for f in fili:
+        f.start()
+    for f in fili:
+        f.join(30)
+    assert esiti["wipe"].status_code == 200, esiti["wipe"].text
+    assert esiti["hs"].status_code == 200, esiti["hs"].text
+    # in ogni ordine: la nuova sessione e legata al dispositivo, e limitata, e il wipe e consegnabile
+    assert amb.righe(az, "SELECT device_id FROM session WHERE id = %s", corpo["session_id"])[0][0] == t["did"]
+    assert amb.client.get("/api/v1/me", headers=h2).status_code == 403
+    r = amb.client.post(HANDSHAKE, headers=h2, json={"app_instance_id": str(t["istanza"])})
+    assert r.status_code == 200 and r.json()["wipe"] == "richiesto"
+    assert ack(amb, t, h2).status_code == 200
+    assert not sessione_aperta(amb, az, corpo["session_id"]) and not sessione_aperta(amb, az, t["sessione"])

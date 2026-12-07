@@ -65,6 +65,8 @@ from hcm_backend.config import Settings
 from hcm_backend.posta import Posta
 from hcm_backend.ticket import TicketHMAC
 
+A_SESSIONE_LIMITATA = "sessione.limitata_negata"  # DEC-43: richiesta negata a una sessione limitata dal wipe
+
 API_TITLE = "HomeCare Management API"
 # operation_id -> codice azione dell'audit per le rotte sotto /api/v1/tenants/ (codici fissi, mai input).
 AZIONI_AUDIT = {
@@ -247,7 +249,10 @@ def create_app(
                     conta = uuid.UUID(str(msg["a"])) if "a" in msg else None
                 except (KeyError, ValueError):
                     return
-                asyncio.run_coroutine_threadsafe(chiudi_ws_locali(t, msg.get("s"), conta, msg.get("x")), loop)
+                frame = realtime.FRAME_WIPE if msg.get("k") == "wipe" else realtime.FRAME_REVOCA
+                asyncio.run_coroutine_threadsafe(
+                    chiudi_ws_locali(t, msg.get("s"), conta, msg.get("x"), frame), loop
+                )
 
             ricevitore_revoche = realtime.Ricevitore(settings.broker_url, revocato, realtime.SCAMBIO_REVOCHE)
             ricevitore_revoche.start()
@@ -302,8 +307,37 @@ def create_app(
         )  # nome e codice fissi, mai il valore ricevuto
         return errori.risposta(request, exc.status, exc.voce, extra=extra)
 
+    limitate_viste: dict[str, float] = {}  # sessione -> ultimo audit (monotonic): al piu uno al minuto
+
+    async def audit_limitata(request: Request, sessione: realtime.Sessione) -> None:
+        """Audit negato `sessione.limitata_negata` (codice fisso, solo UUID e codici). Al piu uno per sessione
+        al minuto su questa replica: un telefono che insiste non inonda il registro."""
+        adesso_m = time.monotonic()
+        if len(limitate_viste) > 4096:  # limite di memoria: si scartano le voci scadute
+            for k in [k for k, v in limitate_viste.items() if adesso_m - v >= 60]:
+                del limitate_viste[k]
+        if adesso_m - limitate_viste.get(sessione.id, -60.0) < 60:
+            return
+        limitate_viste[sessione.id] = adesso_m
+        operazione = str(getattr(request.scope.get("route"), "operation_id", ""))
+        evento = account.evento_audit(
+            sessione,
+            A_SESSIONE_LIMITATA,
+            "negato",
+            None,
+            [],
+            "dispositivo_in_cancellazione",
+            oggetto=operazione,
+        )
+        if evento is not None:
+            await registro.registra(evento)
+
     @app.exception_handler(identita.SessioneLimitata)
     async def sessione_limitata(request: Request, exc: identita.SessioneLimitata) -> Response:
+        try:
+            await audit_limitata(request, sessione_da_richiesta(request))
+        except HTTPException:  # nessuna identita da registrare: resta il 403
+            pass
         return errori.risposta(request, status.HTTP_403_FORBIDDEN, errori.DISPOSITIVO_IN_CANCELLAZIONE)
 
     @app.exception_handler(autenticazione.TroppiTentativi)
@@ -651,6 +685,11 @@ def create_app(
                 await sedi_o_503().verifica(sessione, uuid.UUID(parti[6]), operazione)
             except account.NonTrovato:
                 return errori.risposta(request, status.HTTP_404_NOT_FOUND)
+            except identita.SessioneLimitata:  # DEC-43: mai un 500 dal gestore della validazione
+                await audit_limitata(request, sessione)
+                return errori.risposta(
+                    request, status.HTTP_403_FORBIDDEN, errori.DISPOSITIVO_IN_CANCELLAZIONE
+                )
             except (account.ErroreAccount, HTTPException):
                 return None
         return None
@@ -1288,23 +1327,33 @@ def create_app(
         return servizio_sessioni
 
     async def chiudi_ws_locali(
-        t: uuid.UUID, sessione_id: str | None, account_id: uuid.UUID | None, tranne: str | None
+        t: uuid.UUID,
+        sessione_id: str | None,
+        account_id: uuid.UUID | None,
+        tranne: str | None,
+        frame: str = realtime.FRAME_REVOCA,
     ) -> None:
         """Chiude i WebSocket di questa replica: una sessione, oppure le altre sessioni di un account."""
         if sessione_id is not None:
-            await hub.revoca_sessione(t, sessione_id)
+            await hub.revoca_sessione(t, sessione_id, frame)
         elif account_id is not None:
             await hub.revoca_account(t, account_id, tranne=tranne)
 
     async def diffondi_revoca(
-        t: uuid.UUID, sessione_id: str | None, account_id: uuid.UUID | None, tranne: str | None
+        t: uuid.UUID,
+        sessione_id: str | None,
+        account_id: uuid.UUID | None,
+        tranne: str | None,
+        frame: str = realtime.FRAME_REVOCA,
     ) -> None:
         """Dopo il commit di una revoca: chiude i socket locali e avvisa le altre repliche (fanout
         `hcm.revoche`, solo id opachi). Fail-safe: se il broker non c'e, restano il ricontrollo periodico
         del WebSocket e la verifica a ogni richiesta."""
-        await chiudi_ws_locali(t, sessione_id, account_id, tranne)
+        await chiudi_ws_locali(t, sessione_id, account_id, tranne, frame)
         if settings.broker_url:
             messaggio = {"t": str(t)}
+            if frame == realtime.FRAME_WIPE:
+                messaggio["k"] = "wipe"
             if sessione_id is not None:
                 messaggio["s"] = sessione_id
             if account_id is not None:
@@ -1794,6 +1843,9 @@ def create_app(
             await asyncio.sleep(realtime.INTERVALLO_RICONTROLLO)
             try:
                 valida = sessione.account_id is None or await attore_attuale(sessione) is not None
+            except identita.SessioneLimitata:  # DEC-43: non e un guasto di verifica, e un wipe richiesto
+                await hub.revoca_sessione(sessione.tenant_id, sessione.id, realtime.FRAME_WIPE)
+                return
             except Exception as exc:
                 osservabilita.log().warning("ws.ricontrollo_fallito", errore=exc.__class__.__name__)
                 valida = False  # fail closed
@@ -1864,7 +1916,7 @@ def create_app(
         except WebSocketDisconnect:
             pass
         except identita.SessioneLimitata:  # il wipe e stato chiesto a socket aperto
-            await hub.revoca_sessione(sessione.tenant_id, sessione.id)
+            await hub.revoca_sessione(sessione.tenant_id, sessione.id, realtime.FRAME_WIPE)
         finally:
             sorvegliante.cancel()
             hub.rimuovi(c)

@@ -270,9 +270,9 @@ class ServizioTitoloOffline:
     ) -> None:
         self.engine, self.registro, self.orologio = engine, registro, orologio
         # Come `ServizioSessioni.notifica`: `(azienda, sessione, account, tranne)`, dopo il commit.
-        self.notifica: (
-            Callable[[uuid.UUID, str | None, uuid.UUID | None, str | None], Awaitable[None]] | None
-        ) = None
+        self.notifica: Callable[..., Awaitable[None]] | None = (
+            None  # (azienda, sessione, account, tranne[, frame])
+        )
 
     async def _attore(
         self, conn: AsyncConnection, sessione: Sessione, adesso: datetime, *, ammetti_limitata: bool = False
@@ -526,13 +526,19 @@ class ServizioTitoloOffline:
             await conn.execute(_REVOCA_TITOLI_DISPOSITIVO, {"t": tenant, "d": dispositivo, "now": adesso})
         return bool(ora), chiuse
 
-    async def notifica_chiuse(self, tenant: uuid.UUID, chiuse: list[uuid.UUID]) -> None:
-        """Dopo il commit: chiude i WebSocket delle sessioni revocate. Mai un errore verso il chiamante."""
+    async def notifica_chiuse(
+        self, tenant: uuid.UUID, chiuse: list[uuid.UUID], *, wipe: bool = False
+    ) -> None:
+        """Dopo il commit: chiude i WebSocket delle sessioni revocate. Mai un errore verso il chiamante.
+        Con `wipe` (sessioni limitate dalla richiesta di wipe) l'ultimo frame e `device_wipe_requested`."""
         if self.notifica is None:
             return
         for sid in chiuse:
             try:
-                await self.notifica(tenant, f"p{sid.hex}", None, None)
+                if wipe:
+                    await self.notifica(tenant, f"p{sid.hex}", None, None, "device_wipe_requested")
+                else:
+                    await self.notifica(tenant, f"p{sid.hex}", None, None)
             except Exception as exc:
                 osservabilita.log().warning("sessione.notifica_fallita", errore=exc.__class__.__name__)
 

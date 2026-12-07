@@ -27,7 +27,9 @@ Registra `wipe_requested_at/by`, revoca il dispositivo (motivo `admin`) e i suoi
 sessioni legate: restano attive e LIMITATE al solo wipe (`identita.SessioneLimitata`) fino alla conferma
 del telefono. Non si annulla. Idempotente: la seconda richiesta e un 200 con lo stesso stato, senza audit
 ne notifica. Dopo il commit i WebSocket delle sessioni limitate si chiudono (una sessione limitata non puo
-tenerne uno aperto).
+tenerne uno aperto): l'ultimo frame e `{"kind": "device_wipe_requested"}` (non `session_revoked`), cosi l'app
+rinnova e rifa l'handshake senza uscire. Ogni 403 `dispositivo_in_cancellazione` lascia l'audit negato
+`sessione.limitata_negata` (al piu uno per sessione al minuto, in memoria per replica).
 
 Revoca: la riga dell'account bersaglio e bloccata (`FOR NO KEY UPDATE`, come W-SEC-006), si ripete
 l'autorizzazione, poi `chiudi_dispositivo` con motivo `admin` (sessioni legate con `revoked_by` = attore, il
@@ -289,7 +291,7 @@ class ServizioDispositiviAltrui:
         tenant, limitate, esito = await ripeti_su_stallo(
             lambda: self._wipe(sessione, account_id, dispositivo, dati)
         )
-        await self.titolo.notifica_chiuse(tenant, limitate)  # dopo il commit, una volta sola
+        await self.titolo.notifica_chiuse(tenant, limitate, wipe=True)  # dopo il commit, una volta sola
         return esito
 
     async def _wipe(
