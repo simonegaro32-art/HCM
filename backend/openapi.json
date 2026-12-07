@@ -361,6 +361,73 @@
         "title": "DelegaPubblica",
         "type": "object"
       },
+      "DispositivoAccount": {
+        "description": "Un dispositivo di un altro account: mai l'installazione, token o dati del telefono.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "platform": {
+            "const": "android",
+            "title": "Platform",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "revoked_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "admin",
+                  "account"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked Reason"
+          },
+          "wipe": {
+            "$ref": "#/components/schemas/StatoWipe"
+          }
+        },
+        "required": [
+          "id",
+          "platform",
+          "created_at",
+          "last_seen_at",
+          "revoked_at",
+          "revoked_reason",
+          "wipe"
+        ],
+        "title": "DispositivoAccount",
+        "type": "object"
+      },
       "EccezionePubblica": {
         "properties": {
           "effect": {
@@ -400,6 +467,27 @@
           "effective_from"
         ],
         "title": "EccezionePubblica",
+        "type": "object"
+      },
+      "ElencoDispositiviAccount": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DispositivoAccount"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "ElencoDispositiviAccount",
         "type": "object"
       },
       "ElencoSedi": {
@@ -1724,6 +1812,22 @@
         "title": "RichiestaRettifica",
         "type": "object"
       },
+      "RichiestaRevocaDispositivo": {
+        "additionalProperties": false,
+        "description": "Corpo della revoca: il motivo e un codice (come gli altri motivi), mai testo libero.",
+        "properties": {
+          "reason_code": {
+            "pattern": "^[a-z][a-z_]{2,39}$",
+            "title": "Reason Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason_code"
+        ],
+        "title": "RichiestaRevocaDispositivo",
+        "type": "object"
+      },
       "RichiestaTotp": {
         "additionalProperties": false,
         "properties": {
@@ -1993,6 +2097,93 @@
           "status"
         ],
         "title": "StatoAccettato",
+        "type": "object"
+      },
+      "StatoWipe": {
+        "description": "Stato della cancellazione remota: mai l'attore ne dati del telefono.",
+        "properties": {
+          "acknowledged_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged At"
+          },
+          "delivered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered At"
+          },
+          "pending_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Count"
+          },
+          "requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested At"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "completo",
+                  "parziale_pendenti"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "status": {
+            "enum": [
+              "nessuno",
+              "richiesto",
+              "consegnato",
+              "confermato"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "requested_at",
+          "delivered_at",
+          "acknowledged_at",
+          "result",
+          "pending_count"
+        ],
+        "title": "StatoWipe",
         "type": "object"
       },
       "TicketPubblico": {
@@ -5184,6 +5375,262 @@
         "summary": "Permessi Deleghe Sostituisci",
         "tags": [
           "permessi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/accounts/{account_id}/devices": {
+      "get": {
+        "description": "Dispositivi di un operatore gestibile, con lo stato del wipe. Mai l'id dell'installazione.",
+        "operationId": "dispositivi_account_elenco",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElencoDispositiviAccount"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'account",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Dispositivi Account Elenco",
+        "tags": [
+          "sessioni"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/accounts/{account_id}/devices/{device_id}/revoke": {
+      "post": {
+        "description": "Revoca il dispositivo di un operatore (motivo `admin`) con le sessioni legate e i titoli offline.\nIdempotente: ripetuta, 200 con lo stesso stato. Dispositivo di un altro account: 404 uniforme.",
+        "operationId": "dispositivi_account_revoca",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaRevocaDispositivo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DispositivoAccount"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'account",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Dispositivi Account Revoca",
+        "tags": [
+          "sessioni"
         ]
       }
     },
