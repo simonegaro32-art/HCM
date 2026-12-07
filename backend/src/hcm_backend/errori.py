@@ -53,6 +53,8 @@ LINK_NON_VALIDO = ("link_non_valido", "Link non valido o scaduto")
 TRANSIZIONE_NON_VALIDA = ("transizione_non_valida", "Transizione di stato non valida")
 # Sede operativa (W-HUB-016): la sede del percorso non e quella scelta per la sessione.
 CONTESTO_SEDE_DIVERSO = ("contesto_sede_diverso", "La sede non e la sede attiva della sessione")
+# Cancellazione remota (W-SEC-007, DEC-43): la sessione del telefono e limitata al solo wipe.
+DISPOSITIVO_IN_CANCELLAZIONE = ("dispositivo_in_cancellazione", "Dispositivo in cancellazione remota")
 # Accesso (W-SEC-003): un solo 401 per ogni motivo di rifiuto (utente ignoto, password errata, account non
 # attivo, password temporanea scaduta, credenziale assente, sfida non valida): nessun indizio per chi prova.
 CREDENZIALI_NON_VALIDE = ("credenziali_non_valide", "Credenziali non valide")

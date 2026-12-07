@@ -85,6 +85,7 @@ AZIONI_AUDIT = {
     "sessioni_account_revoca_tutte": sessioni_altrui.A_REVOCA_TUTTE,
     "dispositivi_account_elenco": dispositivi_altrui.A_ELENCO,
     "dispositivi_account_revoca": dispositivi_altrui.A_REVOCA,
+    "dispositivi_account_wipe": dispositivi_altrui.A_WIPE,
     "sicurezza_audit_elenco": sicurezza.A_CONSULTAZIONE,
     "sicurezza_avvisi_elenco": sicurezza.A_CONSULTAZIONE,
     "sicurezza_avviso_risolvi": sicurezza.A_RISOLVI,
@@ -300,6 +301,10 @@ def create_app(
             else None
         )  # nome e codice fissi, mai il valore ricevuto
         return errori.risposta(request, exc.status, exc.voce, extra=extra)
+
+    @app.exception_handler(identita.SessioneLimitata)
+    async def sessione_limitata(request: Request, exc: identita.SessioneLimitata) -> Response:
+        return errori.risposta(request, status.HTTP_403_FORBIDDEN, errori.DISPOSITIVO_IN_CANCELLAZIONE)
 
     @app.exception_handler(autenticazione.TroppiTentativi)
     async def troppi_tentativi(request: Request, exc: autenticazione.TroppiTentativi) -> Response:
@@ -1063,6 +1068,24 @@ def create_app(
         Idempotente: ripetuta, 200 con lo stesso stato. Dispositivo di un altro account: 404 uniforme."""
         return await dispositivi_o_503().revoca(sessione, account_id, device_id, dati)
 
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/accounts/{account_id}/devices/{device_id}/wipe",
+        response_model=dispositivi_altrui.DispositivoAccount,
+        tags=["sessioni"],
+        operation_id="dispositivi_account_wipe",
+        responses=ERRORI_LETTURA,
+    )
+    async def dispositivi_account_wipe(
+        account_id: uuid.UUID,
+        device_id: uuid.UUID,
+        dati: dispositivi_altrui.RichiestaWipeDispositivo,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> dispositivi_altrui.DispositivoAccount:
+        """Chiede la cancellazione remota del telefono di un operatore (chiave `dispositivo.wipe`, motivazione
+        e conferma del rischio). Revoca il dispositivo e i titoli; le sessioni legate restano ma limitate al
+        solo wipe fino alla conferma (DEC-43). Non annullabile; ripetuta, 200 con lo stesso stato."""
+        return await dispositivi_o_503().wipe(sessione, account_id, device_id, dati)
+
     # --- Registro di sicurezza e alert (W-SEC-009; HCM-08 API-024; solo la Direzione, PER-060) ---
 
     def sicurezza_o_503() -> sicurezza.ServizioSicurezza:
@@ -1702,6 +1725,28 @@ def create_app(
         scaduto o revocato non si riattiva mai: ne nasce uno nuovo. L'azienda e quella della sessione."""
         return await titolo_o_503().handshake(sessione, dati)
 
+    @app.post(
+        "/api/v1/me/sync/wipe-ack",
+        response_model=titolo_offline.EsitoConfermaWipe,
+        tags=["offline"],
+        operation_id="me_sync_wipe_conferma",
+        responses={
+            401: ERRORI_ME[401],
+            403: {"model": errori.Problema, "description": "Solo il ruolo Operatore"},
+            404: {"model": errori.Problema, "description": "Dispositivo non disponibile (anche se altrui)"},
+            409: {"model": errori.Problema, "description": "Wipe non richiesto o non ancora consegnato"},
+            422: ERRORI_ME[422],
+            503: ERRORI_ME[503],
+        },
+    )
+    async def me_sync_wipe_conferma(
+        dati: titolo_offline.RichiestaConfermaWipe, sessione: realtime.Sessione = identita_me
+    ) -> titolo_offline.EsitoConfermaWipe:
+        """Conferma della cancellazione remota (DEC-43): solo la sessione legata al dispositivo con wipe
+        consegnato. L'esito (`completo` o `parziale_pendenti` con il numero di attivita in attesa) e
+        dichiarato dal dispositivo. Poi si chiudono le sessioni legate. Ripetuta: 200 con la prima."""
+        return await titolo_o_503().conferma_wipe(sessione, dati)
+
     @app.get(
         "/api/v1/me/sessions",
         response_model=sessioni.ElencoSessioni,
@@ -1778,7 +1823,11 @@ def create_app(
         if (origine is not None and origine not in settings.origini_ws) or sessione is None:
             await websocket.close(code=1008)
             return
-        if sessione.account_id is not None and await attore_attuale(sessione) is None:
+        try:
+            if sessione.account_id is not None and await attore_attuale(sessione) is None:
+                await websocket.close(code=1008)
+                return
+        except identita.SessioneLimitata:  # DEC-43: una sessione limitata dal wipe non apre WebSocket
             await websocket.close(code=1008)
             return
         await websocket.accept()
@@ -1814,6 +1863,8 @@ def create_app(
                             await websocket.send_json({"kind": "resync_required", "ambito": ambito})
         except WebSocketDisconnect:
             pass
+        except identita.SessioneLimitata:  # il wipe e stato chiesto a socket aperto
+            await hub.revoca_sessione(sessione.tenant_id, sessione.id)
         finally:
             sorvegliante.cancel()
             hub.rimuovi(c)

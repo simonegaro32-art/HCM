@@ -29,6 +29,13 @@ Regole del servizio:
   le sessioni legate. `scope_revision` e l'`auth_revision`
   dell'account (nessuna colonna `scope_revision` nel modello di sessione di DEC-36).
 - Audit con soli codici fissi e UUID: mai token ne `app_instance_id`.
+- Cancellazione remota (W-SEC-007 parte 2; DEC-43, DEC-44): l'handshake riporta `wipe = "richiesto"`
+  finche il telefono non conferma, e alla PRIMA consegna registra `wipe_delivered_at` (audit
+  `offline.wipe_delivered`).
+  Con il wipe richiesto nessun titolo nuovo (il dispositivo e revocato). `conferma_wipe` e la conferma del
+  telefono (`POST /me/sync/wipe-ack`): solo la sessione legata a quel dispositivo, con wipe consegnato; poi
+  chiude le sessioni legate. L'esito e dichiarato dal dispositivo. Handshake e conferma sono i soli punti che
+  ammettono una sessione limitata dal wipe (`identita.carica_attore(ammetti_limitata=True)`).
 - `revoca_dispositivo` e la revoca del PROPRIETARIO (solo servizio); la revoca amministrativa di D e A e in
   `dispositivi_altrui` (W-SEC-007), che riusa `chiudi_dispositivo` con motivo `admin`.
 """
@@ -41,18 +48,21 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from hcm_backend import account, audit, contesto, identita, osservabilita
 from hcm_backend.realtime import Sessione
+from hcm_backend.sessioni import ripeti_su_stallo
 
 VALIDITA = timedelta(hours=24)  # DEC-28, provvisorio
 A_HANDSHAKE = "offline.handshake"
 A_EMISSIONE = "offline.grant_issue"
 A_REVOCA_TITOLO = "offline.grant_revoke"
 A_REVOCA_DISPOSITIVO = "offline.device_revoke"
+A_WIPE_CONSEGNA = "offline.wipe_delivered"
+A_WIPE_CONFERMA = "offline.wipe_ack"
 
 Stato = Literal["valido", "scaduto", "revocato", "assente"]
 MOTIVI_REVOCA = ("session", "device", "account", "scope", "superseded", "tenant")
@@ -66,8 +76,31 @@ _LEGA_SESSIONE = text(
     "UPDATE session SET device_id = :d WHERE tenant_id = :t AND id = :s AND device_id IS NULL"
 )
 _DISPOSITIVO = text(
-    "SELECT id, revoked_at FROM device WHERE tenant_id = :t AND account_id = :a AND app_instance_id = :i "
-    "FOR UPDATE"
+    "SELECT id, revoked_at, wipe_requested_at, wipe_delivered_at, wipe_ack_at FROM device "
+    "WHERE tenant_id = :t AND account_id = :a AND app_instance_id = :i FOR UPDATE"
+)
+_CONSEGNA_WIPE = text(
+    "UPDATE device SET wipe_delivered_at = :now WHERE tenant_id = :t AND id = :d "
+    "AND wipe_requested_at IS NOT NULL AND wipe_delivered_at IS NULL"
+)
+_CONFERMA_WIPE = text(
+    "UPDATE device SET wipe_ack_at = :now, wipe_result = :esito, wipe_pending_count = :n "
+    "WHERE tenant_id = :t AND id = :d AND wipe_delivered_at IS NOT NULL AND wipe_ack_at IS NULL"
+)
+_DISPOSITIVO_CONFERMA = text(
+    "SELECT id, wipe_requested_at, wipe_requested_by, wipe_delivered_at, wipe_ack_at "
+    "FROM device WHERE tenant_id = :t AND account_id = :a AND app_instance_id = :i FOR UPDATE"
+)
+_LEGAME_SESSIONE = text(
+    "SELECT device_id FROM session WHERE tenant_id = :t AND id = :s AND account_id = :a "
+    "AND device_id IS NOT NULL AND revoked_at IS NULL FOR UPDATE"
+)
+_STATO_CONFERMA = text(
+    "SELECT wipe_ack_at, wipe_result, wipe_pending_count FROM device WHERE tenant_id = :t AND id = :d"
+)
+SESSIONI_LEGATE = text(
+    "SELECT id FROM session WHERE tenant_id = :t AND device_id = :d AND revoked_at IS NULL "
+    "AND absolute_expires_at > :now"
 )
 _NUOVO_DISPOSITIVO = text(
     "INSERT INTO device (tenant_id, account_id, app_instance_id, platform, created_at, last_seen_at) "
@@ -140,6 +173,33 @@ class TitoloPubblico(BaseModel):
     expires_at: datetime
 
 
+class RichiestaConfermaWipe(BaseModel):
+    """Corpo di `POST /me/sync/wipe-ack`: l'esito e DICHIARATO dal dispositivo (DEC-44). `completo` ha zero
+    attivita in attesa, `parziale_pendenti` almeno una (le attivita non inviate restano cifrate sul telefono,
+    da verificare)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    app_instance_id: uuid.UUID = Field(description="Identificativo dell'installazione, generato dall'app")
+    result: Literal["completo", "parziale_pendenti"]
+    pending_count: int = Field(ge=0, le=10000, description="Attivita non inviate rimaste sul telefono")
+
+    @model_validator(mode="after")
+    def _coerente(self) -> RichiestaConfermaWipe:
+        if (self.result == "completo") != (self.pending_count == 0):
+            raise ValueError("esito e conteggio incoerenti")
+        return self
+
+
+class EsitoConfermaWipe(BaseModel):
+    """Stato registrato della conferma (la stessa risposta se ripetuta: la prima dichiarazione prevale)."""
+
+    status: Literal["confermato"]
+    acknowledged_at: datetime
+    result: Literal["completo", "parziale_pendenti"]
+    pending_count: int
+
+
 class EsitoHandshake(BaseModel):
     server_time: datetime
     scope_revision: int
@@ -153,6 +213,13 @@ class EsitoHandshake(BaseModel):
     device_revoked: bool
     offline_grant_expires_at: datetime | None
     grants: list[TitoloPubblico]
+    wipe: Literal["richiesto"] | None = Field(
+        default=None,
+        description=(
+            "`richiesto`: il dispositivo cancella i dati locali e conferma con `POST /me/sync/wipe-ack`"
+            " (DEC-43, DEC-44). Con il wipe richiesto non ci sono titoli nuovi."
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -207,8 +274,10 @@ class ServizioTitoloOffline:
             Callable[[uuid.UUID, str | None, uuid.UUID | None, str | None], Awaitable[None]] | None
         ) = None
 
-    async def _attore(self, conn: AsyncConnection, sessione: Sessione, adesso: datetime) -> identita.Attore:
-        attore = await identita.carica_attore(conn, sessione, adesso)
+    async def _attore(
+        self, conn: AsyncConnection, sessione: Sessione, adesso: datetime, *, ammetti_limitata: bool = False
+    ) -> identita.Attore:
+        attore = await identita.carica_attore(conn, sessione, adesso, ammetti_limitata=ammetti_limitata)
         if attore is None:
             raise account.NonAutenticato("sessione_non_valida")
         return attore
@@ -253,7 +322,7 @@ class ServizioTitoloOffline:
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
             adesso = self.orologio()
-            attore = await self._attore(conn, sessione, adesso)
+            attore = await self._attore(conn, sessione, adesso, ammetti_limitata=True)
             sid = identita.id_sessione(sessione)
             if sid is None:
                 raise account.NonAutenticato("sessione_non_valida")
@@ -267,11 +336,14 @@ class ServizioTitoloOffline:
             if riga[0] != "android":
                 raise account.NonConsentito("client_non_consentito")
             scade_sessione: datetime = riga[1]
-            dispositivo, revocato = await self._dispositivo(conn, attore, dati.app_instance_id, adesso)
+            dispositivo, revocato, wipe = await self._dispositivo(conn, attore, dati.app_instance_id, adesso)
             if riga[2] is None:  # primo handshake della sessione: il legame al dispositivo non cambia piu
                 await conn.execute(_LEGA_SESSIONE, {"t": attore.tenant_id, "s": sid, "d": dispositivo})
             elif riga[2] != dispositivo:  # un'altra installazione sulla stessa sessione: 403 uniforme
                 raise account.NonConsentito("dispositivo_diverso")
+
+            if wipe == "richiesto" and await self._consegna_wipe(conn, attore, dispositivo, adesso):
+                await self._registra(conn, attore, A_WIPE_CONSEGNA, dispositivo, "device")
 
             stato: Stato = "assente"
             if dati.grant_id is not None:
@@ -293,7 +365,7 @@ class ServizioTitoloOffline:
                     )
 
             nuovi: list[TitoloPubblico] = []
-            if not revocato:  # Q6: dispositivo revocato, nessun titolo nuovo
+            if not revocato and wipe is None:  # Q6: dispositivo revocato, nessun titolo nuovo
                 scadenza = min(adesso + VALIDITA, scade_sessione)
                 sedi = [
                     r[0] for r in await conn.execute(_SEDI, {"t": attore.tenant_id, "a": attore.account_id})
@@ -323,11 +395,80 @@ class ServizioTitoloOffline:
             device_revoked=revocato,
             offline_grant_expires_at=min((n.expires_at for n in nuovi), default=None),
             grants=nuovi,
+            wipe=wipe,
+        )
+
+    @staticmethod
+    async def _consegna_wipe(
+        conn: AsyncConnection, attore: identita.Attore, dispositivo: uuid.UUID, adesso: datetime
+    ) -> bool:
+        """Registra la PRIMA consegna del wipe (le successive non scrivono ne registrano nulla)."""
+        r = await conn.execute(_CONSEGNA_WIPE, {"t": attore.tenant_id, "d": dispositivo, "now": adesso})
+        return bool(r.rowcount)
+
+    async def conferma_wipe(self, sessione: Sessione, dati: RichiestaConfermaWipe) -> EsitoConfermaWipe:
+        """`POST /me/sync/wipe-ack`: conferma del telefono (DEC-43). Solo la sessione legata a quel
+        dispositivo, con il wipe consegnato (richiesta o consegna mancanti: 409). Altro dispositivo, altra
+        installazione o sessione non legata: 404 uniforme. Idempotente: la seconda conferma e un 200 con la
+        prima. Alla prima conferma si chiudono tutte le sessioni legate (revocate dall'account che chiese il
+        wipe)."""
+        tenant, chiuse, esito = await ripeti_su_stallo(lambda: self._conferma_wipe(sessione, dati))
+        await self.notifica_chiuse(tenant, chiuse)  # dopo il commit, una volta sola
+        return esito
+
+    async def _conferma_wipe(
+        self, sessione: Sessione, dati: RichiestaConfermaWipe
+    ) -> tuple[uuid.UUID, list[uuid.UUID], EsitoConfermaWipe]:
+        async with (
+            account.registra_negazioni(self.registro, sessione, A_WIPE_CONFERMA, "device"),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            adesso = self.orologio()
+            attore = await self._attore(conn, sessione, adesso, ammetti_limitata=True)
+            sid = identita.id_sessione(sessione)
+            if sid is None:
+                raise account.NonAutenticato("sessione_non_valida")
+            if attore.ruolo != identita.OPERATORE:
+                raise account.NonConsentito("ruolo_non_consentito")
+            parametri = {"t": attore.tenant_id, "a": attore.account_id, "i": dati.app_instance_id}
+            # stesso ordine di blocco dell'handshake: prima la sessione, poi il dispositivo
+            par_sessione = {"t": attore.tenant_id, "s": sid, "a": attore.account_id}
+            legata = (await conn.execute(_LEGAME_SESSIONE, par_sessione)).one_or_none()
+            riga = (await conn.execute(_DISPOSITIVO_CONFERMA, parametri)).one_or_none()
+            # installazione sconosciuta, di un altro account o azienda, o sessione non legata a QUESTO
+            # dispositivo: lo stesso 404 uniforme
+            if riga is None or legata is None or legata[0] != riga[0]:
+                raise account.NonTrovato("dispositivo_non_disponibile")
+            dispositivo = riga[0]
+            if riga[4] is None:  # prima conferma: richiesta e consegna devono esserci
+                if riga[1] is None or riga[2] is None:
+                    raise account.ConflittoRisorsa("wipe_non_richiesto", dispositivo)
+                if riga[3] is None:
+                    raise account.ConflittoRisorsa("wipe_non_consegnato", dispositivo)
+                await conn.execute(
+                    _CONFERMA_WIPE,
+                    {"t": attore.tenant_id, "d": dispositivo, "now": adesso, "esito": dati.result,
+                     "n": dati.pending_count},
+                )  # fmt: skip
+                await self._registra(conn, attore, A_WIPE_CONFERMA, dispositivo, "device", dati.result)
+                par_chiusura = {
+                    "t": attore.tenant_id, "d": dispositivo, "by": riga[2], "now": adesso, "motivo": "admin"
+                }  # fmt: skip
+                chiuse = [r[0] for r in await conn.execute(_REVOCA_SESSIONI_DISPOSITIVO, par_chiusura)]
+            else:  # gia confermato: ripetizione idempotente, nessuna scrittura, nessun audit
+                chiuse = []
+            stato = (await conn.execute(_STATO_CONFERMA, {"t": attore.tenant_id, "d": dispositivo})).one()
+        return (
+            attore.tenant_id,
+            chiuse,
+            EsitoConfermaWipe(
+                status="confermato", acknowledged_at=stato[0], result=stato[1], pending_count=stato[2]
+            ),
         )
 
     async def _dispositivo(
         self, conn: AsyncConnection, attore: identita.Attore, istanza: uuid.UUID, adesso: datetime
-    ) -> tuple[uuid.UUID, bool]:
+    ) -> tuple[uuid.UUID, bool, Literal["richiesto"] | None]:
         """Il dispositivo dell'installazione (creato al primo contatto), bloccato per la durata della
         transazione: due handshake dello stesso dispositivo si serializzano."""
         parametri = {"t": attore.tenant_id, "a": attore.account_id, "i": istanza}
@@ -335,12 +476,13 @@ class ServizioTitoloOffline:
         if riga is None:
             nuovo = (await conn.execute(_NUOVO_DISPOSITIVO, parametri | {"now": adesso})).one_or_none()
             if nuovo is not None:
-                return nuovo[0], False
+                return nuovo[0], False, None
             riga = (await conn.execute(_DISPOSITIVO, parametri)).one()  # creato da un handshake concorrente
+        wipe: Literal["richiesto"] | None = "richiesto" if riga[2] is not None and riga[4] is None else None
         if riga[1] is not None:
-            return riga[0], True  # revocato: non si tocca nemmeno `last_seen_at`
+            return riga[0], True, wipe  # revocato: non si tocca nemmeno `last_seen_at`
         await conn.execute(_VISTO, {"t": attore.tenant_id, "d": riga[0], "now": adesso})
-        return riga[0], False
+        return riga[0], False, wipe
 
     async def chiudi_dispositivo(
         self,
@@ -351,10 +493,14 @@ class ServizioTitoloOffline:
         da: uuid.UUID,
         motivo: str,
         adesso: datetime,
+        *,
+        chiudi_sessioni: bool = True,
     ) -> tuple[bool, list[uuid.UUID]]:
         """Revoca il dispositivo di `account_id` nella transazione del chiamante: sessioni legate (revoked_by
         = `da`), poi il dispositivo, poi i titoli. Restituisce (revocato ora, sessioni chiuse). Dispositivo
-        di un altro account o inesistente: 404 uniforme. L'autorizzazione e del chiamante."""
+        di un altro account o inesistente: 404 uniforme. L'autorizzazione e del chiamante. Con
+        `chiudi_sessioni=False` (richiesta di wipe, DEC-43) le sessioni legate restano attive: diventano
+        limitate al solo wipe, e le chiude la conferma."""
         if motivo not in MOTIVI_DISPOSITIVO:
             raise ValueError("motivo non ammesso")
         parametri = {"t": tenant, "d": dispositivo, "a": account_id}
@@ -366,11 +512,16 @@ class ServizioTitoloOffline:
         }  # fmt: skip
         # stesso ordine di blocco dell'handshake: prima le sessioni, poi il dispositivo, poi di nuovo le
         # sessioni (un primo handshake concorrente puo legarne una tra i due passi)
-        chiuse = [r[0] for r in await conn.execute(_REVOCA_SESSIONI_DISPOSITIVO, par_sessioni)]
+        chiuse = (
+            [r[0] for r in await conn.execute(_REVOCA_SESSIONI_DISPOSITIVO, par_sessioni)]
+            if chiudi_sessioni
+            else []
+        )
         ora = (
             await conn.execute(_REVOCA_DISPOSITIVO, parametri | {"now": adesso, "motivo": motivo})
         ).rowcount
-        chiuse += [r[0] for r in await conn.execute(_REVOCA_SESSIONI_DISPOSITIVO, par_sessioni)]
+        if chiudi_sessioni:
+            chiuse += [r[0] for r in await conn.execute(_REVOCA_SESSIONI_DISPOSITIVO, par_sessioni)]
         if ora:
             await conn.execute(_REVOCA_TITOLI_DISPOSITIVO, {"t": tenant, "d": dispositivo, "now": adesso})
         return bool(ora), chiuse
