@@ -588,6 +588,62 @@
         "title": "EsitoAccessoPubblico",
         "type": "object"
       },
+      "EsitoHandshake": {
+        "properties": {
+          "device_revoked": {
+            "title": "Device Revoked",
+            "type": "boolean"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/TitoloPubblico"
+            },
+            "title": "Grants",
+            "type": "array"
+          },
+          "offline_grant_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offline Grant Expires At"
+          },
+          "presented_grant_status": {
+            "enum": [
+              "valido",
+              "scaduto",
+              "revocato",
+              "assente"
+            ],
+            "title": "Presented Grant Status",
+            "type": "string"
+          },
+          "scope_revision": {
+            "title": "Scope Revision",
+            "type": "integer"
+          },
+          "server_time": {
+            "format": "date-time",
+            "title": "Server Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_time",
+          "scope_revision",
+          "presented_grant_status",
+          "device_revoked",
+          "offline_grant_expires_at",
+          "grants"
+        ],
+        "title": "EsitoHandshake",
+        "type": "object"
+      },
       "EsitoStato": {
         "properties": {
           "account": {
@@ -1470,6 +1526,36 @@
         "title": "RichiestaEmailCompleta",
         "type": "object"
       },
+      "RichiestaHandshake": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST /me/sync/handshake`: nessun campo d'azienda (DEC-31).",
+        "properties": {
+          "app_instance_id": {
+            "description": "Identificativo dell'installazione, generato dall'app",
+            "format": "uuid",
+            "title": "App Instance Id",
+            "type": "string"
+          },
+          "grant_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Titolo offline presentato, se ce n'e uno",
+            "title": "Grant Id"
+          }
+        },
+        "required": [
+          "app_instance_id"
+        ],
+        "title": "RichiestaHandshake",
+        "type": "object"
+      },
       "RichiestaLogin": {
         "additionalProperties": false,
         "description": "Corpo di `POST /auth/login` (DEC-35). `company_code` e l'UNICO campo d'azienda ammesso in tutta l'API\n(eccezione nominata nel test di guardia): il server lo risolve, non lo si usa come identita.",
@@ -1932,6 +2018,39 @@
           "ticket_expires_at"
         ],
         "title": "TicketPubblico",
+        "type": "object"
+      },
+      "TitoloPubblico": {
+        "description": "Un titolo offline emesso: mai segreti (l'identificativo non e un token di accesso).",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "issued_at": {
+            "format": "date-time",
+            "title": "Issued At",
+            "type": "string"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "site_id",
+          "issued_at",
+          "expires_at"
+        ],
+        "title": "TitoloPubblico",
         "type": "object"
       },
       "ValidationError": {
@@ -3603,6 +3722,106 @@
         "summary": "Me Sessione Revoca",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/me/sync/handshake": {
+      "post": {
+        "description": "Handshake di sincronizzazione (O, Android): stato del titolo offline presentato e nuovi titoli,\nuno per sede nell'ambito, solo se sessione, account, azienda e dispositivo sono validi. Un titolo\nscaduto o revocato non si riattiva mai: ne nasce uno nuovo. L'azienda e quella della sessione.",
+        "operationId": "me_sync_handshake",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaHandshake"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsitoHandshake"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore con il client Android"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Titolo non disponibile (anche se altrui)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Sync Handshake",
+        "tags": [
+          "offline"
         ]
       }
     },

@@ -56,6 +56,7 @@ from hcm_backend import (
     sessioni_altrui,
     sicurezza,
     storico,
+    titolo_offline,
     totp,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
@@ -186,6 +187,9 @@ def create_app(
         permessi_servizio.ServizioPermessi(servizio_account) if servizio_account is not None else None
     )
     servizio_sedi = sedi.ServizioSedi(engine, registro, orologio) if engine is not None else None
+    servizio_titolo = (
+        titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
+    )
     servizio_sicurezza = (
         sicurezza.ServizioSicurezza(servizio_account) if servizio_account is not None else None
     )
@@ -657,6 +661,11 @@ def create_app(
         if servizio_sedi is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
         return servizio_sedi
+
+    def titolo_o_503() -> titolo_offline.ServizioTitoloOffline:
+        if servizio_titolo is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_titolo
 
     async def sessione_sede(
         request: Request,
@@ -1624,6 +1633,26 @@ def create_app(
         """Seleziona la sede operativa attiva della sessione corrente (hub D/A, REQ-HUB-016). Non amplia i
         permessi: la sede deve stare nell'ambito dell'account; vale solo per questa sessione."""
         return await sedi_o_503().imposta_contesto(sessione, dati.site_id)
+
+    @app.post(
+        "/api/v1/me/sync/handshake",
+        response_model=titolo_offline.EsitoHandshake,
+        tags=["offline"],
+        operation_id="me_sync_handshake",
+        responses={
+            401: ERRORI_ME[401],
+            403: {"model": errori.Problema, "description": "Solo il ruolo Operatore con il client Android"},
+            404: {"model": errori.Problema, "description": "Titolo non disponibile (anche se altrui)"},
+            503: ERRORI_ME[503],
+        },
+    )
+    async def me_sync_handshake(
+        dati: titolo_offline.RichiestaHandshake, sessione: realtime.Sessione = identita_me
+    ) -> titolo_offline.EsitoHandshake:
+        """Handshake di sincronizzazione (O, Android): stato del titolo offline presentato e nuovi titoli,
+        uno per sede nell'ambito, solo se sessione, account, azienda e dispositivo sono validi. Un titolo
+        scaduto o revocato non si riattiva mai: ne nasce uno nuovo. L'azienda e quella della sessione."""
+        return await titolo_o_503().handshake(sessione, dati)
 
     @app.get(
         "/api/v1/me/sessions",
