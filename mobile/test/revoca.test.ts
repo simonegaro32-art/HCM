@@ -5,8 +5,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 
-import { MSG_REVOCATO } from "../src/auth/porta-offline-pura";
-import { type ArchivioInstallazione, type ArchivioTitolo, GestoreAccesso, type Identita } from "../src/auth/gestore-pura";
+import { MSG_LAVORO_OFFLINE_NON_VALIDO, MSG_REVOCATO } from "../src/auth/porta-offline-pura";
+import { type ArchivioInstallazione, type ArchivioRevocaPendente, type ArchivioTitolo, GestoreAccesso, type Identita } from "../src/auth/gestore-pura";
 import type { Biometria } from "../src/auth/biometria-pura";
 import type { ArchivioRefresh } from "../src/auth/sessione-pura";
 import { MIGRAZIONI } from "../src/db/schema";
@@ -64,15 +64,62 @@ const bio: Biometria = {
   sblocca: async () => true,
 };
 
+class FlagMem implements ArchivioRevocaPendente {
+  m = new Set<string>();
+  fallisceImposta = false;
+  k = (i: Identita) => `${i.tenantId}/${i.accountId}`;
+  async leggi(i: Identita) {
+    return this.m.has(this.k(i));
+  }
+  async imposta(i: Identita) {
+    if (this.fallisceImposta) throw new Error("archivio sicuro non scrivibile");
+    this.m.add(this.k(i));
+  }
+  async cancella(i: Identita) {
+    this.m.delete(this.k(i));
+  }
+}
+
+/** Archivi che sopravvivono a un "riavvio" (nuovo gestore, stessi dati). */
+interface Persistenti {
+  refresh: Mem;
+  ident: Mem;
+  archivio: ArchivioMemoria;
+  operazioni: ArchivioOperazioneMemoria;
+  titoli: TitoliMem;
+  inst: Inst;
+  flag: FlagMem;
+}
+
 type Modo = "ok" | "rete" | "revocato" | "assente" | "device_revoked" | 401 | 403;
 
-function setup() {
-  const s = { modo: "ok" as Modo, refreshOk: true, grant: "g1", log: [] as string[], suRevocaFallisce: false };
+const nuovoS = () => ({
+  modo: "ok" as Modo,
+  refreshOk: true,
+  refreshRete: false,
+  refresh5xx: false,
+  grant: "g1",
+  /** Se valorizzato, i grant della risposta (stessa scadenza) al posto dell'unico `grant`. */
+  grants: null as { id: string; site: string }[] | null,
+  presentati: [] as (string | null)[],
+  log: [] as string[],
+  suRevocaFallisce: false,
+});
+
+function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }) {
+  const s = prev?.s ?? nuovoS();
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(new Request(input, init).url).pathname;
-    if (url === "/api/v1/auth/refresh") return s.refreshOk ? json(200, { ticket: "T", refresh_token: "R" }) : json(401);
+    const req = new Request(input, init);
+    const url = new URL(req.url).pathname;
+    if (url === "/api/v1/auth/refresh") {
+      if (s.refreshRete) throw new TypeError("rete");
+      if (s.refresh5xx) return json(503);
+      return s.refreshOk ? json(200, { ticket: "T", refresh_token: "R" }) : json(401);
+    }
     if (url === "/api/v1/me/sync/handshake") {
       s.log.push("handshake");
+      const richiesta = JSON.parse((await req.clone().text()) || "{}") as { grant_id?: string };
+      s.presentati.push(richiesta.grant_id ?? null);
       if (s.modo === "rete") throw new TypeError("rete");
       if (s.modo === 401 || s.modo === 403) return json(s.modo);
       return json(200, {
@@ -80,7 +127,12 @@ function setup() {
         presented_grant_status: s.modo === "revocato" || s.modo === "assente" ? s.modo : "valido",
         device_revoked: s.modo === "device_revoked",
         offline_grant_expires_at: iso(T0 + 8 * ORA),
-        grants: [{ id: s.grant, site_id: "s1", issued_at: iso(T0), expires_at: iso(T0 + 8 * ORA) }],
+        grants: (s.grants ?? [{ id: s.grant, site: "s1" }]).map((g) => ({
+          id: g.id,
+          site_id: g.site,
+          issued_at: iso(T0),
+          expires_at: iso(T0 + 8 * ORA),
+        })),
       });
     }
     if (url === "/api/v1/auth/login") return json(200, { status: "authenticated", ticket: "T", refresh_token: "R" });
@@ -88,10 +140,16 @@ function setup() {
     if (url === "/api/v1/me") return json(200, { tenant_id: IDENT.tenantId, account_id: IDENT.accountId });
     return json(404);
   }) as unknown as typeof fetch;
-  const refresh = new Mem();
-  const ident = new Mem();
-  const archivio = new ArchivioMemoria();
-  const operazioni = new ArchivioOperazioneMemoria();
+  const p: Persistenti = prev?.p ?? {
+    refresh: new Mem(),
+    ident: new Mem(),
+    archivio: new ArchivioMemoria(),
+    operazioni: new ArchivioOperazioneMemoria(),
+    titoli: new TitoliMem(),
+    inst: new Inst(),
+    flag: new FlagMem(),
+  };
+  const { refresh, ident, archivio, operazioni } = p;
   let n = 0;
   let id = 0;
   const g: GestoreAccesso = new GestoreAccesso({
@@ -104,7 +162,7 @@ function setup() {
       if (s.suRevocaFallisce) throw new Error("db non pronto");
       await coda(i).marcaDaVerificare();
     },
-    titolo: { archivio: new TitoliMem(), installazione: new Inst(), nuovoUuid: () => `uuid-${++n}` },
+    titolo: { archivio: p.titoli, revocaPendente: p.flag, installazione: p.inst, nuovoUuid: () => `uuid-${++n}` },
     fetchImpl: impl,
     ora: () => T0,
     monotono: () => 1000,
@@ -124,9 +182,11 @@ function setup() {
       return voci.map((v) => ({ id: v.id, esito: "applicato" as const }));
     },
   };
-  refresh.valore = "R0";
-  ident.valore = JSON.stringify(IDENT);
-  return { g, s, archivio, coda, trasporto, operazioni };
+  if (prev === undefined) {
+    refresh.valore = "R0";
+    ident.valore = JSON.stringify(IDENT);
+  }
+  return { g, s, p, archivio, coda, trasporto, operazioni };
 }
 
 async function avviatoOk() {
@@ -182,6 +242,7 @@ describe("revoca alla riconnessione: voci da_verificare", () => {
     ["401 sull'handshake (rinnovo riuscito)", 401],
   ];
   for (const [nome, modo] of revoche) {
+    if (modo !== "device_revoked") continue; // regola A: solo `device_revoked` marca (le altre: vedi sotto)
     it(`${nome}: tutto chiuso, voci da_verificare conservate e mai inviate`, async () => {
       const x = await avviatoOk();
       const c = x.coda();
@@ -231,7 +292,7 @@ describe("revoca alla riconnessione: voci da_verificare", () => {
   it("il logout è impedito anche con sole voci da_verificare (scelta restrittiva)", async () => {
     const x = await avviatoOk();
     await x.coda().accoda("prova", {});
-    x.s.modo = "revocato";
+    x.s.modo = "device_revoked";
     await x.g.handshake();
     expect(await x.coda().pendenti()).toHaveLength(0);
     expect((await x.g.esci()).ok).toBe(false);
@@ -250,7 +311,7 @@ describe("revoca alla riconnessione: voci da_verificare", () => {
       tentativi: 0, prossimoTentativo: 2, stato: "in_attesa", motivo: null,
     });
     await x.coda().accoda("prova", {});
-    x.s.modo = "revocato";
+    x.s.modo = "device_revoked";
     await x.g.handshake();
     const per = new Map((await x.archivio.elenca()).map((v) => [v.id, v]));
     expect(per.get("orfana")?.stato).toBe("in_attesa");
@@ -319,6 +380,277 @@ describe("dopo la revoca un titolo nuovo non rimette in invio le da_verificare",
     await c2.accoda("prova", { nuovo: true });
     expect((await c2.sincronizza(x.trasporto)).confermate).toBe(1);
     expect((await c2.daVerificare()).length).toBe(2);
+  });
+});
+
+describe("regola A: senza device_revoked nessuna marcatura, le voci restano in_attesa", () => {
+  async function conVoci() {
+    const x = await avviatoOk();
+    await x.coda().accoda("prova", { n: 1 });
+    await x.coda().accoda("prova", { n: 2 });
+    x.g.suReteAssente();
+    x.s.log.length = 0;
+    return x;
+  }
+  const tutteInAttesa = async (x: Awaited<ReturnType<typeof conVoci>>) =>
+    expect(statiVoci(await x.archivio.elenca())).toEqual(["in_attesa", "in_attesa"]);
+
+  it("401 sull'handshake con refresh fallito per rete: nessuna marcatura", async () => {
+    const x = await conVoci();
+    x.s.modo = 401;
+    x.s.refreshRete = true;
+    await x.g.suRiconnessione();
+    await tutteInAttesa(x);
+    expect(await x.coda().daVerificare()).toHaveLength(0);
+    expect(x.g.handshakeRiuscito).toBe(false);
+  });
+
+  it("401 sull'handshake con refresh fallito per 5xx: nessuna marcatura", async () => {
+    const x = await conVoci();
+    x.s.modo = 401;
+    x.s.refresh5xx = true;
+    await x.g.suRiconnessione();
+    await tutteInAttesa(x);
+    expect(await x.coda().daVerificare()).toHaveLength(0);
+  });
+
+  it("refresh 401: Accesso, nessuna marcatura; dopo un nuovo accesso valido le voci partono", async () => {
+    const x = await conVoci();
+    x.s.modo = 401;
+    x.s.refreshOk = false;
+    await x.g.suRiconnessione();
+    expect(x.g.corrente.fase).toBe("accesso");
+    await tutteInAttesa(x);
+    expect(x.g.titolo.stato).not.toBe("valido");
+
+    x.s.modo = "ok";
+    x.s.refreshOk = true;
+    x.s.grant = "g-nuovo";
+    await x.g.accedi("AZ", "u", "p");
+    await x.g.attendiHandshakeInCorso();
+    expect(x.g.corrente.fase).toBe("attiva");
+    expect(x.g.handshakeRiuscito).toBe(true);
+    const r = await x.coda().sincronizza(x.trasporto);
+    expect(r.confermate).toBe(2);
+    expect(x.s.log.filter((l) => l === "invia")).toHaveLength(1);
+  });
+
+  it("403 sull'handshake: nessuna marcatura, titolo non disponibile", async () => {
+    const x = await conVoci();
+    x.s.modo = 403;
+    await x.g.suRiconnessione();
+    await tutteInAttesa(x);
+    expect(x.g.titolo.stato).toBe("non_disponibile");
+    expect(x.g.dispositivoRevocato).toBe(false);
+  });
+
+  for (const modo of ["revocato", "assente"] as const) {
+    it(`titolo presentato ${modo}: nessuna marcatura, titolo locale revocato, invio chiuso`, async () => {
+      const x = await conVoci();
+      x.s.modo = modo;
+      await x.g.suRiconnessione();
+      await tutteInAttesa(x);
+      expect(x.g.titolo.stato).toBe("revocato");
+      expect(x.g.dispositivoRevocato).toBe(false);
+      expect((await x.coda().sincronizza(x.trasporto)).inviate).toBe(0);
+      expect(x.s.log).not.toContain("invia");
+      // Un handshake senza titolo presentato porta titoli nuovi e l'invio riparte.
+      x.s.modo = "ok";
+      x.s.grant = "g-2";
+      await x.g.suRiconnessione();
+      expect(x.s.presentati.at(-1)).toBeNull();
+      expect((await x.coda().sincronizza(x.trasporto)).confermate).toBe(2);
+    });
+  }
+
+  it("device_revoked marca e lo segnala; un successivo handshake senza revoca lo azzera", async () => {
+    const x = await conVoci();
+    x.s.modo = "device_revoked";
+    await x.g.suRiconnessione();
+    expect(statiVoci(await x.archivio.elenca())).toEqual(["da_verificare", "da_verificare"]);
+    expect(x.g.dispositivoRevocato).toBe(true);
+    x.s.modo = "ok";
+    x.s.grant = "g-2";
+    await x.g.suRiconnessione();
+    expect(x.g.dispositivoRevocato).toBe(false);
+  });
+
+  it("i testi della Home sono distinti: il neutro non parla di revoca dell'accesso", () => {
+    expect(MSG_LAVORO_OFFLINE_NON_VALIDO).toBe("Lavoro offline non valido: collegati a internet e accedi di nuovo.");
+    expect(MSG_LAVORO_OFFLINE_NON_VALIDO).not.toContain("revocato");
+  });
+});
+
+describe("R2: risposta persa, ripresentazione del titolo superseded", () => {
+  it("il server dice revocato: nessuna marcatura; l'handshake successivo senza titolo presentato riparte", async () => {
+    const x = await avviatoOk();
+    await x.coda().accoda("prova", {});
+    // La risposta del server (g-2, che sostituisce g1) va persa: il telefono conserva g1, già superseded.
+    x.s.modo = "rete";
+    await x.g.handshake();
+    expect(x.s.presentati.at(-1)).toBe("g1");
+    x.s.modo = "revocato"; // il server vede g1 superseded
+    await x.g.handshake();
+    expect(x.s.presentati.at(-1)).toBe("g1");
+    expect(statiVoci(await x.archivio.elenca())).toEqual(["in_attesa"]);
+    expect(x.g.titolo.stato).toBe("revocato");
+    expect((await x.coda().sincronizza(x.trasporto)).bloccato).toBe(true);
+
+    x.s.modo = "ok";
+    x.s.grant = "g-3";
+    await x.g.handshake();
+    expect(x.s.presentati.at(-1)).toBeNull();
+    expect(x.g.titolo.stato).toBe("valido");
+    expect(x.g.handshakeRiuscito).toBe(true);
+    expect((await x.coda().sincronizza(x.trasporto)).confermate).toBe(1);
+  });
+});
+
+describe("R3: sede tolta, grant da presentare deterministico", () => {
+  it("due sedi con la stessa scadenza: si presenta sempre lo stesso grant, a turno dopo ogni revoca, senza marcare", async () => {
+    const x = await avviatoOk();
+    await x.coda().accoda("prova", {});
+    // L'ordine nella risposta non conta: a parità di scadenza vince l'id più piccolo.
+    x.s.grants = [{ id: "g-sede-b", site: "s2" }, { id: "g-sede-a", site: "s1" }];
+    await x.g.handshake();
+    expect(x.g.grantCorrente()).toBe("g-sede-a");
+    x.s.grants = [{ id: "g-sede-a", site: "s1" }, { id: "g-sede-b", site: "s2" }];
+    expect(x.g.grantCorrente()).toBe("g-sede-a");
+
+    // La sede s1 viene tolta: il server rifiuta il grant presentato (g-sede-a).
+    x.s.modo = "revocato";
+    await x.g.handshake();
+    expect(x.s.presentati.at(-1)).toBe("g-sede-a");
+    expect(statiVoci(await x.archivio.elenca())).toEqual(["in_attesa"]);
+    expect(x.g.titolo.stato).toBe("revocato");
+
+    // Nuovi titoli (solo s2): si presenta quello, e il server può revocarlo a sua volta senza marcare.
+    x.s.modo = "ok";
+    x.s.grants = [{ id: "g-sede-c", site: "s2" }];
+    await x.g.handshake();
+    expect(x.g.grantCorrente()).toBe("g-sede-c");
+    x.s.modo = "revocato";
+    await x.g.handshake();
+    expect(x.s.presentati.at(-1)).toBe("g-sede-c");
+    expect(statiVoci(await x.archivio.elenca())).toEqual(["in_attesa"]);
+  });
+});
+
+describe("R4: scritture condizionali della coda", () => {
+  const attesaTrasporto = () => {
+    let sblocca!: () => void;
+    const via = new Promise<void>((r) => (sblocca = r));
+    return { via, sblocca };
+  };
+
+  it("istanza diversa: marcatura durante il giro, poi errore di rete, conflitto o ACK: la voce resta da_verificare", async () => {
+    for (const esito of ["rete", "conflitto", "applicato", "assente"] as const) {
+      const x = await avviatoOk();
+      const c = x.coda();
+      await c.accoda("prova", {});
+      const { via, sblocca } = attesaTrasporto();
+      const trasporto: Trasporto = {
+        invia: async (voci) => {
+          await via;
+          if (esito === "rete") throw new Error("rete");
+          if (esito === "assente") return [];
+          return voci.map((v) => ({ id: v.id, esito, motivo: "m" }) as never);
+        },
+      };
+      const giro = c.sincronizza(trasporto);
+      await Promise.resolve();
+      await x.coda().marcaDaVerificare(); // altra istanza: non attende il giro
+      sblocca();
+      await giro;
+      const voci = await x.archivio.elenca();
+      expect(voci.map((v) => v.stato)).toEqual(["da_verificare"]);
+      expect(voci[0]!.motivo).toContain("accesso revocato");
+    }
+  });
+
+  it("stessa istanza: la marcatura attende il giro in volo e il risultato finale è da_verificare", async () => {
+    const x = await avviatoOk();
+    const c = x.coda();
+    await c.accoda("prova", {});
+    const { via, sblocca } = attesaTrasporto();
+    const giro = c.sincronizza({
+      invia: async () => {
+        await via;
+        throw new Error("rete");
+      },
+    });
+    await Promise.resolve();
+    let marcate = -1;
+    const marcatura = c.marcaDaVerificare().then((n) => (marcate = n));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(marcate).toBe(-1); // ancora in attesa del giro
+    sblocca();
+    await giro;
+    await marcatura;
+    expect(marcate).toBe(1);
+    expect(statiVoci(await x.archivio.elenca())).toEqual(["da_verificare"]);
+  });
+
+  it("senza concorrenza i percorsi ordinari restano invariati", async () => {
+    const x = await avviatoOk();
+    const c = x.coda();
+    await c.accoda("prova", { n: 1 });
+    await c.accoda("prova", { n: 2 });
+    const r = await c.sincronizza({
+      invia: async (voci) => [
+        { id: voci[0]!.id, esito: "applicato" },
+        { id: voci[1]!.id, esito: "conflitto", motivo: "x" },
+      ],
+    });
+    expect(r).toMatchObject({ confermate: 1, conflitti: 1 });
+    expect(statiVoci(await x.archivio.elenca())).toEqual(["conflitto"]);
+  });
+});
+
+describe("R5: marcatura in sospeso persistente", () => {
+  it("suRevoca fallito, riavvio: il flag su disco blocca l'invio finché la marcatura non riesce", async () => {
+    const x = await avviatoOk();
+    await x.coda().accoda("prova", {});
+    x.s.suRevocaFallisce = true;
+    x.s.modo = "device_revoked";
+    await x.g.handshake();
+    expect(x.p.flag.m.size).toBe(1); // scritto prima del titolo revocato
+    expect(JSON.parse([...x.p.titoli.m.values()][0]!).revocato).toBe(true);
+    expect(statiVoci(await x.archivio.elenca())).toEqual(["in_attesa"]);
+
+    // Riavvio: nuovo gestore, stessi archivi. Il server ora dà titoli nuovi e non segnala revoca.
+    const y = setup({ p: x.p, s: x.s });
+    y.s.modo = "ok";
+    y.s.grant = "g-dopo";
+    await y.g.avvia();
+    expect(y.g.titolo.stato).toBe("valido");
+    expect(y.g.handshakeRiuscito).toBe(false); // marcatura ancora fallita: invio chiuso
+    expect((await y.coda().sincronizza(y.trasporto)).bloccato).toBe(true);
+    expect(y.s.log).not.toContain("invia");
+
+    // La marcatura riesce al tentativo successivo: voci da_verificare, flag cancellato, mai inviate.
+    y.s.suRevocaFallisce = false;
+    y.s.grant = "g-dopo-2";
+    await y.g.handshake();
+    expect(statiVoci(await y.archivio.elenca())).toEqual(["da_verificare"]);
+    expect(y.p.flag.m.size).toBe(0);
+    expect(y.g.handshakeRiuscito).toBe(true);
+    expect((await y.coda().sincronizza(y.trasporto)).inviate).toBe(0);
+    expect(y.s.log).not.toContain("invia");
+  });
+
+  it("flag non scrivibile: il titolo revocato non si salva, l'invio resta chiuso e si ritenta", async () => {
+    const x = await avviatoOk();
+    await x.coda().accoda("prova", {});
+    x.p.flag.fallisceImposta = true;
+    x.s.modo = "device_revoked";
+    await x.g.handshake();
+    expect(x.g.handshakeRiuscito).toBe(false);
+    expect(JSON.parse([...x.p.titoli.m.values()][0]!).revocato).toBe(false);
+    expect((await x.coda().sincronizza(x.trasporto)).bloccato).toBe(true);
+    x.p.flag.fallisceImposta = false;
+    await x.g.handshake();
+    expect(statiVoci(await x.archivio.elenca())).toEqual(["da_verificare"]);
   });
 });
 

@@ -41,8 +41,19 @@ export interface ArchivioInstallazione {
   salva(valore: string): Promise<void>;
 }
 
+/**
+ * Marcatura delle voci locali in sospeso (W-OFF-002), per tenant+account, nell'archivio sicuro. Si scrive PRIMA di
+ * salvare il titolo revocato e si cancella solo a marcatura riuscita: un riavvio la ritrova e non abilita l'invio.
+ */
+export interface ArchivioRevocaPendente {
+  leggi(identita: Identita): Promise<boolean>;
+  imposta(identita: Identita): Promise<void>;
+  cancella(identita: Identita): Promise<void>;
+}
+
 export interface OpzioniTitolo {
   readonly archivio: ArchivioTitolo;
+  readonly revocaPendente?: ArchivioRevocaPendente;
   readonly installazione: ArchivioInstallazione;
   readonly nuovoUuid: () => string;
 }
@@ -96,9 +107,13 @@ export interface OpzioniGestore {
   /** Operazioni in attesa di invio dell'account; lancia se non può contarle (il logout allora resta bloccato). */
   readonly contaPendenti: (identita: Identita) => Promise<number>;
   /**
-   * Revoca (W-OFF-002, DEC-30): marca "da_verificare" le voci non inviate dell'account. Chiamata PRIMA di
-   * revocare il titolo (401/403 sull'handshake, grant revocato, dispositivo revocato); se lancia, la marcatura
-   * resta in sospeso e l'invio non si riabilita finché non riesce.
+   * Revoca (W-OFF-002, DEC-30, regola provvisoria "opzione A"): marca "da_verificare" le voci non inviate
+   * dell'account SOLO quando un handshake con esito 200 riporta `device_revoked=true` (unico segnale certo di
+   * revoca amministrativa). Con 401, 403 o titolo presentato `revocato`/`assente` NON si marca: il titolo locale si
+   * revoca, l'invio resta chiuso finché un nuovo handshake riuscito non dà titoli nuovi e le voci restano
+   * `in_attesa`. La classificazione "da verificare" delle revoche vere la farà il server alla ricezione (M06,
+   * canale V6). Chiamata PRIMA di salvare il titolo revocato; se lancia, la marcatura resta in sospeso (anche su
+   * disco) e l'invio non si riabilita finché non riesce.
    */
   readonly suRevoca?: (identita: Identita) => Promise<void>;
   /** Titolo offline (W-OFF-003). Assente: l'handshake non parte (es. test dell'accesso). */
@@ -110,6 +125,8 @@ export interface OpzioniGestore {
 }
 
 const INTESTAZIONI = { "content-type": "application/json", "X-HCM-Client": "android" } as const;
+
+const chiaveIdentita = (i: Identita) => `${i.tenantId}/${i.accountId}`;
 
 const accessoVuoto = (avviso: string | null = null, errore: string | null = null) =>
   ({ fase: "accesso", passo: "credenziali", avviso, errore, inCorso: false }) as const;
@@ -137,6 +154,8 @@ export class GestoreAccesso {
   private scritture: Promise<void> = Promise.resolve();
   /** Account con revoca non ancora applicata alle voci locali (W-OFF-002): si ritenta, e finché dura non si abilita l'invio. */
   private readonly revocheInSospeso = new Map<string, Identita>();
+  /** `device_revoked` dell'ultimo handshake riuscito: solo per il testo della Home. */
+  private dispositivoRevocatoNoto = false;
 
   constructor(private readonly o: OpzioniGestore) {
     this.http = o.fetchImpl ?? globalThis.fetch.bind(globalThis);
@@ -159,6 +178,11 @@ export class GestoreAccesso {
     return this.stato;
   }
 
+  /** `true` se l'ultimo handshake riuscito ha riportato `device_revoked` (revoca amministrativa certa). */
+  get dispositivoRevocato(): boolean {
+    return this.dispositivoRevocatoNoto;
+  }
+
   iscrivi(ascoltatore: () => void): () => void {
     this.ascoltatori.add(ascoltatore);
     return () => this.ascoltatori.delete(ascoltatore);
@@ -176,6 +200,7 @@ export class GestoreAccesso {
     const precedente = this.identitaCorrente;
     this.identitaCorrente = null;
     this.challenge = null;
+    this.dispositivoRevocatoNoto = false;
     this.azzeraTitolo(precedente);
     // Nuovo login = biometria off: la preferenza non passa all'account successivo.
     this.pulizia = Promise.all([
@@ -288,6 +313,7 @@ export class GestoreAccesso {
     const precedente = this.identitaCorrente;
     this.identitaCorrente = null;
     this.challenge = null;
+    this.dispositivoRevocatoNoto = false;
     this.azzeraTitolo(precedente);
     await this.scritture;
     await this.sessione.dimenticaLocalmente(); // ticket in memoria a null + refresh cancellato, senza server
@@ -554,6 +580,15 @@ export class GestoreAccesso {
     } catch {
       this.titoloLocale = null; // archivio illeggibile: nessun titolo (fail closed)
     }
+    // Marcatura rimasta in sospeso prima di un riavvio: si ritenta prima di abilitare l'invio. Flag illeggibile:
+    // fail closed (si considera in sospeso; la marcatura è idempotente e non cancella nulla).
+    const flag = this.o.titolo.revocaPendente;
+    if (flag === undefined) return;
+    try {
+      if (await flag.leggi(identita)) this.revocheInSospeso.set(chiaveIdentita(identita), identita);
+    } catch {
+      this.revocheInSospeso.set(chiaveIdentita(identita), identita);
+    }
   }
 
   /** Logout, 401, sblocco fallito: il titolo locale dell'account diventa revocato (in memoria subito, poi su disco). */
@@ -607,23 +642,32 @@ export class GestoreAccesso {
     return this.handshakeInCorso;
   }
 
-  /** Applica la revoca alle voci locali dell'account. `false` se non riesce: resta in sospeso. */
-  private async applicaRevoca(identita: Identita): Promise<boolean> {
-    const chiave = `${identita.tenantId}/${identita.accountId}`;
+  /**
+   * Applica la revoca alle voci locali dell'account. Il flag su disco si scrive PRIMA (`non_persistita` se non
+   * riesce); se la marcatura non riesce resta in sospeso (memoria + disco) e si ritenta.
+   */
+  private async applicaRevoca(identita: Identita): Promise<"applicata" | "sospesa" | "non_persistita"> {
+    const chiave = chiaveIdentita(identita);
     this.revocheInSospeso.set(chiave, identita);
     try {
-      await this.o.suRevoca?.(identita);
+      await this.o.titolo?.revocaPendente?.imposta(identita);
     } catch {
-      return false;
+      return "non_persistita";
+    }
+    try {
+      await this.o.suRevoca?.(identita);
+      await this.o.titolo?.revocaPendente?.cancella(identita);
+    } catch {
+      return "sospesa";
     }
     this.revocheInSospeso.delete(chiave);
-    return true;
+    return "applicata";
   }
 
   /** `true` se per l'account non c'è alcuna revoca in sospeso (o se si riesce ad applicarla adesso). */
   private async revocaApplicata(identita: Identita): Promise<boolean> {
-    const chiave = `${identita.tenantId}/${identita.accountId}`;
-    return this.revocheInSospeso.has(chiave) ? this.applicaRevoca(identita) : true;
+    const chiave = chiaveIdentita(identita);
+    return this.revocheInSospeso.has(chiave) ? (await this.applicaRevoca(identita)) === "applicata" : true;
   }
 
   private async idInstallazione(t: OpzioniTitolo): Promise<string> {
@@ -659,14 +703,13 @@ export class GestoreAccesso {
       // La fetch di sessione ha già tentato un solo rinnovo (e, se rifiutato, suScaduta ha cambiato generazione).
       // Se la generazione è la stessa, il rinnovo non è riuscito (ticket assente) o il server rifiuta comunque la
       // sessione (ticket presente ma 401): sessione terminata, senza ruotare di nuovo il refresh.
-      await this.terminaPerHandshake(g, identita);
+      // Regola A: nessuna marcatura (401 non prova una revoca amministrativa); le voci restano in_attesa.
+      await this.terminaPerHandshake(g);
       return;
     }
     if (r.status === 403) {
       // Non disponibile: revocato anche su disco (un riavvio offline non lo riporta valido), nessuna ripetizione.
-      // Prima le voci locali diventano "da_verificare" (W-OFF-002), poi il titolo si revoca.
-      await this.applicaRevoca(identita);
-      if (g !== this.generazione) return;
+      // Regola A: nessuna marcatura (403 non prova una revoca amministrativa); le voci restano in_attesa.
       this.azzeraTitolo(identita);
       this.titoloNonDisponibile = true;
       await this.scritture;
@@ -688,11 +731,19 @@ export class GestoreAccesso {
     if (risposta === null || g !== this.generazione) return;
     const ora = this.istanti();
     const nuovo = applicaHandshake(this.titoloLocale, risposta, ora, presentato !== null);
-    // Revoca del server (grant revocato/assente presentato, dispositivo revocato): voci locali da verificare PRIMA
-    // di salvare il titolo revocato, così un arresto a metà non lascia voci inviabili con un titolo nuovo.
-    if (nuovo !== null && nuovo.revocato) {
-      await this.applicaRevoca(identita);
+    // Regola A: SOLO `device_revoked=true` (200) marca le voci locali, PRIMA di salvare il titolo revocato, così un
+    // arresto a metà non lascia voci inviabili con un titolo nuovo. Un grant presentato revocato/assente (anche
+    // `superseded` dopo una risposta persa, o sede tolta) revoca solo il titolo locale: il successivo handshake
+    // senza titolo presentato porta titoli nuovi e l'invio riparte. La classificazione server è di M06 (V6).
+    this.dispositivoRevocatoNoto = risposta.deviceRevoked;
+    if (risposta.deviceRevoked) {
+      const esito = await this.applicaRevoca(identita);
       if (g !== this.generazione) return;
+      if (esito === "non_persistita") {
+        // Senza il flag su disco il titolo revocato non si salva: al riavvio l'handshake ripeterebbe la revoca.
+        this.notificaTitolo();
+        return;
+      }
     }
     const applicato = await this.scrivi(g, identita, nuovo);
     // Solo se il titolo è davvero stato salvato e applicato, nella stessa sessione e senza cadute di rete.
@@ -704,9 +755,7 @@ export class GestoreAccesso {
   }
 
   /** Il server rifiuta la sessione anche dopo un rinnovo riuscito: stessa uscita del 401 sul rinnovo. */
-  private async terminaPerHandshake(g: number, identita: Identita): Promise<void> {
-    if (g !== this.generazione) return;
-    await this.applicaRevoca(identita); // W-OFF-002: 401 sull'handshake = accesso revocato per le voci locali
+  private async terminaPerHandshake(g: number): Promise<void> {
     if (g !== this.generazione) return;
     await this.sessione.dimenticaLocalmente();
     if (g !== this.generazione) return;

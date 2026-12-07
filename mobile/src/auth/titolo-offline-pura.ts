@@ -117,7 +117,8 @@ export function grantDaPresentare(t: TitoloLocale | null, ora: Istanti): string 
   const adesso = oraStimata(t, ora);
   const vivi = t.grants.filter((g) => g.expiresAt > adesso && !t.scartati.includes(g.id));
   if (vivi.length === 0) return null;
-  return [...vivi].sort((x, y) => y.expiresAt - x.expiresAt)[0]!.id;
+  // Ordine totale (scadenza più lontana, poi id): lo stesso insieme dà sempre lo stesso grant.
+  return [...vivi].sort((x, y) => y.expiresAt - x.expiresAt || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0))[0]!.id;
 }
 
 /**

@@ -163,9 +163,17 @@ function archivioSpia() {
       mutazioni.push("aggiorna:" + v.id);
       return base.aggiorna(v);
     },
+    aggiornaSe: async (v: Voce, atteso: Voce["stato"]) => {
+      mutazioni.push("aggiorna:" + v.id);
+      return base.aggiornaSe(v, atteso);
+    },
     rimuovi: async (id: string) => {
       mutazioni.push("rimuovi:" + id);
       return base.rimuovi(id);
+    },
+    rimuoviSe: async (id: string, atteso: Voce["stato"]) => {
+      mutazioni.push("rimuovi:" + id);
+      return base.rimuoviSe(id, atteso);
     },
   };
   return { archivio, mutazioni };

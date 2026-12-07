@@ -67,7 +67,11 @@ export interface Archivio {
   /** Tutte le voci, in ordine di creazione (poi per ID). */
   elenca(): Promise<Voce[]>;
   aggiorna(voce: Voce): Promise<void>;
+  /** Aggiorna solo se la voce è ancora nello stato atteso (UPDATE ... WHERE id=? AND stato=?); `false` se no. */
+  aggiornaSe(voce: Voce, statoAtteso: StatoVoce): Promise<boolean>;
   rimuovi(id: string): Promise<void>;
+  /** Rimuove solo se la voce è ancora nello stato atteso; `false` se no (es. nel frattempo da_verificare). */
+  rimuoviSe(id: string, statoAtteso: StatoVoce): Promise<boolean>;
 }
 
 export interface VoceInviata {
@@ -288,16 +292,21 @@ export class Coda {
   }
 
   /**
-   * Revoca (DEC-30): le voci in attesa dell'account diventano "da_verificare". Nessuna si cancella né si invia;
-   * le voci di altri account e i conflitti non si toccano. Idempotente. Ritorna quante ne ha marcate.
+   * Revoca certa (`device_revoked`, regola A; DEC-30): le voci in attesa dell'account diventano "da_verificare".
+   * Nessuna si cancella né si invia; le voci di altri account e i conflitti non si toccano. Idempotente. Ritorna
+   * quante ne ha marcate. Per le altre revoche (401, 403, titolo presentato revocato) il telefono NON marca: la
+   * classificazione la farà il server alla ricezione (M06, canale V6). Scrittura condizionale su "in_attesa".
    */
   async marcaDaVerificare(): Promise<number> {
     return this.inSerie(async () => {
       // Un giro già partito prima della revoca finisce prima: i suoi aggiornamenti non devono ripristinare "in_attesa".
       await this.giroCorrente;
       const voci = await this.pendenti();
-      for (const v of voci) await this.archivio.aggiorna({ ...v, stato: "da_verificare", motivo: MOTIVO_REVOCA });
-      return voci.length;
+      let marcate = 0;
+      for (const v of voci) {
+        if (await this.archivio.aggiornaSe({ ...v, stato: "da_verificare", motivo: MOTIVO_REVOCA }, "in_attesa")) marcate += 1;
+      }
+      return marcate;
     });
   }
 
@@ -327,7 +336,8 @@ export class Coda {
 
   private async rinvia(voce: Voce, adesso: number): Promise<void> {
     const tentativi = voce.tentativi + 1;
-    await this.archivio.aggiorna({ ...voce, tentativi, prossimoTentativo: adesso + this.attesa(tentativi) });
+    // Condizionale: una voce marcata nel frattempo "da_verificare" non torna "in_attesa".
+    await this.archivio.aggiornaSe({ ...voce, tentativi, prossimoTentativo: adesso + this.attesa(tentativi) }, "in_attesa");
   }
 
   private async giro(trasporto: Trasporto): Promise<Resoconto> {
@@ -360,11 +370,12 @@ export class Coda {
         await this.rinvia(voce, adesso);
         daRitentare += 1;
       } else if (esito.esito === "applicato" || esito.esito === "duplicato") {
-        await this.archivio.rimuovi(voce.id);
-        confermate += 1;
+        // Condizionale: se nel frattempo è "da_verificare" la voce resta (la riconcilia il server, duplicato per ID).
+        if (await this.archivio.rimuoviSe(voce.id, "in_attesa")) confermate += 1;
       } else {
-        await this.archivio.aggiorna({ ...voce, stato: "conflitto", motivo: `${esito.esito}: ${esito.motivo}` });
-        conflitti += 1;
+        if (await this.archivio.aggiornaSe({ ...voce, stato: "conflitto", motivo: `${esito.esito}: ${esito.motivo}` }, "in_attesa")) {
+          conflitti += 1;
+        }
       }
     }
     return { inviate: pronte.length, confermate, conflitti, daRitentare, erroreRete: false, bloccato: false };
@@ -389,7 +400,19 @@ export class ArchivioMemoria implements Archivio {
     this.voci.set(voce.id, voce);
   }
 
+  async aggiornaSe(voce: Voce, statoAtteso: StatoVoce): Promise<boolean> {
+    if (this.voci.get(voce.id)?.stato !== statoAtteso) return false;
+    this.voci.set(voce.id, voce);
+    return true;
+  }
+
   async rimuovi(id: string): Promise<void> {
     this.voci.delete(id);
+  }
+
+  async rimuoviSe(id: string, statoAtteso: StatoVoce): Promise<boolean> {
+    if (this.voci.get(id)?.stato !== statoAtteso) return false;
+    this.voci.delete(id);
+    return true;
   }
 }
