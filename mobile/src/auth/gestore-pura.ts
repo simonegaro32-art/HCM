@@ -14,6 +14,35 @@
  */
 import { type Biometria, type Istante, serveSblocco } from "./biometria-pura";
 import { SessioneMobile, type ArchivioRefresh } from "./sessione-pura";
+import {
+  applicaHandshake,
+  grantDaPresentare,
+  leggiRisposta,
+  leggiSalvato,
+  revoca,
+  valutaTitolo,
+  type TitoloLocale,
+  type VistaTitolo,
+} from "./titolo-offline-pura";
+
+/** Titolo offline per account (chiave = tenant + account): mai visibile a un altro account. */
+export interface ArchivioTitolo {
+  leggi(identita: Identita): Promise<string | null>;
+  salva(identita: Identita, valore: string): Promise<void>;
+  cancella(identita: Identita): Promise<void>;
+}
+
+/** Identificativo dell'installazione: generato una volta, non legato all'account, sopravvive a logout e 401. */
+export interface ArchivioInstallazione {
+  leggi(): Promise<string | null>;
+  salva(valore: string): Promise<void>;
+}
+
+export interface OpzioniTitolo {
+  readonly archivio: ArchivioTitolo;
+  readonly installazione: ArchivioInstallazione;
+  readonly nuovoUuid: () => string;
+}
 
 export interface ArchivioIdentita {
   leggi(): Promise<string | null>;
@@ -63,6 +92,8 @@ export interface OpzioniGestore {
   readonly biometria: Biometria;
   /** Operazioni in attesa di invio dell'account; lancia se non può contarle (il logout allora resta bloccato). */
   readonly contaPendenti: (identita: Identita) => Promise<number>;
+  /** Titolo offline (W-OFF-003). Assente: l'handshake non parte (es. test dell'accesso). */
+  readonly titolo?: OpzioniTitolo;
   readonly fetchImpl?: typeof fetch;
   readonly ora?: () => number;
   /** Tempo monotono in ms (default `performance.now`, se assente `ora`); iniettabile per i test. */
@@ -86,6 +117,11 @@ export class GestoreAccesso {
   private pulizia: Promise<void> = Promise.resolve();
   private inBackgroundDa: Istante | null = null;
   private identitaCorrente: Identita | null = null;
+  private titoloLocale: TitoloLocale | null = null;
+  /** 403 dall'handshake (D/A, o altra installazione): nessun titolo e nessuna nuova richiesta in questa sessione. */
+  private titoloNonDisponibile = false;
+  private handshakeInCorso: Promise<void> | null = null;
+  private scritture: Promise<void> = Promise.resolve();
 
   constructor(private readonly o: OpzioniGestore) {
     this.http = o.fetchImpl ?? globalThis.fetch.bind(globalThis);
@@ -97,6 +133,10 @@ export class GestoreAccesso {
       archivio: o.archivio,
       fetchImpl: this.http,
       suSessioneScaduta: () => this.suScaduta(),
+      // Dopo ogni rinnovo riuscito a sessione attiva si ripete l'handshake (quello in volo è condiviso).
+      suRinnovo: () => {
+        if (this.stato.fase === "attiva") void this.handshake();
+      },
     });
   }
 
@@ -117,10 +157,13 @@ export class GestoreAccesso {
   /** Il server ha rifiutato il refresh (401): si svuota tutto tranne la coda e si torna all'Accesso. */
   private suScaduta(): void {
     this.generazione += 1;
+    const precedente = this.identitaCorrente;
     this.identitaCorrente = null;
     this.challenge = null;
+    this.azzeraTitolo(precedente);
     // Nuovo login = biometria off: la preferenza non passa all'account successivo.
     this.pulizia = Promise.all([
+      this.scritture,
       this.o.identita.cancella().catch(() => undefined),
       this.o.biometria.disattiva().catch(() => undefined),
     ]).then(() => undefined);
@@ -138,6 +181,7 @@ export class GestoreAccesso {
       return;
     }
     this.identitaCorrente = identita;
+    await this.caricaTitolo(identita);
     if (!(await this.sbloccoSeServe())) return;
     if (this.stato.fase === "sblocco") this.imposta({ fase: "avvio" }); // sbloccato: si prosegue con la verifica
     await this.verifica(identita);
@@ -153,6 +197,7 @@ export class GestoreAccesso {
     const biometriaAttiva = await this.biometriaAttiva();
     if (g !== this.generazione || this.inAccessoOSblocco()) return;
     this.imposta({ fase: "attiva", identita, verificata: ok, biometriaAttiva });
+    if (ok) await this.handshake();
   }
 
   private inAccessoOSblocco(): boolean {
@@ -223,8 +268,11 @@ export class GestoreAccesso {
   /** Dimentica la sessione sul dispositivo (non la revoca sul server, non tocca la coda). */
   private async chiudiLocalmente(): Promise<void> {
     this.generazione += 1;
+    const precedente = this.identitaCorrente;
     this.identitaCorrente = null;
     this.challenge = null;
+    this.azzeraTitolo(precedente);
+    await this.scritture;
     await this.sessione.dimenticaLocalmente(); // ticket in memoria a null + refresh cancellato, senza server
     await this.o.identita.cancella();
     await this.o.biometria.disattiva().catch(() => undefined);
@@ -367,7 +415,10 @@ export class GestoreAccesso {
       this.identitaCorrente = identita;
       this.challenge = null;
       this.inBackgroundDa = null;
+      await this.caricaTitolo(identita);
+      if (g !== this.generazione) return;
       this.imposta({ fase: "attiva", identita, verificata: true, biometriaAttiva: false });
+      void this.handshake();
     } catch {
       try {
         await this.sessione.esci(); // best effort
@@ -421,5 +472,157 @@ export class GestoreAccesso {
     await this.chiudiLocalmente();
     this.imposta(accessoVuoto());
     return { ok: true };
+  }
+
+  // --- Titolo offline (W-OFF-003 parte 2) -----------------------------------------------------------
+
+  private istanti() {
+    return { sistema: this.ora(), monotono: this.monotono() };
+  }
+
+  /** Stato del titolo offline dell'account corrente, calcolato sull'ora di adesso. */
+  get titolo(): VistaTitolo {
+    if (this.titoloNonDisponibile) return { stato: "non_disponibile", scadeIlLocale: null };
+    return valutaTitolo(this.titoloLocale, this.istanti());
+  }
+
+  private notificaTitolo(): void {
+    const s = this.stato;
+    if (s.fase === "attiva") this.imposta({ ...s }); // stessa sessione: solo per far rileggere `titolo`
+  }
+
+  private async caricaTitolo(identita: Identita): Promise<void> {
+    this.titoloNonDisponibile = false;
+    this.titoloLocale = null;
+    if (this.o.titolo === undefined) return;
+    try {
+      this.titoloLocale = leggiSalvato(await this.o.titolo.archivio.leggi(identita));
+    } catch {
+      this.titoloLocale = null; // archivio illeggibile: nessun titolo (fail closed)
+    }
+  }
+
+  /** Logout, 401, sblocco fallito: il titolo locale dell'account diventa revocato (in memoria subito, poi su disco). */
+  private azzeraTitolo(identita: Identita | null): void {
+    const prima = this.titoloLocale;
+    this.titoloLocale = null;
+    this.titoloNonDisponibile = false;
+    const t = this.o.titolo;
+    if (t === undefined || identita === null) return;
+    this.scritture = this.scritture
+      .then(async () => {
+        let corrente = prima;
+        if (corrente === null) {
+          try {
+            corrente = leggiSalvato(await t.archivio.leggi(identita));
+          } catch {
+            corrente = null;
+          }
+        }
+        const rv = revoca(corrente);
+        if (rv === null) return;
+        await t.archivio.salva(identita, JSON.stringify(rv));
+      })
+      .catch(async () => {
+        await t.archivio.cancella(identita).catch(() => undefined); // meglio nessun titolo che uno non revocato
+      });
+    // dopo la revoca la vista in memoria resta "assente" per l'account che esce: nessun titolo da mostrare
+  }
+
+  /** Alla riconnessione: con sessione non verificata si riprova il rinnovo, altrimenti l'handshake. */
+  async suRiconnessione(): Promise<void> {
+    const s = this.stato;
+    if (s.fase !== "attiva") return;
+    if (!s.verificata) return this.verifica();
+    await this.handshake();
+  }
+
+  /**
+   * POST /api/v1/me/sync/handshake. Un solo handshake alla volta. Rete assente o errore del server: nessun
+   * cambiamento. 403: "non disponibile" e nessuna ripetizione. Dopo 401/logout/nuovo login (generazione
+   * cambiata) non si scrive nulla.
+   */
+  handshake(): Promise<void> {
+    if (this.o.titolo === undefined || this.titoloNonDisponibile) return Promise.resolve();
+    this.handshakeInCorso ??= this.eseguiHandshake().finally(() => {
+      this.handshakeInCorso = null;
+    });
+    return this.handshakeInCorso;
+  }
+
+  private async idInstallazione(t: OpzioniTitolo): Promise<string> {
+    const esistente = await t.installazione.leggi();
+    if (esistente !== null && esistente !== "") return esistente;
+    const nuovo = t.nuovoUuid();
+    await t.installazione.salva(nuovo);
+    return nuovo;
+  }
+
+  private async eseguiHandshake(): Promise<void> {
+    const t = this.o.titolo;
+    const identita = this.identitaCorrente;
+    if (t === undefined || identita === null || this.stato.fase !== "attiva") return;
+    const g = this.generazione;
+    let r: Response;
+    let presentato: string | null;
+    try {
+      const idApp = await this.idInstallazione(t);
+      presentato = grantDaPresentare(this.titoloLocale);
+      r = await this.sessione.fetch(`${this.o.baseUrl}/api/v1/me/sync/handshake`, {
+        method: "POST",
+        headers: INTESTAZIONI,
+        body: JSON.stringify({ app_instance_id: idApp, ...(presentato !== null ? { grant_id: presentato } : {}) }),
+      });
+    } catch {
+      return; // rete assente: stato locale invariato
+    }
+    if (g !== this.generazione) return;
+    if (r.status === 401) {
+      // Il rinnovo condiviso ha già deciso se la sessione è finita (suScaduta); altrimenti lo si verifica ora.
+      const rinnovata = await this.sessione.rinnova();
+      if (g !== this.generazione) return;
+      if (rinnovata) await this.terminaPerHandshake(g);
+      return;
+    }
+    if (r.status === 403) {
+      this.titoloNonDisponibile = true;
+      this.titoloLocale = null;
+      this.notificaTitolo();
+      return;
+    }
+    if (!r.ok) return;
+    let risposta;
+    try {
+      risposta = leggiRisposta(await r.json());
+    } catch {
+      return;
+    }
+    if (risposta === null || g !== this.generazione) return;
+    const ora = this.istanti();
+    const nuovo = applicaHandshake(this.titoloLocale, risposta, ora, presentato !== null);
+    await this.scrivi(g, identita, nuovo);
+  }
+
+  /** Il server rifiuta la sessione anche dopo un rinnovo riuscito: stessa uscita del 401 sul rinnovo. */
+  private async terminaPerHandshake(g: number): Promise<void> {
+    if (g !== this.generazione) return;
+    await this.sessione.dimenticaLocalmente();
+    if (g !== this.generazione) return;
+    this.suScaduta();
+  }
+
+  /** Scrittura serializzata: se nel frattempo la sessione è cambiata non si scrive (né in memoria né su disco). */
+  private scrivi(g: number, identita: Identita, nuovo: TitoloLocale | null): Promise<void> {
+    const t = this.o.titolo;
+    if (t === undefined) return Promise.resolve();
+    const lavoro = this.scritture.then(async () => {
+      if (g !== this.generazione) return;
+      if (nuovo !== null) await t.archivio.salva(identita, JSON.stringify(nuovo));
+      if (g !== this.generazione) return; // 401/logout durante il salvataggio: ci pensa azzeraTitolo
+      this.titoloLocale = nuovo;
+      this.notificaTitolo();
+    });
+    this.scritture = lavoro.catch(() => undefined);
+    return this.scritture;
   }
 }

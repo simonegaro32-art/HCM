@@ -25,6 +25,8 @@ export interface OpzioniSessioneMobile {
   fetchImpl?: typeof fetch;
   /** Chiamata quando il server rifiuta il refresh (401): serve un nuovo accesso. */
   suSessioneScaduta?: () => void;
+  /** Chiamata dopo ogni rinnovo riuscito (refresh nuovo già salvato). */
+  suRinnovo?: () => void;
 }
 
 export class SessioneMobile {
@@ -78,6 +80,7 @@ export class SessioneMobile {
     if (typeof corpo.ticket !== "string" || typeof corpo.refresh_token !== "string") return false;
     await this.o.archivio.salva(corpo.refresh_token); // prima il refresh nuovo, poi il ticket
     this.ticket = corpo.ticket;
+    this.o.suRinnovo?.();
     return true;
   }
 

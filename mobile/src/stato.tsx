@@ -1,10 +1,12 @@
 import { randomUUID } from "expo-crypto";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { addNetworkStateListener } from "expo-network";
 import { AppState } from "react-native";
 
-import { archivioIdentita, archivioSicuro } from "./auth/archivio-sicuro";
+import { archivioIdentita, archivioInstallazione, archivioSicuro, archivioTitolo } from "./auth/archivio-sicuro";
 import { biometriaSicura } from "./auth/biometria";
 import { GestoreAccesso, type Identita, type StatoSessione } from "./auth/gestore-pura";
+import type { VistaTitolo } from "./auth/titolo-offline-pura";
 import { URL_API } from "./config";
 import { apriDatabase, type DatabaseAperto } from "./db/database";
 import { ArchivioSqlite } from "./sync/archivio-sqlite";
@@ -23,6 +25,8 @@ export type StatoApp =
       /** `false`: sessione presente ma non ancora confermata dal server (rete assente). */
       readonly verificata: boolean;
       readonly biometriaAttiva: boolean;
+      /** Titolo offline dell'account (W-OFF-003): solo informativo, il blocco è di W-OFF-001. */
+      readonly titolo: VistaTitolo;
     };
 
 export interface AzioniSessione {
@@ -43,6 +47,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
         archivio: archivioSicuro,
         identita: archivioIdentita,
         biometria: biometriaSicura,
+        titolo: { archivio: archivioTitolo, installazione: archivioInstallazione, nuovoUuid: randomUUID },
         contaPendenti: async (ambito) => {
           const aperto = dbRef.current;
           if (aperto === null) throw new Error("database non pronto");
@@ -73,9 +78,17 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
       if (s === "background") gestore.suBackground();
       else if (s === "active") void gestore.suRipresa();
     });
+    // Alla riconnessione: nuovo handshake (non riattiva un titolo scaduto: lo fa solo un grant nuovo dal server).
+    let eraRaggiungibile: boolean | undefined;
+    const rete = addNetworkStateListener((e) => {
+      const ora = e.isInternetReachable === true;
+      if (ora && eraRaggiungibile !== true) void gestore.suRiconnessione();
+      eraRaggiungibile = ora;
+    });
     return () => {
       attivo = false;
       abbonamento.remove();
+      rete.remove();
     };
   }, [gestore]);
 
@@ -102,6 +115,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
             identita: sessione.identita,
             verificata: sessione.verificata,
             biometriaAttiva: sessione.biometriaAttiva,
+            titolo: gestore.titolo,
           }
         : { fase: "avvio" };
   } else stato = sessione;
