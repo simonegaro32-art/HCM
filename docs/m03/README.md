@@ -27,7 +27,7 @@ Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HAND
 | 3 | W-LIF-008 Storici separati | — | IMPLEMENTED (PR #74, unita): storico operativo di sede separato dall'audit | Verifica parziale come nella sezione dedicata (cambio visita reale: M06) |
 | 3 | W-HIS-001 Immutabilità operativa | da aprire | IN_REVIEW (branch `claude/project-thread-20xlia`): trigger di immutabilità e rettifica tracciata | NOT_RUN in CI; locale PASS parziale (sezione dedicata) |
 | 4 | W-HUB-016 | #76, #77 | IMPLEMENTED parte 1 (server, PR #76 unita); IN_REVIEW parte 2 (hub, PR #77) | Server: CI PASS. Hub: Vitest 24 PASS, revisione indipendente (3 rilievi corretti); E2E su browser, contrasto AA e tastiera NOT_RUN (U6) |
-| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | — | NOT_STARTED (decisioni DEC-28…30 prese) | NOT_RUN |
+| 5 | W-APP-011, W-OFF-003, W-OFF-001, W-OFF-002, W-SEC-007, W-SEC-012 | #78 (APP-011) | W-APP-011 IN_REVIEW; gli altri NOT_STARTED (decisioni DEC-28…30 prese) | APP-011: Vitest 67 PASS, revisione indipendente (7 rilievi corretti); emulatore NOT_RUN |
 | 6 | W-SEC-008, W-HIS-003, W-HIS-002, W-SEC-011 | — | NOT_STARTED | NOT_RUN |
 
 ## W-ARC-005 — piano (hcm-plan)
@@ -869,3 +869,15 @@ Scelte tecniche della parte 1 (restrittive, registrate qui):
 | Prova su browser reale, cookie/CSRF reali, contrasto AA, tastiera | NOT_RUN (Playwright non registrato, DEC-16) |
 | Pagina "Appunto provvisorio" | Solo supporto di prova delle bozze: da sostituire con le pagine vere |
 | Codice `contesto_sede_diverso` nel corpo non distinto dal 404 | Residuo minore |
+
+## W-APP-011 — evidenze e residui (branch `claude/project-thread-20xlia`)
+| Voce | Stato |
+|---|---|
+| Accesso nell'app (codice azienda + username + password, TOTP), riavvio con refresh valido senza password, 401 -> Accesso con coda conservata, rete assente -> sessione presente non verificata | Vitest PASS |
+| Coda locale legata all'account (migrazione locale 2; voci di altri account e precedenti non lette né inviate) | Vitest PASS |
+| Biometria facoltativa con `expo-secure-store` (`requireAuthentication`), nessuna libreria nuova; fail closed, orologio di sistema + monotono, generazione contro le corse | Vitest PASS; prompt reale NOT_RUN |
+| Permessi di posizione bloccati in `app.json` + test statico | PASS |
+| Scelte provvisorie da confermare col titolare | P1 biometria spenta per default; P2 sblocco a freddo e dopo 5 min in background (blocco locale, la sessione non si chiude); P3 logout impedito con pendenti, consentito con soli conflitti; P4 coda per account; P5 fallimento biometrico -> accesso completo |
+| Prova su emulatore/dispositivo (L08), permesso biometrico nel manifest finale, `performance.now` in background su Android | NOT_RUN (TBD-23) |
+| Cambio iniziale della password nell'app | Residuo: solo avviso, si fa dall'hub |
+| Voci della coda create prima della migrazione locale 2 (senza account) | Restano cifrate e invisibili: decidere migrazione o pulizia con dati veri |
