@@ -4,7 +4,8 @@
  *
  * Regole del wipe (DEC-44):
  * - le voci della coda non inviate NON si cancellano: restano nel DB cifrato e passano a "da_verificare";
- *   le voci in conflitto restano come sono (scelta provvisoria: sono già note al server, ma non si perdono);
+ *   le voci in conflitto restano come sono e sono contate (regola in `contaNelWipe`: in attesa della scelta del
+ *   titolare, cambiabile con una riga);
  * - si cancellano marcatore dell'operazione aperta, titolo offline, marcatura di revoca, preferenze
  *   dell'account (biometria) e, DOPO la conferma del server, le credenziali di sessione;
  * - si conserva l'identificativo dell'installazione (`app_instance_id`) e la chiave del DB;
@@ -29,7 +30,8 @@ export type EsitoWipe = "completo" | "parziale_pendenti";
  * - `in_corso`: pulizia locale non ancora completa (si riprende dall'inizio, è idempotente);
  * - `da_confermare`: pulizia completa, ack non ancora confermato dal server (credenziali ancora presenti);
  * - `ack_perso`: ack non confermato e sessione persa (401): credenziali già cancellate, il flusso si chiude al
- *   primo handshake con `wipe=null` e `device_revoked=true` (W4).
+ *   primo handshake riuscito con `wipe=null`, qualunque `device_revoked` (dopo DEC-46 il nuovo accesso dà false) (W4).
+ *   Un nuovo wipe ignora questo flag e rifà sempre la pulizia completa.
  */
 export interface FlagWipe {
   readonly fase: "in_corso" | "da_confermare" | "ack_perso";
@@ -70,9 +72,18 @@ export async function marcaPendentiWipe(voci: Archivio): Promise<void> {
   }
 }
 
-/** Voci rimaste sul telefono (qualunque stato e proprietario): è il numero da dichiarare al server. */
+/**
+ * REGOLA UNICA sulle voci rimaste dopo il wipe: `true` = la voce resta sul telefono e va dichiarata al server.
+ * Oggi restano e si contano tutte, comprese quelle in `conflitto` (già note al server, ma non si perdono): scelta
+ * provvisoria, in attesa della scelta del titolare. Per escluderle: `return v.stato !== "conflitto";`.
+ */
+export function contaNelWipe(_v: Voce): boolean {
+  return true;
+}
+
+/** Voci rimaste sul telefono secondo `contaNelWipe`: è il numero da dichiarare al server. */
 export async function contaVociTenute(voci: Archivio): Promise<number> {
-  return (await voci.elenca()).length;
+  return (await voci.elenca()).filter(contaNelWipe).length;
 }
 
 export function esitoDaConteggio(tenute: number): { esito: EsitoWipe; pendenti: number } {

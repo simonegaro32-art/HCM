@@ -278,7 +278,11 @@ export class GestoreAccesso {
     if (flag !== null && flag.fase !== "ack_perso") {
       const refresh = await this.o.archivio.leggi();
       if (flag.fase === "da_confermare" && refresh === null) {
-        // Conferma già avvenuta: le credenziali si cancellano solo dopo l'ack. Il flusso è chiuso.
+        // da_confermare senza refresh: di norma l'ack era già stato confermato (le credenziali si cancellano solo
+        // dopo). Può venire anche da un 401 sul rinnovo (il refresh è stato cancellato, l'ack forse no): innocuo,
+        // perché se il server non l'ha registrato riconsegna il wipe al prossimo handshake. Un arresto fra la
+        // cancellazione del refresh e quella dell'identità lascia un'identità orfana: si toglie qui.
+        await this.o.identita.cancella().catch(() => undefined);
         await this.cancellaFlagWipe();
       } else {
         this.identitaWipe = this.leggiIdentita(await this.o.identita.leggi());
@@ -820,8 +824,10 @@ export class GestoreAccesso {
       await this.avviaWipe(identita, null);
       return;
     }
-    if (risposta.deviceRevoked && this.flagWipe?.fase === "ack_perso") {
-      // W4: conferma persa, ma il wipe locale è già stato fatto. Il flusso si chiude senza ripeterlo.
+    if (this.flagWipe?.fase === "ack_perso") {
+      // W4: conferma persa, ma il wipe locale è già stato fatto. Qui wipe=null (il caso "richiesto" è sopra): il
+      // server non lo riconsegna, quindi il flusso si chiude senza ripeterlo, con QUALUNQUE device_revoked (dopo
+      // DEC-46 il nuovo accesso trova una riga nuova con device_revoked=false).
       await this.cancellaFlagWipe();
     }
     const ora = this.istanti();
@@ -907,7 +913,9 @@ export class GestoreAccesso {
     try {
       return (await this.o.wipe?.flag.leggi()) ?? null;
     } catch {
-      return null; // illeggibile: non si può dedurre un wipe; il server lo riconsegna finché non è confermato
+      // Illeggibile: fail closed, come `leggiFlag`. Si riprende la pulizia dall'inizio (idempotente); il server
+      // riconsegna comunque il wipe finché non è confermato.
+      return { fase: "in_corso" };
     }
   }
 
@@ -957,7 +965,8 @@ export class GestoreAccesso {
     this.titoloNonDisponibile = false;
     this.revocheInSospeso.clear();
     this.dispositivoRevocatoNoto = true;
-    let flag = flagIniziale;
+    // `ack_perso` è lo stato di un wipe passato: mai riusare esito e conteggio vecchi, la pulizia si rifà sempre.
+    let flag = flagIniziale?.fase === "ack_perso" ? null : flagIniziale;
     this.vistaWipe = { passo: "in_corso", pendenti: flag?.pendenti ?? 0, confermato: false, errore: null };
     this.mostraWipe({});
     if (flag === null || flag.fase === "in_corso") {
@@ -967,7 +976,11 @@ export class GestoreAccesso {
         await w.marcaPendenti();
         await w.cancellaDati(identita);
         await this.o.biometria.disattiva();
-        const e = esitoDaConteggio(await w.contaTenute());
+        let tenute = await w.contaTenute();
+        // Una voce inserita in volo fra marcatura e conteggio resterebbe "in_attesa": si ripete marcatura e conteggio.
+        await w.marcaPendenti();
+        tenute = Math.max(tenute, await w.contaTenute());
+        const e = esitoDaConteggio(tenute);
         flag = { fase: "da_confermare", esito: e.esito, pendenti: e.pendenti };
         await w.flag.salva(flag);
         this.flagWipe = flag;
@@ -1004,7 +1017,7 @@ export class GestoreAccesso {
         this.mostraWipe({ passo: "concluso", confermato: true, errore: null });
       } else if (esito === "sessione_persa") {
         // W4: il rinnovo ha preso 401 (ack forse arrivato, risposta persa). Logout locale; l'accesso sarà richiesto
-        // alla prossima apertura. Il flag si cancella al primo handshake con wipe=null e device_revoked=true.
+        // alla prossima apertura. Il flag si cancella al primo handshake riuscito con wipe=null.
         const perso: FlagWipe = { ...flag, fase: "ack_perso" };
         await w.flag.salva(perso);
         this.flagWipe = perso;

@@ -93,9 +93,11 @@ export class SessioneMobile {
 
   /** `fetch` con il ticket Bearer; su 401 un solo rinnovo condiviso e un solo nuovo tentativo. */
   readonly fetch: typeof fetch = async (input, init) => {
+    // Il percorso si calcola PRIMA dell'invio: un Request con corpo, una volta usato, non si può ricostruire.
+    const percorso = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).pathname;
     const r = await this.fetchConRinnovo(input, init);
     if (r.status === 403 && this.o.suDispositivoInCancellazione !== undefined && (await eInCancellazione(r))) {
-      this.o.suDispositivoInCancellazione(new URL(new Request(input, init).url).pathname);
+      this.o.suDispositivoInCancellazione(percorso);
     }
     return r;
   };

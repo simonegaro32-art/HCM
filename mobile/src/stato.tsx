@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { addNetworkStateListener } from "expo-network";
 import { AppState } from "react-native";
 
-import { archivioFlagWipe, archivioIdentita, archivioInstallazione, archivioRevocaPendente, archivioSicuro, archivioTitolo } from "./auth/archivio-sicuro";
+import { archivioFlagWipe, archivioIdentita, archivioInstallazione, archivioRevocaPendente, archivioSicuro, archivioTitolo, cancellaTitoliERevoche } from "./auth/archivio-sicuro";
 import { livelloBloccoSchermo } from "./auth/blocco-schermo";
 import { contaVociTenute, marcaPendentiWipe } from "./auth/wipe-pura";
 import { biometriaSicura } from "./auth/biometria";
@@ -76,6 +76,9 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
           contaTenute: async () => contaVociTenute(new ArchivioSqlite((await ottieniDb()).db)),
           cancellaDati: async (ambito) => {
             await new ArchivioOperazioneSqlite((await ottieniDb()).db).rimuoviTutte();
+            // Tutti gli account del telefono (indice persistente), non solo il corrente; e, per le installazioni
+            // scritte prima dell'indice, anche le chiavi dell'account corrente.
+            await cancellaTitoliERevoche();
             if (ambito !== null) {
               await archivioTitolo.cancella(ambito);
               await archivioRevocaPendente.cancella(ambito);

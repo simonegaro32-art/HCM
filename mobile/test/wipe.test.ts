@@ -13,6 +13,7 @@ import {
   MSG_WIPE_ERRORE_RETE,
   MSG_WIPE_ERRORE_RIFIUTO,
   classificaFrame,
+  contaNelWipe,
   contaVociTenute,
   esitoDaConteggio,
   leggiFlag,
@@ -36,6 +37,7 @@ const json = (stato: number, corpo: unknown = {}) =>
 
 class Mem implements ArchivioRefresh {
   valore: string | null = null;
+  fallisceCancella = false;
   async leggi() {
     return this.valore;
   }
@@ -43,6 +45,7 @@ class Mem implements ArchivioRefresh {
     this.valore = v;
   }
   async cancella() {
+    if (this.fallisceCancella) throw new Error("arresto");
     this.valore = null;
   }
 }
@@ -83,10 +86,14 @@ class RevMem implements ArchivioRevocaPendente {
 }
 class FlagMem implements ArchivioFlagWipe {
   v: FlagWipe | null = null;
+  fallisceSalva = false;
+  fallisceLeggi = false;
   async leggi() {
+    if (this.fallisceLeggi) throw new Error("illeggibile");
     return this.v;
   }
   async salva(f: FlagWipe) {
+    if (this.fallisceSalva) throw new Error("disco pieno");
     this.v = f;
   }
   async cancella() {
@@ -109,6 +116,8 @@ type RispostaAck = 200 | 401 | 409 | 503 | "rete";
 const nuovoS = () => ({
   wipe: "richiesto" as "richiesto" | null,
   deviceRevoked: true,
+  /** Eseguito alla prima lettura del conteggio: simula una voce inserita in volo. */
+  inVolo: null as (() => Promise<void>) | null,
   refresh: "ok" as "ok" | 401,
   /** Risposte successive dell'ack; esaurite, l'ultima si ripete. */
   ack: [200] as RispostaAck[],
@@ -187,7 +196,13 @@ function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }, opzioni:
         if (s.marcaFallisce) throw new Error("db non pronto");
         await marcaPendentiWipe(p.voci);
       },
-      contaTenute: () => contaVociTenute(p.voci),
+      contaTenute: async () => {
+        const n = await contaVociTenute(p.voci);
+        const f = s.inVolo;
+        s.inVolo = null;
+        if (f !== null) await f();
+        return n;
+      },
       cancellaDati: async (i) => {
         await p.operazioni.rimuoviTutte();
         if (i !== null) {
@@ -352,6 +367,56 @@ describe("wipe: ripresa dopo la chiusura dell'app", () => {
     expect(fase(x.g)).toBe("accesso");
   });
 
+  it("lettura del flag in errore: fail closed, la pulizia riparte (come un flag in_corso)", async () => {
+    const x = setup();
+    x.p.flag.fallisceLeggi = true;
+    x.s.wipe = null; // il server non lo propone: conta solo il flag illeggibile
+    await x.g.avvia();
+    expect(x.contaMarca.n).toBeGreaterThan(0);
+    expect(fase(x.g)).toBe("wipe");
+  });
+
+  it("arresto fra dimenticaLocalmente e identita.cancella: alla ripresa niente ack ripetuto, identità orfana tolta", async () => {
+    const x = setup();
+    x.p.ident.fallisceCancella = true;
+    await x.g.avvia();
+    expect(x.s.acks).toHaveLength(1);
+    expect(x.p.refresh.valore).toBeNull();
+    expect(x.p.ident.valore).not.toBeNull();
+    expect(x.p.flag.v).toMatchObject({ fase: "da_confermare" });
+
+    x.p.ident.fallisceCancella = false;
+    x.s.wipe = null;
+    const y = setup({ p: x.p, s: x.s });
+    await y.g.avvia();
+    expect(x.s.acks).toHaveLength(1);
+    expect(x.p.flag.v).toBeNull();
+    expect(x.p.ident.valore).toBeNull();
+    expect(fase(y.g)).toBe("accesso");
+  });
+
+  it("voce inserita in volo fra marcatura e conteggio: marcata e contata", async () => {
+    const x = setup();
+    await x.p.voci.inserisci(voce("v1", "in_attesa"));
+    x.s.inVolo = () => x.p.voci.inserisci(voce("v2", "in_attesa"));
+    await x.g.avvia();
+    expect((await x.p.voci.elenca()).map((v) => v.stato)).toEqual(["da_verificare", "da_verificare"]);
+    expect(x.s.acks).toEqual([{ app_instance_id: expect.any(String), result: "parziale_pendenti", pending_count: 2 }]);
+  });
+
+  it("403 dispositivo_in_cancellazione con input Request con corpo: il percorso è letto prima dell'invio", async () => {
+    const x = setup();
+    x.s.wipe = null;
+    x.s.deviceRevoked = false;
+    await x.g.avvia();
+    x.s.log.length = 0;
+    x.s.wipe = "richiesto";
+    const r = await x.g.sessione.fetch(new Request(`${BASE}/api/v1/me/altro`, { method: "POST", body: "{}" }));
+    expect(r.status).toBe(403);
+    await x.g.attendiHandshakeInCorso();
+    expect(x.s.log).toContain("/api/v1/me/sync/handshake");
+  });
+
   it("flag illeggibile o sconosciuto: pulizia da rifare (idempotente)", () => {
     expect(leggiFlag("non json")).toEqual({ fase: "in_corso" });
     expect(leggiFlag("{\"fase\":\"x\"}")).toEqual({ fase: "in_corso" });
@@ -400,7 +465,9 @@ describe("wipe: conferma al server", () => {
     expect(y.g.corrente).toMatchObject({ fase: "accesso" });
     expect(x.p.flag.v).toMatchObject({ fase: "ack_perso" });
 
-    // Nuovo accesso: handshake con wipe=null e device_revoked=true: il flusso si chiude, nessun nuovo wipe.
+    // Nuovo accesso: handshake con wipe=null; dopo DEC-46 il server dà device_revoked=false (riga nuova): il flusso
+    // si chiude comunque, nessun nuovo wipe.
+    x.s.deviceRevoked = false;
     await y.g.accedi("az", "op", "password-di-prova");
     await y.g.attendiHandshakeInCorso();
     expect(x.p.flag.v).toBeNull();
@@ -416,6 +483,41 @@ describe("wipe: conferma al server", () => {
     expect(vista(x.g)).toMatchObject({ passo: "concluso", confermato: false });
     expect(x.p.flag.v).toMatchObject({ fase: "ack_perso" });
     expect(x.p.refresh.valore).toBeNull();
+  });
+
+  it("ack_perso si chiude anche con device_revoked=true (server non aggiornato): qualunque handshake con wipe=null", async () => {
+    const x = setup();
+    x.p.flag.v = { fase: "ack_perso", esito: "completo", pendenti: 0 };
+    x.p.refresh.valore = null;
+    x.p.ident.valore = null;
+    x.s.wipe = null;
+    x.s.deviceRevoked = true;
+    const y = setup({ p: x.p, s: x.s });
+    await y.g.avvia();
+    await y.g.accedi("az", "op", "password-di-prova");
+    await y.g.attendiHandshakeInCorso();
+    expect(x.p.flag.v).toBeNull();
+    expect(x.s.acks).toEqual([]);
+  });
+
+  it("secondo wipe con ack_perso e flag.salva che fallisce: pulizia rifatta, mai un ack con esito vecchio", async () => {
+    const x = setup();
+    await x.p.voci.inserisci(voce("v1", "in_attesa"));
+    x.p.flag.v = { fase: "ack_perso", esito: "completo", pendenti: 0 }; // vecchio wipe: esito/conteggio obsoleti
+    x.p.refresh.valore = null;
+    x.p.ident.valore = null;
+    x.p.flag.fallisceSalva = true;
+    const y = setup({ p: x.p, s: x.s });
+    await y.g.avvia();
+    await y.g.accedi("az", "op", "password-di-prova"); // handshake: wipe=richiesto
+    await y.g.attendiHandshakeInCorso();
+    expect(vista(y.g)).toMatchObject({ passo: "riprova" });
+    expect(x.s.acks).toEqual([]); // nessun ack col vecchio "completo"
+    expect(y.contaMarca.n).toBe(0); // il flag in_corso non si è salvato: nessuna pulizia
+    x.p.flag.fallisceSalva = false;
+    await y.g.riprovaWipe();
+    expect(x.s.acks).toEqual([{ app_instance_id: expect.any(String), result: "parziale_pendenti", pending_count: 1 }]);
+    expect(vista(y.g)).toMatchObject({ passo: "concluso", confermato: true });
   });
 
   it("un secondo wipe richiesto dopo un ack perso riparte da zero", async () => {
@@ -583,6 +685,14 @@ describe("pure: conteggio e testi", () => {
     expect(testoPendentiWipe(0)).toBeNull();
     expect(testoPendentiWipe(1)).toContain("1 operazione");
     expect(testoPendentiWipe(4)).toContain("4 operazioni");
+  });
+  it("regola unica sulle voci in conflitto (in attesa della scelta del titolare): restano e si contano", async () => {
+    const m = new ArchivioMemoria();
+    await m.inserisci(voce("c", "conflitto"));
+    await marcaPendentiWipe(m);
+    expect((await m.elenca())[0]?.stato).toBe("conflitto");
+    expect(contaNelWipe(voce("c", "conflitto"))).toBe(true);
+    expect(await contaVociTenute(m)).toBe(1);
   });
   it("marcatura idempotente: due volte lo stesso risultato", async () => {
     const m = new ArchivioMemoria();

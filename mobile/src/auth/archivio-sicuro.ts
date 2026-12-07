@@ -1,7 +1,8 @@
 import * as SecureStore from "expo-secure-store";
 
-import type { ArchivioIdentita, ArchivioInstallazione, ArchivioRevocaPendente, ArchivioTitolo, Identita } from "./gestore-pura";
+import type { ArchivioIdentita, ArchivioInstallazione, ArchivioRevocaPendente, ArchivioTitolo } from "./gestore-pura";
 import type { ArchivioRefresh } from "./sessione-pura";
+import { creaArchiviPerAmbito, type ContenitoreChiavi } from "./ambiti-pura";
 import { leggiFlag, type ArchivioFlagWipe } from "./wipe-pura";
 
 const NOME = "hcm.sessione.refresh.v1";
@@ -25,14 +26,18 @@ export const archivioIdentita: ArchivioIdentita = {
   cancella: () => SecureStore.deleteItemAsync(NOME_IDENTITA, OPZIONI),
 };
 
-const chiaveTitolo = (i: Identita) => `hcm.titolo.v1.${i.tenantId}.${i.accountId}`.replace(/[^A-Za-z0-9._-]/g, "_");
+const contenitore: ContenitoreChiavi = {
+  leggi: (k) => SecureStore.getItemAsync(k, OPZIONI),
+  salva: (k, v) => SecureStore.setItemAsync(k, v, OPZIONI),
+  cancella: (k) => SecureStore.deleteItemAsync(k, OPZIONI),
+};
+const perAmbito = creaArchiviPerAmbito(contenitore);
 
 /** Titolo offline per tenant+account: un altro account non lo legge. Stesso archivio sicuro del refresh. */
-export const archivioTitolo: ArchivioTitolo = {
-  leggi: (i) => SecureStore.getItemAsync(chiaveTitolo(i), OPZIONI),
-  salva: (i, v) => SecureStore.setItemAsync(chiaveTitolo(i), v, OPZIONI),
-  cancella: (i) => SecureStore.deleteItemAsync(chiaveTitolo(i), OPZIONI),
-};
+export const archivioTitolo: ArchivioTitolo = perAmbito.titolo;
+
+/** Wipe: titoli e marcature di revoca di tutti gli account del telefono (indice persistente, vedi ambiti-pura). */
+export const cancellaTitoliERevoche = perAmbito.cancellaTutti;
 
 const NOME_INSTALLAZIONE = "hcm.installazione.v1";
 
@@ -42,14 +47,8 @@ export const archivioInstallazione: ArchivioInstallazione = {
   salva: (v) => SecureStore.setItemAsync(NOME_INSTALLAZIONE, v, OPZIONI),
 };
 
-const chiaveRevoca = (i: Identita) => `hcm.revoca.pendente.v1.${i.tenantId}.${i.accountId}`.replace(/[^A-Za-z0-9._-]/g, "_");
-
 /** Marcatura in sospeso per tenant+account (W-OFF-002): sopravvive al riavvio. */
-export const archivioRevocaPendente: ArchivioRevocaPendente = {
-  leggi: async (i) => (await SecureStore.getItemAsync(chiaveRevoca(i), OPZIONI)) !== null,
-  imposta: (i) => SecureStore.setItemAsync(chiaveRevoca(i), "1", OPZIONI),
-  cancella: (i) => SecureStore.deleteItemAsync(chiaveRevoca(i), OPZIONI),
-};
+export const archivioRevocaPendente: ArchivioRevocaPendente = perAmbito.revoca;
 
 const NOME_WIPE = "hcm.wipe.ripresa.v1";
 
