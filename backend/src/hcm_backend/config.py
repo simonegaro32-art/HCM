@@ -46,6 +46,9 @@ class Settings:
     # rotte di recupero e di verifica dell'email rispondono 503.
     url_pubblico: str | None = None
     email_adattatore: str | None = None
+    # Gestore piattaforma (W-CFG-001, DEC-55): DSN del ruolo `hcm_platform`, distinto da quello applicativo.
+    # Senza, le rotte `/api/v1/platform/*` rispondono 503 (fail closed). Solo da ambiente.
+    database_url_piattaforma: str | None = field(default=None, repr=False)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -72,6 +75,7 @@ class Settings:
             ),
             url_pubblico=os.environ.get("HCM_URL_PUBBLICO") or None,
             email_adattatore=os.environ.get("HCM_EMAIL_ADATTATORE") or None,
+            database_url_piattaforma=os.environ.get("HCM_DATABASE_URL_PIATTAFORMA") or None,
         )
 
     def verifica(self) -> None:
@@ -105,6 +109,10 @@ class Settings:
                 problemi.append("HCM_DATABASE_URL assente")
             elif parse_qs(urlsplit(self.database_url).query).get("sslmode") != ["verify-full"]:
                 problemi.append("HCM_DATABASE_URL senza sslmode=verify-full")
+            if self.database_url_piattaforma and (
+                parse_qs(urlsplit(self.database_url_piattaforma).query).get("sslmode") != ["verify-full"]
+            ):
+                problemi.append("HCM_DATABASE_URL_PIATTAFORMA senza sslmode=verify-full")
             if self.broker_url and not self.broker_url.startswith("amqps://"):
                 problemi.append("HCM_BROKER_URL senza TLS (amqps://)")
             if self.s3_url and not self.s3_url.startswith("https://"):

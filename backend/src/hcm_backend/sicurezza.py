@@ -72,7 +72,7 @@ class EventoAuditPubblico(BaseModel):
 
     id: uuid.UUID
     occurred_at: datetime
-    actor_kind: Literal["account", "anonimo", "sistema"]
+    actor_kind: Literal["account", "anonimo", "sistema", "piattaforma"]
     actor_ref: uuid.UUID | None
     attore_verificato: bool
     action_code: str

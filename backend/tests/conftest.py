@@ -51,6 +51,9 @@ MANUTENZIONE = "hcm_maintenance"
 # se esiste gia senza il marcatore non e di questi test, NON lo si tocca e i test si fermano.
 RETENTION = "hcm_retention"
 MARCATORE_RETENTION = "hcm-test-effimero"
+# W-CFG-001, DEC-55: ruolo di login del gestore piattaforma (nome fisso: il trigger dell'audit lo cerca per
+# nome). Stessa regola di `hcm_retention`: marcatore, password casuale per sessione, mai toccato se altrui.
+PIATTAFORMA = "hcm_platform"
 
 
 def _dsn(role: str, password: str, dbname: str) -> str:
@@ -89,6 +92,30 @@ def _prepara_retention(admin: psycopg.Connection[Any], password: str) -> bool:
     return True
 
 
+def _prepara_piattaforma(admin: psycopg.Connection[Any], password: str) -> bool:
+    """Come `_prepara_retention`, per `hcm_platform` (LOGIN, NOBYPASSRLS, nessun ruolo di gruppo)."""
+    attrs = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
+    riga = admin.execute(
+        "SELECT shobj_description(oid, 'pg_authid') FROM pg_roles WHERE rolname = %s", (PIATTAFORMA,)
+    ).fetchone()
+    if riga is not None and riga[0] != MARCATORE_RETENTION:
+        raise pytest.UsageError(
+            f"il ruolo {PIATTAFORMA} esiste gia e non e di questi test: usare un PostgreSQL effimero"
+        )
+    verbo = "CREATE" if riga is None else "ALTER"
+    admin.execute(
+        sql.SQL(f"{verbo} ROLE {{}} {attrs} PASSWORD {{}}").format(
+            sql.Identifier(PIATTAFORMA), sql.Literal(password)
+        )
+    )
+    admin.execute(
+        sql.SQL("COMMENT ON ROLE {} IS {}").format(
+            sql.Identifier(PIATTAFORMA), sql.Literal(MARCATORE_RETENTION)
+        )
+    )
+    return True
+
+
 @pytest.fixture(scope="session")
 def ruoli_db() -> Iterator[tuple[str, str, str]]:
     """(DSN del migrator, dell'applicazione, della manutenzione) su un database nuovo (W-SEC-014, INF-010).
@@ -103,6 +130,7 @@ def ruoli_db() -> Iterator[tuple[str, str, str]]:
     dbname = f"hcm_test_{suffix}"
     pw_owner, pw_app, pw_maint = secrets.token_hex(16), secrets.token_hex(16), secrets.token_hex(16)
     pw_retention = secrets.token_hex(16)
+    pw_piattaforma = secrets.token_hex(16)
     attrs = "LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE"
     with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
         if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (RUNTIME,)).fetchone():
@@ -110,6 +138,7 @@ def ruoli_db() -> Iterator[tuple[str, str, str]]:
         if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (MANUTENZIONE,)).fetchone():
             admin.execute(sql.SQL("CREATE ROLE {} NOLOGIN NOBYPASSRLS").format(sql.Identifier(MANUTENZIONE)))
         retention_creato = _prepara_retention(admin, pw_retention)
+        piattaforma_creato = _prepara_piattaforma(admin, pw_piattaforma)
         for role, pw, extra in (
             (owner, pw_owner, ""),
             (app, pw_app, f" IN ROLE {RUNTIME}"),
@@ -127,6 +156,7 @@ def ruoli_db() -> Iterator[tuple[str, str, str]]:
         dsn_owner = _dsn(owner, pw_owner, dbname)
         STATO["owner_dsn"] = dsn_owner
         STATO["retention_dsn"] = _dsn(RETENTION, pw_retention, dbname)
+        STATO["platform_dsn"] = _dsn(PIATTAFORMA, pw_piattaforma, dbname)
         yield dsn_owner, _dsn(app, pw_app, dbname), _dsn(maint, pw_maint, dbname)
     finally:
         STATO.clear()
@@ -136,6 +166,8 @@ def ruoli_db() -> Iterator[tuple[str, str, str]]:
                 admin.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
             if retention_creato:
                 admin.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(RETENTION)))
+            if piattaforma_creato:
+                admin.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(PIATTAFORMA)))
 
 
 @pytest.fixture(scope="session")
@@ -161,6 +193,13 @@ def retention_dsn(ruoli_db: tuple[str, str, str]) -> str:
     """DSN del ruolo di conservazione `hcm_retention` (DEC-48): NOBYPASSRLS, solo i privilegi della 0021."""
     del ruoli_db
     return STATO["retention_dsn"]
+
+
+@pytest.fixture(scope="session")
+def platform_dsn(ruoli_db: tuple[str, str, str]) -> str:
+    """DSN del ruolo di piattaforma `hcm_platform` (DEC-55): NOBYPASSRLS, solo i privilegi della 0025."""
+    del ruoli_db
+    return STATO["platform_dsn"]
 
 
 STATO: dict[str, str] = {}

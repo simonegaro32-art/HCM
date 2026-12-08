@@ -505,6 +505,9 @@ PUBBLICHE_O_AMMESSE = {
     "health_live", "health_ready", "auth_login", "auth_refresh", "auth_logout", "auth_totp_verify",
     "auth_password_initial_change", "auth_recovery_start", "auth_recovery_complete", "allegato_contenuto",
     "me_email_verification_complete",  # link con token proprio, nessun ticket
+    # modulo piattaforma (DEC-55): ticket proprio, estraneo alla sessione limitata del tenant
+    "platform_auth_login", "platform_auth_totp_verify", "platform_auth_refresh", "platform_auth_logout",
+    "platform_tenants_create", "platform_tenants_list", "platform_tenants_initial_credentials",
 }  # fmt: skip
 AMMESSE_DA_LIMITATA = {"me_sync_handshake", "me_sync_wipe_conferma"}
 _PERIODO = "?from=2030-01-01&to=2030-01-02"

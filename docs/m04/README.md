@@ -17,7 +17,7 @@ Questo file è l'**indice** di M04: piani, evidenze, prove, revisioni e residui 
 
 | Ondata | W | Stato implementazione | Stato verifica |
 |---|---|---|---|
-| 1 | W-CFG-001 Attivazione delle aziende | NOT_STARTED (attende D1-D5) | NOT_RUN |
+| 1 | W-CFG-001 Attivazione delle aziende | IN_REVIEW (CI e revisione DEC-26 da fare) | NOT_RUN (locale: suite backend verde senza broker, vedi pacchetto) |
 | 1 | W-CFG-009 Disattivazione azienda | NOT_STARTED | NOT_RUN |
 | 1 | W-CFG-006 Prodotto unico completo | NOT_STARTED | NOT_RUN |
 | 2 | W-CFG-002, W-CFG-004, W-CFG-003 | NOT_STARTED | NOT_RUN |

@@ -306,7 +306,7 @@ def test_downgrade_con_rettifiche_e_rifiutato_senza_modifiche(schema: str, app_d
     with pytest.raises(Exception, match="rettifiche"):
         migrate.run(schema, "downgrade", "0014")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0024",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0025",)
         assert c.execute(
             f"SELECT id, event_type, corrects_event_id FROM {TABELLA} "  # noqa: S608
             "WHERE id IN (%s, %s) ORDER BY occurred_at",
@@ -347,7 +347,7 @@ def test_downgrade_senza_rettifiche_e_risalita(schema: str, app_dsn: str) -> Non
         ).fetchone() == (0,)
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0024",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0025",)
         assert c.execute(f"SELECT count(*) FROM {TABELLA}").fetchone() == (1,)  # noqa: S608
         assert forza_rls(c)
     with come(schema, a.id) as c, pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):

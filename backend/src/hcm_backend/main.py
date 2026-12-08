@@ -52,6 +52,7 @@ from hcm_backend import (
     osservabilita,
     permessi,
     permessi_servizio,
+    piattaforma,
     privacy_export,
     realtime,
     recupero,
@@ -197,6 +198,23 @@ def create_app(
     registro: audit.RegistroAudit = registro_audit or (
         audit.RegistroAuditDb(engine) if engine is not None else audit.RegistroSenzaDatabase()
     )
+    # Gestore piattaforma (W-CFG-001, DEC-55): motore, ruolo DB e titoli SEPARATI da quelli aziendali.
+    # Senza DSN del ruolo `hcm_platform` o senza le chiavi, le rotte `/api/v1/platform/*` rispondono 503.
+    engine_piattaforma: AsyncEngine | None = (
+        db.make_engine(settings.database_url_piattaforma) if settings.database_url_piattaforma else None
+    )
+    servizio_piattaforma = (
+        piattaforma.ServizioPiattaforma(
+            engine_piattaforma,
+            totp.Cifratore(settings.totp_chiave, settings.totp_chiavi_precedenti),
+            piattaforma.TitoliPiattaforma(
+                settings.ticket_chiave, settings.ticket_chiavi_precedenti, orologio
+            ),
+            orologio,
+        )
+        if engine_piattaforma is not None and settings.totp_chiave and settings.ticket_chiave
+        else None
+    )
     servizio_account = (
         account.ServizioAccount(engine, registro, impatti, orologio) if engine is not None else None
     )
@@ -279,9 +297,12 @@ def create_app(
             ricevitore_revoche.ferma()
         if engine is not None:
             await engine.dispose()
+        if engine_piattaforma is not None:
+            await engine_piattaforma.dispose()
 
     app = FastAPI(title=API_TITLE, version=__version__, lifespan=lifespan)
     app.state.engine = engine  # per le prove (conteggio delle query), mai usato dai gestori
+    app.include_router(piattaforma.crea_router(servizio_piattaforma))
     app.state.posta = posta_attiva  # per le prove (casella del provider finto), mai usato dai gestori
     ritoccato: list[bool] = []
 
@@ -383,7 +404,9 @@ def create_app(
                 durata_ms=round(durata * 1000, 1),
             )
         response.headers[osservabilita.INTESTAZIONE] = cid
-        if request.url.path.startswith(("/api/v1/tenants/", "/api/v1/auth/", "/api/v1/me/")):
+        if request.url.path.startswith(
+            ("/api/v1/tenants/", "/api/v1/auth/", "/api/v1/me/", "/api/v1/platform/")
+        ):
             response.headers["Cache-Control"] = (
                 "no-store"  # dati di gestione, credenziali e ticket: mai in cache
             )

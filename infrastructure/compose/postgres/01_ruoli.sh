@@ -12,6 +12,11 @@
 #   minimi concessi dalla migrazione 0021. Il ruolo nasce sempre (la migrazione lo richiede); la password solo
 #   se HCM_DB_RETENTION_PASSWORD è nell'ambiente, altrimenti non può collegarsi (come hcm_maint, non ancora
 #   cablato in compose né in pg_hba.conf: il job di conservazione non ha ancora un processo dedicato);
+# - hcm_platform (W-CFG-001, DEC-55): ruolo di LOGIN del gestore piattaforma. NOBYPASSRLS, nessun DDL, non proprietario,
+#   non membro di altri ruoli; privilegi minimi concessi dalla migrazione 0025. Il ruolo nasce sempre (la migrazione lo
+#   richiede); la password solo se HCM_DB_PLATFORM_PASSWORD è nell'ambiente. Come hcm_retention non è ancora cablato in
+#   pg_hba.conf né nel servizio API (il pannello di piattaforma non è esposto fuori da locale e CI; ruolo in produzione:
+#   TBD-25);
 # - hcm_backup: solo REPLICATION per pg_basebackup (W-SEC-013), nessun accesso SQL ai dati.
 # Nessuno dei due è superutente o ha BYPASSRLS. Le password arrivano dal file env, mai dal repository.
 set -eu
@@ -28,11 +33,19 @@ GRANT CONNECT ON DATABASE hcm TO hcm_migrator, hcm_app;
 CREATE ROLE hcm_backup LOGIN REPLICATION NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'pw_bak';
 CREATE ROLE hcm_retention LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
 GRANT CONNECT ON DATABASE hcm TO hcm_retention;
+CREATE ROLE hcm_platform LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+GRANT CONNECT ON DATABASE hcm TO hcm_platform;
 SQL
 
 if [ -n "${HCM_DB_RETENTION_PASSWORD:-}" ]; then
   psql -v ON_ERROR_STOP=1 -U postgres -d hcm -v pw_ret="$HCM_DB_RETENTION_PASSWORD" <<'SQL'
 ALTER ROLE hcm_retention PASSWORD :'pw_ret';
+SQL
+fi
+
+if [ -n "${HCM_DB_PLATFORM_PASSWORD:-}" ]; then
+  psql -v ON_ERROR_STOP=1 -U postgres -d hcm -v pw_plat="$HCM_DB_PLATFORM_PASSWORD" <<'SQL'
+ALTER ROLE hcm_platform PASSWORD :'pw_plat';
 SQL
 fi
 
