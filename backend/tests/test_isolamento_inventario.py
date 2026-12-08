@@ -148,14 +148,17 @@ def test_il_registro_aziende_ha_rls_e_nessuna_colonna_tenant(conn: psycopg.Conne
     pol = conn.execute(
         "SELECT polname, polcmd FROM pg_policy WHERE polrelid = 'public.tenant'::regclass ORDER BY 1"
     ).fetchall()
-    # W-CFG-001 (DEC-55/56): l'unica policy di scrittura e `tenant_piattaforma`, riservata a `hcm_platform`
-    # (verificato in test_piattaforma_privilegi.py); per ogni altro ruolo restano solo policy di SELECT.
-    assert [p for p in pol if p[0] != "tenant_piattaforma"] == [
+    # W-CFG-001 (DEC-55/56): le policy di piattaforma (lettura e inserimento, separate) sono riservate a
+    # `hcm_platform` (verificato in test_piattaforma_privilegi.py); per ogni altro ruolo restano solo policy
+    # di SELECT.
+    assert [p for p in pol if not p[0].startswith("tenant_piattaforma_")] == [
         ("tenant_elenco", "r"),
         ("tenant_elenco_retention", "r"),
         ("tenant_proprio", "r"),
     ], "solo SELECT: nessuna policy di scrittura"
-    assert ("tenant_piattaforma", "*") in pol
+    assert ("tenant_piattaforma_lettura", "r") in pol
+    assert ("tenant_piattaforma_inserimento", "a") in pol
+    assert not [p for p in pol if p[1] == "*"]  # nessuna policy FOR ALL
 
 
 def test_site_ha_chiavi_per_le_fk_composte_e_codice_unico_per_azienda(conn: psycopg.Connection[Any]) -> None:

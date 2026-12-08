@@ -13,6 +13,7 @@ import json
 import re
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -31,6 +32,7 @@ from tests.piattaforma_ambiente import (
     PWD_GP_ERRATA,
     Ambiente,
     Gp,
+    allinea_scadenza_temporanea,
     come,
     nuovo_gp,
     svuota_piattaforma_di_prova,
@@ -481,6 +483,7 @@ def test_rigenera_solo_finche_la_direzione_e_in_attesa_e_mai_entrata(
     assert r.status_code == 200 and set(r.json()) == {"temporary_password", "temp_expires_at"}
     nuova = r.json()["temporary_password"]
     assert len(nuova) == 8 and nuova != d["temporary_password"]
+    allinea_scadenza_temporanea(owner_dsn, uuid.UUID(az["id"]), amb.orologio)  # orologio finto, vedi helper
     corpo = {"company_code": codice, "username": d["username"]}
     # la vecchia password non vale piu, la nuova si
     assert (
@@ -505,6 +508,7 @@ def test_rigenera_solo_finche_la_direzione_e_in_attesa_e_mai_entrata(
     )
     # dopo il primo accesso (cambio password) la Direzione e attiva: mai piu
     nuova = amb.client.post(f"/api/v1/platform/tenants/{az['id']}/initial-credentials", headers=h).json()
+    allinea_scadenza_temporanea(owner_dsn, uuid.UUID(az["id"]), amb.orologio)
     login = amb.client.post(
         "/api/v1/auth/login", json={**corpo, "password": nuova["temporary_password"]}
     ).json()
@@ -524,6 +528,50 @@ def test_rigenera_solo_finche_la_direzione_e_in_attesa_e_mai_entrata(
         conta(owner_dsn, "SELECT count(*) FROM platform_audit_event WHERE reason_code = 'non_rigenerabile'")
         >= 2
     )
+
+
+def test_la_rigenerazione_invalida_la_sfida_aperta_con_la_vecchia_temporanea(
+    amb: Ambiente, gp: Gp, owner_dsn: str
+) -> None:
+    """Rilievo 1: la vecchia temporanea non deve completare il primo accesso dopo la rigenerazione."""
+    s = amb.sessione(gp)
+    h = amb.intest(s["ticket"])
+    codice = codice_azienda()
+    az = amb.attiva(s["ticket"], codice).json()
+    d = az["first_director"]
+    corpo = {"company_code": codice, "username": d["username"]}
+    vecchia = amb.client.post("/api/v1/auth/login", json={**corpo, "password": d["temporary_password"]})
+    assert vecchia.status_code == 200 and vecchia.json()["status"] == "password_change_required"
+    with come(owner_dsn, uuid.UUID(az["id"])) as c:
+        prima = c.execute("SELECT auth_revision, version FROM account").fetchone()
+    nuova = amb.client.post(f"/api/v1/platform/tenants/{az['id']}/initial-credentials", headers=h)
+    assert nuova.status_code == 200
+    # scadenza calcolata dal database (72 ore dall'istante del database), non dal chiamante
+    scade = datetime.fromisoformat(nuova.json()["temp_expires_at"])
+    assert abs((scade - datetime.now(UTC) - timedelta(hours=72)).total_seconds()) < 120
+    allinea_scadenza_temporanea(owner_dsn, uuid.UUID(az["id"]), amb.orologio)  # orologio finto, vedi helper
+    # la sfida emessa con la vecchia temporanea non vale piu
+    respinta = amb.client.post(
+        "/api/v1/auth/password/initial-change",
+        json={"challenge": vecchia.json()["challenge"], "new_password": PWD},
+    )
+    assert respinta.status_code == 401
+    with come(owner_dsn, uuid.UUID(az["id"])) as c:
+        dopo = c.execute("SELECT status, auth_revision, version FROM account").fetchone()
+        assert dopo is not None and prima is not None
+        assert dopo[0] == "in_attesa" and dopo[1] == prima[0] + 1 and dopo[2] == prima[1] + 1
+        assert c.execute("SELECT count(*) FROM auth_challenge WHERE consumed_at IS NULL").fetchone() == (0,)
+        assert c.execute("SELECT count(*) FROM session").fetchone() == (0,)  # nessun accesso avvenuto
+    # positivo: la nuova temporanea apre la sua sfida e completa il primo accesso
+    login = amb.client.post(
+        "/api/v1/auth/login", json={**corpo, "password": nuova.json()["temporary_password"]}
+    )
+    assert login.status_code == 200 and login.json()["status"] == "password_change_required"
+    ok = amb.client.post(
+        "/api/v1/auth/password/initial-change",
+        json={"challenge": login.json()["challenge"], "new_password": PWD},
+    )
+    assert ok.status_code == 200, ok.text
 
 
 # =============================== separazione dei titoli ===============================

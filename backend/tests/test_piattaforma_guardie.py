@@ -25,6 +25,7 @@ INSERIMENTI_INIZIALI = {
     "site",
     "account",
     "account_site_scope",
+    "credential",  # credenziale temporanea della prima Direzione: INSERT a colonne, senza `auth_cred_crea`
     "account_status_event",
     "security_audit_event",
 }
@@ -165,7 +166,8 @@ def test_il_modulo_di_piattaforma_non_nomina_tabelle_d_azienda_fuori_dagli_inser
         'text("SELECT 1 FROM site")',
         'text("SELECT password_hash FROM credential")',
         'text("UPDATE tenant SET status = 1")',
-        'text("INSERT INTO credential (a) VALUES (1)")',
+        'text("UPDATE credential SET must_change = false")',  # solo INSERT iniziale ammesso su `credential`
+        'text("INSERT INTO session (a) VALUES (1)")',
         'text("SELECT 1 FROM security_audit_event")',
         'text("DELETE FROM tenant") if False else text(f"x")',
     ):

@@ -127,3 +127,12 @@ def svuota_piattaforma_di_prova(owner_dsn: str) -> None:
             c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
             c.execute("DELETE FROM security_audit_event WHERE actor_kind = 'piattaforma'")
         c.execute("ALTER TABLE security_audit_event ENABLE TRIGGER USER")
+
+
+def allinea_scadenza_temporanea(owner_dsn: str, tenant: uuid.UUID, orologio: Orologio) -> None:
+    """Solo per i test. La scadenza della temporanea rigenerata la calcola il database (`now()`, DEC-59),
+    mentre le prove usano un orologio finto nel 2030: la si porta a 72 ore dall'orologio finto, come farebbe
+    un database con lo stesso orologio dell'applicazione."""
+    with psycopg.connect(owner_dsn) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+        c.execute("UPDATE credential SET temp_expires_at = %s", (orologio() + timedelta(hours=72),))

@@ -95,7 +95,14 @@ def test_schema_dopo_la_0025(schema: str) -> None:
             for r in c.execute("SELECT tgname FROM pg_trigger WHERE tgname LIKE '%\\_piattaforma\\_nuova'")
         } == {
             f"{t}_piattaforma_nuova"
-            for t in ("site", "account", "account_site_scope", "account_status_event", "security_audit_event")
+            for t in (
+                "site",
+                "account",
+                "account_site_scope",
+                "credential",
+                "account_status_event",
+                "security_audit_event",
+            )
         }
         # nessuna nuova funzione SECURITY DEFINER oltre a quella di rigenerazione (DEC-59)
         assert {
@@ -166,6 +173,16 @@ def test_upgrade_rifiutato_se_il_ruolo_ha_attributi_speciali_ruoli_di_gruppo_o_m
         finally:
             with admin() as a:
                 a.execute(f"REVOKE hcm_maintenance FROM {GP}")
+        # un ruolo membro di hcm_platform erediterebbe i suoi privilegi: rifiuto (rilievo 6)
+        with admin() as a:
+            a.execute("CREATE ROLE hcm_test_figlio_gp NOLOGIN")
+            a.execute(f"GRANT {GP} TO hcm_test_figlio_gp")
+        try:
+            with pytest.raises(Exception, match="membri di"):
+                migrate.run(schema, "upgrade", "head")
+        finally:
+            with admin() as a:
+                a.execute("DROP ROLE hcm_test_figlio_gp")
         with admin() as a:
             a.execute(f"ALTER ROLE {GP} RENAME TO hcm_platform_assente")
         try:
@@ -256,7 +273,7 @@ def test_downgrade_pulito_toglie_tutto_e_il_nuovo_upgrade_lo_rimette(schema: str
             "SELECT count(*) FROM pg_trigger WHERE tgname LIKE '%\\_piattaforma%' AND NOT tgisinternal"
         ).fetchone() == (0,)
         assert c.execute(
-            "SELECT count(*) FROM pg_policy WHERE polname = 'tenant_piattaforma'"
+            "SELECT count(*) FROM pg_policy WHERE polname LIKE 'tenant\\_piattaforma%'"
         ).fetchone() == (0,)
         assert c.execute(
             "SELECT count(*) FROM pg_constraint WHERE conname = 'tenant_code_forma'"

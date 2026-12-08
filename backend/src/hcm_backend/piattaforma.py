@@ -23,6 +23,10 @@ finche l'account e in attesa e mai entrato (DEC-59, funzione `piattaforma_rigene
 
 Primo GP: da riga di comando (`python -m hcm_backend.piattaforma crea-gestore`), password letta da
 terminale (getpass) o da stdin, mai come argomento, mai in log; il TOTP si configura nello stesso passo.
+La riga di comando gira col ruolo proprietario/migrator (`HCM_DATABASE_URL_MIGRATOR`, come le altre
+operazioni amministrative), NON col ruolo `hcm_platform` del servizio API: questo non ha alcun INSERT su
+identita, credenziale e TOTP. Senza terminale il comando rifiuta, salvo `--senza-conferma-totp` esplicito
+(nessun codice di conferma dell'app: l'URI si stampa senza prova che sia stato registrato).
 """
 
 from __future__ import annotations
@@ -441,27 +445,29 @@ _SEDE_INSERISCI = text(
     "INSERT INTO site (id, tenant_id, code, name, timezone) VALUES (:s, :t, :code, :name, :tz)"
 )
 _ACCOUNT_INSERISCI = text(
-    "INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code, status, created_at, "
-    "created_by, updated_at, updated_by) "
-    "VALUES (:a, :t, :u, :n, 'direzione', 'in_attesa', :now, NULL, :now, NULL)"
+    "INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code) "
+    "VALUES (:a, :t, :u, :n, 'direzione')"  # stato `in_attesa`, autori e date: default della tabella
 )
 _AMBITO_INSERISCI = text(
     "INSERT INTO account_site_scope (tenant_id, account_id, site_id, granted_at, granted_by) "
     "VALUES (:t, :a, :s, :now, :a)"
 )
-_CRED_CREA = text("SELECT auth_cred_crea(:a, :h, :alg, :scade, :now)")
+_CRED_CREA = text(
+    "INSERT INTO credential (tenant_id, account_id, password_hash, algorithm_params, must_change, "
+    "temp_expires_at, changed_at) VALUES (:t, :a, :h, :alg, true, :scade, :now)"
+)
 _STATO_INSERISCI = text(
     "INSERT INTO account_status_event (tenant_id, account_id, from_status, to_status, reason_code, "
     "actor_account_id, recorded_at, correlation_id) "
     "VALUES (:t, :a, NULL, 'in_attesa', :motivo, :a, :now, :cid)"
 )
 _SICUREZZA_INSERISCI = text(
-    "INSERT INTO security_audit_event (tenant_id, actor_kind, actor_ref, attore_verificato, action_code, "
-    "outcome, reason_code, object_code, target_type, target_ref, subject_account_ref, scope_site_id, "
-    "correlation_id, client_kind) VALUES (:t, 'piattaforma', NULL, true, :azione, 'consentito', NULL, "
-    "'piattaforma.attivazione', 'tenant', :t, :a, :s, :cid, NULL)"
+    "INSERT INTO security_audit_event (tenant_id, actor_kind, attore_verificato, action_code, outcome, "
+    "object_code, target_type, target_ref, subject_account_ref, scope_site_id, correlation_id) "
+    "VALUES (:t, 'piattaforma', true, :azione, 'consentito', 'piattaforma.attivazione', 'tenant', :t, :a, "
+    ":s, :cid)"
 )
-_RIGENERA = text("SELECT piattaforma_rigenera_credenziale(:t, :h, :alg, :scade, :now, :cid)")
+_RIGENERA = text("SELECT piattaforma_rigenera_credenziale(:t, :h, :alg, :cid)")
 
 
 def _secondi(durata: timedelta) -> int:
@@ -711,6 +717,10 @@ class ServizioPiattaforma:
                     await self._audit(
                         conn, A_RINNOVO, "consentito", cid, actor=r[0], tipo="sessione", target=sid
                     )
+                # Solo il refresh IMMEDIATAMENTE precedente revoca la sessione (furto presunto). Uno piu
+                # vecchio si rifiuta senza revoca: il token non e autenticato prima del confronto (la testa
+                # e l'id di sessione) e revocare darebbe a chi conosce l'id il modo di chiudere la sessione
+                # altrui. Limite accettato (record W-CFG-001).
                 elif r[3] is not None and hmac.compare_digest(bytes(r[3]), digest):
                     await conn.execute(_SESSIONE_REVOCA, {"now": adesso, "id": sid})
                     motivo = "refresh_riusato"
@@ -795,6 +805,7 @@ class ServizioPiattaforma:
                 await conn.execute(
                     _CRED_CREA,
                     {
+                        "t": tenant_id,
                         "a": direzione_id,
                         "h": hash_password,
                         "alg": account.parametri_algoritmo(hash_password),
@@ -845,25 +856,23 @@ class ServizioPiattaforma:
         self, gp: SessioneGp, id_azienda: uuid.UUID, cid: str
     ) -> CredenzialiIniziali:
         """DEC-59: nuova password temporanea della prima Direzione, solo finche e in attesa e mai entrata.
-        La regola sta nella funzione del database; il 409 e uniforme per ogni motivo di rifiuto."""
+        La regola, l'istante e la scadenza (72 ore) stanno nella funzione del database, che restituisce la
+        scadenza o NULL; il 409 e uniforme per ogni motivo di rifiuto."""
         in_chiaro = account.genera_password_temporanea()
         hash_password = await asyncio.to_thread(password.calcola_hash_temporanea, in_chiaro)
-        adesso = self.orologio()
-        scade = adesso + account.VALIDITA_PASSWORD_TEMPORANEA
         async with self.engine.begin() as conn:
-            riuscita = (
+            scade: datetime | None = (
                 await conn.execute(
                     _RIGENERA,
                     {
                         "t": id_azienda,
                         "h": hash_password,
                         "alg": account.parametri_algoritmo(hash_password),
-                        "scade": scade,
-                        "now": adesso,
                         "cid": cid,
                     },
                 )
             ).scalar_one()
+            riuscita = scade is not None
             await self._audit(
                 conn,
                 A_CREDENZIALI,
@@ -874,7 +883,7 @@ class ServizioPiattaforma:
                 tipo="tenant",
                 target=id_azienda if riuscita else None,
             )
-        if not riuscita:
+        if scade is None:
             raise ConflittoAttivazione("non_rigenerabile")
         return CredenzialiIniziali(temporary_password=in_chiaro, temp_expires_at=scade)
 
@@ -1080,13 +1089,25 @@ def main(argv: list[str] | None = None) -> int:
     crea = sub.add_parser("crea-gestore", help="crea il primo gestore piattaforma e ne configura il TOTP")
     crea.add_argument("--username", required=True)
     crea.add_argument("--nome", required=True, help="nome visualizzato")
+    crea.add_argument(
+        "--senza-conferma-totp",
+        action="store_true",
+        help="ammette l'esecuzione senza terminale: l'URI TOTP si stampa senza codice di conferma",
+    )
     args = parser.parse_args(argv)
-    dsn = os.environ.get("HCM_DATABASE_URL_PIATTAFORMA")
+    dsn = os.environ.get("HCM_DATABASE_URL_MIGRATOR")
     chiave = os.environ.get("HCM_TOTP_CHIAVE")
     if not dsn or not chiave:
-        print("servono HCM_DATABASE_URL_PIATTAFORMA e HCM_TOTP_CHIAVE nell'ambiente", file=sys.stderr)
+        print("servono HCM_DATABASE_URL_MIGRATOR e HCM_TOTP_CHIAVE nell'ambiente", file=sys.stderr)
         return 2
     interattivo = sys.stdin.isatty()
+    if not interattivo and not args.senza_conferma_totp:
+        print(
+            "nessun terminale: il codice di conferma del TOTP non si puo chiedere. "
+            "Usa un terminale oppure --senza-conferma-totp (esplicito).",
+            file=sys.stderr,
+        )
+        return 2
     try:
         pw = _leggi_password()
         nome = account.normalizza_username(args.username)

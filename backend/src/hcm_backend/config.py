@@ -109,10 +109,12 @@ class Settings:
                 problemi.append("HCM_DATABASE_URL assente")
             elif parse_qs(urlsplit(self.database_url).query).get("sslmode") != ["verify-full"]:
                 problemi.append("HCM_DATABASE_URL senza sslmode=verify-full")
-            if self.database_url_piattaforma and (
-                parse_qs(urlsplit(self.database_url_piattaforma).query).get("sslmode") != ["verify-full"]
-            ):
-                problemi.append("HCM_DATABASE_URL_PIATTAFORMA senza sslmode=verify-full")
+            if self.database_url_piattaforma:
+                # DEC-60: il pannello di piattaforma e solo locale e CI finche TBD-25 non sceglie dove e come
+                # esporlo; negli ambienti protetti non si avvia con il ruolo di piattaforma configurato.
+                problemi.append(
+                    "HCM_DATABASE_URL_PIATTAFORMA non ammesso qui (DEC-60, TBD-25: solo locale e CI)"
+                )
             if self.broker_url and not self.broker_url.startswith("amqps://"):
                 problemi.append("HCM_BROKER_URL senza TLS (amqps://)")
             if self.s3_url and not self.s3_url.startswith("https://"):

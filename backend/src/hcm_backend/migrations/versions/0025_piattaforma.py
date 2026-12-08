@@ -4,8 +4,9 @@ HCM-04 §3.2 (PER-001/002/003: il GP non ha alcun diritto automatico sui dati de
 SEC-POL-020 (eventi del GP separati), HCM-07 DAT-019 (RLS fail closed) e r.91 (identita separata).
 
 Ruolo `hcm_platform` (DEC-55): lo crea il provisioning (compose, conftest) con LOGIN ma NOBYPASSRLS e senza
-nulla di piu; la migrazione si rifiuta di procedere se manca, se ha attributi speciali o se e membro dei ruoli
-di gruppo (un privilegio ereditato aggirerebbe l'inventario). Non e proprietario di alcun oggetto.
+nulla di piu; la migrazione si rifiuta di procedere se manca, se ha attributi speciali, se e membro di altri
+ruoli (un privilegio ereditato aggirerebbe l'inventario) o se un ruolo qualsiasi e membro di lui (erediterebbe
+i suoi privilegi). Non e proprietario di alcun oggetto.
 
 Tabelle di piattaforma (nessun `tenant_id`: l'identita del GP non appartiene ad alcuna azienda):
 - `platform_identity`, `platform_credential` (Argon2id), `platform_totp` (segreto cifrato, TOTP obbligatorio),
@@ -15,23 +16,31 @@ Tabelle di piattaforma (nessun `tenant_id`: l'identita del GP non appartiene ad 
   darebbero DML completo al runtime sulle tabelle future. Un test d'inventario lo verifica.
 
 Privilegi di `hcm_platform` (minimi, a colonne dove serve):
-- tabelle di piattaforma: quanto serve a login, TOTP, sessioni e audit; nessuna lettura dell'audit;
-- `tenant`: SELECT (registro: solo metadati), INSERT (id, code, name); policy dedicata che esclude
-  l'azienda segnaposto. Nessun UPDATE: lo stato lo aggiunge W-CFG-009 (migrazione 0026);
+- tabelle di piattaforma: quanto serve a login, sessioni, audit e ricifratura del TOTP; nessuna lettura
+  dell'audit e NESSUN INSERT su identita, credenziale e TOTP (il primo GP lo crea la riga di comando col
+  ruolo proprietario/migrator, non il servizio API: rilievo 4 della revisione DEC-26);
+- `tenant`: SELECT (registro: solo metadati), INSERT (id, code, name); due policy dedicate (SELECT e INSERT)
+  che escludono l'azienda segnaposto. Nessun UPDATE: lo stato lo aggiunge W-CFG-009 (migrazione 0026);
 - eccezione nominata di provisioning (DEC-56): INSERT a colonne, SENZA SELECT, su `site`, `account`,
-  `account_site_scope`, `account_status_event` e `security_audit_event`, piu EXECUTE su `auth_cred_crea`. Le
+  `account_site_scope`, `credential`, `account_status_event` e `security_audit_event` (nessun EXECUTE su
+  `auth_cred_crea`, che imposterebbe il contesto in un'azienda esistente). Le
   policy FORCE esistenti valgono invariate: l'inserimento riesce solo col contesto `hcm.tenant_id` impostato
   dal server sull'id appena generato; senza SELECT il GP non legge nulla delle aziende, nemmeno la propria.
   Difesa nel database della regola "solo nella transazione di creazione": il trigger
-  `piattaforma_solo_azienda_nuova` rifiuta (42501) ogni INSERT diretto di `hcm_platform` su quelle cinque
-  tabelle se la riga di `tenant` non e stata creata nella stessa transazione (`xmin` = transazione corrente).
-  Anche con un contesto impostato a mano, il GP non puo aggiungere righe a un'azienda esistente.
+  `piattaforma_solo_azienda_nuova` rifiuta (42501) ogni INSERT diretto di `hcm_platform` su quelle sei
+  tabelle se la riga di `tenant` non e stata creata nella stessa transazione (`xmin` = transazione corrente
+  E `creato_il = now()`, colonna che il GP non scrive: il controllo regge anche al wraparound degli xid).
+  Anche con un contesto impostato a mano, il GP non puo aggiungere righe a un'azienda esistente. Sulla
+  `credential` il trigger impone anche hash Argon2id e `must_change`.
 - `piattaforma_rigenera_credenziale` (DEC-59): UNICA funzione SECURITY DEFINER nuova (la scheda DoR non ne
-  prevedeva; scelta dichiarata). Il GP non ha privilegi di tabella per rigenerare: la funzione, proprieta
-  del migrator, con `search_path` fisso, EXECUTE solo a `hcm_platform` e controllo di `session_user`, imposta
-  il contesto sull'azienda indicata, aggiorna la credenziale SOLO se l'account e la prima Direzione creata
-  dalla piattaforma (`created_by IS NULL`, evento `attivazione_piattaforma`), ancora `in_attesa` e senza
-  alcuna sessione, scrive evento di stato e audit e rimette il contesto vuoto. Restituisce un booleano.
+  prevedeva; scelta tecnica dichiarata nel record del pacchetto). Il GP non ha privilegi di tabella per
+  rigenerare: la funzione, proprieta del migrator, con `search_path` fisso, EXECUTE solo a `hcm_platform` e
+  controllo di `session_user`, imposta il contesto sull'azienda indicata, aggiorna la credenziale SOLO se
+  l'account e la prima Direzione creata dalla piattaforma (`created_by IS NULL` ed evento di sicurezza
+  `platform.tenant_provisioned` del GP), ancora `in_attesa` e senza alcuna sessione; calcola da se istante e
+  scadenza (72 ore); avanza `auth_revision` e `version` e consuma le sfide aperte (la vecchia temporanea non
+  completa piu il primo accesso); scrive evento di stato e audit e rimette il contesto vuoto. Restituisce la
+  nuova scadenza, NULL se non rigenerabile.
 
 `security_audit_event.actor_kind` accetta `piattaforma` (senza identita del GP: `actor_ref` resta NULL). Il
 trigger `security_audit_event_piattaforma` fa si che solo `hcm_platform` scriva eventi `piattaforma` e che
@@ -61,7 +70,14 @@ down_revision = "0024"
 branch_labels = None
 depends_on = None
 
-SOLO_NUOVA = ("site", "account", "account_site_scope", "account_status_event", "security_audit_event")
+SOLO_NUOVA = (
+    "site",
+    "account",
+    "account_site_scope",
+    "credential",
+    "account_status_event",
+    "security_audit_event",
+)
 SEGNAPOSTO = "00000000-0000-0000-0000-00000000fa11"
 GP = "hcm_platform"
 TABELLE = (
@@ -72,22 +88,24 @@ TABELLE = (
     "platform_throttle",
     "platform_audit_event",
 )
-FIRMA_RIGENERA = "piattaforma_rigenera_credenziale(uuid, text, text, timestamptz, timestamptz, text)"
+FIRMA_RIGENERA = "piattaforma_rigenera_credenziale(uuid, text, text, text)"
 CODICE_AZIENDA = "'^[a-z0-9][a-z0-9._-]{0,62}$'"
-# Colonne di INSERT che il GP ha nell'azienda nuova (eccezione di provisioning, DEC-56): niente di piu.
+# Colonne di INSERT che il GP ha nell'azienda nuova (eccezione di provisioning, DEC-56): solo quelle che
+# `crea_azienda` scrive davvero. Il resto (stato, autori, date di account, nota, attore, client) e il
+# default della tabella: il GP non puo valorizzarlo.
 INSERT_SEDE = "id, tenant_id, code, name, timezone"
-INSERT_ACCOUNT = (
-    "id, tenant_id, username_normalized, display_name, role_code, status, created_at, created_by, "
-    "updated_at, updated_by"
-)
+INSERT_ACCOUNT = "id, tenant_id, username_normalized, display_name, role_code"
 INSERT_AMBITO = "tenant_id, account_id, site_id, granted_at, granted_by"
+INSERT_CREDENZIALE = (
+    "tenant_id, account_id, password_hash, algorithm_params, must_change, temp_expires_at, changed_at"
+)
 INSERT_STATO = (
-    "tenant_id, account_id, from_status, to_status, reason_code, reason_note, actor_account_id, "
-    "recorded_at, correlation_id"
+    "tenant_id, account_id, from_status, to_status, reason_code, actor_account_id, recorded_at, "
+    "correlation_id"
 )
 INSERT_EVENTO = (
-    "tenant_id, actor_kind, actor_ref, attore_verificato, action_code, outcome, reason_code, object_code, "
-    "target_type, target_ref, subject_account_ref, scope_site_id, correlation_id, client_kind"
+    "tenant_id, actor_kind, attore_verificato, action_code, outcome, object_code, target_type, target_ref, "
+    "subject_account_ref, scope_site_id, correlation_id"
 )
 
 
@@ -106,6 +124,10 @@ def upgrade() -> None:
             IF EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member
                        WHERE r.rolname = '{GP}') THEN
                 RAISE EXCEPTION 'migrazione 0025: {GP} e membro di altri ruoli';
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
+                       WHERE r.rolname = '{GP}') THEN
+                RAISE EXCEPTION 'migrazione 0025: ruoli membri di {GP} (erediterebbero i suoi privilegi)';
             END IF;
         END
         $$
@@ -220,11 +242,10 @@ def upgrade() -> None:
             op.execute(f"REVOKE ALL ON {tabella} FROM {ruolo}")
 
     op.execute(f"GRANT USAGE ON SCHEMA public TO {GP}")
-    op.execute(f"GRANT SELECT, INSERT (id, username_normalized, display_name) ON platform_identity TO {GP}")
-    op.execute(
-        f"GRANT SELECT, INSERT (identity_id, password_hash, algorithm_params) ON platform_credential TO {GP}"
-    )
-    op.execute(f"GRANT SELECT, INSERT (identity_id, secret_cipher, key_version) ON platform_totp TO {GP}")
+    # Identita, credenziale e TOTP si creano solo dalla riga di comando col ruolo proprietario: nessun INSERT
+    # per il GP. Il TOTP si aggiorna: contatore anti-riuso e ricifratura con la chiave corrente.
+    op.execute(f"GRANT SELECT ON platform_identity, platform_credential TO {GP}")
+    op.execute(f"GRANT SELECT ON platform_totp TO {GP}")
     op.execute(f"GRANT UPDATE (secret_cipher, key_version, last_accepted_counter) ON platform_totp TO {GP}")
     op.execute(
         f"GRANT SELECT, INSERT (id, identity_id, auth_revision, refresh_digest, issued_at, rotated_at, "
@@ -249,23 +270,26 @@ def upgrade() -> None:
     op.execute(f"GRANT SELECT ON tenant TO {GP}")
     op.execute(f"GRANT INSERT (id, code, name) ON tenant TO {GP}")
     op.execute(
-        f"CREATE POLICY tenant_piattaforma ON tenant FOR ALL TO {GP} "
-        f"USING (id <> '{SEGNAPOSTO}'::uuid) WITH CHECK (id <> '{SEGNAPOSTO}'::uuid)"
+        f"CREATE POLICY tenant_piattaforma_lettura ON tenant FOR SELECT TO {GP} "
+        f"USING (id <> '{SEGNAPOSTO}'::uuid)"
+    )
+    op.execute(
+        f"CREATE POLICY tenant_piattaforma_inserimento ON tenant FOR INSERT TO {GP} "
+        f"WITH CHECK (id <> '{SEGNAPOSTO}'::uuid)"
     )
 
     # Eccezione nominata di provisioning (DEC-56): solo INSERT a colonne, nessun SELECT.
     op.execute(f"GRANT INSERT ({INSERT_SEDE}) ON site TO {GP}")
     op.execute(f"GRANT INSERT ({INSERT_ACCOUNT}) ON account TO {GP}")
     op.execute(f"GRANT INSERT ({INSERT_AMBITO}) ON account_site_scope TO {GP}")
+    op.execute(f"GRANT INSERT ({INSERT_CREDENZIALE}) ON credential TO {GP}")
     op.execute(f"GRANT INSERT ({INSERT_STATO}) ON account_status_event TO {GP}")
     op.execute(f"GRANT INSERT ({INSERT_EVENTO}) ON security_audit_event TO {GP}")
-    op.execute(
-        f"GRANT EXECUTE ON FUNCTION auth_cred_crea(uuid, text, text, timestamptz, timestamptz) TO {GP}"
-    )
 
     op.execute(
         f"""
-        CREATE FUNCTION piattaforma_solo_azienda_nuova() RETURNS trigger LANGUAGE plpgsql AS $$
+        CREATE FUNCTION piattaforma_solo_azienda_nuova() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = pg_catalog, pg_temp AS $$
         BEGIN
             -- Due IF annidati: la sotto-interrogazione di `tenant` si pianifica (e controlla i privilegi)
             -- solo per `hcm_platform`; gli altri ruoli, con colonne di `tenant`, non la toccano.
@@ -273,10 +297,17 @@ def upgrade() -> None:
                 IF NOT EXISTS (
                     SELECT 1 FROM public.tenant t
                     WHERE t.id = NEW.tenant_id AND t.xmin = pg_current_xact_id()::xid
+                      AND t.creato_il = now()
                 ) THEN
                     RAISE EXCEPTION
                         'piattaforma: scrittura ammessa solo nella transazione che crea l''azienda'
                         USING ERRCODE = '42501';
+                END IF;
+                IF TG_TABLE_NAME = 'credential' THEN  -- annidato: NEW ha il campo solo su quella tabella
+                    IF left(NEW.password_hash, 10) <> '$argon2id$' OR NEW.must_change IS NOT TRUE THEN
+                        RAISE EXCEPTION 'piattaforma: credenziale iniziale fuori forma'
+                            USING ERRCODE = '22023';
+                    END IF;
                 END IF;
             END IF;
             RETURN NEW;
@@ -298,7 +329,8 @@ def upgrade() -> None:
     )
     op.execute(
         f"""
-        CREATE FUNCTION security_audit_event_piattaforma() RETURNS trigger LANGUAGE plpgsql AS $$
+        CREATE FUNCTION security_audit_event_piattaforma() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = pg_catalog, pg_temp AS $$
         BEGIN
             IF (NEW.actor_kind = 'piattaforma') <> (session_user = '{GP}') THEN
                 RAISE EXCEPTION 'security_audit_event: gli eventi della piattaforma li scrive solo {GP}'
@@ -322,9 +354,12 @@ def upgrade() -> None:
     op.execute(
         f"""
         CREATE FUNCTION {FIRMA_RIGENERA.split("(")[0]}(
-            p_tenant uuid, p_hash text, p_params text, p_scade timestamptz, p_now timestamptz, p_cid text
-        ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-        DECLARE v_account uuid;
+            p_tenant uuid, p_hash text, p_params text, p_cid text
+        ) RETURNS timestamptz LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+        DECLARE
+            v_account uuid;
+            v_now timestamptz := now();
+            v_scade timestamptz := now() + interval '72 hours';
         BEGIN
             IF session_user <> '{GP}' THEN
                 RAISE EXCEPTION 'piattaforma: funzione riservata a {GP}' USING ERRCODE = '42501';
@@ -333,33 +368,43 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'piattaforma: forma dell''hash non valida' USING ERRCODE = '22023';
             END IF;
             PERFORM set_config('hcm.tenant_id', p_tenant::text, true);
-            -- La prima Direzione creata dalla piattaforma, ancora in attesa e mai entrata. Il blocco della
-            -- riga serializza con il cambio password iniziale (stesso lock dell'account).
+            -- La prima Direzione creata dalla piattaforma (evento di sicurezza del GP sull'account, mai un
+            -- testo libero), ancora in attesa e mai entrata. Il blocco della riga serializza con il cambio
+            -- password iniziale (stesso lock dell'account).
             SELECT a.id INTO v_account FROM public.account a
             JOIN public.tenant t ON t.id = a.tenant_id AND t.status = 'attivo'
             WHERE a.tenant_id = p_tenant AND a.role_code = 'direzione' AND a.status = 'in_attesa'
               AND a.created_by IS NULL
-              AND EXISTS (SELECT 1 FROM public.account_status_event e
-                          WHERE e.tenant_id = p_tenant AND e.account_id = a.id
-                            AND e.reason_code = 'attivazione_piattaforma')
+              AND EXISTS (SELECT 1 FROM public.security_audit_event e
+                          WHERE e.tenant_id = p_tenant AND e.actor_kind = 'piattaforma'
+                            AND e.action_code = 'platform.tenant_provisioned'
+                            AND e.subject_account_ref = a.id)
               AND NOT EXISTS (SELECT 1 FROM public.session s
                               WHERE s.tenant_id = p_tenant AND s.account_id = a.id)
             ORDER BY a.created_at, a.id LIMIT 1
             FOR NO KEY UPDATE OF a;
             IF v_account IS NOT NULL THEN
                 UPDATE public.credential SET password_hash = p_hash, algorithm_params = p_params,
-                       must_change = true, temp_expires_at = p_scade, changed_at = p_now
+                       must_change = true, temp_expires_at = v_scade, changed_at = v_now
                 WHERE tenant_id = p_tenant AND account_id = v_account AND must_change;
                 IF NOT FOUND THEN
                     v_account := NULL;
                 END IF;
             END IF;
             IF v_account IS NOT NULL THEN
+                -- La vecchia temporanea non deve piu completare il primo accesso: nuova revisione di
+                -- autenticazione e sfide aperte consumate (una sfida `password_change` emessa dal login con
+                -- la vecchia temporanea non vale piu).
+                UPDATE public.account SET auth_revision = auth_revision + 1, version = version + 1,
+                       updated_at = v_now
+                WHERE tenant_id = p_tenant AND id = v_account;
+                UPDATE public.auth_challenge SET consumed_at = v_now
+                WHERE tenant_id = p_tenant AND account_id = v_account AND consumed_at IS NULL;
                 INSERT INTO public.account_status_event
                     (tenant_id, account_id, from_status, to_status, reason_code, actor_account_id,
                      recorded_at, correlation_id)
                 VALUES (p_tenant, v_account, 'in_attesa', 'in_attesa', 'credenziale_rigenerata', v_account,
-                        p_now, p_cid);
+                        v_now, p_cid);
                 INSERT INTO public.security_audit_event
                     (tenant_id, actor_kind, actor_ref, attore_verificato, action_code, outcome, object_code,
                      target_type, target_ref, subject_account_ref, correlation_id)
@@ -367,7 +412,7 @@ def upgrade() -> None:
                         'consentito', 'piattaforma.attivazione', 'account', v_account, v_account, p_cid);
             END IF;
             PERFORM set_config('hcm.tenant_id', '', true);
-            RETURN v_account IS NOT NULL;
+            RETURN CASE WHEN v_account IS NOT NULL THEN v_scade END;
         END
         $$
         """  # noqa: S608
@@ -410,12 +455,10 @@ def downgrade() -> None:
         "ALTER TABLE security_audit_event ADD CONSTRAINT security_audit_event_actor_kind_check "
         "CHECK (actor_kind IN ('account', 'anonimo', 'sistema'))"
     )
-    op.execute(
-        f"REVOKE EXECUTE ON FUNCTION auth_cred_crea(uuid, text, text, timestamptz, timestamptz) FROM {GP}"
-    )
     op.execute(f"REVOKE ALL ON security_audit_event, account_status_event, account_site_scope FROM {GP}")
-    op.execute(f"REVOKE ALL ON account, site FROM {GP}")
-    op.execute("DROP POLICY tenant_piattaforma ON tenant")
+    op.execute(f"REVOKE ALL ON credential, account, site FROM {GP}")
+    op.execute("DROP POLICY tenant_piattaforma_lettura ON tenant")
+    op.execute("DROP POLICY tenant_piattaforma_inserimento ON tenant")
     op.execute(f"REVOKE ALL ON tenant FROM {GP}")
     op.execute("ALTER TABLE tenant DROP CONSTRAINT tenant_code_forma")
     op.execute("DROP TABLE platform_audit_event")  # elimina anche i trigger

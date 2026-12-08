@@ -9,12 +9,14 @@ registro di piattaforma di sola aggiunta e funzione di rigenerazione riservata. 
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import Iterator
 from typing import Any
 
 import psycopg
 import pytest
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from hcm_backend import migrate
 from tests.account_ambiente import azienda_nuova
@@ -47,15 +49,6 @@ TABELLA_ATTESA = {
     ("tenant", "SELECT"),
 }
 COLONNA_ATTESA = {
-    ("platform_identity", "INSERT", "id"),
-    ("platform_identity", "INSERT", "username_normalized"),
-    ("platform_identity", "INSERT", "display_name"),
-    ("platform_credential", "INSERT", "identity_id"),
-    ("platform_credential", "INSERT", "password_hash"),
-    ("platform_credential", "INSERT", "algorithm_params"),
-    ("platform_totp", "INSERT", "identity_id"),
-    ("platform_totp", "INSERT", "secret_cipher"),
-    ("platform_totp", "INSERT", "key_version"),
     ("platform_totp", "UPDATE", "secret_cipher"),
     ("platform_totp", "UPDATE", "key_version"),
     ("platform_totp", "UPDATE", "last_accepted_counter"),
@@ -91,11 +84,14 @@ COLONNA_ATTESA = {
     ("account", "INSERT", "username_normalized"),
     ("account", "INSERT", "display_name"),
     ("account", "INSERT", "role_code"),
-    ("account", "INSERT", "status"),
-    ("account", "INSERT", "created_at"),
-    ("account", "INSERT", "created_by"),
-    ("account", "INSERT", "updated_at"),
-    ("account", "INSERT", "updated_by"),
+    # nessuno stato, autore o data di account: default della tabella (il GP non li valorizza)
+    ("credential", "INSERT", "tenant_id"),
+    ("credential", "INSERT", "account_id"),
+    ("credential", "INSERT", "password_hash"),
+    ("credential", "INSERT", "algorithm_params"),
+    ("credential", "INSERT", "must_change"),
+    ("credential", "INSERT", "temp_expires_at"),
+    ("credential", "INSERT", "changed_at"),
     ("account_site_scope", "INSERT", "tenant_id"),
     ("account_site_scope", "INSERT", "account_id"),
     ("account_site_scope", "INSERT", "site_id"),
@@ -106,19 +102,20 @@ COLONNA_ATTESA = {
     ("account_status_event", "INSERT", "from_status"),
     ("account_status_event", "INSERT", "to_status"),
     ("account_status_event", "INSERT", "reason_code"),
-    ("account_status_event", "INSERT", "reason_note"),
     ("account_status_event", "INSERT", "actor_account_id"),
     ("account_status_event", "INSERT", "recorded_at"),
     ("account_status_event", "INSERT", "correlation_id"),
     *(
         ("security_audit_event", "INSERT", c)
         for c in (
-            "tenant_id actor_kind actor_ref attore_verificato action_code outcome reason_code object_code "
-            "target_type target_ref subject_account_ref scope_site_id correlation_id client_kind"
+            "tenant_id actor_kind attore_verificato action_code outcome object_code "
+            "target_type target_ref subject_account_ref scope_site_id correlation_id"
         ).split()
     ),
 }
-DEFINER_ATTESE = {"auth_cred_crea", "piattaforma_rigenera_credenziale"}
+DEFINER_ATTESE = {"piattaforma_rigenera_credenziale"}  # NON auth_cred_crea (rilievo 2 della revisione)
+# Colonne di `tenant` visibili al GP (SELECT di tabella: serve la colonna di sistema xmin al trigger).
+COLONNE_TENANT_ATTESE = {"id", "code", "name", "status", "creato_il"}
 
 
 @pytest.fixture(scope="module")
@@ -176,6 +173,11 @@ def test_il_ruolo_non_ha_attributi_speciali_proprieta_ddl_ne_ruoli_di_gruppo(sch
             "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = %s",
             (GP,),
         ).fetchone() == (0,)
+        # nessun ruolo e membro di hcm_platform (erediterebbe i suoi privilegi)
+        assert c.execute(
+            "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid WHERE r.rolname = %s",
+            (GP,),
+        ).fetchone() == (0,)
         assert c.execute("SELECT count(*) FROM pg_class WHERE relowner = %s::regrole", (GP,)).fetchone() == (
             0,
         )
@@ -214,6 +216,50 @@ def test_inventario_esatto_dei_privilegi_di_hcm_platform(schema: str) -> None:
             ).fetchall()
         }
         assert definer == DEFINER_ATTESE
+        assert c.execute(
+            "SELECT has_function_privilege(%s, 'auth_cred_crea(uuid, text, text, timestamptz, timestamptz)', 'EXECUTE')",  # noqa: E501
+            (GP,),
+        ).fetchone() == (False,)
+
+
+def test_colonne_di_tenant_visibili_al_gp_sono_un_insieme_fisso(schema: str) -> None:
+    """SELECT di tabella su `tenant` (serve `xmin`): una colonna nuova diventerebbe visibile in silenzio."""
+    with psycopg.connect(schema) as c:
+        colonne = {
+            r[0]
+            for r in c.execute(
+                "SELECT attname FROM pg_attribute WHERE attrelid = 'tenant'::regclass AND attnum > 0 "
+                "AND NOT attisdropped AND has_column_privilege(%s, attrelid, attnum, 'SELECT')",
+                (GP,),
+            )
+        }
+        assert colonne == COLONNE_TENANT_ATTESE
+        # le colonne di tabella sono esattamente quelle: nessuna oltre al registro di metadati
+        tutte = {
+            r[0]
+            for r in c.execute(
+                "SELECT attname FROM pg_attribute WHERE attrelid = 'tenant'::regclass AND attnum > 0 "
+                "AND NOT attisdropped"
+            )
+        }
+        assert tutte == COLONNE_TENANT_ATTESE
+
+
+def test_il_gp_non_scrive_identita_credenziale_e_totp_ne_la_nuova_credenziale_a_mano(
+    schema: str, platform_dsn: str
+) -> None:
+    """Il primo GP lo crea solo la riga di comando col ruolo proprietario (rilievo 4)."""
+    with psycopg.connect(platform_dsn) as c:
+        for sql in (
+            "INSERT INTO platform_identity (username_normalized, display_name) VALUES ('gp.intruso', 'x')",
+            "INSERT INTO platform_credential (identity_id, password_hash, algorithm_params) "
+            "VALUES (gen_random_uuid(), '$argon2id$x', 'x')",
+            "INSERT INTO platform_totp (identity_id, secret_cipher, key_version) "
+            "VALUES (gen_random_uuid(), '\\x00', 'v1')",
+        ):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute(sql)
+            c.rollback()
 
 
 def test_il_gp_non_legge_ne_modifica_nessuna_tabella_d_azienda_oltre_al_registro(schema: str) -> None:
@@ -239,6 +285,7 @@ def test_il_gp_non_legge_ne_modifica_nessuna_tabella_d_azienda_oltre_al_registro
             "site",
             "account",
             "account_site_scope",
+            "credential",
             "account_status_event",
             "security_audit_event",
         }
@@ -253,8 +300,8 @@ def test_runtime_manutenzione_e_conservazione_non_hanno_nessun_privilegio_su_pla
             for privilegio in TUTTI:
                 assert not ha_privilegio(c, ruolo, t, privilegio), (ruolo, t, privilegio)
         assert c.execute(
-            "SELECT has_function_privilege(%s, 'piattaforma_rigenera_credenziale(uuid, text, text, "
-            "timestamptz, timestamptz, text)', 'EXECUTE')",
+            "SELECT has_function_privilege(%s, 'piattaforma_rigenera_credenziale(uuid, text, text, text)', "
+            "'EXECUTE')",
             (ruolo,),
         ).fetchone() == (False,)
 
@@ -267,9 +314,7 @@ def test_con_i_login_reali_runtime_manutenzione_e_conservazione_non_leggono_plat
             with psycopg.connect(dsn) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute(f"SELECT count(*) FROM {t}")  # noqa: S608
         with psycopg.connect(dsn) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
-            c.execute(
-                "SELECT piattaforma_rigenera_credenziale(gen_random_uuid(), 'x', 'x', now(), now(), 'c')"
-            )
+            c.execute("SELECT piattaforma_rigenera_credenziale(gen_random_uuid(), 'x', 'x', 'c')")
     with psycopg.connect(app_dsn) as c:  # controllo positivo: il runtime legge ancora il proprio registro
         c.execute("SELECT count(*) FROM tenant").fetchone()
 
@@ -339,9 +384,26 @@ def test_il_gp_non_aggiunge_righe_a_un_azienda_esistente_nemmeno_col_contesto(
     for sql, args in (
         ("INSERT INTO site (id, tenant_id, code, name) VALUES (%s, %s, 'X', 'X')", (uuid.uuid4(), az.id)),
         (
-            "INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code, status) "
-            "VALUES (%s, %s, 'intruso', 'Intruso', 'direzione', 'in_attesa')",
+            "INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code) "
+            "VALUES (%s, %s, 'intruso', 'Intruso', 'direzione')",
             (uuid.uuid4(), az.id),
+        ),
+        (
+            "INSERT INTO account_site_scope (tenant_id, account_id, site_id, granted_at, granted_by) "
+            "VALUES (%s, %s, %s, now(), %s)",
+            (az.id, uuid.uuid4(), az.s1, uuid.uuid4()),
+        ),
+        (
+            "INSERT INTO credential (tenant_id, account_id, password_hash, algorithm_params, must_change, "
+            "temp_expires_at, changed_at) VALUES (%s, %s, %s, 'argon2id', true, "
+            "now() + interval '1 day', now())",
+            (az.id, uuid.uuid4(), HASH_FINTO),
+        ),
+        (
+            "INSERT INTO account_status_event (tenant_id, account_id, from_status, to_status, reason_code, "
+            "actor_account_id, recorded_at, correlation_id) "
+            "VALUES (%s, %s, NULL, 'in_attesa', 'attivazione_piattaforma', %s, now(), 'cid-12345678')",
+            (az.id, uuid.uuid4(), uuid.uuid4()),
         ),
     ):
         with psycopg.connect(platform_dsn) as c:
@@ -356,6 +418,116 @@ def test_il_gp_non_aggiunge_righe_a_un_azienda_esistente_nemmeno_col_contesto(
                 "correlation_id) VALUES (%s, 'piattaforma', true, 'platform.x_y', 'consentito', 'cid-12345678')",  # noqa: E501
                 (az.id,),
             )
+
+
+def test_nessun_execute_su_auth_cred_crea_e_nessuna_lettura_delle_credenziali(
+    schema: str, platform_dsn: str
+) -> None:
+    az = azienda_nuova(schema)
+    with psycopg.connect(platform_dsn) as c:
+        con_contesto(c, az.id)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):  # il contesto non basta: niente EXECUTE
+            c.execute(
+                "SELECT auth_cred_crea(gen_random_uuid(), %s, 'argon2id', now() + interval '1 day', now())",
+                (HASH_FINTO,),
+            )
+        c.rollback()
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("SELECT password_hash FROM credential")
+
+
+def test_credenziale_iniziale_solo_in_un_azienda_nuova_argon2id_e_da_cambiare(
+    schema: str, platform_dsn: str
+) -> None:
+    sql = (
+        "INSERT INTO credential (tenant_id, account_id, password_hash, algorithm_params, must_change, "
+        "temp_expires_at, changed_at) VALUES (%s, %s, %s, 'argon2id', %s, now() + interval '1 day', now())"
+    )
+    account = uuid.uuid4()
+    with psycopg.connect(platform_dsn) as c:
+        t = nuovo_tenant_gp(c)
+        con_contesto(c, t)
+        c.execute(
+            "INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code) "
+            "VALUES (%s, %s, 'dir.prova', 'Direzione', 'direzione')",
+            (account, t),
+        )
+        with pytest.raises(psycopg.errors.InvalidParameterValue):  # solo Argon2id
+            c.execute(sql, (t, account, "md5abc", True))
+        c.rollback()
+        t = nuovo_tenant_gp(c)
+        con_contesto(c, t)
+        c.execute(
+            "INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code) "
+            "VALUES (%s, %s, 'dir.prova', 'Direzione', 'direzione')",
+            (account, t),
+        )
+        with pytest.raises(psycopg.errors.InvalidParameterValue):  # e da cambiare al primo accesso
+            c.execute(sql, (t, account, HASH_FINTO, False))
+        c.rollback()
+        t = nuovo_tenant_gp(c)
+        con_contesto(c, t)
+        c.execute(
+            "INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code) "
+            "VALUES (%s, %s, 'dir.prova', 'Direzione', 'direzione')",
+            (account, t),
+        )
+        c.execute(sql, (t, account, HASH_FINTO, True))  # positivo
+        c.rollback()
+
+
+def test_il_controllo_azienda_nuova_richiede_anche_creato_il_e_si_chiude_per_difetto(
+    schema: str, platform_dsn: str
+) -> None:
+    # la condizione esiste nella funzione (wraparound di xid: xmin da solo non basta)
+    with psycopg.connect(schema) as c:
+        sorgente, config = c.execute(
+            "SELECT prosrc, proconfig FROM pg_proc WHERE proname = 'piattaforma_solo_azienda_nuova'"
+        ).fetchone()  # type: ignore[misc]
+        assert "t.creato_il = now()" in sorgente and "pg_current_xact_id" in sorgente
+        assert config == ["search_path=pg_catalog, pg_temp"]
+        assert c.execute(
+            "SELECT proconfig FROM pg_proc WHERE proname = 'security_audit_event_piattaforma'"
+        ).fetchone() == (["search_path=pg_catalog, pg_temp"],)
+        # il GP non scrive creato_il: non puo costruire una riga che soddisfi la condizione
+        assert c.execute(
+            "SELECT has_column_privilege(%s, 'tenant', 'creato_il', 'INSERT')", (GP,)
+        ).fetchone() == (False,)
+    # funziona: una riga con xmin della transazione corrente ma creato_il diverso dall'istante non vale
+    sede = uuid.uuid4()
+    dsn_admin = make_conninfo(
+        os.environ["HCM_PG_ADMIN_DSN"], dbname=conninfo_to_dict(schema)["dbname"]
+    )  # superutente sul database di prova: per SET ROLE senza essere membro di hcm_platform
+    with psycopg.connect(dsn_admin) as c:
+        t = uuid.uuid4()
+        c.execute(
+            "INSERT INTO tenant (id, code, name, creato_il) VALUES (%s, %s, 'x', now() - interval '1 day')",
+            (t, t.hex),
+        )
+        c.execute("SET LOCAL ROLE hcm_platform")
+        con_contesto(c, t)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="solo nella transazione"):
+            c.execute("INSERT INTO site (id, tenant_id, code, name) VALUES (%s, %s, 'S', 'S')", (sede, t))
+        c.rollback()
+        t = uuid.uuid4()
+        c.execute("INSERT INTO tenant (id, code, name) VALUES (%s, %s, 'x')", (t, t.hex))
+        c.execute("SET LOCAL ROLE hcm_platform")
+        con_contesto(c, t)
+        c.execute("INSERT INTO site (id, tenant_id, code, name) VALUES (%s, %s, 'S', 'S')", (sede, t))
+        c.rollback()  # stessa forma con creato_il = now(): passa
+
+
+def test_in_un_savepoint_il_controllo_azienda_nuova_si_chiude_per_difetto(platform_dsn: str) -> None:
+    """Una riga di `tenant` scritta in una sotto-transazione ha un xmin diverso: rifiuto, mai apertura."""
+    with psycopg.connect(platform_dsn) as c:
+        c.execute("SAVEPOINT s1")
+        t = nuovo_tenant_gp(c)
+        con_contesto(c, t)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege, match="solo nella transazione"):
+            c.execute(
+                "INSERT INTO site (id, tenant_id, code, name) VALUES (%s, %s, 'S', 'S')", (uuid.uuid4(), t)
+            )
+        c.rollback()
 
 
 def test_policy_del_registro_aziende_per_il_gp(schema: str, platform_dsn: str) -> None:
@@ -381,10 +553,14 @@ def test_policy_del_registro_aziende_per_il_gp(schema: str, platform_dsn: str) -
 
 def test_la_policy_del_gp_e_riservata_al_gp(schema: str, app_dsn: str) -> None:
     with psycopg.connect(schema) as c:
-        riga = c.execute(
-            "SELECT polcmd, polroles::regrole[]::text FROM pg_policy WHERE polname = 'tenant_piattaforma'"
-        ).fetchone()
-        assert riga == ("*", "{hcm_platform}")
+        righe = c.execute(
+            "SELECT polname, polcmd, polroles::regrole[]::text FROM pg_policy "
+            "WHERE polrelid = 'tenant'::regclass AND polname LIKE 'tenant\\_piattaforma%' ORDER BY polname"
+        ).fetchall()
+        assert righe == [
+            ("tenant_piattaforma_inserimento", "a", "{hcm_platform}"),
+            ("tenant_piattaforma_lettura", "r", "{hcm_platform}"),
+        ]  # separate: nessuna policy FOR ALL
     with psycopg.connect(app_dsn) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
         c.execute("INSERT INTO tenant (id, code, name) VALUES (gen_random_uuid(), 'rt-1', 'x')")
 
@@ -395,6 +571,12 @@ def test_la_policy_del_gp_e_riservata_al_gp(schema: str, app_dsn: str) -> None:
 EVENTO = (
     "INSERT INTO security_audit_event (tenant_id, actor_kind, actor_ref, attore_verificato, action_code, "
     "outcome, correlation_id) VALUES (%s, %s, %s, true, %s, 'consentito', 'cid-12345678')"
+)
+
+
+EVENTO_GP = (
+    "INSERT INTO security_audit_event (tenant_id, actor_kind, attore_verificato, action_code, "
+    "outcome, correlation_id) VALUES (%s, %s, true, %s, 'consentito', 'cid-12345678')"
 )
 
 
@@ -417,21 +599,21 @@ def test_solo_il_gp_scrive_eventi_piattaforma_e_solo_quelli(
         t = nuovo_tenant_gp(c)
         con_contesto(c, t)
         with pytest.raises(psycopg.errors.InsufficientPrivilege, match="solo hcm_platform"):
-            c.execute(EVENTO, (t, "sistema", None, "sistema.prova"))
+            c.execute(EVENTO_GP, (t, "sistema", "platform.x_y"))
+        c.rollback()
+        t = nuovo_tenant_gp(c)
+        con_contesto(c, t)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):  # niente privilegio sulla colonna actor_ref
+            c.execute(EVENTO, (t, "piattaforma", uuid.uuid4(), "platform.x_y"))
         c.rollback()
         t = nuovo_tenant_gp(c)
         con_contesto(c, t)
         with pytest.raises(psycopg.errors.CheckViolation):
-            c.execute(EVENTO, (t, "piattaforma", uuid.uuid4(), "platform.x_y"))  # actor_ref: CHECK 0012
+            c.execute(EVENTO_GP, (t, "piattaforma", "account.create"))  # codice fuori da `platform.*`
         c.rollback()
         t = nuovo_tenant_gp(c)
         con_contesto(c, t)
-        with pytest.raises(psycopg.errors.CheckViolation):
-            c.execute(EVENTO, (t, "piattaforma", None, "account.create"))  # codice fuori da `platform.*`
-        c.rollback()
-        t = nuovo_tenant_gp(c)
-        con_contesto(c, t)
-        c.execute(EVENTO, (t, "piattaforma", None, "platform.tenant_provisioned"))  # positivo
+        c.execute(EVENTO_GP, (t, "piattaforma", "platform.tenant_provisioned"))  # positivo
         c.rollback()
 
 
@@ -478,7 +660,7 @@ def test_nessun_valore_inatteso_nelle_tabelle_di_piattaforma(schema: str, platfo
 # --- Funzione di rigenerazione ---------------------------------------------------------------------------
 
 
-RIGENERA = "SELECT piattaforma_rigenera_credenziale(%s, %s, 'argon2id', now() + interval '1 hour', now(), 'cid-12345678')"  # noqa: E501
+RIGENERA = "SELECT piattaforma_rigenera_credenziale(%s, %s, 'argon2id', 'cid-12345678')"
 HASH_FINTO = "$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
 
 
@@ -489,8 +671,8 @@ def test_la_funzione_di_rigenerazione_e_riservata_e_non_agisce_su_aziende_senza_
         schema
     )  # senza evento `attivazione_piattaforma` e con created_by assente: non rigenerabile
     with psycopg.connect(platform_dsn) as c:
-        assert c.execute(RIGENERA, (az.id, HASH_FINTO)).fetchone() == (False,)
-        assert c.execute(RIGENERA, (uuid.uuid4(), HASH_FINTO)).fetchone() == (False,)
+        assert c.execute(RIGENERA, (az.id, HASH_FINTO)).fetchone() == (None,)
+        assert c.execute(RIGENERA, (uuid.uuid4(), HASH_FINTO)).fetchone() == (None,)
         with pytest.raises(psycopg.errors.Error, match="forma dell'hash"):
             c.execute(RIGENERA, (az.id, "non-un-hash"))
         c.rollback()

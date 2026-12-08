@@ -50,7 +50,7 @@ def righe(dsn: str, sql: str) -> list[tuple[Any, ...]]:
         return c.execute(sql).fetchall()
 
 
-def test_crea_primo_gestore_hash_argon2id_e_totp_cifrato(schema: str, platform_dsn: str) -> None:
+def test_crea_primo_gestore_hash_argon2id_e_totp_cifrato(schema: str) -> None:
     segreto = totp.nuovo_segreto()
     cifratore = totp.Cifratore(CHIAVE_TOTP)
 
@@ -59,7 +59,7 @@ def test_crea_primo_gestore_hash_argon2id_e_totp_cifrato(schema: str, platform_d
             engine, "Gestore.Uno", "Gestore Uno", PWD_GP, segreto, cifratore
         )
 
-    gid = esegui(platform_dsn, scenario)
+    gid = esegui(schema, scenario)
     (ident,) = righe(schema, "SELECT id, username_normalized, status FROM platform_identity")
     assert ident == (gid, "gestore.uno", "attivo")
     ((hash_salvato, params),) = righe(
@@ -78,21 +78,19 @@ def test_crea_primo_gestore_hash_argon2id_e_totp_cifrato(schema: str, platform_d
         await piattaforma.crea_primo_gestore(engine, "altro.gestore", "Altro", PWD_GP, segreto, cifratore)
 
     with pytest.raises(piattaforma.GestoreEsistente):
-        esegui(platform_dsn, secondo)
+        esegui(schema, secondo)
     assert righe(schema, "SELECT count(*) FROM platform_identity") == [(1,)]  # nessuna modifica
 
 
 @pytest.mark.parametrize("pw", ["corta", "qwertyuiopas", "123456789012"])
-def test_password_debole_o_username_non_valido_non_scrivono_nulla(
-    schema: str, platform_dsn: str, pw: str
-) -> None:
+def test_password_debole_o_username_non_valido_non_scrivono_nulla(schema: str, pw: str) -> None:
     async def scenario(engine: AsyncEngine) -> None:
         await piattaforma.crea_primo_gestore(
             engine, "gestore.due", "Due", pw, totp.nuovo_segreto(), totp.Cifratore(CHIAVE_TOTP)
         )
 
     with pytest.raises(password.PasswordDebole):
-        esegui(platform_dsn, scenario)
+        esegui(schema, scenario)
 
     async def username_storto(engine: AsyncEngine) -> None:
         await piattaforma.crea_primo_gestore(
@@ -100,7 +98,7 @@ def test_password_debole_o_username_non_valido_non_scrivono_nulla(
         )
 
     with pytest.raises(ValueError, match="username"):
-        esegui(platform_dsn, username_storto)
+        esegui(schema, username_storto)
     assert righe(schema, "SELECT count(*) FROM platform_identity") == [(0,)]
 
 
@@ -111,10 +109,15 @@ def test_main_legge_la_password_da_stdin_stampa_il_totp_e_il_gp_poi_entra(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("HCM_DATABASE_URL_PIATTAFORMA", platform_dsn)
+    monkeypatch.setenv("HCM_DATABASE_URL_MIGRATOR", schema)
     monkeypatch.setenv("HCM_TOTP_CHIAVE", CHIAVE_TOTP)
     monkeypatch.setattr("sys.stdin", io.StringIO(PWD_GP + "\n"))
-    assert piattaforma.main(["crea-gestore", "--username", "capo.piattaforma", "--nome", "Capo"]) == 0
+    assert (
+        piattaforma.main(
+            ["crea-gestore", "--username", "capo.piattaforma", "--nome", "Capo", "--senza-conferma-totp"]
+        )
+        == 0
+    )
     fuori = capsys.readouterr()
     assert PWD_GP not in fuori.out + fuori.err  # la password non si stampa mai
     uri = next(r for r in fuori.out.splitlines() if r.startswith("otpauth://"))
@@ -145,7 +148,12 @@ def test_main_legge_la_password_da_stdin_stampa_il_totp_e_il_gp_poi_entra(
         assert r.status_code == 200 and r.json()["display_name"] == "Capo"
     # un secondo avvio non crea un altro gestore
     monkeypatch.setattr("sys.stdin", io.StringIO(PWD_GP + "\n"))
-    assert piattaforma.main(["crea-gestore", "--username", "secondo.gp", "--nome", "Secondo"]) == 1
+    assert (
+        piattaforma.main(
+            ["crea-gestore", "--username", "secondo.gp", "--nome", "Secondo", "--senza-conferma-totp"]
+        )
+        == 1
+    )
     assert righe(schema, "SELECT count(*) FROM platform_identity") == [(1,)]
 
 
@@ -155,13 +163,16 @@ def test_main_rifiuta_senza_ambiente_o_con_password_debole_e_non_accetta_la_pass
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.delenv("HCM_DATABASE_URL_PIATTAFORMA", raising=False)
+    monkeypatch.delenv("HCM_DATABASE_URL_MIGRATOR", raising=False)
     monkeypatch.delenv("HCM_TOTP_CHIAVE", raising=False)
     assert piattaforma.main(["crea-gestore", "--username", "x.gestore", "--nome", "X"]) == 2
-    monkeypatch.setenv("HCM_DATABASE_URL_PIATTAFORMA", platform_dsn)
+    monkeypatch.setenv("HCM_DATABASE_URL_MIGRATOR", schema)
     monkeypatch.setenv("HCM_TOTP_CHIAVE", CHIAVE_TOTP)
     monkeypatch.setattr("sys.stdin", io.StringIO("password123\n"))
-    assert piattaforma.main(["crea-gestore", "--username", "x.gestore", "--nome", "X"]) == 2
+    assert (
+        piattaforma.main(["crea-gestore", "--username", "x.gestore", "--nome", "X", "--senza-conferma-totp"])
+        == 2
+    )
     errore = capsys.readouterr()
     assert (
         "password123" not in errore.out + errore.err and "password_" in errore.err
@@ -171,6 +182,31 @@ def test_main_rifiuta_senza_ambiente_o_con_password_debole_e_non_accetta_la_pass
         with pytest.raises(SystemExit) as uscita:
             piattaforma.main(["crea-gestore", "--username", "x.gestore", "--nome", "X", opzione, PWD_GP])
         assert uscita.value.code == 2  # argparse: nessun argomento accetta la password
+
+
+def test_senza_terminale_il_comando_rifiuta_salvo_flag_esplicito(
+    schema: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HCM_DATABASE_URL_MIGRATOR", schema)
+    monkeypatch.setenv("HCM_TOTP_CHIAVE", CHIAVE_TOTP)
+    monkeypatch.setattr("sys.stdin", io.StringIO(PWD_GP + "\n"))
+    assert piattaforma.main(["crea-gestore", "--username", "senza.tty", "--nome", "S"]) == 2
+    fuori = capsys.readouterr()
+    assert "otpauth://" not in fuori.out + fuori.err  # nessun URI stampato senza conferma
+    assert "--senza-conferma-totp" in fuori.err
+    assert righe(schema, "SELECT count(*) FROM platform_identity") == [(0,)]
+
+
+def test_la_riga_di_comando_non_usa_il_dsn_del_ruolo_di_piattaforma(
+    schema: str, platform_dsn: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("HCM_DATABASE_URL_MIGRATOR", raising=False)
+    monkeypatch.setenv("HCM_DATABASE_URL_PIATTAFORMA", platform_dsn)  # l'ambiente del servizio, non basta
+    monkeypatch.setenv("HCM_TOTP_CHIAVE", CHIAVE_TOTP)
+    monkeypatch.setattr("sys.stdin", io.StringIO(PWD_GP + "\n"))
+    args = ["crea-gestore", "--username", "solo.api", "--nome", "S", "--senza-conferma-totp"]
+    assert piattaforma.main(args) == 2
+    assert righe(schema, "SELECT count(*) FROM platform_identity") == [(0,)]
 
 
 class TerminaleFinto(io.StringIO):
@@ -196,7 +232,7 @@ def _con_terminale(
 def test_con_terminale_il_codice_di_conferma_e_obbligatorio(
     schema: str, platform_dsn: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("HCM_DATABASE_URL_PIATTAFORMA", platform_dsn)
+    monkeypatch.setenv("HCM_DATABASE_URL_MIGRATOR", schema)
     monkeypatch.setenv("HCM_TOTP_CHIAVE", CHIAVE_TOTP)
     _con_terminale(monkeypatch, capsys, sbagliato=True)
     assert piattaforma.main(["crea-gestore", "--username", "con.terminale", "--nome", "T"]) == 2
