@@ -1,7 +1,7 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-08 (Roma), sessione cloud Claude Code (M03 chiusa: G-M03 firmato il 2026-12-08).
+Ultimo aggiornamento: 2026-12-08 (Roma), thread M04 ondata 1 (DoR di M04 scritta; attese le scelte D1-D7 del titolare).
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…54). Record di M01: `docs/m01/README.md`.
 
 ```yaml
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "G-M03 firmato: avviare M04 (Configurazione aziendale, HCM-15 r.135-143) in un THREAD NUOVO per ogni ondata (scelta del titolare del 2026-12-07). Primo passo: DoR di M04 (docs/m04/01_DoR_M04.md) con hcm-plan, come docs/m03/01_DoR_M03.md; residui M03 da portare in M04: L13 UAT account, L07 browser, schermate account/permessi/dispositivi, provisioning prima Direzione (REQ-CFG-001), scope_changed. Scadenza: aggiornare Expo entro il 2026-12-20."
+next_action: "M04 ondata 1 (thread nuovo per ondata): DoR in docs/m04/01_DoR_M04.md, indice docs/m04/README.md. Prima di W-CFG-001 servono le scelte D1-D5 del titolare (DoR §4.1), D6-D7 prima del merge di W-CFG-009. Ordine ondata 1: W-CFG-001, W-CFG-009, W-CFG-006. Scadenza: aggiornare Expo entro il 2026-12-20."
 ```
 
 ## Stato M01
@@ -54,6 +54,6 @@ next_action: "G-M03 firmato: avviare M04 (Configurazione aziendale, HCM-15 r.135
 | 6 | Smoke test + firma H0 | Smoke test 5/6 PASS; HT-04 PASS dopo DEC-11; **H0 PASS**, firmato il 2026-12-02 |
 
 ## Come riprendere
-1. Leggi questo file, `docs/DECISIONI.md` e l'indice della milestone in corso (`docs/m03/README.md`); poi solo il record del pacchetto su cui lavori (`docs/m03/pacchetti/W-xxx.md`). I documenti di BOOT (`docs/boot/`) e delle milestone chiuse (`docs/m01/`, `docs/m02/`) si aprono solo se servono per un riferimento preciso.
+1. Leggi questo file, `docs/DECISIONI.md` e l'indice della milestone in corso (`docs/m04/README.md`); poi solo il record del pacchetto su cui lavori (`docs/m04/pacchetti/W-xxx.md`). I documenti di BOOT (`docs/boot/`) e delle milestone chiuse (`docs/m01/`, `docs/m02/`) si aprono solo se servono per un riferimento preciso.
 2. Controlla PR aperte e CI: `gh api repos/simonegaro32-art/hcm/pulls?state=open`.
 3. Nessuna PR si unisce con `ci-ok` rosso. Merge dell'agente solo con `scripts/hcm_merge_pr.py`; PR di governance e pubblicazione finale del titolare (DEC-14).
