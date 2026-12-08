@@ -32,3 +32,14 @@ legend { font-weight: var(--peso-forte); padding: 0 var(--spazio-1); }
 nav.pagine { display: flex; gap: var(--spazio-2); margin-bottom: var(--spazio-4); }
 nav.pagine button[aria-current="page"] { border-color: var(--colore-accento); border-width: 2px; font-weight: var(--peso-forte); }
 @media (prefers-reduced-motion: no-preference) { button { transition: background-color var(--durata-cambio); } }
+table { width: 100%; border-collapse: collapse; margin-bottom: var(--spazio-6); background: var(--colore-superficie); }
+caption { text-align: left; font-weight: var(--peso-forte); padding: var(--spazio-2) 0; }
+th, td { text-align: left; padding: var(--spazio-2) var(--spazio-3); border-bottom: var(--bordo); }
+thead th { border-bottom: 2px solid var(--colore-bordo); }
+td.numeri { font-variant-numeric: var(--font-numeri); }
+.sezione { margin-bottom: var(--spazio-6); }
+.riquadro { max-width: var(--larghezza-modulo); background: var(--colore-superficie); border: 2px solid var(--colore-attenzione); border-radius: var(--raggio); padding: var(--spazio-6); margin-bottom: var(--spazio-6); }
+.valori { margin: 0 0 var(--spazio-4); }
+.valori dt { font-weight: var(--peso-forte); }
+.valori dd { margin: 0 0 var(--spazio-3); }
+.valori code { font-size: 1.25rem; user-select: all; }
