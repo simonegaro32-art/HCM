@@ -112,3 +112,46 @@ Prove locali (PostgreSQL 16.15 usa e getta, senza RabbitMQ), non sostituiscono l
 | `tests/rls` | NOT_RUN (non eseguiti in locale) |
 | Test con broker | NOT_RUN |
 | Revisione indipendente DEC-26 sul diff corretto e CI | da fare |
+
+## Hub (UI-GP-01)
+
+Parte hub di W-CFG-001 (HCM-09 UI-GP-01; DEC-55, DEC-57, DEC-59). Nessuna nuova dipendenza npm (DEC-16): il PDF è generato a mano. Le sezioni server sopra non sono modificate.
+
+### Scelte di progetto (hcm-design §1)
+- **Chi, dove, quando**: il gestore piattaforma (GP), alla scrivania, in momenti rari (attivazione di un'azienda).
+- **Azione primaria**: «Crea azienda e scarica il PDF». Dopo la risposta del server (201) compare il riquadro con la password, mai prima.
+- **Dati minimi**: elenco con codice, nome, stato e data di creazione in ora di Roma; nessun conteggio e nessun dato operativo (PER-003).
+- **Accesso separato**: l'area si apre con `#/piattaforma` (nessun link dall'accesso d'azienda, nessuna rotta lato server da configurare); `Radice.tsx` monta l'una o l'altra, mai insieme.
+
+### File
+| File | Ruolo |
+|---|---|
+| `frontend/src/Radice.tsx`, `frontend/src/main.tsx` | scelta dell'area; `main.tsx` monta `Radice` al posto di `App` |
+| `frontend/src/piattaforma/api.ts` | client GP: ticket e refresh solo in memoria del modulo, `Authorization: Bearer` aggiunto solo alle rotte che lo richiedono, `credentials: omit`, rinnovo unico con un solo nuovo tentativo sul 401 |
+| `frontend/src/piattaforma/pdf.ts` | generatore PDF 1.4 minimale (Helvetica, Helvetica-Bold, Courier; WinAnsi; escaping di parentesi e backslash; data in Europe/Rome), modulo puro |
+| `frontend/src/piattaforma/Piattaforma.tsx`, `AccessoGp.tsx`, `AreaGp.tsx`, `RiquadroCredenziali.tsx` | accesso con TOTP, elenco, creazione, rigenerazione, riquadro delle credenziali |
+| `frontend/src/stile/hub.css` | tabella, riquadro e valori (solo token di `token.css`) |
+| `frontend/test/unit/pdf.test.ts`, `piattaforma.test.tsx`, `servitoreGp.ts` | prove e server finto |
+
+### Comportamento
+- Il PDF si crea nel browser subito dopo la risposta (`Blob`, link di download, URL revocato subito); nessuna chiamata di rete, nessun salvataggio in localStorage, sessionStorage o IndexedDB. La password sta solo nello stato React del riquadro e sparisce alla chiusura («Chiudi e dimentica la password»), all'uscita e allo smontaggio. Resta a schermo con avviso, e «Scarica di nuovo il PDF» funziona finché il riquadro è aperto.
+- Errori: 401 (anche dopo il rinnovo) riporta all'accesso con «Sessione scaduta»; 409 sulla creazione ha un solo messaggio che non distingue tra codice azienda e nome utente; 409 sulla rigenerazione dice che la Direzione è già entrata; 422/429/503/rete hanno messaggi propri.
+
+### Prove
+| Prova | Esito |
+|---|---|
+| `npm run verifica-tipi` (tsc strict) | PASS |
+| `npm test` (vitest, progetto unit): 50 test, di cui 26 nuovi (8 PDF, 18 area Piattaforma) | PASS |
+| `npm run build` | PASS |
+| Test d'integrazione contro l'API vera (`npm run test:integrazione`) | NOT_RUN (serve la prova compose) |
+| L07 su browser vero (Playwright non registrato): download reale del PDF, apertura in un lettore, tastiera, contrasto | NOT_RUN |
+| Verifica che il PDF si apra in lettori diversi (Acrobat, Preview, pdf.js) | NOT_RUN: provata solo la struttura (header, offset xref, `startxref`, lunghezza del flusso) |
+
+### Residui e limiti
+1. **Contratto**: `CredenzialiIniziali` (rigenerazione) non restituisce il nome utente della Direzione e l'elenco aziende non lo riporta. Per il PDF il GP lo riscrive a mano nel modulo di rigenerazione; un errore di battitura produce un PDF con un nome sbagliato. Soluzione pulita: aggiungere `username` alla risposta (modifica di contratto lato server, da decidere).
+2. Il refresh token del GP vive solo in memoria: ricaricare la pagina richiede un nuovo accesso (scelta voluta, nessuna archiviazione).
+3. Nessun cambio password del GP né elenco dei GP: fuori da UI-GP-01.
+4. Font e palette sono i token provvisori esistenti (U5); nessun nuovo colore o misura.
+5. Checklist `hcm-design` §7: elenco §2 nessuna voce usata; solo token; contrasto AA non misurato con strumento (usati i token esistenti: NOT_RUN); tastiera e focus visibile NOT_RUN (nessun browser); Android non applicabile; stati vuoto, caricamento, errore e rete progettati e provati; nessun dato non autorizzato in anteprime o errori.
+
+Nota dell'agente principale sul limite 1 dell'hub (username assente nella risposta di rigenerazione): resta così per scelta. Restituire lo username richiederebbe al GP di leggere `account`, contro PER-003 e DEC-56; il GP lo riscrive a mano nel modulo di rigenerazione (è un valore che ha scelto lui alla creazione). Un errore di battitura produce solo un PDF con un nome sbagliato, che la Direzione segnala al GP.
