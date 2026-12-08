@@ -151,7 +151,7 @@ def test_il_registro_aziende_ha_rls_e_nessuna_colonna_tenant(conn: psycopg.Conne
     # W-CFG-001 (DEC-55/56): le policy di piattaforma (lettura e inserimento, separate) sono riservate a
     # `hcm_platform` (verificato in test_piattaforma_privilegi.py); per ogni altro ruolo restano solo policy
     # di SELECT.
-    assert [p for p in pol if not p[0].startswith("tenant_piattaforma_")] == [
+    assert [p for p in pol if p[0] not in ("tenant_piattaforma_lettura", "tenant_piattaforma_inserimento")] == [
         ("tenant_elenco", "r"),
         ("tenant_elenco_retention", "r"),
         ("tenant_proprio", "r"),

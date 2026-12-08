@@ -85,6 +85,18 @@ Revisione indipendente (`domain-architect`, sola lettura) del commit 4ddcf5a. Co
 
 Modifiche ai test esistenti per questi rilievi (nessuna guardia indebolita): `test_piattaforma_guardie.py` ammette `credential` tra gli INSERT iniziali e sostituisce il frammento negativo `INSERT INTO credential` con `UPDATE credential` e `INSERT INTO session` (che restano vietati); `test_piattaforma_privilegi.py` e `test_migrazione_0025.py` seguono l'inventario ridotto, le due policy e la nuova firma; i test dell'evento `piattaforma` del GP omettono `actor_ref` (non più concesso: ora è il privilegio di colonna a rifiutarlo, 42501); i test della riga di comando usano il ruolo proprietario e il flag; due prove di rigenerazione allineano la scadenza all'orologio finto (helper di prova).
 
+### Seconda revisione DEC-26 (commit 55e5f31)
+
+Esito: OK con correzioni, nessun bloccante. Rilievi 1-16 della prima revisione verificati chiusi.
+
+| # | Gravità | Rilievo | Esito |
+|---|---|---|---|
+| R1 | Governance | Il testo di DEC-56 e DEC-59 è stato riformulato dopo la scelta del titolare | Sostanza invariata (scelte D2 e D5 consigliate); le righe lo dichiarano e la PR lo segnala al titolare |
+| R2 | Minore | L'helper di prova `allinea_scadenza_temporanea` sovrascriveva senza controllare e senza filtro per account | Ora verifica che la scadenza salvata sia `now() + 72 ore` del database e aggiorna una sola credenziale. Provisioning (orologio dell'applicazione) e rigenerazione (`now()` del database) usano due fonti di tempo: coerenti con orologi allineati |
+| R3 | Minore | Chi controlla il ruolo `hcm_platform` può sostituire il segreto TOTP, abbassare il contatore o inserire `platform_session` direttamente | Limite accettato: chi ha il ruolo e le chiavi del servizio è già equivalente al GP; il TOTP protegge l'accesso via API, non il ruolo DB |
+| R4 | Minore | Filtro per prefisso nel test d'inventario | Esclusi i due nomi esatti |
+| R5 | Minore | Il GP può scrivere una `temp_expires_at` lontana nell'azienda nuova | Limite accettato: il servizio la fissa a 72 ore (DEC-53) e chi controlla il ruolo conosce comunque la temporanea che crea; un vincolo sul DB romperebbe la doppia fonte di tempo (R2) |
+
 ## Esiti
 
 Prove locali (PostgreSQL 16.15 usa e getta, senza RabbitMQ), non sostituiscono la CI:

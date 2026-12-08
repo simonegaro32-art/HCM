@@ -135,4 +135,16 @@ def allinea_scadenza_temporanea(owner_dsn: str, tenant: uuid.UUID, orologio: Oro
     un database con lo stesso orologio dell'applicazione."""
     with psycopg.connect(owner_dsn) as c:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
-        c.execute("UPDATE credential SET temp_expires_at = %s", (orologio() + timedelta(hours=72),))
+        # Prima di spostarla: la scadenza salvata deve essere quella calcolata dal database (now() + 72 ore),
+        # su una sola credenziale temporanea (la prima Direzione dell'azienda nuova).
+        righe = c.execute(
+            "SELECT account_id, abs(extract(epoch FROM temp_expires_at - (now() + interval '72 hours'))) "
+            "FROM credential WHERE must_change AND temp_expires_at IS NOT NULL"
+        ).fetchall()
+        assert len(righe) == 1, righe
+        account_id, scarto = righe[0]
+        assert scarto < 300, "la scadenza rigenerata non e' now() + 72 ore del database"
+        c.execute(
+            "UPDATE credential SET temp_expires_at = %s WHERE account_id = %s",
+            (orologio() + timedelta(hours=72), account_id),
+        )
