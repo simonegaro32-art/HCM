@@ -114,6 +114,24 @@ skill:
       pa_08_costi: nessuno; niente EAS (servizi Expo a consumo)
       pa_09_limiti: guide di riferimento; prevalgono REQ, DEC e hcm-design; nessun servizio EAS né account Expo
       pa_10_rinnovo_revoca: aggiornamento = nuova PR con il nuovo commit; revoca = togliere le 2 cartelle
+    - nome: ui-ux-pro-max
+      stato: ADMITTED
+      decisione: DEC-61 (2026-12-08)
+      uso: archivio di consigli UI/UX da consultare (accessibilità, moduli, tocco, grafici, React e React Native); prevale hcm-design
+      pa_01_fonte: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill, .claude/skills/ui-ux-pro-max, commit dcb7d30481a199b2c34d8b55316a2e5b44c6fcc7
+      pa_02_licenza: MIT (copia LICENSE nella cartella)
+      pa_03_contenuto: SKILL.md (aggiunto solo il riquadro HCM), references/, data/ (CSV), scripts/search.py, core.py, design_system.py, preview.py, reasoning_contract.py; tolti scripts/tests, validate_data.py, google-font-licenses.json, phosphor-icons-upstream.json, data-provenance.json, le altre 6 skill del pacchetto e la CLI npm; nessun hook, agente o MCP
+      pa_04_dipendenze: nessuna (solo libreria standard Python 3)
+      pa_05_rete_dati: nessuna rete; scrive file solo con --persist/--preview/--output-dir, vietati in HCM; l'anteprima HTML userebbe font da Google, vietata
+      pa_06_installazione: file nel repo in .claude/skills, caricati come le skill HCM; ~2,2 MB
+      pa_07_prove: letti gli script (nessun import di rete, subprocess o esecuzione dinamica); ricerche ux, react-native, google-fonts, icons e design-system provate con python3 -I in sessione cloud il 2026-12-08; harness verdi
+      pa_08_costi: nessuno
+      pa_09_limiti: consultazione; vietati --persist, --preview, --force e --design-system per lo stile di HCM (propone glassmorphism e pattern da landing); niente dati di progetto nelle query
+      pa_10_rinnovo_revoca: aggiornamento = nuova PR con il nuovo commit; revoca = togliere .claude/skills/ui-ux-pro-max, la sezione 8 di hcm-design e la riga in CLAUDE.md
+    - nome: taste-skill
+      stato: REJECTED
+      decisione: DEC-61 (2026-12-08)
+      motivo: skill per siti vetrina (Leonxlnx/taste-skill, MIT); hook Stop che esegue node a fine sessione, 38 MB di immagini, regole (animazioni d'ingresso, foto, una sezione per schermata) contrarie a hcm-design
   candidate: [hcm-implement, hcm-benchmark, hcm-release-check (M12)]
 
 hook:
