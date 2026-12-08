@@ -414,5 +414,5 @@ def test_downgrade_e_risalita_con_righe(schema: str, app_dsn: str) -> None:
         assert c.execute("SELECT count(*) FROM security_audit_event").fetchone() == (0,), (
             "il rollback perde il registro: solo su ambienti di prova o dopo un'esportazione"
         )
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0025",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0026",)
     evento(app_dsn, a.id, ua)  # dopo la risalita il registro funziona di nuovo

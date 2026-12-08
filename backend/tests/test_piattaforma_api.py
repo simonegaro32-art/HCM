@@ -304,7 +304,7 @@ def test_elenco_aziende_solo_metadati_minimi_senza_segnaposto(amb: Ambiente, gp:
     r = amb.client.get("/api/v1/platform/tenants", headers=amb.intest(s["ticket"]))
     assert r.status_code == 200
     voci = r.json()["items"]
-    assert all(set(v) == {"id", "code", "name", "status", "created_at"} for v in voci)
+    assert all(set(v) == {"id", "code", "name", "status", "created_at", "version"} for v in voci)
     assert str(SEGNAPOSTO) not in {v["id"] for v in voci}
     assert "_segnaposto" not in {v["code"] for v in voci}
     mia = next(v for v in voci if v["id"] == creata["id"])

@@ -31,6 +31,7 @@ VARIABILE = "hcm.tenant_id"
 _IMPOSTA = text("SELECT set_config('hcm.tenant_id', :t, true)")
 _LEGGI = text("SELECT current_setting('hcm.tenant_id', true)")
 _ELENCO = text("SELECT id FROM tenant ORDER BY id")
+_ELENCO_ATTIVI = text("SELECT id FROM tenant WHERE status = 'attivo' ORDER BY id")
 
 
 class ErroreContestoTenant(Exception):
@@ -98,13 +99,18 @@ async def transazione_async(
 # --- Ruolo di manutenzione: elenco dei tenant e iterazione ---------------------------------------
 
 
-def tenant_registrati(engine: Engine) -> list[uuid.UUID]:
-    """Id dei tenant, letti col ruolo di manutenzione (SELECT sulla sola colonna `id`).
+def tenant_registrati(engine: Engine, *, solo_attivi: bool = True) -> list[uuid.UUID]:
+    """Id dei tenant, letti col ruolo di manutenzione (SELECT sulle colonne `id`, `status`).
+
+    Predefinito: SOLO le aziende attive (W-CFG-009, DEC-61): relay, riconciliazione e simili non toccano
+    un'azienda disattivata. Chi deve continuare anche per le disattivate (la conservazione) lo dichiara con
+    `solo_attivi=False`. Finestra TOCTOU: l'elenco e istantaneo (READ COMMITTED); un'azienda disattivata
+    subito dopo la lettura viene ancora trattata in questo giro, mai nel successivo.
 
     Col ruolo runtime, o senza grant, l'elenco è vuoto o vietato: nessuna fuga dell'elenco delle aziende.
     """
     with engine.begin() as conn:
-        return [r.id for r in conn.execute(_ELENCO)]
+        return [r.id for r in conn.execute(_ELENCO_ATTIVI if solo_attivi else _ELENCO)]
 
 
 @dataclass
@@ -117,13 +123,16 @@ class RisultatoManutenzione[T]:
         return not self.errori
 
 
-def per_ogni_tenant[T](engine: Engine, azione: Callable[[uuid.UUID], T]) -> RisultatoManutenzione[T]:
-    """Esegue `azione(tenant)` per ogni tenant; il guasto di uno non ferma gli altri.
+def per_ogni_tenant[T](
+    engine: Engine, azione: Callable[[uuid.UUID], T], *, solo_attivi: bool = True
+) -> RisultatoManutenzione[T]:
+    """Esegue `azione(tenant)` per ogni tenant attivo (`solo_attivi=False`: per ogni tenant, solo per la
+    conservazione); il guasto di uno non ferma gli altri.
 
     `azione` deve aprire la propria transazione col contesto del tenant ricevuto (helper `transazione`).
     """
     risultato: RisultatoManutenzione[T] = RisultatoManutenzione()
-    for tenant in tenant_registrati(engine):
+    for tenant in tenant_registrati(engine, solo_attivi=solo_attivi):
         try:
             risultato.per_tenant[tenant] = azione(tenant)
         except Exception as exc:

@@ -29,13 +29,16 @@ _ATTORE = text(
     "FROM account a WHERE a.tenant_id = :t AND a.id = :a"
 )
 # Sessione persistente (W-SEC-004): non revocata, entro la scadenza assoluta, con la stessa `auth_revision`
-# dell'account (JOIN con `account`). Stessa transazione e stesso contesto RLS della rilettura dell'attore.
+# dell'account (JOIN con `account`), di un'azienda attiva e con la stessa revisione di accesso dell'emissione
+# (W-CFG-009, DEC-61: dopo una riattivazione le sessioni emesse prima restano invalide). Stessa
+# transazione e stesso contesto RLS della rilettura dell'attore.
 # La colonna `limitata` (DEC-43): la sessione e legata a un dispositivo con wipe richiesto e non confermato.
 _SESSIONE = text(
     "SELECT s.last_activity_at, COALESCE(d.wipe_requested_at IS NOT NULL AND d.wipe_ack_at IS NULL, false) "
     "FROM session s "
     "JOIN account a ON a.tenant_id = s.tenant_id AND a.id = s.account_id "
     "JOIN tenant t ON t.id = s.tenant_id AND t.status = 'attivo' "
+    "AND t.access_revision = s.tenant_access_revision "
     "LEFT JOIN device d ON d.tenant_id = s.tenant_id AND d.id = s.device_id "
     "WHERE s.tenant_id = :t AND s.id = :s AND s.account_id = :a AND s.revoked_at IS NULL "
     "AND s.absolute_expires_at > :now AND s.auth_revision = a.auth_revision"

@@ -47,6 +47,7 @@ TABELLA_ATTESA = {
     ("platform_throttle", "INSERT"),
     ("platform_throttle", "UPDATE"),
     ("tenant", "SELECT"),
+    ("tenant_status_event", "SELECT"),  # W-CFG-009: registro degli eventi di stato (sola aggiunta)
 }
 COLONNA_ATTESA = {
     ("platform_totp", "UPDATE", "secret_cipher"),
@@ -73,6 +74,12 @@ COLONNA_ATTESA = {
     ("tenant", "INSERT", "id"),
     ("tenant", "INSERT", "code"),
     ("tenant", "INSERT", "name"),
+    # W-CFG-009: SOLO lo stato; revisione di accesso e istante li assegna il trigger del database
+    ("tenant", "UPDATE", "status"),
+    *(
+        ("tenant_status_event", "INSERT", c)
+        for c in "tenant_ref from_status to_status reason_code actor_ref correlation_id".split()
+    ),
     # eccezione nominata di provisioning (DEC-56): solo INSERT, mai SELECT, UPDATE o DELETE
     ("site", "INSERT", "id"),
     ("site", "INSERT", "tenant_id"),
@@ -115,7 +122,7 @@ COLONNA_ATTESA = {
 }
 DEFINER_ATTESE = {"piattaforma_rigenera_credenziale"}  # NON auth_cred_crea (rilievo 2 della revisione)
 # Colonne di `tenant` visibili al GP (SELECT di tabella: serve la colonna di sistema xmin al trigger).
-COLONNE_TENANT_ATTESE = {"id", "code", "name", "status", "creato_il"}
+COLONNE_TENANT_ATTESE = {"id", "code", "name", "status", "creato_il", "access_revision", "status_changed_at"}
 
 
 @pytest.fixture(scope="module")
@@ -535,7 +542,16 @@ def test_policy_del_registro_aziende_per_il_gp(schema: str, platform_dsn: str) -
     with psycopg.connect(platform_dsn) as c:
         ids = {r[0] for r in c.execute("SELECT id FROM tenant").fetchall()}
         assert az.id in ids and uuid.UUID(SEGNAPOSTO) not in ids  # il segnaposto non si vede
-        for sql in ("UPDATE tenant SET status = 'disattivato'", "DELETE FROM tenant", "TRUNCATE tenant"):
+        # W-CFG-009 (0026) concede al GP l'UPDATE della sola colonna `status` (solo con il suo evento:
+        # provato in test_migrazione_0026.py); ogni altra colonna, DELETE e TRUNCATE restano vietati.
+        for sql in (
+            "UPDATE tenant SET name = 'x'",
+            "UPDATE tenant SET code = 'x'",
+            "UPDATE tenant SET access_revision = 99",
+            "UPDATE tenant SET status_changed_at = now()",
+            "DELETE FROM tenant",
+            "TRUNCATE tenant",
+        ):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute(sql)
             c.rollback()
@@ -558,9 +574,10 @@ def test_la_policy_del_gp_e_riservata_al_gp(schema: str, app_dsn: str) -> None:
             "WHERE polrelid = 'tenant'::regclass AND polname LIKE 'tenant\\_piattaforma%' ORDER BY polname"
         ).fetchall()
         assert righe == [
+            ("tenant_piattaforma_aggiornamento", "w", "{hcm_platform}"),
             ("tenant_piattaforma_inserimento", "a", "{hcm_platform}"),
             ("tenant_piattaforma_lettura", "r", "{hcm_platform}"),
-        ]  # separate: nessuna policy FOR ALL
+        ]  # separate per comando: nessuna policy FOR ALL
     with psycopg.connect(app_dsn) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
         c.execute("INSERT INTO tenant (id, code, name) VALUES (gen_random_uuid(), 'rt-1', 'x')")
 

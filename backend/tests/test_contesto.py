@@ -124,7 +124,9 @@ def test_manutenzione_legge_solo_elenco_id(schema: Any, engine_maint: Engine, en
     assert set(contesto.tenant_registrati(engine_maint)) == attesi
     assert contesto.tenant_registrati(engine_app) == [], "il runtime senza contesto non vede le aziende"
     with engine_maint.begin() as conn:
-        for colonna in ("name", "code", "status"):
+        # W-CFG-009: `status` e `access_revision` sono leggibili (solo aziende attive), nient'altro
+        assert conn.execute(text("SELECT count(*) FROM tenant WHERE status = 'attivo'")).scalar_one() >= 1
+        for colonna in ("name", "code", "creato_il", "status_changed_at"):
             with pytest.raises(Exception, match=r"(?i)permission denied"), conn.begin_nested():
                 conn.execute(text(f"SELECT {colonna} FROM tenant"))  # noqa: S608 (colonne fisse del test)
 

@@ -1,4 +1,4 @@
-"""Gestore piattaforma: attivazione delle aziende (W-CFG-001; REQ-CFG-001, CA-CFG-001-01; DEC-55..DEC-60).
+"""Gestore piattaforma: attivazione e disattivazione delle aziende (W-CFG-001, W-CFG-009; DEC-55..DEC-61).
 
 Il gestore piattaforma (GP) e un'identita SEPARATA da ogni azienda e dalla Direzione (HCM-07 r.91, HCM-04
 SEC-POL-001, DEC-55): tabelle `platform_*` senza `tenant_id`, login proprio sotto `/api/v1/platform/auth/`
@@ -20,6 +20,15 @@ database non ha SELECT su nessuna di quelle tabelle: il GP non legge mai dati de
 La password temporanea della prima Direzione (DEC-53, DEC-57) esce UNA sola volta nella risposta: il server
 non la conserva in chiaro, non la scrive in log, audit o errori e non genera PDF. Il GP puo rigenerarla solo
 finche l'account e in attesa e mai entrato (DEC-59, funzione `piattaforma_rigenera_credenziale`).
+
+Disattivazione e riattivazione (W-CFG-009, DEC-61): `POST /api/v1/platform/tenants/{id}/activation` agisce
+SOLO sul registro `tenant` (UPDATE della colonna `status`, l'unica concessa) e sul registro degli eventi di
+stato; il trigger del database avanza `access_revision` e l'istante, scrive l'evento nell'audit di sicurezza
+dell'azienda (`actor_kind = 'piattaforma'`, senza l'identita del GP: nessun contesto RLS impostato da qui) e
+tutto avviene in una transazione. Concorrenza: riga bloccata (FOR UPDATE) e `If-Match` = `access_revision`;
+versione vecchia o nessun cambio: 409 uniforme. Conferma esplicita: il codice dell'azienda riscritto. Gli
+effetti (sessioni, titoli offline, job, link, WebSocket) li applicano i moduli interessati leggendo lo stato e
+la revisione dell'azienda; dopo il commit, `dopo_cambio_stato` chiude i WebSocket e svuota le cache.
 
 Primo GP: da riga di comando (`python -m hcm_backend.piattaforma crea-gestore`), password letta da
 terminale (getpass) o da stdin, mai come argomento, mai in log; il TOTP si configura nello stesso passo.
@@ -45,13 +54,13 @@ import sys
 import unicodedata
 import uuid
 import zoneinfo
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -79,6 +88,8 @@ A_LOGOUT = "platform.logout"
 A_ATTIVA = "platform.tenant_provision"
 A_ELENCO = "platform.tenant_list"
 A_CREDENZIALI = "platform.credential_regenerate"
+A_DISATTIVA = "platform.tenant_deactivate"
+A_RIATTIVA = "platform.tenant_reactivate"
 A_SICUREZZA_ATTIVAZIONE = "platform.tenant_provisioned"  # evento nel registro dell'azienda (DEC-56)
 MOTIVO_ATTIVAZIONE = "attivazione_piattaforma"
 
@@ -310,6 +321,37 @@ class RichiestaDirezioneIniziale(_Richiesta):
         return _nome_pulito(v)
 
 
+MotivoDisattivazione = Literal[
+    "richiesta_cliente",
+    "fine_rapporto",
+    "sospetta_compromissione",
+    "inadempimento_contrattuale",
+    "altro_motivo_documentato",
+]
+MotivoRiattivazione = Literal[
+    "richiesta_cliente", "rapporto_ripreso", "compromissione_risolta", "disattivazione_errata"
+]
+# Elenchi chiusi e provvisori (come i CHECK della migrazione 0026), da confermare col titolare.
+_MOTIVI_DISATTIVAZIONE = frozenset(get_args(MotivoDisattivazione))
+_MOTIVI_RIATTIVAZIONE = frozenset(get_args(MotivoRiattivazione))
+
+
+class RichiestaStatoAzienda(_Richiesta):
+    """Corpo di `POST /api/v1/platform/tenants/{id}/activation`: lo stato voluto, il motivo (elenco chiuso,
+    diverso per disattivare e per riattivare) e la conferma esplicita (il codice dell'azienda riscritto)."""
+
+    active: bool
+    reason_code: MotivoDisattivazione | MotivoRiattivazione
+    confirm_code: str = Field(min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def _motivo_coerente(self) -> RichiestaStatoAzienda:
+        ammessi = _MOTIVI_RIATTIVAZIONE if self.active else _MOTIVI_DISATTIVAZIONE
+        if self.reason_code not in ammessi:
+            raise ValueError("motivo non ammesso per questo stato")
+        return self
+
+
 class RichiestaAttivazione(_Richiesta):
     """Corpo di `POST /api/v1/platform/tenants`: nessun identificativo scelto dal client."""
 
@@ -347,6 +389,8 @@ class AziendaMetadati(BaseModel):
     name: str
     status: Literal["attivo", "disattivato"]
     created_at: datetime
+    # Versione per il controllo di concorrenza (`If-Match` della rotta di attivazione): `access_revision`.
+    version: int
 
 
 class ElencoAziende(BaseModel):
@@ -439,8 +483,24 @@ _THR_RIMBORSA = text(
     "WHERE kind = 'origin' AND key_digest = :d"
 )
 _AZIENDA_INSERISCI = text("INSERT INTO tenant (id, code, name) VALUES (:t, :code, :name)")
-_AZIENDA_CREATA = text("SELECT creato_il FROM tenant WHERE id = :t")
-_AZIENDE_ELENCO = text("SELECT id, code, name, status, creato_il FROM tenant ORDER BY creato_il, id")
+_AZIENDA_CREATA = text("SELECT creato_il, access_revision FROM tenant WHERE id = :t")
+_AZIENDE_ELENCO = text(
+    "SELECT id, code, name, status, creato_il, access_revision FROM tenant ORDER BY creato_il, id"
+)
+# Disattivazione e riattivazione (W-CFG-009): riga bloccata, UPDATE della sola colonna `status` con revisione
+# attesa (istante e revisione nuova li assegna il trigger del database), evento di stato (il trigger di
+# audit scrive quello dell'azienda). Nessun contesto RLS impostato da questo modulo.
+_STATO_LEGGI = text(
+    "SELECT code, name, status, creato_il, access_revision FROM tenant WHERE id = :t FOR UPDATE"
+)
+_STATO_IMPOSTA = text(
+    "UPDATE tenant SET status = :nuovo WHERE id = :t AND status = :da AND access_revision = :v "
+    "RETURNING access_revision"
+)
+_STATO_EVENTO = text(
+    "INSERT INTO tenant_status_event (tenant_ref, from_status, to_status, reason_code, actor_ref, "
+    "correlation_id) VALUES (:t, :da, :nuovo, :motivo, :actor, :cid)"
+)
 _SEDE_INSERISCI = text(
     "INSERT INTO site (id, tenant_id, code, name, timezone) VALUES (:s, :t, :code, :name, :tz)"
 )
@@ -491,6 +551,9 @@ class ServizioPiattaforma:
         self.cifratore = cifratore
         self.titoli = titoli
         self.orologio = orologio
+        # Dopo il commit di un cambio di stato: `(azienda, attiva)`. Chiude i WebSocket e svuota le cache
+        # dell'azienda (lo imposta `main`). Mai un errore verso il chiamante: lo stato e gia committato.
+        self.dopo_cambio_stato: Callable[[uuid.UUID, bool], Awaitable[None]] | None = None
 
     # -- audit di piattaforma ----------------------------------------------------------------------
 
@@ -764,7 +827,10 @@ class ServizioPiattaforma:
             await self._audit(conn, A_ELENCO, "consentito", cid, actor=gp.identita_id)
         return ElencoAziende(
             items=[
-                AziendaMetadati(id=r[0], code=r[1], name=r[2], status=r[3], created_at=r[4]) for r in righe
+                AziendaMetadati(
+                    id=r[0], code=r[1], name=r[2], status=r[3], created_at=r[4], version=int(r[5])
+                )
+                for r in righe
             ]
         )
 
@@ -818,7 +884,7 @@ class ServizioPiattaforma:
                 await self._audit(
                     conn, A_ATTIVA, "consentito", cid, actor=gp.identita_id, tipo="tenant", target=tenant_id
                 )
-                creata: datetime = (await conn.execute(_AZIENDA_CREATA, {"t": tenant_id})).scalar_one()
+                creata, versione = (await conn.execute(_AZIENDA_CREATA, {"t": tenant_id})).one()
         except IntegrityError as exc:
             vincolo = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
             if vincolo in ("tenant_code_key", "tenant_code_lower_key"):
@@ -837,6 +903,7 @@ class ServizioPiattaforma:
             name=dati.name,
             status="attivo",
             created_at=creata,
+            version=int(versione),
             first_site=SedeAttivata(
                 id=sede_id,
                 code=dati.first_site.code,
@@ -851,6 +918,81 @@ class ServizioPiattaforma:
                 temp_expires_at=scade,
             ),
         )
+
+    async def imposta_stato(
+        self, gp: SessioneGp, id_azienda: uuid.UUID, dati: RichiestaStatoAzienda, versione: int, cid: str
+    ) -> AziendaMetadati:
+        """Disattiva o riattiva un'azienda (REQ-CFG-009, DEC-61) in UNA transazione: riga bloccata, conferma
+        (codice riscritto), controllo della versione, nuovo stato, evento di stato (il database scrive anche
+        l'evento di sicurezza dell'azienda, senza l'identita del GP) e audit di piattaforma.
+
+        404 se l'azienda non esiste; 422 se la conferma non coincide; 409 uniforme se lo stato non cambierebbe
+        o la versione e vecchia. Ogni rifiuto ha il suo audit di piattaforma (in una transazione a parte, solo
+        codici). Finestra TOCTOU: nessuna fra lettura e scrittura (riga bloccata); gli effetti sugli altri
+        moduli valgono dalla richiesta successiva al commit.
+        """
+        nuovo = "attivo" if dati.active else "disattivato"
+        azione = A_RIATTIVA if dati.active else A_DISATTIVA
+        rifiuto: account.ErroreAccount | None = None
+        motivo_rifiuto = ""
+        esito: AziendaMetadati | None = None
+        async with self.engine.begin() as conn:
+            riga = (await conn.execute(_STATO_LEGGI, {"t": id_azienda})).one_or_none()
+            if riga is None:
+                rifiuto, motivo_rifiuto = account.NonTrovato("azienda_non_trovata"), "azienda_non_trovata"
+            elif _CODICE_AZIENDA(dati.confirm_code) != str(riga[0]).lower():
+                rifiuto = account.RichiestaNonValida("conferma_non_valida", campo="confirm_code")
+                motivo_rifiuto = "conferma_non_valida"
+            elif riga[2] == nuovo:
+                rifiuto, motivo_rifiuto = ConflittoAttivazione("nessun_cambio"), "nessun_cambio"
+            elif int(riga[4]) != versione:
+                rifiuto, motivo_rifiuto = ConflittoAttivazione("versione_diversa"), "versione_diversa"
+            else:
+                nuova = (
+                    await conn.execute(
+                        _STATO_IMPOSTA, {"t": id_azienda, "nuovo": nuovo, "da": riga[2], "v": versione}
+                    )
+                ).scalar_one()
+                await conn.execute(
+                    _STATO_EVENTO,
+                    {
+                        "t": id_azienda,
+                        "da": riga[2],
+                        "nuovo": nuovo,
+                        "motivo": dati.reason_code,
+                        "actor": gp.identita_id,
+                        "cid": cid if osservabilita.id_valido(cid) == cid else osservabilita.nuovo_id(),
+                    },
+                )
+                await self._audit(
+                    conn,
+                    azione,
+                    "consentito",
+                    cid,
+                    actor=gp.identita_id,
+                    motivo=dati.reason_code,
+                    tipo="tenant",
+                    target=id_azienda,
+                )
+                esito = AziendaMetadati(
+                    id=id_azienda,
+                    code=riga[0],
+                    name=riga[1],
+                    status="attivo" if dati.active else "disattivato",
+                    created_at=riga[3],
+                    version=int(nuova),
+                )
+        if rifiuto is not None or esito is None:
+            await self._audit_isolato(azione, "negato", cid, actor=gp.identita_id, motivo=motivo_rifiuto)
+            raise rifiuto or ConflittoAttivazione("nessun_cambio")
+        if self.dopo_cambio_stato is not None:
+            try:
+                await self.dopo_cambio_stato(id_azienda, dati.active)
+            except Exception as exc:
+                osservabilita.log().warning(
+                    "platform.dopo_cambio_stato_fallito", errore=exc.__class__.__name__
+                )
+        return esito
 
     async def rigenera_credenziali(
         self, gp: SessioneGp, id_azienda: uuid.UUID, cid: str
@@ -911,6 +1053,15 @@ _ERRORI_RISORSE: dict[int | str, dict[str, Any]] = {
     },
     422: _ERRORI_ACCESSO[422],
     503: _ERRORI_ACCESSO[503],
+}
+_ERRORI_STATO: dict[int | str, dict[str, Any]] = {
+    **_ERRORI_RISORSE,
+    404: {"model": errori.Problema, "description": "Azienda inesistente"},
+    409: {
+        "model": errori.Problema,
+        "description": "Conflitto uniforme: nessun cambio di stato o versione (If-Match) non piu attuale",
+    },
+    428: {"model": errori.Problema, "description": "If-Match obbligatorio"},
 }
 
 
@@ -1020,6 +1171,29 @@ def crea_router(servizio: ServizioPiattaforma | None) -> APIRouter:
         """Rigenera la password temporanea della prima Direzione (DEC-59), solo finche e in attesa e mai
         entrata. Altrimenti 409 uniforme."""
         return await servizio_o_503().rigenera_credenziali(gp, id, cid_di(request))
+
+    @router.post(
+        "/tenants/{id}/activation",
+        response_model=AziendaMetadati,
+        operation_id="platform_tenants_activation",
+        responses=_ERRORI_STATO,
+    )
+    async def stato_azienda(
+        request: Request,
+        response: Response,
+        id: uuid.UUID,
+        dati: RichiestaStatoAzienda,
+        if_match: str | None = Header(default=None),
+        gp: SessioneGp = gp_corrente,
+    ) -> AziendaMetadati:
+        """Disattiva (`active: false`) o riattiva (`active: true`) un'azienda (REQ-CFG-009). Serve
+        `If-Match` (la `version` dell'elenco), un motivo dell'elenco chiuso e la conferma (il codice
+        dell'azienda riscritto). Le sessioni e i titoli offline emessi prima della disattivazione restano
+        invalidi anche dopo la riattivazione (DEC-61). Nessun cambio o versione vecchia: 409 uniforme."""
+        versione = account.versione_da_if_match(if_match)
+        esito = await servizio_o_503().imposta_stato(gp, id, dati, versione, cid_di(request))
+        response.headers["ETag"] = f'"{esito.version}"'
+        return esito
 
     return router
 

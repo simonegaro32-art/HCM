@@ -123,7 +123,8 @@ _TITOLO = text(
     "SELECT g.id, g.scope_site_id, g.expires_at, g.revocation_version, g.revoked_at, g.revoked_reason, "
     "s.revoked_at, a.status, a.auth_revision, t.status, d.revoked_at, "
     "EXISTS (SELECT 1 FROM account_site_scope x WHERE x.tenant_id = g.tenant_id "
-    "AND x.account_id = g.account_id AND x.site_id = g.scope_site_id AND x.revoked_at IS NULL) "
+    "AND x.account_id = g.account_id AND x.site_id = g.scope_site_id AND x.revoked_at IS NULL), "
+    "s.tenant_access_revision <> t.access_revision "
     "FROM offline_grant g "
     "JOIN session s ON s.tenant_id = g.tenant_id AND s.id = g.session_id "
     "JOIN account a ON a.tenant_id = g.tenant_id AND a.id = g.account_id "
@@ -249,6 +250,9 @@ class TitoloLetto:
     tenant_status: str
     device_revoked_at: datetime | None
     site_in_scope: bool
+    # La sessione che ha emesso il titolo ha una revisione di accesso dell'azienda diversa dall'attuale:
+    # l'azienda e stata disattivata dopo l'emissione (anche se ora e di nuovo attiva, DEC-61).
+    azienda_riattivata: bool = False
 
 
 def valuta(titolo: TitoloLetto, adesso: datetime) -> tuple[Stato, str | None]:
@@ -256,7 +260,7 @@ def valuta(titolo: TitoloLetto, adesso: datetime) -> tuple[Stato, str | None]:
     if titolo.revoked_at is not None:
         return "revocato", titolo.revoked_reason
     motivo: str | None = None
-    if titolo.tenant_status != "attivo":
+    if titolo.tenant_status != "attivo" or titolo.azienda_riattivata:
         motivo = "tenant"
     elif titolo.session_revoked_at is not None:
         motivo = "session"
@@ -323,7 +327,7 @@ class ServizioTitoloOffline:
             raise account.NonTrovato("titolo_non_disponibile")
         return TitoloLetto(
             riga[0], riga[1], riga[2], int(riga[3]), riga[4], riga[5], riga[6], str(riga[7]),
-            int(riga[8]), str(riga[9]), riga[10], bool(riga[11]),
+            int(riga[8]), str(riga[9]), riga[10], bool(riga[11]), bool(riga[12]),
         )  # fmt: skip
 
     async def handshake(self, sessione: Sessione, dati: RichiestaHandshake) -> EsitoHandshake:

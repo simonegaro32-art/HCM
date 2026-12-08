@@ -42,6 +42,7 @@ from hcm_backend import (
     audit,
     autenticazione,
     blocco_legale,
+    cache,
     cancellazione_account,
     contesto,
     db,
@@ -215,6 +216,7 @@ def create_app(
         if engine_piattaforma is not None and settings.totp_chiave and settings.ticket_chiave
         else None
     )
+    cache_locale = cache.CacheLocale()  # cache selettiva locale (W-ARC-011), invalidata per azienda
     servizio_account = (
         account.ServizioAccount(engine, registro, impatti, orologio) if engine is not None else None
     )
@@ -281,6 +283,9 @@ def create_app(
                     conta = uuid.UUID(str(msg["a"])) if "a" in msg else None
                 except (KeyError, ValueError):
                     return
+                if msg.get("k") == "azienda":  # disattivazione dell'azienda (W-CFG-009): tutti i socket
+                    asyncio.run_coroutine_threadsafe(hub.revoca_azienda(t), loop)
+                    return
                 frame = realtime.FRAME_WIPE if msg.get("k") == "wipe" else realtime.FRAME_REVOCA
                 asyncio.run_coroutine_threadsafe(
                     chiudi_ws_locali(t, msg.get("s"), conta, msg.get("x"), frame), loop
@@ -301,6 +306,8 @@ def create_app(
             await engine_piattaforma.dispose()
 
     app = FastAPI(title=API_TITLE, version=__version__, lifespan=lifespan)
+    app.state.cache = cache_locale  # cache selettiva: invalidata per azienda a ogni cambio di stato
+    app.state.servizio_piattaforma = servizio_piattaforma  # per le prove, mai usato dai gestori
     app.state.engine = engine  # per le prove (conteggio delle query), mai usato dai gestori
     app.include_router(piattaforma.crea_router(servizio_piattaforma))
     app.state.posta = posta_attiva  # per le prove (casella del provider finto), mai usato dai gestori
@@ -314,6 +321,13 @@ def create_app(
         ritoccato.append(True)
         etag = {"ETag": {"description": "Versione dell'account", "schema": {"type": "string"}}}
         for percorso, operazioni in spec["paths"].items():
+            if percorso.endswith("/platform/tenants/{id}/activation"):  # W-CFG-009: stesso If-Match
+                for p in operazioni["post"].get("parameters", []):
+                    if p["in"] == "header" and p["name"] == "if-match":
+                        p["required"] = True
+                operazioni["post"]["responses"]["200"].setdefault("headers", {}).update(
+                    {"ETag": {"description": "Versione dell'azienda", "schema": {"type": "string"}}}
+                )
             if "/accounts" not in percorso:
                 continue
             for metodo, op in operazioni.items():
@@ -1612,6 +1626,27 @@ def create_app(
             except Exception as exc:
                 osservabilita.log().warning("sessione.revoca_non_diffusa", errore=exc.__class__.__name__)
 
+    async def azienda_cambiata(t: uuid.UUID, attiva: bool) -> None:
+        """Dopo il commit di una disattivazione o riattivazione (W-CFG-009): svuota le cache dell'azienda e
+        chiude TUTTI i WebSocket dell'azienda su questa replica e, col broker, sulle altre (`hcm.revoche`,
+        solo l'id opaco dell'azienda). Senza broker le altre repliche chiudono al ricontrollo periodico del
+        WebSocket (che rilegge stato e revisione dell'azienda): residuo dichiarato (DoR, W-CFG-009)."""
+        del attiva  # in entrambi i casi le connessioni aperte non valgono piu (nuova revisione di accesso)
+        cache_locale.invalida_tenant(t)
+        await hub.revoca_azienda(t)
+        if settings.broker_url:
+            try:
+                await asyncio.wait_for(
+                    asyncio.to_thread(
+                        realtime.pubblica_revoca, settings.broker_url, {"t": str(t), "k": "azienda"}
+                    ),
+                    timeout=4,
+                )
+            except Exception as exc:
+                osservabilita.log().warning("azienda.revoca_non_diffusa", errore=exc.__class__.__name__)
+
+    if servizio_piattaforma is not None:
+        servizio_piattaforma.dopo_cambio_stato = azienda_cambiata
     if servizio_sessioni is not None:
         servizio_sessioni.notifica = diffondi_revoca
     if servizio_titolo is not None:

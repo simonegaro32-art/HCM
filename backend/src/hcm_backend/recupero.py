@@ -209,8 +209,9 @@ _INVII_SCRIVI = text(
 )
 _LINK_LEGGI = text(
     "SELECT c.id, c.account_id, c.kind, c.auth_revision, c.expires_at, c.consumed_at, c.attempts, "
-    "c.email_digest, c.pending_email, a.status, a.auth_revision, a.username_normalized, a.verified_email "
-    "FROM auth_challenge c JOIN account a ON a.tenant_id = c.tenant_id AND a.id = c.account_id "
+    "c.email_digest, c.pending_email, a.status, a.auth_revision, a.username_normalized, a.verified_email, "
+    "t.status FROM auth_challenge c JOIN account a ON a.tenant_id = c.tenant_id AND a.id = c.account_id "
+    "JOIN tenant t ON t.id = c.tenant_id "
     "WHERE c.tenant_id = :t AND c.token_digest = :d FOR NO KEY UPDATE OF c, a"
 )
 _SFIDA_RECUPERO = text(
@@ -340,6 +341,7 @@ class ServizioRecupero:
             rev_acc,
             user,
             email,
+            stato_azienda,
         ) = r
         if (
             kind != tipo
@@ -348,6 +350,8 @@ class ServizioRecupero:
             or (tentativi_residui and int(tentativi) >= TENTATIVI_SFIDA)
             or int(rev_link) != int(rev_acc)
             or str(stato) != "attivo"
+            or str(stato_azienda)
+            != "attivo"  # azienda disattivata (W-CFG-009): stesso esito di un link scaduto
         ):
             return None
         if tipo == "recovery" and (

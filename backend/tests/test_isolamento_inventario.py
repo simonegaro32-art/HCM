@@ -151,7 +151,11 @@ def test_il_registro_aziende_ha_rls_e_nessuna_colonna_tenant(conn: psycopg.Conne
     # W-CFG-001 (DEC-55/56): le policy di piattaforma (lettura e inserimento, separate) sono riservate a
     # `hcm_platform` (verificato in test_piattaforma_privilegi.py); per ogni altro ruolo restano solo policy
     # di SELECT.
-    policy_gp = ("tenant_piattaforma_lettura", "tenant_piattaforma_inserimento")
+    policy_gp = (
+        "tenant_piattaforma_lettura",
+        "tenant_piattaforma_inserimento",
+        "tenant_piattaforma_aggiornamento",  # W-CFG-009: UPDATE della sola colonna `status`
+    )
     assert [p for p in pol if p[0] not in policy_gp] == [
         ("tenant_elenco", "r"),
         ("tenant_elenco_retention", "r"),
@@ -159,6 +163,7 @@ def test_il_registro_aziende_ha_rls_e_nessuna_colonna_tenant(conn: psycopg.Conne
     ], "solo SELECT: nessuna policy di scrittura"
     assert ("tenant_piattaforma_lettura", "r") in pol
     assert ("tenant_piattaforma_inserimento", "a") in pol
+    assert ("tenant_piattaforma_aggiornamento", "w") in pol
     assert not [p for p in pol if p[1] == "*"]  # nessuna policy FOR ALL
 
 
@@ -233,7 +238,13 @@ def test_manutenzione_ha_solo_i_privilegi_minimi(conn: psycopg.Connection[Any]) 
     assert conn.execute(
         "SELECT has_column_privilege('hcm_maintenance', 'tenant', 'id', 'SELECT')"
     ).fetchone() == (True,)
-    for colonna in ("code", "name", "status"):
+    # W-CFG-009 (0026): `status` e `access_revision` leggibili (relay e riconciliazione solo per le aziende
+    # attive); nessun'altra colonna del registro.
+    for colonna in ("status", "access_revision"):
+        assert conn.execute(
+            "SELECT has_column_privilege('hcm_maintenance', 'tenant', %s, 'SELECT')", (colonna,)
+        ).fetchone() == (True,), colonna
+    for colonna in ("code", "name", "creato_il", "status_changed_at"):
         assert conn.execute(
             "SELECT has_column_privilege('hcm_maintenance', 'tenant', %s, 'SELECT')", (colonna,)
         ).fetchone() == (False,), colonna

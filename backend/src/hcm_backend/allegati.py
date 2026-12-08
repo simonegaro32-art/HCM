@@ -254,6 +254,16 @@ class Allegati:
         if not valida or scade < (time.time() if ora is None else ora):
             raise LinkNonValido()
         with self._tx(tenant_id) as conn:
+            # Azienda disattivata (W-CFG-009, D7-ii): il link firmato, ancora valido per firma e scadenza, non
+            # serve piu; stesso errore di un link non valido. Finestra TOCTOU dichiarata: un download gia
+            # autorizzato prima del commit della disattivazione si completa (READ COMMITTED).
+            if (
+                conn.execute(
+                    text("SELECT status = 'attivo' FROM tenant WHERE id = :t"), {"t": tenant_id}
+                ).scalar()
+                is not True
+            ):
+                raise LinkNonValido()
             riga = conn.execute(
                 text("SELECT stato, tipo_mime FROM tec_allegato WHERE id = :id"), {"id": allegato_id}
             ).one_or_none()

@@ -111,6 +111,15 @@ def svuota_piattaforma_di_prova(owner_dsn: str) -> None:
     with psycopg.connect(owner_dsn) as c:
         if not c.execute("SELECT to_regclass('platform_identity')").fetchone()[0]:  # type: ignore[index]
             return
+        if c.execute("SELECT to_regclass('tenant_status_event')").fetchone()[0]:  # type: ignore[index]
+            # 0026 (W-CFG-009): eventi di stato (sola aggiunta) e aziende disattivate: il downgrade li rifiuta
+            c.execute("ALTER TABLE tenant_status_event DISABLE TRIGGER USER")
+            c.execute("DELETE FROM tenant_status_event")
+            c.execute("ALTER TABLE tenant_status_event ENABLE TRIGGER USER")
+            c.execute(
+                "UPDATE tenant SET status = 'attivo' "
+                "WHERE status = 'disattivato' AND id <> '00000000-0000-0000-0000-00000000fa11'"
+            )
         c.execute("ALTER TABLE platform_audit_event DISABLE TRIGGER USER")
         for tabella in (
             "platform_audit_event",

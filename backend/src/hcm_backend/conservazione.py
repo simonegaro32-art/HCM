@@ -462,7 +462,10 @@ def applica_tutte(
     """Tutte le aziende, una alla volta; il guasto di una non ferma le altre (solo la classe dell'errore)."""
     engine = create_engine(sync_url(dsn_retention), pool_pre_ping=True, hide_parameters=True)
     try:
-        return contesto.per_ogni_tenant(engine, lambda t: applica(engine, t, adesso, lotto))
+        # Anche le aziende disattivate (W-CFG-009, D7-ii): conservazione e anonimizzazione non si fermano.
+        return contesto.per_ogni_tenant(
+            engine, lambda t: applica(engine, t, adesso, lotto), solo_attivi=False
+        )
     finally:
         engine.dispose()
 

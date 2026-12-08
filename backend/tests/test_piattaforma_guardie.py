@@ -36,10 +36,17 @@ TABELLE_PIATTAFORMA = {
     "platform_session",
     "platform_throttle",
     "platform_audit_event",
+    "tenant_status_event",  # W-CFG-009 (DEC-61): eventi di stato dell'azienda, registro di piattaforma
 }
 LETTURA = TABELLE_PIATTAFORMA | {"tenant"}  # FROM / JOIN
 SCRITTURA = TABELLE_PIATTAFORMA | {"tenant"} | INSERIMENTI_INIZIALI  # INSERT INTO
 AGGIORNAMENTO = {"platform_totp", "platform_session", "platform_throttle"}  # UPDATE
+# W-CFG-009 (DEC-61): l'UNICO UPDATE di `tenant` ammesso al GP e questo, cioe la colonna `status` con stato e
+# revisione attesi (controllo di concorrenza): nessun altro campo, nessuna condizione diversa.
+UPDATE_TENANT_AMMESSO = re.compile(
+    r"\s*UPDATE tenant SET status = :nuovo WHERE id = :t AND status = :da AND access_revision = :v "
+    r"RETURNING access_revision\s*"
+)
 _SQL = re.compile(r"\b(FROM|JOIN|INTO|UPDATE|TABLE)\s+([a-z_]+)", re.IGNORECASE)
 
 
@@ -120,6 +127,10 @@ def violazioni_sql(testo: str) -> list[str]:
         sql = re.sub(r"FOR (NO KEY )?UPDATE( OF \w+)?", "", arg.value)  # il blocco di riga non e un UPDATE
         for verbo, tabella in _SQL.findall(sql):
             v = verbo.upper()
+            if v == "UPDATE" and tabella.lower() == "tenant":
+                if not UPDATE_TENANT_AMMESSO.fullmatch(sql):
+                    trovate.append("UPDATE tenant fuori dalla forma ammessa")
+                continue
             ammesse = {
                 "FROM": LETTURA,
                 "JOIN": LETTURA,
@@ -166,6 +177,11 @@ def test_il_modulo_di_piattaforma_non_nomina_tabelle_d_azienda_fuori_dagli_inser
         'text("SELECT 1 FROM site")',
         'text("SELECT password_hash FROM credential")',
         'text("UPDATE tenant SET status = 1")',
+        'text("UPDATE tenant SET name = :n WHERE id = :t")',
+        # lo stato senza i controlli di concorrenza, o con colonne in piu, non e la forma ammessa
+        'text("UPDATE tenant SET status = :nuovo WHERE id = :t")',
+        'text("UPDATE tenant SET status = :nuovo, name = :n WHERE id = :t AND status = :da AND '
+        'access_revision = :v RETURNING access_revision")',
         'text("UPDATE credential SET must_change = false")',  # solo INSERT iniziale ammesso su `credential`
         'text("INSERT INTO session (a) VALUES (1)")',
         'text("SELECT 1 FROM security_audit_event")',
@@ -216,11 +232,16 @@ def test_le_rotte_di_piattaforma_hanno_percorso_neutro_e_nessun_campo_d_azienda(
         ("post", "/api/v1/platform/tenants"),
         ("get", "/api/v1/platform/tenants"),
         ("post", "/api/v1/platform/tenants/{id}/initial-credentials"),
+        ("post", "/api/v1/platform/tenants/{id}/activation"),  # W-CFG-009
     }
     for metodo, percorso, op in ops:
         assert op["operationId"].startswith("platform_"), percorso
         for p in op.get("parameters", []):
             assert not NOME_TENANT.search(p["name"]), (percorso, p["name"])
+            if percorso.endswith("/activation") and p["in"] == "header":
+                # W-CFG-009: l'unica eccezione e il controllo di concorrenza `If-Match` di questa rotta
+                assert p["name"] == "if-match" and p["required"] is True, (metodo, percorso, p)
+                continue
             assert p["in"] == "path" and p["name"] == "id", (
                 metodo,
                 percorso,

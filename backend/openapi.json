@@ -287,6 +287,10 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -295,6 +299,7 @@
           "name",
           "status",
           "created_at",
+          "version",
           "first_site",
           "first_director"
         ],
@@ -329,6 +334,10 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
@@ -336,7 +345,8 @@
           "code",
           "name",
           "status",
-          "created_at"
+          "created_at",
+          "version"
         ],
         "title": "AziendaMetadati",
         "type": "object"
@@ -2711,6 +2721,53 @@
           "timezone"
         ],
         "title": "RichiestaSedeIniziale",
+        "type": "object"
+      },
+      "RichiestaStatoAzienda": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST /api/v1/platform/tenants/{id}/activation`: lo stato voluto, il motivo (elenco chiuso,\ndiverso per disattivare e per riattivare) e la conferma esplicita (il codice dell'azienda riscritto).",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "confirm_code": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Confirm Code",
+            "type": "string"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "richiesta_cliente",
+                  "fine_rapporto",
+                  "sospetta_compromissione",
+                  "inadempimento_contrattuale",
+                  "altro_motivo_documentato"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "richiesta_cliente",
+                  "rapporto_ripreso",
+                  "compromissione_risolta",
+                  "disattivazione_errata"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Reason Code"
+          }
+        },
+        "required": [
+          "active",
+          "reason_code",
+          "confirm_code"
+        ],
+        "title": "RichiestaStatoAzienda",
         "type": "object"
       },
       "RichiestaTotp": {
@@ -5908,6 +5965,134 @@
           }
         },
         "summary": "Attiva",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/api/v1/platform/tenants/{id}/activation": {
+      "post": {
+        "description": "Disattiva (`active: false`) o riattiva (`active: true`) un'azienda (REQ-CFG-009). Serve\n`If-Match` (la `version` dell'elenco), un motivo dell'elenco chiuso e la conferma (il codice\ndell'azienda riscritto). Le sessioni e i titoli offline emessi prima della disattivazione restano\ninvalidi anche dopo la riattivazione (DEC-61). Nessun cambio o versione vecchia: 409 uniforme.",
+        "operationId": "platform_tenants_activation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaStatoAzienda"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AziendaMetadati"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'azienda",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali, sfida o ticket non validi (risposta uniforme)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Azienda inesistente"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto uniforme: nessun cambio di stato o versione (If-Match) non piu attuale"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Gestore piattaforma non configurato"
+          }
+        },
+        "summary": "Stato Azienda",
         "tags": [
           "platform"
         ]
