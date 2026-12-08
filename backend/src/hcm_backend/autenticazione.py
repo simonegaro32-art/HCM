@@ -352,8 +352,9 @@ _TOTP_RICIFRA = text("SELECT auth_totp_ricifra(:a, :s, :v)")
 _TOTP_ELIMINA = text("SELECT auth_totp_elimina(:a)")
 _SFIDA_LEGGI = text(
     "SELECT c.id, c.account_id, c.kind, c.auth_revision, c.expires_at, c.consumed_at, c.attempts, "
-    "a.status, a.auth_revision, a.username_normalized FROM auth_challenge c "
+    "a.status, a.auth_revision, a.username_normalized, t.status FROM auth_challenge c "
     "JOIN account a ON a.tenant_id = c.tenant_id AND a.id = c.account_id "
+    "JOIN tenant t ON t.id = c.tenant_id "  # azienda disattivata dopo l'apertura della sfida (W-CFG-009)
     "WHERE c.tenant_id = :t AND c.token_digest = :d FOR NO KEY UPDATE OF c, a"
 )
 SFIDA_TENTATIVO = text("UPDATE auth_challenge SET attempts = attempts + 1 WHERE tenant_id = :t AND id = :id")
@@ -790,7 +791,19 @@ class ServizioAutenticazione:
         r = (await conn.execute(_SFIDA_LEGGI, {"t": tenant_id, "d": digest})).one_or_none()
         if r is None:
             return None
-        sid, aid, kind, rev_sfida, scade, consumata, tentativi, stato, rev_account, username = r
+        (
+            sid,
+            aid,
+            kind,
+            rev_sfida,
+            scade,
+            consumata,
+            tentativi,
+            stato,
+            rev_account,
+            username,
+            stato_azienda,
+        ) = r
         if (
             kind != tipo
             or consumata is not None
@@ -798,6 +811,7 @@ class ServizioAutenticazione:
             or (tentativi_residui and int(tentativi) >= TENTATIVI_SFIDA)
             or int(rev_sfida) != int(rev_account)
             or str(stato) not in stati
+            or str(stato_azienda) != "attivo"  # stesso esito di una sfida scaduta (401 uniforme con audit)
         ):
             return None
         return _Riga(sid, aid, int(rev_account), str(username), str(stato))

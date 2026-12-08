@@ -261,6 +261,20 @@ def create_app(
 
     osservabilita.configura("api")
 
+    def revoca_ricevuta(msg: dict[str, Any], loop: asyncio.AbstractEventLoop) -> None:
+        """Messaggio dello scambio di revoca (`hcm.revoche`) ricevuto da un'altra replica."""
+        try:
+            t = uuid.UUID(str(msg["t"]))
+            conta = uuid.UUID(str(msg["a"])) if "a" in msg else None
+        except (KeyError, ValueError):
+            return
+        if msg.get("k") == "azienda":  # disattivazione dell'azienda (W-CFG-009): cache e tutti i socket
+            cache_locale.invalida_tenant(t)  # la cache e per replica: svuotarla qui, non solo dove e arrivata
+            asyncio.run_coroutine_threadsafe(hub.revoca_azienda(t), loop)
+            return
+        frame = realtime.FRAME_WIPE if msg.get("k") == "wipe" else realtime.FRAME_REVOCA
+        asyncio.run_coroutine_threadsafe(chiudi_ws_locali(t, msg.get("s"), conta, msg.get("x"), frame), loop)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         porta = os.environ.get("HCM_METRICS_PORT")
@@ -278,18 +292,7 @@ def create_app(
             ricevitore.start()
 
             def revocato(msg: dict[str, Any]) -> None:
-                try:
-                    t = uuid.UUID(str(msg["t"]))
-                    conta = uuid.UUID(str(msg["a"])) if "a" in msg else None
-                except (KeyError, ValueError):
-                    return
-                if msg.get("k") == "azienda":  # disattivazione dell'azienda (W-CFG-009): tutti i socket
-                    asyncio.run_coroutine_threadsafe(hub.revoca_azienda(t), loop)
-                    return
-                frame = realtime.FRAME_WIPE if msg.get("k") == "wipe" else realtime.FRAME_REVOCA
-                asyncio.run_coroutine_threadsafe(
-                    chiudi_ws_locali(t, msg.get("s"), conta, msg.get("x"), frame), loop
-                )
+                revoca_ricevuta(msg, loop)
 
             ricevitore_revoche = realtime.Ricevitore(settings.broker_url, revocato, realtime.SCAMBIO_REVOCHE)
             ricevitore_revoche.start()
@@ -306,6 +309,7 @@ def create_app(
             await engine_piattaforma.dispose()
 
     app = FastAPI(title=API_TITLE, version=__version__, lifespan=lifespan)
+    app.state.revoca_ricevuta = revoca_ricevuta  # per le prove (il broker non serve)
     app.state.cache = cache_locale  # cache selettiva: invalidata per azienda a ogni cambio di stato
     app.state.servizio_piattaforma = servizio_piattaforma  # per le prove, mai usato dai gestori
     app.state.engine = engine  # per le prove (conteggio delle query), mai usato dai gestori

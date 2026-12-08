@@ -25,10 +25,14 @@ Audit dell'azienda (D7-iii): il trigger `tenant_status_event_audit_azienda` (INV
 SECURITY DEFINER) scrive nel registro di sicurezza dell'azienda l'evento `actor_kind = 'piattaforma'`,
 `platform.tenant_deactivated` o `platform.tenant_reactivated`, SENZA l'identita del GP (`actor_ref` NULL),
 nella stessa transazione, impostando il contesto RLS SOLO dentro il trigger e ripristinandolo. Il codice
-del GP non imposta alcun contesto per aziende esistenti (le guardie DEC-56 restano invariate). Per
-consentirlo, `piattaforma_solo_azienda_nuova` ammette sulla sola `security_audit_event` i due codici sopra
-quando lo stato dell'azienda e cambiato nella stessa transazione ed e coerente col codice; ogni altra
-scrittura del GP su aziende esistenti resta rifiutata (42501).
+del GP non imposta alcun contesto per aziende esistenti (le guardie DEC-56 restano invariate). Il
+`correlation_id` dell'evento d'azienda e l'id dell'evento di stato (generato dal database): nessun
+legame con il testo della richiesta del GP ne con `platform_audit_event`. Per consentirlo,
+`piattaforma_solo_azienda_nuova` ammette sulla sola `security_audit_event` SOLO l'INSERT annidato nel
+trigger di audit (`pg_trigger_depth() >= 2`: l'INSERT diretto del GP e a profondita 1 e resta rifiutato
+anche con codice coerente), nella forma esatta (tipo, oggetto, bersaglio = azienda, nessun account ne sede,
+attore verificato, nessun motivo) e legato all'evento di stato del cambio nella stessa transazione, con
+stato coerente col codice; ogni altra scrittura del GP su aziende esistenti resta rifiutata (42501).
 
 Privilegi:
 - `hcm_platform`: UPDATE della sola colonna `status` di `tenant` con una policy FOR UPDATE dedicata (come le
@@ -97,9 +101,23 @@ def _corpo_provisioning(con_stato: bool) -> str:
     eccezione = (
         f"""
                 IF TG_TABLE_NAME <> 'security_audit_event' THEN{rifiuto}
-                -- ELSIF: `NEW.action_code` c'e solo su `security_audit_event` (valutato solo se ci si arriva)
-                ELSIF NOT EXISTS (
+                -- ELSIF: i campi dell'evento di sicurezza ci sono solo su `security_audit_event` (valutati
+                -- solo se ci si arriva). Solo l'INSERT del trigger di audit (annidato: profondita >= 2, mai
+                -- l'INSERT diretto del GP, che e a profondita 1), nella forma esatta e legato all'evento di
+                -- stato del cambio (suo id come correlation_id): un evento per cambio, mai altro.
+                ELSIF pg_trigger_depth() < 2
+                  OR NEW.actor_kind <> 'piattaforma' OR NEW.actor_ref IS NOT NULL
+                  OR NEW.attore_verificato IS NOT TRUE OR NEW.outcome <> 'consentito'
+                  OR NEW.reason_code IS NOT NULL OR NEW.client_kind IS NOT NULL
+                  OR NEW.object_code IS DISTINCT FROM 'piattaforma.stato'
+                  OR NEW.target_type IS DISTINCT FROM 'tenant'
+                  OR NEW.target_ref IS DISTINCT FROM NEW.tenant_id
+                  OR NEW.subject_account_ref IS NOT NULL OR NEW.scope_site_id IS NOT NULL
+                  OR NOT EXISTS (
                     SELECT 1 FROM public.tenant t
+                    JOIN public.tenant_status_event e
+                      ON e.tenant_ref = t.id AND e.access_revision = t.access_revision
+                     AND e.to_status = t.status AND e.id::text = NEW.correlation_id
                     WHERE t.id = NEW.tenant_id AND t.xmin = pg_current_xact_id()::xid
                       AND t.status_changed_at = now()
                       AND ((NEW.action_code = 'platform.tenant_deactivated' AND t.status = 'disattivato')
@@ -261,7 +279,7 @@ def upgrade() -> None:
             VALUES (NEW.tenant_ref, 'piattaforma', true,
                     CASE NEW.to_status WHEN 'disattivato' THEN 'platform.tenant_deactivated'
                                        ELSE 'platform.tenant_reactivated' END,
-                    'consentito', 'piattaforma.stato', 'tenant', NEW.tenant_ref, NEW.correlation_id);
+                    'consentito', 'piattaforma.stato', 'tenant', NEW.tenant_ref, NEW.id::text);
             PERFORM set_config('hcm.tenant_id', COALESCE(v_prec, ''), true);
             RETURN NULL;
         END

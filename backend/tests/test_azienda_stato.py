@@ -320,6 +320,84 @@ def test_ogni_esito_ha_il_suo_audit_di_piattaforma_solo_con_codici(mondo: Mondo,
     ]  # i rifiuti non scrivono eventi
 
 
+def test_428_e_422_di_validazione_hanno_il_loro_audit_e_nessun_effetto(mondo: Mondo, gp: Gp) -> None:
+    s = mondo.azienda()
+    t = mondo.sessione(gp)["ticket"]
+    assert mondo.attivazione(t, s.az.id, attiva=False, codice=s.codice, versione=None).status_code == 428
+    assert mondo.attivazione(t, s.az.id, attiva=True, codice=s.codice, versione="*").status_code == 428
+    url = f"/api/v1/platform/tenants/{s.az.id}/activation"
+    for corpo in (
+        {"active": "si"},
+        {"active": True, "reason_code": "fine_rapporto", "confirm_code": s.codice},
+    ):
+        r = mondo.client.post(url, headers={**mondo.intest(t), "If-Match": '"1"'}, json=corpo)
+        assert r.status_code == 422
+    # senza ticket (401) e senza identificazione non c'e nessun attore: nessun audit
+    assert mondo.client.post(url, headers={"If-Match": '"1"'}, json={"active": "si"}).status_code == 401
+    with psycopg.connect(mondo.owner) as c:
+        righe = c.execute(
+            "SELECT action_code, outcome, reason_code, target_ref FROM platform_audit_event "
+            "WHERE actor_ref = %s AND action_code LIKE 'platform.tenant_%%' ORDER BY occurred_at, id",
+            (gp.id,),
+        ).fetchall()
+    assert righe == [
+        ("platform.tenant_deactivate", "negato", "if_match_mancante", None),
+        ("platform.tenant_reactivate", "negato", "if_match_mancante", None),
+        ("platform.tenant_status_change", "negato", "richiesta_non_valida", None),
+        ("platform.tenant_status_change", "negato", "richiesta_non_valida", None),
+    ]
+    assert mondo.stato(s.az) == ("attivo", 1)
+
+
+def test_il_correlation_id_dell_evento_d_azienda_non_viene_dalla_richiesta_del_gp(
+    mondo: Mondo, gp: Gp
+) -> None:
+    s = mondo.azienda()
+    t = mondo.sessione(gp)["ticket"]
+    scelto = "cid-scelto-dal-client-1"
+    r = mondo.client.post(
+        f"/api/v1/platform/tenants/{s.az.id}/activation",
+        headers={**mondo.intest(t), "If-Match": '"1"', "X-Correlation-ID": scelto},
+        json={"active": False, "reason_code": "richiesta_cliente", "confirm_code": s.codice},
+    )
+    assert r.status_code == 200
+    with psycopg.connect(mondo.owner) as c:
+        evento = c.execute(
+            "SELECT id::text FROM tenant_status_event WHERE tenant_ref = %s", (s.az.id,)
+        ).fetchone()
+        piattaforma = c.execute(
+            "SELECT correlation_id FROM platform_audit_event "
+            "WHERE action_code = 'platform.tenant_deactivate' AND target_ref = %s",
+            (s.az.id,),
+        ).fetchone()
+    assert evento is not None and piattaforma == (scelto,)
+    azienda = mondo.sql(
+        s.az, "SELECT correlation_id FROM security_audit_event WHERE actor_kind = 'piattaforma'"
+    )
+    assert azienda == [(evento[0],)] and scelto not in azienda[0][0]
+
+
+def test_il_ricevitore_della_revoca_d_azienda_svuota_anche_la_cache_locale(mondo: Mondo) -> None:
+    """Un'altra replica ha cambiato lo stato: qui si chiudono i socket E si svuota la cache dell'azienda."""
+    a, b = mondo.azienda(), mondo.azienda()
+    cache = mondo.app.state.cache
+    for s in (a, b):
+        assert asyncio.run(cache.leggi(s.az.id, "disponibilita", "k", _valore)) == "valore"
+    loop = asyncio.new_event_loop()
+    filo = threading.Thread(target=loop.run_forever)
+    filo.start()
+    try:
+        mondo.app.state.revoca_ricevuta({"t": str(a.az.id), "k": "azienda"}, loop)
+        mondo.app.state.revoca_ricevuta({"t": "non-un-uuid", "k": "azienda"}, loop)  # ignorato
+        asyncio.run_coroutine_threadsafe(asyncio.sleep(0.1), loop).result(timeout=5)  # la chiusura dei socket
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        filo.join()
+        loop.close()
+    assert asyncio.run(cache.leggi(a.az.id, "disponibilita", "k", _altro)) == "altro", "A svuotata"
+    assert asyncio.run(cache.leggi(b.az.id, "disponibilita", "k", _altro)) == "valore", "B intatta"
+
+
 def test_due_richieste_concorrenti_con_la_stessa_versione_ne_passa_una(mondo: Mondo, gp: Gp) -> None:
     s = mondo.azienda()
     sessione = mondo.sessione(gp)
@@ -629,6 +707,69 @@ def test_con_l_azienda_disattivata_nessuna_sessione_nasce_nemmeno_nella_finestra
     prima = mondo.sql(s.az, "SELECT count(*) FROM session")
     assert esegui(app_dsn, emetti) == "rifiutata"
     assert mondo.sql(s.az, "SELECT count(*) FROM session") == prima
+
+
+def test_sfide_aperte_prima_della_disattivazione_non_valgono_dopo_401_uniforme_con_audit(
+    mondo: Mondo, gp: Gp
+) -> None:
+    """TOTP e cambio password iniziale: l'azienda si disattiva DOPO l'apertura della sfida."""
+    import base64
+
+    from hcm_backend import totp as modulo_totp
+
+    s = mondo.azienda()
+    nuovo_id, nuovo_nome = utente(mondo.owner, s.az, ruolo="operatore", temporanea=True)
+    # sfida di cambio password iniziale (credenziale temporanea) e sfida TOTP (secondo fattore attivo)
+    cambio = mondo.entra(s.az, nuovo_nome)
+    assert cambio.json()["status"] == "password_change_required", cambio.text
+    sess = mondo.accedi(s.az, s.d_nome)
+    h = mondo.intest(sess["ticket"])
+    config = mondo.client.post("/api/v1/me/totp/setup", headers=h).json()
+    segreto = base64.b32decode(config["secret"] + "=" * (-len(config["secret"]) % 8))
+    mondo.avanza(seconds=61)
+    attivato = mondo.client.post(
+        "/api/v1/me/totp/activate",
+        headers=h,
+        json={"current_password": PWD, "code": modulo_totp.codice(segreto, mondo.orologio())},
+    )
+    assert attivato.status_code == 200, attivato.text
+    mondo.avanza(seconds=61)
+    totp_sfida = mondo.entra(s.az, s.d_nome)
+    assert totp_sfida.json()["status"] == "totp_required", totp_sfida.text
+    mondo.avanza(seconds=61)
+    codice_giusto = modulo_totp.codice(segreto, mondo.orologio())
+    # positivo di controllo: una seconda sfida, con l'azienda attiva, si completa
+    mondo.avanza(seconds=61)
+    nuova_sfida = mondo.entra(s.az, s.d_nome)
+    mondo.avanza(seconds=61)
+    ok = mondo.client.post(
+        "/api/v1/auth/totp/verify",
+        json={
+            "challenge": nuova_sfida.json()["challenge"],
+            "code": modulo_totp.codice(segreto, mondo.orologio()),
+        },
+    )
+    assert ok.status_code == 200 and ok.json()["ticket"], ok.text
+    # la disattivazione arriva dopo l'apertura delle sfide
+    t = mondo.sessione(gp)["ticket"]
+    assert mondo.attivazione(t, s.az.id, attiva=False, codice=s.codice, versione=1).status_code == 200
+    mondo.avanza(seconds=61)
+    totp_r = mondo.client.post(
+        "/api/v1/auth/totp/verify", json={"challenge": totp_sfida.json()["challenge"], "code": codice_giusto}
+    )
+    cambio_r = mondo.client.post(
+        "/api/v1/auth/password/initial-change",
+        json={"challenge": cambio.json()["challenge"], "new_password": "Nuova-Password-Sintetica-77!x"},
+    )
+    assert totp_r.status_code == cambio_r.status_code == 401
+    assert totp_r.json()["code"] == cambio_r.json()["code"]  # stesso corpo di ogni rifiuto di sfida
+    # nessun effetto: la password temporanea non e cambiata; ogni rifiuto ha il suo audit
+    assert mondo.sql(s.az, "SELECT must_change FROM credential WHERE account_id = %s", nuovo_id) == [(True,)]
+    righe = mondo.sql(
+        s.az,
+        "SELECT action_code, outcome FROM security_audit_event WHERE outcome = 'negato' ORDER BY action_code",
+    )
+    assert righe == [("auth.password_initial_change", "negato"), ("auth.totp_verify", "negato")]
 
 
 def test_la_sessione_emessa_prima_non_rivive_nemmeno_se_il_cambio_di_stato_non_passa_dal_gp(

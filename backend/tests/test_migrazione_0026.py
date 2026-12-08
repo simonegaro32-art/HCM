@@ -400,6 +400,52 @@ def test_l_unica_scrittura_ammessa_su_un_azienda_esistente_e_l_evento_coerente_c
         c.execute("SELECT count(*) FROM security_audit_event")
 
 
+def test_l_insert_diretto_del_gp_nell_audit_dell_azienda_e_rifiutato_anche_dopo_un_cambio_reale(
+    schema: str, platform_dsn: str, gp: Gp
+) -> None:
+    """Solo l'INSERT annidato nel trigger di audit passa: mai l'INSERT diretto, nemmeno coerente o doppio."""
+    az = azienda_nuova(schema)
+    rifiuto = psycopg.errors.InsufficientPrivilege
+    forma = (
+        "INSERT INTO security_audit_event (tenant_id, actor_kind, attore_verificato, action_code, outcome, "
+        "object_code, target_type, target_ref, subject_account_ref, scope_site_id, correlation_id) "
+        "VALUES (%s, 'piattaforma', true, 'platform.tenant_deactivated', 'consentito', 'piattaforma.stato', "
+        "'tenant', %s, %s, %s, %s)"
+    )
+    with psycopg.connect(platform_dsn) as c:
+        cambia_come_gp(c, az.id, gp)  # il database scrive il suo evento (profondita 2)
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        evento = c.execute(
+            "SELECT id::text FROM tenant_status_event WHERE tenant_ref = %s", (az.id,)
+        ).fetchone()
+        assert evento is not None
+        tentativi: list[tuple[Any, ...]] = [
+            (az.id, az.id, None, None, evento[0]),  # forma esatta, correlazione dell'evento: duplicato
+            (az.id, az.id, None, None, "cid-12345678"),  # correlazione scelta dal client
+            (az.id, az.id, uuid.uuid4(), None, evento[0]),  # con un account
+            (az.id, az.id, None, uuid.uuid4(), evento[0]),  # con una sede
+        ]
+        for t in tentativi:
+            c.execute("SAVEPOINT s")
+            with pytest.raises(rifiuto, match="solo nella transazione"):
+                c.execute(forma, t)
+            c.execute("ROLLBACK TO SAVEPOINT s")
+        # il codice coerente con il cambio, senza altro: sempre l'INSERT diretto
+        c.execute("SAVEPOINT s")
+        with pytest.raises(rifiuto, match="solo nella transazione"):
+            c.execute(EVENTO_SICUREZZA, (az.id, "platform.tenant_deactivated"))
+        c.execute("ROLLBACK TO SAVEPOINT s")
+        c.commit()
+    # un solo evento d'azienda, quello del trigger: correlation_id = id dell'evento di stato
+    with psycopg.connect(schema) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        righe = c.execute(
+            "SELECT action_code, correlation_id FROM security_audit_event WHERE actor_kind = 'piattaforma'"
+        ).fetchall()
+        eid = c.execute("SELECT id::text FROM tenant_status_event WHERE tenant_ref = %s", (az.id,)).fetchone()
+    assert eid is not None and righe == [("platform.tenant_deactivated", eid[0])]
+
+
 def test_nessuno_altro_scrive_eventi_di_stato_o_li_legge(
     schema: str, app_dsn: str, maint_dsn: str, retention_dsn: str, platform_dsn: str
 ) -> None:

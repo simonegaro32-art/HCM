@@ -54,12 +54,14 @@ import sys
 import unicodedata
 import uuid
 import zoneinfo
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, get_args
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -90,6 +92,8 @@ A_ELENCO = "platform.tenant_list"
 A_CREDENZIALI = "platform.credential_regenerate"
 A_DISATTIVA = "platform.tenant_deactivate"
 A_RIATTIVA = "platform.tenant_reactivate"
+OP_STATO = "platform_tenants_activation"
+A_STATO_NON_VALIDO = "platform.tenant_status_change"  # richiesta di cambio stato respinta prima del corpo
 A_SICUREZZA_ATTIVAZIONE = "platform.tenant_provisioned"  # evento nel registro dell'azienda (DEC-56)
 MOTIVO_ATTIVAZIONE = "attivazione_piattaforma"
 
@@ -994,6 +998,11 @@ class ServizioPiattaforma:
                 )
         return esito
 
+    async def audit_rifiuto_stato(self, gp: SessioneGp, azione: str, motivo: str, cid: str) -> None:
+        """Audit di piattaforma di un rifiuto della rotta di attivazione prima del servizio (If-Match mancante
+        o illeggibile, richiesta non valida): solo codici, nessun bersaglio (il percorso non e verificato)."""
+        await self._audit_isolato(azione, "negato", cid, actor=gp.identita_id, motivo=motivo)
+
     async def rigenera_credenziali(
         self, gp: SessioneGp, id_azienda: uuid.UUID, cid: str
     ) -> CredenzialiIniziali:
@@ -1071,7 +1080,29 @@ def _origine(request: Request) -> str:
 
 def crea_router(servizio: ServizioPiattaforma | None) -> APIRouter:
     """Rotte `/api/v1/platform/*`. Senza servizio (database o chiavi non configurati) rispondono 503."""
-    router = APIRouter(prefix="/api/v1/platform", tags=["platform"])
+
+    class RottaConAudit(APIRoute):
+        """Sulla sola rotta di attivazione: una richiesta non valida (422, dopo l'identificazione del GP) ha
+        il suo audit di piattaforma `negato`, come ogni altro rifiuto della rotta. Senza GP identificato
+        (401) non c'e nulla da registrare. Un errore del registro non cambia l'esito."""
+
+        def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+            originale = super().get_route_handler()
+
+            async def gestore(request: Request) -> Response:
+                try:
+                    return await originale(request)
+                except RequestValidationError:
+                    gp = getattr(request.state, "gp_verificato", None)
+                    if servizio is not None and gp is not None and self.operation_id == OP_STATO:
+                        await servizio.audit_rifiuto_stato(
+                            gp, A_STATO_NON_VALIDO, "richiesta_non_valida", errori.correlation_id(request)
+                        )
+                    raise
+
+            return gestore
+
+    router = APIRouter(prefix="/api/v1/platform", tags=["platform"], route_class=RottaConAudit)
 
     def servizio_o_503() -> ServizioPiattaforma:
         if servizio is None:
@@ -1089,6 +1120,7 @@ def crea_router(servizio: ServizioPiattaforma | None) -> APIRouter:
         gp = await s.identifica(ticket) if ticket else None
         if gp is None:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED)
+        request.state.gp_verificato = gp  # per l'audit di una validazione fallita (rotta di attivazione)
         return gp
 
     gp_corrente = Depends(identita_gp)
@@ -1175,7 +1207,7 @@ def crea_router(servizio: ServizioPiattaforma | None) -> APIRouter:
     @router.post(
         "/tenants/{id}/activation",
         response_model=AziendaMetadati,
-        operation_id="platform_tenants_activation",
+        operation_id=OP_STATO,
         responses=_ERRORI_STATO,
     )
     async def stato_azienda(
@@ -1190,8 +1222,15 @@ def crea_router(servizio: ServizioPiattaforma | None) -> APIRouter:
         `If-Match` (la `version` dell'elenco), un motivo dell'elenco chiuso e la conferma (il codice
         dell'azienda riscritto). Le sessioni e i titoli offline emessi prima della disattivazione restano
         invalidi anche dopo la riattivazione (DEC-61). Nessun cambio o versione vecchia: 409 uniforme."""
-        versione = account.versione_da_if_match(if_match)
-        esito = await servizio_o_503().imposta_stato(gp, id, dati, versione, cid_di(request))
+        s = servizio_o_503()
+        try:
+            versione = account.versione_da_if_match(if_match)
+        except account.ErroreAccount:  # 428: If-Match mancante o illeggibile, con il suo audit
+            await s.audit_rifiuto_stato(
+                gp, A_RIATTIVA if dati.active else A_DISATTIVA, "if_match_mancante", cid_di(request)
+            )
+            raise
+        esito = await s.imposta_stato(gp, id, dati, versione, cid_di(request))
         response.headers["ETag"] = f'"{esito.version}"'
         return esito
 
