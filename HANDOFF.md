@@ -1,35 +1,35 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-07 (Roma), sessione cloud Claude Code (M03: W-SEC-007 server e DEC-46 unite, parte app in PR).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…51). Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-08 (Roma), sessione cloud Claude Code (M03 chiusa: G-M03 firmato il 2026-12-08).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…54). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-SEC-011             # ondata 6 di M03 (quarto pacchetto)
+work_key: G-M03                 # gate di M03; prossima milestone M04 (configurazione aziendale)
 milestone: M03
-baseline_commit: 2d315af     # main dopo PR #84 (W-SEC-007 parte 2 server)
-branch: w-his-003   # commit locale, nessun push (base 954f7bd, contiene W-SEC-008)
-pr: da aprire
-requirements: [REQ-HIS-003]
-acceptance: [CA-HIS-003-01]
-implementation_state: IN_REVIEW   # W-HIS-003 (W-SEC-008 e W-SEC-012 sul ramo base, da unire)
-verification_state: NOT_RUN     # locale: pytest backend PASS (numeri in docs/m03/pacchetti/W-HIS-003.md), ruff, mypy; TV non applicabile (CA-HIS-003-01 coperto da pytest); revisione indipendente (DEC-26) non eseguita; manca ci-ok
-changed_files: [backend/src/hcm_backend/{blocco_legale,main,permessi}.py, backend/src/hcm_backend/migrations/versions/0022_blocco_legale_rotte.py, backend/tests/{test_blocco_legale_api,test_migrazione_0022}.py, backend/tests (testa migrazione 0021 -> 0022; test_migrazione_0021 per il runtime su legal_hold), backend/openapi.json, packages/api-types/schema.d.ts, docs/m03/README.md, HANDOFF.md]
+baseline_commit: 5e423e0        # main dopo PR #94 (DEC-52/53/54)
+branch: claude/project-thread-20xlia
+pr: "#94 DEC-52/53/54; PR del report G-M03"
+requirements: []
+acceptance: []
+implementation_state: IMPLEMENTED   # tutti i 22 W di M03 (indice docs/m03/README.md)
+verification_state: PASS            # G-M03 PASS con residui, firmato dal titolare il 2026-12-08 (docs/m03/G-M03_Report_Gate.md)
+changed_files: [docs/m03/G-M03_Report_Gate.md, docs/m03/README.md, HANDOFF.md]
 checks:
-  executed: ["W-HIS-003: pytest backend, ruff, mypy, harness, rls, check_baseline, openapi --check, tsc (esiti in docs/m03/pacchetti/W-HIS-003.md)"]
-  not_run: [ci-ok su W-SEC-008 e W-SEC-012, revisione indipendente W-SEC-008, validazione legale delle regole (TBD-13), test con broker, prova reale di Keystore/biometria/root (TBD-23), staging (DEC-17)]
+  executed: ["CI ci-ok verde su ogni PR di M03 (#54-#94)", "suite backend locale 1329+ PASS"]
+  not_run: [L13 UAT account col titolare, L07 hub su browser (DEC-16), telefono Android fisico (TBD-23), test con broker in locale, staging (DEC-17)]
   failed: []
-blocking_tbd: []   # TBD-11/12/13 non bloccanti; valori provvisori H1-H8 in docs/m03/pacchetti/W-HIS-001.md
-open_decisions: ["W-HIS-001: valori provvisori H1-H8 (solo visite rettificabili, una rettifica per evento, chiave PER-027) da confermare", "W-SEC-005: valori provvisori (link 30 min, 3 invii/ora, TOTP richiesto nel recupero) in docs/m03/pacchetti/W-SEC-005.md", "W-SEC-006: un deny su account.*.gestire toglie anche la chiusura delle sessioni? (scheda 2026-12-06)", "W-SEC-009: valori provvisori D2-D8 in docs/m03/pacchetti/W-SEC-009.md da confermare prima del PASS", "W-HUB-016: scelte provvisorie U1-U7 in docs/m03/pacchetti/W-HUB-016.md (sede nel percorso + contesto di sessione, solo D/A, ultima sede non ricordata)"]
+blocking_tbd: []   # TBD-12/13 (validazione legale) e TBD-23/25 restano al titolare, non bloccanti per M04
+open_decisions: []
 residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (verificato 2026-12-07: graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti (doc Claude Code 'Projects', 'What threads pick up from your repositories'; prova 2026-12-07: scrittura in .claude/ non bloccata da HK-02). Quindi nei thread: grafo da generare a mano con graphify update . (circa 9 s) e perimetro HK-02 solo come regola scritta più controlli CI; gli hook valgono solo in sessioni non di progetto o eseguite sul computer del titolare"]
 deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn): aggiornare Expo tra il 12 e il 20 dicembre"]
 uso:
   modello: claude-opus-5-5
-  sessioni: 1 (thread M03, sostituto)
+  sessioni: 1 (thread M03, sostituto), chiuso al gate
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Unire la PR di W-SEC-011 con ci-ok verde; poi preparare G-M03: valori provvisori in blocco al titolare (tabella dell'indice docs/m03/README.md)."
+next_action: "G-M03 firmato: avviare M04 (Configurazione aziendale, HCM-15 r.135-143) in un THREAD NUOVO per ogni ondata (scelta del titolare del 2026-12-07). Primo passo: DoR di M04 (docs/m04/01_DoR_M04.md) con hcm-plan, come docs/m03/01_DoR_M03.md; residui M03 da portare in M04: L13 UAT account, L07 browser, schermate account/permessi/dispositivi, provisioning prima Direzione (REQ-CFG-001), scope_changed. Scadenza: aggiornare Expo entro il 2026-12-20."
 ```
 
 ## Stato M01
