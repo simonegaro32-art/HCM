@@ -48,3 +48,25 @@ def test_dev_without_tls_allowed_and_app_refuses_unsafe_production() -> None:
     Settings(database_url="postgresql://x@localhost/hcm", environment="dev").verifica()
     with pytest.raises(ConfigurazioneNonSicura):
         create_app(Settings(database_url="postgresql://x@db/hcm", environment="produzione"))
+
+
+def test_protected_environment_refuses_the_platform_database_url() -> None:
+    """DEC-60: finche TBD-25 e aperto il ruolo di piattaforma e solo locale e CI."""
+    protetto = Settings(
+        database_url=DB_TLS,
+        environment="produzione",
+        broker_url="amqps://hcm:x@broker:5671//",
+        s3_url="https://storage:8333",
+        firma_allegati=SEGRETO,
+        ticket_chiave="t" * 32,
+        totp_chiave="o" * 32,
+    )
+    protetto.verifica()
+    piattaforma = DB_TLS.replace("hcm_app", "hcm_platform")
+    for ambiente in ("produzione", "staging"):
+        with pytest.raises(ConfigurazioneNonSicura, match="HCM_DATABASE_URL_PIATTAFORMA") as exc:
+            Settings(
+                **{**protetto.__dict__, "environment": ambiente, "database_url_piattaforma": piattaforma}
+            ).verifica()
+        assert "segreto-finto" not in str(exc.value)
+    Settings(database_url=None, environment="dev", database_url_piattaforma=piattaforma).verifica()  # locale

@@ -254,6 +254,93 @@
         "title": "AvvisoPubblico",
         "type": "object"
       },
+      "AziendaAttivata": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "first_director": {
+            "$ref": "#/components/schemas/DirezioneAttivata"
+          },
+          "first_site": {
+            "$ref": "#/components/schemas/SedeAttivata"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "attivo",
+              "disattivato"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "status",
+          "created_at",
+          "first_site",
+          "first_director"
+        ],
+        "title": "AziendaAttivata",
+        "type": "object"
+      },
+      "AziendaMetadati": {
+        "description": "Metadati minimi di un'azienda per il GP: nessun dato operativo, nessun conteggio, nessun account.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "attivo",
+              "disattivato"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "status",
+          "created_at"
+        ],
+        "title": "AziendaMetadati",
+        "type": "object"
+      },
       "BeforeAfterMinimo": {
         "description": "Stato prima e dopo, minimo: solo codici e id, mai dati personali.",
         "properties": {
@@ -470,6 +557,26 @@
         "title": "CreazioneAccount",
         "type": "object"
       },
+      "CredenzialiIniziali": {
+        "description": "Password temporanea (DEC-53): una sola volta, mai riletta; cambio obbligatorio al primo accesso.",
+        "properties": {
+          "temp_expires_at": {
+            "format": "date-time",
+            "title": "Temp Expires At",
+            "type": "string"
+          },
+          "temporary_password": {
+            "title": "Temporary Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "temporary_password",
+          "temp_expires_at"
+        ],
+        "title": "CredenzialiIniziali",
+        "type": "object"
+      },
       "DatiAccountEsportati": {
         "properties": {
           "created_at": {
@@ -565,6 +672,41 @@
           "granted_at"
         ],
         "title": "DelegaPubblica",
+        "type": "object"
+      },
+      "DirezioneAttivata": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "temp_expires_at": {
+            "format": "date-time",
+            "title": "Temp Expires At",
+            "type": "string"
+          },
+          "temporary_password": {
+            "title": "Temporary Password",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "temporary_password",
+          "temp_expires_at",
+          "id",
+          "username",
+          "display_name"
+        ],
+        "title": "DirezioneAttivata",
         "type": "object"
       },
       "DispositivoAccount": {
@@ -706,6 +848,22 @@
           "irreversible"
         ],
         "title": "EffettiAnteprima",
+        "type": "object"
+      },
+      "ElencoAziende": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AziendaMetadati"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ElencoAziende",
         "type": "object"
       },
       "ElencoDispositiviAccount": {
@@ -1147,7 +1305,8 @@
             "enum": [
               "account",
               "anonimo",
-              "sistema"
+              "sistema",
+              "piattaforma"
             ],
             "title": "Actor Kind",
             "type": "string"
@@ -2037,6 +2196,37 @@
         "title": "RichiestaAnteprima",
         "type": "object"
       },
+      "RichiestaAttivazione": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST /api/v1/platform/tenants`: nessun identificativo scelto dal client.",
+        "properties": {
+          "code": {
+            "maxLength": 128,
+            "title": "Code",
+            "type": "string"
+          },
+          "first_director": {
+            "$ref": "#/components/schemas/RichiestaDirezioneIniziale"
+          },
+          "first_site": {
+            "$ref": "#/components/schemas/RichiestaSedeIniziale"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "first_site",
+          "first_director"
+        ],
+        "title": "RichiestaAttivazione",
+        "type": "object"
+      },
       "RichiestaCambioIniziale": {
         "additionalProperties": false,
         "properties": {
@@ -2129,6 +2319,28 @@
           "site_id"
         ],
         "title": "RichiestaContesto",
+        "type": "object"
+      },
+      "RichiestaDirezioneIniziale": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 128,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "display_name"
+        ],
+        "title": "RichiestaDirezioneIniziale",
         "type": "object"
       },
       "RichiestaEmailAvvio": {
@@ -2253,6 +2465,27 @@
         "title": "RichiestaLogin",
         "type": "object"
       },
+      "RichiestaLoginGp": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "maxLength": 1024,
+            "title": "Password",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 128,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "RichiestaLoginGp",
+        "type": "object"
+      },
       "RichiestaPrivacyAccount": {
         "additionalProperties": false,
         "description": "Corpo di `POST .../anonymize` e `.../restrict`: solo il motivo, da elenco chiuso.",
@@ -2349,6 +2582,21 @@
         "title": "RichiestaRefresh",
         "type": "object"
       },
+      "RichiestaRefreshGp": {
+        "additionalProperties": false,
+        "properties": {
+          "refresh_token": {
+            "maxLength": 128,
+            "title": "Refresh Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "refresh_token"
+        ],
+        "title": "RichiestaRefreshGp",
+        "type": "object"
+      },
       "RichiestaResetTotp": {
         "additionalProperties": false,
         "description": "Corpo del reset del TOTP (HCM-04 §5.3, PER-014). `identity_verified` e un valore letterale\nobbligatorio: il responsabile dichiara di aver verificato l'identita della persona fuori banda (la\nprocedura la definisce il titolare prima del rilascio). Il motivo finisce nell'audit; la dichiarazione\ne implicita in ogni evento `account.reset_totp` consentito (senza di essa la richiesta e un 422). Mai la\nprova.",
@@ -2434,6 +2682,37 @@
         "title": "RichiestaRevocaDispositivo",
         "type": "object"
       },
+      "RichiestaSedeIniziale": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "timezone": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "timezone"
+        ],
+        "title": "RichiestaSedeIniziale",
+        "type": "object"
+      },
       "RichiestaTotp": {
         "additionalProperties": false,
         "properties": {
@@ -2499,6 +2778,27 @@
         "title": "RichiestaTotpDisattiva",
         "type": "object"
       },
+      "RichiestaTotpGp": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge": {
+            "maxLength": 512,
+            "title": "Challenge",
+            "type": "string"
+          },
+          "code": {
+            "maxLength": 16,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge",
+          "code"
+        ],
+        "title": "RichiestaTotpGp",
+        "type": "object"
+      },
       "RichiestaWipeDispositivo": {
         "additionalProperties": false,
         "description": "Corpo del wipe (valore C: motivazione e conferma sensibile). Il motivo e un codice; il riconoscimento\ndel rischio (le attivita non inviate restano cifrate sul telefono, DEC-44) e un letterale obbligatorio.",
@@ -2551,6 +2851,35 @@
           "resolution_code"
         ],
         "title": "RisoluzioneAvviso",
+        "type": "object"
+      },
+      "SedeAttivata": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "timezone"
+        ],
+        "title": "SedeAttivata",
         "type": "object"
       },
       "SedeEsportata": {
@@ -2657,6 +2986,42 @@
         "title": "SessioneAccount",
         "type": "object"
       },
+      "SessioneGpPubblica": {
+        "description": "Sessione del GP: ticket breve e refresh (mostrato una sola volta; ruota a ogni rinnovo).",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "refresh_token": {
+            "title": "Refresh Token",
+            "type": "string"
+          },
+          "session_expires_at": {
+            "format": "date-time",
+            "title": "Session Expires At",
+            "type": "string"
+          },
+          "ticket": {
+            "title": "Ticket",
+            "type": "string"
+          },
+          "ticket_expires_at": {
+            "format": "date-time",
+            "title": "Ticket Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "ticket_expires_at",
+          "refresh_token",
+          "session_expires_at",
+          "display_name"
+        ],
+        "title": "SessioneGpPubblica",
+        "type": "object"
+      },
       "SessionePubblica": {
         "description": "Una sessione dell'account, senza segreti (HCM-08: `/me/sessions`).",
         "properties": {
@@ -2710,6 +3075,32 @@
           "current"
         ],
         "title": "SessionePubblica",
+        "type": "object"
+      },
+      "SfidaPubblica": {
+        "description": "Esito del primo passo: la sfida `totp_required` (il secondo fattore e sempre obbligatorio).",
+        "properties": {
+          "challenge": {
+            "title": "Challenge",
+            "type": "string"
+          },
+          "challenge_expires_at": {
+            "format": "date-time",
+            "title": "Challenge Expires At",
+            "type": "string"
+          },
+          "status": {
+            "const": "totp_required",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "challenge",
+          "challenge_expires_at"
+        ],
+        "title": "SfidaPubblica",
         "type": "object"
       },
       "SostituisciDeleghe": {
@@ -5132,6 +5523,467 @@
         "summary": "Me Totp Setup",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/platform/auth/login": {
+      "post": {
+        "description": "Primo passo del GP: username e password; esito la sfida TOTP (obbligatorio). Ogni rifiuto e lo\nstesso 401; i tentativi sono limitati (429).",
+        "operationId": "platform_auth_login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaLoginGp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SfidaPubblica"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali, sfida o ticket non validi (risposta uniforme)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Gestore piattaforma non configurato"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/api/v1/platform/auth/logout": {
+      "post": {
+        "description": "Revoca la sessione corrente del GP.",
+        "operationId": "platform_auth_logout",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali, sfida o ticket non validi (risposta uniforme)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Gestore piattaforma non configurato"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/api/v1/platform/auth/refresh": {
+      "post": {
+        "description": "Rinnovo con rotazione del refresh; il riuso di un refresh gia ruotato revoca la sessione.",
+        "operationId": "platform_auth_refresh",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaRefreshGp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessioneGpPubblica"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali, sfida o ticket non validi (risposta uniforme)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Gestore piattaforma non configurato"
+          }
+        },
+        "summary": "Rinnovo",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/api/v1/platform/auth/totp/verify": {
+      "post": {
+        "description": "Secondo passo: codice TOTP della sfida. Apre la sessione del GP (ticket di 15 minuti e refresh).",
+        "operationId": "platform_auth_totp_verify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaTotpGp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessioneGpPubblica"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali, sfida o ticket non validi (risposta uniforme)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Troppi tentativi",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondi di attesa",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Gestore piattaforma non configurato"
+          }
+        },
+        "summary": "Totp Verify",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/api/v1/platform/tenants": {
+      "get": {
+        "description": "Metadati minimi delle aziende (id, codice, nome, stato, creazione): nessun dato operativo.",
+        "operationId": "platform_tenants_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElencoAziende"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali, sfida o ticket non validi (risposta uniforme)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Gestore piattaforma non configurato"
+          }
+        },
+        "summary": "Elenco",
+        "tags": [
+          "platform"
+        ]
+      },
+      "post": {
+        "description": "Attiva un'azienda (PER-001): azienda, prima sede e prima Direzione in attesa, in una transazione.\nLa password temporanea della Direzione e nella risposta UNA sola volta (DEC-57).",
+        "operationId": "platform_tenants_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RichiestaAttivazione"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AziendaAttivata"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali, sfida o ticket non validi (risposta uniforme)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto (codice gia in uso o credenziale non rigenerabile)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Gestore piattaforma non configurato"
+          }
+        },
+        "summary": "Attiva",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/api/v1/platform/tenants/{id}/initial-credentials": {
+      "post": {
+        "description": "Rigenera la password temporanea della prima Direzione (DEC-59), solo finche e in attesa e mai\nentrata. Altrimenti 409 uniforme.",
+        "operationId": "platform_tenants_initial_credentials",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredenzialiIniziali"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali, sfida o ticket non validi (risposta uniforme)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto (codice gia in uso o credenziale non rigenerabile)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Gestore piattaforma non configurato"
+          }
+        },
+        "summary": "Rigenera",
+        "tags": [
+          "platform"
         ]
       }
     },

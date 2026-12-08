@@ -90,6 +90,9 @@ services:
       # Login hcm_retention della conservazione (W-SEC-008, DEC-48): facoltativo finché il job non ha un processo
       # dedicato; il ruolo nasce sempre (la migrazione 0021 lo richiede), la password solo se valorizzata.
       HCM_DB_RETENTION_PASSWORD: ${HCM_DB_RETENTION_PASSWORD:-}
+      # Login hcm_platform del gestore piattaforma (W-CFG-001, DEC-55): facoltativo; il ruolo nasce sempre (la
+      # migrazione 0025 lo richiede), la password solo se valorizzata. Non ancora cablato in pg_hba né nell'API.
+      HCM_DB_PLATFORM_PASSWORD: ${HCM_DB_PLATFORM_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - walarchivio:/wal

@@ -463,6 +463,133 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/platform/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Login
+         * @description Primo passo del GP: username e password; esito la sfida TOTP (obbligatorio). Ogni rifiuto e lo
+         *     stesso 401; i tentativi sono limitati (429).
+         */
+        post: operations["platform_auth_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout
+         * @description Revoca la sessione corrente del GP.
+         */
+        post: operations["platform_auth_logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rinnovo
+         * @description Rinnovo con rotazione del refresh; il riuso di un refresh gia ruotato revoca la sessione.
+         */
+        post: operations["platform_auth_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/auth/totp/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Totp Verify
+         * @description Secondo passo: codice TOTP della sfida. Apre la sessione del GP (ticket di 15 minuti e refresh).
+         */
+        post: operations["platform_auth_totp_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Elenco
+         * @description Metadati minimi delle aziende (id, codice, nome, stato, creazione): nessun dato operativo.
+         */
+        get: operations["platform_tenants_list"];
+        put?: never;
+        /**
+         * Attiva
+         * @description Attiva un'azienda (PER-001): azienda, prima sede e prima Direzione in attesa, in una transazione.
+         *     La password temporanea della Direzione e nella risposta UNA sola volta (DEC-57).
+         */
+        post: operations["platform_tenants_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/platform/tenants/{id}/initial-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rigenera
+         * @description Rigenera la password temporanea della prima Direzione (DEC-59), solo finche e in attesa e mai
+         *     entrata. Altrimenti 409 uniforme.
+         */
+        post: operations["platform_tenants_initial_credentials"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/accounts": {
         parameters: {
             query?: never;
@@ -1242,6 +1369,55 @@ export interface components {
             /** Subject Ref */
             subject_ref: string | null;
         };
+        /** AziendaAttivata */
+        AziendaAttivata: {
+            /** Code */
+            code: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            first_director: components["schemas"]["DirezioneAttivata"];
+            first_site: components["schemas"]["SedeAttivata"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "attivo" | "disattivato";
+        };
+        /**
+         * AziendaMetadati
+         * @description Metadati minimi di un'azienda per il GP: nessun dato operativo, nessun conteggio, nessun account.
+         */
+        AziendaMetadati: {
+            /** Code */
+            code: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "attivo" | "disattivato";
+        };
         /**
          * BeforeAfterMinimo
          * @description Stato prima e dopo, minimo: solo codici e id, mai dati personali.
@@ -1342,6 +1518,19 @@ export interface components {
              */
             temp_expires_at: string;
         };
+        /**
+         * CredenzialiIniziali
+         * @description Password temporanea (DEC-53): una sola volta, mai riletta; cambio obbligatorio al primo accesso.
+         */
+        CredenzialiIniziali: {
+            /**
+             * Temp Expires At
+             * Format: date-time
+             */
+            temp_expires_at: string;
+            /** Temporary Password */
+            temporary_password: string;
+        };
         /** DatiAccountEsportati */
         DatiAccountEsportati: {
             /**
@@ -1391,6 +1580,25 @@ export interface components {
              * Format: uuid
              */
             site_id: string;
+        };
+        /** DirezioneAttivata */
+        DirezioneAttivata: {
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Temp Expires At
+             * Format: date-time
+             */
+            temp_expires_at: string;
+            /** Temporary Password */
+            temporary_password: string;
+            /** Username */
+            username: string;
         };
         /**
          * DispositivoAccount
@@ -1453,6 +1661,11 @@ export interface components {
             irreversible: boolean;
             /** Site Ids */
             site_ids: string[];
+        };
+        /** ElencoAziende */
+        ElencoAziende: {
+            /** Items */
+            items: components["schemas"]["AziendaMetadati"][];
         };
         /** ElencoDispositiviAccount */
         ElencoDispositiviAccount: {
@@ -1636,7 +1849,7 @@ export interface components {
              * Actor Kind
              * @enum {string}
              */
-            actor_kind: "account" | "anonimo" | "sistema";
+            actor_kind: "account" | "anonimo" | "sistema" | "piattaforma";
             /** Actor Ref */
             actor_ref: string | null;
             /** Attore Verificato */
@@ -1980,6 +2193,18 @@ export interface components {
              */
             reason_code: "richiesta_interessato" | "obbligo_legale" | "fine_rapporto" | "decisione_titolare";
         };
+        /**
+         * RichiestaAttivazione
+         * @description Corpo di `POST /api/v1/platform/tenants`: nessun identificativo scelto dal client.
+         */
+        RichiestaAttivazione: {
+            /** Code */
+            code: string;
+            first_director: components["schemas"]["RichiestaDirezioneIniziale"];
+            first_site: components["schemas"]["RichiestaSedeIniziale"];
+            /** Name */
+            name: string;
+        };
         /** RichiestaCambioIniziale */
         RichiestaCambioIniziale: {
             /** Challenge */
@@ -2029,6 +2254,13 @@ export interface components {
              * @description Sede operativa da rendere attiva per la sessione
              */
             site_id: string;
+        };
+        /** RichiestaDirezioneIniziale */
+        RichiestaDirezioneIniziale: {
+            /** Display Name */
+            display_name: string;
+            /** Username */
+            username: string;
         };
         /** RichiestaEmailAvvio */
         RichiestaEmailAvvio: {
@@ -2088,6 +2320,13 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** RichiestaLoginGp */
+        RichiestaLoginGp: {
+            /** Password */
+            password: string;
+            /** Username */
+            username: string;
+        };
         /**
          * RichiestaPrivacyAccount
          * @description Corpo di `POST .../anonymize` e `.../restrict`: solo il motivo, da elenco chiuso.
@@ -2126,6 +2365,11 @@ export interface components {
         RichiestaRefresh: {
             /** Refresh Token */
             refresh_token?: string | null;
+        };
+        /** RichiestaRefreshGp */
+        RichiestaRefreshGp: {
+            /** Refresh Token */
+            refresh_token: string;
         };
         /**
          * RichiestaResetTotp
@@ -2171,6 +2415,15 @@ export interface components {
              */
             reason_code: "dispositivo_perso" | "dispositivo_rubato" | "compromissione_sospetta" | "cessazione_uso";
         };
+        /** RichiestaSedeIniziale */
+        RichiestaSedeIniziale: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Timezone */
+            timezone: string;
+        };
         /** RichiestaTotp */
         RichiestaTotp: {
             /** Challenge */
@@ -2191,6 +2444,13 @@ export interface components {
             code: string;
             /** Current Password */
             current_password: string;
+        };
+        /** RichiestaTotpGp */
+        RichiestaTotpGp: {
+            /** Challenge */
+            challenge: string;
+            /** Code */
+            code: string;
         };
         /**
          * RichiestaWipeDispositivo
@@ -2224,6 +2484,20 @@ export interface components {
              * @enum {string}
              */
             resolution_code: "verificato_nessuna_azione" | "misura_adottata" | "falso_positivo";
+        };
+        /** SedeAttivata */
+        SedeAttivata: {
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Timezone */
+            timezone: string;
         };
         /** SedeEsportata */
         SedeEsportata: {
@@ -2285,6 +2559,28 @@ export interface components {
             last_activity_at: string;
         };
         /**
+         * SessioneGpPubblica
+         * @description Sessione del GP: ticket breve e refresh (mostrato una sola volta; ruota a ogni rinnovo).
+         */
+        SessioneGpPubblica: {
+            /** Display Name */
+            display_name: string;
+            /** Refresh Token */
+            refresh_token: string;
+            /**
+             * Session Expires At
+             * Format: date-time
+             */
+            session_expires_at: string;
+            /** Ticket */
+            ticket: string;
+            /**
+             * Ticket Expires At
+             * Format: date-time
+             */
+            ticket_expires_at: string;
+        };
+        /**
          * SessionePubblica
          * @description Una sessione dell'account, senza segreti (HCM-08: `/me/sessions`).
          */
@@ -2315,6 +2611,24 @@ export interface components {
              * Format: date-time
              */
             last_activity_at: string;
+        };
+        /**
+         * SfidaPubblica
+         * @description Esito del primo passo: la sfida `totp_required` (il secondo fattore e sempre obbligatorio).
+         */
+        SfidaPubblica: {
+            /** Challenge */
+            challenge: string;
+            /**
+             * Challenge Expires At
+             * Format: date-time
+             */
+            challenge_expires_at: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "totp_required";
         };
         /** SostituisciDeleghe */
         SostituisciDeleghe: {
@@ -3938,6 +4252,384 @@ export interface operations {
                 };
             };
             /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    platform_auth_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaLoginGp"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SfidaPubblica"];
+                };
+            };
+            /** @description Credenziali, sfida o ticket non validi (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Troppi tentativi */
+            429: {
+                headers: {
+                    /** @description Secondi di attesa */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Gestore piattaforma non configurato */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    platform_auth_logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenziali, sfida o ticket non validi (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Gestore piattaforma non configurato */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    platform_auth_refresh: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaRefreshGp"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessioneGpPubblica"];
+                };
+            };
+            /** @description Credenziali, sfida o ticket non validi (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Troppi tentativi */
+            429: {
+                headers: {
+                    /** @description Secondi di attesa */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Gestore piattaforma non configurato */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    platform_auth_totp_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaTotpGp"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessioneGpPubblica"];
+                };
+            };
+            /** @description Credenziali, sfida o ticket non validi (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Troppi tentativi */
+            429: {
+                headers: {
+                    /** @description Secondi di attesa */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Gestore piattaforma non configurato */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    platform_tenants_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoAziende"];
+                };
+            };
+            /** @description Credenziali, sfida o ticket non validi (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Gestore piattaforma non configurato */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    platform_tenants_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaAttivazione"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AziendaAttivata"];
+                };
+            };
+            /** @description Credenziali, sfida o ticket non validi (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto (codice gia in uso o credenziale non rigenerabile) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Gestore piattaforma non configurato */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    platform_tenants_initial_credentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CredenzialiIniziali"];
+                };
+            };
+            /** @description Credenziali, sfida o ticket non validi (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto (codice gia in uso o credenziale non rigenerabile) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Gestore piattaforma non configurato */
             503: {
                 headers: {
                     [name: string]: unknown;
