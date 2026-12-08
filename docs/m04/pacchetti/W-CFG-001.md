@@ -153,3 +153,5 @@ Parte hub di W-CFG-001 (HCM-09 UI-GP-01; DEC-55, DEC-57, DEC-59). Nessuna nuova 
 3. Nessun cambio password del GP né elenco dei GP: fuori da UI-GP-01.
 4. Font e palette sono i token provvisori esistenti (U5); nessun nuovo colore o misura.
 5. Checklist `hcm-design` §7: elenco §2 nessuna voce usata; solo token; contrasto AA non misurato con strumento (usati i token esistenti: NOT_RUN); tastiera e focus visibile NOT_RUN (nessun browser); Android non applicabile; stati vuoto, caricamento, errore e rete progettati e provati; nessun dato non autorizzato in anteprime o errori.
+
+Nota dell'agente principale sul limite 1 dell'hub (username assente nella risposta di rigenerazione): resta così per scelta. Restituire lo username richiederebbe al GP di leggere `account`, contro PER-003 e DEC-56; il GP lo riscrive a mano nel modulo di rigenerazione (è un valore che ha scelto lui alla creazione). Un errore di battitura produce solo un PDF con un nome sbagliato, che la Direzione segnala al GP.
