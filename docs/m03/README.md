@@ -11,7 +11,7 @@ Questo file è l'**indice** di M03: piani, evidenze, prove, revisioni e residui 
 | Avvio | 2026-12-03, ondata 1 (W-ARC-005) |
 | Ambiente | Solo locale e CI, nessun provider (DEC-27) |
 | Decisioni del titolare | DEC-27…54; valori provvisori confermati in blocco il 2026-12-08 (DEC-54, con DEC-52 e DEC-53) |
-| Gate | [G-M03_Report_Gate.md](G-M03_Report_Gate.md): PASS con residui proposto, da firmare |
+| Gate | [G-M03_Report_Gate.md](G-M03_Report_Gate.md): PASS con residui, firmato dal titolare il 2026-12-08 |
 | Revisione baseline | 1.1, integrità OK sul commit `4632a77` |
 
 ## Pacchetti

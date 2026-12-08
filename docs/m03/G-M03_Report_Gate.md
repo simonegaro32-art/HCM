@@ -2,7 +2,7 @@
 
 Data 2026-12-08 (Roma). Milestone M03 "Sicurezza e multitenancy". Baseline 1.1 integra. Riferimenti: HCM-15 §M03 (r.121-133), indice di milestone [README.md](README.md), record per pacchetto in [pacchetti/](pacchetti/), DoR in [01_DoR_M03.md](01_DoR_M03.md). Decisioni del titolare in M03: DEC-27…54 (`docs/DECISIONI.md`).
 
-**In attesa della firma del titolare.**
+**Firmato dal titolare il 2026-12-08: PASS con residui.**
 
 ## 1. Pacchetti W (22 di 22)
 
@@ -85,4 +85,4 @@ Il passaggio di M03 **non** autorizza acquisti, servizi a pagamento, pubblicazio
 
 ## 6. Firma del titolare
 
-Da firmare.
+**G-M03 PASS con residui**, firmato dal titolare il 2026-12-08 alle 09:07 (Roma) con la scheda "Sì, firmo G-M03" nel thread di progetto di M03. M03 è chiusa; M04 (configurazione aziendale) può partire, un'ondata per thread. La firma non autorizza spese, staging, dati reali o pubblicazioni.
