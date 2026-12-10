@@ -569,6 +569,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/platform/tenants/{id}/activation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stato Azienda
+         * @description Disattiva (`active: false`) o riattiva (`active: true`) un'azienda (REQ-CFG-009). Serve
+         *     `If-Match` (la `version` dell'elenco), un motivo dell'elenco chiuso e la conferma (il codice
+         *     dell'azienda riscritto). Le sessioni e i titoli offline emessi prima della disattivazione restano
+         *     invalidi anche dopo la riattivazione (DEC-62). Nessun cambio o versione vecchia: 409 uniforme.
+         */
+        post: operations["platform_tenants_activation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/platform/tenants/{id}/initial-credentials": {
         parameters: {
             query?: never;
@@ -1392,6 +1415,8 @@ export interface components {
              * @enum {string}
              */
             status: "attivo" | "disattivato";
+            /** Version */
+            version: number;
         };
         /**
          * AziendaMetadati
@@ -1417,6 +1442,8 @@ export interface components {
              * @enum {string}
              */
             status: "attivo" | "disattivato";
+            /** Version */
+            version: number;
         };
         /**
          * BeforeAfterMinimo
@@ -2423,6 +2450,19 @@ export interface components {
             name: string;
             /** Timezone */
             timezone: string;
+        };
+        /**
+         * RichiestaStatoAzienda
+         * @description Corpo di `POST /api/v1/platform/tenants/{id}/activation`: lo stato voluto, il motivo (elenco chiuso,
+         *     diverso per disattivare e per riattivare) e la conferma esplicita (il codice dell'azienda riscritto).
+         */
+        RichiestaStatoAzienda: {
+            /** Active */
+            active: boolean;
+            /** Confirm Code */
+            confirm_code: string;
+            /** Reason Code */
+            reason_code: ("richiesta_cliente" | "fine_rapporto" | "sospetta_compromissione" | "inadempimento_contrattuale" | "altro_motivo_documentato") | ("richiesta_cliente" | "rapporto_ripreso" | "compromissione_risolta" | "disattivazione_errata");
         };
         /** RichiestaTotp */
         RichiestaTotp: {
@@ -4569,6 +4609,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Gestore piattaforma non configurato */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    platform_tenants_activation: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaStatoAzienda"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'azienda */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AziendaMetadati"];
+                };
+            };
+            /** @description Credenziali, sfida o ticket non validi (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Azienda inesistente */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto uniforme: nessun cambio di stato o versione (If-Match) non piu attuale */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
                 };
             };
             /** @description Gestore piattaforma non configurato */

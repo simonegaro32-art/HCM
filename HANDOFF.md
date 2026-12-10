@@ -1,7 +1,7 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-08 (Roma), thread M04 ondata 1 (DoR di M04 scritta; attese le scelte D1-D7 del titolare).
+Ultimo aggiornamento: 2026-12-08 14:20 (Roma), thread M04 ondata 1, FERMATO su richiesta del titolare (riparte quando lo dice lui, in un thread nuovo).
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…54). Record di M01: `docs/m01/README.md`.
 
 ```yaml
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "M04 ondata 1 (thread nuovo per ondata): DoR in docs/m04/01_DoR_M04.md, indice docs/m04/README.md. Prima di W-CFG-001 servono le scelte D1-D5 del titolare (DoR §4.1), D6-D7 prima del merge di W-CFG-009. Ordine ondata 1: W-CFG-001, W-CFG-009, W-CFG-006. Scadenza: aggiornare Expo entro il 2026-12-20."
+next_action: "FERMO: ripartire solo quando il titolare lo dice, in un THREAD NUOVO. Stato M04 ondata 1: W-CFG-001 server (PR #97) e hub con PDF delle credenziali (PR #98) UNITE. W-CFG-009 (disattivazione/riattivazione) nella PR #99 (branch claude/project-thread-97kdur): prima revisione DEC-26 OK con correzioni, tutte fatte nel commit 9ca7f68 (suite locale 1447 PASS); mancano CI verde sull'ultimo commit, una rilettura veloce delle correzioni (domain-architect) e il merge con hcm_merge_pr.py. Poi: W-CFG-006 (solo test di verifica, DoR §5), pannello hub UI-GP-02 per disattivare/riattivare, issue per i job vecchi non rivalidati alla riattivazione, elenchi dei motivi di disattivazione provvisori da confermare col titolare. Decisioni nuove: DEC-55…62 (DEC-61 è la skill ui-ux-pro-max, DEC-62 la disattivazione). Ondate successive di M04: DoR docs/m04/01_DoR_M04.md §3 e domande D8-D13 §4.3. Scadenza: aggiornare Expo entro il 2026-12-20."
 ```
 
 ## Stato M01

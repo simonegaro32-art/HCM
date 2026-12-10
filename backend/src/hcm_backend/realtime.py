@@ -104,6 +104,7 @@ async def eventi_dopo(
 # --- Relay: outbox → broker ---------------------------------------------------------------------
 
 _ENGINES: dict[str, Engine] = {}
+_ATTIVA = text("SELECT status = 'attivo' FROM tenant WHERE id = :t")
 
 
 def _engine(dsn: str) -> Engine:
@@ -119,6 +120,10 @@ def relay(dsn: str, tenant_id: uuid.UUID, broker_url: str, limite: int = 100) ->
     se il processo cade dopo la pubblicazione, l'evento si ripubblica e i consumatori lo deduplicano.
     """
     with contesto.transazione(_engine(dsn), tenant_id) as conn:
+        if conn.execute(_ATTIVA, {"t": tenant_id}).scalar() is not True:
+            return (
+                0  # azienda disattivata (W-CFG-009): gli eventi restano nell'outbox fino alla riattivazione
+            )
         rows = conn.execute(
             text(
                 f"SELECT {_COLONNE} FROM tec_outbox WHERE pubblicato_il IS NULL "  # noqa: S608
@@ -333,6 +338,18 @@ class Hub:
             and c.sessione.tenant_id == tenant_id
             and (tranne is None or c.sessione.id != tranne)
         ]
+        for c in da_chiudere:
+            await self._chiudi(c)
+        return len(da_chiudere)
+
+    async def revoca_azienda(self, tenant_id: uuid.UUID) -> int:
+        """Chiude TUTTI i WebSocket dell'azienda (disattivazione da parte della piattaforma, W-CFG-009).
+
+        Vale per le connessioni di questa replica; le altre le raggiunge lo scambio di revoca (`hcm.revoche`,
+        col broker) o, in sua assenza, il ricontrollo periodico della sessione (che rilegge anche lo stato e
+        la revisione dell'azienda): residuo dichiarato come per le altre revoche.
+        """
+        da_chiudere = [c for c in self.connessioni if c.sessione.tenant_id == tenant_id]
         for c in da_chiudere:
             await self._chiudi(c)
         return len(da_chiudere)

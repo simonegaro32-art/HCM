@@ -508,6 +508,7 @@ PUBBLICHE_O_AMMESSE = {
     # modulo piattaforma (DEC-55): ticket proprio, estraneo alla sessione limitata del tenant
     "platform_auth_login", "platform_auth_totp_verify", "platform_auth_refresh", "platform_auth_logout",
     "platform_tenants_create", "platform_tenants_list", "platform_tenants_initial_credentials",
+    "platform_tenants_activation",  # W-CFG-009: stesso modulo, stesso ticket proprio
 }  # fmt: skip
 AMMESSE_DA_LIMITATA = {"me_sync_handshake", "me_sync_wipe_conferma"}
 _PERIODO = "?from=2030-01-01&to=2030-01-02"

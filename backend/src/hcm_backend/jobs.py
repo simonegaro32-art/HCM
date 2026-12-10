@@ -8,6 +8,11 @@
 - Deduplica per (tenant, tipo, chiave); esecuzione idempotente con "presa" atomica del job;
   errori transitori ritentati con backoff fino a max_tentativi; errori permanenti non ritentati.
 - Un job pubblicato ma non partito, o con lease scaduta, si ripubblica con riconcilia().
+- Azienda disattivata (W-CFG-009, DEC-62): `invia` rifiuta i job nuovi (`AziendaNonAttiva`), la presa non
+  prende nessun job (resta `in_coda`, mai eseguito: la riconciliazione lo ripubblica dopo la riattivazione) e
+  `riconcilia` non ripubblica nulla. Finestra TOCTOU dichiarata: la verifica e quella della stessa istruzione
+  di presa (READ COMMITTED), quindi un job gia preso quando la disattivazione si conferma finisce il suo
+  tentativo; non si interrompono i job in corso e il runtime non puo bloccare la riga di `tenant`.
 - Il correlation ID (W-ARC-012) viaggia in un'intestazione del messaggio e finisce nei log del job;
   i log non contengono parametri, esiti o testo degli errori, solo tipo, stato e classe dell'errore.
 """
@@ -51,6 +56,10 @@ CODE_URGENTI = [Priorita.P1.coda]
 CODE_ORDINARIE = [Priorita.P2.coda, Priorita.P3.coda, Priorita.P4.coda]
 
 
+class AziendaNonAttiva(Exception):
+    """L'azienda e disattivata: nessun job nuovo (D7-ii). Mai un dato dell'azienda nel messaggio."""
+
+
 class ErroreTransitorio(Exception):
     """Errore che può risolversi riprovando (rete, risorsa occupata)."""
 
@@ -86,6 +95,8 @@ def crea_app(broker_url: str | None = None) -> Celery:
 
 app = crea_app()
 _ENGINES: dict[str, Engine] = {}
+# Stato dell'azienda del contesto corrente (RLS: il runtime vede solo la propria, la manutenzione l'elenco).
+_ATTIVA = text("SELECT status = 'attivo' FROM tenant WHERE id = :t")
 _DSN_WORKER: str | None = None
 
 
@@ -121,6 +132,8 @@ def invia(
 ) -> Invio:
     """Crea il job (o restituisce quello esistente con la stessa chiave) e lo pubblica se nuovo."""
     with contesto.transazione(_engine(dsn), tenant_id) as conn:
+        if conn.execute(_ATTIVA, {"t": tenant_id}).scalar() is not True:
+            raise AziendaNonAttiva
         row = conn.execute(
             text(
                 "INSERT INTO tec_job (tenant_id, tipo, priorita, chiave_dedup, parametri, max_tentativi) "
@@ -188,11 +201,16 @@ def _esegui(tenant: str, job: str) -> str:
                 "UPDATE tec_job SET stato = 'in_esecuzione', tentativi = tentativi + 1, "
                 "lease_fino = now() + make_interval(secs => :lease), aggiornato_il = now() "
                 "WHERE id = :id AND (stato = 'in_coda' OR (stato = 'in_esecuzione' AND lease_fino < now())) "
+                "AND EXISTS (SELECT 1 FROM tenant WHERE id = tec_job.tenant_id AND status = 'attivo') "
                 "RETURNING tipo, priorita, parametri, tentativi, max_tentativi"
             ),
             {"id": job, "lease": LEASE_SECONDI},
         ).one_or_none()
+        attiva = claimed is not None or conn.execute(_ATTIVA, {"t": tenant_id}).scalar() is True
     if claimed is None:
+        if not attiva:  # D7-ii: il job resta com'e (in coda), non si esegue
+            osservabilita.log().info("job.azienda_non_attiva", job_id=job)
+            return "azienda_non_attiva"
         osservabilita.log().info("job.duplicato", job_id=job)
         return "duplicato"
     osservabilita.lega_job(job, claimed.tipo)
@@ -240,6 +258,8 @@ def riconcilia(dsn: str, tenant_id: uuid.UUID, piu_vecchi_di_secondi: float = 60
     Duplicati innocui: l'esecuzione prende il job una sola volta.
     """
     with contesto.transazione(_engine(dsn), tenant_id) as conn:
+        if conn.execute(_ATTIVA, {"t": tenant_id}).scalar() is not True:
+            return []  # azienda disattivata: nulla da ripubblicare finche non e riattivata
         rows = conn.execute(
             text(
                 "SELECT id, priorita FROM tec_job WHERE "

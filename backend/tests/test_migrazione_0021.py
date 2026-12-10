@@ -125,7 +125,13 @@ def test_privilegi_di_hcm_retention_sono_i_minimi(schema: str) -> None:
         assert c.execute(
             "SELECT has_column_privilege('hcm_retention', 'tenant', 'id', 'SELECT')"
         ).fetchone() == (True,)
-        for colonna in ("code", "name", "status"):
+        # W-CFG-009 (0026): `status` e `access_revision` sono leggibili (la conservazione prosegue anche per
+        # le aziende disattivate e deve distinguerle); nessun'altra colonna del registro.
+        for colonna in ("status", "access_revision"):
+            assert c.execute(
+                "SELECT has_column_privilege('hcm_retention', 'tenant', %s, 'SELECT')", (colonna,)
+            ).fetchone() == (True,)
+        for colonna in ("code", "name", "creato_il", "status_changed_at"):
             assert c.execute(
                 "SELECT has_column_privilege('hcm_retention', 'tenant', %s, 'SELECT')", (colonna,)
             ).fetchone() == (False,)
@@ -525,7 +531,7 @@ def test_downgrade_con_regole_o_blocchi_e_rifiutato_senza_modifiche(schema: str)
     with pytest.raises(Exception, match="0021 rifiutato"):
         migrate.run(schema, "downgrade", "0020")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0025",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0026",)
         assert c.execute("SELECT count(*) FROM retention_rule_revision").fetchone() == (1,)
     assert _funzione_del_trigger(
         schema, "operational_history_event", "operational_history_event_no_delete"
@@ -572,7 +578,7 @@ def test_downgrade_senza_righe_risalita_e_privilegi(schema: str, retention_dsn: 
         c.execute("DELETE FROM operational_history_event")
     migrate.run(schema, "upgrade", "head")
     with come(schema) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0025",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0026",)
     # le righe di prima restano e dopo la risalita la conservazione funziona di nuovo
     assert amb.esistono(app_dsn, a.id, "operational_history_event", [s]) == {s}
     assert amb.esistono(app_dsn, a.id, "security_audit_event", [e]) == {e}

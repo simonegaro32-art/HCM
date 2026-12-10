@@ -183,7 +183,7 @@ def _mac(chiave: bytes, corpo: bytes) -> bytes:
 _SESSIONE_CORRENTE = text(
     "SELECT s.id, s.account_id, s.client_kind, s.auth_revision, s.refresh_digest, s.refresh_generation, "
     "s.previous_refresh_digest, s.rotated_at, s.absolute_expires_at, s.revoked_at, "
-    "a.status, a.auth_revision, t.status FROM session s "
+    "a.status, a.auth_revision, t.status, s.tenant_access_revision, t.access_revision FROM session s "
     "JOIN account a ON a.tenant_id = s.tenant_id AND a.id = s.account_id "
     "JOIN tenant t ON t.id = s.tenant_id "
     "WHERE s.tenant_id = :t AND s.id = :s FOR UPDATE OF s"
@@ -198,10 +198,16 @@ _REVOCA = text(
     "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
     "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL RETURNING account_id"
 )
+# La sessione porta la revisione di accesso dell'azienda al momento dell'emissione (W-CFG-009, DEC-62): una
+# disattivazione la fa avanzare e le sessioni emesse prima non tornano valide alla riattivazione. Con
+# l'azienda non attiva non si inserisce nulla (0 righe: la sessione non nasce). Finestra TOCTOU dichiarata
+# come in `sedi.py`: una disattivazione confermata fra il login e questo INSERT lascia comunque una sessione
+# con la revisione vecchia, quindi invalida alla prima richiesta.
 _INSERISCI = text(
     "INSERT INTO session (id, tenant_id, account_id, client_kind, device_label, auth_revision, "
-    "refresh_digest, issued_at, absolute_expires_at, last_activity_at) "
-    "VALUES (:s, :t, :a, :k, :l, :r, :d, :now, :scade, :now)"
+    "refresh_digest, issued_at, absolute_expires_at, last_activity_at, tenant_access_revision) "
+    "SELECT :s, :t, :a, :k, :l, :r, :d, :now, :scade, :now, t.access_revision FROM tenant t "
+    "WHERE t.id = :t AND t.status = 'attivo'"
 )
 _REVOCA_CON_DIGEST = text(
     "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
@@ -381,11 +387,13 @@ class ServizioSessioni:
         sid = uuid.uuid4()
         refresh, digest = self._nuovo_refresh(tenant_id, sid, 1)
         scade = adesso + VALIDITA_ASSOLUTA
-        await conn.execute(
+        creata = await conn.execute(
             _INSERISCI,
             {"s": sid, "t": tenant_id, "a": account_id, "k": client, "l": etichetta, "r": revisione,
              "d": digest, "now": adesso, "scade": scade},
         )  # fmt: skip
+        if creata.rowcount != 1:  # azienda disattivata nel frattempo: nessuna sessione
+            raise SessioneNonValida("azienda_non_attiva")
         return self._ticket(tenant_id, account_id, revisione, sid, refresh, scade)
 
     def _ticket(
@@ -443,8 +451,8 @@ class ServizioSessioni:
                     motivo = "sessione_scaduta"
                 elif str(riga[2]) != client:
                     motivo = "client_diverso"
-                elif riga[12] != "attivo":
-                    motivo = "azienda_non_attiva"
+                elif riga[12] != "attivo" or int(riga[13]) != int(riga[14]):
+                    motivo = "azienda_non_attiva"  # anche dopo la riattivazione: nuova revisione di accesso
                 elif riga[10] != identita.ATTIVO or int(riga[3]) != int(riga[11]):
                     motivo = "account_o_revisione"
                 else:

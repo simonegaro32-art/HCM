@@ -72,6 +72,15 @@ class CacheLocale:
                 del self._voci[k]
             return len(via)
 
+    def invalida_tenant(self, tenant_id: uuid.UUID) -> int:
+        """Toglie TUTTE le voci dell'azienda, di ogni ambito (disattivazione o riattivazione, W-CFG-009).
+        Le altre aziende non si toccano. Restituisce quante voci ha tolto."""
+        with self._lock:
+            via = [k for k in self._voci if k[0] == tenant_id]
+            for k in via:
+                del self._voci[k]
+            return len(via)
+
     def applica_eventi(self, eventi: Iterable[Evento]) -> None:
         for e in eventi:
             for ambito in INVALIDAZIONI.get(e.tipo, ()):
