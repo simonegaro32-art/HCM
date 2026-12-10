@@ -44,6 +44,12 @@ export const MOTIVI_TOTP = [
   { valore: "dispositivo_sostituito", testo: "Telefono sostituito" },
   { valore: "app_non_disponibile", testo: "App di autenticazione non più disponibile" },
 ];
+export const MOTIVI_DISPOSITIVO = [
+  { valore: "dispositivo_perso", testo: "Telefono perso" },
+  { valore: "dispositivo_rubato", testo: "Telefono rubato" },
+  { valore: "compromissione_sospetta", testo: "Sospetta compromissione" },
+  { valore: "cessazione_uso", testo: "Il telefono non viene più usato" },
+];
 export const MOTIVI_PRIVACY: { valore: MotivoPrivacy; testo: string }[] = [
   { valore: "richiesta_interessato", testo: "Richiesta dell'interessato" },
   { valore: "obbligo_legale", testo: "Obbligo di legge" },

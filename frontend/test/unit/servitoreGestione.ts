@@ -7,6 +7,8 @@ import { creaServitore, json, problema, TENANT, type Opzioni } from "./servitore
 
 type Account = components["schemas"]["AccountPubblico"];
 type Vista = components["schemas"]["VistaPermessi"];
+type Sessione = components["schemas"]["SessioneAccount"];
+type Dispositivo = components["schemas"]["DispositivoAccount"];
 
 export const ISO = "2026-12-10T09:00:00Z";
 export const IO = "22222222-2222-4222-8222-222222222222";
@@ -21,7 +23,13 @@ export interface OpzioniGestione extends Opzioni {
   /** Pagine dell'elenco: se presente, l'elenco restituisce una pagina alla volta con cursore. */
   paginaDa?: number;
   elencoInErrore?: number;
+  /** Il server segnala l'elenco di sessioni e dispositivi come troncato. */
+  troncato?: boolean;
 }
+
+export const ID_SESSIONE = (n: number) => `5555555${n}-0000-4000-8000-00000000000${n}`;
+export const ID_DISPOSITIVO = (n: number) => `6666666${n}-0000-4000-8000-00000000000${n}`;
+const NESSUN_WIPE: Dispositivo["wipe"] = { status: "nessuno", requested_at: null, delivered_at: null, acknowledged_at: null, result: null, pending_count: null };
 
 export function avviaGestione(opz: OpzioniGestione) {
   const base = creaServitore(opz);
@@ -34,6 +42,20 @@ export function avviaGestione(opz: OpzioniGestione) {
     acc(idAccount(4), "dario.gialli", "Dario Gialli", "operatore", "disattivato", [opz.sedi.at(-1)!.id], 4),
   ];
   const totp = new Set<string>([idAccount(1)]);
+  // Sessioni e dispositivi di prova: Omar Neri (operatore) ha due sessioni e due telefoni; Anna Verdi una sessione web.
+  const sessioni = new Map<string, Sessione[]>([
+    [idAccount(1), [{ id: ID_SESSIONE(1), client_kind: "web", device_label: "Firefox su Linux", issued_at: ISO, last_activity_at: ISO, expires_at: "2026-12-11T09:00:00Z" }]],
+    [idAccount(2), [
+      { id: ID_SESSIONE(2), client_kind: "android", device_label: "Telefono di servizio", issued_at: ISO, last_activity_at: ISO, expires_at: "2026-12-12T09:00:00Z" },
+      { id: ID_SESSIONE(3), client_kind: "android", device_label: null, issued_at: ISO, last_activity_at: ISO, expires_at: "2026-12-12T10:00:00Z" },
+    ]],
+  ]);
+  const dispositivi = new Map<string, Dispositivo[]>([
+    [idAccount(2), [
+      { id: ID_DISPOSITIVO(1), platform: "android", created_at: ISO, last_seen_at: ISO, revoked_at: null, revoked_reason: null, wipe: NESSUN_WIPE },
+      { id: ID_DISPOSITIVO(2), platform: "android", created_at: ISO, last_seen_at: ISO, revoked_at: ISO, revoked_reason: "admin", wipe: { ...NESSUN_WIPE, status: "confermato", requested_at: ISO, delivered_at: ISO, acknowledged_at: ISO, result: "parziale_pendenti", pending_count: 3 } },
+    ]],
+  ]);
   const permessi = new Map<string, { version: number; exceptions: Vista["exceptions"]; delegations: Vista["delegations"] }>();
   const registro: { metodo: string; percorso: string; corpo?: unknown; ifMatch?: string | null }[] = [];
   /** Forzatori di errore per una chiave «METODO percorso-finale»: lo stato viene usato una sola volta. */
@@ -131,6 +153,38 @@ export function avviaGestione(opz: OpzioniGestione) {
       return json(200, vista(a));
     }
 
+    // Sessioni e dispositivi di un altro account: nessun If-Match (UI-ADM-03)
+    if (azione === "sessions") {
+      const lista = sessioni.get(a.id) ?? [];
+      if (r.method === "GET") return json(200, { items: lista, truncated: opz.troncato ?? false });
+      if (resto[2] === "revoke-all") {
+        sessioni.set(a.id, []);
+        return json(200, { revoked: lista.length });
+      }
+      const k = lista.findIndex((x) => x.id === resto[2]);
+      if (k < 0) return problema(404, "non_trovato");
+      lista.splice(k, 1);
+      return new Response(null, { status: 204 });
+    }
+    if (azione === "devices") {
+      if (a.role_code !== "operatore") return problema(404, "non_trovato");
+      const lista = dispositivi.get(a.id) ?? [];
+      if (r.method === "GET") return json(200, { items: lista, truncated: opz.troncato ?? false });
+      const d = lista.find((x) => x.id === resto[2]);
+      if (!d) return problema(404, "non_trovato");
+      if (resto[3] === "revoke") {
+        d.revoked_at ??= ISO;
+        d.revoked_reason ??= "admin";
+      } else {
+        const c = corpo as { reason_code?: string; unsynced_risk_acknowledged?: boolean };
+        if (c.unsynced_risk_acknowledged !== true) return json(422, { type: "x", title: "x", status: 422, code: "validazione", correlation_id: "c", field_errors: [{ field: "unsynced_risk_acknowledged", code: "literal_error" }] });
+        d.revoked_at ??= ISO;
+        d.revoked_reason ??= "admin";
+        d.wipe = { ...NESSUN_WIPE, status: "richiesto", requested_at: ISO };
+      }
+      return json(200, d);
+    }
+
     // Azioni sull'account: If-Match obbligatorio
     if (r.method !== "GET") {
       if (ifMatch === null) return problema(428, "precondizione_richiesta");
@@ -170,5 +224,5 @@ export function avviaGestione(opz: OpzioniGestione) {
     return problema(404, "non_trovato");
   });
   const client = creaClient("http://api.prova", fetchFinto);
-  return { ...base, fetchFinto, client, registro, conti, forzati, permessi, chiamateA: (metodo: string, percorso: string) => registro.filter((c) => c.metodo === metodo && c.percorso === percorso) };
+  return { ...base, fetchFinto, client, registro, conti, forzati, permessi, sessioni, dispositivi, chiamateA: (metodo: string, percorso: string) => registro.filter((c) => c.metodo === metodo && c.percorso === percorso) };
 }
