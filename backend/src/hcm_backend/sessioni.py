@@ -166,6 +166,10 @@ class ProfiloPubblico(BaseModel):
     tenant_name: str
     sites: list[sedi.SedePubblica]
     context_site_id: uuid.UUID | None
+    # Hub (W-CFG-003): sola lettura, per mostrare le azioni giuste in «Il mio account». Solo due booleani:
+    # mai l'indirizzo email ne alcun dato del segreto TOTP.
+    totp_active: bool
+    recovery_email_verified: bool
 
 
 @dataclass(frozen=True)
@@ -188,7 +192,11 @@ _SESSIONE_CORRENTE = text(
     "JOIN tenant t ON t.id = s.tenant_id "
     "WHERE s.tenant_id = :t AND s.id = :s FOR UPDATE OF s"
 )
-_PROFILO = text("SELECT display_name FROM account WHERE tenant_id = :t AND id = :a")
+_PROFILO = text(
+    "SELECT display_name, email_verified_at IS NOT NULL FROM account WHERE tenant_id = :t AND id = :a"
+)
+# Il segreto TOTP non si legge con SQL diretto (0009): dalla funzione minima si prende solo `enabled_at`.
+_TOTP_ATTIVO = text("SELECT enabled_at IS NOT NULL FROM auth_totp_leggi(:a)")
 _RUOTA = text(
     "UPDATE session SET refresh_digest = :nuovo, refresh_generation = refresh_generation + 1, "
     "previous_refresh_digest = :vecchio, rotated_at = :now, last_activity_at = :now "
@@ -578,6 +586,7 @@ class ServizioSessioni:
         async with contesto.transazione_async(self.engine, sessione) as conn:
             attore = await self._valida(conn, sessione)
             riga = (await conn.execute(_PROFILO, {"t": sessione.tenant_id, "a": attore.account_id})).one()
+            totp_attivo = (await conn.execute(_TOTP_ATTIVO, {"a": attore.account_id})).scalar() is True
             nome_org = await sedi.nome_azienda(conn, attore)
             # U7 (provvisoria): fuori dall'hub D/A niente sedi ne contesto, come `GET T/sites` (403)
             nell_hub = attore.ruolo in sedi.RUOLI_HUB
@@ -593,6 +602,8 @@ class ServizioSessioni:
             tenant_name=nome_org,
             sites=elenco_sedi,
             context_site_id=sede_attiva,
+            totp_active=totp_attivo,
+            recovery_email_verified=bool(riga[1]),
         )
 
     async def elenco(self, sessione: Sessione) -> ElencoSessioni:

@@ -43,6 +43,8 @@ export function creaServitore(opzioni: Opzioni) {
     tenant_name: "Azienda Prova",
     sites: operatore ? [] : opzioni.sedi,
     context_site_id: stato.contesto,
+    totp_active: false,
+    recovery_email_verified: false,
   });
   const fetchFinto = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const r = input instanceof Request ? input : new Request(input, init);

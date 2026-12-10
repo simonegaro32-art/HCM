@@ -137,6 +137,20 @@ def test_me_mostra_azienda_sedi_e_contesto_solo_del_proprio_ambito(
     _, _, h_a = amb.utente(az, A, [az.s2])
     p = amb.client.get("/api/v1/me", headers=h).json()
     assert p["tenant_id"] == str(az.id) and p["tenant_name"] == "Azienda sintetica"
+    assert set(p) == {
+        "account_id",
+        "role",
+        "display_name",
+        "site_ids",
+        "session_id",
+        "tenant_id",
+        "tenant_name",
+        "sites",
+        "context_site_id",
+        "totp_active",
+        "recovery_email_verified",
+    }, "insieme esatto dei campi di /me (i due booleani di W-CFG-003 sono gli ultimi aggiunti)"
+    assert (p["totp_active"], p["recovery_email_verified"]) == (False, False)
     assert {s["id"] for s in p["sites"]} == {str(az.s1), str(az.s2)}
     assert set(p["sites"][0]) == {"id", "code", "name", "timezone"} and p["context_site_id"] is None
     assert str(altra.s1) not in str(p) and str(altra.id) not in str(p), "nessuna fuga dell'altra azienda"
