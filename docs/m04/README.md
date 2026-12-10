@@ -18,11 +18,11 @@ Questo file è l'**indice** di M04: piani, evidenze, prove, revisioni e residui 
 | Ondata | W | Stato implementazione | Stato verifica |
 |---|---|---|---|
 | 1 | W-CFG-001 Attivazione delle aziende | IMPLEMENTED (PR #97 server, #98 hub e PDF) | PASS con residui (CI verde; L07 browser NOT_RUN, vedi pacchetto) |
-| 1 | W-CFG-009 Disattivazione azienda | IN_REVIEW (server IMPLEMENTED, PR #99; hub UI-GP-02 nella PR #101) | server PASS con residui (CI verde, revisione DEC-26 OK; vedi pacchetto) |
-| 1 | W-CFG-006 Prodotto unico completo | IN_REVIEW (solo test, [pacchetto](pacchetti/W-CFG-006.md)) | NOT_RUN finché la CI non è verde |
-| 2 | W-CFG-002 Parametri azienda e sede | IN_REVIEW (solo server, [pacchetto](pacchetti/W-CFG-002.md)) | NOT_RUN finché la CI non è verde |
-| 2 | W-CFG-004 Configurazione guidata | IN_REVIEW (server e hub fatti, [pacchetto](pacchetti/W-CFG-004.md)) | NOT_RUN finché la CI non è verde; L07 browser NOT_RUN |
-| 2 | W-CFG-003 Delega configurazione e account | IN_PROGRESS (passo 1 di 5 fatto: accesso completo all'hub; passo 2: server e hub IMPLEMENTED in locale, CI non eseguita: UI-ADM-01, 02, 04, [pacchetto](pacchetti/W-CFG-003.md)) | NOT_RUN finché la CI non è verde; L07 browser e L13 NOT_RUN |
+| 1 | W-CFG-009 Disattivazione azienda | IMPLEMENTED (PR #99 server, #101 hub UI-GP-02; issue #102 job vecchi) | PASS con residui (CI verde, revisione DEC-26 OK; vedi pacchetto) |
+| 1 | W-CFG-006 Prodotto unico completo | IMPLEMENTED (solo test, PR #101, [pacchetto](pacchetti/W-CFG-006.md)) | PASS (CI verde) |
+| 2 | W-CFG-002 Parametri azienda e sede | IMPLEMENTED (server, PR #103, [pacchetto](pacchetti/W-CFG-002.md)) | PASS con residui (CI verde, revisione DEC-26 OK; controllo ordinario del piano in M06) |
+| 2 | W-CFG-004 Configurazione guidata | IMPLEMENTED (server e hub, PR #104, [pacchetto](pacchetti/W-CFG-004.md)) | PASS con residui (CI verde, revisione DEC-26 OK; L07 nel browser dalla PR #108) |
+| 2 | W-CFG-003 Delega configurazione e account | IN_PROGRESS (passi 1-4 di 5 IMPLEMENTED: PR #105, #106, #107, #108; passo 5 L13 col titolare da preparare, [pacchetto](pacchetti/W-CFG-003.md)) | TV-CFG-003 PASS in CI; L07 PASS in CI per i percorsi coperti; L13 NOT_RUN |
 | 3 | W-CFG-007, W-CFG-005 | NOT_STARTED | NOT_RUN |
 | 4 | W-CFG-010 | NOT_STARTED | NOT_RUN |
 
