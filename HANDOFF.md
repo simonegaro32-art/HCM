@@ -5,15 +5,15 @@ Ultimo aggiornamento: 2026-12-08 14:20 (Roma), thread M04 ondata 1, FERMATO su r
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…62). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: G-M03                 # gate di M03; prossima milestone M04 (configurazione aziendale)
-milestone: M03
+work_key: W-CFG-006, W-CFG-009 (hub)   # M04 ondata 1
+milestone: M04
 baseline_commit: 5e423e0        # main dopo PR #94 (DEC-52/53/54)
-branch: claude/project-thread-20xlia
-pr: "#94 DEC-52/53/54; PR del report G-M03"
+branch: claude/project-thread-7ojpt7
+pr: "#101 (aperta); #97, #98, #99 unite"
 requirements: []
 acceptance: []
-implementation_state: IMPLEMENTED   # tutti i 22 W di M03 (indice docs/m03/README.md)
-verification_state: PASS            # G-M03 PASS con residui, firmato dal titolare il 2026-12-08 (docs/m03/G-M03_Report_Gate.md)
+implementation_state: IN_REVIEW     # W-CFG-001 IMPLEMENTED; W-CFG-009 e 006 nella PR #101 (indice docs/m04/README.md)
+verification_state: NOT_RUN         # fino a ci-ok verde sulla PR #101; G-M03 PASS firmato il 2026-12-08
 changed_files: [docs/m03/G-M03_Report_Gate.md, docs/m03/README.md, HANDOFF.md]
 checks:
   executed: ["CI ci-ok verde su ogni PR di M03 (#54-#94)", "suite backend locale 1329+ PASS"]
