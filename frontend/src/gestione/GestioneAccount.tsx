@@ -20,6 +20,7 @@ import {
 import { Campo, Messaggio, Selezione } from "../componenti/moduli";
 import RiquadroPassword, { type PasswordTemporanea } from "../componenti/RiquadroPassword";
 import Conferma from "./Conferma";
+import SessioniDispositivi from "./SessioniDispositivi";
 import ElencoAccount from "./ElencoAccount";
 import {
   MOTIVI_DISATTIVAZIONE,
@@ -420,6 +421,9 @@ function DettaglioAccount({ client, profilo, sessioneScaduta, fuso, vaiAlMioAcco
             )}
           </section>
         </>
+      )}
+      {!mio && (
+        <SessioniDispositivi client={client} profilo={profilo} accountId={id} operatore={account.role_code === "operatore"} sessioneScaduta={sessioneScaduta} fuso={fuso} />
       )}
     </section>
   );

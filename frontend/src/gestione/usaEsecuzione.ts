@@ -9,6 +9,7 @@ export type Stato = { testo: string; ok?: boolean } | undefined;
 
 export interface OpzioniEsegui {
   conflitto?: string;
+  nonTrovata?: string;
   /** Rilettura dei dati dal server dopo 412/428 o 409. */
   ricarica?: () => Promise<unknown>;
   /** Dopo un fallimento (chiude il passo di conferma). */
@@ -43,7 +44,7 @@ export function usaEsecuzione(sessioneScaduta: () => void) {
     if (!attivo.current) return;
     setInvio(false);
     opz.suFallimento?.();
-    setStato({ testo: testoErrore(e, opz.conflitto ? { conflitto: opz.conflitto } : {}) });
+    setStato({ testo: testoErrore(e, { ...(opz.conflitto ? { conflitto: opz.conflitto } : {}), ...(opz.nonTrovata ? { nonTrovata: opz.nonTrovata } : {}) }) });
   }
   return { invio, stato, setStato, esegui, attivo };
 }
