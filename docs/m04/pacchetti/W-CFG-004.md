@@ -22,4 +22,24 @@ Rischi: la UI che mostra la scheda «Azienda» a chi non può scrivere (il serve
 
 ## W-CFG-004 — evidenze e residui
 
-Da compilare a fine lavoro.
+Stato: **IN_PROGRESS**. Parte server (voci 1, 2, 3 e test server di TV-CFG-004) fatta; voci 4-5 frontend (pagina «Parametri», Vitest, L07) da fare. Verifica: **NOT_RUN** finché la CI non è verde.
+
+### Parte server: contratto
+
+- `DefinizionePubblica`: `recommended_minimum`, `recommended_maximum` (null per il booleano), `provisional` sempre true. Valori provvisori (TBD-18) in `parametri.py`, esattamente come nel piano. Invarianti all'import e in test: consigliato dentro l'ammesso, valore iniziale dentro il consigliato, estremi in ordine.
+- `PUT T/parameters/{key}` e `PUT S/parameters/{key}`: corpo `{value, confirm_outside_recommended?: bool = false}` (`extra=forbid`, booleano stretto). Fuori dai limiti: 422 `field_errors=[{field:"value", code:"fuori_limiti"}]` (con o senza conferma). Ammesso ma fuori dal consigliato senza conferma: 422 `field_errors=[{field:"confirm_outside_recommended", code:"conferma_richiesta"}]`, nessuna revisione, audit di negazione con motivo `conferma_richiesta`. Con conferma: salvato. Valore dentro il consigliato con conferma true: normale. Ordine dei controlli: tipo/limiti, conferma, poi versione (412), margine.
+- Nuovo campo `outside_recommended: bool` in `ParametroAzienda` e `ParametroSede` (risposta di PUT, DELETE e GET elenco): vero se il valore corrente (efficace per la sede, quindi anche ereditato) è fuori dal consigliato. Sempre falso per i valori iniziali e per il booleano.
+- `GET /tenants/{t}/sites/{s}` (`sede_dettaglio`): `SedeDettaglio` (`id, code, name, timezone, address, version`) con `ETag` = versione. D, oppure A con delega `configurazione.azienda_sedi` su quella sede; guardia di sede come le altre rotte S (404 fuori ambito, 409 contesto diverso, 401); Operatore 403; negazione con audit `sede.dettaglio`. Nessun cambio a `/me`.
+
+### Parte server: esiti (prove locali, PostgreSQL 16 usa e getta, senza RabbitMQ)
+
+| Prova | Esito |
+|---|---|
+| Suite backend completa | 1525 PASS, 0 FAIL, 20 SKIPPED (broker, NOT_RUN). Una prima esecuzione con `-x` aveva dato 1 FAIL in `test_chiave_ignota_tipo_errato_fuori_limiti_e_corpo_rigido_non_scrivono`, non riprodotto (il test passa da solo, nel file e nella suite completa successiva): possibile intermittenza, da tenere d'occhio in CI |
+| Test nuovi | `test_parametri_definizioni.py` +4 (consigliati, invarianti, bordi, definizione incoerente rifiutata); `test_parametri_api.py` +5 (TV-CFG-004: rifiuto senza conferma e senza effetti, conferma, booleano e bordi, permessi A/O, altra azienda; `GET S`); `test_sede_architettura.py` +1 (elenco esatto di (percorso, metodo) delle rotte S) |
+| Test toccati in modo additivo | `test_parametri_api.py`: gli helper `put_t`/`put_s` inviano `confirm_outside_recommended: true` di default (le prove di W-CFG-002 usano valori fuori dal consigliato), `conferma=None` = campo assente; elenco dei campi di `ParametroAzienda` con `outside_recommended` |
+| ruff check, ruff format --check, mypy, `openapi --check` | PASS |
+| `schema.d.ts` rigenerato, `npm run verifica-tipi` | PASS |
+| `tests/harness` | PASS |
+| Frontend (pagina, Vitest, L07), `tests/rls` | NOT_RUN (voci 4-5; `tests/rls` non eseguiti in locale) |
+| CI | NOT_RUN finché non c'è una PR |

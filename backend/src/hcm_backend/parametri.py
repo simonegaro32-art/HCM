@@ -68,6 +68,9 @@ A_IMPOSTA_SEDE = "parametri.sede_imposta"
 A_RESET_SEDE = "parametri.sede_reset"
 STORICO_RECENTE = 10  # revisioni recenti restituite per parametro
 MARGINE_INCOERENTE = "margine_viaggio_incoerente"
+CONFERMA_RICHIESTA = (
+    "conferma_richiesta"  # W-CFG-004: valore ammesso ma fuori dal consigliato, senza conferma
+)
 
 _ORARIO = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])")
 
@@ -83,6 +86,11 @@ def _minuti_orario(valore: str) -> int:
     return int(m.group(1)) * 60 + int(m.group(2))
 
 
+def _numero(d: Definizione, valore: object) -> int:
+    """Valore confrontabile: intero, oppure minuti dalla mezzanotte per gli orari."""
+    return _minuti_orario(str(valore)) if d.tipo == "time" else int(str(valore))
+
+
 @dataclass(frozen=True)
 class Definizione:
     """Definizione tecnica di un parametro (allowlist codificata). Ambito: azienda e sede."""
@@ -93,10 +101,34 @@ class Definizione:
     iniziale: Valore
     minimo: int | str | None = None  # intero (unita della definizione) oppure "HH:MM"
     massimo: int | str | None = None
+    # Intervallo CONSIGLIATO (W-CFG-004, provvisorio come i limiti: TBD-18): dentro l'ammesso; fuori da qui un
+    # valore ammesso si salva solo con conferma esplicita. Assente per i booleani.
+    consigliato_minimo: int | str | None = None
+    consigliato_massimo: int | str | None = None
     versione: int = 1
 
     def __post_init__(self) -> None:
         self.valida(self.iniziale)  # invariante dell'import: il valore iniziale rispetta la definizione
+        if self.tipo == "boolean":
+            if self.consigliato_minimo is not None or self.consigliato_massimo is not None:
+                raise RuntimeError(f"intervallo consigliato non ammesso per {self.chiave}")
+            return
+        if self.consigliato_minimo is None or self.consigliato_massimo is None:
+            raise RuntimeError(f"intervallo consigliato mancante per {self.chiave}")
+        # invarianti dell'import: consigliato dentro l'ammesso, valore iniziale dentro il consigliato
+        for estremo in (self.consigliato_minimo, self.consigliato_massimo):
+            self.valida(estremo)
+        if _numero(self, self.consigliato_minimo) > _numero(self, self.consigliato_massimo):
+            raise RuntimeError(f"intervallo consigliato invertito per {self.chiave}")
+        if self.fuori_consigliato(self.iniziale):
+            raise RuntimeError(f"valore iniziale fuori dal consigliato per {self.chiave}")
+
+    def fuori_consigliato(self, valore: Valore) -> bool:
+        """True se il valore (gia valido) e fuori dall'intervallo consigliato. Booleani: mai."""
+        if self.tipo == "boolean":
+            return False
+        n = _numero(self, valore)
+        return not (_numero(self, self.consigliato_minimo) <= n <= _numero(self, self.consigliato_massimo))
 
     def valida(self, valore: object) -> Valore:
         """Valore normalizzato o `ValueError(codice fisso)`: mai il valore ricevuto nel messaggio."""
@@ -121,17 +153,19 @@ class Definizione:
 # --- Valori iniziali e limiti: iniziali (TBD-18, DEC-63): da calibrare in M06 ----------------------
 _DEFINIZIONI = (
     Definizione("travel_buffer_enabled", "boolean", None, True),
-    Definizione("travel_buffer_percent", "integer", "percent", 10, 0, 50),
-    Definizione("travel_buffer_min_minutes", "integer", "minutes", 5, 0, 30),
-    Definizione("travel_buffer_max_minutes", "integer", "minutes", 20, 0, 60),
-    Definizione("intermediate_return_threshold_minutes", "integer", "minutes", 60, 15, 240),
-    Definizione("delay_tolerance_minutes", "integer", "minutes", 15, 5, 60),
-    Definizione("gps_stale_minutes", "integer", "minutes", 10, 2, 60),
+    Definizione("travel_buffer_percent", "integer", "percent", 10, 0, 50, 5, 20),
+    Definizione("travel_buffer_min_minutes", "integer", "minutes", 5, 0, 30, 0, 10),
+    Definizione("travel_buffer_max_minutes", "integer", "minutes", 20, 0, 60, 10, 30),
+    Definizione("intermediate_return_threshold_minutes", "integer", "minutes", 60, 15, 240, 30, 120),
+    Definizione("delay_tolerance_minutes", "integer", "minutes", 15, 5, 60, 10, 30),
+    Definizione("gps_stale_minutes", "integer", "minutes", 10, 2, 60, 5, 15),
     # Il solo orario consolidato (HCM-03 14.1: «ore 16 come riferimento»); i limiti sono provvisori.
-    Definizione("plan_check_d1_time", "time", "time_of_day", "16:00", "12:00", "20:00"),
-    Definizione("plan_check_prestart_time", "time", "time_of_day", "07:00", "05:00", "10:00"),
-    Definizione("vehicle_preparation_minutes", "integer", "minutes", 0, 0, 60),
-    Definizione("pending_review_minutes", "integer", "minutes", 30, 5, 240),
+    Definizione("plan_check_d1_time", "time", "time_of_day", "16:00", "12:00", "20:00", "14:00", "18:00"),
+    Definizione(
+        "plan_check_prestart_time", "time", "time_of_day", "07:00", "05:00", "10:00", "06:00", "08:00"
+    ),
+    Definizione("vehicle_preparation_minutes", "integer", "minutes", 0, 0, 60, 0, 15),
+    Definizione("pending_review_minutes", "integer", "minutes", 30, 5, 240, 15, 60),
 )
 DEFINIZIONI: dict[str, Definizione] = {d.chiave: d for d in _DEFINIZIONI}
 if len(DEFINIZIONI) != len(_DEFINIZIONI):  # invariante dell'import
@@ -149,6 +183,8 @@ class ImpostaParametro(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     value: StrictBool | StrictInt | Annotated[StrictStr, StringConstraints(max_length=16)]
+    # W-CFG-004: conferma esplicita per un valore ammesso ma fuori dall'intervallo consigliato (provvisorio)
+    confirm_outside_recommended: StrictBool = False
 
 
 class DefinizionePubblica(BaseModel):
@@ -157,6 +193,8 @@ class DefinizionePubblica(BaseModel):
     unit: str | None
     minimum: int | str | None
     maximum: int | str | None
+    recommended_minimum: int | str | None  # W-CFG-004: provvisorio (TBD-18); None per i booleani
+    recommended_maximum: int | str | None
     initial_value: bool | int | str
     definition_version: int
     provisional: bool  # TBD-18: i valori iniziali e i limiti sono provvisori finche non confermati
@@ -175,6 +213,7 @@ class ParametroAzienda(BaseModel):
     value: bool | int | str
     origin: Literal["initial", "company"]
     revision_no: int  # 0 = nessuna revisione aziendale (vale il valore iniziale)
+    outside_recommended: bool  # W-CFG-004: il valore corrente e fuori dal consigliato (confermato)
     history: list[RevisionePubblica]
 
 
@@ -190,6 +229,7 @@ class ParametroSede(BaseModel):
     inherited_origin: Literal["initial", "company"]
     inherited_revision_no: int
     site_revision_no: int  # 0 = nessuna revisione di sede
+    outside_recommended: bool  # W-CFG-004: il valore efficace e fuori dal consigliato (confermato)
     history: list[RevisionePubblica]  # revisioni recenti della sola sede
 
 
@@ -204,6 +244,8 @@ def definizione_pubblica(d: Definizione) -> DefinizionePubblica:
         unit=d.unita,
         minimum=d.minimo,
         maximum=d.massimo,
+        recommended_minimum=d.consigliato_minimo,
+        recommended_maximum=d.consigliato_massimo,
         initial_value=d.iniziale,
         definition_version=d.versione,
         provisional=True,
@@ -341,6 +383,7 @@ def _vista_azienda(correnti: Correnti, storico: dict[str, list[RevisionePubblica
                 value=valore,
                 origin=origine,
                 revision_no=0 if riga is None else riga.numero,
+                outside_recommended=d.fuori_consigliato(valore),
                 history=storico.get(d.chiave, []),
             )
         )
@@ -365,6 +408,7 @@ def _vista_sede(
                 inherited_origin=origine_ereditata,
                 inherited_revision_no=0 if riga_azienda is None else riga_azienda.numero,
                 site_revision_no=0 if riga_sede is None else riga_sede.numero,
+                outside_recommended=d.fuori_consigliato(valore),
                 history=storico.get(d.chiave, []),
             )
         )
@@ -415,6 +459,18 @@ class ServizioParametri:
         if d is None:  # chiave ignota: 404 uniforme, la chiave ricevuta non si riflette ne si registra
             raise account.NonTrovato("parametro_non_disponibile", None, {sede} if sede else None)
         return d
+
+    @staticmethod
+    def _conferma(d: Definizione, valore: Valore, confermato: bool, sede: uuid.UUID | None) -> None:
+        """Valore ammesso ma fuori dal consigliato: serve la conferma esplicita, imposta dal server."""
+        if d.fuori_consigliato(valore) and not confermato:
+            raise account.RichiestaNonValida(
+                CONFERMA_RICHIESTA,
+                None,
+                {sede} if sede else None,
+                CH_PARAMETRI,
+                campo="confirm_outside_recommended",
+            )
 
     @staticmethod
     def _valida(d: Definizione, valore: object, sede: uuid.UUID | None) -> Valore:
@@ -524,7 +580,7 @@ class ServizioParametri:
         return risultante
 
     async def imposta_azienda(
-        self, sessione: Sessione, chiave: str, valore: object, versione: int
+        self, sessione: Sessione, chiave: str, valore: object, versione: int, conferma: bool = False
     ) -> ParametroAzienda:
         """`PUT T/parameters/{key}`: solo la Direzione con la chiave su tutte le sedi (D9 c)."""
         async with (
@@ -536,6 +592,7 @@ class ServizioParametri:
             self._azienda_consentita(attore, CH_PARAMETRI)
             d = self._definizione(chiave)
             ok = self._valida(d, valore, None)
+            self._conferma(d, ok, conferma, None)
             correnti = await self._scrivi(conn, attore, d, None, ok, False, versione, A_IMPOSTA_AZIENDA)
             storico = await _storico(conn, attore.tenant_id, None)
         return next(v for v in _vista_azienda(correnti, storico) if v.definition.key == chiave)
@@ -548,11 +605,13 @@ class ServizioParametri:
         chiave: str,
         valore: object,
         versione: int,
+        conferma: bool = False,
     ) -> ParametroSede:
         """`PUT S/parameters/{key}`. `attore` e quello riletto da `sedi.verifica_in` su QUESTA connessione."""
         self._sede_consentita(attore, sede)
         d = self._definizione(chiave, sede)
         ok = self._valida(d, valore, sede)
+        self._conferma(d, ok, conferma, sede)
         correnti = await self._scrivi(conn, attore, d, sede, ok, False, versione, A_IMPOSTA_SEDE)
         storico = await _storico(conn, attore.tenant_id, sede)
         return next(v for v in _vista_sede(correnti, storico, sede) if v.definition.key == chiave)

@@ -27,7 +27,7 @@ from tests.sede_ambiente import PERCORSO, aggiungi_prova
 
 LETTURA = {"GET", "HEAD", "OPTIONS"}
 ROTTE_DI_SEDE_DI_PRODUZIONE = (
-    "/api/v1/tenants/{tenant_id}/sites/{site_id}",  # PATCH S (W-CFG-002)
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}",  # PATCH S (W-CFG-002) e GET S (W-CFG-004)
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters/{key}",  # PUT e DELETE
 )
@@ -92,6 +92,28 @@ def test_ogni_rotta_di_sede_usa_la_guardia_e_rilegge_nella_propria_transazione()
     assert difetti(app) == []
     guardia = next(d for r in rotte_di_sede(app) for d in r.dependant.dependencies if d.call is not None)
     assert [x.call.__name__ for x in guardia.dependencies if x.call is not None] == ["sessione_tenant"]
+
+
+def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> None:
+    """W-CFG-004: `GET S` di dettaglio si aggiunge a `PATCH S` sullo stesso percorso; l'elenco e ESATTO per
+    (percorso, metodo) cosi un metodo nuovo su una rotta `S` va dichiarato qui."""
+    app = app_di_prova()
+    coppie = {
+        (r.path, m)
+        for r in rotte_di_sede(app)
+        if r.path != PERCORSO
+        for m in (r.methods or ())
+        if m != "HEAD"
+    }
+    base = "/api/v1/tenants/{tenant_id}/sites/{site_id}"
+    assert coppie == {
+        (base, "GET"),  # W-CFG-004
+        (base, "PATCH"),
+        (f"{base}/parameters", "GET"),
+        (f"{base}/parameters/{{key}}", "PUT"),
+        (f"{base}/parameters/{{key}}", "DELETE"),
+    }
+    assert difetti(app) == []
 
 
 def test_il_controllo_segnala_le_rotte_difettose_con_qualunque_nome_del_parametro() -> None:
