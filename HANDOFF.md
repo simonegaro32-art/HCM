@@ -1,35 +1,36 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-08 14:20 (Roma), thread M04 ondata 1, FERMATO su richiesta del titolare (riparte quando lo dice lui, in un thread nuovo).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…62). Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-10 20:05 (Roma), thread M04 ondata 2 (parametri aziendali e schermate account).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…66). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-CFG-006, W-CFG-009 (hub)   # M04 ondata 1
+work_key: W-CFG-003 (passo 5, L13)   # M04 ondata 2
 milestone: M04
-baseline_commit: 5e423e0        # main dopo PR #94 (DEC-52/53/54)
-branch: claude/project-thread-7ojpt7
-pr: "#101 (aperta); #97, #98, #99 unite"
-requirements: []
-acceptance: []
-implementation_state: IN_REVIEW     # W-CFG-001 IMPLEMENTED; W-CFG-009 e 006 nella PR #101 (indice docs/m04/README.md)
-verification_state: NOT_RUN         # fino a ci-ok verde sulla PR #101; G-M03 PASS firmato il 2026-12-08
-changed_files: [docs/m03/G-M03_Report_Gate.md, docs/m03/README.md, HANDOFF.md]
+baseline_commit: 69842b3        # main dopo PR #108
+branch: claude/project-thread-cyanpk
+pr: "ondata 2 unite: #103 (W-CFG-002), #104 (W-CFG-004), #105 (hub accesso e Il mio account), #106 (W-CFG-003 deleghe e account), #107 (sessioni e dispositivi), #108 (Playwright L07); nessuna PR aperta oltre a quella di questo aggiornamento"
+requirements: [REQ-CFG-002, REQ-CFG-003, REQ-CFG-004]
+acceptance: [CA-CFG-002-01, CA-CFG-003-01, CA-CFG-004-01]
+implementation_state: IN_PROGRESS     # W-CFG-002 e 004 IMPLEMENTED; W-CFG-003 passi 1-4 IMPLEMENTED, passo 5 (L13) da preparare
+verification_state: NOT_RUN           # CI verde su tutte le PR dell'ondata 2; L13 col titolare NOT_RUN
+changed_files: [HANDOFF.md, docs/m04/README.md, project/dependencies.toml]
+last_verified_commit: 69842b3         # ci-ok verde sulla PR #108
 checks:
-  executed: ["CI ci-ok verde su ogni PR di M03 (#54-#94)", "suite backend locale 1329+ PASS"]
-  not_run: [L13 UAT account col titolare, L07 hub su browser (DEC-16), telefono Android fisico (TBD-23), test con broker in locale, staging (DEC-17)]
+  executed: ["CI ci-ok verde sulle PR #103-#108", "suite backend locale 1532+ PASS", "Vitest hub 141 PASS", "Playwright 4 percorsi PASS in CI (L07 per i percorsi coperti)"]
+  not_run: [L13 UAT account col titolare, contrasto WCAG con strumento, telefono Android fisico (TBD-23), test con broker in locale, staging (DEC-17)]
   failed: []
-blocking_tbd: []   # TBD-12/13 (validazione legale) e TBD-23/25 restano al titolare, non bloccanti per M04
-open_decisions: []
-residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (verificato 2026-12-07: graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti (doc Claude Code 'Projects', 'What threads pick up from your repositories'; prova 2026-12-07: scrittura in .claude/ non bloccata da HK-02). Quindi nei thread: grafo da generare a mano con graphify update . (circa 9 s) e perimetro HK-02 solo come regola scritta più controlli CI; gli hook valgono solo in sessioni non di progetto o eseguite sul computer del titolare"]
-deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn): aggiornare Expo tra il 12 e il 20 dicembre"]
+blocking_tbd: []
+open_decisions: []   # D8, D9, D13 chiuse come DEC-63, DEC-64, DEC-65; nuove sedi alle Direzioni con mandato pieno DEC-66
+residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI"]
+deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn): aggiornare Expo tra il 12 e il 20 dicembre (ondata 3)"]
 uso:
   modello: claude-opus-5-5
-  sessioni: 1 (thread M03, sostituto), chiuso al gate
+  sessioni: 1 (thread M04 ondata 2, con subagent backend-data, frontend-mobile, domain-architect)
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "M04 ondata 1 quasi chiusa: PR #99 (W-CFG-009 server) UNITA il 2026-12-10; PR #101 (W-CFG-006 test del prodotto unico + hub UI-GP-02 per disattivare/riattivare) da unire con ci-ok verde. Motivi di disattivazione/riattivazione confermati dal titolare (2026-12-10). Residuo W-CFG-009 dei job vecchi non rivalidati alla riattivazione: issue #102. Poi ondata 2 (W-CFG-002, 004, 003) in un THREAD NUOVO, con le domande D8-D9 (DoR docs/m04/01_DoR_M04.md §4.3). DEC-61 = skill ui-ux-pro-max, DEC-62 = effetti della disattivazione. Scadenza: aggiornare Expo entro il 2026-12-20 (ondata 3 o prima)."
+next_action: "Ondata 2 di M04 quasi chiusa. Resta il passo 5 di W-CFG-003: preparare la prova L13 col titolare (hub sul Mac). Serve: (a) proxy di sviluppo in frontend/vite.config.ts verso l'API del compose (/api e /ws, HCM_API_URL) e HCM_WS_ORIGINI/HCM_URL_PUBBLICO nell'.env del compose; (b) un modo per leggere le email finte in locale (oggi EmailFinta tiene i messaggi solo in memoria: il recupero password non è provabile in L13 senza un adattatore di sviluppo, da progettare senza mai scrivere destinatari o corpi nei log); (c) guida passo passo per Simone (docker compose, crea-gestore con TOTP, attivazione azienda, primo accesso, account, delega, parametri). Docker non è disponibile nelle sessioni cloud: la procedura va verificata almeno con API locale + PostgreSQL usa e getta + vite dev. Poi ondata 3 (W-CFG-007, W-CFG-005) in un THREAD NUOVO, con D10-D11, e aggiornamento di Expo entro il 2026-12-20. Residui piccoli: issue #102; RiquadroCredenziali del GP con role alertdialog senza trappola del focus; catalogo provvisorio dei motivi di sospensione/disattivazione/reset TOTP nell'hub (API-TBD-01)."
 ```
 
 ## Stato M01
