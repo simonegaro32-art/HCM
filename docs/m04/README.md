@@ -18,7 +18,7 @@ Questo file è l'**indice** di M04: piani, evidenze, prove, revisioni e residui 
 | Ondata | W | Stato implementazione | Stato verifica |
 |---|---|---|---|
 | 1 | W-CFG-001 Attivazione delle aziende | IMPLEMENTED (PR #97 server, #98 hub e PDF) | PASS con residui (CI verde; L07 browser NOT_RUN, vedi pacchetto) |
-| 1 | W-CFG-009 Disattivazione azienda | IN_PROGRESS (server IMPLEMENTED, PR #99; hub UI-GP-02 da fare) | server PASS con residui (CI verde, revisione DEC-26 OK; vedi pacchetto) |
+| 1 | W-CFG-009 Disattivazione azienda | IN_REVIEW (server IMPLEMENTED, PR #99; hub UI-GP-02 nella PR #101) | server PASS con residui (CI verde, revisione DEC-26 OK; vedi pacchetto) |
 | 1 | W-CFG-006 Prodotto unico completo | IN_REVIEW (solo test, [pacchetto](pacchetti/W-CFG-006.md)) | NOT_RUN finché la CI non è verde |
 | 2 | W-CFG-002, W-CFG-004, W-CFG-003 | NOT_STARTED | NOT_RUN |
 | 3 | W-CFG-007, W-CFG-005 | NOT_STARTED | NOT_RUN |

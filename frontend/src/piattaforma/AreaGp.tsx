@@ -1,9 +1,11 @@
 // Area Piattaforma (UI-GP-01): elenco delle aziende con i soli metadati, attivazione di una nuova azienda e
-// rigenerazione della credenziale iniziale. Nessun dato operativo, nessun conteggio (PER-003).
+// rigenerazione della credenziale iniziale. Nessun dato operativo, nessun conteggio (PER-003). Da ogni riga si
+// aprono le impostazioni avanzate (UI-GP-02): disattivazione e riattivazione, in `StatoAzienda`.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { Azienda, ClienteGp, Esito } from "./api";
 import { generaPdfCredenziali, nomeFilePdf, scaricaPdf, dataOraRoma, type CredenzialiPrimoAccesso } from "./pdf";
 import RiquadroCredenziali from "./RiquadroCredenziali";
+import StatoAzienda, { MSG_409_STATO } from "./StatoAzienda";
 
 const ERRORI: Record<"limite" | "errore" | "rete" | "non_valido" | "scaduta", string> = {
   limite: "Attenzione: troppe richieste. Attendi qualche minuto e riprova.",
@@ -24,6 +26,8 @@ export default function AreaGp({ cliente, nome, sessioneScaduta, suEsci }: { cli
   const [credenziali, setCredenziali] = useState<CredenzialiPrimoAccesso | null>(null);
   const [scaricato, setScaricato] = useState(false);
   const [rigenera, setRigenera] = useState<Azienda | null>(null);
+  const [avanzate, setAvanzate] = useState<Azienda | null>(null);
+  const [esito, setEsito] = useState<string | undefined>();
   const [dirigente, setDirigente] = useState("");
   const [f, setF] = useState({ codice: "", nome: "", sedeCodice: "", sedeNome: "", fuso: "Europe/Rome", utente: "", visualizzato: "" });
   const attiva = useRef(true);
@@ -133,12 +137,34 @@ export default function AreaGp({ cliente, nome, sessioneScaduta, suEsci }: { cli
                   <td>{a.name}</td>
                   <td>{a.status === "attivo" ? "Attiva" : "Disattivata"}</td>
                   <td className="numeri">{dataRoma(a.created_at)}</td>
-                  <td><button type="button" onClick={() => { setRigenera(a); setDirigente(""); setMessaggio(undefined); }}>Rigenera credenziale di {a.code}</button></td>
+                  <td>
+                    <div className="azioni">
+                    <button type="button" onClick={() => { setAvanzate(null); setRigenera(a); setDirigente(""); setMessaggio(undefined); setEsito(undefined); }}>Rigenera credenziale di {a.code}</button>
+                    <button type="button" onClick={() => { setRigenera(null); setAvanzate(a); setMessaggio(undefined); setEsito(undefined); }}>Impostazioni avanzate di {a.code}</button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         ))}
+
+        {esito && <p role="status" className="messaggio">{esito}</p>}
+        {avanzate && (
+          <StatoAzienda
+            key={`${avanzate.id}-${avanzate.version}`}
+            cliente={cliente}
+            azienda={avanzate}
+            scaduta={scaduta}
+            suFatto={(az) => {
+              setAvanzate(null);
+              setEsito(az.status === "attivo" ? `Fatto: azienda ${az.code} riattivata. Le persone dell'azienda devono accedere di nuovo.` : `Fatto: azienda ${az.code} disattivata. Nessuno dell'azienda può più accedere.`);
+              void carica();
+            }}
+            suConflitto={() => { setAvanzate(null); setMessaggio(MSG_409_STATO); void carica(); }}
+            suAnnulla={() => setAvanzate(null)}
+          />
+        )}
 
         {rigenera && (
           <form className="modulo sezione" onSubmit={(ev) => void rigeneraCredenziale(ev)} aria-labelledby="titolo-rigenera">

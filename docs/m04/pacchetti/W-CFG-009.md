@@ -47,7 +47,7 @@ Vedi la sezione «Esiti» in fondo.
 | Attività offline nate durante la disattivazione | Un telefono offline può registrare attività dopo la disattivazione: si classificano lato server alla riconnessione in M06 (DEC-42) |
 | WebSocket fra repliche | La chiusura immediata fra repliche usa lo scambio `hcm.revoche` (richiede il broker, NOT_RUN qui); senza, ogni replica chiude al ricontrollo periodico (60 s, provato con intervallo ridotto: `test_un_websocket_di_un_altra_replica_si_chiude_al_ricontrollo_periodico`) |
 | Prova su emulatore (L08) e telefono fisico | Titolo revocato con motivo `tenant` provato via API; non sul dispositivo |
-| Hub UI-GP-02 | Passo successivo (`frontend-mobile`); contratto e tipi sono pronti |
+| Hub UI-GP-02 | Fatto il 2026-12-10 (PR #101): `frontend/src/piattaforma/StatoAzienda.tsx`, aperto da «Impostazioni avanzate» di ogni riga (non nella vista principale); effetti spiegati, motivo dall'elenco chiuso, conferma col codice riscritto (pulsante attivo solo se coincide, decide il server), `If-Match` dalla `version` dell'elenco, stato mostrato solo dopo la risposta; 409 chiude il modulo e ricarica l'elenco. Prove: `frontend/test/unit/statoAzienda.test.tsx` (7). L07 su browser vero: NOT_RUN (DEC-16) |
 | Test con RabbitMQ | `jobs.invia` per un'azienda attiva (pubblica), relay verso il broker, diffusione della revoca: NOT_RUN senza broker; la CI li esegue |
 | Job vecchi alla riattivazione | Restano `in_coda`; li ripubblica `riconcilia` (>= 60 s) o la prossima consegna; nessuna rivalidazione dei parametri |
 | Elenchi dei motivi | Provvisori, da confermare |

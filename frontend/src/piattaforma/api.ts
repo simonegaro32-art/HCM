@@ -9,6 +9,8 @@ export type Azienda = components["schemas"]["AziendaMetadati"];
 export type RichiestaAttivazione = components["schemas"]["RichiestaAttivazione"];
 export type AziendaAttivata = components["schemas"]["AziendaAttivata"];
 export type CredenzialiIniziali = components["schemas"]["CredenzialiIniziali"];
+export type RichiestaStatoAzienda = components["schemas"]["RichiestaStatoAzienda"];
+export type MotivoStato = RichiestaStatoAzienda["reason_code"];
 type SessioneGp = components["schemas"]["SessioneGpPubblica"];
 
 export type EsitoLoginGp =
@@ -36,6 +38,8 @@ export interface ClienteGp {
   elenco(): Promise<Esito<Azienda[]>>;
   attiva(corpo: RichiestaAttivazione): Promise<Esito<AziendaAttivata>>;
   rigenera(tenantId: string): Promise<Esito<CredenzialiIniziali>>;
+  /** Disattiva o riattiva (UI-GP-02). `versione` = `version` dell'elenco, inviata come `If-Match`. */
+  cambiaStato(tenantId: string, versione: number, corpo: RichiestaStatoAzienda): Promise<Esito<Azienda>>;
   esci(): Promise<{ ok: boolean }>;
   /** Dimentica ticket e refresh senza chiamare il server. */
   dimentica(): void;
@@ -116,6 +120,8 @@ export function creaClienteGp(baseUrl: string, fetchImpl?: typeof fetch): Client
     },
     attiva: (corpo) => autenticata(() => client.POST("/api/v1/platform/tenants", { body: corpo })),
     rigenera: (id) => autenticata(() => client.POST("/api/v1/platform/tenants/{id}/initial-credentials", { params: { path: { id } } })),
+    cambiaStato: (id, versione, corpo) =>
+      autenticata(() => client.POST("/api/v1/platform/tenants/{id}/activation", { params: { path: { id }, header: { "if-match": `"${versione}"` } }, body: corpo })),
     async esci() {
       let ok = false;
       try {
