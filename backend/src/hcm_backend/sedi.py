@@ -26,20 +26,29 @@ Una sola sede alla volta (hub D/A). Il contesto vive lato server, nella colonna 
 
 from __future__ import annotations
 
+import unicodedata
 import uuid
+import zoneinfo
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, errori, identita
+from hcm_backend import account, audit, contesto, errori, identita, permessi
 from hcm_backend.realtime import Sessione
 
 A_CONTESTO = "sede.contesto_imposta"
 A_ELENCO = "sede.elenco"
+A_CREA = "sede.crea"  # W-CFG-002
+A_AGGIORNA = "sede.aggiorna"  # W-CFG-002
+CH_SEDI = "configurazione.azienda_sedi"  # PER-052 (D `S`, A `Dg`, O `-`)
+_CODICE_SEDE = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
 A_PREFISSO_GUARDIA = "sede."
 RUOLI_HUB = (identita.DIREZIONE, identita.AMMINISTRATIVO)
 
@@ -49,6 +58,21 @@ _SEDI = text(
     "WHERE s.tenant_id = :t AND x.account_id = :a AND x.revoked_at IS NULL ORDER BY s.code, s.id"
 )
 _AZIENDA = text("SELECT name FROM tenant WHERE id = :t")
+_CREA = text(
+    "INSERT INTO site (tenant_id, code, name, timezone, address) VALUES (:t, :code, :name, :tz, :addr) "
+    "RETURNING id, code, name, timezone, address, version"
+)
+_AMBITO = text(
+    "INSERT INTO account_site_scope (tenant_id, account_id, site_id, granted_at, granted_by) "
+    "VALUES (:t, :a, :s, :now, :a)"
+)
+_LEGGI_SEDE = text(
+    "SELECT id, code, name, timezone, address, version FROM site WHERE tenant_id = :t AND id = :s FOR UPDATE"
+)
+_AGGIORNA = text(
+    "UPDATE site SET name = :name, timezone = :tz, address = :addr WHERE tenant_id = :t AND id = :s "
+    "RETURNING id, code, name, timezone, address, version"
+)
 _LEGGI = text("SELECT context_site_id FROM session WHERE tenant_id = :t AND id = :s AND account_id = :a")
 _IMPOSTA = text(
     "UPDATE session SET context_site_id = :site WHERE tenant_id = :t AND id = :s AND account_id = :a "
@@ -67,6 +91,82 @@ class SedePubblica(BaseModel):
 
 class ElencoSedi(BaseModel):
     items: list[SedePubblica]
+
+
+def _testo_pulito(v: str) -> str:
+    normale = unicodedata.normalize("NFKC", v).strip()
+    if not normale or any(unicodedata.category(c).startswith("C") for c in normale):
+        raise ValueError("testo non ammesso")
+    return normale
+
+
+def _fuso_valido(v: str) -> str:
+    try:
+        zoneinfo.ZoneInfo(v)
+    except Exception:  # nome inesistente o fuori forma: stesso rifiuto, mai il valore
+        raise ValueError("fuso orario non valido") from None
+    return v
+
+
+class CreaSede(BaseModel):
+    """Corpo di `POST T/sites` (W-CFG-002): codice (immutabile), nome, fuso, indirizzo. Campi ignoti: 422."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1, max_length=32, pattern=_CODICE_SEDE)
+    name: str = Field(min_length=1, max_length=120)
+    timezone: str = Field(min_length=1, max_length=64)
+    address: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @field_validator("name", "address")
+    @classmethod
+    def _testo(cls, v: str | None) -> str | None:
+        return None if v is None else _testo_pulito(v)
+
+    @field_validator("timezone")
+    @classmethod
+    def _fuso(cls, v: str) -> str:
+        return _fuso_valido(v)
+
+
+class ModificaSede(BaseModel):
+    """Corpo di `PATCH S`: nome, fuso, indirizzo (null toglie l'indirizzo). Il codice non si cambia: un campo
+    `code` e un campo ignoto (422). Almeno un campo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    timezone: str | None = Field(default=None, min_length=1, max_length=64)
+    address: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @field_validator("name", "address")
+    @classmethod
+    def _testo(cls, v: str | None) -> str | None:
+        return None if v is None else _testo_pulito(v)
+
+    @field_validator("timezone")
+    @classmethod
+    def _fuso(cls, v: str | None) -> str | None:
+        return None if v is None else _fuso_valido(v)
+
+    @model_validator(mode="after")
+    def _almeno_un_campo(self) -> ModificaSede:
+        if not self.model_fields_set:
+            raise ValueError("nessun campo da modificare")
+        if ("name" in self.model_fields_set and self.name is None) or (
+            "timezone" in self.model_fields_set and self.timezone is None
+        ):
+            raise ValueError("nome e fuso non si tolgono")
+        return self
+
+
+class SedeDettaglio(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+    timezone: str
+    address: str | None
+    version: int
 
 
 class RichiestaContesto(BaseModel):
@@ -206,3 +306,106 @@ class ServizioSedi:
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
             await verifica_in(conn, SedeAttiva(sessione, site_id), self.orologio())
+
+    @asynccontextmanager
+    async def scrittura(self, sessione: Sessione, azione: str) -> AsyncIterator[AsyncConnection]:
+        """Transazione di una scrittura di sede (`PATCH S`): audit di ogni negazione dopo il rollback. Il
+        gestore RILEGGE la sede con `verifica_in` su questa connessione prima di scrivere (TOCTOU)."""
+        async with (
+            account.registra_negazioni(self.registro, sessione, azione),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            yield conn
+
+    async def crea_sede(self, sessione: Sessione, dati: CreaSede) -> SedeDettaglio:
+        """`POST T/sites` (D9 c): solo la Direzione, con `configurazione.azienda_sedi` su TUTTE le sedi
+        dell'azienda. Chi crea riceve l'ambito della nuova sede (stessa transazione); gli altri account
+        restano com'erano. Codice gia usato nell'azienda: 409."""
+        async with (
+            account.registra_negazioni(self.registro, sessione, A_CREA),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            attore = await self._attore(conn, sessione)
+            if attore.ruolo != identita.DIREZIONE:
+                raise account.NonConsentito("ruolo_non_consentito", None, None, CH_SEDI)
+            tutte = attore.sedi_azienda
+            if not tutte or not all(permessi.consentito(attore, CH_SEDI, s) for s in tutte):
+                raise account.NonConsentito("permesso_negato", None, None, CH_SEDI)
+            adesso = self.orologio()
+            try:
+                riga = (
+                    await conn.execute(
+                        _CREA,
+                        {
+                            "t": attore.tenant_id,
+                            "code": dati.code,
+                            "name": dati.name,
+                            "tz": dati.timezone,
+                            "addr": dati.address,
+                        },
+                    )
+                ).one()
+                await conn.execute(
+                    _AMBITO,
+                    {"t": attore.tenant_id, "a": attore.account_id, "s": riga[0], "now": adesso},
+                )
+            except IntegrityError as exc:
+                if getattr(exc.orig, "sqlstate", None) == "23505":
+                    raise account.ConflittoRisorsa("codice_sede_esistente", None, None, CH_SEDI) from exc
+                raise
+            evento = account.evento_audit(
+                attore, A_CREA, "consentito", riga[0], [riga[0]], oggetto=CH_SEDI, tipo="site"
+            )
+            if evento is not None:
+                await self.registro.registra(evento, conn)
+        return _dettaglio(riga)
+
+    async def modifica_sede(
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        sede: uuid.UUID,
+        dati: ModificaSede,
+        versione: int,
+    ) -> SedeDettaglio:
+        """`PATCH S`. `attore` e quello riletto da `verifica_in` su QUESTA connessione (stessa transazione
+        della scrittura). Direzione, o Amministrativo con la delega di configurazione su quella sede."""
+        if not permessi.consentito(attore, CH_SEDI, sede):
+            raise account.NonConsentito("permesso_negato", None, {sede}, CH_SEDI)
+        attuale = (
+            await conn.execute(_LEGGI_SEDE, {"t": attore.tenant_id, "s": sede})
+        ).one_or_none()  # FOR UPDATE: la versione letta e quella che si scrive
+        if attuale is None:
+            raise account.NonTrovato("sede_non_disponibile")
+        if int(attuale[5]) != versione:
+            raise account.VersioneDiversa("versione_diversa", None, {sede}, CH_SEDI)
+        campi = dati.model_fields_set
+        riga = (
+            await conn.execute(
+                _AGGIORNA,
+                {
+                    "t": attore.tenant_id,
+                    "s": sede,
+                    "name": dati.name if "name" in campi else attuale[2],
+                    "tz": dati.timezone if "timezone" in campi else attuale[3],
+                    "addr": dati.address if "address" in campi else attuale[4],
+                },
+            )
+        ).one()
+        evento = account.evento_audit(
+            attore, A_AGGIORNA, "consentito", sede, [sede], oggetto=CH_SEDI, tipo="site"
+        )
+        if evento is not None:
+            await self.registro.registra(evento, conn)
+        return _dettaglio(riga)
+
+
+def _dettaglio(riga: Any) -> SedeDettaglio:
+    return SedeDettaglio(
+        id=riga[0],
+        code=str(riga[1]),
+        name=str(riga[2]),
+        timezone=str(riga[3]),
+        address=riga[4],
+        version=riga[5],
+    )

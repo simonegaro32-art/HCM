@@ -525,6 +525,7 @@ CORPI_FISSI: dict[str, dict[str, Any]] = {  # corpi con vincoli che lo schema Op
         "site_ids": [str(uuid.uuid4())],
     },
     "account_modifica": {"display_name": "Mario Rossi"},
+    "sedi_crea": {"code": "N1", "name": "Nuova sede", "timezone": "Europe/Rome"},  # W-CFG-002
     "me_email_verification_start": {"email": "mario@esempio.test", "current_password": "x"},
 }  # fmt: skip
 
