@@ -1,6 +1,6 @@
 # Registro strumenti dell'harness (HCM-16 §16.12, scheda leggera approvata nel piano snellito).
 # Stati: ADMITTED (attivo), CANDIDATE (spento, da valutare quando serve), REJECTED.
-# Ogni cambio passa da PR. Data registro: 2026-12-02 (ultima modifica 2026-12-06, DEC-39).
+# Ogni cambio passa da PR. Data registro: 2026-12-02 (ultima modifica 2026-12-10, DEC-65).
 
 ambiente_agenti:
   scelta: sessioni cloud Claude Code   # decisione del titolare, 2026-12-02
@@ -138,6 +138,17 @@ hook:
   - {id: HK-01, evento: SessionStart, script: .claude/hooks/session_start.py, test: tests/harness/test_session_start.py}
   - {id: HK-02, evento: PreToolUse, script: .claude/hooks/pre_tool_use.py, test: tests/harness/test_pre_tool_use.py}
   - {id: HK-04, evento: git pre-commit, script: scripts/git-hooks/pre-commit, attivazione: core.hooksPath impostato da HK-01}
+
+librerie_sviluppo:   # librerie npm di sola prova, registrate anche in project/dependencies.toml (DEC-16)
+  - nome: "@playwright/test"
+    versione: 1.65.2   # esatta, fissata nel lockfile di frontend/
+    stato: ADMITTED
+    decisione: DEC-65 (2026-12-10)
+    licenza: Apache-2.0
+    uso: prove dell'hub in Chromium (L07) in locale e nel job frontend-checks; solo test, non entra nella SPA
+    dati_inviati: nessuno (API simulata con page.route, ogni richiesta verso altri host bloccata); il browser si installa in CI con "npx playwright install --with-deps chromium" (download del browser dal CDN di Playwright, nessun dato inviato)
+    limiti: non prova le funzioni native Android; tracce solo in caso di errore (trace retain-on-failure), cartella test-results/ non versionata
+    rinnovo_revoca: aggiornamento = nuova PR con versione esatta e lockfile; revoca = togliere la dipendenza, frontend/playwright.config.ts, frontend/test/browser/ e il passo nel job frontend
 
 ci:
   workflow: [.github/workflows/ci.yml, .github/workflows/release.yml (W-ARC-014, nessuna pubblicazione)]

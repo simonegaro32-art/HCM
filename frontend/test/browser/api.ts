@@ -1,0 +1,126 @@
+// API simulata per le prove nel browser (L07): ogni richiesta a /api/ passa da page.route, con dati sintetici.
+// Nessun backend, nessuna rete esterna: ogni richiesta verso un altro host viene bloccata e fa fallire la prova.
+// Il server finto e autoritativo come quello vero: la UI mostra l'esito solo dopo la risposta.
+import type { Page, Route } from "@playwright/test";
+
+export const TENANT = "11111111-1111-4111-8111-111111111111";
+export const sedeA = { id: "aaaaaaaa-0000-4000-8000-00000000000a", code: "SA", name: "Sede Alfa", timezone: "Europe/Rome" };
+export const sedeB = { id: "bbbbbbbb-0000-4000-8000-00000000000b", code: "SB", name: "Sede Beta", timezone: "Europe/Rome" };
+export const PWD_PRIMO_ACCESSO = "Temporanea-Prova-1";
+export const PWD_NUOVA = "Nuova-Password-Di-Prova-7";
+export const PWD_TEMP_CREATA = "TempPwd-Una-Volta-9x";
+const ISO = "2026-12-10T09:00:00Z";
+
+interface Chiamata { metodo: string; percorso: string; corpo?: unknown; ifMatch?: string | null }
+export interface Opzioni {
+  sedi: (typeof sedeA)[];
+  /** Sessione gia aperta (ricarica della pagina): GET /me risponde 200 senza accesso. */
+  autenticato?: boolean;
+  /** Il primo accesso dell'account richiede il cambio della password temporanea. */
+  primoAccesso?: boolean;
+}
+
+const json = (route: Route, stato: number, corpo: unknown) =>
+  route.fulfill({ status: stato, contentType: "application/json", body: JSON.stringify(corpo) });
+const problema = (route: Route, stato: number, code: string) =>
+  json(route, stato, { type: "about:blank", title: code, status: stato, code, correlation_id: "c-1" });
+
+const defPercent = { key: "travel_buffer_percent", datatype: "integer", unit: "percent", minimum: 0, maximum: 50, recommended_minimum: 5, recommended_maximum: 20, initial_value: 10, definition_version: 1, provisional: true };
+
+export function simulaApi(page: Page, opz: Opzioni) {
+  const stato = { autenticato: opz.autenticato ?? false, contesto: null as string | null, passwordCambiata: false, parametro: { valore: 10, revisione: 0, sede: false } };
+  const chiamate: Chiamata[] = [];
+  const esterne: string[] = [];
+  const conti = [
+    { id: "22222222-2222-4222-8222-222222222222", username: "utente.prova", display_name: "Utente Prova", role_code: "direzione", status: "attivo", site_ids: opz.sedi.map((s) => s.id), version: 1, created_at: ISO, updated_at: ISO },
+    { id: "33333331-0000-4000-8000-000000000001", username: "anna.verdi", display_name: "Anna Verdi", role_code: "amministrativo", status: "attivo", site_ids: [opz.sedi[0]!.id], version: 3, created_at: ISO, updated_at: ISO },
+  ];
+
+  const profilo = () => ({
+    account_id: conti[0]!.id, role: "direzione", display_name: "Utente Prova", site_ids: opz.sedi.map((s) => s.id), session_id: null,
+    tenant_id: TENANT, tenant_name: "Azienda Prova", sites: opz.sedi, context_site_id: stato.contesto, totp_active: false, recovery_email_verified: false,
+  });
+  const parametroSede = () => {
+    const p = stato.parametro;
+    return {
+      definition: defPercent, value: p.valore, origin: p.sede ? "site" : "initial", inherited_value: 10, inherited_origin: "initial", inherited_revision_no: 0,
+      site_revision_no: p.revisione, outside_recommended: p.valore < 5 || p.valore > 20, history: [],
+    };
+  };
+
+  const gestisci = async (route: Route) => {
+    const r = route.request();
+    const percorso = new URL(r.url()).pathname;
+    const metodo = r.method();
+    const corpo = metodo === "GET" || metodo === "DELETE" ? undefined : (r.postDataJSON() as Record<string, unknown> | null) ?? undefined;
+    chiamate.push({ metodo, percorso, ...(corpo ? { corpo } : {}), ifMatch: r.headers()["if-match"] ?? null });
+    const chiave = `${metodo} ${percorso}`;
+    const radice = `/api/v1/tenants/${TENANT}`;
+
+    if (chiave === "POST /api/v1/auth/login") {
+      const c = corpo as { password?: string } | undefined;
+      if (opz.primoAccesso && c?.password === PWD_PRIMO_ACCESSO) return json(route, 200, { status: "password_change_required", challenge: "sfida-1" });
+      return problema(route, 401, "credenziali_non_valide");
+    }
+    if (chiave === "POST /api/v1/auth/password/initial-change") {
+      const c = corpo as { challenge?: string; new_password?: string } | undefined;
+      if (c?.challenge !== "sfida-1" || c.new_password !== PWD_NUOVA) return problema(route, 401, "sfida_non_valida");
+      stato.passwordCambiata = true;
+      stato.autenticato = true;
+      return json(route, 200, { status: "authenticated" });
+    }
+    if (chiave === "POST /api/v1/auth/logout") {
+      stato.autenticato = false;
+      stato.contesto = null;
+      return route.fulfill({ status: 204 });
+    }
+    if (!stato.autenticato) return problema(route, 401, "non_autenticato");
+
+    if (chiave === "GET /api/v1/me") return json(route, 200, profilo());
+    if (chiave === `GET ${radice}/sites`) return json(route, 200, { items: opz.sedi });
+    if (chiave === "POST /api/v1/me/context") {
+      const sede = opz.sedi.find((s) => s.id === (corpo as { site_id?: string } | undefined)?.site_id);
+      if (!sede) return problema(route, 404, "sede_non_trovata");
+      stato.contesto = sede.id;
+      return json(route, 200, { site_id: sede.id });
+    }
+    if (chiave === `GET ${radice}/parameters`) return problema(route, 403, "ruolo_non_ammesso");
+    const urlSede = `${radice}/sites/${stato.contesto}/parameters`;
+    if (chiave === `GET ${urlSede}`) return json(route, 200, { items: [parametroSede()] });
+    if (chiave === `PUT ${urlSede}/travel_buffer_percent`) {
+      const c = corpo as { value: number; confirm_outside_recommended: boolean };
+      const fuori = c.value < 5 || c.value > 20;
+      if (fuori && !c.confirm_outside_recommended) {
+        return json(route, 422, { type: "x", title: "x", status: 422, code: "validazione", correlation_id: "c", field_errors: [{ field: "confirm_outside_recommended", code: "conferma_richiesta" }] });
+      }
+      stato.parametro = { valore: c.value, revisione: stato.parametro.revisione + 1, sede: true };
+      return json(route, 200, parametroSede());
+    }
+    if (chiave === `DELETE ${urlSede}/travel_buffer_percent`) {
+      stato.parametro = { valore: 10, revisione: stato.parametro.revisione + 1, sede: false };
+      return json(route, 200, parametroSede());
+    }
+    if (chiave === `GET ${radice}/accounts`) return json(route, 200, { items: conti, next_cursor: null, as_of: ISO });
+    if (chiave === `POST ${radice}/accounts`) {
+      const c = corpo as { username: string; display_name: string; role_code: string; site_ids: string[] };
+      const nuovo = { id: "33333339-0000-4000-8000-000000000009", ...c, status: "in_attesa", version: 1, created_at: ISO, updated_at: ISO };
+      conti.push(nuovo as never);
+      return json(route, 201, { account: nuovo, password_temporanea: PWD_TEMP_CREATA, temp_expires_at: "2026-12-13T09:00:00Z" });
+    }
+    return problema(route, 404, "non_trovato");
+  };
+
+  const pronto = (async () => {
+    // Tutto cio che non e il server di prova o /api/ viene bloccato: nessuna rete esterna.
+    await page.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname !== "127.0.0.1") {
+        esterne.push(route.request().url());
+        return route.abort();
+      }
+      if (url.pathname.startsWith("/api/")) return gestisci(route);
+      return route.continue();
+    });
+  })();
+  return { chiamate, esterne, stato, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
+}
