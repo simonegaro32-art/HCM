@@ -136,7 +136,7 @@ def n_eccezioni(amb: Amb, az: Azienda) -> int:
 def test_tv_cfg_003_la_direzione_delega_e_l_amministrativo_configura_solo_la_sede_delegata(
     amb: Amb, az: Azienda
 ) -> None:
-    d, hd = amb.utente(az, D, [az.s1, az.s2])
+    _, hd = amb.utente(az, D, [az.s1, az.s2])
     a, h = amb.utente(az, A, [az.s1, az.s2])
     # prima della delega: nessun accesso, nemmeno in lettura, e nessun effetto
     amb.sede(h, az.s1)
@@ -209,7 +209,6 @@ def test_tv_cfg_003_la_direzione_delega_e_l_amministrativo_configura_solo_la_sed
     }
     assert {e[3] for e in negati if e[3] is not None} <= {az.s1, az.s2}
     assert all(e[1] == "negato" for e in amb.eventi(az, "sede.aggiorna") if e[3] == az.s2)
-    assert d != a  # la delega e di un altro account rispetto al concedente
 
 
 def test_l_amministrativo_non_concede_ne_modifica_deleghe_e_eccezioni_nemmeno_con_la_delega(
@@ -260,7 +259,7 @@ def test_la_delega_gdpr_non_da_configurazione_e_viceversa(amb: Amb, az: Azienda)
     assert sostituisci(amb, az, hd, c, "deleghe", [delega("configurazione", az.s1)]).status_code == 200
     amb.sede(hc, az.s1)
     assert put_s(amb, az, az.s1, hc, 30, 0).status_code == 200
-    # e la delega di configurazione non da il permesso GDPR (cancellazione): nessuna rotta GDPR per c
+    # la delega concessa e solo di configurazione (le rotte GDPR delegate: test_privacy_delegata)
     assert [x[0] for x in stato_deleghe(amb, az, c)] == ["configurazione"]
     # una delega a un Operatore e rifiutata
     o, _ = amb.utente(az, "operatore", [az.s1])
@@ -326,6 +325,10 @@ def test_un_deny_sulla_sede_prevale_sulla_delega_e_la_delega_non_esce_dalla_sede
     # il deny dei parametri sulla sede A (inserito dal provisioning: l'API rifiuta un deny su una chiave che
     # A non ha di base, vedi la prova precedente) prevale sulla delega, subito
     amb.nega(az, a, d, PERMESSO, az.s1)
+    # la sessione GIA aperta, con lo stesso contesto: l'attore e riletto a ogni richiesta, il deny vale subito
+    assert amb.client.get(amb.s(az, az.s1, "parameters"), headers=h).status_code == 403
+    assert put_s(amb, az, az.s1, h, 40, 1).status_code == 403
+    assert [(x[1], x[3]) for x in amb.revisioni(az)] == [(az.s1, 30)]
     h = amb.accesso(az, amb.righe(az, "SELECT username_normalized FROM account WHERE id = %s", a)[0][0])
     amb.sede(h, az.s1)
     assert amb.client.get(amb.s(az, az.s1, "parameters"), headers=h).status_code == 403
@@ -347,7 +350,7 @@ def test_un_deny_sulla_sede_prevale_sulla_delega_e_la_delega_non_esce_dalla_sede
 
 
 def test_altra_azienda_404_uniforme_e_nessun_effetto(amb: Amb, az: Azienda, altra: Azienda) -> None:
-    d, hd = amb.utente(az, D, [az.s1, az.s2])
+    _, hd = amb.utente(az, D, [az.s1, az.s2])
     a, h = amb.utente(az, A, [az.s1, az.s2])
     assert sostituisci(amb, az, hd, a, "deleghe", [delega("configurazione", az.s1)]).status_code == 200
     amb.sede(h, az.s1)
@@ -399,4 +402,3 @@ def test_altra_azienda_404_uniforme_e_nessun_effetto(amb: Amb, az: Azienda, altr
     assert not amb.righe(altra, "SELECT id FROM delegation")
     # controllo positivo: nella propria azienda la stessa operazione riesce
     assert put_s(amb, az, az.s1, h, 30, 0).status_code == 200
-    assert d != d2

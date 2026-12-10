@@ -95,11 +95,11 @@ export const reimpostaPassword = (client: Client, tenantId: string, id: string, 
     }),
   );
 
-export const reimpostaTotp = (client: Client, tenantId: string, id: string, versione: number, motivo: string) =>
+export const reimpostaTotp = (client: Client, tenantId: string, id: string, versione: number, motivo: string, identitaVerificata: true) =>
   azione(() =>
     client.POST("/api/v1/tenants/{tenant_id}/accounts/{account_id}/reset-totp", {
       params: { path: { tenant_id: tenantId, account_id: id }, header: { "if-match": ifMatch(versione) } },
-      body: { reason_code: motivo, identity_verified: true },
+      body: { reason_code: motivo, identity_verified: identitaVerificata },
     }),
   );
 

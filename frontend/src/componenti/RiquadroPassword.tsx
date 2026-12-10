@@ -27,7 +27,7 @@ export default function RiquadroPassword({
     new Date(dati.scadenza),
   );
   return (
-    <section className="riquadro" role="alertdialog" aria-labelledby="titolo-password-temporanea" aria-describedby="avviso-password-temporanea">
+    <section className="riquadro" role="region" aria-labelledby="titolo-password-temporanea" aria-describedby="avviso-password-temporanea">
       <h2 id="titolo-password-temporanea" tabIndex={-1} ref={intestazione}>{titolo}</h2>
       <p id="avviso-password-temporanea" className="messaggio attenzione">
         Attenzione: la password temporanea si vede solo ora e non può essere riletta. Consegnala alla persona con un canale diverso da quello usato per il nome utente (di persona o per telefono), mai insieme al nome utente nello stesso messaggio. Al primo accesso dovrà sceglierne una nuova.

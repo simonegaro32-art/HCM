@@ -15,7 +15,7 @@ interface Props {
   etichettaConferma: string;
   pericolo?: boolean;
   invio: boolean;
-  suConferma: (v: { motivo: string; nota: string }) => void;
+  suConferma: (v: { motivo: string; nota: string; dichiarato: boolean }) => void;
   suAnnulla: () => void;
 }
 
@@ -41,7 +41,7 @@ export default function Conferma(p: Props) {
         </label>
       )}
       <div className="azioni">
-        <button type="button" className={p.pericolo ? "pericolo" : "primaria"} disabled={p.invio || !pronto} onClick={() => p.suConferma({ motivo, nota: nota.trim() })}>
+        <button type="button" className={p.pericolo ? "pericolo" : "primaria"} disabled={p.invio || !pronto} onClick={() => p.suConferma({ motivo, nota: nota.trim(), dichiarato })}>
           {p.invio ? "Operazione in corso…" : p.etichettaConferma}
         </button>
         <button type="button" disabled={p.invio} onClick={p.suAnnulla}>Annulla</button>

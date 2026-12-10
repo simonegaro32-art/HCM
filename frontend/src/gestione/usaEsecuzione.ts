@@ -16,7 +16,10 @@ export interface OpzioniEsegui {
 }
 
 export function usaEsecuzione(sessioneScaduta: () => void) {
-  const [invio, setInvio] = useState(false);
+  const [invio, setInvioStato] = useState(false);
+  // Blocco sincrono contro il doppio clic nello stesso tick (lo stato React arriva solo al render successivo).
+  const inCorso = useRef(false);
+  const setInvio = (v: boolean) => { inCorso.current = v; setInvioStato(v); };
   const [stato, setStato] = useState<Stato>();
   const attivo = useRef(true);
   useEffect(() => {
@@ -25,7 +28,7 @@ export function usaEsecuzione(sessioneScaduta: () => void) {
   }, []);
 
   async function esegui<T>(chiamata: () => Promise<EsitoAzione<T>>, suOk: (dati: T) => void | Promise<void>, opz: OpzioniEsegui = {}) {
-    if (invio) return;
+    if (inCorso.current) return;
     setInvio(true);
     setStato(undefined);
     const e = await chiamata();

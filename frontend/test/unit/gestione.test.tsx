@@ -128,7 +128,7 @@ test("creazione: la password temporanea si vede una sola volta, con l'avviso di 
   const s = await entra();
   await compilaNuovo();
   clic("Crea account");
-  const riquadro = await screen.findByRole("alertdialog");
+  const riquadro = await screen.findByRole("region", { name: /password temporanea/i });
   expect(within(riquadro).getByText(PWD_TEMP).tagName).toBe("CODE");
   expect(riquadro.textContent).toContain("canale diverso");
   expect(riquadro.textContent).toContain("solo ora e non può essere riletta");
@@ -326,7 +326,7 @@ test("reset password: password temporanea mostrata una volta, mai in storage, di
   expect(s.chiamateA("POST", `/${idAccount(1)}/reset-password`).length).toBe(0);
   expect(screen.getByText(/tutte le sessioni dell'account vengono chiuse/)).toBeTruthy();
   clic("Conferma: reimposta password");
-  const riquadro = await screen.findByRole("alertdialog");
+  const riquadro = await screen.findByRole("region", { name: /password temporanea/i });
   expect(within(riquadro).getByText(PWD_TEMP)).toBeTruthy();
   expect(riquadro.textContent).toContain("canale diverso");
   expect(s.chiamateA("POST", `/${idAccount(1)}/reset-password`)[0]?.ifMatch).toBe('"3"');

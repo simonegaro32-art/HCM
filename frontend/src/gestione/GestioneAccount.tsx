@@ -323,9 +323,9 @@ function DettaglioAccount({ client, profilo, sessioneScaduta, fuso, vaiAlMioAcco
                 motivi={MOTIVI_TOTP}
                 dichiarazione="Ho verificato l'identità della persona fuori dall'hub (di persona o per telefono)."
                 etichettaConferma="Conferma: reimposta verifica in due passaggi"
-                suConferma={({ motivo }) =>
-                  void esegui(
-                    () => reimpostaTotp(client, profilo.tenant_id, id, versione, motivo),
+                suConferma={({ motivo, dichiarato }) =>
+                  dichiarato && void esegui(
+                    () => reimpostaTotp(client, profilo.tenant_id, id, versione, motivo, true),
                     (a) => { setAccount(a); setPannello(null); setStato({ ok: true, testo: "Fatto: verifica in due passaggi eliminata. La persona può riattivarla da «Il mio account»." }); },
                     { conflitto: "Attenzione: questo account non ha la verifica in due passaggi attiva, o il suo stato non lo consente." },
                   )
