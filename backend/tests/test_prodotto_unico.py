@@ -43,6 +43,8 @@ VIETATE = {
     "entitlement", "entitlements", "commerciale",
     "gps", "geolocation", "geolocalizzazione", "geofence", "posizione", "latitude", "longitude",
 }  # fmt: skip
+# Interruttori: vietati salvo negli istanti (`enabled_at`, come `platform_totp.enabled_at`).
+INTERRUTTORI = {"enabled", "disabled", "abilitato", "abilitata", "disabilitato", "disabilitata"}
 ROTTE_PIATTAFORMA = {
     "/api/v1/platform/auth/login",
     "/api/v1/platform/auth/logout",
@@ -62,11 +64,11 @@ def parole(nome: str) -> set[str]:
 
 
 def identificatori(nodo: Any) -> Iterator[str]:
-    """Chiavi e stringhe di `enum`, `const`, `title` e `operationId` del contratto (non le descrizioni)."""
+    """Chiavi e valori di `enum`, `const`, `title`, `name` e `operationId` (non le descrizioni)."""
     if isinstance(nodo, dict):
         for k, v in nodo.items():
             yield str(k)
-            if k in ("title", "operationId", "const") and isinstance(v, str):
+            if k in ("title", "operationId", "const", "name") and isinstance(v, str):
                 yield v
             elif k == "enum" and isinstance(v, list):
                 yield from (x for x in v if isinstance(x, str))
@@ -78,7 +80,9 @@ def identificatori(nodo: Any) -> Iterator[str]:
 
 
 def vietati(nomi: Iterator[str] | list[str]) -> list[str]:
-    return sorted({n for n in nomi if parole(n) & VIETATE})
+    return sorted(
+        {n for n in nomi if parole(n) & VIETATE or (parole(n) & INTERRUTTORI and not n.endswith("_at"))}
+    )
 
 
 # =============================== contratto ===============================
@@ -86,10 +90,18 @@ def vietati(nomi: Iterator[str] | list[str]) -> list[str]:
 
 def test_il_filtro_delle_parole_riconosce_i_nomi_vietati() -> None:
     # controllo positivo: il filtro trova davvero quello che deve vietare
-    assert vietati(["feature_flag", "tenantPlan", "gps-enabled", "moduli_attivi", "/api/v1/x/modules"]) == [
-        "/api/v1/x/modules", "feature_flag", "gps-enabled", "moduli_attivi", "tenantPlan",
-    ]  # fmt: skip
-    assert vietati(["platform", "explanation", "site_ids", "permission_key", "displayName"]) == []
+    trovati = [
+        "/api/v1/x/modules",
+        "feature_flag",
+        "gps-enabled",
+        "moduli_attivi",
+        "tenantPlan",
+        "visite_enabled",
+    ]
+    assert vietati(list(reversed(trovati))) == trovati
+    assert (
+        vietati(["platform", "explanation", "site_ids", "permission_key", "displayName", "enabled_at"]) == []
+    )
 
 
 def test_tv_cfg_006_il_contratto_non_ha_moduli_piani_ne_interruttori() -> None:
@@ -183,6 +195,26 @@ def _direzione(amb: Ambiente, azienda: dict[str, Any], pw: str) -> dict[str, str
     return amb.intest(c.json()["ticket"])
 
 
+def _aziende(amb: Ambiente) -> int:
+    with psycopg.connect(amb.owner) as c:
+        riga = c.execute("SELECT count(*) FROM tenant").fetchone()
+    assert riga is not None
+    return int(riga[0])
+
+
+def _esiti_rotte_d_azienda(amb: Ambiente, tenant: str, h: dict[str, str]) -> list[tuple[str, int]]:
+    """Esito di ogni GET d'azienda senza altri parametri di percorso (elenchi, profilo, sessioni)."""
+    esiti = []
+    for percorso, operazioni in sorted(openapi.contract()["paths"].items()):
+        if "get" not in operazioni or "/platform" in percorso or not percorso.startswith("/api/v1/"):
+            continue
+        if re.findall(r"\{(\w+)\}", percorso) not in ([], ["tenant_id"]):
+            continue
+        r = amb.client.get(percorso.replace("{tenant_id}", tenant), headers=h)
+        esiti.append((percorso, r.status_code))
+    return esiti
+
+
 @pytest.mark.db
 def test_tv_cfg_006_due_aziende_attivate_hanno_lo_stesso_prodotto(amb: Ambiente, gp: Gp) -> None:
     s = amb.sessione(gp)
@@ -194,13 +226,16 @@ def test_tv_cfg_006_due_aziende_attivate_hanno_lo_stesso_prodotto(amb: Ambiente,
     a, b = aziende
     assert a["id"] != b["id"]
     # la richiesta di attivazione non accetta piani, moduli o interruttori: 422 senza effetti
+    prima = _aziende(amb)
     for extra in ({"modules": ["visite"]}, {"plan": "premium"}, {"gps_enabled": True}):
         rifiuto = amb.attiva(s["ticket"], f"az-{uuid.uuid4().hex[:10]}", **extra)
         assert rifiuto.status_code == 422, (extra, rifiuto.text)
+    assert _aziende(amb) == prima
     # la base dei permessi della Direzione e la stessa nelle due aziende (a meno degli id di sede)
-    basi = []
+    basi, esiti = [], []
     for az, pw in ((a, PWD), (b, PWD_2)):
         h = _direzione(amb, az, pw)
+        esiti.append(_esiti_rotte_d_azienda(amb, az["id"], h))
         me = amb.client.get("/api/v1/me", headers=h)
         assert me.status_code == 200, me.text
         assert me.json()["role"] == "direzione"
@@ -219,3 +254,7 @@ def test_tv_cfg_006_due_aziende_attivate_hanno_lo_stesso_prodotto(amb: Ambiente,
         assert voci, "base dei permessi vuota"
         basi.append(sorted(voci))
     assert basi[0] == basi[1]
+    # le stesse rotte d'azienda rispondono allo stesso modo alle due Direzioni (nessun blocco per azienda)
+    assert esiti[0] and esiti[0] == esiti[1]
+    # 422: rotte che chiedono parametri obbligatori (stesso esito nelle due aziende), mai 403 o 404
+    assert {stato for _, stato in esiti[0]} <= {200, 422}, esiti[0]
