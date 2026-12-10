@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "M04 ondata 1 quasi chiusa: PR #99 (W-CFG-009 server) UNITA il 2026-12-10; PR #101 (W-CFG-006 test del prodotto unico + hub UI-GP-02 per disattivare/riattivare) da unire con ci-ok verde. Restano dell'ondata 1: elenchi dei motivi di disattivazione/riattivazione provvisori da confermare col titolare; issue per i job vecchi non rivalidati alla riattivazione (residuo W-CFG-009). Poi ondata 2 (W-CFG-002, 004, 003) in un THREAD NUOVO, con le domande D8-D9 (DoR docs/m04/01_DoR_M04.md §4.3). DEC-61 = skill ui-ux-pro-max, DEC-62 = effetti della disattivazione. Scadenza: aggiornare Expo entro il 2026-12-20 (ondata 3 o prima)."
+next_action: "M04 ondata 1 quasi chiusa: PR #99 (W-CFG-009 server) UNITA il 2026-12-10; PR #101 (W-CFG-006 test del prodotto unico + hub UI-GP-02 per disattivare/riattivare) da unire con ci-ok verde. Motivi di disattivazione/riattivazione confermati dal titolare (2026-12-10). Residuo W-CFG-009 dei job vecchi non rivalidati alla riattivazione: issue #102. Poi ondata 2 (W-CFG-002, 004, 003) in un THREAD NUOVO, con le domande D8-D9 (DoR docs/m04/01_DoR_M04.md §4.3). DEC-61 = skill ui-ux-pro-max, DEC-62 = effetti della disattivazione. Scadenza: aggiornare Expo entro il 2026-12-20 (ondata 3 o prima)."
 ```
 
 ## Stato M01

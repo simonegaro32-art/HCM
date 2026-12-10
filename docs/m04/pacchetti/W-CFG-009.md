@@ -50,7 +50,7 @@ Vedi la sezione «Esiti» in fondo.
 | Hub UI-GP-02 | Fatto il 2026-12-10 (PR #101): `frontend/src/piattaforma/StatoAzienda.tsx`, aperto da «Impostazioni avanzate» di ogni riga (non nella vista principale); effetti spiegati, motivo dall'elenco chiuso, conferma col codice riscritto (pulsante attivo solo se coincide, decide il server), `If-Match` dalla `version` dell'elenco, stato mostrato solo dopo la risposta; 409 chiude il modulo e ricarica l'elenco. Prove: `frontend/test/unit/statoAzienda.test.tsx` (7). L07 su browser vero: NOT_RUN (DEC-16) |
 | Test con RabbitMQ | `jobs.invia` per un'azienda attiva (pubblica), relay verso il broker, diffusione della revoca: NOT_RUN senza broker; la CI li esegue |
 | Job vecchi alla riattivazione | Restano `in_coda`; li ripubblica `riconcilia` (>= 60 s) o la prossima consegna; nessuna rivalidazione dei parametri |
-| Elenchi dei motivi | Provvisori, da confermare |
+| Elenchi dei motivi | Confermati dal titolare il 2026-12-10 (scheda nel thread «Proseguire M04 ondata 1»), così come sono nel contratto |
 | Limite noto | Il proprietario del database (DDL) può disattivare i trigger; il vincolo «niente cambio di stato senza evento» vale per `hcm_platform`, non per il DBA |
 | Revisione indipendente DEC-26 | Eseguita: rilievi 1-5 corretti, 6 residuo, 7 accettato (sezione «Revisione DEC-26»). Rilettura del commit di correzione 9ca7f68 il 2026-12-10: OK con note |
 | 422 da JSON malformato senza audit | Nota della rilettura del 2026-12-10: con un corpo che non è JSON valido FastAPI risponde 422 prima di verificare il GP, quindi quel rifiuto non entra nel registro di piattaforma (non si sa ancora chi chiama). I 422 di corpi JSON validi sono auditati e provati |

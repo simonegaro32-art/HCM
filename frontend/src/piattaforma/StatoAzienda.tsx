@@ -7,7 +7,7 @@ import type { Azienda, ClienteGp, Esito, MotivoStato } from "./api";
 type MotivoDisattivazione = "richiesta_cliente" | "fine_rapporto" | "sospetta_compromissione" | "inadempimento_contrattuale" | "altro_motivo_documentato";
 type MotivoRiattivazione = "richiesta_cliente" | "rapporto_ripreso" | "compromissione_risolta" | "disattivazione_errata";
 
-// Elenchi chiusi del contratto (provvisori, da confermare col titolare: record W-CFG-009).
+// Elenchi chiusi del contratto, confermati dal titolare il 2026-12-10 (record W-CFG-009).
 export const MOTIVI_DISATTIVAZIONE: { valore: MotivoDisattivazione; etichetta: string }[] = [
   { valore: "richiesta_cliente", etichetta: "Richiesta dell'azienda cliente" },
   { valore: "fine_rapporto", etichetta: "Fine del rapporto" },
