@@ -7,6 +7,7 @@ import { creaArchivioBozze } from "./api/bozze";
 import { creaClient, creaClientConSessione, type Client } from "./api/client";
 import Accesso from "./componenti/Accesso";
 import Lavoro from "./componenti/Lavoro";
+import Account from "./pagine/Account";
 import SceltaSede from "./componenti/SceltaSede";
 import { ProviderSede, type ContestoSede } from "./contesto/sede";
 
@@ -28,6 +29,7 @@ export default function App({ client: dato }: { client?: Client }) {
   const [attiva, setAttiva] = useState<Sede | null>(null);
   const [avviso, setAvviso] = useState<string | undefined>();
   const [inCorso, setInCorso] = useState(false);
+  const [inAccount, setInAccount] = useState(false);
   // Incrementato a ogni ritorno all'accesso: una risposta arrivata dopo un'uscita o un 401 non aggiorna lo stato.
   const generazione = useRef(0);
 
@@ -41,6 +43,7 @@ export default function App({ client: dato }: { client?: Client }) {
       setSedi([]);
       setAttiva(null);
       setInCorso(false);
+      setInAccount(false);
       setAvviso(messaggio);
       setFase("accesso");
     },
@@ -189,13 +192,18 @@ export default function App({ client: dato }: { client?: Client }) {
           <div><dt>Azienda:</dt> <dd>{profilo.tenant_name}</dd></div>
           <div><dt>Sede:</dt> <dd>{inCorso ? "cambio in corso…" : testoSede}</dd></div>
         </dl>
-        {sedi.length > 1 && fase === "lavoro" && (
+        <button type="button" aria-current={inAccount ? "page" : undefined} onClick={() => setInAccount((v) => !v)}>
+          {inAccount ? "Torna al lavoro" : "Il mio account"}
+        </button>
+        {sedi.length > 1 && fase === "lavoro" && !inAccount && (
           <button type="button" onClick={() => { setAvviso(undefined); setFase("scelta"); }}>Cambia sede</button>
         )}
         <button type="button" onClick={() => void uscita()}>Esci</button>
       </header>
       <main className="contenuto">
-        {fase === "scelta" ? (
+        {inAccount ? (
+          <Account client={client} sessioneScaduta={sessioneScaduta} fuso={attiva?.timezone} />
+        ) : fase === "scelta" ? (
           <SceltaSede
             key={sedi.map((s) => s.id).join()}
             sedi={sedi}

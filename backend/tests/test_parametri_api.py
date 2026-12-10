@@ -8,6 +8,7 @@ Valori iniziali e limiti: PROVVISORI (TBD-18), fissati in `test_parametri_defini
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -234,7 +235,9 @@ def test_chiave_ignota_tipo_errato_fuori_limiti_e_corpo_rigido_non_scrivono(amb:
         r = put_t(amb, az, h, chiave, valore, 1 if chiave == PCT else 0)
         assert r.status_code == 422, (chiave, valore, r.text)
         assert r.json()["field_errors"] == [{"field": "value", "code": codice}]
-        assert str(valore) not in r.text or isinstance(
+        corpo = r.json()
+        corpo.pop("correlation_id")  # identificativo casuale: puo contenere «12» per caso
+        assert str(valore) not in json.dumps(corpo) or isinstance(
             valore, bool | int
         )  # il testo ricevuto non si riflette
     for corpo in ({}, {"value": 5, "extra": 1}, {"value": [5]}, {"value": None}, {"value": 1.5}):
@@ -780,7 +783,9 @@ def test_tv_cfg_004_fuori_dal_consigliato_senza_conferma_rifiuto_senza_effetti_c
     for conferma in (None, False):
         r = put_t(amb, az, h, PCT, 21, 0, conferma)
         assert r.status_code == 422 and r.json()["field_errors"] == atteso, r.text
-        assert "21" not in r.text
+        corpo = r.json()
+        corpo.pop("correlation_id")  # identificativo casuale: puo contenere «21» per caso
+        assert "21" not in json.dumps(corpo), "il valore ricevuto non torna nella risposta"
         r = put_s(amb, az, az.s1, h, PCT, 4, 0, conferma)
         assert r.status_code == 422 and r.json()["field_errors"] == atteso, r.text
     assert put_t(amb, az, h, "plan_check_d1_time", "13:59", 0, None).status_code == 422

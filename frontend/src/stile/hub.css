@@ -23,6 +23,7 @@ label { display: block; font-weight: var(--peso-forte); margin-bottom: var(--spa
 .accesso { padding: var(--spazio-8) var(--spazio-6); }
 .messaggio { margin: 0 0 var(--spazio-4); padding: var(--spazio-3) var(--spazio-4); border: var(--bordo); border-radius: var(--raggio); }
 .messaggio.errore { background: var(--colore-errore-sfondo); color: var(--colore-errore); border-color: var(--colore-errore); }
+.messaggio.ok { background: var(--colore-ok-sfondo); color: var(--colore-ok); border-color: var(--colore-ok); }
 .messaggio.attenzione { background: var(--colore-attenzione-sfondo); color: var(--colore-attenzione); border-color: var(--colore-attenzione); }
 fieldset { border: var(--bordo); border-radius: var(--raggio); margin: 0 0 var(--spazio-4); padding: var(--spazio-3) var(--spazio-4); }
 legend { font-weight: var(--peso-forte); padding: 0 var(--spazio-1); }
@@ -50,3 +51,7 @@ td.numeri { font-variant-numeric: var(--font-numeri); }
 .voce small { display: block; color: var(--colore-testo-secondario); }
 .voce .storico { margin-top: var(--spazio-3); }
 input[type="time"] { min-height: 2.5rem; padding: var(--spazio-2) var(--spazio-3); border: var(--bordo); border-radius: var(--raggio); background: var(--colore-superficie); color: var(--colore-testo); font-variant-numeric: var(--font-numeri); }
+button.collegamento { border: 0; background: transparent; color: var(--colore-accento); text-decoration: underline; padding: var(--spazio-2) 0; min-height: 2.5rem; }
+.aiuto { margin: var(--spazio-1) 0 0; color: var(--colore-testo-secondario); font-size: 0.9rem; }
+.account { display: grid; gap: var(--spazio-6); max-width: 60rem; }
+.account .modulo { max-width: var(--larghezza-modulo); }
