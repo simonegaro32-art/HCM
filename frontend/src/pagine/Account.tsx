@@ -19,6 +19,7 @@ import {
   type EsitoAzione,
   type SessionePropria,
 } from "../api/account";
+import { leggiProfilo } from "../api/accesso";
 import type { Client } from "../api/client";
 import { AIUTO_PASSWORD, Campo, Messaggio } from "../componenti/moduli";
 
@@ -86,7 +87,13 @@ function CambioPassword({ client, sessioneScaduta }: Props) {
   );
 }
 
-function Totp({ client, sessioneScaduta }: Props) {
+interface StatoSicurezza {
+  /** `null` finche il server non ha risposto. */
+  totp: boolean | null;
+  email: boolean | null;
+}
+
+function Totp({ client, sessioneScaduta, attivo, suCambiato }: Props & { attivo: boolean | null; suCambiato: () => void }) {
   const preparazione = usaAzione(sessioneScaduta);
   const attivazione = usaAzione(sessioneScaduta);
   const disattivazione = usaAzione(sessioneScaduta);
@@ -98,11 +105,14 @@ function Totp({ client, sessioneScaduta }: Props) {
   const [concluso, setConcluso] = useState<Stato>();
   const [confermaD, setConfermaD] = useState(false);
 
+  // Il segreto non resta in memoria se lo stato diventa «attiva» (es. attivato da un'altra scheda).
+  useEffect(() => { if (attivo === true) setConfig(null); }, [attivo]);
+
   function prepara() {
     setConcluso(undefined);
     void preparazione.esegui(() => configuraTotp(client), (e) => {
       if (e.tipo === "ok") { setConfig(e.dati); return; }
-      if (e.tipo === "conflitto") return { testo: "Attenzione: la verifica in due passaggi è già attiva su questo account." };
+      if (e.tipo === "conflitto") { suCambiato(); return { testo: "Attenzione: la verifica in due passaggi è già attiva su questo account." }; }
       return undefined;
     });
   }
@@ -112,10 +122,11 @@ function Totp({ client, sessioneScaduta }: Props) {
       if (e.tipo === "ok") {
         setConfig(null); setPasswordA(""); setCodiceA("");
         setConcluso({ ok: true, testo: "Fatto: verifica in due passaggi attivata. Le altre sessioni sono state chiuse." });
+        suCambiato();
         return { ok: true, testo: "" };
       }
       if (e.tipo === "negato") return { testo: "Errore: la password attuale non è corretta." };
-      if (e.tipo === "conflitto") return { testo: "Attenzione: la verifica in due passaggi è già attiva o la configurazione è scaduta. Ricomincia dall'inizio." };
+      if (e.tipo === "conflitto") { suCambiato(); return { testo: "Attenzione: la verifica in due passaggi è già attiva o la configurazione è scaduta. Ricomincia dall'inizio." }; }
       if (e.tipo === "non_valida") return { testo: "Errore: codice non valido o scaduto. Inserisci il codice di 6 cifre mostrato dall'app di autenticazione." };
       return undefined;
     });
@@ -134,10 +145,12 @@ function Totp({ client, sessioneScaduta }: Props) {
     void disattivazione.esegui(() => disattivaTotp(client, passwordD, codiceD.trim()), (e) => {
       if (e.tipo === "ok") {
         setPasswordD(""); setCodiceD("");
-        return { ok: true, testo: "Fatto: verifica in due passaggi disattivata. Le altre sessioni sono state chiuse." };
+        setConcluso({ ok: true, testo: "Fatto: verifica in due passaggi disattivata. Le altre sessioni sono state chiuse." });
+        suCambiato();
+        return { ok: true, testo: "" };
       }
       if (e.tipo === "negato") return { testo: "Errore: la password attuale non è corretta." };
-      if (e.tipo === "conflitto") return { testo: "Attenzione: la verifica in due passaggi non è attiva su questo account." };
+      if (e.tipo === "conflitto") { suCambiato(); return { testo: "Attenzione: la verifica in due passaggi non è attiva su questo account." }; }
       if (e.tipo === "non_valida") return { testo: "Errore: codice non valido o scaduto. Inserisci il codice di 6 cifre mostrato dall'app di autenticazione." };
       return undefined;
     });
@@ -147,14 +160,22 @@ function Totp({ client, sessioneScaduta }: Props) {
     <section aria-labelledby="titolo-totp">
       <h2 id="titolo-totp">Verifica in due passaggi</h2>
       {concluso && <Messaggio testo={concluso.testo} tipo="ok" />}
-      {!config ? (
+      {attivo === null && <p role="status">Lettura dello stato della verifica in due passaggi…</p>}
+      {attivo === false && (
+        <p>Stato: <strong>non attiva</strong>. L'account si protegge solo con la password.</p>
+      )}
+      {attivo === true && (
+        <p>Stato: <strong>attiva</strong>. Per accedere servono la password e il codice dell'app.</p>
+      )}
+      {attivo === false && !config && (
         <div className="modulo">
           <h3>Attiva</h3>
           <p>Serve un'app di autenticazione sul telefono. Il segreto si vede una sola volta, durante questa procedura.</p>
           <Esito stato={preparazione.stato} />
           <button type="button" className="primaria" disabled={preparazione.invio} onClick={prepara}>{preparazione.invio ? "Preparazione in corso…" : "Prepara l'attivazione"}</button>
         </div>
-      ) : (
+      )}
+      {attivo === false && config && (
         <form className="modulo" onSubmit={attiva} aria-labelledby="titolo-attiva">
           <h3 id="titolo-attiva">Attivazione in corso</h3>
           <p>Nell'app di autenticazione aggiungi un account con questi dati, poi scrivi qui il primo codice.</p>
@@ -173,28 +194,30 @@ function Totp({ client, sessioneScaduta }: Props) {
           </div>
         </form>
       )}
-      <form className="modulo" onSubmit={chiediDisattivazione} aria-labelledby="titolo-disattiva">
-        <h3 id="titolo-disattiva">Disattiva</h3>
-        <Esito stato={disattivazione.stato} />
-        <Campo id="disattiva-password" etichetta="Password attuale" tipo="password" autoComplete="current-password" valore={passwordD} suCambio={setPasswordD} />
-        <Campo id="disattiva-codice" etichetta="Codice dell'app" autoComplete="one-time-code" numerico valore={codiceD} suCambio={setCodiceD} />
-        {confermaD ? (
-          <div className="modulo" role="group" aria-label="Conferma disattivazione della verifica in due passaggi">
-            <p>Senza la verifica in due passaggi l'account è meno protetto: basterà la password per accedere. Le altre sessioni aperte verranno chiuse. Questa sessione resta aperta.</p>
-            <div className="azioni">
-              <button type="button" className="primaria" disabled={disattivazione.invio} onClick={disattiva}>Conferma: disattiva verifica in due passaggi</button>
-              <button type="button" disabled={disattivazione.invio} onClick={() => setConfermaD(false)}>Annulla</button>
+      {attivo === true && (
+        <form className="modulo" onSubmit={chiediDisattivazione} aria-labelledby="titolo-disattiva">
+          <h3 id="titolo-disattiva">Disattiva</h3>
+          <Esito stato={disattivazione.stato} />
+          <Campo id="disattiva-password" etichetta="Password attuale" tipo="password" autoComplete="current-password" valore={passwordD} suCambio={setPasswordD} />
+          <Campo id="disattiva-codice" etichetta="Codice dell'app" autoComplete="one-time-code" numerico valore={codiceD} suCambio={setCodiceD} />
+          {confermaD ? (
+            <div className="modulo" role="group" aria-label="Conferma disattivazione della verifica in due passaggi">
+              <p>Senza la verifica in due passaggi l'account è meno protetto: basterà la password per accedere. Le altre sessioni aperte verranno chiuse. Questa sessione resta aperta.</p>
+              <div className="azioni">
+                <button type="button" className="primaria" disabled={disattivazione.invio} onClick={disattiva}>Conferma: disattiva verifica in due passaggi</button>
+                <button type="button" disabled={disattivazione.invio} onClick={() => setConfermaD(false)}>Annulla</button>
+              </div>
             </div>
-          </div>
-        ) : (
-          <button type="submit" disabled={disattivazione.invio}>{disattivazione.invio ? "Disattivazione in corso…" : "Disattiva verifica in due passaggi"}</button>
-        )}
-      </form>
+          ) : (
+            <button type="submit" disabled={disattivazione.invio}>{disattivazione.invio ? "Disattivazione in corso…" : "Disattiva verifica in due passaggi"}</button>
+          )}
+        </form>
+      )}
     </section>
   );
 }
 
-function EmailRecupero({ client, sessioneScaduta }: Props) {
+function EmailRecupero({ client, sessioneScaduta, verificata }: Props & { verificata: boolean | null }) {
   const { stato, invio, esegui } = usaAzione(sessioneScaduta);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -213,6 +236,9 @@ function EmailRecupero({ client, sessioneScaduta }: Props) {
   return (
     <form className="modulo" onSubmit={invia} aria-labelledby="titolo-email">
       <h2 id="titolo-email">Email per il recupero della password</h2>
+      {verificata === null && <p role="status">Lettura dello stato dell'email…</p>}
+      {verificata === true && <p>Stato: <strong>indirizzo verificato</strong>. Il recupero della password è attivo. Se ne indichi un altro, vale solo dopo la verifica.</p>}
+      {verificata === false && <p>Stato: <strong>nessun indirizzo verificato</strong>. Senza un indirizzo verificato non puoi recuperare la password da solo.</p>}
       <p>Il recupero funziona solo con un indirizzo verificato. Dopo l'invio devi aprire il link ricevuto per confermarlo.</p>
       <Esito stato={stato} />
       <Campo id="email-indirizzo" etichetta="Indirizzo email" autoComplete="email" valore={email} suCambio={setEmail} />
@@ -319,12 +345,40 @@ function Sessioni({ client, sessioneScaduta, fuso }: Props) {
 }
 
 export default function Account(props: Props) {
+  const [sicurezza, setSicurezza] = useState<StatoSicurezza>({ totp: null, email: null });
+  const [erroreStato, setErroreStato] = useState<string | undefined>();
+  const attiva = useRef(true);
+  useEffect(() => () => { attiva.current = false; }, []);
+  const { client, sessioneScaduta } = props;
+
+  /** Stato di sicurezza dal server (GET /me): mai dedotto dal client. */
+  const rileggi = useCallback(async (segnale?: AbortSignal) => {
+    const r = await leggiProfilo(client, segnale);
+    if (!attiva.current || r.tipo === "annullata") return;
+    if (r.tipo === "non_autenticato") return sessioneScaduta();
+    if (r.tipo === "errore") return setErroreStato("Attenzione: non è stato possibile leggere lo stato della sicurezza. Riprova tra poco.");
+    setErroreStato(undefined);
+    setSicurezza({ totp: r.profilo.totp_active, email: r.profilo.recovery_email_verified });
+  }, [client, sessioneScaduta]);
+
+  useEffect(() => {
+    const c = new AbortController();
+    void rileggi(c.signal);
+    return () => c.abort();
+  }, [rileggi]);
+
   return (
     <div className="account">
       <h1>Il mio account</h1>
+      {erroreStato && (
+        <div>
+          <Messaggio testo={erroreStato} />
+          <button type="button" onClick={() => void rileggi()}>Riprova</button>
+        </div>
+      )}
       <CambioPassword {...props} />
-      <Totp {...props} />
-      <EmailRecupero {...props} />
+      <Totp {...props} attivo={sicurezza.totp} suCambiato={() => void rileggi()} />
+      <EmailRecupero {...props} verificata={sicurezza.email} />
       <Sessioni {...props} />
     </div>
   );

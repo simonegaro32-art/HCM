@@ -55,3 +55,12 @@ button.collegamento { border: 0; background: transparent; color: var(--colore-ac
 .aiuto { margin: var(--spazio-1) 0 0; color: var(--colore-testo-secondario); font-size: 0.9rem; }
 .account { display: grid; gap: var(--spazio-6); max-width: 60rem; }
 .account .modulo { max-width: var(--larghezza-modulo); }
+select { width: 100%; min-height: 2.5rem; padding: var(--spazio-2) var(--spazio-3); border: var(--bordo); border-radius: var(--raggio); background: var(--colore-superficie); color: var(--colore-testo); font: inherit; }
+input[type="search"] { width: 100%; min-height: 2.5rem; padding: var(--spazio-2) var(--spazio-3); border: var(--bordo); border-radius: var(--raggio); background: var(--colore-superficie); color: var(--colore-testo); }
+.filtri { display: flex; flex-wrap: wrap; gap: var(--spazio-4); align-items: end; margin-bottom: var(--spazio-4); max-width: 60rem; }
+.filtri .campo { margin-bottom: 0; min-width: 14rem; flex: 1; }
+.gestione { display: grid; gap: var(--spazio-6); }
+.gestione .modulo, .gestione .conferma { max-width: 40rem; }
+.conferma { background: var(--colore-superficie); border: 2px solid var(--colore-attenzione); border-radius: var(--raggio); padding: var(--spazio-4) var(--spazio-6); margin: var(--spazio-4) 0; }
+.sedi-scelta { max-width: 40rem; }
+button.pericolo { border-color: var(--colore-errore); color: var(--colore-errore); font-weight: var(--peso-forte); }

@@ -39,3 +39,50 @@ export function Messaggio({ testo, tipo }: { testo: string | undefined; tipo?: "
 }
 
 export const AIUTO_PASSWORD = "Da 12 a 1024 caratteri. Evita password comuni o che contengono il tuo nome utente.";
+
+/** Elenco a discesa con label. `vuota` aggiunge una prima voce senza valore (per i filtri). */
+export function Selezione(props: {
+  id: string;
+  etichetta: string;
+  valore: string;
+  suCambio: (v: string) => void;
+  opzioni: { valore: string; testo: string }[];
+  vuota?: string;
+  aiuto?: string;
+}) {
+  const aiutoId = props.aiuto ? `${props.id}-aiuto` : undefined;
+  return (
+    <div className="campo">
+      <label htmlFor={props.id}>{props.etichetta}</label>
+      <select
+        id={props.id}
+        value={props.valore}
+        {...(aiutoId ? { "aria-describedby": aiutoId } : {})}
+        onChange={(e: ChangeEvent<HTMLSelectElement>) => props.suCambio(e.target.value)}
+      >
+        {props.vuota !== undefined && <option value="">{props.vuota}</option>}
+        {props.opzioni.map((o) => <option key={o.valore} value={o.valore}>{o.testo}</option>)}
+      </select>
+      {props.aiuto && <p id={aiutoId} className="aiuto">{props.aiuto}</p>}
+    </div>
+  );
+}
+
+/** Nota facoltativa su piu righe, con label e limite di lunghezza. */
+export function Nota(props: { id: string; etichetta: string; valore: string; suCambio: (v: string) => void; aiuto?: string; max?: number }) {
+  const aiutoId = props.aiuto ? `${props.id}-aiuto` : undefined;
+  return (
+    <div className="campo">
+      <label htmlFor={props.id}>{props.etichetta}</label>
+      <textarea
+        id={props.id}
+        rows={2}
+        maxLength={props.max ?? 500}
+        value={props.valore}
+        {...(aiutoId ? { "aria-describedby": aiutoId } : {})}
+        onChange={(e: ChangeEvent<HTMLTextAreaElement>) => props.suCambio(e.target.value)}
+      />
+      {props.aiuto && <p id={aiutoId} className="aiuto">{props.aiuto}</p>}
+    </div>
+  );
+}
