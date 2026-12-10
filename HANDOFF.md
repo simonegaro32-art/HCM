@@ -2,18 +2,18 @@
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
 Ultimo aggiornamento: 2026-12-08 14:20 (Roma), thread M04 ondata 1, FERMATO su richiesta del titolare (riparte quando lo dice lui, in un thread nuovo).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…54). Record di M01: `docs/m01/README.md`.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…62). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: G-M03                 # gate di M03; prossima milestone M04 (configurazione aziendale)
-milestone: M03
+work_key: W-CFG-006, W-CFG-009 (hub)   # M04 ondata 1
+milestone: M04
 baseline_commit: 5e423e0        # main dopo PR #94 (DEC-52/53/54)
-branch: claude/project-thread-20xlia
-pr: "#94 DEC-52/53/54; PR del report G-M03"
+branch: claude/project-thread-7ojpt7
+pr: "#101 (aperta); #97, #98, #99 unite"
 requirements: []
 acceptance: []
-implementation_state: IMPLEMENTED   # tutti i 22 W di M03 (indice docs/m03/README.md)
-verification_state: PASS            # G-M03 PASS con residui, firmato dal titolare il 2026-12-08 (docs/m03/G-M03_Report_Gate.md)
+implementation_state: IN_REVIEW     # W-CFG-001 IMPLEMENTED; W-CFG-009 e 006 nella PR #101 (indice docs/m04/README.md)
+verification_state: NOT_RUN         # fino a ci-ok verde sulla PR #101; G-M03 PASS firmato il 2026-12-08
 changed_files: [docs/m03/G-M03_Report_Gate.md, docs/m03/README.md, HANDOFF.md]
 checks:
   executed: ["CI ci-ok verde su ogni PR di M03 (#54-#94)", "suite backend locale 1329+ PASS"]
@@ -29,7 +29,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "FERMO: ripartire solo quando il titolare lo dice, in un THREAD NUOVO. Stato M04 ondata 1: W-CFG-001 server (PR #97) e hub con PDF delle credenziali (PR #98) UNITE. W-CFG-009 (disattivazione/riattivazione) nella PR #99 (branch claude/project-thread-97kdur): prima revisione DEC-26 OK con correzioni, tutte fatte nel commit 9ca7f68 (suite locale 1447 PASS); mancano CI verde sull'ultimo commit, una rilettura veloce delle correzioni (domain-architect) e il merge con hcm_merge_pr.py. Poi: W-CFG-006 (solo test di verifica, DoR §5), pannello hub UI-GP-02 per disattivare/riattivare, issue per i job vecchi non rivalidati alla riattivazione, elenchi dei motivi di disattivazione provvisori da confermare col titolare. Decisioni nuove: DEC-55…62 (DEC-61 è la skill ui-ux-pro-max, DEC-62 la disattivazione). Ondate successive di M04: DoR docs/m04/01_DoR_M04.md §3 e domande D8-D13 §4.3. Scadenza: aggiornare Expo entro il 2026-12-20."
+next_action: "M04 ondata 1 quasi chiusa: PR #99 (W-CFG-009 server) UNITA il 2026-12-10; PR #101 (W-CFG-006 test del prodotto unico + hub UI-GP-02 per disattivare/riattivare) da unire con ci-ok verde. Motivi di disattivazione/riattivazione confermati dal titolare (2026-12-10). Residuo W-CFG-009 dei job vecchi non rivalidati alla riattivazione: issue #102. Poi ondata 2 (W-CFG-002, 004, 003) in un THREAD NUOVO, con le domande D8-D9 (DoR docs/m04/01_DoR_M04.md §4.3). DEC-61 = skill ui-ux-pro-max, DEC-62 = effetti della disattivazione. Scadenza: aggiornare Expo entro il 2026-12-20 (ondata 3 o prima)."
 ```
 
 ## Stato M01

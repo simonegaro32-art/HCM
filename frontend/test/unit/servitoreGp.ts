@@ -11,7 +11,9 @@ export const TEMP_PWD = "Temp(Pw)\\9x";
 export const SCADENZA = "2026-12-11T13:30:00+00:00";
 
 export interface OpzioniGp {
-  aziende?: { id: string; code: string; name: string; status: "attivo" | "disattivato"; created_at: string }[];
+  aziende?: { id: string; code: string; name: string; status: "attivo" | "disattivato"; created_at: string; version?: number }[];
+  /** Stato per POST /tenants/{id}/activation (predefinito 200: stato cambiato, versione + 1). */
+  stato?: number;
   /** Stato per POST /tenants (predefinito 201). */
   attiva?: number;
   /** Stato per POST /tenants/{id}/initial-credentials (predefinito 200). */
@@ -25,7 +27,7 @@ export interface OpzioniGp {
   logout?: number;
 }
 
-export interface ChiamataGp { metodo: string; percorso: string; corpo?: Record<string, unknown>; autorizzazione: string | null; credenziali: RequestCredentials }
+export interface ChiamataGp { metodo: string; percorso: string; corpo?: Record<string, unknown>; autorizzazione: string | null; credenziali: RequestCredentials; ifMatch: string | null }
 
 export function creaServitoreGp(o: OpzioniGp = {}) {
   const chiamate: ChiamataGp[] = [];
@@ -34,7 +36,7 @@ export function creaServitoreGp(o: OpzioniGp = {}) {
     const r = input instanceof Request ? input : new Request(input, init);
     const percorso = new URL(r.url).pathname;
     const corpo = r.method === "POST" ? ((await r.clone().json().catch(() => undefined)) as Record<string, unknown> | undefined) : undefined;
-    chiamate.push({ metodo: r.method, percorso, ...(corpo ? { corpo } : {}), autorizzazione: r.headers.get("authorization"), credenziali: r.credentials });
+    chiamate.push({ metodo: r.method, percorso, ...(corpo ? { corpo } : {}), autorizzazione: r.headers.get("authorization"), credenziali: r.credentials, ifMatch: r.headers.get("if-match") });
     const chiave = `${r.method} ${percorso}`;
     const sessione = (ticket: string) => ({ ticket, ticket_expires_at: "2026-12-08T10:15:00+00:00", refresh_token: REFRESH_GP, session_expires_at: "2026-12-08T18:00:00+00:00", display_name: "Gestore Prova" });
     if (chiave === "POST /api/v1/platform/auth/login") {
@@ -67,6 +69,15 @@ export function creaServitoreGp(o: OpzioniGp = {}) {
     if (/^POST \/api\/v1\/platform\/tenants\/[^/]+\/initial-credentials$/.test(chiave)) {
       if (o.rigenera && o.rigenera !== 200) return problema(o.rigenera, "x");
       return json(200, { temporary_password: TEMP_PWD, temp_expires_at: SCADENZA });
+    }
+    const stato = /^POST \/api\/v1\/platform\/tenants\/([^/]+)\/activation$/.exec(chiave);
+    if (stato) {
+      if (o.stato && o.stato !== 200) return problema(o.stato, "x");
+      const az = (o.aziende ?? []).find((a) => a.id === stato[1]);
+      if (!az) return problema(404, "x");
+      az.status = corpo?.active ? "attivo" : "disattivato";
+      az.version = (az.version ?? 1) + 1;
+      return json(200, { ...az });
     }
     return problema(404, "x");
   });

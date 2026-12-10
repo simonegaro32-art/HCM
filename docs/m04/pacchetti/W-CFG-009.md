@@ -47,12 +47,13 @@ Vedi la sezione «Esiti» in fondo.
 | Attività offline nate durante la disattivazione | Un telefono offline può registrare attività dopo la disattivazione: si classificano lato server alla riconnessione in M06 (DEC-42) |
 | WebSocket fra repliche | La chiusura immediata fra repliche usa lo scambio `hcm.revoche` (richiede il broker, NOT_RUN qui); senza, ogni replica chiude al ricontrollo periodico (60 s, provato con intervallo ridotto: `test_un_websocket_di_un_altra_replica_si_chiude_al_ricontrollo_periodico`) |
 | Prova su emulatore (L08) e telefono fisico | Titolo revocato con motivo `tenant` provato via API; non sul dispositivo |
-| Hub UI-GP-02 | Passo successivo (`frontend-mobile`); contratto e tipi sono pronti |
+| Hub UI-GP-02 | Fatto il 2026-12-10 (PR #101): `frontend/src/piattaforma/StatoAzienda.tsx`, aperto da «Impostazioni avanzate» di ogni riga (non nella vista principale); effetti spiegati, motivo dall'elenco chiuso, conferma col codice riscritto (pulsante attivo solo se coincide, decide il server), `If-Match` dalla `version` dell'elenco, stato mostrato solo dopo la risposta; 409 chiude il modulo e ricarica l'elenco. Prove: `frontend/test/unit/statoAzienda.test.tsx` (7). L07 su browser vero: NOT_RUN (DEC-16) |
 | Test con RabbitMQ | `jobs.invia` per un'azienda attiva (pubblica), relay verso il broker, diffusione della revoca: NOT_RUN senza broker; la CI li esegue |
 | Job vecchi alla riattivazione | Restano `in_coda`; li ripubblica `riconcilia` (>= 60 s) o la prossima consegna; nessuna rivalidazione dei parametri |
-| Elenchi dei motivi | Provvisori, da confermare |
+| Elenchi dei motivi | Confermati dal titolare il 2026-12-10 (scheda nel thread «Proseguire M04 ondata 1»), così come sono nel contratto |
 | Limite noto | Il proprietario del database (DDL) può disattivare i trigger; il vincolo «niente cambio di stato senza evento» vale per `hcm_platform`, non per il DBA |
-| Revisione indipendente DEC-26 | Eseguita: rilievi 1-5 corretti, 6 residuo, 7 accettato (sezione «Revisione DEC-26»). Resta la verifica finale sul commit di correzione e la CI |
+| Revisione indipendente DEC-26 | Eseguita: rilievi 1-5 corretti, 6 residuo, 7 accettato (sezione «Revisione DEC-26»). Rilettura del commit di correzione 9ca7f68 il 2026-12-10: OK con note |
+| 422 da JSON malformato senza audit | Nota della rilettura del 2026-12-10: con un corpo che non è JSON valido FastAPI risponde 422 prima di verificare il GP, quindi quel rifiuto non entra nel registro di piattaforma (non si sa ancora chi chiama). I 422 di corpi JSON validi sono auditati e provati |
 
 ## Revisione DEC-26: rilievi e correzioni
 
@@ -84,4 +85,4 @@ Prove locali (PostgreSQL 16 usa e getta, senza RabbitMQ), non sostituiscono la C
 | Test con broker | NOT_RUN (`jobs.invia` per un'azienda attiva, relay verso il broker, diffusione della revoca fra repliche) |
 | Prova su emulatore e telefono fisico | NOT_RUN |
 | Revisione indipendente DEC-26 | rilievi corretti (sezione sopra); ripassata la verifica del commit di correzione |
-| CI sul commit di correzione | da fare |
+| CI sul commit di correzione | PASS: `ci-ok` verde su d4e6763 (dopo l'allineamento a `main`, DEC-61 → DEC-62); PR #99 unita il 2026-12-10 (ed1d92d) |
