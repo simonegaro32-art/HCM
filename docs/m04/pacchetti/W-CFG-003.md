@@ -41,3 +41,19 @@ Limiti e difetti noti:
 - Il server deve servire `/recupero` e `/verifica-email` come l'indice della SPA (stesso fallback di `/`); non verificato (nessun proxy/compose in questo pacchetto): da provare in L13.
 - Una password errata nelle rotte `/me/*` è 403 (`password_corrente_non_valida`), ma lo stesso 403 copre anche altri motivi (es. chiave TOTP non disponibile): l'hub dice «la password attuale non è corretta» in ogni caso.
 - Checklist `hcm-design` §7: §2 nessun elemento vietato (nessuna icona, gradiente, emoji; moduli a colonna singola come l'accesso esistente); solo token (aggiunti due nel file dei token); contrasto AA del nuovo verde: calcolo #14532d su #e6f2e8 circa 9:1 (non con strumento, NOT_RUN); tastiera e focus: solo pulsanti e campi nativi con label, focus visibile dagli stili esistenti, non provati in browser (NOT_RUN); stati vuoto («Nessuna sessione attiva»), caricamento, errore e rete progettati e provati; Android non applicabile; nessun dato non necessario (token e segreti solo in memoria).
+
+Note aggiunte dopo la revisione (Passo 1):
+- La cronologia del browser può conservare l'URL con il frammento (`/recupero#t=...`) prima che `main.tsx` lo riscriva: rischio accettato (token monouso, validità 30 minuti).
+- Contrasto di `button.collegamento` e di `--colore-ok` su `--colore-ok-sfondo`: da verificare con strumento in L07 (finora solo calcolo a mano).
+- Prove dopo la revisione: `npm test` 94 test PASS; `npm run verifica-tipi` PASS; `npm run build` PASS.
+
+#### Revisione DEC-26 (Passo 1)
+
+Rilievi della revisione indipendente e chiusura (solo `frontend/`):
+1. Disattivazione del TOTP senza conferma: ora il pulsante apre un passo di conferma che dice l'effetto (protezione ridotta, altre sessioni chiuse, questa resta aperta); la chiamata parte solo dopo «Conferma: disattiva verifica in due passaggi», con «Annulla». Chiuso (`Account.tsx`, test «disattivazione»).
+2. Recupero: 403 e 422 dicevano «richiesta ricevuta». Il server (`recupero.py`, rotta `/auth/recovery/start`) risponde 202 uniforme, più 429 e 503; 409 non è usato. Ora «richiesta ricevuta» solo con 202; ogni altro esito non previsto mostra «Errore: controlla i dati e riprova.»; 429, rete e 503 restano distinti. Chiuso (`Accesso.tsx`).
+3. 422 `totp_richiesto` in `recovery/complete`: ora «Inserisci il codice di verifica della tua app.» (non «link non valido»), si può riprovare con lo stesso token. Chiuso (`api/account.ts`, test dedicato).
+4. Test del recupero uniforme: ora confronta con `toBe` il testo per account esistente e inesistente e copre 403, 422 e 429. Chiuso.
+5. Test «nessun segreto in console»: esteso a token di recupero, token di verifica email, `secret` e `otpauth_uri` del TOTP, anche in storage. Chiuso.
+6. Accessibilità: a ogni cambio di passo in `Accesso.tsx` il focus va sul titolo (`h1` con `tabIndex=-1`), non al primo caricamento. Chiuso, con test.
+7. Annotazioni su cronologia del browser e contrasto: sopra. Il contrasto resta aperto fino a L07.

@@ -96,6 +96,7 @@ function Totp({ client, sessioneScaduta }: Props) {
   const [passwordD, setPasswordD] = useState("");
   const [codiceD, setCodiceD] = useState("");
   const [concluso, setConcluso] = useState<Stato>();
+  const [confermaD, setConfermaD] = useState(false);
 
   function prepara() {
     setConcluso(undefined);
@@ -123,8 +124,13 @@ function Totp({ client, sessioneScaduta }: Props) {
     setConfig(null); setPasswordA(""); setCodiceA("");
     attivazione.setStato(undefined);
   }
-  function disattiva(ev: FormEvent) {
+  function chiediDisattivazione(ev: FormEvent) {
     ev.preventDefault();
+    disattivazione.setStato(undefined);
+    setConfermaD(true);
+  }
+  function disattiva() {
+    setConfermaD(false);
     void disattivazione.esegui(() => disattivaTotp(client, passwordD, codiceD.trim()), (e) => {
       if (e.tipo === "ok") {
         setPasswordD(""); setCodiceD("");
@@ -167,12 +173,22 @@ function Totp({ client, sessioneScaduta }: Props) {
           </div>
         </form>
       )}
-      <form className="modulo" onSubmit={disattiva} aria-labelledby="titolo-disattiva">
+      <form className="modulo" onSubmit={chiediDisattivazione} aria-labelledby="titolo-disattiva">
         <h3 id="titolo-disattiva">Disattiva</h3>
         <Esito stato={disattivazione.stato} />
         <Campo id="disattiva-password" etichetta="Password attuale" tipo="password" autoComplete="current-password" valore={passwordD} suCambio={setPasswordD} />
         <Campo id="disattiva-codice" etichetta="Codice dell'app" autoComplete="one-time-code" numerico valore={codiceD} suCambio={setCodiceD} />
-        <button type="submit" disabled={disattivazione.invio}>{disattivazione.invio ? "Disattivazione in corso…" : "Disattiva verifica in due passaggi"}</button>
+        {confermaD ? (
+          <div className="modulo" role="group" aria-label="Conferma disattivazione della verifica in due passaggi">
+            <p>Senza la verifica in due passaggi l'account è meno protetto: basterà la password per accedere. Le altre sessioni aperte verranno chiuse. Questa sessione resta aperta.</p>
+            <div className="azioni">
+              <button type="button" className="primaria" disabled={disattivazione.invio} onClick={disattiva}>Conferma: disattiva verifica in due passaggi</button>
+              <button type="button" disabled={disattivazione.invio} onClick={() => setConfermaD(false)}>Annulla</button>
+            </div>
+          </div>
+        ) : (
+          <button type="submit" disabled={disattivazione.invio}>{disattivazione.invio ? "Disattivazione in corso…" : "Disattiva verifica in due passaggi"}</button>
+        )}
       </form>
     </section>
   );

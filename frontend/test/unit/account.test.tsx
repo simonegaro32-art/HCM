@@ -189,19 +189,53 @@ test("primo accesso: sfida scaduta (401) riporta all'accesso con avviso", async 
 
 // --- Recupero ---
 
-test("recupero: la risposta è la stessa, anche con dati sconosciuti; nessun segreto in storage", async () => {
+async function recuperoCon(azienda: string, email: string, stato?: number, codice = "x") {
   const s = avvia({ sedi: [sedeA] });
+  if (stato) {
+    const orig = s.fetchFinto.getMockImplementation()!;
+    s.fetchFinto.mockImplementation(async (i, n) => {
+      const r = i instanceof Request ? i : new Request(i, n);
+      if (new URL(r.url).pathname === "/api/v1/auth/recovery/start") return problema(stato, codice);
+      return orig(r);
+    });
+  }
   render(<App client={s.client} />);
   await screen.findByRole("button", { name: "Accedi" });
   clic("Password dimenticata?");
-  scrivi("Codice azienda", "AZ-SCONOSCIUTA");
-  scrivi("Email dell'account", "nessuno@esempio.test");
+  scrivi("Codice azienda", azienda);
+  scrivi("Email dell'account", email);
   clic("Invia link di recupero");
-  const stato = await screen.findByRole("status");
-  expect(stato.textContent).toContain("Se i dati corrispondono a un account con email verificata");
-  expect(s.chiamate.find((c) => c.percorso === "/api/v1/auth/recovery/start")?.corpo).toEqual({ company_code: "AZ-SCONOSCIUTA", email: "nessuno@esempio.test" });
+  return s;
+}
+
+test("recupero: la risposta è identica per account esistente e inesistente; nessun segreto in storage", async () => {
+  const s1 = await recuperoCon("AZ1", "esiste@esempio.test");
+  const testo1 = (await screen.findByRole("status")).textContent;
+  cleanup();
+  const s2 = await recuperoCon("AZ-SCONOSCIUTA", "nessuno@esempio.test");
+  const testo2 = (await screen.findByRole("status")).textContent;
+  expect(testo2).toBe(testo1);
+  expect(testo2).toContain("Se i dati corrispondono a un account con email verificata");
+  expect(s2.chiamate.find((c) => c.percorso === "/api/v1/auth/recovery/start")?.corpo).toEqual({ company_code: "AZ-SCONOSCIUTA", email: "nessuno@esempio.test" });
+  expect(s1.conteggio("POST", "/api/v1/auth/recovery/start")).toBe(1);
+  nessunSegretoInStorage("esiste@esempio.test", "nessuno@esempio.test");
   clic("Torna all'accesso");
   expect(screen.getByRole("button", { name: "Accedi" })).toBeTruthy();
+});
+
+test("recupero: 403 e 422 non dicono «richiesta ricevuta»; 429 resta l'unica differenza", async () => {
+  for (const [stato, atteso] of [
+    [403, "Errore: controlla i dati e riprova."],
+    [422, "Errore: controlla i dati e riprova."],
+    [429, "Attenzione: troppi tentativi. Attendi qualche minuto e riprova."],
+  ] as const) {
+    await recuperoCon("AZ1", "a@esempio.test", stato);
+    const avviso = await screen.findByRole("alert");
+    expect(avviso.textContent).toBe(atteso);
+    expect(screen.queryByText(/richiesta ricevuta/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Invia link di recupero" })).toBeTruthy(); // si resta sul modulo
+    cleanup();
+  }
 });
 
 test("recupero: troppi tentativi (429) è l'unica differenza visibile", async () => {
@@ -340,9 +374,18 @@ test("account: se il TOTP è già attivo l'attivazione lo dice, la disattivazion
   fireEvent.change(d.getByLabelText("Password attuale"), { target: { value: PWD } });
   fireEvent.change(d.getByLabelText("Codice dell'app"), { target: { value: "111111" } });
   fireEvent.click(d.getByRole("button", { name: "Disattiva verifica in due passaggi" }));
+  fireEvent.click(d.getByRole("button", { name: "Conferma: disattiva verifica in due passaggi" }));
   expect((await d.findByRole("alert")).textContent).toContain("codice non valido");
+  expect(s.conteggio("POST", "/api/v1/me/totp/disable")).toBe(1);
   fireEvent.change(d.getByLabelText("Codice dell'app"), { target: { value: CODICE_TOTP } });
   fireEvent.click(d.getByRole("button", { name: "Disattiva verifica in due passaggi" }));
+  // Prima la conferma con l'effetto, poi la chiamata.
+  expect(s.conteggio("POST", "/api/v1/me/totp/disable")).toBe(1);
+  expect(d.getByText(/meno protetto/).textContent).toContain("Le altre sessioni aperte verranno chiuse");
+  fireEvent.click(d.getByRole("button", { name: "Annulla" }));
+  expect(s.conteggio("POST", "/api/v1/me/totp/disable")).toBe(1);
+  fireEvent.click(d.getByRole("button", { name: "Disattiva verifica in due passaggi" }));
+  fireEvent.click(d.getByRole("button", { name: "Conferma: disattiva verifica in due passaggi" }));
   expect((await d.findByRole("status")).textContent).toContain("disattivata");
   expect(s.conteggio("POST", "/api/v1/me/totp/disable")).toBe(2);
 });
@@ -448,4 +491,79 @@ test("nessuna password, token o segreto finisce in console", async () => {
   await waitFor(() => expect(within(screen.getByRole("banner")).getByText("Azienda Prova")).toBeTruthy());
   const scritto = JSON.stringify(spie.flatMap((x) => x.mock.calls));
   for (const v of [TEMP, NUOVA, PWD]) expect(scritto).not.toContain(v);
+});
+
+test("link di recupero: 422 totp_richiesto chiede il codice della app e non dice «link non valido»", async () => {
+  const s = avvia({ sedi: [sedeA] });
+  const orig = s.fetchFinto.getMockImplementation()!;
+  s.fetchFinto.mockImplementation(async (i, n) => {
+    const r = i instanceof Request ? i : new Request(i, n);
+    if (new URL(r.url).pathname === "/api/v1/auth/recovery/complete") {
+      return json(422, { type: "x", title: "x", status: 422, code: "totp_richiesto", correlation_id: "c", field_errors: [{ field: "totp_code", code: "totp_richiesto" }] });
+    }
+    return orig(r);
+  });
+  render(<Radice link={{ tipo: "recupero", token: "tok-ok" }} client={s.client} />);
+  scrivi("Nuova password", NUOVA);
+  scrivi("Ripeti la nuova password", NUOVA);
+  clic("Salva nuova password");
+  const avviso = (await screen.findByRole("alert")).textContent ?? "";
+  expect(avviso).toContain("Inserisci il codice di verifica della tua app");
+  expect(avviso).not.toContain("link");
+  expect(screen.getByRole("button", { name: "Salva nuova password" })).toBeTruthy(); // si puo riprovare con lo stesso token
+});
+
+test("nessun token di recupero, segreto TOTP o token email finisce in console o in storage", async () => {
+  const spie = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+  // Recupero con token, anche con errore del server.
+  const r = avvia({ sedi: [sedeA] });
+  render(<Radice link={{ tipo: "recupero", token: "tok-ok" }} client={r.client} />);
+  scrivi("Nuova password", "corta-corta");
+  scrivi("Ripeti la nuova password", "corta-corta");
+  clic("Salva nuova password");
+  await screen.findByRole("alert");
+  scrivi("Nuova password", NUOVA);
+  scrivi("Ripeti la nuova password", NUOVA);
+  clic("Salva nuova password");
+  await screen.findByRole("heading", { name: "Password cambiata" });
+  cleanup();
+  // Verifica email.
+  const m = avvia({ sedi: [sedeA] });
+  render(<Radice link={{ tipo: "verifica-email", token: "tok-mail" }} client={m.client} />);
+  clic("Conferma indirizzo email");
+  await screen.findByRole("status");
+  cleanup();
+  // TOTP: segreto e URI di configurazione.
+  const a = await apriAccount();
+  fireEvent.click(sezione("Verifica in due passaggi").getByRole("button", { name: "Prepara l'attivazione" }));
+  await screen.findByText(SEGRETO);
+  const scritto = JSON.stringify(spie.flatMap((x) => x.mock.calls));
+  for (const v of ["tok-ok", "tok-mail", SEGRETO, "otpauth://", NUOVA, PWD]) expect(scritto).not.toContain(v);
+  nessunSegretoInStorage("tok-ok", "tok-mail", SEGRETO, "otpauth://", NUOVA, PWD);
+  expect(a.chiamate.length).toBeGreaterThan(0);
+});
+
+test("accesso: a ogni cambio di passo il focus va sul titolo", async () => {
+  const s = avvia({ sedi: [sedeA], totp: true });
+  render(<App client={s.client} />);
+  await screen.findByRole("button", { name: "Accedi" });
+  expect(document.activeElement).not.toBe(screen.getByRole("heading", { level: 1 })); // non al primo caricamento
+  clic("Password dimenticata?");
+  let h1 = screen.getByRole("heading", { level: 1, name: "Recupero della password" });
+  expect(h1.getAttribute("tabindex")).toBe("-1");
+  expect(document.activeElement).toBe(h1);
+  scrivi("Codice azienda", "AZ1");
+  scrivi("Email dell'account", "a@esempio.test");
+  clic("Invia link di recupero");
+  h1 = await screen.findByRole("heading", { level: 1, name: "Controlla la tua email" });
+  await waitFor(() => expect(document.activeElement).toBe(h1));
+  clic("Torna all'accesso");
+  await accedi(TEMP);
+  h1 = await screen.findByRole("heading", { level: 1, name: "Scegli una nuova password" });
+  await waitFor(() => expect(document.activeElement).toBe(h1));
+  scrivi("Nuova password", NUOVA);
+  scrivi("Ripeti la nuova password", NUOVA);
+  clic("Salva nuova password");
+  h1 = await screen.findByRole("heading", { level: 1, name: "Verifica in due passaggi" });
+  await waitFor(() => expect(document.activeElement).toBe(h1));
 });

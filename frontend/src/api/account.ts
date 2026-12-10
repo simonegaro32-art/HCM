@@ -56,6 +56,7 @@ const PASSWORD: Record<string, string> = {
   password_caratteri_non_ammessi: "La password contiene caratteri non ammessi.",
   password_comune: "Questa password è troppo comune o prevedibile. Scegline un'altra.",
   password_contiene_username: "La password non può contenere il tuo nome utente.",
+  totp_richiesto: "Inserisci il codice di verifica della tua app.",
   password_uguale_alla_precedente: "La nuova password deve essere diversa da quella attuale.",
 };
 

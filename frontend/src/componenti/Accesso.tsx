@@ -1,11 +1,13 @@
 // Accesso (DEC-35): codice azienda + nome utente + password; poi, se serve, cambio della password temporanea e
 // codice TOTP. Dalla stessa schermata si chiede il recupero della password (DEC-37: codice azienda + email).
 // Gli errori non dicono quale campo e sbagliato e il recupero risponde sempre allo stesso modo.
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { accedi, verificaTotp, type EsitoPasso } from "../api/accesso";
 import { avviaRecupero, cambioPasswordIniziale, TESTO_ERRORE, TESTO_LIMITE, TESTO_RETE, testoPasswordNonValida } from "../api/account";
 import type { Client } from "../api/client";
 import { AIUTO_PASSWORD, Campo, Messaggio } from "./moduli";
+
+const TESTO_CONTROLLA = "Errore: controlla i dati e riprova.";
 
 const MESSAGGI: Record<"rifiutato" | "limite" | "errore" | "rete", string> = {
   rifiutato: "Errore: accesso non riuscito. Controlla codice azienda, nome utente e password e riprova.",
@@ -30,6 +32,13 @@ export default function Accesso({ client, avviso, suAccesso }: { client: Client;
   const [invio, setInvio] = useState(false);
   // Un avviso che arriva dopo il montaggio (es. uscita non confermata) va mostrato comunque.
   useEffect(() => { if (avviso) setErrore(avviso); }, [avviso]);
+  // A ogni cambio di passo il focus va sul titolo (non al primo caricamento), per chi usa tastiera o lettore di schermo.
+  const titoloRef = useRef<HTMLHeadingElement>(null);
+  const primo = useRef(true);
+  useEffect(() => {
+    if (primo.current) { primo.current = false; return; }
+    titoloRef.current?.focus();
+  }, [passo]);
 
   function alle(p: Passo) {
     setPasso(p);
@@ -83,13 +92,14 @@ export default function Accesso({ client, avviso, suAccesso }: { client: Client;
       });
     } else if (passo === "recupero") {
       setInvio(true);
-      // Qualunque sia l'esito del server (202 uniforme), la schermata dice sempre la stessa cosa: solo limite e rete si distinguono.
+      // Il server risponde 202 uniforme (account esistente o no): «richiesta ricevuta» solo con quel 202; ogni altro esito e un errore.
       void avviaRecupero(client, azienda.trim(), email.trim()).then((r) => {
         setInvio(false);
-        if (r.tipo === "limite") setErrore(TESTO_LIMITE);
+        if (r.tipo === "ok") setPasso("recupero_inviato");
+        else if (r.tipo === "limite") setErrore(TESTO_LIMITE);
         else if (r.tipo === "rete") setErrore(TESTO_RETE);
         else if (r.tipo === "errore") setErrore(TESTO_ERRORE);
-        else setPasso("recupero_inviato");
+        else setErrore(TESTO_CONTROLLA); // 403, 422 e altro: il server risponde 202 uniforme, tutto il resto e un errore
       });
     } else {
       setInvio(true);
@@ -108,7 +118,7 @@ export default function Accesso({ client, avviso, suAccesso }: { client: Client;
   return (
     <main className="accesso">
       <form className="modulo" onSubmit={invia} aria-labelledby="titolo-accesso">
-        <h1 id="titolo-accesso">{titolo}</h1>
+        <h1 id="titolo-accesso" ref={titoloRef} tabIndex={-1}>{titolo}</h1>
         <Messaggio testo={errore} />
         {passo === "totp" && (
           <>
