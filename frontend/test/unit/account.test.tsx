@@ -20,7 +20,6 @@ afterEach(() => {
 });
 
 interface OpzioniAccount extends Opzioni {
-  totpAttivo?: boolean;
   limiteRecupero?: boolean;
   sessioni?: { id: string; current: boolean; device_label: string | null; client_kind: string }[];
 }
@@ -73,18 +72,20 @@ function avvia(opz: OpzioniAccount) {
     }
     if (chiave === "POST /api/v1/me/totp/setup") {
       registra();
-      return opz.totpAttivo ? problema(409, "totp_gia_attivo") : json(200, { secret: SEGRETO, otpauth_uri: `otpauth://totp/HCM:utente?secret=${SEGRETO}` });
+      return base.stato.totp ? problema(409, "totp_gia_attivo") : json(200, { secret: SEGRETO, otpauth_uri: `otpauth://totp/HCM:utente?secret=${SEGRETO}` });
     }
     if (chiave === "POST /api/v1/me/totp/activate") {
       registra();
       if (corpo?.current_password !== PWD) return problema(403, "password_corrente_non_valida");
       if (corpo.code !== CODICE_TOTP) return json(422, { type: "x", title: "x", status: 422, code: "validazione", correlation_id: "c", field_errors: [{ field: "code", code: "codice_non_valido" }] });
+      base.stato.totp = true;
       return json(200, { ticket: null, ticket_expires_at: ISO });
     }
     if (chiave === "POST /api/v1/me/totp/disable") {
       registra();
-      if (!opz.totpAttivo) return problema(409, "totp_non_attivo");
+      if (!base.stato.totp) return problema(409, "totp_non_attivo");
       if (corpo?.code !== CODICE_TOTP) return json(422, { type: "x", title: "x", status: 422, code: "validazione", correlation_id: "c", field_errors: [{ field: "code", code: "codice_non_valido" }] });
+      base.stato.totp = false;
       return json(200, { ticket: null, ticket_expires_at: ISO });
     }
     if (chiave === "POST /api/v1/me/email/verification/start") {
@@ -346,6 +347,8 @@ test("account: cambio password con errori del server, poi riuscito", async () =>
 test("account: attivazione del TOTP, segreto visibile solo durante la procedura", async () => {
   const s = await apriAccount();
   const t = sezione("Verifica in due passaggi");
+  await t.findByText("non attiva");
+  expect(t.queryByRole("heading", { name: "Disattiva" })).toBeNull(); // azione coerente: solo l'attivazione
   expect(screen.queryByText(SEGRETO)).toBeNull();
   fireEvent.click(t.getByRole("button", { name: "Prepara l'attivazione" }));
   expect((await screen.findByText(SEGRETO)).tagName).toBe("CODE");
@@ -361,15 +364,17 @@ test("account: attivazione del TOTP, segreto visibile solo durante la procedura"
   fireEvent.click(f.getByRole("button", { name: "Attiva verifica in due passaggi" }));
   await waitFor(() => expect(screen.queryByText(SEGRETO)).toBeNull());
   expect(screen.getByText(/verifica in due passaggi attivata/)).toBeTruthy();
+  await screen.findByRole("heading", { name: "Disattiva" }); // ora lo stato letto dal server e «attiva»
   expect(s.chiamate.find((c) => c.percorso === "/api/v1/me/totp/activate" && c.corpo && (c.corpo as { code: string }).code === CODICE_TOTP)).toBeTruthy();
 });
 
-test("account: se il TOTP è già attivo l'attivazione lo dice, la disattivazione richiede password e codice", async () => {
+test("account: con il TOTP attivo c'è solo la disattivazione, con password e codice e conferma", async () => {
   const s = await apriAccount({ sedi: [sedeA], totpAttivo: true });
   const t = sezione("Verifica in due passaggi");
-  fireEvent.click(t.getByRole("button", { name: "Prepara l'attivazione" }));
-  expect((await screen.findByText(/già attiva su questo account/)).textContent).toContain("Attenzione");
-  expect(screen.queryByText(SEGRETO)).toBeNull();
+  await t.findByText("attiva");
+  // Azione coerente: nessuna attivazione offerta, solo la disattivazione.
+  expect(screen.queryByRole("button", { name: "Prepara l'attivazione" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Attiva" })).toBeNull();
   const d = within(screen.getByRole("heading", { name: "Disattiva" }).closest("form") as HTMLElement);
   fireEvent.change(d.getByLabelText("Password attuale"), { target: { value: PWD } });
   fireEvent.change(d.getByLabelText("Codice dell'app"), { target: { value: "111111" } });
@@ -386,13 +391,25 @@ test("account: se il TOTP è già attivo l'attivazione lo dice, la disattivazion
   expect(s.conteggio("POST", "/api/v1/me/totp/disable")).toBe(1);
   fireEvent.click(d.getByRole("button", { name: "Disattiva verifica in due passaggi" }));
   fireEvent.click(d.getByRole("button", { name: "Conferma: disattiva verifica in due passaggi" }));
-  expect((await d.findByRole("status")).textContent).toContain("disattivata");
+  expect((await t.findByText(/verifica in due passaggi disattivata/)).textContent).toContain("Fatto");
   expect(s.conteggio("POST", "/api/v1/me/totp/disable")).toBe(2);
+  // Il server dice ora «non attiva»: compare l'attivazione e sparisce la disattivazione.
+  await t.findByText("non attiva");
+  expect(screen.getByRole("button", { name: "Prepara l'attivazione" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Disattiva" })).toBeNull();
+});
+
+test("account: stato dell'email per il recupero letto dal server", async () => {
+  await apriAccount({ sedi: [sedeA], emailVerificata: true });
+  expect((await screen.findByText("indirizzo verificato")).tagName).toBe("STRONG");
+  cleanup();
+  await apriAccount({ sedi: [sedeA] });
+  expect((await screen.findByText("nessun indirizzo verificato")).tagName).toBe("STRONG");
 });
 
 test("account: annullare l'attivazione cancella il segreto dalla schermata", async () => {
   await apriAccount();
-  fireEvent.click(sezione("Verifica in due passaggi").getByRole("button", { name: "Prepara l'attivazione" }));
+  fireEvent.click(await within(screen.getByRole("heading", { name: "Verifica in due passaggi" }).closest("section") as HTMLElement).findByRole("button", { name: "Prepara l'attivazione" }));
   await screen.findByText(SEGRETO);
   clic("Annulla attivazione");
   expect(screen.queryByText(SEGRETO)).toBeNull();
@@ -535,7 +552,7 @@ test("nessun token di recupero, segreto TOTP o token email finisce in console o 
   cleanup();
   // TOTP: segreto e URI di configurazione.
   const a = await apriAccount();
-  fireEvent.click(sezione("Verifica in due passaggi").getByRole("button", { name: "Prepara l'attivazione" }));
+  fireEvent.click(await within(screen.getByRole("heading", { name: "Verifica in due passaggi" }).closest("section") as HTMLElement).findByRole("button", { name: "Prepara l'attivazione" }));
   await screen.findByText(SEGRETO);
   const scritto = JSON.stringify(spie.flatMap((x) => x.mock.calls));
   for (const v of ["tok-ok", "tok-mail", SEGRETO, "otpauth://", NUOVA, PWD]) expect(scritto).not.toContain(v);

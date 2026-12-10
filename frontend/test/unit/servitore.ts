@@ -13,8 +13,11 @@ export const sedeB: Sede = { id: "bbbbbbbb-0000-4000-8000-00000000000b", code: "
 
 export interface Opzioni {
   sedi: Sede[];
-  /** "O" = Operatore: nessuna sede nel profilo, 403 sul cambio sede. */
-  ruolo?: "D" | "O";
+  /** "O" = Operatore: nessuna sede nel profilo, 403 sul cambio sede. "A" = Amministrativo, "D" = Direzione (predefinito). */
+  ruolo?: "D" | "A" | "O";
+  /** Stato iniziale dei due booleani di GET /me. */
+  totpAttivo?: boolean;
+  emailVerificata?: boolean;
   totp?: boolean;
   autenticato?: boolean;
   contesto?: string | null;
@@ -30,12 +33,12 @@ export const problema = (stato: number, code: string) =>
   json(stato, { type: "about:blank", title: code, status: stato, code, correlation_id: "c-1" });
 
 export function creaServitore(opzioni: Opzioni) {
-  const stato = { autenticato: opzioni.autenticato ?? false, contesto: opzioni.contesto ?? null };
+  const stato = { autenticato: opzioni.autenticato ?? false, contesto: opzioni.contesto ?? null, totp: opzioni.totpAttivo ?? false, email: opzioni.emailVerificata ?? false };
   const chiamate: { metodo: string; percorso: string; corpo?: unknown }[] = [];
   const operatore = opzioni.ruolo === "O";
   const profilo = (): Profilo => ({
     account_id: "22222222-2222-4222-8222-222222222222",
-    role: operatore ? "O" : "D",
+    role: operatore ? "operatore" : opzioni.ruolo === "A" ? "amministrativo" : "direzione",
     display_name: "Utente Prova",
     site_ids: operatore ? [] : opzioni.sedi.map((s) => s.id),
     session_id: null,
@@ -43,6 +46,8 @@ export function creaServitore(opzioni: Opzioni) {
     tenant_name: "Azienda Prova",
     sites: operatore ? [] : opzioni.sedi,
     context_site_id: stato.contesto,
+    totp_active: stato.totp,
+    recovery_email_verified: stato.email,
   });
   const fetchFinto = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const r = input instanceof Request ? input : new Request(input, init);

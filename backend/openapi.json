@@ -2491,6 +2491,10 @@
             "title": "Display Name",
             "type": "string"
           },
+          "recovery_email_verified": {
+            "title": "Recovery Email Verified",
+            "type": "boolean"
+          },
           "role": {
             "title": "Role",
             "type": "string"
@@ -2530,6 +2534,10 @@
           "tenant_name": {
             "title": "Tenant Name",
             "type": "string"
+          },
+          "totp_active": {
+            "title": "Totp Active",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2541,7 +2549,9 @@
           "tenant_id",
           "tenant_name",
           "sites",
-          "context_site_id"
+          "context_site_id",
+          "totp_active",
+          "recovery_email_verified"
         ],
         "title": "ProfiloPubblico",
         "type": "object"

@@ -2401,6 +2401,8 @@ export interface components {
             context_site_id: string | null;
             /** Display Name */
             display_name: string;
+            /** Recovery Email Verified */
+            recovery_email_verified: boolean;
             /** Role */
             role: string;
             /** Session Id */
@@ -2416,6 +2418,8 @@ export interface components {
             tenant_id: string;
             /** Tenant Name */
             tenant_name: string;
+            /** Totp Active */
+            totp_active: boolean;
         };
         /**
          * ReimpostazionePassword

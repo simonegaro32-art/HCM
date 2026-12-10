@@ -13,8 +13,9 @@ export type EsitoAzione<T = undefined> =
   | { tipo: "ok"; dati: T }
   | { tipo: "non_autenticato" } // 401
   | { tipo: "negato" } // 403: password corrente non valida (/me/*) o Origin non ammesso
-  | { tipo: "non_valida"; codici: string[] } // 422: codici dell'errore per campo, mai i valori
+  | { tipo: "non_valida"; codici: string[]; campi: { campo: string; codice: string }[] } // 422: codici per campo, mai i valori
   | { tipo: "conflitto" } // 409
+  | { tipo: "versione" } // 412 (If-Match superato) o 428 (If-Match mancante): si ricarica e si avvisa
   | { tipo: "non_trovata" } // 404
   | { tipo: "limite" } // 429
   | { tipo: "errore" } // 503 e altro
@@ -26,7 +27,7 @@ interface Risposta<T> {
   response: Response;
 }
 
-async function azione<T>(chiamata: () => Promise<Risposta<T>>): Promise<EsitoAzione<T>> {
+export async function azione<T>(chiamata: () => Promise<Risposta<T>>): Promise<EsitoAzione<T>> {
   let r: Risposta<T>;
   try {
     r = await chiamata();
@@ -39,10 +40,15 @@ async function azione<T>(chiamata: () => Promise<Risposta<T>>): Promise<EsitoAzi
   if (s === 403) return { tipo: "negato" };
   if (s === 404) return { tipo: "non_trovata" };
   if (s === 409) return { tipo: "conflitto" };
+  if (s === 412 || s === 428) return { tipo: "versione" };
   if (s === 429) return { tipo: "limite" };
   if (s === 422) {
-    const campi = (r.error as { field_errors?: { code?: string }[] } | undefined)?.field_errors ?? [];
-    return { tipo: "non_valida", codici: campi.map((c) => String(c.code ?? "")).filter(Boolean) };
+    const campi = (r.error as { field_errors?: { field?: string; code?: string }[] } | undefined)?.field_errors ?? [];
+    return {
+      tipo: "non_valida",
+      codici: campi.map((c) => String(c.code ?? "")).filter(Boolean),
+      campi: campi.map((c) => ({ campo: String(c.field ?? ""), codice: String(c.code ?? "") })),
+    };
   }
   return { tipo: "errore" };
 }

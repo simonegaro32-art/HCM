@@ -1,7 +1,7 @@
 // Hub web: accesso, shell con azienda e sede sempre visibili, scelta e cambio sede (W-HUB-016, HCM-09 UI-PR-01).
 // Il server e autoritativo: la sede diventa attiva solo dopo la risposta di POST /me/context; l'ultima sede non
 // si ricorda tra sessioni (nessun localStorage); le bozze stanno solo in memoria; 401 pulisce tutto.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { elencoSedi, esci, impostaSede, leggiProfilo, type Profilo, type Sede } from "./api/accesso";
 import { creaArchivioBozze } from "./api/bozze";
 import { creaClient, creaClientConSessione, type Client } from "./api/client";
@@ -10,6 +10,12 @@ import Lavoro from "./componenti/Lavoro";
 import Account from "./pagine/Account";
 import SceltaSede from "./componenti/SceltaSede";
 import { ProviderSede, type ContestoSede } from "./contesto/sede";
+
+// Pagine di amministrazione (UI-ADM-01, 02, 04): pezzi separati del bundle, scaricati solo quando servono.
+const GestioneAccount = lazy(() => import("./gestione/GestioneAccount"));
+const Permessi = lazy(() => import("./gestione/Permessi"));
+
+type Vista = "lavoro" | "mio" | "account" | "permessi";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -29,7 +35,8 @@ export default function App({ client: dato }: { client?: Client }) {
   const [attiva, setAttiva] = useState<Sede | null>(null);
   const [avviso, setAvviso] = useState<string | undefined>();
   const [inCorso, setInCorso] = useState(false);
-  const [inAccount, setInAccount] = useState(false);
+  const [vista, setVista] = useState<Vista>("lavoro");
+  const [permessiDi, setPermessiDi] = useState<string | undefined>();
   // Incrementato a ogni ritorno all'accesso: una risposta arrivata dopo un'uscita o un 401 non aggiorna lo stato.
   const generazione = useRef(0);
 
@@ -43,7 +50,8 @@ export default function App({ client: dato }: { client?: Client }) {
       setSedi([]);
       setAttiva(null);
       setInCorso(false);
-      setInAccount(false);
+      setVista("lavoro");
+      setPermessiDi(undefined);
       setAvviso(messaggio);
       setFase("accesso");
     },
@@ -183,6 +191,9 @@ export default function App({ client: dato }: { client?: Client }) {
   if (fase === "verifica") return <p className="contenuto" role="status">Verifica dell'accesso…</p>;
   if (fase === "accesso" || !profilo) return <Accesso client={client} avviso={avviso} suAccesso={() => void dopoAccesso()} />;
 
+  // Solo per mostrare o nascondere le voci di menu: i permessi veri li decide il server a ogni richiesta (403).
+  const gestore = profilo.role === "direzione" || profilo.role === "amministrativo";
+  const direzione = profilo.role === "direzione";
   const testoSede = attiva ? `${attiva.name} (${attiva.code})` : sedi.length === 0 ? "nessuna sede nel tuo ambito" : "da scegliere";
   return (
     <>
@@ -192,17 +203,37 @@ export default function App({ client: dato }: { client?: Client }) {
           <div><dt>Azienda:</dt> <dd>{profilo.tenant_name}</dd></div>
           <div><dt>Sede:</dt> <dd>{inCorso ? "cambio in corso…" : testoSede}</dd></div>
         </dl>
-        <button type="button" aria-current={inAccount ? "page" : undefined} onClick={() => setInAccount((v) => !v)}>
-          {inAccount ? "Torna al lavoro" : "Il mio account"}
-        </button>
-        {sedi.length > 1 && fase === "lavoro" && !inAccount && (
+        {gestore && (
+          <button type="button" aria-current={vista === "account" ? "page" : undefined} onClick={() => setVista("account")}>Account</button>
+        )}
+        {direzione && (
+          <button type="button" aria-current={vista === "permessi" ? "page" : undefined} onClick={() => { setPermessiDi(undefined); setVista("permessi"); }}>Permessi e deleghe</button>
+        )}
+        <button type="button" aria-current={vista === "mio" ? "page" : undefined} onClick={() => setVista("mio")}>Il mio account</button>
+        {vista !== "lavoro" && <button type="button" onClick={() => setVista("lavoro")}>Torna al lavoro</button>}
+        {sedi.length > 1 && fase === "lavoro" && vista === "lavoro" && (
           <button type="button" onClick={() => { setAvviso(undefined); setFase("scelta"); }}>Cambia sede</button>
         )}
         <button type="button" onClick={() => void uscita()}>Esci</button>
       </header>
       <main className="contenuto">
-        {inAccount ? (
+        {vista === "mio" ? (
           <Account client={client} sessioneScaduta={sessioneScaduta} fuso={attiva?.timezone} />
+        ) : vista === "account" ? (
+          <Suspense fallback={<p>Caricamento pagina…</p>}>
+            <GestioneAccount
+              client={client}
+              profilo={profilo}
+              sessioneScaduta={sessioneScaduta}
+              fuso={attiva?.timezone}
+              vaiAlMioAccount={() => setVista("mio")}
+              vaiAiPermessi={(id) => { setPermessiDi(id); setVista("permessi"); }}
+            />
+          </Suspense>
+        ) : vista === "permessi" ? (
+          <Suspense fallback={<p>Caricamento pagina…</p>}>
+            <Permessi key={permessiDi ?? "elenco"} client={client} profilo={profilo} sessioneScaduta={sessioneScaduta} fuso={attiva?.timezone} accountIniziale={permessiDi} />
+          </Suspense>
         ) : fase === "scelta" ? (
           <SceltaSede
             key={sedi.map((s) => s.id).join()}

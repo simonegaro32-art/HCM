@@ -576,3 +576,76 @@ def test_guasto_inatteso_dell_adattatore_segna_la_consegna_fallita(
     monkeypatch.setattr(rec.posta, "invia", guasto)
     assert rec.avvia(_codice(az), email).status_code == 202
     assert [s[2] for s in rec.sfide(az, account_id, "recovery")] == ["fallito"]
+
+
+# =============================== GET /me: stato di TOTP ed email (W-CFG-003) ==============================
+
+
+def test_me_dice_se_totp_ed_email_di_recupero_sono_attivi_senza_altri_dati(pulito: Rec, az: Azienda) -> None:
+    rec = pulito
+    _, nome = utente(rec.owner, az)
+    sess = rec.sessione(az, nome)
+    h = rec.bearer(sess)
+
+    def profilo(intestazioni: dict[str, str]) -> dict[str, Any]:
+        r = rec.client.get("/api/v1/me", headers=intestazioni)
+        assert r.status_code == 200, r.text
+        corpo: dict[str, Any] = r.json()
+        # insieme esatto dei campi: i due booleani sono gli unici aggiunti (nessun indirizzo, nessun segreto)
+        assert set(corpo) == {
+            "account_id",
+            "role",
+            "display_name",
+            "site_ids",
+            "session_id",
+            "tenant_id",
+            "tenant_name",
+            "sites",
+            "context_site_id",
+            "totp_active",
+            "recovery_email_verified",
+        }
+        return corpo
+
+    p = profilo(h)
+    assert (p["totp_active"], p["recovery_email_verified"]) == (False, False)
+
+    # TOTP: preparato ma non attivato = ancora falso; attivato = vero (il ticket vecchio e revocato)
+    r = rec.client.post("/api/v1/me/totp/setup", headers=h)
+    assert r.status_code == 200
+    segreto = _segreto(r.json())
+    assert profilo(h)["totp_active"] is False, "il segreto preparato non e un TOTP attivo"
+    rec.banco.avanza(seconds=30)
+    r = rec.client.post(
+        "/api/v1/me/totp/activate",
+        headers=h,
+        json={"current_password": PWD, "code": totp.codice(segreto, rec.banco.orologio())},
+    )
+    assert r.status_code == 200, r.text
+    h2 = {"Authorization": f"Bearer {r.json()['ticket']}"}
+    p = profilo(h2)
+    assert (p["totp_active"], p["recovery_email_verified"]) == (True, False)
+
+    # email: richiesta non ancora confermata = falso; dopo il link = vero, senza mai mostrare l'indirizzo
+    email = email_nuova("profilo")
+    r = rec.client.post(VERIFICA_START, headers=h2, json={"email": email, "current_password": PWD})
+    assert r.status_code == 202
+    assert profilo(h2)["recovery_email_verified"] is False
+    token = rec.token(email, "verifica")
+    assert rec.client.post(VERIFICA_COMPLETE, json={"token": token}).status_code == 200
+    r = rec.client.get("/api/v1/me", headers=h2)
+    assert r.status_code == 200
+    visibile = {k: v for k, v in r.json().items() if k != "correlation_id"}
+    assert (visibile["totp_active"], visibile["recovery_email_verified"]) == (True, True)
+    assert email not in str(visibile) and email.split("@")[0] not in str(visibile)
+
+    # disattivazione del TOTP: torna falso (password corrente e un codice di una finestra nuova)
+    rec.banco.avanza(seconds=30)
+    r = rec.client.post(
+        "/api/v1/me/totp/disable",
+        headers=h2,
+        json={"current_password": PWD, "code": totp.codice(segreto, rec.banco.orologio())},
+    )
+    assert r.status_code == 200, r.text
+    p = profilo({"Authorization": f"Bearer {r.json()['ticket']}"})
+    assert (p["totp_active"], p["recovery_email_verified"]) == (False, True)
