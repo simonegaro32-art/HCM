@@ -17,5 +17,5 @@
     "baseUrl": ".",
     "paths": { "@hcm/api-types": ["../packages/api-types/schema.d.ts"] }
   },
-  "include": ["src", "test", "vite.config.ts", "../packages/api-types"]
+  "include": ["src", "test", "vite.config.ts", "playwright.config.ts", "../packages/api-types"]
 }

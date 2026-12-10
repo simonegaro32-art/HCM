@@ -12,6 +12,7 @@
     "verifica-tipi": "tsc --noEmit -p .",
     "test": "vitest run --project unit",
     "test:integrazione": "vitest run --project integrazione",
+    "test:browser": "playwright test",
     "build": "tsc --noEmit -p . && vite build"
   },
   "dependencies": {
@@ -20,6 +21,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@testing-library/react": "16.3.3",
     "@types/node": "22.20.5",
     "@types/react": "19.3.0",

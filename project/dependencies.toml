@@ -846,6 +846,19 @@ approvazione = "W-ARC-003, delega del titolare DEC-20"
 eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard; provenienza SLSA verificata; solo test, non entra nella SPA"
 
 [[pacchetto]]
+nome = "@playwright/test"
+versione = "1.65.2"
+ecosistema = "npm"
+repository = "github.com/microsoft/playwright"
+firmata = true
+licenza = "Apache-2.0"
+ambito = "dev"
+funzione = "Prove dell'hub in un browser vero (Chromium, L07): percorsi principali con API simulata, solo in locale e in CI"
+alternative = "Cypress (MIT, dipendenze e binario piu pesanti); vitest browser mode (richiede comunque Playwright)"
+approvazione = "DEC-65 (titolare, 2026-12-10); delega DEC-20"
+eccezione_scorecard = "Punteggio Scorecard non verificabile nella sessione di sviluppo (rete negata verso api.securityscorecards.dev, 2026-12-10); eccezione cautelativa, da togliere se la CI mostra un punteggio di almeno 5. Provenienza SLSA verificata (microsoft/playwright). Solo test, non entra nella SPA"
+
+[[pacchetto]]
 nome = "jsdom"
 versione = "31.0.1"
 ecosistema = "npm"

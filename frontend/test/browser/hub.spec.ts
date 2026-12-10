@@ -1,0 +1,170 @@
+// Prove dell'hub in Chromium (L07, DEC-65). API simulata con page.route, dati sintetici. Percorsi: accesso con cambio
+// password al primo accesso e scelta sede; parametri (fuori dal consigliato, ripristino); elenco e creazione account
+// con password temporanea mostrata una volta; tastiera e focus; nessun dato in localStorage o sessionStorage.
+import { expect, test, type Page } from "@playwright/test";
+import { PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
+
+const NOME_PARAM = "Margine di viaggio in percentuale";
+
+async function nessunDatoNelBrowser(page: Page) {
+  const dati = await page.evaluate(() => ({
+    locale: Object.entries(localStorage),
+    sessione: Object.entries(sessionStorage),
+  }));
+  expect(dati.locale, "localStorage deve restare vuoto").toEqual([]);
+  expect(dati.sessione, "sessionStorage deve restare vuoto").toEqual([]);
+}
+
+test("accesso con cambio della password temporanea e poi scelta della sede", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA, sedeB], primoAccesso: true });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Accesso a HCM" })).toBeVisible();
+
+  await page.getByLabel("Codice azienda").fill("AZIENDA-PROVA");
+  await page.getByLabel("Nome utente").fill("nuovo.utente");
+  await page.getByLabel("Password", { exact: true }).fill(PWD_PRIMO_ACCESSO);
+  await page.getByRole("button", { name: "Accedi" }).click();
+
+  const titoloCambio = page.getByRole("heading", { name: "Scegli una nuova password" });
+  await expect(titoloCambio).toBeVisible();
+  await expect(titoloCambio).toBeFocused(); // il focus passa al titolo del nuovo passo
+
+  // Password diverse: errore, nessuna chiamata al server.
+  await page.getByLabel("Nuova password", { exact: true }).fill(PWD_NUOVA);
+  await page.getByLabel("Ripeti la nuova password").fill("diversa-diversa-1");
+  await page.getByRole("button", { name: "Salva nuova password" }).click();
+  await expect(page.getByRole("alert")).toContainText("non coincidono");
+  expect(api.conteggio("POST", "/api/v1/auth/password/initial-change")).toBe(0);
+
+  await page.getByLabel("Ripeti la nuova password").fill(PWD_NUOVA);
+  await page.getByRole("button", { name: "Salva nuova password" }).click();
+
+  // Due sedi: la sede non e attiva finche il server non risponde alla scelta.
+  await expect(page.getByRole("heading", { name: "Scegli la sede" })).toBeVisible();
+  await expect(page.getByText("da scegliere")).toBeVisible();
+  await expect(page.getByText("Azienda Prova")).toBeVisible();
+  const conferma = page.getByRole("button", { name: "Conferma sede" });
+  await expect(conferma).toBeDisabled();
+  await page.getByLabel("Sede Beta (SB)").check();
+  await page.getByRole("button", { name: "Conferma sede Sede Beta" }).click();
+
+  await expect(page.getByText("Sede Beta (SB)")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Pagine della sede" })).toBeVisible();
+  expect(api.stato.contesto).toBe(sedeB.id);
+  expect(api.stato.passwordCambiata).toBe(true);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("parametri: conferma fuori dal consigliato e ripristino del valore dell'azienda", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible(); // sede unica: attivata dal server
+  await page.getByRole("navigation", { name: "Pagine della sede" }).getByRole("button", { name: "Parametri" }).click();
+
+  const voce = page.getByRole("listitem", { name: NOME_PARAM });
+  await expect(voce).toBeVisible();
+  await expect(page.getByRole("button", { name: "Azienda", exact: true })).toHaveCount(0); // 403 sull'azienda: scheda nascosta
+  await expect(voce.getByRole("button", { name: /Ripristina/ })).toHaveCount(0);
+
+  await voce.getByRole("button", { name: `Modifica ${NOME_PARAM}` }).click();
+  await page.getByLabel(/Nuovo valore/).fill("25");
+  await page.getByRole("button", { name: "Controlla la modifica" }).click();
+  const conferma = page.getByRole("group", { name: /Conferma della modifica/ });
+  await expect(conferma).toContainText("fuori dall'intervallo consigliato");
+  expect(api.conteggio("PUT", `/api/v1/tenants/${TENANT}/sites/${sedeA.id}/parameters/travel_buffer_percent`)).toBe(0);
+  await conferma.getByRole("button", { name: "Salva fuori dal consigliato" }).click();
+
+  await expect(page.getByText(/valore salvato \(25%\)/)).toBeVisible();
+  const put = api.chiamate.find((c) => c.metodo === "PUT");
+  expect(put?.ifMatch).toBe('"0"');
+  expect(put?.corpo).toEqual({ value: 25, confirm_outside_recommended: true });
+  await expect(voce.getByText("(valore di questa sede)")).toBeVisible();
+
+  await voce.getByRole("button", { name: /Ripristina il valore dell'azienda/ }).click();
+  const ripristino = page.getByRole("group", { name: /Conferma del ripristino/ });
+  expect(api.conteggio("DELETE", `/api/v1/tenants/${TENANT}/sites/${sedeA.id}/parameters/travel_buffer_percent`)).toBe(0);
+  await ripristino.getByRole("button", { name: "Conferma il ripristino" }).click();
+  await expect(page.getByText(/ora questa sede usa il valore dell'azienda/)).toBeVisible();
+  await expect(voce.getByRole("button", { name: /Ripristina/ })).toHaveCount(0);
+  expect(api.chiamate.find((c) => c.metodo === "DELETE")?.ifMatch).toBe('"1"');
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("account: elenco e creazione con password temporanea mostrata una sola volta", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA, sedeB], autenticato: true });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Scegli la sede" })).toBeVisible();
+  await page.getByLabel("Sede Alfa (SA)").check();
+  await page.getByRole("button", { name: "Conferma sede Sede Alfa" }).click();
+  await page.getByRole("button", { name: "Account", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+  const tabella = page.getByRole("table", { name: "Account che puoi gestire" });
+  await expect(tabella.getByRole("row", { name: /Anna Verdi/ })).toBeVisible();
+  await expect(tabella.getByRole("row", { name: /Utente Prova/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Nuovo account" }).click();
+  await page.getByLabel("Nome utente").fill("marco.rossi");
+  await page.getByLabel("Nome e cognome").fill("Marco Rossi");
+  await page.getByLabel("Ruolo").selectOption("operatore");
+  await page.getByRole("button", { name: "Crea account" }).click();
+  await expect(page.getByText("Errore: scegli almeno una sede.")).toBeVisible();
+  expect(api.conteggio("POST", `/api/v1/tenants/${TENANT}/accounts`)).toBe(0);
+  await page.getByLabel("Sede Alfa (SA)").check();
+  await page.getByRole("button", { name: "Crea account" }).click();
+
+  const titolo = page.getByRole("heading", { name: "Account creato: password temporanea" });
+  await expect(titolo).toBeVisible();
+  await expect(titolo).toBeFocused();
+  await expect(page.getByText(PWD_TEMP_CREATA)).toBeVisible();
+  await expect(page.getByText("si vede solo ora")).toBeVisible();
+  await nessunDatoNelBrowser(page);
+
+  await page.getByRole("button", { name: "Chiudi e dimentica la password" }).click();
+  await expect(page.getByText(PWD_TEMP_CREATA)).toHaveCount(0);
+  await expect(page.getByRole("table", { name: "Account che puoi gestire" }).getByRole("row", { name: /Marco Rossi/ })).toBeVisible();
+  expect(await page.content()).not.toContain(PWD_TEMP_CREATA); // la password non resta nel documento
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("tastiera: Tab raggiunge i controlli principali e il focus e visibile", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+
+  const nomi: string[] = [];
+  const contorni: string[] = [];
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press("Tab");
+    const info = await page.evaluate(() => {
+      const e = document.activeElement as HTMLElement;
+      const s = getComputedStyle(e);
+      if (e === document.body) return null; // finito il giro dei controlli della pagina
+      return { nome: e.getAttribute("aria-label") ?? e.textContent?.trim() ?? e.tagName, contorno: `${s.outlineStyle} ${s.outlineWidth}` };
+    });
+    if (!info) break;
+    nomi.push(info.nome);
+    contorni.push(info.contorno);
+  }
+  for (const atteso of ["Account", "Il mio account", "Esci", "Appunto", "Eventi", "Parametri"]) {
+    expect(nomi, `Tab deve raggiungere «${atteso}»`).toContain(atteso);
+  }
+  contorni.forEach((c, i) => expect(c, `contorno di «${nomi[i]}»`).toMatch(/^solid 3px$/));
+
+  // Con la tastiera si apre la pagina Parametri e si arriva al pulsante di modifica.
+  await page.getByRole("button", { name: "Parametri" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listitem", { name: NOME_PARAM })).toBeVisible();
+  await page.getByRole("button", { name: `Modifica ${NOME_PARAM}` }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel(/Nuovo valore/)).toBeVisible();
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});

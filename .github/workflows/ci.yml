@@ -271,6 +271,16 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         working-directory: frontend
         run: npm run build
+      # L07 nel browser (DEC-65): Chromium installato con la versione di Playwright fissata nel lockfile;
+      # prove contro la build servita da vite preview, API simulata, nessuna rete esterna.
+      - name: Chromium per le prove nel browser
+        if: steps.changed.outputs.run == 'true'
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Prove nel browser (L07, Chromium, API simulata)
+        if: steps.changed.outputs.run == 'true'
+        working-directory: frontend
+        run: npm run test:browser
 
   android:
     name: android-build
