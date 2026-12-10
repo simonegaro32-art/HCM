@@ -52,7 +52,8 @@ Vedi la sezione «Esiti» in fondo.
 | Job vecchi alla riattivazione | Restano `in_coda`; li ripubblica `riconcilia` (>= 60 s) o la prossima consegna; nessuna rivalidazione dei parametri |
 | Elenchi dei motivi | Provvisori, da confermare |
 | Limite noto | Il proprietario del database (DDL) può disattivare i trigger; il vincolo «niente cambio di stato senza evento» vale per `hcm_platform`, non per il DBA |
-| Revisione indipendente DEC-26 | Eseguita: rilievi 1-5 corretti, 6 residuo, 7 accettato (sezione «Revisione DEC-26»). Resta la verifica finale sul commit di correzione e la CI |
+| Revisione indipendente DEC-26 | Eseguita: rilievi 1-5 corretti, 6 residuo, 7 accettato (sezione «Revisione DEC-26»). Rilettura del commit di correzione 9ca7f68 il 2026-12-10: OK con note |
+| 422 da JSON malformato senza audit | Nota della rilettura del 2026-12-10: con un corpo che non è JSON valido FastAPI risponde 422 prima di verificare il GP, quindi quel rifiuto non entra nel registro di piattaforma (non si sa ancora chi chiama). I 422 di corpi JSON validi sono auditati e provati |
 
 ## Revisione DEC-26: rilievi e correzioni
 
@@ -84,4 +85,4 @@ Prove locali (PostgreSQL 16 usa e getta, senza RabbitMQ), non sostituiscono la C
 | Test con broker | NOT_RUN (`jobs.invia` per un'azienda attiva, relay verso il broker, diffusione della revoca fra repliche) |
 | Prova su emulatore e telefono fisico | NOT_RUN |
 | Revisione indipendente DEC-26 | rilievi corretti (sezione sopra); ripassata la verifica del commit di correzione |
-| CI sul commit di correzione | da fare |
+| CI sul commit di correzione | PASS: `ci-ok` verde su d4e6763 (dopo l'allineamento a `main`, DEC-61 → DEC-62); PR #99 unita il 2026-12-10 (ed1d92d) |
