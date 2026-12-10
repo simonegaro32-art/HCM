@@ -29,11 +29,11 @@ export const ETICHETTE: Readonly<Record<string, Etichetta>> = {
   },
   delay_tolerance_minutes: {
     etichetta: "Tolleranza sul ritardo",
-    spiegazione: "Minuti di ritardo oltre i quali parte l'avviso di ritardo.",
+    spiegazione: "Minuti di ritardo oltre i quali parte l'avviso di ritardo. Un conflitto reale resta comunque visibile.",
   },
   gps_stale_minutes: {
     etichetta: "Posizione considerata vecchia dopo",
-    spiegazione: "Minuti senza una nuova posizione dell'operatore oltre i quali la posizione non è più considerata aggiornata.",
+    spiegazione: "Minuti senza una nuova posizione dell'operatore oltre i quali la posizione non è più considerata aggiornata. L'ultima posizione resta comunque visibile.",
   },
   plan_check_d1_time: {
     etichetta: "Orario del controllo del giorno prima",
@@ -49,7 +49,7 @@ export const ETICHETTE: Readonly<Record<string, Etichetta>> = {
   },
   pending_review_minutes: {
     etichetta: "Intervallo di riesame delle richieste in sospeso",
-    spiegazione: "Ogni quanti minuti si riesaminano le richieste ancora in sospeso.",
+    spiegazione: "Ogni quanti minuti si riesaminano le richieste ancora in sospeso, oltre al riesame automatico dopo ogni evento e a quello manuale.",
   },
 };
 

@@ -256,7 +256,7 @@ function VoceParametro({ ambito, voce, fuso, salva, ripristina, ricarica, suEsit
         )}
       </dl>
       {voce.fuoriConsigliato && (
-        <p className="messaggio attenzione">Attenzione: il valore in uso è fuori dall'intervallo consigliato (provvisorio). Resta valido perché confermato in precedenza.</p>
+        <p className="messaggio attenzione">Attenzione: il valore in uso è fuori dall'intervallo consigliato (provvisorio). È ammesso, ma conviene verificarlo.</p>
       )}
       {esitoErrore && modo !== "conferma" && <p role="alert" className="messaggio errore">Errore: {esitoErrore}</p>}
 
@@ -422,7 +422,7 @@ export default function Parametri({ client }: { client: Client }) {
       <h2 id="titolo-parametri">Parametri</h2>
       <p>
         Valori che regolano margini di viaggio, tolleranze e orari dei controlli. Il valore di una sede, se c'è, prevale su quello dell'azienda.
-        Gli intervalli consigliati sono provvisori: indicano dove stanno di solito i valori, non sono un obbligo.
+        Gli intervalli consigliati sono provvisori: sono valori di partenza da calibrare, non un obbligo.
       </p>
       <nav className="pagine" aria-label="Ambito dei parametri">
         <button type="button" aria-current={corrente === "sede" ? "page" : undefined} onClick={() => setScheda("sede")}>Sede attiva</button>

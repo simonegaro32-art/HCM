@@ -61,3 +61,11 @@ Stato: **IN_REVIEW**. Parte server (voci 1, 2, 3 e test server di TV-CFG-004) e 
 | CI | NOT_RUN finché non c'è una PR |
 
 Limiti noti: l'hub mostra le pagine solo con una sede attiva, quindi un account senza sede nel profilo non raggiunge la scheda «Azienda»; la scheda «Azienda» elenca anche gli errori di rete come scheda con errore, non la nasconde; contrasto e navigazione da tastiera non provati con strumenti (solo struttura semantica testata in jsdom).
+
+### Revisione DEC-26 (domain-architect, 2026-12-10)
+
+Esito: OK con osservazioni, nessun problema bloccante su tenant, RLS o permessi. Corretti: testi della pagina che presentavano i consigliati come «dove stanno di solito i valori» (ora «valori di partenza da calibrare») e l'avviso «resta valido perché confermato» (non vero dopo una calibrazione o per i valori ereditati); spiegazioni di ritardo, GPS e riesame delle pendenti completate secondo HCM-03 §14.1. Residui dichiarati (gravità bassa):
+- `test_parametri_api.py`: per l'Operatore `GET S` accetta 403 o 409, quindi il ramo `ruolo_non_consentito` di `sedi.dettaglio` non ha una prova deterministica.
+- `frontend/src/parametri/api.ts`: su `PUT S` ogni 404/409 diverso da `nessun_override` porta alla scelta della sede (anche il 404 di una chiave ignota, che la pagina però mostra in sola lettura).
+- Per un Amministrativo ogni apertura della pagina produce un 403 su `GET T/parameters` con il suo audit di negazione (rumore nell'audit, comportamento voluto: decide il server).
+- Il gruppo del booleano non ha un testo di aiuto collegato; contrasto, tastiera e L07 restano NOT_RUN.
