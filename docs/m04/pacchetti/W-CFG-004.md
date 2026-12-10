@@ -22,7 +22,7 @@ Rischi: la UI che mostra la scheda «Azienda» a chi non può scrivere (il serve
 
 ## W-CFG-004 — evidenze e residui
 
-Stato: **IN_PROGRESS**. Parte server (voci 1, 2, 3 e test server di TV-CFG-004) fatta; voci 4-5 frontend (pagina «Parametri», Vitest, L07) da fare. Verifica: **NOT_RUN** finché la CI non è verde.
+Stato: **IN_REVIEW**. Parte server (voci 1, 2, 3 e test server di TV-CFG-004) e parte hub (voce 4 e Vitest della voce 5) fatte; L07 nel browser (Playwright) non eseguita. Verifica: **NOT_RUN** finché la CI non è verde.
 
 ### Parte server: contratto
 
@@ -43,3 +43,21 @@ Stato: **IN_PROGRESS**. Parte server (voci 1, 2, 3 e test server di TV-CFG-004) 
 | `tests/harness` | PASS |
 | Frontend (pagina, Vitest, L07), `tests/rls` | NOT_RUN (voci 4-5; `tests/rls` non eseguiti in locale) |
 | CI | NOT_RUN finché non c'è una PR |
+
+### Parte hub: pagina «Parametri» (UI-CFG-03)
+
+- File: `frontend/src/pagine/Parametri.tsx` (pagina, caricata a richiesta), `frontend/src/parametri/api.ts` (chiamate con i tipi generati; esiti 401/403/404-409/412/422 classificati), `frontend/src/parametri/etichette.ts` (catalogo etichette e spiegazioni; chiave ignota = testo neutro, sola lettura, chiave mostrata come testo), voce «Parametri» in `componenti/Lavoro.tsx`, stili con i soli token in `stile/hub.css`, prove in `frontend/test/unit/parametri.test.tsx`. Nessuna dipendenza npm nuova.
+- Comportamento: scheda «Sede attiva» sempre; scheda «Azienda» solo se `GET T/parameters` risponde 200 (403 = nascosta, decide il server). Per ogni parametro: etichetta, spiegazione, valore in uso con origine, valore ereditato (sede), intervallo ammesso e consigliato (provvisorio), avviso fuori dal consigliato, storico recente (ultime 5 revisioni, orari nel fuso della sede). Modifica: validazione locale come guida, passo di conferma «vecchio diventa nuovo»; fuori dal consigliato la conferma lo dice e invia `confirm_outside_recommended: true`; 422 `conferma_richiesta` riporta alla conferma, `fuori_limiti` e `margine_viaggio_incoerente` hanno messaggi propri; 412/428 ricarica e avvisa; 409 `nessun_override` ricarica e avvisa; 404/409 di sede e 401 come il resto dell'hub. «Ripristina il valore dell'azienda» (solo con override di sede) con conferma. Booleano = due opzioni, orario = `input type=time`, intero = testo numerico. Nessun suggerimento di valori né simulazione; «salvato» solo dopo la risposta del server.
+- Accessibilità: etichette associate (`label`/`legend`), aiuto e errore collegati con `aria-describedby`/`aria-invalid`, errori in `role=alert`, esiti in `role=status`, tutto con pulsanti nativi (tastiera), moduli con nome accessibile.
+
+| Prova hub | Esito |
+|---|---|
+| `npm test` (Vitest, tutto il frontend) | 72 PASS (14 nuovi in `parametri.test.tsx`), 0 FAIL |
+| `npm run verifica-tipi` (tsc strict) | PASS |
+| `npm run build` | PASS (pagina in un pezzo separato, 17,6 kB) |
+| Lint | non esiste un passo di lint nel job `frontend-checks` né una configurazione nel repo: NOT_APPLICABLE |
+| `npm audit`, firme, licenze (CI) | NOT_RUN in locale (nessuna dipendenza nuova) |
+| L07 nel browser (Playwright, DEC-65) | NOT_RUN (passo separato) |
+| CI | NOT_RUN finché non c'è una PR |
+
+Limiti noti: l'hub mostra le pagine solo con una sede attiva, quindi un account senza sede nel profilo non raggiunge la scheda «Azienda»; la scheda «Azienda» elenca anche gli errori di rete come scheda con errore, non la nasconde; contrasto e navigazione da tastiera non provati con strumenti (solo struttura semantica testata in jsdom).
