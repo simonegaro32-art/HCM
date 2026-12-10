@@ -196,7 +196,7 @@ export default function SessioniDispositivi({ client, profilo, accountId, operat
                 await ricarica();
                 setStato({ ok: true, testo: `Fatto: ${ora(n, "chiusa 1 sessione", "chiuse {n} sessioni")}.` });
               },
-              "Errore: l'account non è più disponibile o non rientra nel tuo ambito.",
+              "Errore: l'account non è più disponibile. Abbiamo aggiornato l'elenco.",
             )
           }
         />
@@ -269,7 +269,10 @@ export default function SessioniDispositivi({ client, profilo, accountId, operat
                 "Alla prossima connessione il telefono cancella i dati di HomeCare salvati sul telefono. Gli altri dati del telefono non sono toccati.",
                 "Le attività non ancora sincronizzate (per esempio visite registrate offline) vanno perse e non si possono recuperare.",
                 "Se il telefono è offline o spento la cancellazione non è istantanea: avviene solo quando si collega. Fino ad allora i dati restano sul telefono, cifrati.",
-                "Il dispositivo viene revocato. La richiesta non si può annullare.",
+                ...(dispositivo?.revoked_at
+                  ? ["Questo telefono è già revocato: la cancellazione avviene solo se sul telefono qualcuno accede di nuovo con HomeCare. Se l'account non accede più, i dati restano sul telefono, cifrati."]
+                  : ["Il dispositivo viene revocato."]),
+                "La richiesta non si può annullare.",
                 ...(dispositivo ? [`Telefono: Android registrato il ${quando(dispositivo.created_at)}.`] : []),
               ]}
               motivi={MOTIVI_DISPOSITIVO}

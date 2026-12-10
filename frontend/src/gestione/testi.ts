@@ -2,6 +2,7 @@
 // l'utente nei messaggi di errore e mai il valore inviato.
 import { testoComune, type EsitoAzione } from "../api/account";
 import type { MotivoPrivacy, RuoloAccount, StatoAccount, TipoDelega } from "../api/gestione";
+import type { MotivoDispositivo } from "../api/sessioniAccount";
 
 export const STATI: Record<StatoAccount, string> = {
   in_attesa: "In attesa",
@@ -44,7 +45,7 @@ export const MOTIVI_TOTP = [
   { valore: "dispositivo_sostituito", testo: "Telefono sostituito" },
   { valore: "app_non_disponibile", testo: "App di autenticazione non più disponibile" },
 ];
-export const MOTIVI_DISPOSITIVO = [
+export const MOTIVI_DISPOSITIVO: { valore: MotivoDispositivo; testo: string }[] = [
   { valore: "dispositivo_perso", testo: "Telefono perso" },
   { valore: "dispositivo_rubato", testo: "Telefono rubato" },
   { valore: "compromissione_sospetta", testo: "Sospetta compromissione" },
