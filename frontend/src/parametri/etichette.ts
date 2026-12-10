@@ -29,7 +29,7 @@ export const ETICHETTE: Readonly<Record<string, Etichetta>> = {
   },
   delay_tolerance_minutes: {
     etichetta: "Tolleranza sul ritardo",
-    spiegazione: "Minuti di ritardo oltre i quali una visita è considerata in ritardo.",
+    spiegazione: "Minuti di ritardo oltre i quali parte l'avviso di ritardo.",
   },
   gps_stale_minutes: {
     etichetta: "Posizione considerata vecchia dopo",
@@ -45,7 +45,7 @@ export const ETICHETTE: Readonly<Record<string, Etichetta>> = {
   },
   vehicle_preparation_minutes: {
     etichetta: "Tempo di preparazione del mezzo",
-    spiegazione: "Minuti da prevedere prima della prima visita per preparare il mezzo.",
+    spiegazione: "Minuti tra la riconsegna di un mezzo e il suo nuovo utilizzo. Con 0 il mezzo si può riusare subito.",
   },
   pending_review_minutes: {
     etichetta: "Intervallo di riesame delle richieste in sospeso",
