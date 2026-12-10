@@ -198,7 +198,7 @@ _REVOCA = text(
     "UPDATE session SET revoked_at = :now, revoked_reason = :motivo, revoked_by = :by "
     "WHERE tenant_id = :t AND id = :s AND revoked_at IS NULL RETURNING account_id"
 )
-# La sessione porta la revisione di accesso dell'azienda al momento dell'emissione (W-CFG-009, DEC-61): una
+# La sessione porta la revisione di accesso dell'azienda al momento dell'emissione (W-CFG-009, DEC-62): una
 # disattivazione la fa avanzare e le sessioni emesse prima non tornano valide alla riattivazione. Con
 # l'azienda non attiva non si inserisce nulla (0 righe: la sessione non nasce). Finestra TOCTOU dichiarata
 # come in `sedi.py`: una disattivazione confermata fra il login e questo INSERT lascia comunque una sessione

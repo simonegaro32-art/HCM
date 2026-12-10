@@ -1,4 +1,4 @@
-"""Disattivazione e riattivazione di un'azienda dal gestore piattaforma (W-CFG-009; REQ-CFG-009, DEC-61).
+"""Disattivazione e riattivazione di un'azienda dal gestore piattaforma (W-CFG-009; REQ-CFG-009, DEC-62).
 
 HCM-02 REQ-CFG-009 e CA-CFG-009-01, HCM-04 SEC-POL-001 e SEC-POL-020, HCM-07 DAT-019 (RLS fail closed).
 
@@ -10,7 +10,7 @@ Registro `tenant` (piattaforma, non tenant-scoped):
 - `session.tenant_access_revision`: la revisione dell'azienda al momento dell'emissione. Una sessione (e
   quindi ogni titolo offline, che dipende dalla sessione che lo ha emesso) vale solo se coincide con la
   revisione attuale dell'azienda: DOPO una riattivazione le sessioni e i titoli emessi prima restano
-  invalidi (D7-i, DEC-61). Le sessioni esistenti partono da 1, come le aziende; le aziende gia disattivate
+  invalidi (D7-i, DEC-62). Le sessioni esistenti partono da 1, come le aziende; le aziende gia disattivate
   (esclusa la segnaposto) partono da 2, cosi una loro riattivazione non fa rivivere nulla.
 
 `tenant_status_event` (piattaforma, SOLA AGGIUNTA: trigger per chiunque): chi, quando, da quale a quale

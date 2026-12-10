@@ -5972,7 +5972,7 @@
     },
     "/api/v1/platform/tenants/{id}/activation": {
       "post": {
-        "description": "Disattiva (`active: false`) o riattiva (`active: true`) un'azienda (REQ-CFG-009). Serve\n`If-Match` (la `version` dell'elenco), un motivo dell'elenco chiuso e la conferma (il codice\ndell'azienda riscritto). Le sessioni e i titoli offline emessi prima della disattivazione restano\ninvalidi anche dopo la riattivazione (DEC-61). Nessun cambio o versione vecchia: 409 uniforme.",
+        "description": "Disattiva (`active: false`) o riattiva (`active: true`) un'azienda (REQ-CFG-009). Serve\n`If-Match` (la `version` dell'elenco), un motivo dell'elenco chiuso e la conferma (il codice\ndell'azienda riscritto). Le sessioni e i titoli offline emessi prima della disattivazione restano\ninvalidi anche dopo la riattivazione (DEC-62). Nessun cambio o versione vecchia: 409 uniforme.",
         "operationId": "platform_tenants_activation",
         "parameters": [
           {

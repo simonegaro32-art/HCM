@@ -4,7 +4,7 @@ Record del pacchetto. Indice di M04: [README.md](../README.md). DoR: [01_DoR_M04
 
 ## W-CFG-009 — piano
 
-REQ-CFG-009 «Disattivazione azienda» (HCM-15:410), CA-CFG-009-01 (HCM-02:1295), TV-CFG-009, SV-31; HCM-04 SEC-POL-001 e SEC-POL-020; HCM-07 DAT-019 e r.91; HCM-08 API-002 e API-006. Decisione del titolare: D7 (scelte consigliate accettate nel thread M04 ondata 1), registrata come **DEC-61** (primo numero libero dopo DEC-60).
+REQ-CFG-009 «Disattivazione azienda» (HCM-15:410), CA-CFG-009-01 (HCM-02:1295), TV-CFG-009, SV-31; HCM-04 SEC-POL-001 e SEC-POL-020; HCM-07 DAT-019 e r.91; HCM-08 API-002 e API-006. Decisione del titolare: D7 (scelte consigliate accettate nel thread M04 ondata 1), registrata come **DEC-62** (primo numero libero dopo DEC-60).
 
 **Questo passo realizza solo la parte server** (backend, migrazione, contratto OpenAPI e tipi, test, documenti). L'hub (UI-GP-02) non è in questo passo.
 
@@ -27,7 +27,7 @@ REQ-CFG-009 «Disattivazione azienda» (HCM-15:410), CA-CFG-009-01 (HCM-02:1295)
 - **Finestre TOCTOU dichiarate nel codice** (READ COMMITTED, come `sedi.py`): presa del job e download già avviati prima del commit si completano; l'emissione di una sessione fra la verifica del login e l'INSERT è chiusa dalla condizione dell'INSERT; l'elenco delle aziende per relay e riconciliazione è istantaneo (un'azienda disattivata subito dopo la lettura è trattata ancora in quel giro, mai nel successivo).
 
 ### Scelte tecniche non coperte dal piano
-1. **Evento di sicurezza dell'azienda scritto da un trigger INVOKER**, non da una SECURITY DEFINER né dal codice del GP con un secondo contesto: la prima è esclusa dal piano, il secondo avrebbe richiesto di toccare la guardia DEC-56. Estensione stretta e provata di `piattaforma_solo_azienda_nuova` (DEC-61 la dichiara).
+1. **Evento di sicurezza dell'azienda scritto da un trigger INVOKER**, non da una SECURITY DEFINER né dal codice del GP con un secondo contesto: la prima è esclusa dal piano, il secondo avrebbe richiesto di toccare la guardia DEC-56. Estensione stretta e provata di `piattaforma_solo_azienda_nuova` (DEC-62 la dichiara).
 2. **Trigger DEFERRED «niente cambio di stato senza evento»** per il GP (non nel piano): senza, l'UPDATE della colonna `status` darebbe al GP un cambio senza audit.
 3. **`If-Match` come intestazione** (come le rotte degli account) invece di un campo del corpo: la guardia sui parametri delle rotte di piattaforma (`test_piattaforma_guardie.py`) ammette ora, per la sola rotta `/activation`, l'intestazione `if-match` obbligatoria; ogni altro parametro resta vietato.
 4. **Motivi: due elenchi chiusi provvisori** (disattivazione: `richiesta_cliente`, `fine_rapporto`, `sospetta_compromissione`, `inadempimento_contrattuale`, `altro_motivo_documentato`; riattivazione: `richiesta_cliente`, `rapporto_ripreso`, `compromissione_risolta`, `disattivazione_errata`). Da confermare col titolare; il cambio è un `ALTER` del CHECK e del `Literal`.

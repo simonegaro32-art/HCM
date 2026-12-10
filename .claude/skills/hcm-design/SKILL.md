@@ -84,3 +84,10 @@ cosa è successo e cosa fare, senza codici tecnici né dati sensibili. Stessa pa
 - [ ] Nessun dato non autorizzato in anteprime, conteggi, errori o notifiche (UI-PR-05).
 
 Esiti non provati = NOT_RUN, mai PASS. Questa checklist non attesta conformità WCAG: serve l'audit di UX-TBD-12.
+
+## 8. Skill di consultazione `ui-ux-pro-max` (DEC-61)
+
+Per dubbi puntuali (accessibilità, moduli, misure al tocco, grafici, regole React e React Native) si può cercare
+nell'archivio `ui-ux-pro-max`, con le regole di `.claude/skills/ui-ux-pro-max/LEGGIMI-HCM.md`. In caso di
+contrasto prevale sempre questa skill: niente stile, palette, font o pattern scelti dal suo generatore di design
+system, niente file da essa generati nel repository.

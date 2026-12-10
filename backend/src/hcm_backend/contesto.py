@@ -102,7 +102,7 @@ async def transazione_async(
 def tenant_registrati(engine: Engine, *, solo_attivi: bool = True) -> list[uuid.UUID]:
     """Id dei tenant, letti col ruolo di manutenzione (SELECT sulle colonne `id`, `status`).
 
-    Predefinito: SOLO le aziende attive (W-CFG-009, DEC-61): relay, riconciliazione e simili non toccano
+    Predefinito: SOLO le aziende attive (W-CFG-009, DEC-62): relay, riconciliazione e simili non toccano
     un'azienda disattivata. Chi deve continuare anche per le disattivate (la conservazione) lo dichiara con
     `solo_attivi=False`. Finestra TOCTOU: l'elenco e istantaneo (READ COMMITTED); un'azienda disattivata
     subito dopo la lettura viene ancora trattata in questo giro, mai nel successivo.

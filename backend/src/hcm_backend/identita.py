@@ -30,7 +30,7 @@ _ATTORE = text(
 )
 # Sessione persistente (W-SEC-004): non revocata, entro la scadenza assoluta, con la stessa `auth_revision`
 # dell'account (JOIN con `account`), di un'azienda attiva e con la stessa revisione di accesso dell'emissione
-# (W-CFG-009, DEC-61: dopo una riattivazione le sessioni emesse prima restano invalide). Stessa
+# (W-CFG-009, DEC-62: dopo una riattivazione le sessioni emesse prima restano invalide). Stessa
 # transazione e stesso contesto RLS della rilettura dell'attore.
 # La colonna `limitata` (DEC-43): la sessione e legata a un dispositivo con wipe richiesto e non confermato.
 _SESSIONE = text(

@@ -583,7 +583,7 @@ export interface paths {
          * @description Disattiva (`active: false`) o riattiva (`active: true`) un'azienda (REQ-CFG-009). Serve
          *     `If-Match` (la `version` dell'elenco), un motivo dell'elenco chiuso e la conferma (il codice
          *     dell'azienda riscritto). Le sessioni e i titoli offline emessi prima della disattivazione restano
-         *     invalidi anche dopo la riattivazione (DEC-61). Nessun cambio o versione vecchia: 409 uniforme.
+         *     invalidi anche dopo la riattivazione (DEC-62). Nessun cambio o versione vecchia: 409 uniforme.
          */
         post: operations["platform_tenants_activation"];
         delete?: never;

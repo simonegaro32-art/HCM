@@ -1,4 +1,4 @@
-"""Gestore piattaforma: attivazione e disattivazione delle aziende (W-CFG-001, W-CFG-009; DEC-55..DEC-61).
+"""Gestore piattaforma: attivazione e disattivazione delle aziende (W-CFG-001, W-CFG-009; DEC-55..DEC-62).
 
 Il gestore piattaforma (GP) e un'identita SEPARATA da ogni azienda e dalla Direzione (HCM-07 r.91, HCM-04
 SEC-POL-001, DEC-55): tabelle `platform_*` senza `tenant_id`, login proprio sotto `/api/v1/platform/auth/`
@@ -21,7 +21,7 @@ La password temporanea della prima Direzione (DEC-53, DEC-57) esce UNA sola volt
 non la conserva in chiaro, non la scrive in log, audit o errori e non genera PDF. Il GP puo rigenerarla solo
 finche l'account e in attesa e mai entrato (DEC-59, funzione `piattaforma_rigenera_credenziale`).
 
-Disattivazione e riattivazione (W-CFG-009, DEC-61): `POST /api/v1/platform/tenants/{id}/activation` agisce
+Disattivazione e riattivazione (W-CFG-009, DEC-62): `POST /api/v1/platform/tenants/{id}/activation` agisce
 SOLO sul registro `tenant` (UPDATE della colonna `status`, l'unica concessa) e sul registro degli eventi di
 stato; il trigger del database avanza `access_revision` e l'istante, scrive l'evento nell'audit di sicurezza
 dell'azienda (`actor_kind = 'piattaforma'`, senza l'identita del GP: nessun contesto RLS impostato da qui) e
@@ -926,7 +926,7 @@ class ServizioPiattaforma:
     async def imposta_stato(
         self, gp: SessioneGp, id_azienda: uuid.UUID, dati: RichiestaStatoAzienda, versione: int, cid: str
     ) -> AziendaMetadati:
-        """Disattiva o riattiva un'azienda (REQ-CFG-009, DEC-61) in UNA transazione: riga bloccata, conferma
+        """Disattiva o riattiva un'azienda (REQ-CFG-009, DEC-62) in UNA transazione: riga bloccata, conferma
         (codice riscritto), controllo della versione, nuovo stato, evento di stato (il database scrive anche
         l'evento di sicurezza dell'azienda, senza l'identita del GP) e audit di piattaforma.
 
@@ -1221,7 +1221,7 @@ def crea_router(servizio: ServizioPiattaforma | None) -> APIRouter:
         """Disattiva (`active: false`) o riattiva (`active: true`) un'azienda (REQ-CFG-009). Serve
         `If-Match` (la `version` dell'elenco), un motivo dell'elenco chiuso e la conferma (il codice
         dell'azienda riscritto). Le sessioni e i titoli offline emessi prima della disattivazione restano
-        invalidi anche dopo la riattivazione (DEC-61). Nessun cambio o versione vecchia: 409 uniforme."""
+        invalidi anche dopo la riattivazione (DEC-62). Nessun cambio o versione vecchia: 409 uniforme."""
         s = servizio_o_503()
         try:
             versione = account.versione_da_if_match(if_match)

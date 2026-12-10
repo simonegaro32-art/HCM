@@ -36,12 +36,12 @@ TABELLE_PIATTAFORMA = {
     "platform_session",
     "platform_throttle",
     "platform_audit_event",
-    "tenant_status_event",  # W-CFG-009 (DEC-61): eventi di stato dell'azienda, registro di piattaforma
+    "tenant_status_event",  # W-CFG-009 (DEC-62): eventi di stato dell'azienda, registro di piattaforma
 }
 LETTURA = TABELLE_PIATTAFORMA | {"tenant"}  # FROM / JOIN
 SCRITTURA = TABELLE_PIATTAFORMA | {"tenant"} | INSERIMENTI_INIZIALI  # INSERT INTO
 AGGIORNAMENTO = {"platform_totp", "platform_session", "platform_throttle"}  # UPDATE
-# W-CFG-009 (DEC-61): l'UNICO UPDATE di `tenant` ammesso al GP e questo, cioe la colonna `status` con stato e
+# W-CFG-009 (DEC-62): l'UNICO UPDATE di `tenant` ammesso al GP e questo, cioe la colonna `status` con stato e
 # revisione attesi (controllo di concorrenza): nessun altro campo, nessuna condizione diversa.
 UPDATE_TENANT_AMMESSO = re.compile(
     r"\s*UPDATE tenant SET status = :nuovo WHERE id = :t AND status = :da AND access_revision = :v "

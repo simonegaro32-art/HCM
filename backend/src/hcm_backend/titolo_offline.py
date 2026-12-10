@@ -251,7 +251,7 @@ class TitoloLetto:
     device_revoked_at: datetime | None
     site_in_scope: bool
     # La sessione che ha emesso il titolo ha una revisione di accesso dell'azienda diversa dall'attuale:
-    # l'azienda e stata disattivata dopo l'emissione (anche se ora e di nuovo attiva, DEC-61).
+    # l'azienda e stata disattivata dopo l'emissione (anche se ora e di nuovo attiva, DEC-62).
     azienda_riattivata: bool = False
 
 

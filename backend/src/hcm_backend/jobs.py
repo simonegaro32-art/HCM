@@ -8,7 +8,7 @@
 - Deduplica per (tenant, tipo, chiave); esecuzione idempotente con "presa" atomica del job;
   errori transitori ritentati con backoff fino a max_tentativi; errori permanenti non ritentati.
 - Un job pubblicato ma non partito, o con lease scaduta, si ripubblica con riconcilia().
-- Azienda disattivata (W-CFG-009, DEC-61): `invia` rifiuta i job nuovi (`AziendaNonAttiva`), la presa non
+- Azienda disattivata (W-CFG-009, DEC-62): `invia` rifiuta i job nuovi (`AziendaNonAttiva`), la presa non
   prende nessun job (resta `in_coda`, mai eseguito: la riconciliazione lo ripubblica dopo la riattivazione) e
   `riconcilia` non ripubblica nulla. Finestra TOCTOU dichiarata: la verifica e quella della stessa istruzione
   di presa (READ COMMITTED), quindi un job gia preso quando la disattivazione si conferma finisce il suo

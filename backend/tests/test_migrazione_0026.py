@@ -1,4 +1,4 @@
-"""Migrazione 0026: stato dell'azienda, revisione di accesso ed eventi di stato (W-CFG-009; DEC-61).
+"""Migrazione 0026: stato dell'azienda, revisione di accesso ed eventi di stato (W-CFG-009; DEC-62).
 
 Ruoli reali (proprietario, runtime, manutenzione, conservazione, piattaforma). Provati: forma dello schema,
 trigger che assegna revisione e istante (il chiamante non li sceglie), cambio di stato del GP possibile solo
