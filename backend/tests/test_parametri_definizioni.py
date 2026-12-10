@@ -109,3 +109,17 @@ def test_margine_il_massimo_efficace_non_scende_sotto_il_minimo_efficace() -> No
     reset: parametri.Correnti = {(CH_MARGINE_MAX, s2): _riga(CH_MARGINE_MAX, s2, None, reset=True)}
     parametri.verifica_margine(reset)
     assert parametri.valore_efficace(reset, DEFINIZIONI[CH_MARGINE_MAX], s2) == (20, "initial")
+
+
+def test_margine_scrittura_di_sede_controlla_solo_quella_sede_e_l_azienda() -> None:
+    """Revisione DEC-26: una scrittura di sede non rifiuta per un override incoerente di un'altra sede."""
+    s1, s2 = uuid.uuid4(), uuid.uuid4()
+    stato: parametri.Correnti = {
+        (CH_MARGINE_MAX, s2): _riga(CH_MARGINE_MAX, s2, 3),  # s2 gia incoerente (max 3 < min 5)
+        (CH_MARGINE_MIN, s1): _riga(CH_MARGINE_MIN, s1, 1),
+    }
+    parametri.verifica_margine(stato, s1)  # s1 e l'azienda reggono: ammesso
+    with pytest.raises(ValueError, match="margine_viaggio_incoerente"):
+        parametri.verifica_margine(stato)  # scrittura aziendale: controlla tutte le sedi con override
+    with pytest.raises(ValueError, match="margine_viaggio_incoerente"):
+        parametri.verifica_margine(stato, s2)  # la sede scritta e incoerente

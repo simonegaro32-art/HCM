@@ -11827,7 +11827,7 @@
         ]
       },
       "post": {
-        "description": "Crea una sede (solo Direzione, con la chiave consentita su tutte le sedi). Chi crea riceve l'ambito\ndella nuova sede. Codice gia usato: 409.",
+        "description": "Crea una sede (solo Direzione, con la chiave consentita su tutte le sedi). Chi crea e le altre\nDirezioni con ambito su tutte le sedi esistenti ricevono l'ambito della nuova sede (DEC-66). Codice\ngia usato, anche con maiuscole diverse: 409.",
         "operationId": "sedi_crea",
         "parameters": [
           {

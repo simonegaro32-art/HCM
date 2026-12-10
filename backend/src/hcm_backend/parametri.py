@@ -250,11 +250,14 @@ def valore_efficace(correnti: Correnti, d: Definizione, sede: uuid.UUID | None) 
     return valore_aziendale(correnti, d)
 
 
-def verifica_margine(correnti: Correnti) -> None:
-    """Il massimo efficace non e mai sotto il minimo efficace: per il valore aziendale (sedi senza override)
-    e per ogni sede con almeno un override. `ValueError(MARGINE_INCOERENTE)` se non regge."""
+def verifica_margine(correnti: Correnti, sede: uuid.UUID | None = None) -> None:
+    """Il massimo efficace non e mai sotto il minimo efficace. Scrittura aziendale (`sede` None): valore
+    aziendale (sedi senza override) e ogni sede con almeno un override. Scrittura di sede: solo quella sede
+    e il valore aziendale (le altre sedi non cambiano). `ValueError(MARGINE_INCOERENTE)` se non regge."""
     dmin, dmax = DEFINIZIONI[CH_MARGINE_MIN], DEFINIZIONI[CH_MARGINE_MAX]
-    sedi: set[uuid.UUID | None] = {None} | {s for (k, s) in correnti if s is not None}
+    sedi: set[uuid.UUID | None] = (
+        {None} | {s for (k, s) in correnti if s is not None} if sede is None else {None, sede}
+    )
     for sede in sedi:
         minimo, _ = valore_efficace(correnti, dmin, sede)
         massimo, _ = valore_efficace(correnti, dmax, sede)
@@ -280,6 +283,15 @@ def con_scrittura(
 # --- Accesso ai dati ----------------------------------------------------------------------------------
 
 _BLOCCA = text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))")
+
+
+async def blocca_azienda(conn: AsyncConnection, tenant: uuid.UUID) -> None:
+    """Lock consultivo per azienda, fino a fine transazione: serializza le scritture dei parametri e la
+    creazione di sedi (chi copre tutte le sedi e chi non le copre piu). Riprendibile nella stessa
+    transazione."""
+    await conn.execute(_BLOCCA, {"chiave": f"parametri:{tenant}"})
+
+
 _COLONNE = "id, parameter_key, site_id, revision_no, value, reset_to_inherited, created_at, actor_account_id"
 _CORRENTI = text(
     f"SELECT DISTINCT ON (parameter_key, site_id) {_COLONNE} FROM parameter_revision "  # noqa: S608
@@ -460,7 +472,7 @@ class ServizioParametri:
         azione: str,
     ) -> Correnti:
         """Passi comuni (lock, versione, coerenza, scrittura, audit) NELLA transazione del chiamante."""
-        await conn.execute(_BLOCCA, {"chiave": f"parametri:{attore.tenant_id}"})
+        await blocca_azienda(conn, attore.tenant_id)
         correnti = await _correnti(conn, attore.tenant_id)
         sedi = {sede} if sede else set()
         attuale = correnti.get((d.chiave, sede))
@@ -472,7 +484,7 @@ class ServizioParametri:
         risultante = con_scrittura(correnti, d.chiave, sede, valore, reset, numero + 1)
         if d.chiave in (CH_MARGINE_MIN, CH_MARGINE_MAX):
             try:
-                verifica_margine(risultante)
+                verifica_margine(risultante, sede)
             except ValueError as exc:
                 raise account.RichiestaNonValida(str(exc), None, sedi, CH_PARAMETRI, campo="value") from None
         try:
@@ -519,6 +531,7 @@ class ServizioParametri:
             account.registra_negazioni(self.registro, sessione, A_IMPOSTA_AZIENDA),
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
+            await blocca_azienda(conn, sessione.tenant_id)  # prima di leggere le sedi: la copertura e attuale
             attore = await self._attore(conn, sessione)
             self._azienda_consentita(attore, CH_PARAMETRI)
             d = self._definizione(chiave)

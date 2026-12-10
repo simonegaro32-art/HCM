@@ -600,6 +600,18 @@ def create_app(
         except Exception as exc:
             osservabilita.log().warning("permessi.rivaluta_ws_fallita", errore=exc.__class__.__name__)
 
+    async def rivaluta_azienda_ws(sessione: realtime.Sessione) -> None:
+        """Dopo `POST T/sites`: rivaluta le connessioni di TUTTI gli account dell'azienda connessi a questa
+        replica (l'insieme delle sedi dell'azienda e cambiato, quindi l'ambito `tenant` di alcuni).
+        `auth_revision` non cambia: nessun ticket diventa invalido, solo gli ambiti si riducono."""
+        account_ids = {
+            c.sessione.account_id
+            for c in list(hub.connessioni)
+            if c.sessione.tenant_id == sessione.tenant_id and c.sessione.account_id is not None
+        }
+        for account_id in sorted(account_ids, key=str):
+            await rivaluta_ws(sessione, account_id)
+
     @app.get(
         "/api/v1/eventi",
         response_model=PaginaEventi,
@@ -863,9 +875,13 @@ def create_app(
     async def sedi_crea(
         dati: sedi.CreaSede, response: Response, sessione: realtime.Sessione = identita_tenant
     ) -> sedi.SedeDettaglio:
-        """Crea una sede (solo Direzione, con la chiave consentita su tutte le sedi). Chi crea riceve l'ambito
-        della nuova sede. Codice gia usato: 409."""
+        """Crea una sede (solo Direzione, con la chiave consentita su tutte le sedi). Chi crea e le altre
+        Direzioni con ambito su tutte le sedi esistenti ricevono l'ambito della nuova sede (DEC-66). Codice
+        gia usato, anche con maiuscole diverse: 409."""
         creata = await sedi_o_503().crea_sede(sessione, dati)
+        # dopo il commit: chi non copre piu tutte le sedi perde `tenant` (scope_changed) sulle connessioni
+        # di questa replica; chi le copre ancora lo conserva (DEC-66)
+        await rivaluta_azienda_ws(sessione)
         con_etag_numero(response, creata.version)
         return creata
 

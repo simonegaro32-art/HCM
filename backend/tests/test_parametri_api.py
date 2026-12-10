@@ -43,7 +43,11 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
     banco = Banco(owner_dsn, app_dsn)
     app = create_app(
         Settings(
-            database_url=app_dsn, environment="test", ticket_chiave=CHIAVE_TICKET, totp_chiave=CHIAVE_TOTP
+            database_url=app_dsn,
+            environment="test",
+            ticket_chiave=CHIAVE_TICKET,
+            totp_chiave=CHIAVE_TOTP,
+            origini_ws=("https://hub.prova",),
         ),
         registro_audit=banco.audit,
         orologio=banco.orologio,
@@ -468,9 +472,25 @@ def test_senza_contesto_di_sede_le_rotte_s_sono_409_e_senza_ticket_401(amb: Amb,
 # --- sedi: POST T/sites e PATCH S --------------------------------------------------------------------
 
 
-def test_crea_sede_assegna_l_ambito_a_chi_crea_e_non_agli_altri(amb: Amb, az: Azienda) -> None:
+def test_crea_sede_assegna_l_ambito_a_chi_crea_e_alle_direzioni_con_tutta_l_azienda(
+    amb: Amb, az: Azienda
+) -> None:
     d, h = amb.utente(az, D, [az.s1, az.s2])
-    altro_d, h_altro = amb.utente(az, D, [az.s1, az.s2])
+    altro_d, h_altro = amb.utente(az, D, [az.s1, az.s2])  # mandato su tutta l'azienda: la riceve (DEC-66)
+    parziale, h_parziale = amb.utente(az, D, [az.s1])
+    revocato, _ = amb.utente(az, D, [az.s1, az.s2])
+    sospeso, _ = amb.utente(az, D, [az.s1, az.s2])
+    adm, _ = amb.utente(az, A, [az.s1, az.s2])
+    oper, _ = amb.utente(az, O, [az.s1, az.s2])
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute(
+            "UPDATE account_site_scope SET revoked_at = now(), revoked_by = %s WHERE account_id = %s "
+            "AND site_id = %s",
+            (d, revocato, az.s2),
+        )  # ambito revocato: non copre piu tutte le sedi
+        c.execute("UPDATE account SET status = 'sospeso' WHERE id = %s", (sospeso,))
+    revisioni = amb.righe(az, "SELECT id, auth_revision FROM account ORDER BY id")
     corpo = {"code": "NORD-1", "name": "  Sede Nord ", "timezone": "Europe/Rome", "address": "Via Finta 1"}
     r = amb.client.post(amb.t(az, "sites"), headers=h, json=corpo)
     assert r.status_code == 201 and r.headers["etag"] == '"1"'
@@ -483,12 +503,22 @@ def test_crea_sede_assegna_l_ambito_a_chi_crea_e_non_agli_altri(amb: Amb, az: Az
         "address": "Via Finta 1",
         "version": 1,
     }
-    assert amb.righe(az, "SELECT account_id FROM account_site_scope WHERE site_id = %s", nuova) == [(d,)]
+    ricevuta = amb.righe(
+        az, "SELECT account_id, granted_by FROM account_site_scope WHERE site_id = %s", nuova
+    )
+    assert sorted(ricevuta) == sorted([(d, d), (altro_d, d)])
+    assert not {parziale, revocato, sospeso, adm, oper} & {x[0] for x in ricevuta}
+    assert amb.righe(az, "SELECT id, auth_revision FROM account ORDER BY id") == revisioni, (
+        "auth_revision ferma"
+    )
     elenco = {s["id"] for s in amb.client.get(amb.t(az, "sites"), headers=h).json()["items"]}
     assert elenco == {str(az.s1), str(az.s2), str(nuova)}
     elenco_altro = {s["id"] for s in amb.client.get(amb.t(az, "sites"), headers=h_altro).json()["items"]}
-    assert str(nuova) not in elenco_altro, "gli altri account non ricevono la nuova sede"
-    del altro_d
+    assert str(nuova) in elenco_altro, "la Direzione con tutta l'azienda copre la nuova sede"
+    elenco_parziale = {
+        s["id"] for s in amb.client.get(amb.t(az, "sites"), headers=h_parziale).json()["items"]
+    }
+    assert elenco_parziale == {str(az.s1)}, "il mandato parziale resta tale"
     ((azione, esito, _, sede, bersaglio, tipo, oggetto),) = amb.eventi(az, "sede.crea")
     assert (azione, esito, sede, bersaglio, tipo, oggetto) == (
         "sede.crea",
@@ -498,12 +528,117 @@ def test_crea_sede_assegna_l_ambito_a_chi_crea_e_non_agli_altri(amb: Amb, az: Az
         "site",
         PERMESSO_SEDI,
     )
-    # codice gia usato: 409 senza effetti; la stessa azienda non ripete il codice (UNIQUE), un'altra si
-    r = amb.client.post(amb.t(az, "sites"), headers=h, json=corpo)
-    assert r.status_code == 409 and len(amb.righe(az, "SELECT id FROM site")) == 3
+    ((azione, esito, _, sede, bersaglio, tipo, oggetto),) = amb.eventi(az, "sede.ambito_esteso")
+    assert (azione, esito, sede, bersaglio, tipo, oggetto) == (
+        "sede.ambito_esteso",
+        "consentito",
+        nuova,
+        altro_d,
+        "account",
+        PERMESSO_SEDI,
+    )
+    # codice gia usato: 409 senza effetti; anche con maiuscole diverse (indice su lower(code))
+    for codice in ("NORD-1", "nord-1", "Nord-1"):
+        r = amb.client.post(amb.t(az, "sites"), headers=h, json={**corpo, "code": codice})
+        assert r.status_code == 409, codice
+    assert len(amb.righe(az, "SELECT id FROM site")) == 3
+    assert len(amb.righe(az, "SELECT 1 FROM account_site_scope WHERE site_id = %s", nuova)) == 2
     # la sede nuova e subito utilizzabile: contesto e parametri
     amb.sede(h, nuova)
     assert put_s(amb, az, nuova, h, PCT, 11, 0).status_code == 200
+
+
+def test_codice_sede_senza_distinzione_di_maiuscole_ma_per_azienda(
+    amb: Amb, az: Azienda, altra: Azienda
+) -> None:
+    _, h = amb.utente(az, D, [az.s1, az.s2])
+    _, h_altra = amb.utente(altra, D, [altra.s1, altra.s2])
+    base = {"name": "N", "timezone": "UTC"}
+    assert amb.client.post(amb.t(az, "sites"), headers=h, json={**base, "code": "nord-1"}).status_code == 201
+    assert amb.client.post(amb.t(az, "sites"), headers=h, json={**base, "code": "NORD-1"}).status_code == 409
+    assert (
+        amb.client.post(amb.t(altra, "sites"), headers=h_altra, json={**base, "code": "NORD-1"}).status_code
+        == 201
+    ), "un'altra azienda puo usare lo stesso codice"
+
+
+@pytest.mark.parametrize(
+    "fuso", ["posix/Europe/Rome", "right/UTC", "localtime", "europe/rome", "Europe/Rome "]
+)
+def test_fuso_alias_di_percorso_rifiutato(amb: Amb, az: Azienda, fuso: str) -> None:
+    _, h = amb.utente(az, D, [az.s1, az.s2])
+    r = amb.client.post(amb.t(az, "sites"), headers=h, json={"code": "F1", "name": "N", "timezone": fuso})
+    assert r.status_code == 422 and len(amb.righe(az, "SELECT id FROM site")) == 2
+    ok = amb.client.post(
+        amb.t(az, "sites"), headers=h, json={"code": "F1", "name": "N", "timezone": "Europe/Rome"}
+    )
+    assert ok.status_code == 201
+    assert (
+        amb.client.patch(
+            amb.s(az, az.s1), headers={**amb.sede(h, az.s1), **se(1)}, json={"timezone": fuso}
+        ).status_code
+        == 422
+    )
+
+
+def test_crea_sede_e_parametri_aziendali_si_serializzano_con_lo_stesso_lock(amb: Amb, az: Azienda) -> None:
+    """TOCTOU (revisione DEC-26): `POST T/sites` aspetta il lock consultivo dell'azienda dei parametri."""
+    import threading
+    import time
+
+    _, h = amb.utente(az, D, [az.s1, az.s2])
+    esito: list[int] = []
+    corpo = {"code": "LK1", "name": "N", "timezone": "UTC"}
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"parametri:{az.id}",))
+        t = threading.Thread(
+            target=lambda: esito.append(
+                amb.client.post(amb.t(az, "sites"), headers=h, json=corpo).status_code
+            )
+        )
+        t.start()
+        time.sleep(1.0)
+        assert esito == [] and t.is_alive(), "la creazione attende chi tiene il lock dell'azienda"
+        c.commit()  # rilascia il lock
+    t.join(10)
+    assert esito == [201]
+
+
+def test_websocket_dopo_crea_sede_rivaluta_tutte_le_connessioni_dell_azienda(amb: Amb, az: Azienda) -> None:
+    """DEC-66. Una Direzione con tutta l'azienda conserva `tenant` e copre la nuova sede. Una connessione
+    rimasta sottoscritta a `tenant` dopo che l'ambito dell'account e stato ridotto direttamente nel database
+    (mandato ormai parziale) riceve `scope_changed` al `POST T/sites`: la rivalutazione tocca anche gli
+    account diversi dal creatore."""
+    _, h = amb.utente(az, D, [az.s1, az.s2])
+    pieno, hp = amb.utente(az, D, [az.s1, az.s2])
+    ridotto, hr = amb.utente(az, D, [az.s1, az.s2])
+    intest = {"origin": "https://hub.prova"}
+    with (
+        amb.client.websocket_connect("/api/v1/ws", headers={**intest, **hp}) as ws_pieno,
+        amb.client.websocket_connect("/api/v1/ws", headers={**intest, **hr}) as ws_ridotto,
+    ):
+        for ws in (ws_pieno, ws_ridotto):
+            ws.send_json({"tipo": "subscribe", "ambito": "tenant"})
+            assert ws.receive_json()["kind"] == "subscribed"
+        with psycopg.connect(amb.owner) as c:
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            c.execute(
+                "UPDATE account_site_scope SET revoked_at = now(), revoked_by = %s "
+                "WHERE account_id = %s AND site_id = %s",
+                (ridotto, ridotto, az.s2),
+            )
+        r = amb.client.post(
+            amb.t(az, "sites"), headers=h, json={"code": "WS1", "name": "N", "timezone": "UTC"}
+        )
+        assert r.status_code == 201
+        nuova = r.json()["id"]
+        assert ws_ridotto.receive_json() == {"kind": "scope_changed", "ambito": "tenant"}
+        # il mandato pieno conserva `tenant` e copre la nuova sede
+        ws_pieno.send_json({"tipo": "subscribe", "ambito": f"site:{nuova}"})
+        assert ws_pieno.receive_json()["kind"] == "subscribed"
+        ws_pieno.send_json({"tipo": "subscribe", "ambito": "tenant"})
+        assert ws_pieno.receive_json()["kind"] == "subscribed", "tenant ancora ammesso, nessun scope_changed"
+    assert pieno
 
 
 @pytest.mark.parametrize(

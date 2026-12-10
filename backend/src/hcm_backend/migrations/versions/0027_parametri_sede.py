@@ -158,6 +158,11 @@ def upgrade() -> None:
         "CREATE TRIGGER site_invarianti BEFORE UPDATE ON site FOR EACH ROW EXECUTE FUNCTION site_invarianti()"
     )
 
+    # Codice sede senza distinzione fra maiuscole e minuscole (revisione DEC-26): `NORD-1` dopo `nord-1` e
+    # un duplicato. Se esistono gia codici che differiscono solo per le maiuscole la migrazione si ferma
+    # (fail closed): vanno risolti a mano, mai rinominati in silenzio.
+    op.execute("CREATE UNIQUE INDEX site_tenant_code_lower_key ON site (tenant_id, lower(code))")
+
 
 def downgrade() -> None:
     # Fail closed: lo storico dei parametri e prova. Con FORCE RLS anche il proprietario vede solo l'azienda
@@ -181,6 +186,7 @@ def downgrade() -> None:
         $$
         """
     )
+    op.execute("DROP INDEX site_tenant_code_lower_key")
     op.execute("DROP TRIGGER site_invarianti ON site")
     op.execute("DROP FUNCTION site_invarianti()")
     op.execute("ALTER TABLE site DROP COLUMN version")

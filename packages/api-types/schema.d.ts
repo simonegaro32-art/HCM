@@ -1264,8 +1264,9 @@ export interface paths {
         put?: never;
         /**
          * Sedi Crea
-         * @description Crea una sede (solo Direzione, con la chiave consentita su tutte le sedi). Chi crea riceve l'ambito
-         *     della nuova sede. Codice gia usato: 409.
+         * @description Crea una sede (solo Direzione, con la chiave consentita su tutte le sedi). Chi crea e le altre
+         *     Direzioni con ambito su tutte le sedi esistenti ricevono l'ambito della nuova sede (DEC-66). Codice
+         *     gia usato, anche con maiuscole diverse: 409.
          */
         post: operations["sedi_crea"];
         delete?: never;

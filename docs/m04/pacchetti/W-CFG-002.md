@@ -43,7 +43,7 @@ Stato: **IN_REVIEW** (parte server). Verifica: **NOT_RUN** finché la CI non è 
 2. **Origini in inglese** (`initial`, `company`, `site`) come HCM-08 API-007 («provenienza company/site») e come gli altri campi dell'API, non `iniziale/azienda/sede`.
 3. **`DELETE S` senza override attivo = 409** (`nessun_override`); il reset richiede un override attivo anche nel database.
 4. **`GET T/parameters`** (lettura): la Direzione con la chiave consentita su almeno una sede; mostra le revisioni recenti (10) del solo valore aziendale, non quelle delle sedi (un mandato parziale non deve leggere sedi altrui). `GET S/parameters` mostra le revisioni recenti della sola sede.
-5. **`POST T/sites`**: chi crea riceve l'ambito della nuova sede nella stessa transazione, senza aumentare `auth_revision` (l'ambito è riletto dal database a ogni richiesta). Gli altri account NON ricevono la sede: una Direzione che prima copriva tutte le sedi non le copre più finché non gliela si assegna (vedi residui).
+5. **`POST T/sites`**: chi crea riceve l'ambito della nuova sede nella stessa transazione, senza aumentare `auth_revision` (l'ambito è riletto dal database a ogni richiesta). Dopo la revisione DEC-26 (DEC-66, PROPOSTA) lo ricevono anche le altre Direzioni con mandato su tutta l'azienda; gli altri account no (vedi «Revisione DEC-26»).
 6. **Corpi**: `PATCH S` ammette `name`, `timezone`, `address` (`null` toglie l'indirizzo); `code` o campi ignoti = 422; nome e fuso non si tolgono. Nome e indirizzo normalizzati come nelle altre rotte (NFKC, niente caratteri di controllo); il fuso è validato con `zoneinfo`.
 7. **Il numero di revisione è l'`ETag`** di `PUT/DELETE` dei parametri; per le sedi l'`ETag` è `site.version`. Il contratto marca `If-Match` obbligatorio e documenta l'`ETag`.
 8. **Audit senza valori**: `object_code` è la chiave di permesso (convenzione del registro), la chiave del parametro si ricava dalla revisione bersaglio.
@@ -64,7 +64,7 @@ Vedi «Esiti» in fondo.
 |---|---|
 | Valori e limiti iniziali | DEC-63 (D8 confermata il 2026-12-10); calibrazione in M06. Cambiano solo nel codice, con nuova versione della definizione |
 | Deroga D9 c) | La colonna «D/Dg» di HCM-08:96,102 per `PUT T/parameters` e `POST T/sites` è ristretta alla sola Direzione: DEC-64 |
-| Direzioni con ambito «tutta l'azienda» | Dopo `POST T/sites` solo chi crea riceve la nuova sede: le altre Direzioni (e il loro ambito `tenant`) non la coprono finché non si modifica il loro ambito. Se si vuole l'estensione automatica alle Direzioni che coprivano tutte le sedi serve una decisione (cambia ambiti di altri account) |
+| Direzioni con ambito «tutta l'azienda» | Chiuso dalla revisione DEC-26 con DEC-66 (stato **PROPOSTA**, in attesa di conferma del titolare): la nuova sede va anche alle Direzioni con mandato su tutta l'azienda. Se il titolare la rifiuta si torna al comportamento precedente (solo chi crea) |
 | Versione della sede per la UI | `GET T/sites` e `/me` non espongono `version` né `address` (cambierebbe contratti esistenti: `/me` ha un test sull'insieme esatto dei campi); la UI ottiene la versione dall'`ETag` di `POST T/sites`/`PATCH S`. Serve un `GET` di dettaglio sede o un campo aggiunto: decisione per W-CFG-004 |
 | Effetto sulle visite | Nessuna: SC-03-25, controllo ordinario del piano dopo la modifica, è di M06 (nessuna visita esiste ancora) |
 | `DELETE` di `site` per il runtime | I privilegi predefiniti di 0005 danno ancora DELETE su `site` al runtime (fuori perimetro; nessuna rotta lo usa e le FK verso `site` lo impediscono se la sede è usata). Non modificato |
@@ -72,12 +72,22 @@ Vedi «Esiti» in fondo.
 | Revisione indipendente DEC-26 | Da eseguire (`domain-architect`) prima del merge |
 | UI-CFG-03 | È di W-CFG-004 |
 
+### Revisione DEC-26
+Revisione indipendente (`domain-architect`): 5 correzioni, chiuse nel commit che segue `de5618f`.
+1. **Nuova sede e Direzioni con mandato pieno** (DEC-66, **PROPOSTA**, in attesa del titolare): `sedi.crea_sede` legge, prima di inserire la sede, le Direzioni attive con ambito non revocato su tutte le sedi esistenti e, nella stessa transazione, dà loro l'ambito della nuova sede (`granted_by` = chi crea; il creatore è sempre incluso). Mandato parziale, Amministrativi, Operatori, Direzioni sospese e ambiti revocati: nulla. `auth_revision` NON avanza: è un ampliamento, come per il creatore, e l'ambito è riletto dal database a ogni richiesta (nessun ticket diventa invalido; la rivalutazione dei WebSocket usa la revisione corrente). Lock consultivo per azienda (`parametri.blocca_azienda`, lo stesso di `_scrivi`) preso PRIMA di rileggere l'attore sia in `crea_sede` sia in `imposta_azienda`: chiude il TOCTOU fra `PUT T/parameters` e una sede creata in parallelo (chi non copre più tutte le sedi non scrive il valore aziendale). Audit: `sede.crea` più un `sede.ambito_esteso` per ogni altra Direzione (bersaglio = account, sede = la nuova, nessun valore personale). Test: ambiti ricevuti e non ricevuti, `granted_by`, `auth_revision` ferma, audit, lock (il POST attende chi tiene il lock dell'azienda).
+2. **WebSocket dopo `POST T/sites`**: `main.rivaluta_azienda_ws` rivaluta, dopo il commit, le connessioni di tutti gli account dell'azienda connessi a questa replica (`scope_changed` per l'ambito perso). Nota: con DEC-66 chi aveva `tenant` per mandato pieno lo conserva, quindi in condizioni normali nessuno lo perde; la rivalutazione serve alle connessioni con sottoscrizione ormai non più valida. Test con WebSocket reale: una connessione sottoscritta a `tenant` il cui mandato era stato ridotto direttamente nel DB riceve `scope_changed`; la Direzione con tutta l'azienda conserva `tenant` e sottoscrive la nuova sede.
+3. **`_fuso_valido`**: validato contro `zoneinfo.available_timezones()` (calcolato una volta, `lru_cache`) meno `localtime`, `posixrules`, `Factory` (presenti in alcune installazioni, non sono fusi). Test: `posix/Europe/Rome`, `right/UTC`, `localtime`, `europe/rome`, nome con spazio: 422 su `POST T/sites` e `PATCH S`.
+4. **Codice sede senza distinzione di maiuscole**: migrazione 0027, indice UNIQUE `(tenant_id, lower(code))` (`site_tenant_code_lower_key`), downgrade lo toglie. Rollback: nessuna perdita di dati. Su un database con codici che differiscono solo per le maiuscole la migrazione si ferma (fail closed). Test: `NORD-1` dopo `nord-1` = 409, un'altra azienda può usare lo stesso codice.
+5. **`verifica_margine`**: per le scritture di sede controlla solo quella sede e il valore aziendale; per le scritture aziendali resta il controllo su tutte le sedi con override. Test unitario.
+Test modificato in modo additivo: `test_crea_sede_assegna_l_ambito...` (prima «gli altri non ricevono la sede»; ora la Direzione con mandato pieno la riceve, le altre categorie no). Fixture `amb` con `origini_ws` per i WebSocket. `openapi.json` e `schema.d.ts`: solo la descrizione di `sedi_crea`.
+
 ## Esiti
 
 Prove locali (PostgreSQL 16 usa e getta, senza RabbitMQ), non sostituiscono la CI:
 
 | Prova | Esito |
 |---|---|
+| Dopo la revisione DEC-26 | Suite backend completa: 1515 PASS, 0 FAIL, 20 SKIPPED (broker, NOT_RUN); `tests/harness` PASS; ruff, format, mypy, `openapi --check` PASS; `schema.d.ts` rigenerato |
 | Suite backend completa (HEAD `02e83bc` più i soli documenti) | 1506 PASS, 0 FAIL, 20 SKIPPED (NOT_RUN: richiedono `HCM_BROKER_URL`, gli stessi 20 di prima). Una prima esecuzione aveva 3 FAIL, corretti: un campo `company_*` nel modello (vietato da `test_tenant_ast`, rinominato `inherited_revision_no`), `test_tenant_percorso` e `test_wipe_remoto` (vedi «Test modificati») |
 | Test nuovi | `test_parametri_definizioni.py` 20 PASS (senza DB), `test_parametri_api.py` 26 PASS (TV-CFG-002, INT-15, permessi, concorrenza, margine, sedi), `test_migrazione_0027.py` 7 PASS (RLS cross-tenant con il ruolo applicativo, sola aggiunta, grant, continuità, downgrade su/giù/su) |
 | ruff check, ruff format --check, mypy (src e tests), `openapi --check` | PASS |
