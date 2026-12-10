@@ -8,12 +8,12 @@ Definizioni (HCM-07 r.68 «allowlist codificata»): chiave, tipo, unita, limiti,
 nel codice, non in una tabella. Solo i parametri di REQ-CFG-002: nessun parametro per singolo operatore,
 nessun vincolo duro o di sicurezza. «Massimo urgente» e ESCLUSO (TBD-01, M06).
 
-PROVVISORIO (TBD-18, scelta D8 b) del titolare, da confermare e registrare come DEC): i valori iniziali e i
+VALORI INIZIALI (TBD-18, D8 b) confermata dal titolare: DEC-63; da calibrare in M06): valori iniziali e
 limiti ammessi qui sotto NON sono valori consolidati della baseline (HCM-03 14.1 li rimanda a TBD-18; solo il
 controllo D-1 alle 16:00 e consolidato). Sono modificabili solo cambiando questo modulo (e la versione della
 definizione). Nessun valore e normativo.
 
-Autorizzazioni (D9 c), deroga alla colonna «D/Dg» di HCM-08 r.96,102, da registrare come DEC):
+Autorizzazioni (D9 c), deroga alla colonna «D/Dg» di HCM-08 r.96,102, DEC-64):
 - `PUT T/parameters/{key}` e `POST T/sites`: SOLO la Direzione, e solo se la chiave di permesso e consentita
   su TUTTE le sedi dell'azienda (non solo le sue): un valore aziendale cambia il valore efficace di sedi
   che il mandato parziale non copre. L'Amministrativo, con o senza delega, e l'Operatore: 403.
@@ -118,7 +118,7 @@ class Definizione:
         return valore
 
 
-# --- Valori iniziali e limiti: PROVVISORI (TBD-18, D8 b): da confermare con DEC ----------------------
+# --- Valori iniziali e limiti: iniziali (TBD-18, DEC-63): da calibrare in M06 ----------------------
 _DEFINIZIONI = (
     Definizione("travel_buffer_enabled", "boolean", None, True),
     Definizione("travel_buffer_percent", "integer", "percent", 10, 0, 50),
