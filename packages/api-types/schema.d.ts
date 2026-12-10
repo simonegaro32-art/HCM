@@ -1063,7 +1063,8 @@ export interface paths {
         /**
          * Parametri Azienda Imposta
          * @description Valore aziendale di un parametro (solo Direzione, chiave consentita su tutte le sedi); If-Match =
-         *     revisione corrente (0 se non ce n'e).
+         *     revisione corrente (0 se non ce n'e). Fuori dall'intervallo consigliato (provvisorio) serve
+         *     `confirm_outside_recommended`: senza, 422 `conferma_richiesta` e nessun effetto.
          */
         put: operations["parametri_azienda_imposta"];
         post?: never;
@@ -1282,7 +1283,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Sede Dettaglio
+         * @description Dettaglio della sede con `version` (ETag) per `PATCH S`: Direzione, o Amministrativo con la delega
+         *     di configurazione su quella sede.
+         */
+        get: operations["sede_dettaglio"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1735,6 +1741,10 @@ export interface components {
             minimum: number | string | null;
             /** Provisional */
             provisional: boolean;
+            /** Recommended Maximum */
+            recommended_maximum: number | string | null;
+            /** Recommended Minimum */
+            recommended_minimum: number | string | null;
             /** Unit */
             unit: string | null;
         };
@@ -2184,6 +2194,11 @@ export interface components {
          * @description Corpo di `PUT`: il solo valore (tipo e limiti si validano contro la definizione della chiave).
          */
         ImpostaParametro: {
+            /**
+             * Confirm Outside Recommended
+             * @default false
+             */
+            confirm_outside_recommended: boolean;
             /** Value */
             value: boolean | number | string;
         };
@@ -2300,6 +2315,8 @@ export interface components {
              * @enum {string}
              */
             origin: "initial" | "company";
+            /** Outside Recommended */
+            outside_recommended: boolean;
             /** Revision No */
             revision_no: number;
             /** Value */
@@ -2324,6 +2341,8 @@ export interface components {
              * @enum {string}
              */
             origin: "initial" | "company" | "site";
+            /** Outside Recommended */
+            outside_recommended: boolean;
             /** Site Revision No */
             site_revision_no: number;
             /** Value */
@@ -8104,6 +8123,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    sede_dettaglio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Revisione o versione */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SedeDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

@@ -765,6 +765,34 @@
             "title": "Provisional",
             "type": "boolean"
           },
+          "recommended_maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Maximum"
+          },
+          "recommended_minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Minimum"
+          },
           "unit": {
             "anyOf": [
               {
@@ -783,6 +811,8 @@
           "unit",
           "minimum",
           "maximum",
+          "recommended_minimum",
+          "recommended_maximum",
           "initial_value",
           "definition_version",
           "provisional"
@@ -1861,6 +1891,11 @@
         "additionalProperties": false,
         "description": "Corpo di `PUT`: il solo valore (tipo e limiti si validano contro la definizione della chiave).",
         "properties": {
+          "confirm_outside_recommended": {
+            "default": false,
+            "title": "Confirm Outside Recommended",
+            "type": "boolean"
+          },
           "value": {
             "anyOf": [
               {
@@ -2225,6 +2260,10 @@
             "title": "Origin",
             "type": "string"
           },
+          "outside_recommended": {
+            "title": "Outside Recommended",
+            "type": "boolean"
+          },
           "revision_no": {
             "title": "Revision No",
             "type": "integer"
@@ -2249,6 +2288,7 @@
           "value",
           "origin",
           "revision_no",
+          "outside_recommended",
           "history"
         ],
         "title": "ParametroAzienda",
@@ -2301,6 +2341,10 @@
             "title": "Origin",
             "type": "string"
           },
+          "outside_recommended": {
+            "title": "Outside Recommended",
+            "type": "boolean"
+          },
           "site_revision_no": {
             "title": "Site Revision No",
             "type": "integer"
@@ -2328,6 +2372,7 @@
           "inherited_origin",
           "inherited_revision_no",
           "site_revision_no",
+          "outside_recommended",
           "history"
         ],
         "title": "ParametroSede",
@@ -10179,7 +10224,7 @@
     },
     "/api/v1/tenants/{tenant_id}/parameters/{key}": {
       "put": {
-        "description": "Valore aziendale di un parametro (solo Direzione, chiave consentita su tutte le sedi); If-Match =\nrevisione corrente (0 se non ce n'e).",
+        "description": "Valore aziendale di un parametro (solo Direzione, chiave consentita su tutte le sedi); If-Match =\nrevisione corrente (0 se non ce n'e). Fuori dall'intervallo consigliato (provvisorio) serve\n`confirm_outside_recommended`: senza, 422 `conferma_richiesta` e nessun effetto.",
         "operationId": "parametri_azienda_imposta",
         "parameters": [
           {
@@ -11944,6 +11989,132 @@
       }
     },
     "/api/v1/tenants/{tenant_id}/sites/{site_id}": {
+      "get": {
+        "description": "Dettaglio della sede con `version` (ETag) per `PATCH S`: Direzione, o Amministrativo con la delega\ndi configurazione su quella sede.",
+        "operationId": "sede_dettaglio",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SedeDettaglio"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revisione o versione",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Sede Dettaglio",
+        "tags": [
+          "sedi"
+        ]
+      },
       "patch": {
         "description": "Nome, fuso, indirizzo di una sede (il codice non cambia); If-Match = versione della sede.",
         "operationId": "sede_modifica",

@@ -73,21 +73,44 @@ def se(v: int) -> dict[str, str]:
     return {"If-Match": f'"{v}"'}
 
 
-def put_t(amb: Amb, az: Azienda, h: dict[str, str], chiave: str, valore: Any, v: int | None) -> Any:
+def corpo(valore: Any, conferma: bool | None) -> dict[str, Any]:
+    """Di norma le prove dei pacchetti precedenti confermano (valori fuori dal consigliato, W-CFG-004);
+    `conferma=None` = campo assente (default del contratto: false)."""
+    return (
+        {"value": valore} if conferma is None else {"value": valore, "confirm_outside_recommended": conferma}
+    )
+
+
+def put_t(
+    amb: Amb,
+    az: Azienda,
+    h: dict[str, str],
+    chiave: str,
+    valore: Any,
+    v: int | None,
+    conferma: bool | None = True,
+) -> Any:
     return amb.client.put(
         amb.t(az, "parameters", chiave),
         headers={**h, **({} if v is None else se(v))},
-        json={"value": valore},
+        json=corpo(valore, conferma),
     )
 
 
 def put_s(
-    amb: Amb, az: Azienda, sede: uuid.UUID, h: dict[str, str], chiave: str, valore: Any, v: int | None
+    amb: Amb,
+    az: Azienda,
+    sede: uuid.UUID,
+    h: dict[str, str],
+    chiave: str,
+    valore: Any,
+    v: int | None,
+    conferma: bool | None = True,
 ) -> Any:
     return amb.client.put(
         amb.s(az, sede, "parameters", chiave),
         headers={**h, **({} if v is None else se(v))},
-        json={"value": valore},
+        json=corpo(valore, conferma),
     )
 
 
@@ -117,7 +140,7 @@ def test_tv_cfg_002_azienda_ereditarieta_override_reset_e_storico(amb: Amb, az: 
     r = put_t(amb, az, h, PCT, 15, 0)
     assert r.status_code == 200 and r.headers["etag"] == '"1"'
     assert (r.json()["value"], r.json()["origin"], r.json()["revision_no"]) == (15, "company", 1)
-    assert set(r.json()) == {"definition", "value", "origin", "revision_no", "history"}
+    assert set(r.json()) == {"definition", "value", "origin", "revision_no", "outside_recommended", "history"}
     # 3. ereditarieta: le sedi senza override vedono il valore aziendale
     amb.sede(h, az.s1)
     s = voce(amb.client.get(amb.s(az, az.s1, "parameters"), headers=h), PCT)
@@ -718,3 +741,170 @@ def test_il_database_rifiuta_il_cambio_di_codice_della_sede_anche_al_runtime(
         # il runtime non sceglie la versione: il trigger la incrementa comunque
         c.execute("UPDATE site SET name = 'Nome', version = 99 WHERE id = %s", (az.s1,))
         assert c.execute("SELECT version FROM site WHERE id = %s", (az.s1,)).fetchone() == (2,)
+
+
+# --- W-CFG-004: intervalli consigliati, conferma, dettaglio della sede (TV-CFG-004, CA-CFG-004-01) -------
+
+
+def test_tv_cfg_004_fuori_dal_consigliato_senza_conferma_rifiuto_senza_effetti_con_conferma_salvato(
+    amb: Amb, az: Azienda
+) -> None:
+    _, h = amb.utente(az, D, [az.s1, az.s2])
+    amb.sede(h, az.s1)
+    atteso = [{"field": "confirm_outside_recommended", "code": "conferma_richiesta"}]
+    # 1. i consigliati sono esposti nella definizione, marcati provvisori; nessun suggerimento di valori
+    r = amb.client.get(amb.t(az, "parameters"), headers=h)
+    d = voce(r, PCT)["definition"]
+    assert (d["recommended_minimum"], d["recommended_maximum"], d["provisional"]) == (5, 20, True)
+    assert set(d) == {
+        "key",
+        "datatype",
+        "unit",
+        "minimum",
+        "maximum",
+        "recommended_minimum",
+        "recommended_maximum",
+        "initial_value",
+        "definition_version",
+        "provisional",
+    }
+    assert voce(r, "travel_buffer_enabled")["definition"]["recommended_minimum"] is None
+    assert all(x["outside_recommended"] is False for x in r.json()["items"])  # i valori iniziali: dentro
+    # 2. fuori dai limiti ammessi: rifiuto (con o senza conferma), come prima
+    for conferma in (None, False, True):
+        r = put_t(amb, az, h, PCT, 51, 0, conferma)
+        assert r.status_code == 422 and r.json()["field_errors"] == [
+            {"field": "value", "code": "fuori_limiti"}
+        ]
+    # 3. ammesso ma fuori dal consigliato, senza conferma (campo assente o false): 422, nessun effetto
+    for conferma in (None, False):
+        r = put_t(amb, az, h, PCT, 21, 0, conferma)
+        assert r.status_code == 422 and r.json()["field_errors"] == atteso, r.text
+        assert "21" not in r.text
+        r = put_s(amb, az, az.s1, h, PCT, 4, 0, conferma)
+        assert r.status_code == 422 and r.json()["field_errors"] == atteso, r.text
+    assert put_t(amb, az, h, "plan_check_d1_time", "13:59", 0, None).status_code == 422
+    assert put_t(amb, az, h, "plan_check_d1_time", "18:01", 0, None).status_code == 422
+    assert amb.revisioni(az) == [], "nessuna revisione dopo i rifiuti"
+    negati = [e for e in amb.eventi(az, "parametri.") if e[1] == "negato"]
+    assert {e[2] for e in negati} == {"fuori_limiti", "conferma_richiesta"}
+    assert {(e[0], e[2]) for e in negati if e[2] == "conferma_richiesta"} == {
+        (parametri.A_IMPOSTA_AZIENDA, "conferma_richiesta"),
+        (parametri.A_IMPOSTA_SEDE, "conferma_richiesta"),
+    }
+    # 4. valore dentro il consigliato con conferma true: accettato normalmente, non segnalato
+    r = put_t(amb, az, h, PCT, 12, 0, True)
+    assert r.status_code == 200 and r.json()["outside_recommended"] is False
+    # 5. fuori dal consigliato con conferma: salvato, la risposta lo indica
+    r = put_t(amb, az, h, PCT, 21, 1, True)
+    assert r.status_code == 200 and r.headers["etag"] == '"2"'
+    assert (r.json()["value"], r.json()["outside_recommended"]) == (21, True)
+    r = put_t(amb, az, h, "plan_check_d1_time", "13:59", 0, True)
+    assert r.status_code == 200 and r.json()["outside_recommended"] is True
+    r = put_s(amb, az, az.s1, h, PCT, 4, 0, True)
+    assert r.status_code == 200 and (r.json()["value"], r.json()["outside_recommended"]) == (4, True)
+    assert r.json()["inherited_value"] == 21
+    # il valore ereditato dalla sede B e fuori dal consigliato: lo dice anche la lettura
+    amb.sede(h, az.s2)
+    assert voce(amb.client.get(amb.s(az, az.s2, "parameters"), headers=h), PCT)["outside_recommended"] is True
+    assert voce(amb.client.get(amb.t(az, "parameters"), headers=h), PCT)["outside_recommended"] is True
+    # 6. reset: torna al valore ereditato (qui ancora fuori dal consigliato) e lo storico resta
+    amb.sede(h, az.s1)
+    r = del_s(amb, az, az.s1, h, PCT, 1)
+    assert r.status_code == 200 and (r.json()["value"], r.json()["outside_recommended"]) == (21, True)
+    assert [(x[1], x[2], x[3], x[4]) for x in amb.revisioni(az, PCT)] == [
+        (None, 1, 12, False),
+        (None, 2, 21, False),
+        (az.s1, 1, 4, False),
+        (az.s1, 2, None, True),
+    ]
+    # 7. la conferma non scavalca gli altri controlli: tipo e margine
+    assert put_t(amb, az, h, PCT, "30", 2, True).status_code == 422
+    r = put_t(amb, az, h, MIN, 30, 0, True)  # fuori dal consigliato (0-10) ma > max efficace 20
+    assert r.status_code == 422 and r.json()["field_errors"][0]["code"] == "margine_viaggio_incoerente"
+    r = amb.client.put(
+        amb.t(az, "parameters", PCT),
+        headers={**h, **se(2)},
+        json={"value": 22, "confirm_outside_recommended": "si"},
+    )
+    assert r.status_code == 422
+    assert len(amb.revisioni(az, PCT)) == 4 and amb.revisioni(az, MIN) == []
+
+
+def test_tv_cfg_004_booleano_e_limiti_consigliati_ai_bordi(amb: Amb, az: Azienda) -> None:
+    _, h = amb.utente(az, D, [az.s1, az.s2])
+    assert put_t(amb, az, h, "travel_buffer_enabled", False, 0, None).status_code == 200  # nessun consigliato
+    for chiave, v, ok in (("gps_stale_minutes", 5, True), ("gps_stale_minutes", 15, True)):
+        assert put_t(amb, az, h, chiave, v, 0 if v == 5 else 1, None).status_code == (200 if ok else 422)
+    assert put_t(amb, az, h, "gps_stale_minutes", 16, 2, None).status_code == 422
+    assert put_t(amb, az, h, "gps_stale_minutes", 4, 2, None).status_code == 422
+    assert [x[2] for x in amb.revisioni(az, "gps_stale_minutes")] == [1, 2]
+
+
+def test_tv_cfg_004_permessi_invariati_con_la_conferma_operatore_e_amministrativo(
+    amb: Amb, az: Azienda
+) -> None:
+    d, _ = amb.utente(az, D, [az.s1, az.s2])
+    a, ha = amb.utente(az, A, [az.s1, az.s2])
+    _, ho = amb.utente(az, O, [az.s1])
+    amb.delega(az, a, d, az.s1)
+    amb.sede(ha, az.s1)
+    # il delegato conferma un valore fuori dal consigliato sulla propria sede; mai quello aziendale
+    assert put_s(amb, az, az.s1, ha, PCT, 30, 0, None).status_code == 422
+    assert put_s(amb, az, az.s1, ha, PCT, 30, 0, True).status_code == 200
+    assert put_t(amb, az, ha, PCT, 30, 0, True).status_code == 403
+    assert put_t(amb, az, ho, PCT, 30, 0, True).status_code == 403
+    amb.sede(ha, az.s2)
+    assert put_s(amb, az, az.s2, ha, PCT, 30, 0, True).status_code == 403  # nessuna delega su S2
+    assert [(x[0], x[1]) for x in amb.revisioni(az)] == [(PCT, az.s1)]
+
+
+def test_tv_cfg_004_altra_azienda_senza_effetti_con_la_conferma(
+    amb: Amb, az: Azienda, altra: Azienda
+) -> None:
+    _, h = amb.utente(az, D, [az.s1, az.s2])
+    amb.sede(h, az.s1)
+    assert put_t(amb, altra, h, PCT, 30, 0, True).status_code == 404
+    assert put_s(amb, az, altra.s1, h, PCT, 30, 0, True).status_code == 404
+    assert amb.revisioni(az) == [] and amb.revisioni(altra) == []
+
+
+def test_get_sede_dettaglio_con_versione_e_etag_per_patch(amb: Amb, az: Azienda, altra: Azienda) -> None:
+    d, hd = amb.utente(az, D, [az.s1, az.s2])
+    a, ha = amb.utente(az, A, [az.s1, az.s2])
+    _, ho = amb.utente(az, O, [az.s1])
+    amb.delega(az, a, d, az.s1)
+    url = amb.s(az, az.s1)
+    # D: dettaglio completo, ETag = version; serve per PATCH S
+    amb.sede(hd, az.s1)
+    r = amb.client.get(url, headers=hd)
+    assert r.status_code == 200 and r.headers["etag"] == '"1"'
+    assert set(r.json()) == {"id", "code", "name", "timezone", "address", "version"}
+    assert (r.json()["id"], r.json()["code"], r.json()["version"]) == (str(az.s1), "S1", 1)
+    r = amb.client.patch(url, headers={**hd, **se(r.json()["version"])}, json={"name": "Rinominata"})
+    assert r.status_code == 200
+    r = amb.client.get(url, headers=hd)
+    assert (r.json()["name"], r.json()["version"], r.headers["etag"]) == ("Rinominata", 2, '"2"')
+    # A con la delega di configurazione su quella sede: ammesso
+    amb.sede(ha, az.s1)
+    assert amb.client.get(url, headers=ha).status_code == 200
+    # A senza delega su un'altra sede dell'ambito: 403 con audit di negazione; nessun dato nel corpo
+    amb.sede(ha, az.s2)
+    r = amb.client.get(amb.s(az, az.s2), headers=ha)
+    assert r.status_code == 403 and "Sede omonima" not in r.text
+    assert amb.eventi(az, "sede.dettaglio")[-1][:3] == ("sede.dettaglio", "negato", "permesso_negato")
+    # la delega di un altro tipo non basta
+    a2, ha2 = amb.utente(az, A, [az.s1])
+    amb.delega(az, a2, d, az.s1, "gdpr")
+    amb.sede(ha2, az.s1)
+    assert amb.client.get(url, headers=ha2).status_code == 403
+    # Operatore: 403, mai il dettaglio
+    r = amb.client.get(url, headers=ho)
+    assert r.status_code in (403, 409) and "Rinominata" not in r.text
+    # altra azienda, nel percorso o per sede: 404 uniforme; senza contesto 409; senza ticket 401
+    for u in (amb.s(altra, altra.s1), amb.s(az, altra.s1)):
+        r = amb.client.get(u, headers=hd)
+        assert r.status_code == 404 and r.json()["code"] == "risorsa_non_disponibile", u
+    assert amb.client.get(amb.s(az, az.s2), headers=hd).status_code == 409  # sede attiva: S1
+    assert amb.client.get(url).status_code == 401
+    assert amb.righe(altra, "SELECT name, version FROM site ORDER BY code") == [("Sede omonima", 1)] * 2

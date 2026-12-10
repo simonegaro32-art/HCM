@@ -43,3 +43,10 @@ td.numeri { font-variant-numeric: var(--font-numeri); }
 .valori dt { font-weight: var(--peso-forte); }
 .valori dd { margin: 0 0 var(--spazio-3); }
 .valori code { font-size: 1.25rem; user-select: all; }
+.voci { list-style: none; margin: 0; padding: 0; max-width: 60rem; }
+.voce { background: var(--colore-superficie); border: var(--bordo); border-radius: var(--raggio); padding: var(--spazio-4) var(--spazio-6); margin-bottom: var(--spazio-4); }
+.voce h3 { font-size: 1.05rem; font-weight: var(--peso-forte); margin: 0 0 var(--spazio-2); }
+.voce .conferma, .voce .modifica { border-top: var(--bordo); padding-top: var(--spazio-3); margin-bottom: var(--spazio-3); }
+.voce small { display: block; color: var(--colore-testo-secondario); }
+.voce .storico { margin-top: var(--spazio-3); }
+input[type="time"] { min-height: 2.5rem; padding: var(--spazio-2) var(--spazio-3); border: var(--bordo); border-radius: var(--raggio); background: var(--colore-superficie); color: var(--colore-testo); font-variant-numeric: var(--font-numeri); }

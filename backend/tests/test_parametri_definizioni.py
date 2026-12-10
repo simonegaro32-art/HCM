@@ -123,3 +123,66 @@ def test_margine_scrittura_di_sede_controlla_solo_quella_sede_e_l_azienda() -> N
         parametri.verifica_margine(stato)  # scrittura aziendale: controlla tutte le sedi con override
     with pytest.raises(ValueError, match="margine_viaggio_incoerente"):
         parametri.verifica_margine(stato, s2)  # la sede scritta e incoerente
+
+
+# W-CFG-004: intervalli CONSIGLIATI (provvisori, TBD-18, come DEC-63): chiave -> (minimo, massimo)
+CONSIGLIATI = {
+    "travel_buffer_percent": (5, 20),
+    "travel_buffer_min_minutes": (0, 10),
+    "travel_buffer_max_minutes": (10, 30),
+    "intermediate_return_threshold_minutes": (30, 120),
+    "delay_tolerance_minutes": (10, 30),
+    "gps_stale_minutes": (5, 15),
+    "plan_check_d1_time": ("14:00", "18:00"),
+    "plan_check_prestart_time": ("06:00", "08:00"),
+    "vehicle_preparation_minutes": (0, 15),
+    "pending_review_minutes": (15, 60),
+}
+
+
+def test_intervalli_consigliati_sono_quelli_provvisori_del_piano_e_il_booleano_non_ne_ha() -> None:
+    assert {
+        k: (d.consigliato_minimo, d.consigliato_massimo)
+        for k, d in DEFINIZIONI.items()
+        if d.tipo != "boolean"
+    } == CONSIGLIATI
+    assert DEFINIZIONI["travel_buffer_enabled"].consigliato_minimo is None
+    assert DEFINIZIONI["travel_buffer_enabled"].consigliato_massimo is None
+    assert not DEFINIZIONI["travel_buffer_enabled"].fuori_consigliato(False)
+
+
+def test_invarianti_consigliato_dentro_l_ammesso_e_iniziale_dentro_il_consigliato() -> None:
+    for d in DEFINIZIONI.values():
+        if d.tipo == "boolean":
+            continue
+        # gli estremi del consigliato sono valori ammessi (altrimenti `valida` solleva)
+        assert d.valida(d.consigliato_minimo) == d.consigliato_minimo
+        assert d.valida(d.consigliato_massimo) == d.consigliato_massimo
+        assert not d.fuori_consigliato(d.iniziale)
+        assert not d.fuori_consigliato(d.consigliato_minimo)
+        assert not d.fuori_consigliato(d.consigliato_massimo)
+
+
+def test_fuori_consigliato_ai_bordi_per_interi_e_orari() -> None:
+    pct, d1 = DEFINIZIONI["travel_buffer_percent"], DEFINIZIONI["plan_check_d1_time"]
+    assert [pct.fuori_consigliato(v) for v in (4, 5, 20, 21)] == [True, False, False, True]
+    assert [d1.fuori_consigliato(v) for v in ("13:59", "14:00", "18:00", "18:01")] == [
+        True,
+        False,
+        False,
+        True,
+    ]
+
+
+def test_una_definizione_con_consigliato_incoerente_non_si_importa() -> None:
+    d = parametri.Definizione
+    with pytest.raises(RuntimeError, match="fuori dal consigliato"):
+        d("x", "integer", "minutes", 5, 0, 50, 10, 20)  # iniziale sotto il consigliato
+    with pytest.raises(ValueError, match="fuori_limiti"):
+        d("x", "integer", "minutes", 5, 0, 50, 5, 60)  # consigliato oltre l'ammesso
+    with pytest.raises(RuntimeError, match="invertito"):
+        d("x", "integer", "minutes", 15, 0, 50, 20, 10)
+    with pytest.raises(RuntimeError, match="mancante"):
+        d("x", "integer", "minutes", 5, 0, 50)
+    with pytest.raises(RuntimeError, match="non ammesso"):
+        d("x", "boolean", None, True, None, None, 1, 2)

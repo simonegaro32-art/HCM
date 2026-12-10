@@ -885,6 +885,20 @@ def create_app(
         con_etag_numero(response, creata.version)
         return creata
 
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}",
+        response_model=sedi.SedeDettaglio,
+        tags=["sedi"],
+        operation_id="sede_dettaglio",
+        responses={k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def sede_dettaglio(response: Response, sede: sedi.SedeAttiva = guardia_sede) -> sedi.SedeDettaglio:
+        """Dettaglio della sede con `version` (ETag) per `PATCH S`: Direzione, o Amministrativo con la delega
+        di configurazione su quella sede."""
+        dettaglio = await sedi_o_503().dettaglio(sede.sessione, sede.site_id)
+        con_etag_numero(response, dettaglio.version)
+        return dettaglio
+
     @app.patch(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}",
         response_model=sedi.SedeDettaglio,
@@ -937,10 +951,13 @@ def create_app(
         sessione: realtime.Sessione = identita_tenant,
     ) -> parametri.ParametroAzienda:
         """Valore aziendale di un parametro (solo Direzione, chiave consentita su tutte le sedi); If-Match =
-        revisione corrente (0 se non ce n'e)."""
+        revisione corrente (0 se non ce n'e). Fuori dall'intervallo consigliato (provvisorio) serve
+        `confirm_outside_recommended`: senza, 422 `conferma_richiesta` e nessun effetto."""
         servizio = parametri_o_503()
         versione = account.versione_da_if_match(if_match)
-        esito = await servizio.imposta_azienda(sessione, key, dati.value, versione)
+        esito = await servizio.imposta_azienda(
+            sessione, key, dati.value, versione, dati.confirm_outside_recommended
+        )
         con_etag_numero(response, esito.revision_no)
         return esito
 
@@ -977,7 +994,9 @@ def create_app(
             attore = await sedi.verifica_in(
                 conn, sede, orologio()
             )  # TOCTOU: nella transazione della scrittura
-            esito = await servizio.imposta_sede(conn, attore, sede.site_id, key, dati.value, versione)
+            esito = await servizio.imposta_sede(
+                conn, attore, sede.site_id, key, dati.value, versione, dati.confirm_outside_recommended
+            )
         con_etag_numero(response, esito.site_revision_no)
         return esito
 

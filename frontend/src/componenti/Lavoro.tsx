@@ -5,6 +5,7 @@ import type { Client } from "../api/client";
 
 // Ogni pagina e un pezzo separato del bundle, scaricato solo quando serve.
 const Eventi = lazy(() => import("../pagine/Eventi"));
+const Parametri = lazy(() => import("../pagine/Parametri"));
 
 function Appunto() {
   const ctx = useSede();
@@ -20,7 +21,7 @@ function Appunto() {
 }
 
 export default function Lavoro({ client }: { client: Client }) {
-  const [pagina, setPagina] = useState<"appunto" | "eventi">("appunto");
+  const [pagina, setPagina] = useState<"appunto" | "eventi" | "parametri">("appunto");
   const voce = (id: typeof pagina, nome: string) => (
     <button type="button" aria-current={pagina === id ? "page" : undefined} onClick={() => setPagina(id)}>{nome}</button>
   );
@@ -29,11 +30,17 @@ export default function Lavoro({ client }: { client: Client }) {
       <nav className="pagine" aria-label="Pagine della sede">
         {voce("appunto", "Appunto")}
         {voce("eventi", "Eventi")}
+        {voce("parametri", "Parametri")}
       </nav>
       {pagina === "appunto" && <Appunto />}
       {pagina === "eventi" && (
         <Suspense fallback={<p>Caricamento pagina…</p>}>
           <Eventi client={client} />
+        </Suspense>
+      )}
+      {pagina === "parametri" && (
+        <Suspense fallback={<p>Caricamento pagina…</p>}>
+          <Parametri client={client} />
         </Suspense>
       )}
     </>

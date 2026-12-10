@@ -48,6 +48,7 @@ A_CONTESTO = "sede.contesto_imposta"
 A_ELENCO = "sede.elenco"
 A_CREA = "sede.crea"  # W-CFG-002
 A_AGGIORNA = "sede.aggiorna"  # W-CFG-002
+A_DETTAGLIO = "sede.dettaglio"  # W-CFG-004
 A_AMBITO_ESTESO = "sede.ambito_esteso"  # DEC-66: Direzione con mandato su tutta l'azienda
 CH_SEDI = "configurazione.azienda_sedi"  # PER-052 (D `S`, A `Dg`, O `-`)
 _CODICE_SEDE = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
@@ -78,6 +79,9 @@ _DIREZIONI_PIENE = text(
 )
 _LEGGI_SEDE = text(
     "SELECT id, code, name, timezone, address, version FROM site WHERE tenant_id = :t AND id = :s FOR UPDATE"
+)
+_LEGGI_SEDE_LETTURA = text(
+    "SELECT id, code, name, timezone, address, version FROM site WHERE tenant_id = :t AND id = :s"
 )
 _AGGIORNA = text(
     "UPDATE site SET name = :name, timezone = :tz, address = :addr WHERE tenant_id = :t AND id = :s "
@@ -285,6 +289,25 @@ class ServizioSedi:
             if attore.ruolo not in RUOLI_HUB:
                 raise account.NonConsentito("ruolo_non_consentito")
             return ElencoSedi(items=await sedi_attore(conn, attore))
+
+    async def dettaglio(self, sessione: Sessione, sede: uuid.UUID) -> SedeDettaglio:
+        """`GET S` (W-CFG-004): dettaglio con `version`. Dopo la guardia di sede; D, o A con la delega di
+        configurazione su quella sede (stessa regola di `PATCH S`). Nessuna scrittura."""
+        async with (
+            account.registra_negazioni(self.registro, sessione, A_DETTAGLIO),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            attore = await self._attore(conn, sessione)
+            if attore.ruolo not in RUOLI_HUB:
+                raise account.NonConsentito("ruolo_non_consentito", None, {sede}, CH_SEDI)
+            if sede not in attore.site_ids:
+                raise account.NonTrovato("sede_non_disponibile")
+            if not permessi.consentito(attore, CH_SEDI, sede):
+                raise account.NonConsentito("permesso_negato", None, {sede}, CH_SEDI)
+            riga = (await conn.execute(_LEGGI_SEDE_LETTURA, {"t": attore.tenant_id, "s": sede})).one_or_none()
+            if riga is None:
+                raise account.NonTrovato("sede_non_disponibile")
+            return _dettaglio(riga)
 
     async def imposta_contesto(self, sessione: Sessione, site_id: uuid.UUID) -> ContestoPubblico:
         """`POST /me/context` (D/A): sede attiva della sola sessione corrente."""
