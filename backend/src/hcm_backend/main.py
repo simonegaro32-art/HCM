@@ -51,6 +51,7 @@ from hcm_backend import (
     identita,
     metriche,
     osservabilita,
+    parametri,
     permessi,
     permessi_servizio,
     piattaforma,
@@ -105,6 +106,9 @@ AZIONI_AUDIT = {
     "privacy_azione_anteprima": cancellazione_account.A_ANTEPRIMA,
     "privacy_azione_conferma": cancellazione_account.A_CONFERMA,
     "sedi_elenco": sedi.A_ELENCO,
+    "sedi_crea": sedi.A_CREA,
+    "parametri_azienda_elenco": parametri.A_ELENCO_AZIENDA,
+    "parametri_azienda_imposta": parametri.A_IMPOSTA_AZIENDA,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -224,6 +228,9 @@ def create_app(
         permessi_servizio.ServizioPermessi(servizio_account) if servizio_account is not None else None
     )
     servizio_sedi = sedi.ServizioSedi(engine, registro, orologio) if engine is not None else None
+    servizio_parametri = (
+        parametri.ServizioParametri(engine, registro, orologio) if engine is not None else None
+    )
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
     )
@@ -331,6 +338,19 @@ def create_app(
                         p["required"] = True
                 operazioni["post"]["responses"]["200"].setdefault("headers", {}).update(
                     {"ETag": {"description": "Versione dell'azienda", "schema": {"type": "string"}}}
+                )
+            if "/parameters/{key}" in percorso or percorso.endswith("/sites/{site_id}"):
+                for op in operazioni.values():  # W-CFG-002: If-Match obbligatorio, ETag = revisione
+                    for p in op.get("parameters", []):
+                        if p["in"] == "header" and p["name"] == "if-match":
+                            p["required"] = True
+                    if "200" in op["responses"]:
+                        op["responses"]["200"].setdefault("headers", {}).update(
+                            {"ETag": {"description": "Revisione o versione", "schema": {"type": "string"}}}
+                        )
+            if percorso.endswith("/sites") and "post" in operazioni:
+                operazioni["post"]["responses"]["201"].setdefault("headers", {}).update(
+                    {"ETag": {"description": "Versione della sede", "schema": {"type": "string"}}}
                 )
             if "/accounts" not in percorso:
                 continue
@@ -580,6 +600,18 @@ def create_app(
         except Exception as exc:
             osservabilita.log().warning("permessi.rivaluta_ws_fallita", errore=exc.__class__.__name__)
 
+    async def rivaluta_azienda_ws(sessione: realtime.Sessione) -> None:
+        """Dopo `POST T/sites`: rivaluta le connessioni di TUTTI gli account dell'azienda connessi a questa
+        replica (l'insieme delle sedi dell'azienda e cambiato, quindi l'ambito `tenant` di alcuni).
+        `auth_revision` non cambia: nessun ticket diventa invalido, solo gli ambiti si riducono."""
+        account_ids = {
+            c.sessione.account_id
+            for c in list(hub.connessioni)
+            if c.sessione.tenant_id == sessione.tenant_id and c.sessione.account_id is not None
+        }
+        for account_id in sorted(account_ids, key=str):
+            await rivaluta_ws(sessione, account_id)
+
     @app.get(
         "/api/v1/eventi",
         response_model=PaginaEventi,
@@ -817,6 +849,161 @@ def create_app(
     async def sedi_elenco(sessione: realtime.Sessione = identita_tenant) -> sedi.ElencoSedi:
         """Le sedi nell'ambito dell'attore (solo D e A): mai sedi non assegnate né di altre aziende."""
         return await sedi_o_503().elenco(sessione)
+
+    # --- Parametri di azienda e sede, sedi (W-CFG-002; HCM-08 API-007). Autorizzazioni in `parametri` e
+    # `sedi` (D9 c): valori aziendali e creazione sedi solo alla Direzione; override di sede e PATCH S anche
+    # all'Amministrativo con la delega di configurazione su quella sede. ---
+
+    def parametri_o_503() -> parametri.ServizioParametri:
+        if servizio_parametri is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_parametri
+
+    guardia_sede = Depends(sessione_sede)
+
+    def con_etag_numero(response: Response, numero: int) -> None:
+        response.headers["ETag"] = f'"{numero}"'
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites",
+        response_model=sedi.SedeDettaglio,
+        status_code=status.HTTP_201_CREATED,
+        tags=["sedi"],
+        operation_id="sedi_crea",
+        responses={k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 409, 422, 503)},
+    )
+    async def sedi_crea(
+        dati: sedi.CreaSede, response: Response, sessione: realtime.Sessione = identita_tenant
+    ) -> sedi.SedeDettaglio:
+        """Crea una sede (solo Direzione, con la chiave consentita su tutte le sedi). Chi crea e le altre
+        Direzioni con ambito su tutte le sedi esistenti ricevono l'ambito della nuova sede (DEC-66). Codice
+        gia usato, anche con maiuscole diverse: 409."""
+        creata = await sedi_o_503().crea_sede(sessione, dati)
+        # dopo il commit: chi non copre piu tutte le sedi perde `tenant` (scope_changed) sulle connessioni
+        # di questa replica; chi le copre ancora lo conserva (DEC-66)
+        await rivaluta_azienda_ws(sessione)
+        con_etag_numero(response, creata.version)
+        return creata
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}",
+        response_model=sedi.SedeDettaglio,
+        tags=["sedi"],
+        operation_id="sede_modifica",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def sede_modifica(
+        dati: sedi.ModificaSede,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> sedi.SedeDettaglio:
+        """Nome, fuso, indirizzo di una sede (il codice non cambia); If-Match = versione della sede."""
+        servizio = sedi_o_503()
+        versione = account.versione_da_if_match(if_match)
+        async with servizio.scrittura(sede.sessione, sedi.A_AGGIORNA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            modificata = await servizio.modifica_sede(conn, attore, sede.site_id, dati, versione)
+        con_etag_numero(response, modificata.version)
+        return modificata
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/parameters",
+        response_model=parametri.ElencoParametriAzienda,
+        tags=["parametri"],
+        operation_id="parametri_azienda_elenco",
+        responses={k: v for k, v in ERRORI_LETTURA.items() if k in (401, 403, 404, 503)},
+    )
+    async def parametri_azienda_elenco(
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> parametri.ElencoParametriAzienda:
+        """Definizioni, valore aziendale efficace, origine e revisioni recenti (solo Direzione)."""
+        return await parametri_o_503().elenco_azienda(sessione)
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/parameters/{key}",
+        response_model=parametri.ParametroAzienda,
+        tags=["parametri"],
+        operation_id="parametri_azienda_imposta",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def parametri_azienda_imposta(
+        key: str,
+        dati: parametri.ImpostaParametro,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> parametri.ParametroAzienda:
+        """Valore aziendale di un parametro (solo Direzione, chiave consentita su tutte le sedi); If-Match =
+        revisione corrente (0 se non ce n'e)."""
+        servizio = parametri_o_503()
+        versione = account.versione_da_if_match(if_match)
+        esito = await servizio.imposta_azienda(sessione, key, dati.value, versione)
+        con_etag_numero(response, esito.revision_no)
+        return esito
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters",
+        response_model=parametri.ElencoParametriSede,
+        tags=["parametri"],
+        operation_id="parametri_sede_elenco",
+        responses={k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def parametri_sede_elenco(sede: sedi.SedeAttiva = guardia_sede) -> parametri.ElencoParametriSede:
+        """Valore efficace e origine (iniziale, azienda, sede) di ogni parametro per la sede attiva."""
+        return await parametri_o_503().elenco_sede(sede.sessione, sede.site_id)
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters/{key}",
+        response_model=parametri.ParametroSede,
+        tags=["parametri"],
+        operation_id="parametri_sede_imposta",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def parametri_sede_imposta(
+        key: str,
+        dati: parametri.ImpostaParametro,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> parametri.ParametroSede:
+        """Override di sede (Direzione, o Amministrativo con delega su quella sede); If-Match = revisione di
+        sede (0 se non ce n'e)."""
+        servizio = parametri_o_503()
+        versione = account.versione_da_if_match(if_match)
+        async with servizio.scrittura(sede.sessione, parametri.A_IMPOSTA_SEDE) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            esito = await servizio.imposta_sede(conn, attore, sede.site_id, key, dati.value, versione)
+        con_etag_numero(response, esito.site_revision_no)
+        return esito
+
+    @app.delete(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters/{key}",
+        response_model=parametri.ParametroSede,
+        tags=["parametri"],
+        operation_id="parametri_sede_reset",
+        responses=ERRORI_ACCOUNT,
+    )
+    async def parametri_sede_reset(
+        key: str,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> parametri.ParametroSede:
+        """Reset: la sede torna al valore ereditato (lo storico resta); If-Match = revisione di sede."""
+        servizio = parametri_o_503()
+        versione = account.versione_da_if_match(if_match)
+        async with servizio.scrittura(sede.sessione, parametri.A_RESET_SEDE) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            esito = await servizio.reset_sede(conn, attore, sede.site_id, key, versione)
+        con_etag_numero(response, esito.site_revision_no)
+        return esito
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/accounts",

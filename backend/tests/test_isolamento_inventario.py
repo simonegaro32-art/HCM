@@ -34,6 +34,7 @@ ATTESE = {
     "device",
     "offline_grant",
     "operational_history_event",
+    "parameter_revision",  # W-CFG-002 (0027)
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",

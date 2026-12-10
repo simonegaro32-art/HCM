@@ -26,6 +26,11 @@ from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP
 from tests.sede_ambiente import PERCORSO, aggiungi_prova
 
 LETTURA = {"GET", "HEAD", "OPTIONS"}
+ROTTE_DI_SEDE_DI_PRODUZIONE = (
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}",  # PATCH S (W-CFG-002)
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters/{key}",  # PUT e DELETE
+)
 
 
 def parametro_di_sede(percorso: str) -> str | None:
@@ -80,7 +85,10 @@ def app_di_prova() -> FastAPI:
 
 def test_ogni_rotta_di_sede_usa_la_guardia_e_rilegge_nella_propria_transazione() -> None:
     app = app_di_prova()
-    assert [r.path for r in rotte_di_sede(app)] == [PERCORSO], "il controllo non e vuoto"
+    # W-CFG-002: oltre alla rotta di prova esistono le prime rotte `S` di produzione. L'elenco e ESATTO (una
+    # rotta `S` nuova va dichiarata qui) e `difetti` le controlla tutte: guardia, nessuna lettura del percorso
+    # e `verifica_in` nel gestore se scrivono.
+    assert {r.path for r in rotte_di_sede(app)} == {PERCORSO, *ROTTE_DI_SEDE_DI_PRODUZIONE}
     assert difetti(app) == []
     guardia = next(d for r in rotte_di_sede(app) for d in r.dependant.dependencies if d.call is not None)
     assert [x.call.__name__ for x in guardia.dependencies if x.call is not None] == ["sessione_tenant"]

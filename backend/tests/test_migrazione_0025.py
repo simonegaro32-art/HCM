@@ -66,7 +66,7 @@ def a_0024(schema: str) -> None:
 
 
 def test_schema_dopo_la_0025(schema: str) -> None:
-    assert versione(schema) == "0026"
+    assert versione(schema) == "0027"
     with psycopg.connect(schema) as c:
         for t in TABELLE:
             assert c.execute("SELECT to_regclass(%s)", (t,)).fetchone() != (None,)
@@ -193,9 +193,9 @@ def test_upgrade_rifiutato_se_il_ruolo_ha_attributi_speciali_ruoli_di_gruppo_o_m
                 a.execute(f"ALTER ROLE hcm_platform_assente RENAME TO {GP}")
         assert versione(schema) == "0024"
         migrate.run(schema, "upgrade", "head")  # positivo: col ruolo a posto la migrazione passa
-        assert versione(schema) == "0026"
+        assert versione(schema) == "0027"
     finally:
-        if versione(schema) != "0026":
+        if versione(schema) != "0027":
             migrate.run(schema, "upgrade", "head")
 
 
@@ -213,7 +213,7 @@ def test_upgrade_rifiutato_con_un_codice_azienda_fuori_formato(schema: str) -> N
         with psycopg.connect(schema) as c:
             c.execute("DELETE FROM tenant WHERE code = 'Codice Storto'")
         migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0026"
+    assert versione(schema) == "0027"
 
 
 # --- Downgrade ----------------------------------------------------------------------------------------
@@ -223,7 +223,7 @@ def test_downgrade_rifiuta_con_un_identita_di_piattaforma(schema: str) -> None:
     nuovo_gp(schema)
     with pytest.raises(Exception, match="downgrade 0025 rifiutato"):
         migrate.run(schema, "downgrade", "0024")
-    assert versione(schema) == "0026"  # nessuna modifica
+    assert versione(schema) == "0027"  # nessuna modifica
     svuota_piattaforma_di_prova(schema)
     migrate.run(schema, "downgrade", "0024")
     migrate.run(schema, "upgrade", "head")
@@ -238,7 +238,7 @@ def test_downgrade_rifiuta_con_un_evento_di_piattaforma(schema: str, platform_ds
         c.commit()
     with pytest.raises(Exception, match="downgrade 0025 rifiutato"):
         migrate.run(schema, "downgrade", "0024")
-    assert versione(schema) == "0026"
+    assert versione(schema) == "0027"
     svuota_piattaforma_di_prova(schema)
 
 
@@ -257,7 +257,7 @@ def test_downgrade_rifiuta_con_un_evento_di_sicurezza_piattaforma(schema: str, p
     del az
     with pytest.raises(Exception, match="downgrade 0025 rifiutato"):
         migrate.run(schema, "downgrade", "0024")
-    assert versione(schema) == "0026"
+    assert versione(schema) == "0027"
     svuota_piattaforma_di_prova(schema)
 
 
@@ -300,7 +300,7 @@ def test_downgrade_pulito_toglie_tutto_e_il_nuovo_upgrade_lo_rimette(schema: str
         ).fetchone()
         assert definizione is not None and "piattaforma" not in definizione[0]
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0026"
+    assert versione(schema) == "0027"
     with psycopg.connect(schema) as c:
         for t in TABELLE:
             assert c.execute("SELECT to_regclass(%s)", (t,)).fetchone() != (None,)

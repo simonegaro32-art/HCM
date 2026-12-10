@@ -180,10 +180,20 @@ def test_ogni_rotta_con_tenant_usa_la_dipendenza_unica(env: Env) -> None:
         nomi = [d.call.__name__ for d in dipendenze if d.call is not None]
         # W-SEC-009: le rotte di sicurezza hanno in piu un controllo di ruolo (403 prima della validazione dei
         # parametri); il controllo non legge il percorso e usa a sua volta SOLO `sessione_tenant`.
-        assert nomi in (["sessione_tenant"], [*CONTROLLI_DI_RUOLO.intersection(nomi), "sessione_tenant"]), (
+        # W-CFG-002: le rotte di sede (`/sites/{site_id}/...`) hanno l'unica dipendenza `sessione_sede`, che
+        # a sua volta dipende SOLO da `sessione_tenant` (provato in test_sede_architettura.py).
+        assert nomi in (
+            ["sessione_tenant"],
+            [*CONTROLLI_DI_RUOLO.intersection(nomi), "sessione_tenant"],
+            ["sessione_sede"],
+        ), (
             rotta.path,
             nomi,
         )
+        for d in dipendenze:
+            if d.call is not None and d.call.__name__ == "sessione_sede":
+                assert [x.call.__name__ for x in d.dependencies if x.call is not None] == ["sessione_tenant"]
+                assert "{site_id}" in rotta.path, rotta.path
         for d in dipendenze:
             if d.call is not None and d.call.__name__ in CONTROLLI_DI_RUOLO:
                 interne = [x.call.__name__ for x in d.dependencies if x.call is not None]

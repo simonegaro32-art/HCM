@@ -99,7 +99,7 @@ def eventi_azienda(dsn: str, tenant: uuid.UUID) -> list[tuple[Any, ...]]:
 
 
 def test_schema_dopo_la_0026(schema: str) -> None:
-    assert versione(schema) == "0026"
+    assert versione(schema) == "0027"
     with psycopg.connect(schema) as c:
         colonne = {
             (r[0], r[1]): (r[2], r[3], r[4])
@@ -541,7 +541,7 @@ def test_le_aziende_gia_disattivate_partono_dalla_revisione_2(schema: str) -> No
         assert stato(schema, attiva.id) == ("attivo", 1)
         assert stato(schema, uuid.UUID(SEGNAPOSTO)) == ("disattivato", 1)  # la segnaposto non conta
     finally:
-        if versione(schema) != "0026":
+        if versione(schema) != "0027":
             migrate.run(schema, "upgrade", "head")
         with psycopg.connect(schema) as c:
             c.execute("UPDATE tenant SET status = 'attivo' WHERE id = %s", (spenta.id,))
@@ -557,7 +557,7 @@ def test_downgrade_rifiuta_con_eventi_di_stato(schema: str, platform_dsn: str, g
     assert stato(schema, az.id) == ("attivo", 3)  # riattivata: resta l'evento (e' prova)
     with pytest.raises(Exception, match="downgrade 0026 rifiutato"):
         migrate.run(schema, "downgrade", "0025")
-    assert versione(schema) == "0026"  # nessuna modifica
+    assert versione(schema) == "0027"  # nessuna modifica
     assert stato(schema, az.id) == ("attivo", 3)
 
 
@@ -595,7 +595,7 @@ def test_downgrade_con_un_azienda_disattivata_revoca_le_sue_sessioni_e_lascia_lo
         migrate.run(schema, "upgrade", "head")
         with psycopg.connect(schema) as c:
             c.execute("UPDATE tenant SET status = 'attivo' WHERE id = %s", (spenta.id,))
-    assert versione(schema) == "0026"
+    assert versione(schema) == "0027"
 
 
 def stato_0025(dsn: str, tenant: uuid.UUID) -> str:
@@ -644,7 +644,7 @@ def test_downgrade_pulito_toglie_tutto_e_il_nuovo_upgrade_lo_rimette(schema: str
             corpo is not None and "status_changed_at" not in corpo[0] and "tenant_deactivated" not in corpo[0]
         )
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0026"
+    assert versione(schema) == "0027"
     with psycopg.connect(schema) as c:
         assert c.execute("SELECT to_regclass('tenant_status_event')").fetchone() != (None,)
         corpo = c.execute(
@@ -667,7 +667,7 @@ def test_upgrade_rifiutato_se_il_ruolo_della_piattaforma_ha_ruoli_di_gruppo(sche
             with admin() as a:
                 a.execute("DROP ROLE hcm_test_figlio_gp0026")
         migrate.run(schema, "upgrade", "head")  # positivo: a posto il ruolo, la migrazione passa
-        assert versione(schema) == "0026"
+        assert versione(schema) == "0027"
     finally:
-        if versione(schema) != "0026":
+        if versione(schema) != "0027":
             migrate.run(schema, "upgrade", "head")
