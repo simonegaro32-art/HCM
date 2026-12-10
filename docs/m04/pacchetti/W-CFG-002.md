@@ -28,4 +28,61 @@ Rischi: scrittura su sede fuori ambito (guardia + `verifica_in`); A delegato che
 
 ## W-CFG-002 — evidenze e residui
 
-Da compilare a fine lavoro.
+Stato: **IN_REVIEW** (parte server). Verifica: **NOT_RUN** finché la CI non è verde. Commit sul branch `claude/project-thread-cyanpk`: `e911800` (migrazione), `191e893` (parametri, sedi, rotte, test), `02e83bc` (contratto OpenAPI e tipi).
+
+### Come è fatto
+- `parametri.py`: allowlist di 11 definizioni (chiave, tipo, unità, limiti, valore iniziale, versione) con i valori **provvisori** di D8 b) (TBD-18, da confermare con DEC; marcati nel codice e `provisional: true` nel contratto). «Massimo urgente» escluso. Valore efficace = override di sede, poi valore aziendale, poi iniziale. Chiavi in inglese (come i campi dell'API): `travel_buffer_enabled/percent/min_minutes/max_minutes`, `intermediate_return_threshold_minutes`, `delay_tolerance_minutes`, `gps_stale_minutes`, `plan_check_d1_time`, `plan_check_prestart_time`, `vehicle_preparation_minutes`, `pending_review_minutes`.
+- Migrazione `0027_parametri_sede`: `parameter_revision` (RLS FORCE, policy unica con USING e WITH CHECK, FK composte verso `site` e `account`, UNIQUE NULLS NOT DISTINCT su azienda/chiave/sede/revisione, CHECK valore-o-reset, trigger di continuità e di sola aggiunta anche contro TRUNCATE, `created_at` dal database e non concesso al runtime, runtime solo SELECT e INSERT a colonne, nessun privilegio per manutenzione, conservazione e piattaforma) e `site.version` con trigger che la incrementa e vieta di cambiare `id` e `code`. Downgrade: rifiuta (55000, nessuna modifica) se esiste una sola revisione; senza revisioni toglie tutto. Analisi di rollback: lo storico è prova, quindi dopo l'uso reale il rollback richiede export e rimozione deliberati; i dati delle sedi non si perdono (sparisce solo `version`).
+- Rotte (tutte nel contratto): `GET/PUT T/parameters[/{key}]`, `GET S/parameters`, `PUT/DELETE S/parameters/{key}`, `POST T/sites` (201), `PATCH S`. Le scritture di sede aprono la transazione nel gestore e richiamano `sedi.verifica_in` sulla stessa connessione della scrittura (il test architetturale lo verifica per ogni rotta `S`).
+- Concorrenza: lock consultivo per azienda (`pg_advisory_xact_lock`) nelle scritture dei parametri, `If-Match` = numero di revisione dello stesso (chiave, ambito), 0 se non ce n'è; UNIQUE e trigger di continuità come seconda barriera.
+- Margine di viaggio: il massimo efficace non scende mai sotto il minimo efficace; il controllo si fa sullo stato RISULTANTE per l'azienda (sedi senza override) e per ogni sede con almeno un override, anche sul reset. Un valore aziendale che renderebbe incoerente un override di sede già esistente è **rifiutato** con 422 e codice fisso `margine_viaggio_incoerente` (campo `value`): gli override esistenti non si toccano né si cancellano in silenzio.
+- Autorizzazioni (D9 c): `PUT T/parameters/{key}` e `POST T/sites` solo la Direzione, con la chiave consentita su **tutte** le sedi dell'azienda (`attore.sedi_azienda`, deny compresi; mandato parziale = 403); `GET T/parameters` la Direzione con la chiave su almeno una sede; `GET/PUT/DELETE S/parameters` e `PATCH S` la Direzione o l'Amministrativo con la delega di configurazione su quella sede (`permessi.consentito`); l'Operatore sempre 403. Negazioni con motivo fisso (`ruolo_non_consentito`, `permesso_negato`, `versione_diversa`, ...) e audit `parametri.*` e `sede.*` con `object_code` = chiave di permesso, bersaglio = la revisione o la sede, mai valori.
+
+### Scelte tecniche non coperte dal piano
+1. **412 e non 409 per l'`If-Match` vecchio**: come tutto il resto del progetto (`account.VersioneDiversa`, 412 «Versione diversa da If-Match»); 409 resta per «nessun override da togliere» (`DELETE S` senza override) e per codice sede già usato. Se si vuole 409, è un cambio di contratto da decidere.
+2. **Origini in inglese** (`initial`, `company`, `site`) come HCM-08 API-007 («provenienza company/site») e come gli altri campi dell'API, non `iniziale/azienda/sede`.
+3. **`DELETE S` senza override attivo = 409** (`nessun_override`); il reset richiede un override attivo anche nel database.
+4. **`GET T/parameters`** (lettura): la Direzione con la chiave consentita su almeno una sede; mostra le revisioni recenti (10) del solo valore aziendale, non quelle delle sedi (un mandato parziale non deve leggere sedi altrui). `GET S/parameters` mostra le revisioni recenti della sola sede.
+5. **`POST T/sites`**: chi crea riceve l'ambito della nuova sede nella stessa transazione, senza aumentare `auth_revision` (l'ambito è riletto dal database a ogni richiesta). Gli altri account NON ricevono la sede: una Direzione che prima copriva tutte le sedi non le copre più finché non gliela si assegna (vedi residui).
+6. **Corpi**: `PATCH S` ammette `name`, `timezone`, `address` (`null` toglie l'indirizzo); `code` o campi ignoti = 422; nome e fuso non si tolgono. Nome e indirizzo normalizzati come nelle altre rotte (NFKC, niente caratteri di controllo); il fuso è validato con `zoneinfo`.
+7. **Il numero di revisione è l'`ETag`** di `PUT/DELETE` dei parametri; per le sedi l'`ETag` è `site.version`. Il contratto marca `If-Match` obbligatorio e documenta l'`ETag`.
+8. **Audit senza valori**: `object_code` è la chiave di permesso (convenzione del registro), la chiave del parametro si ricava dalla revisione bersaglio.
+
+### Test modificati (in modo additivo) e perché
+- `test_sede_architettura.py`: l'asserzione «l'unica rotta di sede è quella di prova» ora elenca in modo ESATTO anche le tre rotte `S` di produzione (una rotta `S` nuova va dichiarata); `difetti(app)` controlla tutte (guardia, nessuna lettura del percorso, `verifica_in` se scrivono). Non è indebolito.
+- `test_tenant_percorso.py`: la dipendenza unica ammessa ora include `sessione_sede`, solo se dipende a sua volta soltanto da `sessione_tenant` e il percorso ha `{site_id}`.
+- `test_wipe_remoto.py`: `CORPI_FISSI` ha il corpo valido di `sedi_crea` (il corpo generato dallo schema non passa il validatore del fuso e dava 422 prima del 403 della sessione limitata; la guardia della sessione limitata non cambia).
+- `test_isolamento_inventario.py`: `parameter_revision` aggiunta alle tabelle attese (il resto dell'inventario si applica da solo: RLS, FORCE, policy, FK, privilegi di manutenzione).
+- Riferimenti alla testa `0026` → `0027` in 18 file (come per la 0026).
+- Nessun test RLS esistente (`tests/rls`) modificato.
+
+### Prove eseguite (locale: PostgreSQL 16 effimero, Python 3.12 dai lock; senza RabbitMQ)
+Vedi «Esiti» in fondo.
+
+### Residui (non PASS)
+| Residuo | Nota |
+|---|---|
+| Valori e limiti provvisori | TBD-18: da confermare e registrare come DEC (D8). Cambiano solo nel codice, con nuova versione della definizione |
+| Deroga D9 c) | La colonna «D/Dg» di HCM-08:96,102 per `PUT T/parameters` e `POST T/sites` è ristretta alla sola Direzione: da registrare come DEC dopo la conferma del titolare |
+| Direzioni con ambito «tutta l'azienda» | Dopo `POST T/sites` solo chi crea riceve la nuova sede: le altre Direzioni (e il loro ambito `tenant`) non la coprono finché non si modifica il loro ambito. Se si vuole l'estensione automatica alle Direzioni che coprivano tutte le sedi serve una decisione (cambia ambiti di altri account) |
+| Versione della sede per la UI | `GET T/sites` e `/me` non espongono `version` né `address` (cambierebbe contratti esistenti: `/me` ha un test sull'insieme esatto dei campi); la UI ottiene la versione dall'`ETag` di `POST T/sites`/`PATCH S`. Serve un `GET` di dettaglio sede o un campo aggiunto: decisione per W-CFG-004 |
+| Effetto sulle visite | Nessuna: SC-03-25, controllo ordinario del piano dopo la modifica, è di M06 (nessuna visita esiste ancora) |
+| `DELETE` di `site` per il runtime | I privilegi predefiniti di 0005 danno ancora DELETE su `site` al runtime (fuori perimetro; nessuna rotta lo usa e le FK verso `site` lo impediscono se la sede è usata). Non modificato |
+| Limite noto | Come gli altri registri di sola aggiunta: il proprietario (DDL) può disattivare i trigger |
+| Revisione indipendente DEC-26 | Da eseguire (`domain-architect`) prima del merge |
+| UI-CFG-03 | È di W-CFG-004 |
+
+## Esiti
+
+Prove locali (PostgreSQL 16 usa e getta, senza RabbitMQ), non sostituiscono la CI:
+
+| Prova | Esito |
+|---|---|
+| Suite backend completa (HEAD `02e83bc` più i soli documenti) | 1506 PASS, 0 FAIL, 20 SKIPPED (NOT_RUN: richiedono `HCM_BROKER_URL`, gli stessi 20 di prima). Una prima esecuzione aveva 3 FAIL, corretti: un campo `company_*` nel modello (vietato da `test_tenant_ast`, rinominato `inherited_revision_no`), `test_tenant_percorso` e `test_wipe_remoto` (vedi «Test modificati») |
+| Test nuovi | `test_parametri_definizioni.py` 20 PASS (senza DB), `test_parametri_api.py` 26 PASS (TV-CFG-002, INT-15, permessi, concorrenza, margine, sedi), `test_migrazione_0027.py` 7 PASS (RLS cross-tenant con il ruolo applicativo, sola aggiunta, grant, continuità, downgrade su/giù/su) |
+| ruff check, ruff format --check, mypy (src e tests), `openapi --check` | PASS |
+| `packages/api-types/schema.d.ts` | rigenerato con `openapi-typescript` 7.13.0; `npm run verifica-tipi` PASS |
+| `tests/harness` | 118 PASS; `scripts/check_baseline.sh` OK |
+| `tests/rls` | NOT_RUN (non eseguiti in locale) |
+| Test con broker | NOT_RUN (nessun broker; 20 SKIPPED come prima) |
+| CI | NOT_RUN finché non c'è una PR |
