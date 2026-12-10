@@ -18,7 +18,7 @@ export default defineConfig({
   outputDir: "test-results",
   use: {
     baseURL: `http://127.0.0.1:${PORTA}`,
-    trace: "retain-on-failure",
+    trace: "off",
     screenshot: "off",
     video: "off",
     locale: "it-IT",
