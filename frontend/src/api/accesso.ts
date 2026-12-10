@@ -9,7 +9,7 @@ export type Sede = components["schemas"]["SedePubblica"];
 export type EsitoPasso =
   | { tipo: "ok" }
   | { tipo: "totp"; challenge: string }
-  | { tipo: "cambio_password" }
+  | { tipo: "cambio_password"; challenge: string }
   | { tipo: "rifiutato" } // 401/422: mai quale campo e sbagliato
   | { tipo: "limite" } // 429
   | { tipo: "errore" } // 503 e altro
@@ -36,7 +36,7 @@ function daEsitoAccesso(e: Esito<components["schemas"]["EsitoAccessoPubblico"]>)
   const d = e.dati;
   if (d.status === "authenticated") return { tipo: "ok" };
   if (d.status === "totp_required" && d.challenge) return { tipo: "totp", challenge: d.challenge };
-  if (d.status === "password_change_required") return { tipo: "cambio_password" };
+  if (d.status === "password_change_required" && d.challenge) return { tipo: "cambio_password", challenge: d.challenge };
   return { tipo: "errore" };
 }
 

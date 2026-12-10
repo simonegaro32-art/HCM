@@ -26,4 +26,18 @@ Regole: `hcm-design` prevale su `ui-ux-pro-max`; il server è autoritativo; ness
 
 ## W-CFG-003 — evidenze e residui
 
-Da compilare passo per passo.
+### Passo 1 — Accesso completo all'hub (IN_PROGRESS del pacchetto; passo IMPLEMENTED, CI non ancora eseguita)
+
+Fatto (solo `frontend/`, nessuna dipendenza npm nuova, nessuna modifica al server):
+- Accesso (`componenti/Accesso.tsx`): schermata «Scegli una nuova password» quando il login risponde `password_change_required` (`POST /auth/password/initial-change`, errori del server mostrati: troppo corta/lunga/comune, contiene il nome utente, uguale alla precedente), poi prosegue con TOTP, profilo e sede. Tolto il messaggio «non ancora disponibile». «Password dimenticata?» (codice azienda + email, DEC-37): `recovery/start` mostra sempre lo stesso testo; si distinguono solo 429 e rete.
+- Link delle email (`api/link.ts`, `componenti/LinkEmail.tsx`): il server genera `<URL pubblico>/recupero#t=<token>` e `/verifica-email#t=<token>`. `main.tsx` legge il token dal frammento prima del rendering, riscrive la barra a `/` (`history.replaceState`) e lo passa a `Radice` solo in memoria. Recupero: nuova password (+ codice TOTP facoltativo) con `recovery/complete`; verifica email: conferma con pulsante esplicito (il token vale una volta).
+- «Il mio account» (`pagine/Account.tsx`, pulsante nell'intestazione): cambio password, TOTP (setup con segreto e URI otpauth in testo, senza QR; attivazione; disattivazione), email per il recupero (`/me/email/verification/start`), sessioni proprie (elenco, chiusura di una, «esci dagli altri dispositivi» con conferma). 401 → accesso con «Sessione scaduta»; 429 e 503 con messaggi chiari.
+- Token visivi: aggiunti `--colore-ok` e `--colore-ok-sfondo` (messaggi di esito, sempre con la parola «Fatto:»).
+
+Prove (esiti reali, locale): `npm test` 90 test PASS (14 nuovi in `test/unit/account.test.tsx`: primo accesso con cambio password poi TOTP, senza TOTP, sfida scaduta, recupero uniforme e 429, token tolto dall'URL, link errato, verifica email, cambio password, attivazione/disattivazione TOTP, annulla attivazione, email, sessioni e revoca, 401, 429/503, uscita, nessun segreto in storage e console); `npm run verifica-tipi` PASS; `npm run build` PASS; `test:integrazione` SKIPPED (serve l'API, NOT_RUN). Non eseguiti in locale: `npm audit`, `npm audit signatures`, controllo licenze (nessuna dipendenza cambiata). CI del job `frontend-checks`: NOT_RUN finché la PR non c'è. Browser reale (Playwright) e L13: NOT_RUN (passi 4 e 5).
+
+Limiti e difetti noti:
+- Il profilo (`GET /me`) non dice se il TOTP è attivo: l'hub mostra entrambe le azioni e il server risponde 409 se lo stato non è compatibile. Utile aggiungere un campo al contratto (decisione del titolare, non fatto).
+- Il server deve servire `/recupero` e `/verifica-email` come l'indice della SPA (stesso fallback di `/`); non verificato (nessun proxy/compose in questo pacchetto): da provare in L13.
+- Una password errata nelle rotte `/me/*` è 403 (`password_corrente_non_valida`), ma lo stesso 403 copre anche altri motivi (es. chiave TOTP non disponibile): l'hub dice «la password attuale non è corretta» in ogni caso.
+- Checklist `hcm-design` §7: §2 nessun elemento vietato (nessuna icona, gradiente, emoji; moduli a colonna singola come l'accesso esistente); solo token (aggiunti due nel file dei token); contrasto AA del nuovo verde: calcolo #14532d su #e6f2e8 circa 9:1 (non con strumento, NOT_RUN); tastiera e focus: solo pulsanti e campi nativi con label, focus visibile dagli stili esistenti, non provati in browser (NOT_RUN); stati vuoto («Nessuna sessione attiva»), caricamento, errore e rete progettati e provati; Android non applicabile; nessun dato non necessario (token e segreti solo in memoria).
