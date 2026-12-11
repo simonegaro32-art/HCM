@@ -79,7 +79,7 @@ Vedi «Esiti».
 ### Residui (non PASS)
 | Residuo | Nota |
 |---|---|
-| Dove si salva il logo e chi lo legge | **In attesa della scelta del titolare** (non registrata in DECISIONI): (a) logo in `tenant_branding` invece di `tenant.logo_object_id` / API-020 di HCM-07; (b) lettura per D, A e O. Applicato il piano; se cambia, tocca migrazione 0029 e `_lettura_consentita` |
+| Dove si salva il logo e chi lo legge | Chiuso con DEC-68 (scelta «Sì, così» del titolare, 2026-12-11): logo in `tenant_branding` invece di `tenant.logo_object_id` / API-020, lettura per Direzione, Amministrativo e Operatore |
 | Hub e app (righe 4 e 5 del piano) | Fatti, vedi «Hub (riga 4)» e «App Android (riga 5)». Residui sotto |
 | Limiti TBD-23 | 256 KB e 1024x1024 px provvisori (`marchio.MAX_LOGO_BYTE`, `MAX_LATO_PX`; il CHECK del database ripete i 256 KB) |
 | Colore | I blocchi di profilo colore sono tolti (scelta 7) |
