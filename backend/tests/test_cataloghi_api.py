@@ -3,7 +3,7 @@ TV-CFG-007).
 
 Sessioni reali (login, ticket HMAC), ruolo applicativo reale, RLS FORCE. Provati: TV-CFG-007 (rinomina e
 disattivazione di una qualifica in uso: ID e storico invariati, dipendenze visibili, nuova revisione con
-qualifica disattivata rifiutata, riattivazione), permessi D9 c) / DEC-64 (Operatore, Amministrativo
+qualifica disattivata rifiutata, riattivazione), permessi DEC-67 (Operatore, Amministrativo
 con e senza
 delega, Direzione con mandato parziale, deny), separazione fra aziende, `If-Match`, validazione, audit con
 codici fissi, concorrenza, contratto OpenAPI. Dati sintetici.
@@ -376,23 +376,30 @@ def test_operatore_sempre_403_su_tutte_le_rotte(amb: Amb, az: Azienda) -> None:
     assert {x[6] for x in negati} == {PERMESSO_CATALOGHI}
 
 
-def test_amministrativo_legge_ma_non_scrive_nemmeno_con_la_delega_di_configurazione(
+def test_amministrativo_scrive_solo_con_la_delega_di_configurazione_su_tutte_le_sedi(
     amb: Amb, az: Azienda
 ) -> None:
+    """DEC-67: l'Amministrativo legge con l'ambito su almeno una sede; scrive solo con la delega di
+    configurazione su TUTTE le sedi dell'azienda (ambito o delega parziale: 403, nessuna scrittura)."""
     q, e, s = semina(amb, az)
     prima = righe_catalogo(amb, az)
     d, _ = amb.utente(az, D, [az.s1, az.s2])
-    a, h = amb.utente(az, A, [az.s1])  # una sola sede: basta l'ambito su almeno una
+    a1, h1 = amb.utente(az, A, [az.s1])  # una sola sede: basta l'ambito su almeno una per leggere
     for p in percorsi_lettura(amb, az, q, e, s):
-        assert amb.client.get(p, headers=h).status_code == 200, p
-    assert scrivi(amb, h, percorsi_scrittura(amb, az, q, e, s)) == [403] * 6
-    amb.delega(az, a, d, az.s1)  # la delega e per sede: non basta per un oggetto di livello azienda
-    assert scrivi(amb, h, percorsi_scrittura(amb, az, q, e, s)) == [403] * 6
-    for p in percorsi_lettura(amb, az, q, e, s):
-        assert amb.client.get(p, headers=h).status_code == 200, p
+        assert amb.client.get(p, headers=h1).status_code == 200, p
+    assert scrivi(amb, h1, percorsi_scrittura(amb, az, q, e, s)) == [403] * 6
+    amb.delega(az, a1, d, az.s1)  # delega su tutte le SUE sedi, ma l'ambito non copre l'azienda
+    assert scrivi(amb, h1, percorsi_scrittura(amb, az, q, e, s)) == [403] * 6
+    a2, h2 = amb.utente(az, A, [az.s1, az.s2])
+    amb.delega(az, a2, d, az.s1)  # delega parziale
+    assert scrivi(amb, h2, percorsi_scrittura(amb, az, q, e, s)) == [403] * 6
     assert righe_catalogo(amb, az) == prima
     negati = [x for x in amb.eventi(az, "cataloghi.") if x[1] == "negato"]
-    assert len(negati) == 12 and {x[2] for x in negati} == {"ruolo_non_consentito"}
+    assert len(negati) == 18 and {x[2] for x in negati} == {"permesso_negato"}
+    amb.delega(az, a2, d, az.s2)  # ora delega su tutte le sedi: scrive
+    esiti = scrivi(amb, h2, percorsi_scrittura(amb, az, q, e, s))
+    assert all(200 <= c < 300 for c in esiti), esiti
+    assert righe_catalogo(amb, az) != prima
 
 
 def test_direzione_con_mandato_parziale_o_deny_legge_ma_non_scrive(amb: Amb, az: Azienda) -> None:
@@ -416,7 +423,7 @@ def test_direzione_con_mandato_parziale_o_deny_legge_ma_non_scrive(amb: Amb, az:
     assert amb.client.get(amb.t(az, "qualifications"), headers=ha).status_code == 403
     assert righe_catalogo(amb, az) == prima
     negati = {x[2] for x in amb.eventi(az, "cataloghi.") if x[1] == "negato"}
-    assert negati == {"permesso_negato", "ruolo_non_consentito"}
+    assert negati == {"permesso_negato"}
 
 
 def test_direzione_con_mandato_pieno_scrive_controllo_positivo(amb: Amb, az: Azienda) -> None:

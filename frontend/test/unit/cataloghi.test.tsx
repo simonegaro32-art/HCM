@@ -79,8 +79,8 @@ test("stato vuoto: dice cosa fare (Direzione) o chi aggiunge (sola lettura); nes
   expect(await screen.findByText(/Non c'è ancora nessuna qualifica\. Usa il modulo/)).toBeTruthy();
   expect(screen.queryByText(/esempio/i)).toBeNull();
   cleanup();
-  monta("amministrativo", { vuoto: true });
-  expect(await screen.findByText(/Le aggiunge la Direzione/)).toBeTruthy();
+  monta("amministrativo", { vuoto: true }); // DEC-67: anche l'Amministrativo (con delega su tutte le sedi) scrive
+  expect(await screen.findByText(/Non c'è ancora nessuna qualifica\. Usa il modulo/)).toBeTruthy();
 });
 
 test("errore di caricamento: messaggio chiaro, senza codici tecnici", async () => {
@@ -96,10 +96,14 @@ test("rete assente al caricamento", async () => {
 
 // --- Permessi ---
 
-test("sola lettura (Amministrativo): nessun pulsante di modifica né modulo, ma storico e dettaglio sì", async () => {
-  monta("amministrativo");
+test("Amministrativo senza delega su tutte le sedi: 403 alla scrittura, sola lettura, storico e dettaglio sì", async () => {
+  const s = monta("amministrativo", { forza: { [`POST /api/v1/tenants/${TENANT}/qualifications`]: () => problema(403, "permesso_negato") } });
   await riga("INF");
-  expect(screen.getByText(/Sola lettura/)).toBeTruthy();
+  expect(screen.queryByText(/Sola lettura/)).toBeNull();
+  scrivi("Codice", "LOG");
+  scrivi("Nome", "Logopedista");
+  clic("Aggiungi qualifica");
+  await waitFor(() => expect(screen.getByText(/Sola lettura/)).toBeTruthy());
   for (const n of [/^Rinomina/, /^Disattiva/, /^Riattiva/, /^Aggiungi/]) expect(screen.queryByRole("button", { name: n })).toBeNull();
   expect(screen.queryByLabelText("Codice")).toBeNull();
   expect(screen.getByRole("button", { name: "Storico di Infermiere" })).toBeTruthy();
@@ -107,6 +111,7 @@ test("sola lettura (Amministrativo): nessun pulsante di modifica né modulo, ma 
   await riga("MED");
   for (const n of [/^Modifica/, /^Rinomina/, /^Disattiva/, /^Aggiungi/]) expect(screen.queryByRole("button", { name: n })).toBeNull();
   expect(screen.getByRole("button", { name: "Dettaglio di Medicazione" })).toBeTruthy();
+  expect(s.voci.qualifications.length).toBe(2);
 });
 
 test("Direzione con mandato parziale: il server risponde 403 alla scrittura e la pagina passa in sola lettura", async () => {

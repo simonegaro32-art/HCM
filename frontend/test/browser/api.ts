@@ -111,6 +111,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
     if (chiave === `GET ${radice}/qualifications`) return json(route, 200, { items: qualifiche.map(voceCat) });
     if (chiave === `GET ${radice}/equipment-types` || chiave === `GET ${radice}/services`) return json(route, 200, { items: [] });
     if (chiave === `POST ${radice}/qualifications`) {
+      if (opz.ruolo === "amministrativo") return problema(route, 403, "permesso_negato"); // senza delega su tutte le sedi
       const c = corpo as { code: string; label: string };
       const nuova = { id: "a0000000-0000-4000-8000-000000000009", code: c.code, label: c.label, active: true, version: 1 };
       qualifiche.push(nuova);

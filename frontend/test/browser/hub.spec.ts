@@ -199,13 +199,17 @@ test("cataloghi: la Direzione aggiunge una qualifica e disattiva una qualifica i
   expect(api.esterne).toEqual([]);
 });
 
-test("cataloghi: l'Amministrativo vede la pagina in sola lettura, senza pulsanti di modifica", async ({ page }) => {
+test("cataloghi: l'Amministrativo senza delega su tutte le sedi riceve 403 e la pagina passa in sola lettura", async ({ page }) => {
   const api = simulaApi(page, { sedi: [sedeA], autenticato: true, ruolo: "amministrativo" });
   await api.pronto;
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
   await page.getByRole("button", { name: "Cataloghi", exact: true }).click();
   await expect(page.getByRole("row", { name: /INF/ })).toContainText("Infermiere");
+  await expect(page.getByText(/Sola lettura/)).toHaveCount(0);
+  await page.getByLabel("Codice").fill("LOG");
+  await page.getByLabel("Nome").fill("Logopedista");
+  await page.getByRole("button", { name: "Aggiungi qualifica" }).click();
   await expect(page.getByText(/Sola lettura/)).toBeVisible();
   await expect(page.getByRole("button", { name: /^(Rinomina|Disattiva|Riattiva|Aggiungi)/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Storico di Infermiere" })).toBeVisible();

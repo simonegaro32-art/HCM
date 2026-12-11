@@ -17,7 +17,7 @@ export default function Cataloghi({ client, profilo, sessioneScaduta, fuso }: { 
   const [scheda, setScheda] = useState<Scheda>("qualifiche");
   const [negato, setNegato] = useState(false);
   const [annuncio, setAnnuncio] = useState("");
-  const puoScrivere = profilo.role === "direzione" && !negato;
+  const puoScrivere = (profilo.role === "direzione" || profilo.role === "amministrativo") && !negato;
 
   const fallimento = useCallback(
     (e: Exclude<Esito<unknown>, { tipo: "ok" }>) => {
@@ -38,7 +38,7 @@ export default function Cataloghi({ client, profilo, sessioneScaduta, fuso }: { 
     <section aria-labelledby="titolo-cataloghi">
       <h2 id="titolo-cataloghi">Cataloghi</h2>
       <p>Qualifiche, tipi di dotazione e prestazioni dell'azienda, comuni a tutte le sedi. Il codice di ogni elemento non si cambia; nulla si cancella.</p>
-      {!puoScrivere && <p className="messaggio">Sola lettura: i cataloghi li modifica solo la Direzione.</p>}
+      {!puoScrivere && <p className="messaggio">Sola lettura: i cataloghi li modificano la Direzione e l'Amministrativo con la delega di configurazione su tutte le sedi.</p>}
       <nav className="pagine" aria-label="Cataloghi">
         {voce("qualifiche", "Qualifiche")}
         {voce("dotazioni", "Tipi di dotazione")}

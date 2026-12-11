@@ -146,7 +146,7 @@ export default function VociScheda({ ctx, tipo }: { ctx: ContestoCataloghi; tipo
       {stato.tipo === "carico" && <p>Caricamento…</p>}
       {stato.tipo === "errore" && <p role="alert" className="messaggio errore">Errore: {stato.testo}</p>}
       {stato.tipo === "ok" && voci.length === 0 && (
-        <p>{puoScrivere ? `Non c'è ancora nessuna ${nomi.singolare}. Usa il modulo qui sopra per aggiungere la prima.` : `Non c'è ancora nessuna ${nomi.singolare}. Le aggiunge la Direzione.`}</p>
+        <p>{puoScrivere ? `Non c'è ancora nessuna ${nomi.singolare}. Usa il modulo qui sopra per aggiungere la prima.` : `Non c'è ancora nessuna ${nomi.singolare}. Le aggiunge chi può modificare i cataloghi.`}</p>
       )}
       {stato.tipo === "ok" && voci.length > 0 && (
         <table>

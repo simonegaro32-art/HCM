@@ -9,7 +9,7 @@ REQ-CFG-007 «Cataloghi qualifiche e risorse» (HCM-15:409; HCM-02:1276), CA-CFG
 Stato del piano (`hcm-plan`): **READY** sul commit `9eb3760`, baseline integra. TBD-21 (elenco iniziale) non blocca il server: con D10 il catalogo di una nuova azienda parte **vuoto**; la bozza d'esempio, se scelta, vive solo nell'hub. TBD-18/20/22 non toccano questo pacchetto. Revisione indipendente DEC-26 (migrazione, RLS, permessi, audit).
 
 Scelte applicate:
-- **Scrittura solo della Direzione** con la chiave `configurazione.cataloghi` consentita su **tutte** le sedi dell'azienda: il catalogo è comune alle sedi (HCM-02:1279), quindi è un oggetto di livello azienda e vale D9 c) / DEC-64. Deroga alla colonna «D/Dg» di HCM-08:106-108 come per `PUT T/parameters`: da registrare come estensione di DEC-64.
+- **Scrittura** (DEC-67, al posto della proposta iniziale «solo Direzione»): Direzione o Amministrativo con delega di configurazione, con la chiave `configurazione.cataloghi` consentita su **tutte** le sedi dell'azienda: il catalogo è comune alle sedi (HCM-02:1279), quindi è un oggetto di livello azienda e vale D9 c) / DEC-64. Deroga alla colonna «D/Dg» di HCM-08:106-108 come per `PUT T/parameters`: da registrare come estensione di DEC-64.
 - **Lettura**: Direzione e Amministrativo con ambito su almeno una sede dell'azienda (HCM-08:105 «solo lettura operativa per A senza delega»). Operatore: 403.
 - **Codice immutabile**, ID stabile; rinomina, disattiva e riattiva con `If-Match` = versione; nessuna cancellazione.
 - **Prestazioni a revisioni**: ogni cambio di durata, ruoli o dotazioni crea una nuova `service_revision` immutabile e la rende corrente; le revisioni vecchie restano (nessuna modifica retroattiva).
@@ -65,8 +65,8 @@ Vedi «Esiti».
 ### Residui (non PASS)
 | Residuo | Nota |
 |---|---|
-| Estensione di DEC-64 | La deroga alla colonna «D/Dg» di HCM-08:106-108 (scrittura dei cataloghi solo alla Direzione con mandato pieno) va registrata in `docs/DECISIONI.md` come estensione di DEC-64: non fatto qui (decisione del titolare) |
-| Hub UI-CFG-04 | Pagina «Cataloghi» realizzata in `frontend/src/pagine/Cataloghi.tsx` e `frontend/src/cataloghi/` (Vitest `cataloghi.test.tsx`, 2 percorsi Playwright in `hub.spec.ts`). Bozza d'esempio NON aggiunta (scelta del titolare aperta). Il client non conosce il mandato parziale della Direzione: mostra i pulsanti alla Direzione e passa in sola lettura al primo 403 |
+| Chi scrive i cataloghi | Chiuso con DEC-67 (scelta del titolare del 2026-12-11): scrivono la Direzione e l'Amministrativo con la delega di configurazione, entrambi con la chiave su tutte le sedi. `cataloghi._scrittura_consentita` e i test aggiornati |
+| Hub UI-CFG-04 | Pagina «Cataloghi» realizzata in `frontend/src/pagine/Cataloghi.tsx` e `frontend/src/cataloghi/` (Vitest `cataloghi.test.tsx`, 2 percorsi Playwright in `hub.spec.ts`). Nessuna bozza d'esempio (DEC-67: cataloghi vuoti). `/me` non espone mandato e deleghe: la pagina mostra i pulsanti a Direzione e Amministrativo e passa in sola lettura al primo 403 |
 | Assegnazioni e visite storiche | Le assegnazioni di qualifiche agli operatori (M05) e le visite (M06) non esistono: le dipendenze mostrano solo le prestazioni; «nessuna nuova assegnazione incompatibile» vale per le revisioni di prestazione |
 | `catalog_event.object_id` | Nessuna FK (tre tabelle possibili): coerenza garantita dal servizio nella stessa transazione, non dal database |
 | Limite noto | Come gli altri registri di sola aggiunta: il proprietario (DDL) può disattivare i trigger |

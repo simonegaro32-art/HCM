@@ -163,7 +163,7 @@ export default function PrestazioniScheda({ ctx }: { ctx: ContestoCataloghi }) {
       {stato.tipo === "carico" && <p>Caricamento…</p>}
       {stato.tipo === "errore" && <p role="alert" className="messaggio errore">Errore: {stato.testo}</p>}
       {stato.tipo === "ok" && voci.length === 0 && (
-        <p>{puoScrivere ? "Non c'è ancora nessuna prestazione. Premi «Aggiungi prestazione» per crearne una." : "Non c'è ancora nessuna prestazione. Le aggiunge la Direzione."}</p>
+        <p>{puoScrivere ? "Non c'è ancora nessuna prestazione. Premi «Aggiungi prestazione» per crearne una." : "Non c'è ancora nessuna prestazione. Le aggiunge chi può modificare i cataloghi."}</p>
       )}
       {stato.tipo === "ok" && voci.length > 0 && (
         <table>
