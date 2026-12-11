@@ -1395,8 +1395,30 @@ def create_app(
         operation_id="marchio_logo_leggi",
         responses={
             **ERRORI_MARCHIO_LETTURA,
-            200: {"description": "Il logo (PNG)", "content": {marchio.TIPO_PNG: {"schema": BINARIO}}},
-            304: {"description": "Il client ha gia questa versione del logo (If-None-Match)"},
+            200: {
+                "description": "Il logo (PNG)",
+                "content": {marchio.TIPO_PNG: {"schema": BINARIO}},
+                "headers": {
+                    "ETag": {
+                        "description": "SHA-256 esadecimale del logo, tra virgolette",
+                        "schema": {"type": "string"},
+                    },
+                    "Cache-Control": {
+                        "description": "`private, no-cache`: sempre rivalidato",
+                        "schema": {"type": "string"},
+                    },
+                },
+            },
+            304: {
+                "description": "Il client ha gia questa versione del logo (If-None-Match)",
+                "headers": {
+                    "ETag": {
+                        "description": "SHA-256 esadecimale del logo, tra virgolette",
+                        "schema": {"type": "string"},
+                    },
+                    "Cache-Control": {"description": "`private, no-cache`", "schema": {"type": "string"}},
+                },
+            },
         },
     )
     async def marchio_logo_leggi(
@@ -1413,6 +1435,8 @@ def create_app(
             "ETag": f'"{logo.sha256}"',
             "Cache-Control": "private, no-cache",
             "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cross-Origin-Resource-Policy": "same-origin",
         }
         if logo.png is None:
             return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=intestazioni)
@@ -1448,6 +1472,8 @@ def create_app(
             grezzo = await marchio.leggi_corpo_limitato(request, marchio.MAX_LOGO_BYTE)
         except marchio.LogoNonValido as exc:
             await servizio.rifiuta_logo(sessione, exc.codice)
+        except marchio.RichiestaInterrotta:  # client sparito a meta corpo: 400 fisso, nessuna scrittura
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "richiesta_interrotta") from None
         caricato = await servizio.carica_logo(sessione, grezzo, versione)
         con_etag_numero(response, caricato.version)
         return caricato

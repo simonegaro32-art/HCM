@@ -18,7 +18,7 @@ import uuid
 import zlib
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import psycopg
 import pytest
@@ -284,6 +284,13 @@ def test_logo_intestazioni_etag_304_e_rimozione(amb: Amb, az: Azienda) -> None:
     assert n.status_code == 304 and n.content == b"" and n.headers["etag"] == g.headers["etag"]
     assert amb.client.get(pl, headers={**h, "If-None-Match": f'W/"{sha(dati)}", "altro"'}).status_code == 304
     assert amb.client.get(pl, headers={**h, "If-None-Match": '"altro"'}).status_code == 200
+    assert amb.client.get(pl, headers={**h, "If-None-Match": '"abc*"'}).status_code == 200  # `*` solo intero
+    assert amb.client.get(pl, headers={**h, "If-None-Match": "abc*"}).status_code == 200
+    assert amb.client.get(pl, headers={**h, "If-None-Match": '"altro", *'}).status_code == 304
+    assert g.headers["content-security-policy"] == "default-src 'none'; sandbox"
+    assert g.headers["cross-origin-resource-policy"] == "same-origin"
+    assert n.headers["content-security-policy"] == "default-src 'none'; sandbox"
+    assert n.headers["cross-origin-resource-policy"] == "same-origin"
     # lo stesso logo di nuovo: nessuna scrittura, nessun incremento
     assert logo(amb, az, h, dati, 1).headers["etag"] == '"1"'
     assert azioni(amb, az) == ["logo_caricato"]
@@ -352,6 +359,57 @@ CASI_NON_VALIDI = {
         "logo_danneggiato",
     ),
     "palette_mancante": (_flusso(dati_immagine(4, 4, 8, 3), colore=3), "logo_danneggiato"),
+    "plte_oltre_2_alla_profondita": (
+        FIRMA
+        + ihdr(4, 4, 1, 3)
+        + blocco(b"PLTE", bytes(9))
+        + blocco(b"IDAT", dati_immagine(4, 4, 1, 3))
+        + blocco(b"IEND"),
+        "logo_danneggiato",
+    ),
+    "trns_colore_3_piu_lungo_della_palette": (
+        FIRMA
+        + ihdr(4, 4, 8, 3)
+        + blocco(b"PLTE", bytes(6))
+        + blocco(b"tRNS", b"\xff\x80\x00")
+        + blocco(b"IDAT", dati_immagine(4, 4, 8, 3))
+        + blocco(b"IEND"),
+        "logo_danneggiato",
+    ),
+    "trns_colore_3_vuoto": (
+        FIRMA
+        + ihdr(4, 4, 8, 3)
+        + blocco(b"PLTE", bytes(6))
+        + blocco(b"tRNS", b"")
+        + blocco(b"IDAT", dati_immagine(4, 4, 8, 3))
+        + blocco(b"IEND"),
+        "logo_danneggiato",
+    ),
+    "trns_colore_4": (
+        FIRMA
+        + ihdr(4, 4, 8, 4)
+        + blocco(b"tRNS", b"\x00\x01")
+        + blocco(b"IDAT", dati_immagine(4, 4, 8, 4))
+        + blocco(b"IEND"),
+        "logo_danneggiato",
+    ),
+    "trns_colore_6": (
+        FIRMA
+        + ihdr(4, 4, 8, 6)
+        + blocco(b"tRNS", b"\x00\x01")
+        + blocco(b"IDAT", dati_immagine(4, 4, 8, 6))
+        + blocco(b"IEND"),
+        "logo_danneggiato",
+    ),
+    "byte_dopo_la_fine_dello_stream_zlib": (_flusso(dati_immagine(4, 4) + b"x"), "logo_danneggiato"),
+    "lunghezza_blocco_oltre_2_alla_31": (
+        FIRMA + ihdr(4, 4) + struct.pack(">I", 0x80000000) + b"IDAT" + bytes(16) + blocco(b"IEND"),
+        "logo_danneggiato",
+    ),
+    "tipo_di_blocco_non_alfabetico": (
+        FIRMA + ihdr(4, 4) + blocco(b"ID4T", b"x") + _idat() + blocco(b"IEND"),
+        "logo_danneggiato",
+    ),
     "flusso_non_zlib": (_flusso(b"non e un flusso zlib"), "logo_danneggiato"),
     "flusso_corto": (_flusso(zlib.compress(b"\x00" * 10)), "logo_danneggiato"),
     "flusso_lungo": (_flusso(zlib.compress(b"\x00" * 100000), 4, 4), "logo_danneggiato"),
@@ -425,6 +483,43 @@ def test_il_limite_vale_prima_di_leggere_tutto_il_corpo_anche_senza_content_leng
     )  # senza Content-Length: trasferimento a blocchi
     assert r.status_code == 422 and r.json()["field_errors"][0]["code"] == "logo_troppo_grande"
     assert righe_marchio(amb, az) == (0, 0)
+
+
+def test_content_length_piu_piccola_del_corpo_reale_non_aggira_il_limite(amb: Amb, az: Azienda) -> None:
+    _, h = amb.utente(az, D, [az.s1, az.s2])
+    grande = b"\x00" * (marchio.MAX_LOGO_BYTE + 1000)
+    r = logo(amb, az, h, grande, 0, **{"Content-Length": "10"})
+    assert r.status_code == 422 and r.json()["field_errors"][0]["code"] == "logo_troppo_grande"
+    assert righe_marchio(amb, az) == (0, 0)
+
+
+def test_client_disconnesso_durante_il_corpo_400_fisso_senza_scritture(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, h = amb.utente(az, D, [az.s1, az.s2])
+
+    async def interrotto(request: Any, massimo: int) -> bytes:
+        raise marchio.RichiestaInterrotta
+
+    monkeypatch.setattr(marchio, "leggi_corpo_limitato", interrotto)
+    r = logo(amb, az, h, png(2, 2), 0)
+    assert r.status_code == 400 and r.json()["code"] == "errore_http"  # corpo generico, nessun dettaglio
+    assert righe_marchio(amb, az) == (0, 0)
+    assert amb.eventi(az, "marchio.") == []
+
+
+def test_lettura_del_corpo_con_client_disconnesso_non_e_un_errore_interno() -> None:
+    from starlette.requests import ClientDisconnect
+
+    class Finta:
+        headers: ClassVar[dict[str, str]] = {}
+
+        async def stream(self) -> AsyncIterator[bytes]:
+            yield b"x"
+            raise ClientDisconnect
+
+    with pytest.raises(marchio.RichiestaInterrotta):
+        asyncio.run(marchio.leggi_corpo_limitato(Finta(), 4096))  # type: ignore[arg-type]
 
 
 def test_lettura_del_corpo_si_ferma_al_limite_senza_consumare_il_resto() -> None:

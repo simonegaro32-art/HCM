@@ -7588,6 +7588,8 @@ export interface operations {
             /** @description Il logo (PNG) */
             200: {
                 headers: {
+                    /** @description `private, no-cache`: sempre rivalidato */
+                    "Cache-Control"?: string;
                     /** @description Impronta SHA-256 del logo */
                     ETag?: string;
                     [name: string]: unknown;
@@ -7599,6 +7601,10 @@ export interface operations {
             /** @description Il client ha gia questa versione del logo (If-None-Match) */
             304: {
                 headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description SHA-256 esadecimale del logo, tra virgolette */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content?: never;

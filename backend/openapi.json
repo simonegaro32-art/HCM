@@ -10974,6 +10974,12 @@
             },
             "description": "Il logo (PNG)",
             "headers": {
+              "Cache-Control": {
+                "description": "`private, no-cache`: sempre rivalidato",
+                "schema": {
+                  "type": "string"
+                }
+              },
               "ETag": {
                 "description": "Impronta SHA-256 del logo",
                 "schema": {
@@ -10983,7 +10989,21 @@
             }
           },
           "304": {
-            "description": "Il client ha gia questa versione del logo (If-None-Match)"
+            "description": "Il client ha gia questa versione del logo (If-None-Match)",
+            "headers": {
+              "Cache-Control": {
+                "description": "`private, no-cache`",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "SHA-256 esadecimale del logo, tra virgolette",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "content": {

@@ -7,9 +7,9 @@ T/branding`, HCM-07 DAT-007; DEC-67 (logo SOLO PNG, nome mostrato modificabile);
 - LETTURA (nome, logo): ogni account attivo dell'azienda con ambito su almeno una sede (Direzione,
   Amministrativo, Operatore): servono all'intestazione dell'hub e dell'app.
 - SCRITTURA (nome, carica, togli): Direzione, o Amministrativo con la delega di configurazione, con la chiave
-  consentita su TUTTE le sedi (`cataloghi.scrittura_azienda_consentita`, come i cataloghi). La regola e in
-  attesa di conferma del titolare: per restringerla alla sola Direzione basta cambiare
-  `_scrittura_consentita`.
+  consentita su TUTTE le sedi (`cataloghi.scrittura_azienda_consentita`, come i cataloghi). Confermata dal
+  titolare il 2026-12-11 (scheda «Chi puo cambiare logo e nome dell'azienda?», scelta «Come i cataloghi»,
+  DEC-67 punto 3).
 
 Nome mostrato: stessa normalizzazione delle etichette dei cataloghi (NFKC, niente caratteri di controllo,
 1-120 caratteri CONTROLLATI DOPO la normalizzazione); `null` torna al nome di registro dell'azienda.
@@ -40,6 +40,7 @@ from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from starlette.requests import ClientDisconnect
 
 from hcm_backend import account, audit, cataloghi, contesto, identita
 from hcm_backend.realtime import Sessione
@@ -75,6 +76,11 @@ _TIPI_COLORE: dict[int, tuple[int, frozenset[int]]] = {
     6: (4, frozenset({8, 16})),
 }
 _ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+
+
+class RichiestaInterrotta(Exception):
+    """Il client ha chiuso la connessione prima della fine del corpo: la rotta risponde 400
+    `richiesta_interrotta` (codice fisso, nessun audit, nessuna scrittura: file mai validato)."""
 
 
 class LogoNonValido(Exception):
@@ -136,6 +142,7 @@ def pulisci_png(dati: bytes) -> bytes:
     conservati: list[bytes] = []
     idat: list[bytes] = []
     plte = trns = chiuso = False
+    voci_plte = 0
     primo = True
     precedente = b""
     while pos < fine:
@@ -197,10 +204,16 @@ def pulisci_png(dati: bytes) -> bytes:
             ):
                 raise LogoNonValido(E_DANNEGGIATO)
             plte = True
+            voci_plte = voci
             conservati.append(blocco)
         elif tipo == b"tRNS":
             attesa = {0: 2, 2: 6}.get(colore)
-            valido = lunghezza == attesa if attesa is not None else colore == 3 and plte and lunghezza >= 1
+            # colore 3: da 1 a tante voci quante la PLTE; colori 4 e 6: il blocco e vietato
+            valido = (
+                lunghezza == attesa
+                if attesa is not None
+                else colore == 3 and plte and 1 <= lunghezza <= voci_plte
+            )
             if trns or idat or not valido:
                 raise LogoNonValido(E_DANNEGGIATO)
             trns = True
@@ -226,7 +239,11 @@ def etag_corrisponde(intestazione: str | None, impronta: str) -> bool:
     if not intestazione:
         return False
     candidati = {c.strip().removeprefix("W/").strip('"') for c in intestazione.split(",")}
-    return "*" in intestazione.strip() or impronta in candidati
+    return (
+        intestazione.strip() == "*"
+        or "*" in {c.strip() for c in intestazione.split(",")}
+        or impronta in candidati
+    )
 
 
 async def leggi_corpo_limitato(request: Request, massimo: int) -> bytes:
@@ -237,11 +254,14 @@ async def leggi_corpo_limitato(request: Request, massimo: int) -> bytes:
         raise LogoNonValido(E_TROPPO_GRANDE)
     pezzi: list[bytes] = []
     totale = 0
-    async for pezzo in request.stream():
-        totale += len(pezzo)
-        if totale > massimo:
-            raise LogoNonValido(E_TROPPO_GRANDE)
-        pezzi.append(pezzo)
+    try:
+        async for pezzo in request.stream():
+            totale += len(pezzo)
+            if totale > massimo:
+                raise LogoNonValido(E_TROPPO_GRANDE)
+            pezzi.append(pezzo)
+    except ClientDisconnect as exc:  # il client ha chiuso a meta: nessun file, nessuna scrittura
+        raise RichiestaInterrotta from exc
     return b"".join(pezzi)
 
 
@@ -298,8 +318,10 @@ _AGGIORNA_NOME = text("UPDATE tenant_branding SET display_name = :nome, updated_
 _AGGIORNA_LOGO = text(
     "UPDATE tenant_branding SET logo_png = :png, logo_sha256 = :hash, updated_by = :a WHERE tenant_id = :t"
 )
-_HASH_LOGO = text("SELECT encode(logo_sha256, 'hex') FROM tenant_branding WHERE tenant_id = :t")
-_BYTE_LOGO = text("SELECT logo_png FROM tenant_branding WHERE tenant_id = :t AND logo_png IS NOT NULL")
+_LOGO = text(
+    "SELECT encode(logo_sha256, 'hex'), logo_png FROM tenant_branding "
+    "WHERE tenant_id = :t AND logo_png IS NOT NULL AND logo_sha256 IS NOT NULL"
+)
 _EVENTO = text(
     "INSERT INTO tenant_branding_event (tenant_id, action, actor_account_id, name_before, name_after, "
     "logo_sha256) VALUES (:t, :azione, :a, :prima, :dopo, :hash)"
@@ -328,9 +350,8 @@ class ServizioMarchio:
 
     @staticmethod
     def _scrittura_consentita(attore: identita.Attore) -> None:
-        """Chi puo scrivere (in attesa di conferma del titolare): Direzione, o Amministrativo con la delega
-        di configurazione, con la chiave su TUTTE le sedi, come i cataloghi (DEC-67). Per restringere alla
-        sola Direzione: rifiutare qui `attore.ruolo != identita.DIREZIONE`."""
+        """Chi puo scrivere: Direzione, o Amministrativo con la delega di configurazione, con la chiave su
+        TUTTE le sedi, come i cataloghi (DEC-67 punto 3, scelta «Come i cataloghi» del 2026-12-11)."""
         cataloghi.scrittura_azienda_consentita(attore, CH_MARCHIO)
 
     async def _marchio(self, conn: AsyncConnection, tenant: uuid.UUID, blocco: bool = False) -> Marchio:
@@ -389,15 +410,13 @@ class ServizioMarchio:
         ):
             attore = await self._attore(conn, sessione)
             self._lettura_consentita(attore)
-            hash_hex = (await conn.execute(_HASH_LOGO, {"t": attore.tenant_id})).scalar_one_or_none()
-            if hash_hex is None:
+            riga = (
+                await conn.execute(_LOGO, {"t": attore.tenant_id})
+            ).one_or_none()  # hash e byte: una lettura
+            if riga is None:
                 return None
-            if noto(hash_hex):
-                return Logo(hash_hex, None)
-            png = (await conn.execute(_BYTE_LOGO, {"t": attore.tenant_id})).scalar_one_or_none()
-            if png is None:
-                return None
-            return Logo(hash_hex, bytes(png))
+            hash_hex, png = riga
+            return Logo(hash_hex, None if noto(hash_hex) else bytes(png))
 
     async def modifica_nome(self, sessione: Sessione, dati: ModificaNome, versione: int) -> Marchio:
         async with (
