@@ -883,6 +883,9 @@ approvazione = "W-ARC-003, delega del titolare DEC-20"
 eccezione_scorecard = "Scorecard 3.7 (2026-12-02): solo test, non entra nella SPA; provenienza SLSA verificata; alternativa: test con react-dom senza libreria"
 
 # --- App Android (W-ARC-004): Expo SDK 58, React Native 0.88 ---
+# 2026-12-11: Expo 58.1.2 (P9 di M04). mobile/package.json impone con "overrides" minimatch 11.0.12 alla sola
+# @expo/fingerprint (dipendenza di build, non nell'APK): nessuna 10.x corregge GHSA-g3hv-75wg-m249 e GHSA-c859-jr93-m5j4;
+# provato `expo-fingerprint fingerprint:generate` con la 11.x. Da togliere quando Expo dichiara minimatch >= 11.0.8.
 
 [[pacchetto]]
 nome = "react"
@@ -892,14 +895,14 @@ repository = "github.com/react/react"
 firmata = true
 licenza = "MIT"
 ambito = "runtime"
-funzione = "React per l'app Android: versione esatta richiesta dal renderer di react-native 0.88.1"
+funzione = "React per l'app Android: versione esatta richiesta dal renderer di react-native 0.88.2"
 alternative = "nessuna: vincolata da react-native"
 approvazione = "W-ARC-004, delega del titolare DEC-20"
 eccezione_scorecard = "Repository non incluso nella scansione settimanale di Scorecard (spostato da facebook/react); provenienza SLSA verificata; richiesta dalla baseline (REQ-ARC-004)"
 
 [[pacchetto]]
 nome = "react-native"
-versione = "0.88.1"
+versione = "0.88.2"
 ecosistema = "npm"
 repository = "github.com/react/react-native"
 firmata = true
@@ -912,7 +915,7 @@ eccezione_scorecard = "Repository non incluso nella scansione settimanale di Sco
 
 [[pacchetto]]
 nome = "expo"
-versione = "58.0.25"
+versione = "58.1.2"
 ecosistema = "npm"
 repository = "github.com/expo/expo"
 firmata = true
@@ -924,7 +927,7 @@ approvazione = "W-ARC-004, delega del titolare DEC-20"
 
 [[pacchetto]]
 nome = "expo-sqlite"
-versione = "58.0.17"
+versione = "58.0.18"
 ecosistema = "npm"
 repository = "github.com/expo/expo"
 firmata = true
@@ -936,7 +939,7 @@ approvazione = "W-ARC-004, delega del titolare DEC-20"
 
 [[pacchetto]]
 nome = "expo-secure-store"
-versione = "58.0.3"
+versione = "58.0.4"
 ecosistema = "npm"
 repository = "github.com/expo/expo"
 firmata = true
@@ -948,7 +951,7 @@ approvazione = "W-ARC-004, delega del titolare DEC-20"
 
 [[pacchetto]]
 nome = "expo-crypto"
-versione = "58.0.8"
+versione = "58.0.9"
 ecosistema = "npm"
 repository = "github.com/expo/expo"
 firmata = true
@@ -972,7 +975,7 @@ approvazione = "DEC-45, W-SEC-007 parte app"
 
 [[pacchetto]]
 nome = "expo-network"
-versione = "58.0.5"
+versione = "58.0.6"
 ecosistema = "npm"
 repository = "github.com/expo/expo"
 firmata = true
@@ -984,7 +987,7 @@ approvazione = "W-ARC-004, delega del titolare DEC-20"
 
 [[pacchetto]]
 nome = "expo-status-bar"
-versione = "58.0.5"
+versione = "58.0.6"
 ecosistema = "npm"
 repository = "github.com/expo/expo"
 firmata = true
@@ -996,7 +999,7 @@ approvazione = "W-ARC-004, delega del titolare DEC-20"
 
 [[pacchetto]]
 nome = "expo-template-bare-minimum"
-versione = "58.0.34"
+versione = "58.0.38"
 ecosistema = "npm"
 repository = "github.com/expo/expo"
 firmata = true
@@ -1008,7 +1011,7 @@ approvazione = "W-ARC-004, delega del titolare DEC-20"
 
 [[pacchetto]]
 nome = "react-native-screens"
-versione = "4.30.1"
+versione = "4.31.0"
 ecosistema = "npm"
 repository = "github.com/software-mansion/react-native-screens"
 firmata = true

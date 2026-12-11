@@ -83,6 +83,6 @@ def test_audit_illeggibile_fallisce_chiuso(tmp_path):
 
 def test_registro_del_repository_valido():
     reg = cna.tomllib.loads(cna.REGISTRO.read_text(encoding="utf-8"))
-    for e in reg["eccezione"]:
+    for e in reg.get("eccezione", []):  # registro vuoto ammesso (nessuna eccezione attiva)
         assert dt.date.fromisoformat(e["scadenza"]) - dt.date.fromisoformat(e["registrata"]) <= cna.DURATA_MASSIMA
         assert e["progetto"] == "mobile"  # l'hub web non ha eccezioni
