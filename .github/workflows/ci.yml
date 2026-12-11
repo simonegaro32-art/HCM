@@ -312,7 +312,18 @@ jobs:
       - name: Firme del registro npm di ogni pacchetto installato
         if: steps.changed.outputs.run == 'true'
         working-directory: mobile
-        run: npm audit signatures
+        # Fino a 3 tentativi SOLO per EMISSINGSIGNATUREKEY: il registro a volte risponde con attestazioni vecchie
+        # dei pacchetti pubblicati di recente (scelta del titolare del 2026-12-11, DEC-68). Ogni altro errore
+        # (firma o attestazione non valida) fa fallire subito: nessun controllo viene saltato.
+        run: |
+          set -o pipefail
+          for tentativo in 1 2 3; do
+            if npm audit signatures 2>&1 | tee /tmp/firme.log; then exit 0; fi
+            if ! grep -q EMISSINGSIGNATUREKEY /tmp/firme.log; then exit 1; fi
+            echo "Tentativo $tentativo: EMISSINGSIGNATUREKEY, nuovo tentativo tra 30 secondi"
+            sleep 30
+          done
+          exit 1
       - name: Licenze di ogni pacchetto npm
         if: steps.changed.outputs.run == 'true'
         run: python3 scripts/check_npm_licenses.py mobile
