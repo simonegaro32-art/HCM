@@ -11,6 +11,8 @@ import { GestoreAccesso, type Identita, type StatoSessione } from "./auth/gestor
 import type { VistaTitolo } from "./auth/titolo-offline-pura";
 import { URL_API } from "./config";
 import { apriDatabase, type DatabaseAperto } from "./db/database";
+import { ArchivioMarchioSqlite } from "./marchio/archivio-sqlite";
+import { aggiornaMarchio, reteMarchioHttp, type MarchioLocale } from "./marchio/marchio-pura";
 import { ArchivioOperazioneSqlite, ArchivioSqlite } from "./sync/archivio-sqlite";
 import { Coda, type Porta } from "./sync/coda";
 
@@ -41,6 +43,8 @@ export type StatoApp =
       readonly biometriaAttiva: boolean;
       /** Titolo offline dell'account (W-OFF-003): solo informativo, il blocco è di W-OFF-001. */
       readonly titolo: VistaTitolo;
+      /** Logo e nome dell'azienda (W-CFG-005): copia locale, aggiornata dal server; `null` finché non c'è nulla da mostrare. */
+      readonly marchio: MarchioLocale | null;
     };
 
 export interface AzioniSessione {
@@ -76,6 +80,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
           contaTenute: async () => contaVociTenute(new ArchivioSqlite((await ottieniDb()).db)),
           cancellaDati: async (ambito) => {
             await new ArchivioOperazioneSqlite((await ottieniDb()).db).rimuoviTutte();
+            await new ArchivioMarchioSqlite((await ottieniDb()).db).cancellaTutto(); // logo e nome dell'azienda
             // Tutti gli account del telefono (indice persistente), non solo il corrente; e, per le installazioni
             // scritte prima dell'indice, anche le chiavi dell'account corrente.
             await cancellaTitoliERevoche();
@@ -142,6 +147,36 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
   }, [gestore]);
 
   const identita = sessione.fase === "attiva" ? sessione.identita : null;
+  // Marchio dell'azienda (W-CFG-005): prima la copia locale (subito, anche offline), poi il server. Un errore non disturba.
+  const [marchio, setMarchio] = useState<{ tenantId: string; valore: MarchioLocale | null } | null>(null);
+  const tenantAttivo = identita?.tenantId ?? null;
+  const verificataAttiva = sessione.fase === "attiva" && sessione.verificata;
+  useEffect(() => {
+    if (db === null || tenantAttivo === null) {
+      setMarchio(null);
+      return;
+    }
+    let attivo = true;
+    const archivio = new ArchivioMarchioSqlite(db.db);
+    void archivio.leggi(tenantAttivo).then(
+      (l) => { if (attivo) setMarchio((m) => (m?.valore ? m : { tenantId: tenantAttivo, valore: l })); },
+      () => undefined,
+    );
+    void aggiornaMarchio(tenantAttivo, archivio, reteMarchioHttp(URL_API, gestore.sessione.fetch)).then(
+      (v) => { if (attivo) setMarchio({ tenantId: tenantAttivo, valore: v }); },
+      () => undefined,
+    );
+    return () => { attivo = false; };
+    // Si rilegge quando la sessione viene confermata dal server (rete tornata) o cambia l'azienda.
+  }, [db, gestore, tenantAttivo, verificataAttiva]);
+
+  // Uscita o sessione chiusa: la copia locale del marchio si cancella (come gli altri dati dell'azienda).
+  const fase = sessione.fase;
+  useEffect(() => {
+    if (db === null || (fase !== "accesso" && fase !== "wipe")) return;
+    void new ArchivioMarchioSqlite(db.db).cancellaTutto().catch(() => undefined);
+  }, [db, fase]);
+
   const coda = useMemo(
     () =>
       db !== null && identita !== null
@@ -168,6 +203,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
             verificata: sessione.verificata,
             biometriaAttiva: sessione.biometriaAttiva,
             titolo: gestore.titolo,
+            marchio: marchio !== null && marchio.tenantId === sessione.identita.tenantId ? marchio.valore : null,
           }
         : { fase: "avvio" };
   } else stato = sessione;

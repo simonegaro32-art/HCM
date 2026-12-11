@@ -23,6 +23,7 @@ import {
   type ArchivioFlagWipe,
   type FlagWipe,
 } from "../src/auth/wipe-pura";
+import { ArchivioMarchioMemoria, type ArchivioMarchio } from "../src/marchio/marchio-pura";
 import { ArchivioMemoria, type Voce } from "../src/sync/coda";
 import { ArchivioOperazioneMemoria } from "../src/sync/operazione-aperta";
 
@@ -129,7 +130,7 @@ const nuovoS = () => ({
   attese: [] as number[],
 });
 
-function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }, opzioni: { conBlocco?: boolean } = {}) {
+function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }, opzioni: { conBlocco?: boolean; marchio?: ArchivioMarchio } = {}) {
   const s = prev?.s ?? nuovoS();
   let nAck = 0;
   const impl = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -205,6 +206,7 @@ function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }, opzioni:
       },
       cancellaDati: async (i) => {
         await p.operazioni.rimuoviTutte();
+        await opzioni.marchio?.cancellaTutto(); // come in stato.tsx: logo e nome dell'azienda (W-CFG-005)
         if (i !== null) {
           await p.titoli.cancella(i);
           await p.rev.cancella(i);
@@ -272,6 +274,16 @@ describe("wipe: esecuzione (DEC-44)", () => {
 
     x.g.chiudiWipe();
     expect(x.g.corrente).toMatchObject({ fase: "accesso", passo: "credenziali" });
+  });
+
+  it("il wipe cancella anche la copia locale di logo e nome dell'azienda (W-CFG-005)", async () => {
+    const marchio = new ArchivioMarchioMemoria();
+    await marchio.salva(IDENT.tenantId, { nome: "Casa Serena", hash: "abc", logoBase64: "iVBORw0K" });
+    await marchio.salva("t-2", { nome: "Altra", hash: null, logoBase64: null });
+    const x = setup(undefined, { marchio });
+    await x.g.avvia();
+    expect(vista(x.g)).toMatchObject({ passo: "concluso", confermato: true });
+    expect(marchio.righe.size).toBe(0);
   });
 
   it("parziale: le voci non inviate restano cifrate, da_verificare, con dati intatti; ack con il numero", async () => {

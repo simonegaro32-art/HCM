@@ -30,7 +30,7 @@ Rischi: file malevolo caricato come logo (controllo stretto, blocchi accessori t
 
 ## W-CFG-005 — evidenze e residui
 
-Stato: **IN_PROGRESS** (parte server fatta; restano la pagina dell'hub e l'intestazione dell'app, righe 4 e 5 del piano). Verifica: **NOT_RUN** finché la CI non è verde e la revisione DEC-26 non è eseguita. Commit sul branch locale `wip/w-cfg-005`.
+Stato: **IN_REVIEW** (parte server, hub e app fatti, righe 1-5 del piano; prove locali sotto). Verifica: **NOT_RUN** finché la CI non è verde e la revisione DEC-26 non è eseguita; Android su emulatore e su telefono fisico: **NOT_RUN**. Commit sul branch locale `wip/w-cfg-005`.
 
 ### Come è fatto (parte server)
 - Migrazione `0029_marchio_azienda`: `tenant_branding` (PK `tenant_id`, `display_name` NULL = nome di registro, `logo_png` bytea NULL, `logo_sha256` bytea NULL, `version` incrementata dal trigger `tenant_branding_invarianti` che aggiorna anche `updated_at` col `clock_timestamp()` del database e vieta di cambiare `tenant_id` e `created_at`, `updated_by` con FK composta verso `account`). CHECK: nome 1-120; logo e hash presenti insieme, firma PNG, 8-262144 byte, `logo_sha256 = sha256(logo_png)` ricalcolato dal database. `tenant_branding_event` di sola aggiunta (trigger contro UPDATE, DELETE, TRUNCATE, 55000): azioni `nome_cambiato` (nome prima e dopo, NULL = registro, diversi), `logo_caricato` (hash), `logo_tolto`, attore (FK composta), `created_at` dal database, CHECK coerenti con l'azione. Entrambe: RLS ENABLE + FORCE e una policy con USING e WITH CHECK su `tenant_id`. Privilegi: runtime SELECT su `tenant_branding`, INSERT a colonne (mai `version`, `updated_at`, `created_at`), UPDATE a colonne solo di nome, logo, hash, `updated_by`; sugli eventi solo INSERT a colonne (nessun SELECT: il runtime non li legge). Nessun privilegio agli altri ruoli. Nessun dato iniziale: la riga nasce alla prima scrittura e senza riga si mostra il nome di registro.
@@ -80,15 +80,29 @@ Vedi «Esiti».
 | Residuo | Nota |
 |---|---|
 | Dove si salva il logo e chi lo legge | **In attesa della scelta del titolare** (non registrata in DECISIONI): (a) logo in `tenant_branding` invece di `tenant.logo_object_id` / API-020 di HCM-07; (b) lettura per D, A e O. Applicato il piano; se cambia, tocca migrazione 0029 e `_lettura_consentita` |
-| Hub e app (righe 4 e 5 del piano) | Non fatti: intestazione con logo e nome, pagina «Logo e nome», copia locale offline nell'app. L'API è pronta e i tipi in `packages/api-types/schema.d.ts` sono rigenerati |
+| Hub e app (righe 4 e 5 del piano) | Fatti, vedi «Hub (riga 4)» e «App Android (riga 5)». Residui sotto |
 | Limiti TBD-23 | 256 KB e 1024x1024 px provvisori (`marchio.MAX_LOGO_BYTE`, `MAX_LATO_PX`; il CHECK del database ripete i 256 KB) |
 | Colore | I blocchi di profilo colore sono tolti (scelta 7) |
 | Limite noto | Come gli altri registri di sola aggiunta: il proprietario (DDL) può disattivare i trigger |
 | Revisione indipendente DEC-26 | Da eseguire (migrazione, permessi, file caricati) |
 | Grafo graphify | `graphify-out/` assente nel worktree: non aggiornato |
-| `npm run verifica-tipi` e test del frontend | Non eseguiti (nessuna modifica al frontend; `schema.d.ts` generato con `npm run genera-tipi`) |
+| App Android | **NOT_RUN** su emulatore e su telefono fisico: dopo l'accesso, intestazione con logo, uso offline, scala font 1,3 e 2,0, bersagli 48 dp, wipe e uscita sul DB cifrato vero (la tabella `marchio_azienda` e l'archivio sono provati solo con SQLite di Node, non con SQLCipher) |
+| Hub: audit | Contrasto AA, navigazione da tastiera e focus della pagina non misurati con strumento (UX-TBD-12); provate nel browser solo le prove elencate in «Esiti» |
+| Libreria | Nessuna libreria nuova (base64 scritto a mano; immagine come data URI) |
+
+### Hub (riga 4)
+- Intestazione (`frontend/src/App.tsx`): dopo l'accesso si legge `GET T/branding`; nella voce «Azienda» compaiono il logo (se c'è) e il nome mostrato, accanto al marchio «HCM Hub». Il logo si scarica con il client autenticato (`GET T/branding/logo`, `parseAs: blob`; la rivalidazione con ETag la fa la cache del browser, la rotta risponde `private, no-cache`) e si mostra con un object URL, rifatto solo quando cambia l'impronta e revocato al cambio e allo smontaggio (`marchio/useLogo.ts`). Altezza fissa 2 rem, larghezza massima 8 rem, fondo `--colore-superficie` per i PNG trasparenti, testo alternativo «Logo di <nome>», nessun colore per azienda (token esistenti). Senza logo, o con errore di caricamento, solo il nome, senza messaggi; se il marchio non si legge resta il nome di registro del profilo.
+- Pagina «Logo e nome» (`pagine/Marchio.tsx`, voce nell'intestazione per Direzione e Amministrativo, accanto a «Cataloghi»; pezzo separato del bundle): nome mostrato (vuoto = nome di registro), anteprima, caricamento PNG con controllo locale (tipo e 256 KB, solo un aiuto), rimozione con conferma, `If-Match` = versione letta. 412 e 428: ricarica e avviso; 422: testi italiani per `logo_non_png`, `logo_danneggiato`, `logo_troppo_grande`, `logo_dimensioni`; 403: sola lettura (pulsanti nascosti) al primo rifiuto; 401: torna all'accesso. Nessun «salvato» prima della risposta; dopo ogni cambio l'intestazione si aggiorna subito. Il corpo del PUT è l'`ArrayBuffer` del file (al massimo 256 KB) con `Content-Type: image/png`.
+- Modifica a un file esistente: in `src/cataloghi/api.ts` esportati `classifica`, `prova` e `Risposta` (nessun cambio di comportamento) per riusare la stessa classificazione degli esiti.
+
+### App Android (riga 5)
+- Logica pura `mobile/src/marchio/marchio-pura.ts`: `aggiornaMarchio` legge `GET T/branding` e, solo se l'impronta è nuova o manca l'immagine locale, `GET T/branding/logo`; senza rete o con risposta inattesa resta la copia locale; se l'impronta è nuova e il download fallisce (o non è un PNG) si salva il solo nome. Copia locale nel DB cifrato già esistente: migrazione 5 `marchio_azienda` (una riga per azienda: nome, impronta, PNG in base64, data), `ArchivioMarchioSqlite`. Nessun file nel filesystem, nessuna libreria nuova.
+- Cablaggio in `stato.tsx`: dopo l'accesso prima si mostra la copia locale, poi il server (di nuovo quando la sessione viene verificata); la copia si cancella nel `cancellaDati` del wipe e quando la sessione passa ad `accesso` (uscita, sessione scaduta) o `wipe`. Intestazione (`schermate/IntestazioneAzienda.tsx`) come titolo di Home e a destra nell'intestazione della Coda; logo 40 dp × 96 dp max, nome fino a 2 righe, 16 sp, solo token esistenti, nome del prodotto «HCM» se non c'è nulla.
+- Test modificati in modo additivo: `revoca.test.ts` (`MIGRAZIONI` ora ha 5 voci), `wipe.test.ts` (opzione `marchio` in `setup` e un test nuovo).
 
 ## Esiti
+
+Hub (`frontend/`) e app (`mobile/`), locale, `npm ci --ignore-scripts`: `verifica-tipi` PASS in entrambi; Vitest hub 181 PASS su 181 (19 nuovi in `marchio.test.tsx`), `npm run build` PASS, Playwright (Chrome di sistema) 8 PASS su 8 (2 nuovi: due aziende con loghi diversi, sola lettura a 403); Vitest app 218 PASS su 218 (nuovi: `marchio.test.ts` e un test in `wipe.test.ts`). Android: NOT_RUN.
 
 Prove locali (PostgreSQL usa e getta, senza RabbitMQ), non sostituiscono la CI:
 

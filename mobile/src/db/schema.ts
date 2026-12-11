@@ -46,4 +46,13 @@ export const MIGRAZIONI: readonly string[] = [
    ALTER TABLE coda_sync_nuova RENAME TO coda_sync;
    CREATE INDEX coda_sync_ordine ON coda_sync (creata, id);
    CREATE INDEX coda_sync_account ON coda_sync (tenant_id, account_id, creata, id);`,
+  // Migrazione 5 (W-CFG-005): copia locale di nome e logo dell'azienda per l'uso offline (una riga per azienda;
+  // nessun legame con l'account: è dell'azienda). Il logo è un PNG di al massimo 256 KB, in base64.
+  `CREATE TABLE marchio_azienda (
+     tenant_id TEXT PRIMARY KEY NOT NULL,
+     nome TEXT NOT NULL,
+     hash TEXT,
+     logo_base64 TEXT,
+     aggiornato INTEGER NOT NULL
+   );`,
 ];
