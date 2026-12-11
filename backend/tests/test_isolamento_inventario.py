@@ -42,6 +42,8 @@ ATTESE = {
     "service_role_requirement",
     "service_equipment_requirement",
     "catalog_event",
+    "tenant_branding",  # W-CFG-005 (0029)
+    "tenant_branding_event",
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",

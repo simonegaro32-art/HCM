@@ -532,6 +532,7 @@ CORPI_FISSI: dict[str, dict[str, Any]] = {  # corpi con vincoli che lo schema Op
     "dotazioni_modifica": {"active": False},
     "prestazioni_crea": {"code": "N1", "name": "Nuova", "revision": {"duration_s": 60}},
     "prestazioni_modifica": {"active": False},
+    "marchio_modifica": {"display_name": "Nuovo nome"},  # W-CFG-005
     "me_email_verification_start": {"email": "mario@esempio.test", "current_password": "x"},
 }  # fmt: skip
 
@@ -619,6 +620,9 @@ def test_sessione_limitata_ammette_solo_rinnovo_handshake_conferma_e_logout(amb_
                 kw: dict[str, Any] = {}
                 if op["operationId"] in CORPI_FISSI:
                     kw["json"] = CORPI_FISSI[op["operationId"]]
+                elif "requestBody" in op and "application/json" not in op["requestBody"]["content"]:
+                    kw["content"] = b"x"  # W-CFG-005: corpo grezzo (logo PNG), non JSON
+                    intest["Content-Type"] = next(iter(op["requestBody"]["content"]))
                 elif "requestBody" in op:
                     kw["json"] = _valore(spec, op["requestBody"]["content"]["application/json"]["schema"])
                 r = amb.client.request(metodo.upper(), url, headers=intest, **kw)

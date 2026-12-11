@@ -691,7 +691,7 @@ def test_downgrade_rifiuta_con_marcatori_poi_toglie_tutto_e_la_risalita_riporta_
     with pytest.raises(Exception, match="downgrade 0023 rifiutato"):
         migrate.run(schema, "downgrade", "0022")
     with come(schema, a.id) as c:  # nessuna modifica: versione, marcatore e account intatti
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0028",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0029",)
         assert c.execute("SELECT count(*) FROM deletion_reconciliation_marker").fetchone() == (1,)
         assert c.execute("SELECT privacy_state FROM account WHERE id = %s", (o,)).fetchone() == (
             "anonimizzato",
@@ -721,6 +721,6 @@ def test_downgrade_rifiuta_con_marcatori_poi_toglie_tutto_e_la_risalita_riporta_
         ).fetchone() == ("session_invarianti",)
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0028",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0029",)
         assert c.execute("SELECT privacy_state FROM account WHERE id = %s", (o,)).fetchone() == ("normale",)
     applica(app_dsn, a, d, o)  # lo stato privacy e i vincoli sono tornati

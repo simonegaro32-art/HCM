@@ -118,7 +118,7 @@ def test_downgrade_fallisce_esplicito_con_righe_duplicate_poi_riesce(
     with pytest.raises(Exception, match="downgrade 0019 impossibile"):
         migrate.run(schema, "downgrade", "0018")
     with come(schema) as c:  # nulla e cambiato
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0028",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0029",)
         assert c.execute("SELECT 1 FROM pg_indexes WHERE indexname = 'device_istanza_attiva_key'").fetchone()
 
 
@@ -140,7 +140,7 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str, mondo: dict[str, Any]) 
         c.execute(INS, (uuid.uuid4(), a.id, ua, istanza, T0, T0))
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0028",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0029",)
         assert c.execute("SELECT 1 FROM pg_indexes WHERE indexname = 'device_istanza_attiva_key'").fetchone()
         assert c.execute("SELECT id FROM device WHERE id = %s", (did,)).fetchone() == (did,)
     with come(app_dsn, a.id) as c:

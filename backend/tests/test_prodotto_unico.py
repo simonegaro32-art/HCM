@@ -257,4 +257,7 @@ def test_tv_cfg_006_due_aziende_attivate_hanno_lo_stesso_prodotto(amb: Ambiente,
     # le stesse rotte d'azienda rispondono allo stesso modo alle due Direzioni (nessun blocco per azienda)
     assert esiti[0] and esiti[0] == esiti[1]
     # 422: rotte che chiedono parametri obbligatori (stesso esito nelle due aziende), mai 403 o 404
-    assert {stato for _, stato in esiti[0]} <= {200, 422}, esiti[0]
+    # unica eccezione (W-CFG-005): il logo di un'azienda nuova non c'e ancora, 404 identico nelle due aziende
+    logo = "/api/v1/tenants/{tenant_id}/branding/logo"
+    assert {stato for percorso, stato in esiti[0] if percorso != logo} <= {200, 422}, esiti[0]
+    assert [stato for percorso, stato in esiti[0] if percorso == logo] == [404]
