@@ -554,8 +554,8 @@ class ServizioCataloghi:
 
     @staticmethod
     def _scrittura_consentita(attore: identita.Attore) -> None:
-        """DEC-67: Direzione, o Amministrativo con la delega di configurazione, con la chiave consentita su TUTTE
-        le sedi dell'azienda (deny compresi). Mandato o delega parziale: 403. Operatore: 403."""
+        """DEC-67: Direzione, o Amministrativo con la delega di configurazione, con la chiave consentita
+        su TUTTE le sedi dell'azienda (deny compresi). Mandato o delega parziale: 403. Operatore: 403."""
         if attore.ruolo not in (identita.DIREZIONE, identita.AMMINISTRATIVO):
             raise account.NonConsentito("ruolo_non_consentito", None, None, CH_CATALOGHI)
         tutte = attore.sedi_azienda
