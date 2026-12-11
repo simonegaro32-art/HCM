@@ -194,7 +194,7 @@ test("pagina: la rimozione chiede conferma e usa If-Match; l'intestazione resta 
   fireEvent.click(screen.getByRole("button", { name: "Conferma: togli il logo" }));
   expect(await screen.findByText("Logo tolto.")).toBeTruthy();
   expect(s.chiamate.find((c) => c.metodo === "DELETE")?.ifMatch).toBe('"1"');
-  expect(screen.queryByRole("img")).toBeNull();
+  await waitFor(() => expect(screen.queryAllByRole("img")).toHaveLength(0)); // intestazione e anteprima si aggiornano dopo la risposta
   expect(intestazione().getByText("Casa Serena")).toBeTruthy();
 });
 
