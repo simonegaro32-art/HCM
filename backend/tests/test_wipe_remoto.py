@@ -526,6 +526,12 @@ CORPI_FISSI: dict[str, dict[str, Any]] = {  # corpi con vincoli che lo schema Op
     },
     "account_modifica": {"display_name": "Mario Rossi"},
     "sedi_crea": {"code": "N1", "name": "Nuova sede", "timezone": "Europe/Rome"},  # W-CFG-002
+    "qualifiche_crea": {"code": "N1", "label": "Nuova"},  # W-CFG-007
+    "qualifiche_modifica": {"active": False},
+    "dotazioni_crea": {"code": "N1", "label": "Nuova"},
+    "dotazioni_modifica": {"active": False},
+    "prestazioni_crea": {"code": "N1", "name": "Nuova", "revision": {"duration_s": 60}},
+    "prestazioni_modifica": {"active": False},
     "me_email_verification_start": {"email": "mario@esempio.test", "current_password": "x"},
 }  # fmt: skip
 

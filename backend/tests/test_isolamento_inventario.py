@@ -35,6 +35,13 @@ ATTESE = {
     "offline_grant",
     "operational_history_event",
     "parameter_revision",  # W-CFG-002 (0027)
+    "qualification",  # W-CFG-007 (0028)
+    "equipment_type",
+    "service_catalog",
+    "service_revision",
+    "service_role_requirement",
+    "service_equipment_requirement",
+    "catalog_event",
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",

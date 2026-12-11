@@ -145,7 +145,7 @@ test("revoca del dispositivo: motivo obbligatorio, conferma, POST con il codice 
 test("wipe: avviso sui dati non sincronizzati e sulla revoca offline, motivo e dichiarazione obbligatori, poi lo stato «richiesto»", async () => {
   const s = await entra();
   const r = await apriDettaglio("Omar Neri");
-  fireEvent.click(within(r).getByRole("button", { name: /Cancella i dati sul dispositivo/ }));
+  fireEvent.click(await within(r).findByRole("button", { name: /Cancella i dati sul dispositivo/ })); // attende il caricamento dei telefoni
   expect(s.registro.filter((c) => c.percorso.endsWith("/wipe"))).toHaveLength(0);
   expect(within(r).getByText(/attività non ancora sincronizzate .* vanno perse/)).toBeTruthy();
   expect(within(r).getByText(/non è istantanea: avviene solo quando si collega/)).toBeTruthy();
@@ -180,7 +180,7 @@ test("403 sul wipe: testo senza dettagli, il pannello si chiude e il wipe non ri
   const s = await entra();
   const r = await apriDettaglio("Omar Neri");
   s.forzati.set("POST wipe", 403);
-  fireEvent.click(within(r).getByRole("button", { name: /Cancella i dati sul dispositivo/ }));
+  fireEvent.click(await within(r).findByRole("button", { name: /Cancella i dati sul dispositivo/ })); // attende il caricamento dei telefoni
   fireEvent.change(within(r).getByLabelText("Motivo"), { target: { value: "cessazione_uso" } });
   fireEvent.click(within(r).getByRole("checkbox"));
   fireEvent.click(within(r).getByRole("button", { name: "Conferma: cancella i dati sul telefono" }));
@@ -199,7 +199,7 @@ test("403 sulla revoca di tutte le sessioni e 503 sul wipe: messaggi tradotti, m
   await within(r).findByText("Errore: il tuo accesso non consente questa operazione.");
   expect(within(r).queryByText(/Fatto/)).toBeNull();
   s.forzati.set("POST wipe", 503);
-  fireEvent.click(within(r).getByRole("button", { name: /Cancella i dati sul dispositivo/ }));
+  fireEvent.click(await within(r).findByRole("button", { name: /Cancella i dati sul dispositivo/ })); // attende il caricamento dei telefoni
   fireEvent.change(within(r).getByLabelText("Motivo"), { target: { value: "dispositivo_perso" } });
   fireEvent.click(within(r).getByRole("checkbox"));
   fireEvent.click(within(r).getByRole("button", { name: "Conferma: cancella i dati sul telefono" }));
@@ -210,7 +210,7 @@ test("422 sul wipe: nessun codice tecnico verso l'utente", async () => {
   const s = await entra();
   const r = await apriDettaglio("Omar Neri");
   s.forzati.set("POST wipe", 422);
-  fireEvent.click(within(r).getByRole("button", { name: /Cancella i dati sul dispositivo/ }));
+  fireEvent.click(await within(r).findByRole("button", { name: /Cancella i dati sul dispositivo/ })); // attende il caricamento dei telefoni
   fireEvent.change(within(r).getByLabelText("Motivo"), { target: { value: "dispositivo_perso" } });
   fireEvent.click(within(r).getByRole("checkbox"));
   fireEvent.click(within(r).getByRole("button", { name: "Conferma: cancella i dati sul telefono" }));

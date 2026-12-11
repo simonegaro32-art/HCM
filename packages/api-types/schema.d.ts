@@ -987,6 +987,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/equipment-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dotazioni Elenco
+         * @description Elenco con, per ogni voce, le prestazioni la cui revisione corrente la richiede (Direzione e
+         *     Amministrativo con ambito su almeno una sede).
+         */
+        get: operations["dotazioni_elenco"];
+        put?: never;
+        /**
+         * Dotazioni Crea
+         * @description Crea un tipo di dotazione (solo Direzione, chiave consentita su tutte le sedi). Codice
+         *     immutabile, unico per
+         *     azienda anche con maiuscole diverse: gia usato = 409.
+         */
+        post: operations["dotazioni_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/equipment-types/{equipment_type_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dotazioni Dettaglio
+         * @description Dettaglio con `version` (ETag), dipendenze ed eventi (creato, rinominato, disattivato,
+         *     riattivato).
+         */
+        get: operations["dotazioni_dettaglio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Dotazioni Modifica
+         * @description Etichetta e/o stato di un tipo di dotazione (solo Direzione; il codice non cambia);
+         *     If-Match = versione.
+         *     Disattivare una voce in uso e ammesso: la risposta riporta le prestazioni che la richiedono.
+         */
+        patch: operations["dotazioni_modifica"];
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/operational-history": {
         parameters: {
             query?: never;
@@ -1141,6 +1195,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/qualifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Qualifiche Elenco
+         * @description Elenco con, per ogni voce, le prestazioni la cui revisione corrente la richiede (Direzione e
+         *     Amministrativo con ambito su almeno una sede).
+         */
+        get: operations["qualifiche_elenco"];
+        put?: never;
+        /**
+         * Qualifiche Crea
+         * @description Crea una qualifica (solo Direzione, chiave consentita su tutte le sedi). Codice
+         *     immutabile, unico per
+         *     azienda anche con maiuscole diverse: gia usato = 409.
+         */
+        post: operations["qualifiche_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/qualifications/{qualification_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Qualifiche Dettaglio
+         * @description Dettaglio con `version` (ETag), dipendenze ed eventi (creato, rinominato, disattivato,
+         *     riattivato).
+         */
+        get: operations["qualifiche_dettaglio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Qualifiche Modifica
+         * @description Etichetta e/o stato di una qualifica (solo Direzione; il codice non cambia); If-Match = versione.
+         *     Disattivare una voce in uso e ammesso: la risposta riporta le prestazioni che la richiedono.
+         */
+        patch: operations["qualifiche_modifica"];
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/retention/legal-holds": {
         parameters: {
             query?: never;
@@ -1248,6 +1355,57 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Prestazioni Elenco
+         * @description Prestazioni con la revisione corrente (Direzione e Amministrativo con ambito su una sede).
+         */
+        get: operations["prestazioni_elenco"];
+        put?: never;
+        /**
+         * Prestazioni Crea
+         * @description Crea una prestazione con la sua prima revisione (solo Direzione). Qualifiche e dotazioni devono
+         *     essere attive e dell'azienda (422 con codice fisso); codice gia usato = 409. La prestazione nasce con
+         *     `version` 2 (creazione, poi assegnazione della revisione corrente): per `If-Match` usa l'ETag.
+         */
+        post: operations["prestazioni_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/services/{service_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Prestazioni Dettaglio
+         * @description Dettaglio con `version` (ETag), storico delle revisioni ed eventi.
+         */
+        get: operations["prestazioni_dettaglio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Prestazioni Modifica
+         * @description Nome, stato e/o `revision` (crea una nuova revisione immutabile e la rende corrente); solo
+         *     Direzione; If-Match = versione. Le revisioni vecchie non cambiano.
+         */
+        patch: operations["prestazioni_modifica"];
         trace?: never;
     };
     "/api/v1/tenants/{tenant_id}/sites": {
@@ -1621,6 +1779,18 @@ export interface components {
             state: "attivo" | "rilasciato";
         };
         /**
+         * BloccoRevisione
+         * @description Contenuto di una nuova revisione: durata, ruoli e dotazioni. Crea una revisione immutabile.
+         */
+        BloccoRevisione: {
+            /** Duration S */
+            duration_s: number;
+            /** Equipment */
+            equipment?: components["schemas"]["DotazioneRichiesta"][];
+            /** Roles */
+            roles?: components["schemas"]["RuoloRichiesto"][];
+        };
+        /**
          * ConfigurazioneTotp
          * @description Mostrata una sola volta: il segreto non si puo rileggere.
          */
@@ -1653,6 +1823,18 @@ export interface components {
             username: string;
         };
         /**
+         * CreaPrestazione
+         * @description Corpo di `POST T/services`: codice (immutabile), nome e prima revisione (obbligatoria: una prestazione
+         *     ha sempre una revisione corrente).
+         */
+        CreaPrestazione: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            revision: components["schemas"]["BloccoRevisione"];
+        };
+        /**
          * CreaSede
          * @description Corpo di `POST T/sites` (W-CFG-002): codice (immutabile), nome, fuso, indirizzo. Campi ignoti: 422.
          */
@@ -1665,6 +1847,16 @@ export interface components {
             name: string;
             /** Timezone */
             timezone: string;
+        };
+        /**
+         * CreaVoce
+         * @description Corpo di `POST T/qualifications` e `POST T/equipment-types`: codice (immutabile) ed etichetta.
+         */
+        CreaVoce: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
         };
         /** CreazioneAccount */
         CreazioneAccount: {
@@ -1766,6 +1958,23 @@ export interface components {
              */
             site_id: string;
         };
+        /**
+         * DipendenzaPrestazione
+         * @description Una prestazione la cui revisione CORRENTE richiede l'elemento (M05 aggiungera gli operatori).
+         */
+        DipendenzaPrestazione: {
+            /** Active */
+            active: boolean;
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** DirezioneAttivata */
         DirezioneAttivata: {
             /** Display Name */
@@ -1815,6 +2024,34 @@ export interface components {
             /** Revoked Reason */
             revoked_reason: ("user" | "admin" | "account") | null;
             wipe: components["schemas"]["StatoWipe"];
+        };
+        /** DotazionePubblica */
+        DotazionePubblica: {
+            /** Code */
+            code: string;
+            /**
+             * Equipment Type Id
+             * Format: uuid
+             */
+            equipment_type_id: string;
+            /** Label */
+            label: string;
+            /** Role Qualification Id */
+            role_qualification_id: string | null;
+        };
+        /**
+         * DotazioneRichiesta
+         * @description Un tipo di dotazione richiesto: comune alla prestazione, o riferito a UN ruolo della stessa revisione
+         *     (identificato dalla sua qualifica).
+         */
+        DotazioneRichiesta: {
+            /**
+             * Equipment Type Id
+             * Format: uuid
+             */
+            equipment_type_id: string;
+            /** Role Qualification Id */
+            role_qualification_id?: string | null;
         };
         /** EccezionePubblica */
         EccezionePubblica: {
@@ -1869,6 +2106,11 @@ export interface components {
             /** Items */
             items: components["schemas"]["ParametroSede"][];
         };
+        /** ElencoPrestazioni */
+        ElencoPrestazioni: {
+            /** Items */
+            items: components["schemas"]["Prestazione"][];
+        };
         /** ElencoSedi */
         ElencoSedi: {
             /** Items */
@@ -1885,6 +2127,11 @@ export interface components {
             items: components["schemas"]["SessioneAccount"][];
             /** Truncated */
             truncated: boolean;
+        };
+        /** ElencoVoci */
+        ElencoVoci: {
+            /** Items */
+            items: components["schemas"]["VoceCatalogo"][];
         };
         /** EmailVerificata */
         EmailVerificata: {
@@ -2081,6 +2328,28 @@ export interface components {
             /** Target Type */
             target_type: string | null;
         };
+        /** EventoCatalogo */
+        EventoCatalogo: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "creato" | "rinominato" | "disattivato" | "riattivato" | "nuova_revisione";
+            /**
+             * Actor Account Id
+             * Format: uuid
+             */
+            actor_account_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Label After */
+            label_after?: string | null;
+            /** Label Before */
+            label_before?: string | null;
+        };
         /**
          * EventoPubblico
          * @description Evento senza payload (HCM-08 API-022/023): il client ricarica il dato autorevole via REST.
@@ -2213,6 +2482,17 @@ export interface components {
             site_ids?: string[] | null;
         };
         /**
+         * ModificaPrestazione
+         * @description Corpo di `PATCH T/services/{id}`: nome, stato e/o blocco `revision` (nuova revisione corrente).
+         */
+        ModificaPrestazione: {
+            /** Active */
+            active?: boolean | null;
+            /** Name */
+            name?: string | null;
+            revision?: components["schemas"]["BloccoRevisione"] | null;
+        };
+        /**
          * ModificaSede
          * @description Corpo di `PATCH S`: nome, fuso, indirizzo (null toglie l'indirizzo). Il codice non si cambia: un campo
          *     `code` e un campo ignoto (422). Almeno un campo.
@@ -2224,6 +2504,17 @@ export interface components {
             name?: string | null;
             /** Timezone */
             timezone?: string | null;
+        };
+        /**
+         * ModificaVoce
+         * @description Corpo di `PATCH` di una qualifica o di un tipo di dotazione: etichetta e/o stato. Il codice non si
+         *     cambia (campo ignoto: 422). Almeno un campo.
+         */
+        ModificaVoce: {
+            /** Active */
+            active?: boolean | null;
+            /** Label */
+            label?: string | null;
         };
         /**
          * MotivoStato
@@ -2356,6 +2647,44 @@ export interface components {
              */
             status: "password_changed";
         };
+        /** Prestazione */
+        Prestazione: {
+            /** Active */
+            active: boolean;
+            /** Code */
+            code: string;
+            current_revision: components["schemas"]["RevisionePrestazione"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: number;
+        };
+        /** PrestazioneDettaglio */
+        PrestazioneDettaglio: {
+            /** Active */
+            active: boolean;
+            /** Code */
+            code: string;
+            current_revision: components["schemas"]["RevisionePrestazione"] | null;
+            /** Events */
+            events: components["schemas"]["EventoCatalogo"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Revisions */
+            revisions: components["schemas"]["RevisionePrestazione"][];
+            /** Version */
+            version: number;
+        };
         /**
          * Problema
          * @description Corpo degli errori HTTP (RFC 9457, API-004).
@@ -2434,6 +2763,32 @@ export interface components {
              * Format: date-time
              */
             temp_expires_at: string;
+        };
+        /** RevisionePrestazione */
+        RevisionePrestazione: {
+            /**
+             * Actor Account Id
+             * Format: uuid
+             */
+            actor_account_id: string;
+            /** Duration S */
+            duration_s: number;
+            /**
+             * Effective At
+             * Format: date-time
+             */
+            effective_at: string;
+            /** Equipment */
+            equipment: components["schemas"]["DotazionePubblica"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Revision No */
+            revision_no: number;
+            /** Roles */
+            roles: components["schemas"]["RuoloPubblico"][];
         };
         /** RevisionePubblica */
         RevisionePubblica: {
@@ -2785,6 +3140,33 @@ export interface components {
              */
             resolution_code: "verificato_nessuna_azione" | "misura_adottata" | "falso_positivo";
         };
+        /** RuoloPubblico */
+        RuoloPubblico: {
+            /** Code */
+            code: string;
+            /** Count */
+            count: number;
+            /** Label */
+            label: string;
+            /**
+             * Qualification Id
+             * Format: uuid
+             */
+            qualification_id: string;
+        };
+        /**
+         * RuoloRichiesto
+         * @description Una qualifica richiesta, con il numero di operatori (nessun ruolo gerarchico implicito).
+         */
+        RuoloRichiesto: {
+            /** Count */
+            count: number;
+            /**
+             * Qualification Id
+             * Format: uuid
+             */
+            qualification_id: string;
+        };
         /** SedeAttivata */
         SedeAttivata: {
             /** Code */
@@ -3079,6 +3461,27 @@ export interface components {
             /** Value */
             value: string;
         };
+        /**
+         * VoceCatalogo
+         * @description Qualifica o tipo di dotazione. `used_by`: prestazioni la cui revisione corrente lo richiede.
+         */
+        VoceCatalogo: {
+            /** Active */
+            active: boolean;
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Used By */
+            used_by: components["schemas"]["DipendenzaPrestazione"][];
+            /** Version */
+            version: number;
+        };
         /** VoceDelega */
         VoceDelega: {
             /**
@@ -3091,6 +3494,26 @@ export interface components {
              * Format: uuid
              */
             site_id: string;
+        };
+        /** VoceDettaglio */
+        VoceDettaglio: {
+            /** Active */
+            active: boolean;
+            /** Code */
+            code: string;
+            /** Events */
+            events: components["schemas"]["EventoCatalogo"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Used By */
+            used_by: components["schemas"]["DipendenzaPrestazione"][];
+            /** Version */
+            version: number;
         };
         /** VoceEccezione */
         VoceEccezione: {
@@ -6889,6 +7312,326 @@ export interface operations {
             };
         };
     };
+    dotazioni_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoVoci"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    dotazioni_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreaVoce"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Versione dell'elemento */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoceCatalogo"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    dotazioni_dettaglio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                equipment_type_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'elemento */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoceDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    dotazioni_modifica: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                equipment_type_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModificaVoce"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'elemento */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoceCatalogo"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     storico_operativo_elenco: {
         parameters: {
             query: {
@@ -7521,6 +8264,326 @@ export interface operations {
             };
         };
     };
+    qualifiche_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoVoci"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    qualifiche_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreaVoce"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Versione dell'elemento */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoceCatalogo"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    qualifiche_dettaglio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                qualification_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'elemento */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoceDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    qualifiche_modifica: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                qualification_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModificaVoce"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'elemento */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoceCatalogo"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     blocco_legale_elenco: {
         parameters: {
             query?: {
@@ -7983,6 +9046,326 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    prestazioni_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoPrestazioni"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    prestazioni_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreaPrestazione"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Versione dell'elemento */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrestazioneDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    prestazioni_dettaglio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                service_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'elemento */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrestazioneDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    prestazioni_modifica: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                service_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModificaPrestazione"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'elemento */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrestazioneDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

@@ -18,6 +18,8 @@ export interface Opzioni {
   autenticato?: boolean;
   /** Il primo accesso dell'account richiede il cambio della password temporanea. */
   primoAccesso?: boolean;
+  /** Ruolo del profilo (predefinito: direzione). */
+  ruolo?: "direzione" | "amministrativo";
 }
 
 const json = (route: Route, stato: number, corpo: unknown) =>
@@ -36,8 +38,14 @@ export function simulaApi(page: Page, opz: Opzioni) {
     { id: "33333331-0000-4000-8000-000000000001", username: "anna.verdi", display_name: "Anna Verdi", role_code: "amministrativo", status: "attivo", site_ids: [opz.sedi[0]!.id], version: 3, created_at: ISO, updated_at: ISO },
   ];
 
+  // Cataloghi (W-CFG-007): una qualifica usata da una prestazione; If-Match = version come nel server vero.
+  const medicazione = { id: "c0000000-0000-4000-8000-000000000001", code: "MED", name: "Medicazione", active: true };
+  const qualifiche = [{ id: "a0000000-0000-4000-8000-000000000001", code: "INF", label: "Infermiere", active: true, version: 1 }];
+  const usatoDa = (id: string) => (id === qualifiche[0]!.id ? [medicazione] : []);
+  const voceCat = (q: (typeof qualifiche)[number]) => ({ ...q, used_by: usatoDa(q.id) });
+
   const profilo = () => ({
-    account_id: conti[0]!.id, role: "direzione", display_name: "Utente Prova", site_ids: opz.sedi.map((s) => s.id), session_id: null,
+    account_id: conti[0]!.id, role: opz.ruolo ?? "direzione", display_name: "Utente Prova", site_ids: opz.sedi.map((s) => s.id), session_id: null,
     tenant_id: TENANT, tenant_name: "Azienda Prova", sites: opz.sedi, context_site_id: stato.contesto, totp_active: false, recovery_email_verified: false,
   });
   const parametroSede = () => {
@@ -99,6 +107,24 @@ export function simulaApi(page: Page, opz: Opzioni) {
     if (chiave === `DELETE ${urlSede}/travel_buffer_percent`) {
       stato.parametro = { valore: 10, revisione: stato.parametro.revisione + 1, sede: false };
       return json(route, 200, parametroSede());
+    }
+    if (chiave === `GET ${radice}/qualifications`) return json(route, 200, { items: qualifiche.map(voceCat) });
+    if (chiave === `GET ${radice}/equipment-types` || chiave === `GET ${radice}/services`) return json(route, 200, { items: [] });
+    if (chiave === `POST ${radice}/qualifications`) {
+      if (opz.ruolo === "amministrativo") return problema(route, 403, "permesso_negato"); // senza delega su tutte le sedi
+      const c = corpo as { code: string; label: string };
+      const nuova = { id: "a0000000-0000-4000-8000-000000000009", code: c.code, label: c.label, active: true, version: 1 };
+      qualifiche.push(nuova);
+      return json(route, 201, voceCat(nuova));
+    }
+    const mq = percorso.startsWith(`${radice}/qualifications/`) && metodo === "PATCH" ? qualifiche.find((q) => percorso.endsWith(q.id)) : undefined;
+    if (mq) {
+      if (r.headers()["if-match"] !== `"${mq.version}"`) return problema(route, 412, "versione_diversa");
+      const c = corpo as { label?: string; active?: boolean };
+      if (c.label !== undefined) mq.label = c.label;
+      if (c.active !== undefined) mq.active = c.active;
+      mq.version += 1;
+      return json(route, 200, voceCat(mq));
     }
     if (chiave === `GET ${radice}/accounts`) return json(route, 200, { items: conti, next_cursor: null, as_of: ISO });
     if (chiave === `POST ${radice}/accounts`) {

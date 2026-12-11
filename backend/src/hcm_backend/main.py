@@ -44,6 +44,7 @@ from hcm_backend import (
     blocco_legale,
     cache,
     cancellazione_account,
+    cataloghi,
     contesto,
     db,
     dispositivi_altrui,
@@ -109,6 +110,18 @@ AZIONI_AUDIT = {
     "sedi_crea": sedi.A_CREA,
     "parametri_azienda_elenco": parametri.A_ELENCO_AZIENDA,
     "parametri_azienda_imposta": parametri.A_IMPOSTA_AZIENDA,
+    "qualifiche_elenco": cataloghi.A_QUALIFICHE_ELENCO,
+    "qualifiche_dettaglio": cataloghi.A_QUALIFICA_DETTAGLIO,
+    "qualifiche_crea": cataloghi.A_QUALIFICA_CREA,
+    "qualifiche_modifica": cataloghi.A_QUALIFICA_MODIFICA,
+    "dotazioni_elenco": cataloghi.A_DOTAZIONI_ELENCO,
+    "dotazioni_dettaglio": cataloghi.A_DOTAZIONE_DETTAGLIO,
+    "dotazioni_crea": cataloghi.A_DOTAZIONE_CREA,
+    "dotazioni_modifica": cataloghi.A_DOTAZIONE_MODIFICA,
+    "prestazioni_elenco": cataloghi.A_PRESTAZIONI_ELENCO,
+    "prestazioni_dettaglio": cataloghi.A_PRESTAZIONE_DETTAGLIO,
+    "prestazioni_crea": cataloghi.A_PRESTAZIONE_CREA,
+    "prestazioni_modifica": cataloghi.A_PRESTAZIONE_MODIFICA,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -231,6 +244,9 @@ def create_app(
     servizio_parametri = (
         parametri.ServizioParametri(engine, registro, orologio) if engine is not None else None
     )
+    servizio_cataloghi = (
+        cataloghi.ServizioCataloghi(engine, registro, orologio) if engine is not None else None
+    )
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
     )
@@ -348,6 +364,23 @@ def create_app(
                         op["responses"]["200"].setdefault("headers", {}).update(
                             {"ETag": {"description": "Revisione o versione", "schema": {"type": "string"}}}
                         )
+            if any(x in percorso for x in ("/qualifications", "/equipment-types", "/services")):
+                for metodo, op in operazioni.items():  # W-CFG-007: If-Match obbligatorio, ETag = versione
+                    if metodo == "patch":
+                        for p in op.get("parameters", []):
+                            if p["in"] == "header" and p["name"] == "if-match":
+                                p["required"] = True
+                    elenco = metodo == "get" and not percorso.endswith("_id}")
+                    for codice in ("200", "201"):
+                        if codice in op["responses"] and not elenco:
+                            op["responses"][codice].setdefault("headers", {}).update(
+                                {
+                                    "ETag": {
+                                        "description": "Versione dell'elemento",
+                                        "schema": {"type": "string"},
+                                    }
+                                }
+                            )
             if percorso.endswith("/sites") and "post" in operazioni:
                 operazioni["post"]["responses"]["201"].setdefault("headers", {}).update(
                     {"ETag": {"description": "Versione della sede", "schema": {"type": "string"}}}
@@ -1023,6 +1056,263 @@ def create_app(
             esito = await servizio.reset_sede(conn, attore, sede.site_id, key, versione)
         con_etag_numero(response, esito.site_revision_no)
         return esito
+
+    # --- Cataloghi di qualifiche, tipi di dotazione e prestazioni (W-CFG-007; HCM-08 API-007). Oggetti di
+    # livello azienda (D9 c, DEC-64): scrittura solo Direzione con la chiave su tutte le sedi; lettura D e A
+    # con ambito su almeno una sede; Operatore 403. Autorizzazioni in `cataloghi`. ---
+
+    def cataloghi_o_503() -> cataloghi.ServizioCataloghi:
+        if servizio_cataloghi is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_cataloghi
+
+    ERRORI_CATALOGO: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 412, 422, 428, 503)
+    }
+    ERRORI_CATALOGO_CREA: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 409, 422, 503)
+    }
+    ERRORI_CATALOGO_LETTURA: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 503)
+    }
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/qualifications",
+        response_model=cataloghi.ElencoVoci,
+        tags=["cataloghi"],
+        operation_id="qualifiche_elenco",
+        responses=ERRORI_CATALOGO_LETTURA,
+    )
+    async def qualifiche_elenco(sessione: realtime.Sessione = identita_tenant) -> cataloghi.ElencoVoci:
+        """Elenco con, per ogni voce, le prestazioni la cui revisione corrente la richiede (Direzione e
+        Amministrativo con ambito su almeno una sede)."""
+        return await cataloghi_o_503().elenco_voci(
+            sessione, cataloghi.QUALIFICHE, cataloghi.A_QUALIFICHE_ELENCO
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/qualifications",
+        response_model=cataloghi.VoceCatalogo,
+        status_code=status.HTTP_201_CREATED,
+        tags=["cataloghi"],
+        operation_id="qualifiche_crea",
+        responses=ERRORI_CATALOGO_CREA,
+    )
+    async def qualifiche_crea(
+        dati: cataloghi.CreaVoce, response: Response, sessione: realtime.Sessione = identita_tenant
+    ) -> cataloghi.VoceCatalogo:
+        """Crea una qualifica (solo Direzione, chiave consentita su tutte le sedi). Codice
+        immutabile, unico per
+        azienda anche con maiuscole diverse: gia usato = 409."""
+        creata = await cataloghi_o_503().crea_voce(
+            sessione, cataloghi.QUALIFICHE, cataloghi.TIPO_QUALIFICA, dati, cataloghi.A_QUALIFICA_CREA
+        )
+        con_etag_numero(response, creata.version)
+        return creata
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/qualifications/{qualification_id}",
+        response_model=cataloghi.VoceDettaglio,
+        tags=["cataloghi"],
+        operation_id="qualifiche_dettaglio",
+        responses=ERRORI_CATALOGO_LETTURA,
+    )
+    async def qualifiche_dettaglio(
+        qualification_id: uuid.UUID, response: Response, sessione: realtime.Sessione = identita_tenant
+    ) -> cataloghi.VoceDettaglio:
+        """Dettaglio con `version` (ETag), dipendenze ed eventi (creato, rinominato, disattivato,
+        riattivato)."""
+        voce = await cataloghi_o_503().dettaglio_voce(
+            sessione,
+            cataloghi.QUALIFICHE,
+            cataloghi.TIPO_QUALIFICA,
+            qualification_id,
+            cataloghi.A_QUALIFICA_DETTAGLIO,
+        )
+        con_etag_numero(response, voce.version)
+        return voce
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/qualifications/{qualification_id}",
+        response_model=cataloghi.VoceCatalogo,
+        tags=["cataloghi"],
+        operation_id="qualifiche_modifica",
+        responses=ERRORI_CATALOGO,
+    )
+    async def qualifiche_modifica(
+        qualification_id: uuid.UUID,
+        dati: cataloghi.ModificaVoce,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> cataloghi.VoceCatalogo:
+        """Etichetta e/o stato di una qualifica (solo Direzione; il codice non cambia); If-Match = versione.
+        Disattivare una voce in uso e ammesso: la risposta riporta le prestazioni che la richiedono."""
+        versione = account.versione_da_if_match(if_match)
+        modificata = await cataloghi_o_503().modifica_voce(
+            sessione,
+            cataloghi.QUALIFICHE,
+            cataloghi.TIPO_QUALIFICA,
+            qualification_id,
+            dati,
+            versione,
+            cataloghi.A_QUALIFICA_MODIFICA,
+        )
+        con_etag_numero(response, modificata.version)
+        return modificata
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/equipment-types",
+        response_model=cataloghi.ElencoVoci,
+        tags=["cataloghi"],
+        operation_id="dotazioni_elenco",
+        responses=ERRORI_CATALOGO_LETTURA,
+    )
+    async def dotazioni_elenco(sessione: realtime.Sessione = identita_tenant) -> cataloghi.ElencoVoci:
+        """Elenco con, per ogni voce, le prestazioni la cui revisione corrente la richiede (Direzione e
+        Amministrativo con ambito su almeno una sede)."""
+        return await cataloghi_o_503().elenco_voci(
+            sessione, cataloghi.DOTAZIONI, cataloghi.A_DOTAZIONI_ELENCO
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/equipment-types",
+        response_model=cataloghi.VoceCatalogo,
+        status_code=status.HTTP_201_CREATED,
+        tags=["cataloghi"],
+        operation_id="dotazioni_crea",
+        responses=ERRORI_CATALOGO_CREA,
+    )
+    async def dotazioni_crea(
+        dati: cataloghi.CreaVoce, response: Response, sessione: realtime.Sessione = identita_tenant
+    ) -> cataloghi.VoceCatalogo:
+        """Crea un tipo di dotazione (solo Direzione, chiave consentita su tutte le sedi). Codice
+        immutabile, unico per
+        azienda anche con maiuscole diverse: gia usato = 409."""
+        creata = await cataloghi_o_503().crea_voce(
+            sessione, cataloghi.DOTAZIONI, cataloghi.TIPO_DOTAZIONE, dati, cataloghi.A_DOTAZIONE_CREA
+        )
+        con_etag_numero(response, creata.version)
+        return creata
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/equipment-types/{equipment_type_id}",
+        response_model=cataloghi.VoceDettaglio,
+        tags=["cataloghi"],
+        operation_id="dotazioni_dettaglio",
+        responses=ERRORI_CATALOGO_LETTURA,
+    )
+    async def dotazioni_dettaglio(
+        equipment_type_id: uuid.UUID, response: Response, sessione: realtime.Sessione = identita_tenant
+    ) -> cataloghi.VoceDettaglio:
+        """Dettaglio con `version` (ETag), dipendenze ed eventi (creato, rinominato, disattivato,
+        riattivato)."""
+        voce = await cataloghi_o_503().dettaglio_voce(
+            sessione,
+            cataloghi.DOTAZIONI,
+            cataloghi.TIPO_DOTAZIONE,
+            equipment_type_id,
+            cataloghi.A_DOTAZIONE_DETTAGLIO,
+        )
+        con_etag_numero(response, voce.version)
+        return voce
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/equipment-types/{equipment_type_id}",
+        response_model=cataloghi.VoceCatalogo,
+        tags=["cataloghi"],
+        operation_id="dotazioni_modifica",
+        responses=ERRORI_CATALOGO,
+    )
+    async def dotazioni_modifica(
+        equipment_type_id: uuid.UUID,
+        dati: cataloghi.ModificaVoce,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> cataloghi.VoceCatalogo:
+        """Etichetta e/o stato di un tipo di dotazione (solo Direzione; il codice non cambia);
+        If-Match = versione.
+        Disattivare una voce in uso e ammesso: la risposta riporta le prestazioni che la richiedono."""
+        versione = account.versione_da_if_match(if_match)
+        modificata = await cataloghi_o_503().modifica_voce(
+            sessione,
+            cataloghi.DOTAZIONI,
+            cataloghi.TIPO_DOTAZIONE,
+            equipment_type_id,
+            dati,
+            versione,
+            cataloghi.A_DOTAZIONE_MODIFICA,
+        )
+        con_etag_numero(response, modificata.version)
+        return modificata
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/services",
+        response_model=cataloghi.ElencoPrestazioni,
+        tags=["cataloghi"],
+        operation_id="prestazioni_elenco",
+        responses=ERRORI_CATALOGO_LETTURA,
+    )
+    async def prestazioni_elenco(
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> cataloghi.ElencoPrestazioni:
+        """Prestazioni con la revisione corrente (Direzione e Amministrativo con ambito su una sede)."""
+        return await cataloghi_o_503().elenco_prestazioni(sessione)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/services",
+        response_model=cataloghi.PrestazioneDettaglio,
+        status_code=status.HTTP_201_CREATED,
+        tags=["cataloghi"],
+        operation_id="prestazioni_crea",
+        responses=ERRORI_CATALOGO_CREA,
+    )
+    async def prestazioni_crea(
+        dati: cataloghi.CreaPrestazione, response: Response, sessione: realtime.Sessione = identita_tenant
+    ) -> cataloghi.PrestazioneDettaglio:
+        """Crea una prestazione con la sua prima revisione (solo Direzione). Qualifiche e dotazioni devono
+        essere attive e dell'azienda (422 con codice fisso); codice gia usato = 409. La prestazione nasce con
+        `version` 2 (creazione, poi assegnazione della revisione corrente): per `If-Match` usa l'ETag."""
+        creata = await cataloghi_o_503().crea_prestazione(sessione, dati)
+        con_etag_numero(response, creata.version)
+        return creata
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/services/{service_id}",
+        response_model=cataloghi.PrestazioneDettaglio,
+        tags=["cataloghi"],
+        operation_id="prestazioni_dettaglio",
+        responses=ERRORI_CATALOGO_LETTURA,
+    )
+    async def prestazioni_dettaglio(
+        service_id: uuid.UUID, response: Response, sessione: realtime.Sessione = identita_tenant
+    ) -> cataloghi.PrestazioneDettaglio:
+        """Dettaglio con `version` (ETag), storico delle revisioni ed eventi."""
+        dettaglio = await cataloghi_o_503().dettaglio_prestazione(sessione, service_id)
+        con_etag_numero(response, dettaglio.version)
+        return dettaglio
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/services/{service_id}",
+        response_model=cataloghi.PrestazioneDettaglio,
+        tags=["cataloghi"],
+        operation_id="prestazioni_modifica",
+        responses=ERRORI_CATALOGO,
+    )
+    async def prestazioni_modifica(
+        service_id: uuid.UUID,
+        dati: cataloghi.ModificaPrestazione,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> cataloghi.PrestazioneDettaglio:
+        """Nome, stato e/o `revision` (crea una nuova revisione immutabile e la rende corrente); solo
+        Direzione; If-Match = versione. Le revisioni vecchie non cambiano."""
+        versione = account.versione_da_if_match(if_match)
+        modificata = await cataloghi_o_503().modifica_prestazione(sessione, service_id, dati, versione)
+        con_etag_numero(response, modificata.version)
+        return modificata
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/accounts",
