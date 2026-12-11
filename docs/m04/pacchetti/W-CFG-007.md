@@ -66,7 +66,7 @@ Vedi «Esiti».
 | Residuo | Nota |
 |---|---|
 | Estensione di DEC-64 | La deroga alla colonna «D/Dg» di HCM-08:106-108 (scrittura dei cataloghi solo alla Direzione con mandato pieno) va registrata in `docs/DECISIONI.md` come estensione di DEC-64: non fatto qui (decisione del titolare) |
-| Hub UI-CFG-04 | Riga 4 del piano (pagina «Cataloghi», Vitest, Playwright): non in questo passo |
+| Hub UI-CFG-04 | Pagina «Cataloghi» realizzata in `frontend/src/pagine/Cataloghi.tsx` e `frontend/src/cataloghi/` (Vitest `cataloghi.test.tsx`, 2 percorsi Playwright in `hub.spec.ts`). Bozza d'esempio NON aggiunta (scelta del titolare aperta). Il client non conosce il mandato parziale della Direzione: mostra i pulsanti alla Direzione e passa in sola lettura al primo 403 |
 | Assegnazioni e visite storiche | Le assegnazioni di qualifiche agli operatori (M05) e le visite (M06) non esistono: le dipendenze mostrano solo le prestazioni; «nessuna nuova assegnazione incompatibile» vale per le revisioni di prestazione |
 | `catalog_event.object_id` | Nessuna FK (tre tabelle possibili): coerenza garantita dal servizio nella stessa transazione, non dal database |
 | Limite noto | Come gli altri registri di sola aggiunta: il proprietario (DDL) può disattivare i trigger |

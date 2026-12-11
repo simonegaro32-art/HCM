@@ -14,8 +14,9 @@ import { ProviderSede, type ContestoSede } from "./contesto/sede";
 // Pagine di amministrazione (UI-ADM-01, 02, 04): pezzi separati del bundle, scaricati solo quando servono.
 const GestioneAccount = lazy(() => import("./gestione/GestioneAccount"));
 const Permessi = lazy(() => import("./gestione/Permessi"));
+const Cataloghi = lazy(() => import("./pagine/Cataloghi"));
 
-type Vista = "lavoro" | "mio" | "account" | "permessi";
+type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -206,6 +207,9 @@ export default function App({ client: dato }: { client?: Client }) {
         {gestore && (
           <button type="button" aria-current={vista === "account" ? "page" : undefined} onClick={() => setVista("account")}>Account</button>
         )}
+        {gestore && (
+          <button type="button" aria-current={vista === "cataloghi" ? "page" : undefined} onClick={() => setVista("cataloghi")}>Cataloghi</button>
+        )}
         {direzione && (
           <button type="button" aria-current={vista === "permessi" ? "page" : undefined} onClick={() => { setPermessiDi(undefined); setVista("permessi"); }}>Permessi e deleghe</button>
         )}
@@ -229,6 +233,10 @@ export default function App({ client: dato }: { client?: Client }) {
               vaiAlMioAccount={() => setVista("mio")}
               vaiAiPermessi={(id) => { setPermessiDi(id); setVista("permessi"); }}
             />
+          </Suspense>
+        ) : vista === "cataloghi" ? (
+          <Suspense fallback={<p>Caricamento pagina…</p>}>
+            <Cataloghi client={client} profilo={profilo} sessioneScaduta={sessioneScaduta} fuso={attiva?.timezone} />
           </Suspense>
         ) : vista === "permessi" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>

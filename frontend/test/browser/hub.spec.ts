@@ -168,3 +168,45 @@ test("tastiera: Tab raggiunge i controlli principali e il focus e visibile", asy
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });
+
+test("cataloghi: la Direzione aggiunge una qualifica e disattiva una qualifica in uso dopo aver visto le prestazioni", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  await page.getByRole("button", { name: "Cataloghi", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Cataloghi" })).toBeVisible();
+  const infermiere = page.getByRole("row", { name: /INF/ });
+  await expect(infermiere).toContainText("Medicazione (MED)");
+
+  await page.getByLabel("Codice", { exact: true }).fill("OSS");
+  await page.getByLabel("Nome", { exact: true }).fill("Operatore socio-sanitario");
+  await page.getByRole("button", { name: "Aggiungi qualifica" }).click();
+  await expect(page.getByText("Aggiunta: Operatore socio-sanitario (OSS).")).toBeVisible();
+  await expect(page.getByRole("row", { name: /OSS/ })).toContainText("Nessuna prestazione");
+
+  await infermiere.getByRole("button", { name: "Disattiva Infermiere" }).click();
+  const conferma = page.getByRole("group", { name: /Conferma della disattivazione/ });
+  await expect(conferma).toContainText("richiesta da 1 prestazione");
+  await expect(conferma).toContainText("Medicazione (MED)");
+  expect(api.chiamate.filter((c) => c.metodo === "PATCH").length).toBe(0); // niente prima della conferma
+  await conferma.getByRole("button", { name: "Conferma la disattivazione" }).click();
+  await expect(infermiere).toContainText("Disattivato");
+  const patch = api.chiamate.find((c) => c.metodo === "PATCH");
+  expect(patch?.ifMatch).toBe('"1"');
+  expect(patch?.corpo).toEqual({ active: false });
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("cataloghi: l'Amministrativo vede la pagina in sola lettura, senza pulsanti di modifica", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, ruolo: "amministrativo" });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  await page.getByRole("button", { name: "Cataloghi", exact: true }).click();
+  await expect(page.getByRole("row", { name: /INF/ })).toContainText("Infermiere");
+  await expect(page.getByText(/Sola lettura/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Rinomina|Disattiva|Riattiva|Aggiungi)/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Storico di Infermiere" })).toBeVisible();
+});
