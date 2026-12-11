@@ -210,6 +210,19 @@ def test_tv_cfg_007_rinomina_e_disattivazione_di_una_qualifica_in_uso(amb: Amb, 
     assert dq.status_code == 200 and dq.headers["etag"] == '"4"'
     assert [x["action"] for x in dq.json()["events"]] == ["creato", "rinominato", "disattivato", "riattivato"]
     assert [x["action"] for x in nuova["events"]] == ["creato", "nuova_revisione", "nuova_revisione"]
+    # storico dei nomi (CA-CFG-007-01): il vecchio nome resta leggibile nel dettaglio
+    assert [(x["label_before"], x["label_after"]) for x in dq.json()["events"]] == [
+        (None, "Infermiere"),
+        ("Infermiere", "Infermiere professionale"),
+        (None, None),
+        (None, None),
+    ]
+    assert amb.righe(
+        az,
+        "SELECT label_before, label_after FROM catalog_event WHERE object_id = %s AND action = 'rinominato'",
+        uuid.UUID(q["id"]),
+    ) == [("Infermiere", "Infermiere professionale")]
+    assert (nuova["events"][0]["label_before"], nuova["events"][0]["label_after"]) == (None, "Prestazione")
 
 
 def test_le_dipendenze_sono_solo_quelle_della_revisione_corrente(amb: Amb, az: Azienda) -> None:
@@ -471,6 +484,13 @@ def test_nessuna_modifica_effettiva_non_scrive_ne_incrementa_la_versione(amb: Am
     )
     assert r.status_code == 200 and r.json()["version"] == 3 and len(r.json()["revisions"]) == 1
     assert eventi(amb, az, s["id"]) == ["creato", "nuova_revisione", "rinominato", "disattivato"]
+    ev = amb.client.get(amb.t(az, "services", s["id"]), headers=h).json()["events"]
+    assert [(x["label_before"], x["label_after"]) for x in ev] == [
+        (None, "Nome"),
+        (None, None),
+        ("Nome", "Altro"),
+        (None, None),
+    ]
 
 
 def test_codice_duplicato_409_anche_con_maiuscole_diverse_e_codice_immutabile(amb: Amb, az: Azienda) -> None:
@@ -511,6 +531,34 @@ def test_corpo_non_valido_422_senza_scritture(amb: Amb, az: Azienda, corpo: dict
     for percorso in ("qualifications", "equipment-types"):
         assert amb.client.post(amb.t(az, percorso), headers=h, json=corpo).status_code == 422
     assert righe_catalogo(amb, az) == dict.fromkeys(righe_catalogo(amb, az), 0)
+
+
+def test_nfkc_che_allunga_oltre_120_caratteri_422_senza_scritture(amb: Amb, az: Azienda) -> None:
+    _, h = amb.utente(az, D, [az.s1, az.s2])
+    lungo = "\u3392" * 120  # 120 caratteri prima, 360 dopo la normalizzazione NFKC ("MHz")
+    for percorso in ("qualifications", "equipment-types"):
+        assert (
+            amb.client.post(amb.t(az, percorso), headers=h, json={"code": "X1", "label": lungo}).status_code
+            == 422
+        )
+    assert crea_prestazione(amb, az, h, "X1", rev(), lungo).status_code == 422
+    assert righe_catalogo(amb, az) == dict.fromkeys(righe_catalogo(amb, az), 0)
+    # PATCH: stesso rifiuto, nessuna scrittura (versione ed eventi invariati)
+    creati = {p: crea(amb, az, h, p, "C1").json() for p in ("qualifications", "equipment-types", "services")}
+    prima = righe_catalogo(amb, az)
+    for percorso, voce in creati.items():
+        campo = "name" if percorso == "services" else "label"
+        r = amb.client.patch(
+            amb.t(az, percorso, voce["id"]), headers={**h, **se(voce["version"])}, json={campo: lungo}
+        )
+        assert r.status_code == 422, percorso
+    assert righe_catalogo(amb, az) == prima
+    assert (
+        amb.client.post(  # 120 caratteri che restano 120 dopo NFKC: ammessi (controllo positivo)
+            amb.t(az, "qualifications"), headers=h, json={"code": "OK1", "label": "x" * 120}
+        ).status_code
+        == 201
+    )
 
 
 def test_etichetta_normalizzata_nfkc_e_patch_con_corpo_non_valido(amb: Amb, az: Azienda) -> None:

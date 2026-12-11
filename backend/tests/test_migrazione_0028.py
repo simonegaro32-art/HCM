@@ -147,7 +147,7 @@ def test_inventario_privilegi_runtime_a_colonne_nessuno_per_gli_altri_ruoli(sche
             assert c.execute(
                 "SELECT has_table_privilege('hcm_runtime', %s, 'SELECT')", (tabella,)
             ).fetchone() == (True,)
-            for colonna in ("id", "created_at", "effective_at", "version"):
+            for colonna in ("id", "created_at", "effective_at", "version", "created_xact"):
                 esiste = c.execute(
                     "SELECT count(*) FROM information_schema.columns WHERE table_name = %s AND "
                     "column_name = %s",
@@ -162,11 +162,11 @@ def test_inventario_privilegi_runtime_a_colonne_nessuno_per_gli_altri_ruoli(sche
                     assert c.execute(
                         "SELECT has_table_privilege(%s, %s, %s)", (ruolo, tabella, priv)
                     ).fetchone() == (False,), (ruolo, tabella, priv)
-        # UPDATE a colonne: solo etichetta/nome, stato, versione, revisione corrente delle entita principali
+        # UPDATE a colonne: solo etichetta/nome, stato, revisione corrente (la versione la imposta il trigger)
         permessi = {
-            "qualification": {"label", "active", "version"},
-            "equipment_type": {"label", "active", "version"},
-            "service_catalog": {"name", "active", "version", "current_revision_id"},
+            "qualification": {"label", "active"},
+            "equipment_type": {"label", "active"},
+            "service_catalog": {"name", "active", "current_revision_id"},
         }
         for tabella, ammesse in permessi.items():
             colonne = [
@@ -214,8 +214,8 @@ def test_rls_cross_tenant_con_il_ruolo_applicativo_positivo_e_negativo(schema: s
         c.execute("INSERT INTO qualification (tenant_id, code, label) VALUES (%s, 'X1', 'X')", (b.id,))
     with come(app_dsn, a.id) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
         c.execute(
-            "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id) "
-            "VALUES (%s, 'qualification', %s, 'creato', %s)",
+            "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id, "
+            "label_after) VALUES (%s, 'qualification', %s, 'creato', %s, 'Nome')",
             (b.id, qb, db_),
         )
     with come(app_dsn, a.id) as c:  # UPDATE di una riga altrui: invisibile, nessuna riga toccata
@@ -252,12 +252,12 @@ def test_fk_composte_nessun_legame_fra_aziende_nemmeno_col_contesto_giusto(schem
         # evento con attore di B
         with pytest.raises(psycopg.errors.ForeignKeyViolation), c.transaction():
             c.execute(
-                "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id) "
-                "VALUES (%s, 'service', %s, 'creato', %s)",
+                "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id, "
+                "label_after) VALUES (%s, 'service', %s, 'creato', %s, 'Nome')",
                 (a.id, sa, db_),
             )
         # revisione corrente di B su una prestazione di A
-        with pytest.raises(psycopg.errors.ForeignKeyViolation), c.transaction():
+        with pytest.raises(RIFIUTO_LEGAME), c.transaction():  # prima il trigger, poi la FK composta
             c.execute("UPDATE service_catalog SET current_revision_id = %s WHERE id = %s", (rb, sa))
     # requisiti: qualifica o tipo di B, o revisione di B, nella transazione della revisione di A
     with come(app_dsn, a.id) as c:
@@ -433,12 +433,33 @@ def test_la_revisione_corrente_e_una_revisione_della_stessa_prestazione(schema: 
     s1, r1, _ = prestazione(app_dsn, az, d, "P1")
     s2, r2, _ = prestazione(app_dsn, az, d, "P2")
     with come(app_dsn, az.id) as c:
-        with pytest.raises(psycopg.errors.ForeignKeyViolation), c.transaction():
+        with pytest.raises(RIFIUTO_LEGAME), c.transaction():  # revisione di un'altra prestazione
             c.execute("UPDATE service_catalog SET current_revision_id = %s WHERE id = %s", (r2, s1))
-        c.execute(
-            "UPDATE service_catalog SET current_revision_id = NULL WHERE id = %s", (s1,)
-        )  # nessuna revisione
-        c.execute("UPDATE service_catalog SET current_revision_id = %s WHERE id = %s", (r1, s1))  # positivo
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():  # NULL
+            c.execute("UPDATE service_catalog SET current_revision_id = NULL WHERE id = %s", (s1,))
+        # senza cambiare la revisione corrente, l'UPDATE passa
+        c.execute("UPDATE service_catalog SET name = 'Altro' WHERE id = %s", (s1,))
+        # positivo: revisione 2 creata nella stessa transazione
+        n = c.execute(
+            "INSERT INTO service_revision (tenant_id, service_id, revision_no, duration_s, actor_account_id) "
+            "VALUES (%s, %s, 2, 60, %s) RETURNING id",
+            (az.id, s1, d),
+        ).fetchone()
+        assert n is not None
+        c.execute("UPDATE service_catalog SET current_revision_id = %s WHERE id = %s", (n[0], s1))
+        c.commit()
+    with come(app_dsn, az.id) as c:  # la revisione 1 (transazione precedente) non si rimette
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute("UPDATE service_catalog SET current_revision_id = %s WHERE id = %s", (r1, s1))
+    with come(app_dsn, az.id) as c:  # created_xact: ne inseribile ne aggiornabile dal runtime
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), c.transaction():
+            c.execute(
+                "INSERT INTO service_revision (tenant_id, service_id, revision_no, duration_s, "
+                "actor_account_id, created_xact) VALUES (%s, %s, 3, 60, %s, '1')",
+                (az.id, s1, d),
+            )
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), c.transaction():
+            c.execute("UPDATE service_revision SET created_xact = '1'")
     assert s2 != s1
 
 
@@ -483,8 +504,8 @@ def test_sola_aggiunta_per_chiunque_update_delete_truncate(
     s, _, _ = prestazione(app_dsn, az, d, "P1", ((q, 1),), ((e, q),))
     with come(app_dsn, az.id) as c:
         c.execute(
-            "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id) "
-            "VALUES (%s, 'service', %s, 'creato', %s)",
+            "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id, "
+            "label_after) VALUES (%s, 'service', %s, 'creato', %s, 'Nome')",
             (az.id, s, d),
         )
         c.commit()
@@ -523,17 +544,39 @@ def test_catalog_event_azioni_e_tipi_ammessi_e_data_dal_database(schema: str, ap
     d = inserisci(schema, az, "direzione", [az.s1])
     q = inserisci_voce(app_dsn, az.id, "qualification", "Q1")
     with come(app_dsn, az.id) as c:
+        nomi = {"creato": (None, "B"), "rinominato": ("A", "B")}
         for azione in ("creato", "rinominato", "disattivato", "riattivato", "nuova_revisione"):
+            prima, dopo = nomi.get(azione, (None, None))
             c.execute(
-                "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id) "
-                "VALUES (%s, 'qualification', %s, %s, %s)",
-                (az.id, q, azione, d),
+                "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id, "
+                "label_before, label_after) VALUES (%s, 'qualification', %s, %s, %s, %s, %s)",
+                (az.id, q, azione, d, prima, dopo),
             )
+        # storico dei nomi coerente con l'azione (CHECK)
+        incoerenti = (
+            ("creato", None, None),
+            ("creato", "A", "B"),
+            ("rinominato", None, "B"),
+            ("rinominato", "A", None),
+            ("rinominato", "B", "B"),
+            ("rinominato", "A", "x" * 121),
+            ("disattivato", None, "B"),
+            ("riattivato", "A", None),
+            ("nuova_revisione", "A", "B"),
+        )
+        for azione, prima, dopo in incoerenti:
+            with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+                c.execute(
+                    "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, "
+                    "actor_account_id, label_before, label_after) "
+                    "VALUES (%s, 'qualification', %s, %s, %s, %s, %s)",
+                    (az.id, q, azione, d, prima, dopo),
+                )
         for tipo, azione in (("altro", "creato"), ("service", "cancellato")):
             with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
                 c.execute(
-                    "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id) "
-                    "VALUES (%s, %s, %s, %s, %s)",
+                    "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id, "
+                    "label_after) VALUES (%s, %s, %s, %s, %s, 'N')",
                     (az.id, tipo, q, azione, d),
                 )
         with (
@@ -542,7 +585,7 @@ def test_catalog_event_azioni_e_tipi_ammessi_e_data_dal_database(schema: str, ap
         ):  # l'istante lo sceglie il DB
             c.execute(
                 "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id, "
-                "created_at) VALUES (%s, 'qualification', %s, 'creato', %s, now())",
+                "label_after, created_at) VALUES (%s, 'qualification', %s, 'creato', %s, 'N', now())",
                 (az.id, q, d),
             )
         c.commit()
@@ -572,6 +615,7 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
             "catalog_sola_aggiunta",
             "service_revision_continuita",
             "service_requirement_ammesso",
+            "service_catalog_revisione",
         ):
             assert c.execute("SELECT count(*) FROM pg_proc WHERE proname = %s", (funzione,)).fetchone() == (
                 0,

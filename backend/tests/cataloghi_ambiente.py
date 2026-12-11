@@ -35,6 +35,7 @@ def svuota_cataloghi_di_prova(owner_dsn: str) -> None:
             return
         for tabella in SOLA_AGGIUNTA:
             conn.execute(f"ALTER TABLE {tabella} DISABLE TRIGGER {tabella}_no_change")
+        conn.execute("ALTER TABLE service_catalog DISABLE TRIGGER service_catalog_revisione")
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
             conn.execute("UPDATE service_catalog SET current_revision_id = NULL")
@@ -45,6 +46,7 @@ def svuota_cataloghi_di_prova(owner_dsn: str) -> None:
             conn.execute("DELETE FROM qualification")
         for tabella in SOLA_AGGIUNTA:
             conn.execute(f"ALTER TABLE {tabella} ENABLE TRIGGER {tabella}_no_change")
+        conn.execute("ALTER TABLE service_catalog ENABLE TRIGGER service_catalog_revisione")
 
 
 def inserisci_voce(

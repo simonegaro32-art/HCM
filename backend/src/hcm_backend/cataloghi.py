@@ -116,6 +116,8 @@ def _testo_pulito(v: str) -> str:
     normale = unicodedata.normalize("NFKC", v).strip()
     if not normale or any(unicodedata.category(c).startswith("C") for c in normale):
         raise ValueError("testo non ammesso")
+    if len(normale) > 120:  # NFKC puo allungare (es. U+3392): il limite vale sul testo salvato
+        raise ValueError("testo troppo lungo dopo la normalizzazione")
     return normale
 
 
@@ -236,6 +238,8 @@ class EventoCatalogo(BaseModel):
     action: Literal["creato", "rinominato", "disattivato", "riattivato", "nuova_revisione"]
     actor_account_id: uuid.UUID
     created_at: datetime
+    label_before: str | None = None
+    label_after: str | None = None
 
 
 class VoceCatalogo(BaseModel):
@@ -348,14 +352,14 @@ def _dipendenze(t: Catalogo, una: bool) -> Any:
 
 
 _EVENTI = text(
-    "SELECT action, actor_account_id, created_at FROM ("
-    "SELECT action, actor_account_id, created_at, id FROM catalog_event "
+    "SELECT action, actor_account_id, created_at, label_before, label_after FROM ("
+    "SELECT action, actor_account_id, created_at, id, label_before, label_after FROM catalog_event "
     "WHERE tenant_id = :t AND object_type = :tipo AND object_id = :i "
     "ORDER BY created_at DESC, id DESC LIMIT :n) e ORDER BY created_at, id"
 )
 _EVENTO = text(
-    "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id) "
-    "VALUES (:t, :tipo, :i, :azione, :a)"
+    "INSERT INTO catalog_event (tenant_id, object_type, object_id, action, actor_account_id, "
+    "label_before, label_after) VALUES (:t, :tipo, :i, :azione, :a, :prima, :dopo)"
 )
 
 
@@ -436,7 +440,12 @@ def _voce_da_riga(riga: Any, usata_da: list[DipendenzaPrestazione]) -> VoceCatal
 
 
 def _eventi(righe: Sequence[Any]) -> list[EventoCatalogo]:
-    return [EventoCatalogo(action=r[0], actor_account_id=r[1], created_at=r[2]) for r in righe]
+    return [
+        EventoCatalogo(
+            action=r[0], actor_account_id=r[1], created_at=r[2], label_before=r[3], label_after=r[4]
+        )
+        for r in righe
+    ]
 
 
 async def _dipendenze_di(
@@ -553,11 +562,27 @@ class ServizioCataloghi:
             raise account.NonConsentito("permesso_negato", None, None, CH_CATALOGHI)
 
     async def _evento(
-        self, conn: AsyncConnection, attore: identita.Attore, tipo: str, voce: uuid.UUID, azione: str
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        tipo: str,
+        voce: uuid.UUID,
+        azione: str,
+        prima: str | None = None,
+        dopo: str | None = None,
     ) -> None:
+        """`prima`/`dopo`: nome precedente e nuovo (storico dei nomi), solo per creato e rinominato."""
         await conn.execute(
             _EVENTO,
-            {"t": attore.tenant_id, "tipo": tipo, "i": voce, "azione": azione, "a": attore.account_id},
+            {
+                "t": attore.tenant_id,
+                "tipo": tipo,
+                "i": voce,
+                "azione": azione,
+                "a": attore.account_id,
+                "prima": prima,
+                "dopo": dopo,
+            },
         )
 
     async def _audit(
@@ -621,7 +646,7 @@ class ServizioCataloghi:
                 if getattr(exc.orig, "sqlstate", None) == "23505":
                     raise account.ConflittoRisorsa(M_CODICE_ESISTENTE, None, None, CH_CATALOGHI) from exc
                 raise
-            await self._evento(conn, attore, tipo, riga[0], "creato")
+            await self._evento(conn, attore, tipo, riga[0], "creato", None, dati.label)
             await self._audit(conn, attore, azione, riga[0], tipo)
         return _voce_da_riga(riga, [])
 
@@ -658,7 +683,7 @@ class ServizioCataloghi:
                     )
                 ).one()
                 if etichetta != attuale[2]:
-                    await self._evento(conn, attore, tipo, voce, "rinominato")
+                    await self._evento(conn, attore, tipo, voce, "rinominato", attuale[2], etichetta)
                 if attiva != bool(attuale[3]):
                     await self._evento(conn, attore, tipo, voce, "riattivato" if attiva else "disattivato")
                 await self._audit(conn, attore, azione, voce, tipo)
@@ -823,7 +848,7 @@ class ServizioCataloghi:
                 _AGGIORNA_PRESTAZIONE,
                 {"t": attore.tenant_id, "i": servizio, "name": dati.name, "active": True, "rev": revisione},
             )
-            await self._evento(conn, attore, TIPO_PRESTAZIONE, servizio, "creato")
+            await self._evento(conn, attore, TIPO_PRESTAZIONE, servizio, "creato", None, dati.name)
             await self._evento(conn, attore, TIPO_PRESTAZIONE, servizio, "nuova_revisione")
             await self._audit(conn, attore, A_PRESTAZIONE_CREA, servizio, TIPO_PRESTAZIONE)
             riga = (await conn.execute(_PRESTAZIONE, {"t": attore.tenant_id, "i": servizio})).one()
@@ -858,7 +883,9 @@ class ServizioCataloghi:
                     {"t": attore.tenant_id, "i": servizio, "name": nome, "active": attiva, "rev": corrente},
                 )
                 if nome != attuale[2]:
-                    await self._evento(conn, attore, TIPO_PRESTAZIONE, servizio, "rinominato")
+                    await self._evento(
+                        conn, attore, TIPO_PRESTAZIONE, servizio, "rinominato", attuale[2], nome
+                    )
                 if attiva != bool(attuale[3]):
                     await self._evento(
                         conn, attore, TIPO_PRESTAZIONE, servizio, "riattivato" if attiva else "disattivato"

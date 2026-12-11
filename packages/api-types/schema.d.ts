@@ -1373,7 +1373,8 @@ export interface paths {
         /**
          * Prestazioni Crea
          * @description Crea una prestazione con la sua prima revisione (solo Direzione). Qualifiche e dotazioni devono
-         *     essere attive e dell'azienda (422 con codice fisso); codice gia usato = 409.
+         *     essere attive e dell'azienda (422 con codice fisso); codice gia usato = 409. La prestazione nasce con
+         *     `version` 2 (creazione, poi assegnazione della revisione corrente): per `If-Match` usa l'ETag.
          */
         post: operations["prestazioni_crea"];
         delete?: never;
@@ -2344,6 +2345,10 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Label After */
+            label_after?: string | null;
+            /** Label Before */
+            label_before?: string | null;
         };
         /**
          * EventoPubblico

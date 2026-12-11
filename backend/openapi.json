@@ -1897,6 +1897,28 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "label_after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label After"
+          },
+          "label_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Before"
           }
         },
         "required": [
@@ -13517,7 +13539,7 @@
         ]
       },
       "post": {
-        "description": "Crea una prestazione con la sua prima revisione (solo Direzione). Qualifiche e dotazioni devono\nessere attive e dell'azienda (422 con codice fisso); codice gia usato = 409.",
+        "description": "Crea una prestazione con la sua prima revisione (solo Direzione). Qualifiche e dotazioni devono\nessere attive e dell'azienda (422 con codice fisso); codice gia usato = 409. La prestazione nasce con\n`version` 2 (creazione, poi assegnazione della revisione corrente): per `If-Match` usa l'ETag.",
         "operationId": "prestazioni_crea",
         "parameters": [
           {

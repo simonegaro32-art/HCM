@@ -31,11 +31,17 @@ TRUNCATE, SQLSTATE 55000). Limite noto: chi ha DDL puo disattivare i trigger.
   SQLSTATE 23514). Il requisito di dotazione per ruolo punta a un ruolo della STESSA revisione (FK composta
   `(tenant_id, service_revision_id, role_requirement_id)`; NULL = requisito comune).
 - `catalog_event`: tipo di oggetto, id, azione (creato/rinominato/disattivato/riattivato/nuova_revisione),
-  attore (FK composta verso `account`), `created_at` dal database.
+  attore (FK composta verso `account`), `created_at` dal database; `label_before`/`label_after` (storico dei
+  nomi, CHECK coerente con l'azione: creato solo `label_after`, rinominato entrambi e diversi, le altre
+  azioni nessuno dei due).
+- `service_revision.created_xact` (xid8, default `pg_current_xact_id()`, non concessa al runtime): la
+  transazione di creazione, confrontata a 64 bit. Il trigger `service_catalog_revisione` impone che un
+  cambio di `current_revision_id` punti a una revisione non NULL creata nella transazione corrente.
 
 Privilegi minimi (REVOKE ALL poi GRANT: i privilegi predefiniti di 0005 darebbero DML completo al runtime):
-`hcm_runtime` SELECT e INSERT a colonne su tutte; UPDATE a colonne SOLO su `label`/`name`, `active`, `version`
-e `current_revision_id` delle entita principali. Nessun privilegio a manutenzione, conservazione, piattaforma.
+`hcm_runtime` SELECT e INSERT a colonne su tutte; UPDATE a colonne SOLO su `label`/`name`, `active` e
+`current_revision_id` delle entita principali (`version` la imposta il trigger, non e
+concessa). Nessun privilegio a manutenzione, conservazione, piattaforma.
 
 Rollback (fail closed, come 0021 e 0027): `downgrade` rifiuta (55000, nessuna modifica) se esiste
 anche una sola
@@ -73,7 +79,7 @@ TABELLE = (
     "service_equipment_requirement",
     "catalog_event",
 )
-# colonne inseribili dal runtime (id, created_at, effective_at e version restano al database)
+# colonne inseribili dal runtime (id, created_at, effective_at, created_xact e version restano al database)
 INSERT = {
     "qualification": "tenant_id, code, label, active",
     "equipment_type": "tenant_id, code, label, active",
@@ -81,7 +87,7 @@ INSERT = {
     "service_revision": "tenant_id, service_id, revision_no, duration_s, actor_account_id",
     "service_role_requirement": "tenant_id, service_revision_id, qualification_id, count",
     "service_equipment_requirement": "tenant_id, service_revision_id, equipment_type_id, role_requirement_id",
-    "catalog_event": "tenant_id, object_type, object_id, action, actor_account_id",
+    "catalog_event": "tenant_id, object_type, object_id, action, actor_account_id, label_before, label_after",
 }
 SOLA_AGGIUNTA = (
     "service_revision",
@@ -140,6 +146,27 @@ def upgrade() -> None:
         $$
         """
     )
+    # Prestazione: la revisione corrente cambia solo verso una revisione NON NULL di questa transazione.
+    op.execute(
+        """
+        CREATE FUNCTION service_catalog_revisione() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = pg_catalog, pg_temp AS $$
+        DECLARE v_ok boolean;
+        BEGIN
+            IF NEW.current_revision_id IS DISTINCT FROM OLD.current_revision_id THEN
+                SELECT true INTO v_ok FROM public.service_revision r
+                WHERE r.tenant_id = NEW.tenant_id AND r.service_id = NEW.id
+                  AND r.id = NEW.current_revision_id AND r.created_xact = pg_current_xact_id();
+                IF v_ok IS NOT TRUE THEN
+                    RAISE EXCEPTION 'service_catalog: la revisione corrente deve essere una revisione '
+                        'creata nella transazione corrente' USING ERRCODE = '23514';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
     op.execute(
         """
         CREATE FUNCTION catalog_sola_aggiunta() RETURNS trigger LANGUAGE plpgsql
@@ -166,6 +193,7 @@ def upgrade() -> None:
             duration_s integer NOT NULL CHECK (duration_s > 0),
             actor_account_id uuid NOT NULL,
             effective_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+            created_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
             CONSTRAINT service_revision_tenant_id_id_key UNIQUE (tenant_id, id),
             CONSTRAINT service_revision_tenant_service_id_key UNIQUE (tenant_id, service_id, id),
             CONSTRAINT service_revision_numero_key UNIQUE (tenant_id, service_id, revision_no),
@@ -236,7 +264,17 @@ def upgrade() -> None:
                 action IN ('creato', 'rinominato', 'disattivato', 'riattivato', 'nuova_revisione')
             ),
             actor_account_id uuid NOT NULL,
+            label_before text CHECK (char_length(label_before) BETWEEN 1 AND 120),
+            label_after text CHECK (char_length(label_after) BETWEEN 1 AND 120),
             created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+            CONSTRAINT catalog_event_nomi_coerenti CHECK (
+                CASE action
+                    WHEN 'creato' THEN label_before IS NULL AND label_after IS NOT NULL
+                    WHEN 'rinominato' THEN label_before IS NOT NULL AND label_after IS NOT NULL
+                         AND label_before <> label_after
+                    ELSE label_before IS NULL AND label_after IS NULL
+                END
+            ),
             CONSTRAINT catalog_event_tenant_id_id_key UNIQUE (tenant_id, id),
             CONSTRAINT catalog_event_actor_fk FOREIGN KEY (tenant_id, actor_account_id)
                 REFERENCES account (tenant_id, id)
@@ -278,7 +316,8 @@ def upgrade() -> None:
         "FOR EACH ROW EXECUTE FUNCTION service_revision_continuita()"
     )
     # Requisiti: solo nella transazione che ha creato la revisione e solo con elementi di catalogo attivi.
-    # `xmin` della revisione = transazione corrente: una revisione di una transazione precedente e chiusa.
+    # `created_xact` (xid8, 64 bit, default del database, non scrivibile dal runtime) = transazione corrente:
+    # una revisione di una transazione precedente e chiusa.
     op.execute(
         """
         CREATE FUNCTION service_requirement_ammesso() RETURNS trigger LANGUAGE plpgsql
@@ -287,7 +326,7 @@ def upgrade() -> None:
         BEGIN
             SELECT true INTO v_ok FROM public.service_revision r
             WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.service_revision_id
-              AND r.xmin = pg_current_xact_id()::xid;
+              AND r.created_xact = pg_current_xact_id();
             IF v_ok IS NOT TRUE THEN
                 RAISE EXCEPTION '%: la revisione e immutabile, i requisiti si scrivono con la revisione',
                     TG_TABLE_NAME USING ERRCODE = '23514';
@@ -313,6 +352,10 @@ def upgrade() -> None:
             f"CREATE TRIGGER {tabella}_ammesso BEFORE INSERT ON {tabella} "
             "FOR EACH ROW EXECUTE FUNCTION service_requirement_ammesso()"
         )
+    op.execute(
+        "CREATE TRIGGER service_catalog_revisione BEFORE UPDATE ON service_catalog "
+        "FOR EACH ROW EXECUTE FUNCTION service_catalog_revisione()"
+    )
     for tabella in SOLA_AGGIUNTA:
         op.execute(
             f"CREATE TRIGGER {tabella}_no_change BEFORE UPDATE OR DELETE ON {tabella} "
@@ -329,9 +372,9 @@ def upgrade() -> None:
         op.execute(f"REVOKE ALL ON {tabella} FROM hcm_maintenance")
         op.execute(f"GRANT SELECT ON {tabella} TO hcm_runtime")
         op.execute(f"GRANT INSERT ({INSERT[tabella]}) ON {tabella} TO hcm_runtime")
-    op.execute("GRANT UPDATE (label, active, version) ON qualification TO hcm_runtime")
-    op.execute("GRANT UPDATE (label, active, version) ON equipment_type TO hcm_runtime")
-    op.execute("GRANT UPDATE (name, active, version, current_revision_id) ON service_catalog TO hcm_runtime")
+    op.execute("GRANT UPDATE (label, active) ON qualification TO hcm_runtime")
+    op.execute("GRANT UPDATE (label, active) ON equipment_type TO hcm_runtime")
+    op.execute("GRANT UPDATE (name, active, current_revision_id) ON service_catalog TO hcm_runtime")
 
 
 def downgrade() -> None:
@@ -362,6 +405,7 @@ def downgrade() -> None:
     op.execute("ALTER TABLE service_catalog DROP CONSTRAINT service_catalog_current_revision_fk")
     for tabella in reversed(TABELLE):  # elimina anche trigger, indici e policy della tabella
         op.execute(f"DROP TABLE {tabella}")
+    op.execute("DROP FUNCTION service_catalog_revisione()")
     op.execute("DROP FUNCTION service_requirement_ammesso()")
     op.execute("DROP FUNCTION service_revision_continuita()")
     op.execute("DROP FUNCTION catalog_sola_aggiunta()")

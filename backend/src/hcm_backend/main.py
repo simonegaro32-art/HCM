@@ -1272,7 +1272,8 @@ def create_app(
         dati: cataloghi.CreaPrestazione, response: Response, sessione: realtime.Sessione = identita_tenant
     ) -> cataloghi.PrestazioneDettaglio:
         """Crea una prestazione con la sua prima revisione (solo Direzione). Qualifiche e dotazioni devono
-        essere attive e dell'azienda (422 con codice fisso); codice gia usato = 409."""
+        essere attive e dell'azienda (422 con codice fisso); codice gia usato = 409. La prestazione nasce con
+        `version` 2 (creazione, poi assegnazione della revisione corrente): per `If-Match` usa l'ETag."""
         creata = await cataloghi_o_503().crea_prestazione(sessione, dati)
         con_etag_numero(response, creata.version)
         return creata
