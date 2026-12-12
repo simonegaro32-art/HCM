@@ -2,7 +2,7 @@
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
 Ultimo aggiornamento: 2026-12-12 11:30 (Roma), thread M04 ondata 4 (W-CFG-010 e gate G-M04).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…70). Record di M01: `docs/m01/README.md`.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…71). Record di M01: `docs/m01/README.md`.
 
 ```yaml
 work_key: W-CFG-010   # M04 ondata 4 (onboarding guidato) e gate G-M04
