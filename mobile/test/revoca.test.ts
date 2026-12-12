@@ -706,7 +706,7 @@ describe("testo in Home e migrazione locale 4", () => {
         ('b','prova','{}',2,2,2,'conflitto','x','t-1','a-1'),
         ('c','prova','{}',3,0,3,'in_attesa',NULL,NULL,NULL)`,
     );
-    expect(MIGRAZIONI).toHaveLength(4);
+    expect(MIGRAZIONI).toHaveLength(5);
     db.exec(MIGRAZIONI[3]!);
     const righe = db.prepare("SELECT id, stato, motivo, tenant_id, account_id, tentativi FROM coda_sync ORDER BY creata").all();
     expect(righe).toEqual([

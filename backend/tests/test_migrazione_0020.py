@@ -109,7 +109,7 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str) -> None:
     _avviso(app_dsn, a.id, "secondo_fattore_reimpostato", ev)  # positivo: le regole di 0013 restano
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0028",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0029",)
         assert c.execute(CHECK).fetchone() == (True,)
         assert c.execute(PRIVILEGI).fetchone() == privilegi
         assert c.execute(

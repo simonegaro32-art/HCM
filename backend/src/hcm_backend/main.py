@@ -50,6 +50,7 @@ from hcm_backend import (
     dispositivi_altrui,
     errori,
     identita,
+    marchio,
     metriche,
     osservabilita,
     parametri,
@@ -75,6 +76,7 @@ from hcm_backend.ticket import TicketHMAC
 A_SESSIONE_LIMITATA = "sessione.limitata_negata"  # DEC-43: richiesta negata a una sessione limitata dal wipe
 
 API_TITLE = "HomeCare Management API"
+BINARIO: dict[str, Any] = {"type": "string", "format": "binary"}  # corpo o risposta grezza (logo PNG)
 # operation_id -> codice azione dell'audit per le rotte sotto /api/v1/tenants/ (codici fissi, mai input).
 AZIONI_AUDIT = {
     "account_elenco": "account.list",
@@ -122,6 +124,11 @@ AZIONI_AUDIT = {
     "prestazioni_dettaglio": cataloghi.A_PRESTAZIONE_DETTAGLIO,
     "prestazioni_crea": cataloghi.A_PRESTAZIONE_CREA,
     "prestazioni_modifica": cataloghi.A_PRESTAZIONE_MODIFICA,
+    "marchio_leggi": marchio.A_LEGGI,
+    "marchio_modifica": marchio.A_NOME_MODIFICA,
+    "marchio_logo_leggi": marchio.A_LOGO_LEGGI,
+    "marchio_logo_carica": marchio.A_LOGO_CARICA,
+    "marchio_logo_togli": marchio.A_LOGO_TOGLI,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -247,6 +254,7 @@ def create_app(
     servizio_cataloghi = (
         cataloghi.ServizioCataloghi(engine, registro, orologio) if engine is not None else None
     )
+    servizio_marchio = marchio.ServizioMarchio(engine, registro, orologio) if engine is not None else None
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
     )
@@ -381,6 +389,19 @@ def create_app(
                                     }
                                 }
                             )
+            if "/branding" in percorso:  # W-CFG-005: If-Match obbligatorio in scrittura, ETag = versione
+                for metodo, op in operazioni.items():
+                    for p in op.get("parameters", []):
+                        if p["in"] == "header" and p["name"] == "if-match":
+                            p["required"] = True
+                    if "200" in op["responses"]:
+                        descrizione = (
+                            "Impronta SHA-256 del logo" if percorso.endswith("/logo") and metodo == "get"
+                            else "Versione del marchio"
+                        )  # fmt: skip
+                        op["responses"]["200"].setdefault("headers", {}).update(
+                            {"ETag": {"description": descrizione, "schema": {"type": "string"}}}
+                        )
             if percorso.endswith("/sites") and "post" in operazioni:
                 operazioni["post"]["responses"]["201"].setdefault("headers", {}).update(
                     {"ETag": {"description": "Versione della sede", "schema": {"type": "string"}}}
@@ -475,7 +496,11 @@ def create_app(
                 durata_ms=round(durata * 1000, 1),
             )
         response.headers[osservabilita.INTESTAZIONE] = cid
-        if request.url.path.startswith(
+        logo_riusabile = (  # W-CFG-005: il logo e l'unica risposta di tenant che puo stare in cache privata
+            getattr(request.scope.get("route"), "operation_id", "") == "marchio_logo_leggi"
+            and response.status_code in (200, 304)
+        )
+        if not logo_riusabile and request.url.path.startswith(
             ("/api/v1/tenants/", "/api/v1/auth/", "/api/v1/me/", "/api/v1/platform/")
         ):
             response.headers["Cache-Control"] = (
@@ -1313,6 +1338,163 @@ def create_app(
         modificata = await cataloghi_o_503().modifica_prestazione(sessione, service_id, dati, versione)
         con_etag_numero(response, modificata.version)
         return modificata
+
+    # --- Marchio dell'azienda: nome mostrato e logo PNG (W-CFG-005; HCM-08 `T/branding`). Lettura a ogni
+    # account dell'azienda con ambito su almeno una sede; scrittura come i cataloghi (DEC-67). Regole in
+    # `marchio`. ---
+
+    def marchio_o_503() -> marchio.ServizioMarchio:
+        if servizio_marchio is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_marchio
+
+    ERRORI_MARCHIO_LETTURA: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 503)
+    }
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/branding",
+        response_model=marchio.Marchio,
+        tags=["marchio"],
+        operation_id="marchio_leggi",
+        responses=ERRORI_MARCHIO_LETTURA,
+    )
+    async def marchio_leggi(
+        response: Response, sessione: realtime.Sessione = identita_tenant
+    ) -> marchio.Marchio:
+        """Nome mostrato (quello scelto, altrimenti il nome di registro), presenza del logo, impronta e
+        versione (ETag; 0 se il marchio non e mai stato scritto). Ogni account dell'azienda."""
+        letto = await marchio_o_503().leggi(sessione)
+        con_etag_numero(response, letto.version)
+        return letto
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/branding",
+        response_model=marchio.Marchio,
+        tags=["marchio"],
+        operation_id="marchio_modifica",
+        responses=ERRORI_CATALOGO,
+    )
+    async def marchio_modifica(
+        dati: marchio.ModificaNome,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> marchio.Marchio:
+        """Nome mostrato; `null` torna al nome di registro. If-Match = versione del marchio."""
+        versione = account.versione_da_if_match(if_match)
+        modificato = await marchio_o_503().modifica_nome(sessione, dati, versione)
+        con_etag_numero(response, modificato.version)
+        return modificato
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/branding/logo",
+        response_model=None,
+        response_class=Response,
+        tags=["marchio"],
+        operation_id="marchio_logo_leggi",
+        responses={
+            **ERRORI_MARCHIO_LETTURA,
+            200: {
+                "description": "Il logo (PNG)",
+                "content": {marchio.TIPO_PNG: {"schema": BINARIO}},
+                "headers": {
+                    "ETag": {
+                        "description": "SHA-256 esadecimale del logo, tra virgolette",
+                        "schema": {"type": "string"},
+                    },
+                    "Cache-Control": {
+                        "description": "`private, no-cache`: sempre rivalidato",
+                        "schema": {"type": "string"},
+                    },
+                },
+            },
+            304: {
+                "description": "Il client ha gia questa versione del logo (If-None-Match)",
+                "headers": {
+                    "ETag": {
+                        "description": "SHA-256 esadecimale del logo, tra virgolette",
+                        "schema": {"type": "string"},
+                    },
+                    "Cache-Control": {"description": "`private, no-cache`", "schema": {"type": "string"}},
+                },
+            },
+        },
+    )
+    async def marchio_logo_leggi(
+        if_none_match: str | None = Header(default=None), sessione: realtime.Sessione = identita_tenant
+    ) -> Response:
+        """Il logo dell'azienda del chiamante (PNG ripulito dai blocchi accessori). ETag = impronta SHA-256;
+        con `If-None-Match` uguale: 304. Senza logo: 404."""
+        logo = await marchio_o_503().logo(
+            sessione, lambda impronta: marchio.etag_corrisponde(if_none_match, impronta)
+        )
+        if logo is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND)  # nessun logo: non e una negazione, nessun audit
+        intestazioni = {
+            "ETag": f'"{logo.sha256}"',
+            "Cache-Control": "private, no-cache",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Cross-Origin-Resource-Policy": "same-origin",
+        }
+        if logo.png is None:
+            return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=intestazioni)
+        return Response(
+            logo.png,
+            media_type=marchio.TIPO_PNG,
+            headers=intestazioni | {"Content-Disposition": "inline"},
+        )
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/branding/logo",
+        response_model=marchio.Marchio,
+        tags=["marchio"],
+        operation_id="marchio_logo_carica",
+        responses=ERRORI_CATALOGO,
+        openapi_extra={"requestBody": {"required": True, "content": {marchio.TIPO_PNG: {"schema": BINARIO}}}},
+    )
+    async def marchio_logo_carica(
+        request: Request,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> marchio.Marchio:
+        """Carica il logo: corpo `image/png` grezzo (Content-Type obbligatorio, al massimo 256 KB, 1024x1024
+        px). Il file si valida e si RICOSTRUISCE con i soli blocchi di immagine; rifiuti 422 con codice fisso
+        (`logo_non_png`, `logo_danneggiato`, `logo_troppo_grande`, `logo_dimensioni`). If-Match = versione."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = marchio_o_503()
+        tipo = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if tipo != marchio.TIPO_PNG:
+            await servizio.rifiuta_logo(sessione, marchio.E_NON_PNG)
+        try:
+            grezzo = await marchio.leggi_corpo_limitato(request, marchio.MAX_LOGO_BYTE)
+        except marchio.LogoNonValido as exc:
+            await servizio.rifiuta_logo(sessione, exc.codice)
+        except marchio.RichiestaInterrotta:  # client sparito a meta corpo: 400 fisso, nessuna scrittura
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "richiesta_interrotta") from None
+        caricato = await servizio.carica_logo(sessione, grezzo, versione)
+        con_etag_numero(response, caricato.version)
+        return caricato
+
+    @app.delete(
+        "/api/v1/tenants/{tenant_id}/branding/logo",
+        response_model=marchio.Marchio,
+        tags=["marchio"],
+        operation_id="marchio_logo_togli",
+        responses=ERRORI_CATALOGO,
+    )
+    async def marchio_logo_togli(
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> marchio.Marchio:
+        """Toglie il logo (si torna al solo nome). If-Match = versione del marchio."""
+        versione = account.versione_da_if_match(if_match)
+        tolto = await marchio_o_503().togli_logo(sessione, versione)
+        con_etag_numero(response, tolto.version)
+        return tolto
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/accounts",

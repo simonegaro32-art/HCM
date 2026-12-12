@@ -2,7 +2,7 @@
 // password al primo accesso e scelta sede; parametri (fuori dal consigliato, ripristino); elenco e creazione account
 // con password temporanea mostrata una volta; tastiera e focus; nessun dato in localStorage o sessionStorage.
 import { expect, test, type Page } from "@playwright/test";
-import { PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
+import { PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
 
@@ -213,4 +213,79 @@ test("cataloghi: l'Amministrativo senza delega su tutte le sedi riceve 403 e la 
   await expect(page.getByText(/Sola lettura/)).toBeVisible();
   await expect(page.getByRole("button", { name: /^(Rinomina|Disattiva|Riattiva|Aggiungi)/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Storico di Infermiere" })).toBeVisible();
+});
+
+test("marchio: due aziende con nome e logo diversi, ognuna vede il proprio; la Direzione carica e toglie il logo", async ({ browser }) => {
+  const apri = async (marchio: Parameters<typeof simulaApi>[1]["marchio"]) => {
+    const contesto = await browser.newContext({ baseURL: "http://127.0.0.1:4173", locale: "it-IT" });
+    const page = await contesto.newPage();
+    const api = simulaApi(page, { sedi: [sedeA], autenticato: true, marchio });
+    await api.pronto;
+    await page.goto("/");
+    await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+    return { page, api, contesto };
+  };
+  const rossa = await apri({ nome: "Casa Rossa", logo: PNG_ROSSO, registro: "Rossa Srl" });
+  const blu = await apri({ registro: "Blu Spa", logo: PNG_BLU });
+  const intestazione = (p: Page) => p.getByRole("banner");
+  const sorgente = (p: Page) => intestazione(p).getByRole("img").evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = 1; c.height = 1;
+    const x = c.getContext("2d")!;
+    x.drawImage(img, 0, 0);
+    return Array.from(x.getImageData(0, 0, 1, 1).data.slice(0, 3));
+  });
+  await expect(intestazione(rossa.page).getByText("Casa Rossa")).toBeVisible();
+  await expect(intestazione(rossa.page).getByRole("img", { name: "Logo di Casa Rossa" })).toBeVisible();
+  await expect(intestazione(blu.page).getByText("Blu Spa")).toBeVisible();
+  await expect(intestazione(blu.page).getByRole("img", { name: "Logo di Blu Spa" })).toBeVisible();
+  expect(await sorgente(rossa.page)).toEqual([200, 30, 30]);
+  expect(await sorgente(blu.page)).toEqual([30, 60, 200]);
+
+  // La Direzione di «Blu» cambia nome e sostituisce il logo: l'intestazione cambia solo dopo la risposta.
+  const page = blu.page;
+  await page.getByRole("button", { name: "Logo e nome", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Logo e nome" })).toBeVisible();
+  await page.getByLabel("Nome mostrato", { exact: true }).fill("Blu Assistenza");
+  await page.getByRole("button", { name: "Salva il nome" }).click();
+  await expect(page.getByText("Nome mostrato cambiato: Blu Assistenza.")).toBeVisible();
+  await expect(intestazione(page).getByText("Blu Assistenza")).toBeVisible();
+
+  await page.getByLabel("Nuovo logo (PNG)").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG_ROSSO });
+  await page.getByRole("button", { name: "Carica il logo" }).click();
+  await expect(page.getByText("Logo caricato.")).toBeVisible();
+  expect(await sorgente(page)).toEqual([200, 30, 30]);
+  expect(blu.api.chiamate.find((c) => c.metodo === "PUT")?.ifMatch).toBe('"2"');
+
+  // Un file che non e PNG si ferma prima dell'invio.
+  await page.getByLabel("Nuovo logo (PNG)").setInputFiles({ name: "foto.jpg", mimeType: "image/jpeg", buffer: Buffer.from("x") });
+  await expect(page.getByRole("alert")).toContainText("non è un PNG");
+  expect(blu.api.chiamate.filter((c) => c.metodo === "PUT").length).toBe(1);
+
+  await page.getByRole("button", { name: "Togli il logo" }).click();
+  expect(blu.api.chiamate.filter((c) => c.metodo === "DELETE").length).toBe(0);
+  await page.getByRole("button", { name: "Conferma: togli il logo" }).click();
+  await expect(page.getByText("Logo tolto.")).toBeVisible();
+  await expect(intestazione(page).getByRole("img")).toHaveCount(0);
+  await expect(intestazione(page).getByText("Blu Assistenza")).toBeVisible();
+  // L'altra azienda non e cambiata.
+  await expect(intestazione(rossa.page).getByRole("img", { name: "Logo di Casa Rossa" })).toBeVisible();
+  await nessunDatoNelBrowser(page);
+  expect([...rossa.api.esterne, ...blu.api.esterne]).toEqual([]);
+  await rossa.contesto.close();
+  await blu.contesto.close();
+});
+
+test("marchio: l'Amministrativo senza delega su tutte le sedi riceve 403 e la pagina passa in sola lettura", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, ruolo: "amministrativo" });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  await page.getByRole("button", { name: "Logo e nome", exact: true }).click();
+  await expect(page.getByText(/Sola lettura/)).toHaveCount(0);
+  await page.getByLabel("Nome mostrato", { exact: true }).fill("Nuovo nome");
+  await page.getByRole("button", { name: "Salva il nome" }).click();
+  await expect(page.getByText(/Sola lettura/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Salva il nome|Carica il logo|Togli il logo)/ })).toHaveCount(0);
 });

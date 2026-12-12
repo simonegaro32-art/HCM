@@ -64,3 +64,9 @@ input[type="search"] { width: 100%; min-height: 2.5rem; padding: var(--spazio-2)
 .conferma { background: var(--colore-superficie); border: 2px solid var(--colore-attenzione); border-radius: var(--raggio); padding: var(--spazio-4) var(--spazio-6); margin: var(--spazio-4) 0; }
 .sedi-scelta { max-width: 40rem; }
 button.pericolo { border-color: var(--colore-errore); color: var(--colore-errore); font-weight: var(--peso-forte); }
+.marchio-azienda { display: flex; align-items: center; gap: var(--spazio-2); }
+.marchio-azienda dd { display: flex; align-items: center; gap: var(--spazio-3); }
+.nome-azienda { font-weight: var(--peso-forte); }
+.logo-azienda { display: block; height: 2rem; width: auto; max-width: 8rem; object-fit: contain; background: var(--colore-superficie); border-radius: var(--raggio); padding: var(--spazio-1); }
+.anteprima-logo { margin-bottom: var(--spazio-4); }
+.anteprima-logo .logo-azienda { height: 4rem; max-width: 16rem; border: var(--bordo); }

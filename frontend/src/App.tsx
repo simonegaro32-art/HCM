@@ -10,13 +10,16 @@ import Lavoro from "./componenti/Lavoro";
 import Account from "./pagine/Account";
 import SceltaSede from "./componenti/SceltaSede";
 import { ProviderSede, type ContestoSede } from "./contesto/sede";
+import { leggiMarchio, type Marchio } from "./marchio/api";
+import { useLogoUrl } from "./marchio/useLogo";
 
 // Pagine di amministrazione (UI-ADM-01, 02, 04): pezzi separati del bundle, scaricati solo quando servono.
 const GestioneAccount = lazy(() => import("./gestione/GestioneAccount"));
 const Permessi = lazy(() => import("./gestione/Permessi"));
 const Cataloghi = lazy(() => import("./pagine/Cataloghi"));
+const MarchioPagina = lazy(() => import("./pagine/Marchio"));
 
-type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi";
+type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "marchio";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -38,6 +41,10 @@ export default function App({ client: dato }: { client?: Client }) {
   const [inCorso, setInCorso] = useState(false);
   const [vista, setVista] = useState<Vista>("lavoro");
   const [permessiDi, setPermessiDi] = useState<string | undefined>();
+  // Marchio dell'azienda (W-CFG-005): nome e logo nell'intestazione. Solo dal server; se manca, resta il nome di registro.
+  const [marchio, setMarchio] = useState<Marchio | null>(null);
+  const tenantId = profilo?.tenant_id;
+  const logoUrl = useLogoUrl(client, tenantId, marchio?.has_logo ? marchio.logo_sha256 : null);
   // Incrementato a ogni ritorno all'accesso: una risposta arrivata dopo un'uscita o un 401 non aggiorna lo stato.
   const generazione = useRef(0);
 
@@ -53,6 +60,7 @@ export default function App({ client: dato }: { client?: Client }) {
       setInCorso(false);
       setVista("lavoro");
       setPermessiDi(undefined);
+      setMarchio(null);
       setAvviso(messaggio);
       setFase("accesso");
     },
@@ -110,6 +118,17 @@ export default function App({ client: dato }: { client?: Client }) {
     });
     return () => c.abort();
   }, [client, iniziaDaProfilo, allAccesso]);
+
+  // Dopo l'accesso si legge il marchio dell'azienda; un errore non disturba (resta il nome di registro).
+  useEffect(() => {
+    if (!tenantId) return;
+    const c = new AbortController();
+    void leggiMarchio(client, tenantId, c.signal).then((e) => {
+      if (!c.signal.aborted && e.tipo === "ok") setMarchio(e.dati);
+    });
+    return () => c.abort();
+  }, [client, tenantId]);
+  const marchioAggiornato = useCallback((m: Marchio) => setMarchio(m), []);
 
   /** 409/404 su una rotta di sede: nessuna sede attiva, si torna alla scelta e si riallinea l'elenco. */
   const sedeNonValida = useCallback(
@@ -201,7 +220,13 @@ export default function App({ client: dato }: { client?: Client }) {
       <header className="intestazione">
         <span className="marchio">HCM Hub</span>
         <dl className="contesto">
-          <div><dt>Azienda:</dt> <dd>{profilo.tenant_name}</dd></div>
+          <div className="marchio-azienda">
+            <dt>Azienda:</dt>
+            <dd>
+              {logoUrl && <img className="logo-azienda" src={logoUrl} alt={`Logo di ${marchio?.display_name ?? profilo.tenant_name}`} />}
+              <span className="nome-azienda">{marchio?.display_name ?? profilo.tenant_name}</span>
+            </dd>
+          </div>
           <div><dt>Sede:</dt> <dd>{inCorso ? "cambio in corso…" : testoSede}</dd></div>
         </dl>
         {gestore && (
@@ -209,6 +234,9 @@ export default function App({ client: dato }: { client?: Client }) {
         )}
         {gestore && (
           <button type="button" aria-current={vista === "cataloghi" ? "page" : undefined} onClick={() => setVista("cataloghi")}>Cataloghi</button>
+        )}
+        {gestore && (
+          <button type="button" aria-current={vista === "marchio" ? "page" : undefined} onClick={() => setVista("marchio")}>Logo e nome</button>
         )}
         {direzione && (
           <button type="button" aria-current={vista === "permessi" ? "page" : undefined} onClick={() => { setPermessiDi(undefined); setVista("permessi"); }}>Permessi e deleghe</button>
@@ -237,6 +265,10 @@ export default function App({ client: dato }: { client?: Client }) {
         ) : vista === "cataloghi" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>
             <Cataloghi client={client} profilo={profilo} sessioneScaduta={sessioneScaduta} fuso={attiva?.timezone} />
+          </Suspense>
+        ) : vista === "marchio" ? (
+          <Suspense fallback={<p>Caricamento pagina…</p>}>
+            <MarchioPagina client={client} profilo={profilo} logoUrl={logoUrl} suAggiornato={marchioAggiornato} sessioneScaduta={sessioneScaduta} />
           </Suspense>
         ) : vista === "permessi" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>

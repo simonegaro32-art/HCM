@@ -121,6 +121,9 @@ def _testo_pulito(v: str) -> str:
     return normale
 
 
+testo_pulito = _testo_pulito  # stessa normalizzazione per i nomi di altri moduli (marchio)
+
+
 class CreaVoce(BaseModel):
     """Corpo di `POST T/qualifications` e `POST T/equipment-types`: codice (immutabile) ed etichetta."""
 
@@ -518,6 +521,17 @@ def _correnti(
     return {r.id: r for rs in per_servizio.values() for r in rs}
 
 
+def scrittura_azienda_consentita(attore: identita.Attore, chiave: str) -> None:
+    """Regola di scrittura degli oggetti di livello AZIENDA (DEC-67): Direzione, o Amministrativo con la
+    delega di configurazione, con la `chiave` consentita su TUTTE le sedi dell'azienda (deny compresi).
+    Mandato o delega parziale: 403. Operatore e altri ruoli: 403. Usata dai cataloghi e dal marchio."""
+    if attore.ruolo not in (identita.DIREZIONE, identita.AMMINISTRATIVO):
+        raise account.NonConsentito("ruolo_non_consentito", None, None, chiave)
+    tutte = attore.sedi_azienda
+    if not tutte or not all(permessi.consentito(attore, chiave, s) for s in tutte):
+        raise account.NonConsentito("permesso_negato", None, None, chiave)
+
+
 # --- Servizio ----------------------------------------------------------------------------------------
 
 
@@ -556,11 +570,7 @@ class ServizioCataloghi:
     def _scrittura_consentita(attore: identita.Attore) -> None:
         """DEC-67: Direzione, o Amministrativo con la delega di configurazione, con la chiave consentita
         su TUTTE le sedi dell'azienda (deny compresi). Mandato o delega parziale: 403. Operatore: 403."""
-        if attore.ruolo not in (identita.DIREZIONE, identita.AMMINISTRATIVO):
-            raise account.NonConsentito("ruolo_non_consentito", None, None, CH_CATALOGHI)
-        tutte = attore.sedi_azienda
-        if not tutte or not all(permessi.consentito(attore, CH_CATALOGHI, s) for s in tutte):
-            raise account.NonConsentito("permesso_negato", None, None, CH_CATALOGHI)
+        scrittura_azienda_consentita(attore, CH_CATALOGHI)
 
     async def _evento(
         self,

@@ -26,9 +26,9 @@ export type Esito<T> =
   | { tipo: "errore"; codice: number }
   | { tipo: "rete" };
 
-interface Risposta { data?: unknown; error?: unknown; response: Response }
+export interface Risposta { data?: unknown; error?: unknown; response: Response }
 
-function classifica<T>(r: Risposta): Esito<T> {
+export function classifica<T>(r: Risposta): Esito<T> {
   const s = r.response.status;
   if (r.response.ok && r.data !== undefined) return { tipo: "ok", dati: r.data as T };
   const corpo = (r.error ?? {}) as { code?: string; field_errors?: { field?: string; code?: string }[] };
@@ -44,7 +44,7 @@ function classifica<T>(r: Risposta): Esito<T> {
   return { tipo: "errore", codice: s };
 }
 
-async function prova<T>(chiamata: () => Promise<Risposta>): Promise<Esito<T>> {
+export async function prova<T>(chiamata: () => Promise<Risposta>): Promise<Esito<T>> {
   try {
     return classifica<T>(await chiamata());
   } catch {

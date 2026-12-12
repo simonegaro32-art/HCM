@@ -1,36 +1,36 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-10 20:05 (Roma), thread M04 ondata 2 (parametri aziendali e schermate account).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…66). Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-11 21:45 (Roma), thread M04 ondata 3 (Expo, cataloghi, logo e nome).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…68). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-CFG-003 (passo 5, L13)   # M04 ondata 2
+work_key: W-CFG-005   # M04 ondata 3 (W-CFG-007 e W-CFG-005, aggiornamento Expo)
 milestone: M04
-baseline_commit: 69842b3        # main dopo PR #108
-branch: claude/project-thread-cyanpk
-pr: "ondata 2 unite: #103 (W-CFG-002), #104 (W-CFG-004), #105 (hub accesso e Il mio account), #106 (W-CFG-003 deleghe e account), #107 (sessioni e dispositivi), #108 (Playwright L07); nessuna PR aperta oltre a quella di questo aggiornamento"
-requirements: [REQ-CFG-002, REQ-CFG-003, REQ-CFG-004]
-acceptance: [CA-CFG-002-01, CA-CFG-003-01, CA-CFG-004-01]
-implementation_state: IN_PROGRESS     # W-CFG-002 e 004 IMPLEMENTED; W-CFG-003 passi 1-4 IMPLEMENTED, passo 5 (L13) da preparare
-verification_state: NOT_RUN           # CI verde su tutte le PR dell'ondata 2; L13 col titolare NOT_RUN
-changed_files: [HANDOFF.md, docs/m04/README.md, project/dependencies.toml]
-last_verified_commit: 69842b3         # ci-ok verde sulla PR #108
+baseline_commit: 0f99509        # main dopo PR #111
+branch: claude/project-thread-tjcwf2
+pr: "ondata 3: #110 (Expo 58.1.2, eccezioni npm audit tolte) unita, #111 (W-CFG-007 cataloghi, server e hub; retry firme npm in CI) unita, #112 (W-CFG-005 logo e nome, server, hub e app, con questo aggiornamento) aperta, da unire con ci-ok verde"
+requirements: [REQ-CFG-005, REQ-CFG-007]
+acceptance: [CA-CFG-005-01, CA-CFG-007-01]
+implementation_state: IN_REVIEW     # W-CFG-007 IMPLEMENTED (PR #111); W-CFG-005 IN_REVIEW (PR #112)
+verification_state: NOT_RUN         # CI verde su #110 e #111; #112 in attesa di CI; Android su emulatore NOT_RUN
+changed_files: [HANDOFF.md, docs/m04/README.md]
+last_verified_commit: 0f99509       # ci-ok verde sulla PR #111
 checks:
-  executed: ["CI ci-ok verde sulle PR #103-#108", "suite backend locale 1532+ PASS", "Vitest hub 141 PASS", "Playwright 4 percorsi PASS in CI (L07 per i percorsi coperti)"]
-  not_run: [L13 UAT account col titolare, contrasto WCAG con strumento, telefono Android fisico (TBD-23), test con broker in locale, staging (DEC-17)]
+  executed: ["CI ci-ok verde sulle PR #110 e #111", "suite backend locale 1667 PASS (W-CFG-005), 1580 PASS (W-CFG-007)", "Vitest hub 181 PASS", "Vitest app 218 PASS", "Playwright hub 8 PASS in locale", "revisioni DEC-26 di W-CFG-007 e W-CFG-005: OK con correzioni, chiuse"]
+  not_run: [CI della PR #112, Android su emulatore e telefono fisico (TBD-23), contrasto WCAG con strumento, test con broker in locale, L13 col titolare (rimandata a fine M06), staging (DEC-17)]
   failed: []
 blocking_tbd: []
-open_decisions: []   # D8, D9, D13 chiuse come DEC-63, DEC-64, DEC-65; nuove sedi alle Direzioni con mandato pieno DEC-66
-residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI"]
-deadlines: ["2026-12-20: scadono le eccezioni npm audit dell'app (cross-spawn): aggiornare Expo tra il 12 e il 20 dicembre (ondata 3)"]
+open_decisions: []   # D10, D11 e chi scrive cataloghi/marchio chiuse con DEC-67; logo nel DB, lettura D/A/O e retry firme npm con DEC-68
+residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI", "npm audit signatures dell'app: il registro a volte serve attestazioni vecchie (EMISSINGSIGNATUREKEY) per pacchetti pubblicati di recente; la CI ripete fino a 3 volte solo per quell'errore (DEC-68)"]
+deadlines: []   # eccezioni npm audit del 2026-12-20 chiuse con l'aggiornamento di Expo (PR #110)
 uso:
   modello: claude-opus-5-5
-  sessioni: 1 (thread M04 ondata 2, con subagent backend-data, frontend-mobile, domain-architect)
+  sessioni: 1 (thread M04 ondata 3, con subagent backend-data, frontend-mobile, domain-architect)
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Ondata 2 di M04 quasi chiusa. Resta il passo 5 di W-CFG-003: preparare la prova L13 col titolare (hub sul Mac). Serve: (a) proxy di sviluppo in frontend/vite.config.ts verso l'API del compose (/api e /ws, HCM_API_URL) e HCM_WS_ORIGINI/HCM_URL_PUBBLICO nell'.env del compose; (b) un modo per leggere le email finte in locale (oggi EmailFinta tiene i messaggi solo in memoria: il recupero password non è provabile in L13 senza un adattatore di sviluppo, da progettare senza mai scrivere destinatari o corpi nei log); (c) guida passo passo per Simone (docker compose, crea-gestore con TOTP, attivazione azienda, primo accesso, account, delega, parametri). Docker non è disponibile nelle sessioni cloud: la procedura va verificata almeno con API locale + PostgreSQL usa e getta + vite dev. Poi ondata 3 (W-CFG-007, W-CFG-005) in un THREAD NUOVO, con D10-D11, e aggiornamento di Expo entro il 2026-12-20. Residui piccoli: issue #102; RiquadroCredenziali del GP con role alertdialog senza trappola del focus; catalogo provvisorio dei motivi di sospensione/disattivazione/reset TOTP nell'hub (API-TBD-01)."
+next_action: "Unire la PR #112 con ci-ok verde (python3 scripts/hcm_merge_pr.py 112). Poi ondata 4 di M04 in un THREAD NUOVO: W-CFG-010 (onboarding guidato) con D12 da chiedere al titolare (minimi dell'onboarding, TBD-21), poi G-M04 con UA-12. L13 (prova guidata dell'hub sul Mac) rimandata a fine M06 con le demo. Residui piccoli: issue #102; RiquadroCredenziali del GP con role alertdialog senza trappola del focus; catalogo provvisorio dei motivi (API-TBD-01); conservazione di catalog_event e tenant_branding_event da definire; prova dell'app su emulatore per logo e nome."
 ```
 
 ## Stato M01

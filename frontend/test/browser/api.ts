@@ -1,6 +1,7 @@
 // API simulata per le prove nel browser (L07): ogni richiesta a /api/ passa da page.route, con dati sintetici.
 // Nessun backend, nessuna rete esterna: ogni richiesta verso un altro host viene bloccata e fa fallire la prova.
 // Il server finto e autoritativo come quello vero: la UI mostra l'esito solo dopo la risposta.
+import { createHash } from "node:crypto";
 import type { Page, Route } from "@playwright/test";
 
 export const TENANT = "11111111-1111-4111-8111-111111111111";
@@ -10,6 +11,9 @@ export const PWD_PRIMO_ACCESSO = "Temporanea-Prova-1";
 export const PWD_NUOVA = "Nuova-Password-Di-Prova-7";
 export const PWD_TEMP_CREATA = "TempPwd-Una-Volta-9x";
 const ISO = "2026-12-10T09:00:00Z";
+/** Due PNG validi di 1×1 pixel (rosso e blu): loghi diversi per due aziende simulate. */
+export const PNG_ROSSO = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4IScHAAK2AQU0pnWqAAAAAElFTkSuQmCC", "base64");
+export const PNG_BLU = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQszkBAAGeASMRId8XAAAAAElFTkSuQmCC", "base64");
 
 interface Chiamata { metodo: string; percorso: string; corpo?: unknown; ifMatch?: string | null }
 export interface Opzioni {
@@ -20,6 +24,8 @@ export interface Opzioni {
   primoAccesso?: boolean;
   /** Ruolo del profilo (predefinito: direzione). */
   ruolo?: "direzione" | "amministrativo";
+  /** Marchio iniziale dell'azienda simulata (W-CFG-005): nome scelto e logo PNG; assenti = nome di registro, nessun logo. */
+  marchio?: { nome?: string; logo?: Buffer; registro?: string } | undefined;
 }
 
 const json = (route: Route, stato: number, corpo: unknown) =>
@@ -44,9 +50,17 @@ export function simulaApi(page: Page, opz: Opzioni) {
   const usatoDa = (id: string) => (id === qualifiche[0]!.id ? [medicazione] : []);
   const voceCat = (q: (typeof qualifiche)[number]) => ({ ...q, used_by: usatoDa(q.id) });
 
+  // Marchio (W-CFG-005): If-Match = version, ETag del logo = impronta; i byte vengono dal file caricato.
+  const registro = opz.marchio?.registro ?? "Azienda Prova";
+  const marchio = { nome: opz.marchio?.nome ?? (null as string | null), logo: opz.marchio?.logo ?? (null as Buffer | null), version: opz.marchio?.nome || opz.marchio?.logo ? 1 : 0 };
+  const verMarchio = () => ({
+    display_name: marchio.nome ?? registro, registry_name: registro, name_is_custom: marchio.nome !== null, has_logo: marchio.logo !== null,
+    logo_sha256: marchio.logo ? createHash("sha256").update(marchio.logo).digest("hex") : null, logo_url: marchio.logo ? `/api/v1/tenants/${TENANT}/branding/logo` : null, version: marchio.version,
+  });
+
   const profilo = () => ({
     account_id: conti[0]!.id, role: opz.ruolo ?? "direzione", display_name: "Utente Prova", site_ids: opz.sedi.map((s) => s.id), session_id: null,
-    tenant_id: TENANT, tenant_name: "Azienda Prova", sites: opz.sedi, context_site_id: stato.contesto, totp_active: false, recovery_email_verified: false,
+    tenant_id: TENANT, tenant_name: registro, sites: opz.sedi, context_site_id: stato.contesto, totp_active: false, recovery_email_verified: false,
   });
   const parametroSede = () => {
     const p = stato.parametro;
@@ -60,7 +74,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
     const r = route.request();
     const percorso = new URL(r.url()).pathname;
     const metodo = r.method();
-    const corpo = metodo === "GET" || metodo === "DELETE" ? undefined : (r.postDataJSON() as Record<string, unknown> | null) ?? undefined;
+    const corpo = metodo === "GET" || metodo === "DELETE" || percorso.endsWith("/branding/logo") ? undefined : (r.postDataJSON() as Record<string, unknown> | null) ?? undefined;
     chiamate.push({ metodo, percorso, ...(corpo ? { corpo } : {}), ifMatch: r.headers()["if-match"] ?? null });
     const chiave = `${metodo} ${percorso}`;
     const radice = `/api/v1/tenants/${TENANT}`;
@@ -125,6 +139,26 @@ export function simulaApi(page: Page, opz: Opzioni) {
       if (c.active !== undefined) mq.active = c.active;
       mq.version += 1;
       return json(route, 200, voceCat(mq));
+    }
+    if (chiave === `GET ${radice}/branding`) return json(route, 200, verMarchio());
+    if (chiave === `GET ${radice}/branding/logo`) {
+      if (!marchio.logo) return problema(route, 404, "logo_assente");
+      return route.fulfill({ status: 200, contentType: "image/png", body: marchio.logo, headers: { etag: `"${createHash("sha256").update(marchio.logo).digest("hex")}"`, "cache-control": "private, no-cache" } });
+    }
+    if (chiave === `PATCH ${radice}/branding` || chiave === `PUT ${radice}/branding/logo` || chiave === `DELETE ${radice}/branding/logo`) {
+      if (opz.ruolo === "amministrativo") return problema(route, 403, "permesso_negato"); // senza delega su tutte le sedi
+      if (r.headers()["if-match"] !== `"${marchio.version}"`) return problema(route, 412, "versione_diversa");
+      if (metodo === "PATCH") marchio.nome = (corpo as { display_name: string | null }).display_name;
+      else if (metodo === "DELETE") marchio.logo = null;
+      else {
+        const byte = r.postDataBuffer();
+        if (!byte || !byte.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+          return json(route, 422, { type: "x", title: "x", status: 422, code: "validazione", correlation_id: "c", field_errors: [{ field: "logo", code: "logo_non_png" }] });
+        }
+        marchio.logo = byte;
+      }
+      marchio.version += 1;
+      return json(route, 200, verMarchio());
     }
     if (chiave === `GET ${radice}/accounts`) return json(route, 200, { items: conti, next_cursor: null, as_of: ISO });
     if (chiave === `POST ${radice}/accounts`) {

@@ -259,7 +259,7 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str, mondo: dict[str, Any]) 
         c.execute("UPDATE device SET revoked_reason = 'user' WHERE id = %s", (d,))
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0028",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0029",)
         assert c.execute("SELECT revoked_reason FROM device WHERE id = %s", (d,)).fetchone() == ("admin",)
         assert c.execute(f"SELECT {', '.join(COLONNE)} FROM device WHERE id = %s", (d,)).fetchone() == (  # noqa: S608
             (None,) * 6
