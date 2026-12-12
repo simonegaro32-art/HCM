@@ -1,6 +1,7 @@
 import type { Prestazione, Voce } from "../cataloghi/api";
 import type { Client } from "../api/client";
-import type { Esito } from "./api";
+import type { Sede } from "../api/accesso";
+import type { Esito, Problema } from "./api";
 
 /** Quello che la pagina «Operatori» condivide con elenco, dettaglio e modulo di creazione. */
 export interface ContestoOperatori {
@@ -12,8 +13,11 @@ export interface ContestoOperatori {
   qualifiche: Voce[];
   prestazioni: Prestazione[];
   cataloghi: "carico" | "ok" | "errore";
-  /** 401 (esce) e sede non valida (torna alla scelta): ritorna il testo da mostrare. */
-  fallimento(e: Exclude<Esito<unknown>, { tipo: "ok" }>, azione: string): string;
+  /** Sedi dell'azienda nell'ambito di chi lavora (nomi nei trasferimenti, scelta della destinazione): vuote se non disponibili. */
+  sedi: Sede[];
+  sediStato: "carico" | "ok" | "errore";
+  /** 401 (esce) e sede non valida (torna alla scelta): ritorna il testo da mostrare; `spiega` sostituisce il testo dei problemi. */
+  fallimento(e: Exclude<Esito<unknown>, { tipo: "ok" }>, azione: string, spiega?: (p: Problema, azione: string) => string): string;
   /** La lettura dell'elenco da 403: manca il permesso sulla sede, la pagina si chiude e la voce di menu si nasconde. */
   suNegato(): void;
 }

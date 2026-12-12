@@ -24,7 +24,7 @@ export type Esito<T> =
 
 interface Risposta { data?: unknown; error?: unknown; response: Response }
 
-async function prova<T>(chiamata: () => Promise<Risposta>): Promise<Esito<T>> {
+export async function prova<T>(chiamata: () => Promise<Risposta>): Promise<Esito<T>> {
   let r: Risposta;
   try {
     r = await chiamata();
@@ -46,7 +46,7 @@ async function prova<T>(chiamata: () => Promise<Risposta>): Promise<Esito<T>> {
   };
 }
 
-const ifMatch = (versione: number) => `"${versione}"`;
+export const ifMatch = (versione: number) => `"${versione}"`;
 const sede = (tenantId: string, siteId: string) => ({ tenant_id: tenantId, site_id: siteId });
 
 export interface FiltriElenco {
