@@ -1,36 +1,36 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-11 21:45 (Roma), thread M04 ondata 3 (Expo, cataloghi, logo e nome).
+Ultimo aggiornamento: 2026-12-12 11:30 (Roma), thread M04 ondata 4 (W-CFG-010 e gate G-M04).
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…70). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-CFG-005   # M04 ondata 3 (W-CFG-007 e W-CFG-005, aggiornamento Expo)
+work_key: W-CFG-010   # M04 ondata 4 (onboarding guidato) e gate G-M04
 milestone: M04
-baseline_commit: 0f99509        # main dopo PR #111
-branch: claude/project-thread-tjcwf2
-pr: "ondata 3: #110 (Expo 58.1.2, eccezioni npm audit tolte) unita, #111 (W-CFG-007 cataloghi, server e hub; retry firme npm in CI) unita, #112 (W-CFG-005 logo e nome, server, hub e app, con questo aggiornamento) aperta, da unire con ci-ok verde"
-requirements: [REQ-CFG-005, REQ-CFG-007]
-acceptance: [CA-CFG-005-01, CA-CFG-007-01]
-implementation_state: IN_REVIEW     # W-CFG-007 IMPLEMENTED (PR #111); W-CFG-005 IN_REVIEW (PR #112)
-verification_state: NOT_RUN         # CI verde su #110 e #111; #112 in attesa di CI; Android su emulatore NOT_RUN
-changed_files: [HANDOFF.md, docs/m04/README.md]
-last_verified_commit: 0f99509       # ci-ok verde sulla PR #111
+baseline_commit: 170a2f0        # main dopo PR #112
+branch: claude/project-thread-ajycsg
+pr: "ondata 4: #113 (W-CFG-010 onboarding, server e hub, DEC-69/70, report G-M04) aperta: si unisce con ci-ok verde DOPO l'ok del titolare su DEC-70 (proposta)"
+requirements: [REQ-CFG-010]
+acceptance: [CA-CFG-010-01]
+implementation_state: IN_REVIEW     # W-CFG-010 IN_REVIEW (PR #113); gli altri 8 W di M04 IMPLEMENTED
+verification_state: NOT_RUN         # CI della PR #113 in corso; G-M04 da firmare
+changed_files: [backend/src/hcm_backend/onboarding.py, backend/src/hcm_backend/migrations/versions/0030_onboarding.py, backend/src/hcm_backend/main.py, frontend/src/pagine/Onboarding.tsx, frontend/src/App.tsx, docs/m04/G-M04_Report_Gate.md, docs/DECISIONI.md]
+last_verified_commit: 170a2f0       # ci-ok verde sulla PR #112
 checks:
-  executed: ["CI ci-ok verde sulle PR #110 e #111", "suite backend locale 1667 PASS (W-CFG-005), 1580 PASS (W-CFG-007)", "Vitest hub 181 PASS", "Vitest app 218 PASS", "Playwright hub 8 PASS in locale", "revisioni DEC-26 di W-CFG-007 e W-CFG-005: OK con correzioni, chiuse"]
-  not_run: [CI della PR #112, Android su emulatore e telefono fisico (TBD-23), contrasto WCAG con strumento, test con broker in locale, L13 col titolare (rimandata a fine M06), staging (DEC-17)]
+  executed: ["pytest onboarding e migrazione 0030: 19 PASS in locale", "Vitest hub 194 PASS", "Playwright hub 9 PASS in locale", "ruff, mypy, tsc, build, harness 118 PASS", "revisione DEC-26 di W-CFG-010: OK con correzioni, applicate"]
+  not_run: [CI della PR #113, suite backend completa in locale (fa fede la CI), L13/UA-12 col titolare (rimandata a fine M06), Android su emulatore per logo e nome, staging (DEC-17)]
   failed: []
 blocking_tbd: []
-open_decisions: []   # D10, D11 e chi scrive cataloghi/marchio chiuse con DEC-67; logo nel DB, lettura D/A/O e retry firme npm con DEC-68
-residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI", "npm audit signatures dell'app: il registro a volte serve attestazioni vecchie (EMISSINGSIGNATUREKEY) per pacchetti pubblicati di recente; la CI ripete fino a 3 volte solo per quell'errore (DEC-68)"]
-deadlines: []   # eccezioni npm audit del 2026-12-20 chiuse con l'aggiornamento di Expo (PR #110)
+open_decisions: [DEC-70 regole tecniche dell'onboarding (proposta, chiesta al titolare il 2026-12-12)]
+residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI", "npm audit signatures dell'app: retry x3 solo per EMISSINGSIGNATUREKEY (DEC-68)", "test locali: non lanciare due sessioni pytest in parallelo sullo stesso PostgreSQL (i ruoli sono del cluster)"]
+deadlines: []
 uso:
   modello: claude-opus-5-5
-  sessioni: 1 (thread M04 ondata 3, con subagent backend-data, frontend-mobile, domain-architect)
+  sessioni: 1 (thread M04 ondata 4, con revisione domain-architect)
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Unire la PR #112 con ci-ok verde (python3 scripts/hcm_merge_pr.py 112). Poi ondata 4 di M04 in un THREAD NUOVO: W-CFG-010 (onboarding guidato) con D12 da chiedere al titolare (minimi dell'onboarding, TBD-21), poi G-M04 con UA-12. L13 (prova guidata dell'hub sul Mac) rimandata a fine M06 con le demo. Residui piccoli: issue #102; RiquadroCredenziali del GP con role alertdialog senza trappola del focus; catalogo provvisorio dei motivi (API-TBD-01); conservazione di catalog_event e tenant_branding_event da definire; prova dell'app su emulatore per logo e nome."
+next_action: "Con l'ok del titolare su DEC-70 (segnarla APPROVATA) e ci-ok verde: python3 scripts/hcm_merge_pr.py 113. Poi chiedere la firma di G-M04 (docs/m04/G-M04_Report_Gate.md) con notifica. Dopo la firma: M05 (risorse) in un THREAD NUOVO, con DoR. Residui in §4 del report."
 ```
 
 ## Stato M01
