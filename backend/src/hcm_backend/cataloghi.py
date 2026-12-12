@@ -20,7 +20,9 @@ Regole del dominio:
   l'ID e stabile. Etichetta e nome: NFKC, niente caratteri di controllo, 1-120 caratteri.
 - Nessuna cancellazione: si disattiva e si riattiva. Disattivare un elemento IN USO e ammesso: la
   risposta riporta
-  le DIPENDENZE (le prestazioni la cui revisione CORRENTE lo richiede); le revisioni vecchie non cambiano.
+  le DIPENDENZE (le prestazioni la cui revisione CORRENTE lo richiede e, per le qualifiche, il NUMERO degli
+  operatori con l'associazione aperta, W-STA-001: mai nomi); le revisioni vecchie e le associazioni gia fatte
+  non cambiano. Una qualifica disattivata non si assegna piu a nessun operatore (`operatori`, e trigger).
 - Una prestazione ha REVISIONI immutabili (durata, ruoli per qualifica, dotazioni): ogni cambio crea una nuova
   revisione, resa corrente nella stessa transazione. Una nuova revisione (o una nuova prestazione) non puo
   richiedere qualifiche o tipi di dotazione DISATTIVATI ne di altre aziende (422 `qualifica_non_disponibile` o
@@ -99,12 +101,23 @@ M_RUOLO_DOTAZIONE = "ruolo_dotazione_non_in_revisione"
 class Catalogo:
     """Nomi fissi di tabella e colonna (mai input): l'unico SQL costruito da stringhe."""
 
-    def __init__(self, tabella: str, etichetta: str, requisiti: str | None, colonna_req: str | None) -> None:
+    def __init__(
+        self,
+        tabella: str,
+        etichetta: str,
+        requisiti: str | None,
+        colonna_req: str | None,
+        operatori: str | None = None,
+    ) -> None:
         self.tabella, self.etichetta = tabella, etichetta
         self.requisiti, self.colonna_req = requisiti, colonna_req
+        self.operatori = operatori  # tabella delle associazioni agli operatori (W-STA-001), se esiste
 
 
-QUALIFICHE = Catalogo("qualification", "label", "service_role_requirement", "qualification_id")
+QUALIFICHE = Catalogo(
+    "qualification", "label", "service_role_requirement", "qualification_id", "operator_qualification"
+)
+# Le dotazioni per operatore (`operator_equipment`) arrivano con W-VEH-006: fino ad allora nessun operatore.
 DOTAZIONI = Catalogo("equipment_type", "label", "service_equipment_requirement", "equipment_type_id")
 _UUIDS = ARRAY(UUID(as_uuid=True))
 
@@ -229,7 +242,7 @@ class ModificaPrestazione(BaseModel):
 
 
 class DipendenzaPrestazione(BaseModel):
-    """Una prestazione la cui revisione CORRENTE richiede l'elemento (M05 aggiungera gli operatori)."""
+    """Una prestazione la cui revisione CORRENTE richiede l'elemento."""
 
     id: uuid.UUID
     code: str
@@ -246,7 +259,8 @@ class EventoCatalogo(BaseModel):
 
 
 class VoceCatalogo(BaseModel):
-    """Qualifica o tipo di dotazione. `used_by`: prestazioni la cui revisione corrente lo richiede."""
+    """Qualifica o tipo di dotazione. `used_by`: prestazioni la cui revisione corrente lo richiede;
+    `used_by_operators`: operatori con l'associazione APERTA (solo il numero, mai nomi, W-STA-001)."""
 
     id: uuid.UUID
     code: str
@@ -254,6 +268,7 @@ class VoceCatalogo(BaseModel):
     active: bool
     version: int
     used_by: list[DipendenzaPrestazione]
+    used_by_operators: int = 0
 
 
 class VoceDettaglio(VoceCatalogo):
@@ -354,6 +369,15 @@ def _dipendenze(t: Catalogo, una: bool) -> Any:
     )
 
 
+def _operatori_associati(una: bool) -> Any:
+    """Numero di operatori con l'associazione aperta, per qualifica (W-STA-001): solo conteggio."""
+    return text(
+        "SELECT x.qualification_id, count(DISTINCT x.operator_id) FROM operator_qualification x "  # noqa: S608
+        "WHERE x.tenant_id = :t AND x.valid_to IS NULL"
+        f"{' AND x.qualification_id = :i' if una else ''} GROUP BY x.qualification_id"
+    )
+
+
 _EVENTI = text(
     "SELECT action, actor_account_id, created_at, label_before, label_after FROM ("
     "SELECT action, actor_account_id, created_at, id, label_before, label_after FROM catalog_event "
@@ -431,7 +455,7 @@ _ULTIMO_NUMERO = text(
 )
 
 
-def _voce_da_riga(riga: Any, usata_da: list[DipendenzaPrestazione]) -> VoceCatalogo:
+def _voce_da_riga(riga: Any, usata_da: list[DipendenzaPrestazione], operatori: int = 0) -> VoceCatalogo:
     return VoceCatalogo(
         id=riga[0],
         code=str(riga[1]),
@@ -439,6 +463,7 @@ def _voce_da_riga(riga: Any, usata_da: list[DipendenzaPrestazione]) -> VoceCatal
         active=bool(riga[3]),
         version=int(riga[4]),
         used_by=usata_da,
+        used_by_operators=operatori,
     )
 
 
@@ -463,6 +488,18 @@ async def _dipendenze_di(
             DipendenzaPrestazione(id=r[1], code=str(r[2]), name=str(r[3]), active=bool(r[4]))
         )
     return trovate
+
+
+async def _operatori_di(
+    conn: AsyncConnection, t: Catalogo, tenant: uuid.UUID, voce: uuid.UUID | None
+) -> dict[uuid.UUID, int]:
+    """Operatori con l'associazione aperta, per voce. Le dotazioni non hanno associazioni (W-VEH-006)."""
+    if t.operatori is None:
+        return {}
+    parametri: dict[str, Any] = {"t": tenant}
+    if voce is not None:
+        parametri["i"] = voce
+    return {r[0]: int(r[1]) for r in await conn.execute(_operatori_associati(voce is not None), parametri)}
 
 
 async def _revisioni(
@@ -613,8 +650,11 @@ class ServizioCataloghi:
             attore = await self._attore(conn, sessione)
             self._lettura_consentita(attore)
             usate = await _dipendenze_di(conn, t, attore.tenant_id, None)
+            operatori = await _operatori_di(conn, t, attore.tenant_id, None)
             righe = (await conn.execute(_voci(t), {"t": attore.tenant_id})).all()
-        return ElencoVoci(items=[_voce_da_riga(r, usate.get(r[0], [])) for r in righe])
+        return ElencoVoci(
+            items=[_voce_da_riga(r, usate.get(r[0], []), operatori.get(r[0], 0)) for r in righe]
+        )
 
     async def dettaglio_voce(
         self, sessione: Sessione, t: Catalogo, tipo: str, voce: uuid.UUID, azione: str
@@ -629,12 +669,13 @@ class ServizioCataloghi:
             if riga is None:
                 raise account.NonTrovato("voce_non_disponibile", None, None, CH_CATALOGHI)
             usate = await _dipendenze_di(conn, t, attore.tenant_id, voce)
+            operatori = await _operatori_di(conn, t, attore.tenant_id, voce)
             eventi = (
                 await conn.execute(
                     _EVENTI, {"t": attore.tenant_id, "tipo": tipo, "i": voce, "n": EVENTI_MASSIMI}
                 )
             ).all()
-        base = _voce_da_riga(riga, usate.get(voce, []))
+        base = _voce_da_riga(riga, usate.get(voce, []), operatori.get(voce, 0))
         return VoceDettaglio(**base.model_dump(), events=_eventi(eventi))
 
     async def crea_voce(
@@ -699,7 +740,8 @@ class ServizioCataloghi:
                     await self._evento(conn, attore, tipo, voce, "riattivato" if attiva else "disattivato")
                 await self._audit(conn, attore, azione, voce, tipo)
             usate = await _dipendenze_di(conn, t, attore.tenant_id, voce)
-        return _voce_da_riga(riga, usate.get(voce, []))
+            operatori = await _operatori_di(conn, t, attore.tenant_id, voce)
+        return _voce_da_riga(riga, usate.get(voce, []), operatori.get(voce, 0))
 
     # -- prestazioni ---------------------------------------------------------------------------------
 

@@ -577,6 +577,65 @@
         "title": "CreaAccount",
         "type": "object"
       },
+      "CreaOperatore": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST S/operators`. `account_id` (collega) e `new_account` (crea) si escludono a vicenda;\nnessuno dei due = operatore senza account (D1 a).",
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "code": {
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "driving_eligible": {
+            "default": true,
+            "title": "Driving Eligible",
+            "type": "boolean"
+          },
+          "first_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Last Name",
+            "type": "string"
+          },
+          "new_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NuovoAccountOperatore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "first_name",
+          "last_name"
+        ],
+        "title": "CreaOperatore",
+        "type": "object"
+      },
       "CreaPrestazione": {
         "additionalProperties": false,
         "description": "Corpo di `POST T/services`: codice (immutabile), nome e prima revisione (obbligatoria: una prestazione\nha sempre una revisione corrente).",
@@ -937,7 +996,7 @@
         "type": "object"
       },
       "DipendenzaPrestazione": {
-        "description": "Una prestazione la cui revisione CORRENTE richiede l'elemento (M05 aggiungera gli operatori).",
+        "description": "Una prestazione la cui revisione CORRENTE richiede l'elemento.",
         "properties": {
           "active": {
             "title": "Active",
@@ -1242,6 +1301,41 @@
           "truncated"
         ],
         "title": "ElencoDispositiviAccount",
+        "type": "object"
+      },
+      "ElencoOperatori": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorePubblico"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "as_of"
+        ],
+        "title": "ElencoOperatori",
         "type": "object"
       },
       "ElencoParametriAzienda": {
@@ -1929,6 +2023,107 @@
         "title": "EventoCatalogo",
         "type": "object"
       },
+      "EventoOperatore": {
+        "description": "Solo codici e UUID: nessun nome.",
+        "properties": {
+          "action": {
+            "enum": [
+              "creato",
+              "anagrafica_modificata",
+              "stato_cambiato",
+              "guida_modificata",
+              "qualifiche_aggiornate",
+              "account_collegato"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "actor_account_id": {
+            "format": "uuid",
+            "title": "Actor Account Id",
+            "type": "string"
+          },
+          "added_qualification_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Added Qualification Ids",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "driving_eligible_after": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driving Eligible After"
+          },
+          "linked_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Account Id"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "removed_qualification_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Removed Qualification Ids",
+            "type": "array"
+          },
+          "status_after": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attivo",
+                  "non_attivo"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status After"
+          }
+        },
+        "required": [
+          "action",
+          "actor_account_id",
+          "created_at"
+        ],
+        "title": "EventoOperatore",
+        "type": "object"
+      },
       "EventoPubblico": {
         "description": "Evento senza payload (HCM-08 API-022/023): il client ricarica il dato autorevole via REST.",
         "properties": {
@@ -2306,6 +2501,78 @@
         "title": "ModificaNome",
         "type": "object"
       },
+      "ModificaOperatore": {
+        "additionalProperties": false,
+        "description": "Corpo di `PATCH S/operators/{id}`: nome, cognome, guida e/o stato. Il codice e la sede principale non\ncambiano (campo ignoto: 422). Il motivo serve (e solo) per `non_attivo`. Almeno un campo.",
+        "properties": {
+          "driving_eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driving Eligible"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z_]{2,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "attivo",
+                  "non_attivo"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "title": "ModificaOperatore",
+        "type": "object"
+      },
       "ModificaPrestazione": {
         "additionalProperties": false,
         "description": "Corpo di `PATCH T/services/{id}`: nome, stato e/o blocco `revision` (nuova revisione corrente).",
@@ -2455,6 +2722,35 @@
         "title": "MotivoStato",
         "type": "object"
       },
+      "NuovoAccountOperatore": {
+        "additionalProperties": false,
+        "description": "Account Operatore da creare nella stessa operazione: ambito = la sede principale dell'operatore.",
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "username": {
+            "maxLength": 128,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "title": "NuovoAccountOperatore",
+        "type": "object"
+      },
       "NuovoBloccoLegale": {
         "additionalProperties": false,
         "description": "Corpo di `POST .../legal-holds`: categoria, riferimento opaco e motivo da elenco chiuso.",
@@ -2578,6 +2874,243 @@
           "version"
         ],
         "title": "Onboarding",
+        "type": "object"
+      },
+      "OperatoreCreato": {
+        "description": "Esito della creazione. `account` e `password_temporanea` solo se l'account e stato creato qui (la\npassword si mostra UNA volta, mai in log o audit); `homonym_operator_ids`: omonimi della sede, mai\nuniti.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountPubblico"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "homonym_operator_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Homonym Operator Ids",
+            "type": "array"
+          },
+          "operator": {
+            "$ref": "#/components/schemas/OperatorePubblico"
+          },
+          "password_temporanea": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password Temporanea"
+          },
+          "temp_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp Expires At"
+          }
+        },
+        "required": [
+          "operator",
+          "homonym_operator_ids"
+        ],
+        "title": "OperatoreCreato",
+        "type": "object"
+      },
+      "OperatoreDettaglio": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "driving_eligible": {
+            "title": "Driving Eligible",
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EventoOperatore"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_name": {
+            "title": "Last Name",
+            "type": "string"
+          },
+          "main_site_id": {
+            "format": "uuid",
+            "title": "Main Site Id",
+            "type": "string"
+          },
+          "qualifications": {
+            "items": {
+              "$ref": "#/components/schemas/QualificaAssegnata"
+            },
+            "title": "Qualifications",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "attivo",
+              "non_attivo"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason Code"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "first_name",
+          "last_name",
+          "main_site_id",
+          "status",
+          "status_reason_code",
+          "driving_eligible",
+          "account_id",
+          "qualifications",
+          "version",
+          "events"
+        ],
+        "title": "OperatoreDettaglio",
+        "type": "object"
+      },
+      "OperatorePubblico": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "driving_eligible": {
+            "title": "Driving Eligible",
+            "type": "boolean"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_name": {
+            "title": "Last Name",
+            "type": "string"
+          },
+          "main_site_id": {
+            "format": "uuid",
+            "title": "Main Site Id",
+            "type": "string"
+          },
+          "qualifications": {
+            "items": {
+              "$ref": "#/components/schemas/QualificaAssegnata"
+            },
+            "title": "Qualifications",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "attivo",
+              "non_attivo"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason Code"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "first_name",
+          "last_name",
+          "main_site_id",
+          "status",
+          "status_reason_code",
+          "driving_eligible",
+          "account_id",
+          "qualifications",
+          "version"
+        ],
+        "title": "OperatorePubblico",
         "type": "object"
       },
       "PaginaAccount": {
@@ -3202,6 +3735,36 @@
           "recovery_email_verified"
         ],
         "title": "ProfiloPubblico",
+        "type": "object"
+      },
+      "QualificaAssegnata": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "qualification_id": {
+            "format": "uuid",
+            "title": "Qualification Id",
+            "type": "string"
+          },
+          "valid_from": {
+            "format": "date",
+            "title": "Valid From",
+            "type": "string"
+          }
+        },
+        "required": [
+          "qualification_id",
+          "code",
+          "label",
+          "valid_from"
+        ],
+        "title": "QualificaAssegnata",
         "type": "object"
       },
       "ReimpostazionePassword": {
@@ -4489,6 +5052,26 @@
         "title": "SostituisciEccezioni",
         "type": "object"
       },
+      "SostituisciQualifiche": {
+        "additionalProperties": false,
+        "description": "Corpo di `PUT S/operators/{id}/qualifications`: l'insieme COMPLETO delle qualifiche (anche vuoto).",
+        "properties": {
+          "qualification_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Qualification Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "qualification_ids"
+        ],
+        "title": "SostituisciQualifiche",
+        "type": "object"
+      },
       "StatoAccettato": {
         "properties": {
           "status": {
@@ -4784,7 +5367,7 @@
         "type": "object"
       },
       "VoceCatalogo": {
-        "description": "Qualifica o tipo di dotazione. `used_by`: prestazioni la cui revisione corrente lo richiede.",
+        "description": "Qualifica o tipo di dotazione. `used_by`: prestazioni la cui revisione corrente lo richiede;\n`used_by_operators`: operatori con l'associazione APERTA (solo il numero, mai nomi, W-STA-001).",
         "properties": {
           "active": {
             "title": "Active",
@@ -4809,6 +5392,11 @@
             },
             "title": "Used By",
             "type": "array"
+          },
+          "used_by_operators": {
+            "default": 0,
+            "title": "Used By Operators",
+            "type": "integer"
           },
           "version": {
             "title": "Version",
@@ -4882,6 +5470,11 @@
             },
             "title": "Used By",
             "type": "array"
+          },
+          "used_by_operators": {
+            "default": 0,
+            "title": "Used By Operators",
+            "type": "integer"
           },
           "version": {
             "title": "Version",
@@ -15994,6 +16587,866 @@
         "summary": "Sede Modifica",
         "tags": [
           "sedi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators": {
+      "get": {
+        "description": "Operatori della sede, filtrabili per stato, qualifica (associazione aperta) e idoneita a una\nprestazione (revisione corrente) alla data `on` (default: oggi nella sede).",
+        "operationId": "operatori_elenco",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "attivo",
+                    "non_attivo"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "qualification_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Qualification Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "service_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Service Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElencoOperatori"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Operatori Elenco",
+        "tags": [
+          "operatori"
+        ]
+      },
+      "post": {
+        "description": "Crea un operatore nella sede (sede principale, immutabile). Con `account_id` collega un account\nOperatore esistente, con `new_account` ne crea uno nella stessa transazione (password temporanea\nmostrata una sola volta); senza, nessun account. Codice duplicato (anche con maiuscole diverse): 409.\nGli omonimi della sede sono segnalati, mai uniti.",
+        "operationId": "operatori_crea",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreaOperatore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatoreCreato"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'operatore",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Operatori Crea",
+        "tags": [
+          "operatori"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}": {
+      "get": {
+        "description": "Dettaglio con `version` (ETag), qualifiche aperte ed eventi (solo codici e UUID). Operatore di\nun'altra sede o di un'altra azienda: 404 uniforme.",
+        "operationId": "operatori_dettaglio",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operator_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operator Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatoreDettaglio"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'operatore",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Operatori Dettaglio",
+        "tags": [
+          "operatori"
+        ]
+      },
+      "patch": {
+        "description": "Nome, cognome, abilitazione alla guida e/o stato (non_attivo con motivo). Il codice non cambia;\nIf-Match = versione.",
+        "operationId": "operatori_modifica",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operator_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operator Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModificaOperatore"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatoreDettaglio"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'operatore",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Operatori Modifica",
+        "tags": [
+          "operatori"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/qualifications": {
+      "put": {
+        "description": "Sostituisce l'insieme delle qualifiche (anche vuoto): le tolte si chiudono, lo storico resta; una\nqualifica disattivata non si assegna (422). If-Match = versione dell'operatore.",
+        "operationId": "operatori_qualifiche_sostituisci",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operator_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operator Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SostituisciQualifiche"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorePubblico"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'operatore",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Operatori Qualifiche Sostituisci",
+        "tags": [
+          "operatori"
         ]
       }
     },

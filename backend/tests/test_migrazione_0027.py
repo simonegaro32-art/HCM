@@ -73,7 +73,7 @@ def scrivi(
 
 
 def test_schema_dopo_la_0027(schema: str) -> None:
-    assert versione(schema) == "0030"
+    assert versione(schema) == "0031"
     with psycopg.connect(schema) as c:
         colonne = {
             r[0]: (r[1], r[2])
@@ -249,7 +249,7 @@ def test_downgrade_rifiutato_con_revisioni_poi_pulito_e_nuovo_upgrade(schema: st
     scrivi(app_dsn, az, d)
     with pytest.raises(Exception, match="downgrade 0027 rifiutato"):
         migrate.run(schema, "downgrade", "0026")
-    assert versione(schema) == "0030"  # nessuna modifica
+    assert versione(schema) == "0031"  # nessuna modifica
     with come(app_dsn, az.id) as c:
         assert c.execute("SELECT count(*) FROM parameter_revision").fetchone() == (1,)
     svuota_parametri_di_prova(schema)
@@ -269,7 +269,7 @@ def test_downgrade_rifiutato_con_revisioni_poi_pulito_e_nuovo_upgrade(schema: st
             0,
         )
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0030"
+    assert versione(schema) == "0031"
     with psycopg.connect(schema) as c:
         assert c.execute("SELECT to_regclass('parameter_revision')").fetchone() != (None,)
     with come(app_dsn, az.id) as c:  # le sedi esistenti ripartono dalla versione 1

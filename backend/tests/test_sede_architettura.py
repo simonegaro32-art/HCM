@@ -30,6 +30,9 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}",  # PATCH S (W-CFG-002) e GET S (W-CFG-004)
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters/{key}",  # PUT e DELETE
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators",  # GET e POST (W-STA-001)
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}",  # GET e PATCH
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/qualifications",  # PUT
 )
 
 
@@ -112,6 +115,11 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/parameters", "GET"),
         (f"{base}/parameters/{{key}}", "PUT"),
         (f"{base}/parameters/{{key}}", "DELETE"),
+        (f"{base}/operators", "GET"),  # W-STA-001
+        (f"{base}/operators", "POST"),
+        (f"{base}/operators/{{operator_id}}", "GET"),
+        (f"{base}/operators/{{operator_id}}", "PATCH"),
+        (f"{base}/operators/{{operator_id}}/qualifications", "PUT"),
     }
     assert difetti(app) == []
 

@@ -45,6 +45,9 @@ ATTESE = {
     "tenant_branding",  # W-CFG-005 (0029)
     "tenant_branding_event",
     "onboarding_progress",  # W-CFG-010 (0030)
+    "operator",  # W-STA-001 (0031)
+    "operator_qualification",
+    "operator_event",
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",
