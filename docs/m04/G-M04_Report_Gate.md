@@ -1,8 +1,8 @@
 # M04 — Report di gate G-M04
 
-Data 2026-12-12 (Roma). Milestone M04 "Configurazione aziendale". Baseline 1.1 integra. Riferimenti: HCM-15 §M04 (r.135-143), indice di milestone [README.md](README.md), record per pacchetto in [pacchetti/](pacchetti/), DoR in [01_DoR_M04.md](01_DoR_M04.md). Decisioni del titolare in M04: DEC-55…70 (`docs/DECISIONI.md`).
+Data 2026-12-12 (Roma). Milestone M04 "Configurazione aziendale". Baseline 1.1 integra. Riferimenti: HCM-15 §M04 (r.135-143), indice di milestone [README.md](README.md), record per pacchetto in [pacchetti/](pacchetti/), DoR in [01_DoR_M04.md](01_DoR_M04.md). Decisioni del titolare in M04: DEC-55…71 (`docs/DECISIONI.md`).
 
-**Stato: in attesa della firma del titolare.**
+**Firmato dal titolare il 2026-12-12: PASS con residui.**
 
 ## 1. Pacchetti W (9 di 9)
 
@@ -65,4 +65,4 @@ Il passaggio di M04 **non** autorizza acquisti, servizi a pagamento, pubblicazio
 
 ## 6. Firma del titolare
 
-Da firmare.
+**G-M04 PASS con residui**, firmato dal titolare il 2026-12-12 alle 11:54 (Roma) con «Ok avanti tutta» in risposta alla richiesta di firma nel thread di M04 ondata 4. M04 è chiusa; M05 (risorse) può partire, un'ondata per thread. La firma non autorizza spese, staging, dati reali o pubblicazioni.

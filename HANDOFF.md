@@ -1,36 +1,36 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-12 11:30 (Roma), thread M04 ondata 4 (W-CFG-010 e gate G-M04).
+Ultimo aggiornamento: 2026-12-12 12:00 (Roma), chiusura di M04 (G-M04 firmato).
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…71). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-CFG-010   # M04 ondata 4 (onboarding guidato) e gate G-M04
-milestone: M04
-baseline_commit: 170a2f0        # main dopo PR #112
-branch: claude/project-thread-ajycsg
-pr: "ondata 4: #113 (W-CFG-010 onboarding, server e hub, DEC-69/70, report G-M04) aperta: DEC-70 approvata, si unisce con ci-ok verde"
-requirements: [REQ-CFG-010]
-acceptance: [CA-CFG-010-01]
-implementation_state: IN_REVIEW     # W-CFG-010 IN_REVIEW (PR #113); gli altri 8 W di M04 IMPLEMENTED
-verification_state: NOT_RUN         # CI della PR #113 in corso; G-M04 da firmare
-changed_files: [backend/src/hcm_backend/onboarding.py, backend/src/hcm_backend/migrations/versions/0030_onboarding.py, backend/src/hcm_backend/main.py, frontend/src/pagine/Onboarding.tsx, frontend/src/App.tsx, docs/m04/G-M04_Report_Gate.md, docs/DECISIONI.md]
-last_verified_commit: 170a2f0       # ci-ok verde sulla PR #112
+work_key: G-M04   # M04 chiusa
+milestone: M04 (chiusa) -> M05
+baseline_commit: 5a22805        # main dopo PR #113
+branch: claude/chiusura-m04-1797072904
+pr: "#113 (W-CFG-010, DEC-69/70/71, report G-M04) unita con ci-ok verde; PR di chiusura con la firma di G-M04 e questo HANDOFF"
+requirements: []
+acceptance: []
+implementation_state: IMPLEMENTED   # 9 W di M04 (W-CFG-003 passo 5 = L13 rimandata a fine M06)
+verification_state: PASS            # G-M04 PASS con residui, firmato dal titolare il 2026-12-12
+changed_files: [HANDOFF.md, docs/m04/G-M04_Report_Gate.md, docs/m04/README.md, docs/m04/pacchetti/W-CFG-010.md]
+last_verified_commit: 225443a       # ci-ok verde sulla PR #113
 checks:
-  executed: ["pytest onboarding e migrazione 0030: 19 PASS in locale", "Vitest hub 194 PASS", "Playwright hub 9 PASS in locale", "ruff, mypy, tsc, build, harness 118 PASS", "revisione DEC-26 di W-CFG-010: OK con correzioni, applicate"]
-  not_run: [CI della PR #113, suite backend completa in locale (fa fede la CI), L13/UA-12 col titolare (rimandata a fine M06), Android su emulatore per logo e nome, staging (DEC-17)]
+  executed: ["CI ci-ok verde sulla PR #113", "revisione DEC-26 di W-CFG-010 chiusa"]
+  not_run: [L13/UA-12 col titolare (rimandata a fine M06), Android su emulatore per logo e nome, telefono fisico (TBD-23), staging (DEC-17)]
   failed: []
 blocking_tbd: []
-open_decisions: []   # DEC-70 approvata dal titolare il 2026-12-12
-residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI", "npm audit signatures dell'app: retry x3 solo per EMISSINGSIGNATUREKEY (DEC-68)", "test locali: non lanciare due sessioni pytest in parallelo sullo stesso PostgreSQL (i ruoli sono del cluster)"]
+open_decisions: []
+residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI", "npm audit signatures dell'app: retry x3 solo per EMISSINGSIGNATUREKEY (DEC-68)", "backend-checks: limite 25 minuti (DEC-71); la suite cresce, tenere d'occhio la durata", "test locali: non lanciare due sessioni pytest in parallelo sullo stesso PostgreSQL (i ruoli sono del cluster)"]
 deadlines: []
 uso:
   modello: claude-opus-5-5
-  sessioni: 1 (thread M04 ondata 4, con revisione domain-architect)
+  sessioni: 1 (thread M04 ondata 4)
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Con ci-ok verde: python3 scripts/hcm_merge_pr.py 113. Poi chiedere la firma di G-M04 (docs/m04/G-M04_Report_Gate.md) con notifica. Dopo la firma: M05 (risorse) in un THREAD NUOVO, con DoR. Residui in §4 del report."
+next_action: "M05 (Risorse) in un THREAD NUOVO: DoR di M05 (HCM-15 §M05) con le ondate e le scelte da chiedere al titolare; leggere HANDOFF, docs/DECISIONI.md, docs/m04/G-M04_Report_Gate.md §4 (residui). Avvisare il titolare a fine M06 per la prima demo e L13."
 ```
 
 ## Stato M01

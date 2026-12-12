@@ -25,12 +25,12 @@ Rischi: completamento con i minimi tolti in parallelo (il completamento rilegge 
 
 ## W-CFG-010 — evidenze e residui
 
-Stato: **IN_REVIEW** (PR aperta). Verifica: **NOT_RUN** finché la CI non è verde.
+Stato: **IMPLEMENTED** (PR #113 unita con `ci-ok` verde il 2026-12-12). Verifica: **PASS** (CI verde; suite backend completa in CI dopo DEC-71).
 
 | Prova | Esito (locale, PostgreSQL 16 usa e getta, senza RabbitMQ) |
 |---|---|
 | `tests/test_onboarding_api.py` (11) e `tests/test_migrazione_0030.py` (7) | 18 PASS |
-| Suite backend completa | vedi la PR |
+| Suite backend completa | PASS in CI (PR #113, dopo il limite del job portato a 25 minuti, DEC-71) |
 | Vitest hub | 194 PASS (13 nuovi in `onboarding.test.tsx`) |
 | Playwright hub (Chromium locale) | 9 PASS (1 nuovo: percorso completo con ricarica della pagina) |
 | Ruff, mypy, `tsc`, build della SPA, contratto OpenAPI rigenerato | OK |
