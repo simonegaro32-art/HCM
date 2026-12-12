@@ -79,6 +79,9 @@ export function simulaApi(page: Page, opz: Opzioni) {
     };
   };
 
+  // Operatori (W-STA-001): elenco, creazione, dettaglio e sostituzione delle qualifiche; If-Match = version.
+  const operatori: { id: string; code: string; first_name: string; last_name: string; main_site_id: string; status: string; status_reason_code: null; driving_eligible: boolean; account_id: null; qualifications: { qualification_id: string; code: string; label: string; valid_from: string }[]; version: number }[] = [];
+
   const profilo = () => ({
     account_id: conti[0]!.id, role: opz.ruolo ?? "direzione", display_name: "Utente Prova", site_ids: opz.sedi.map((s) => s.id), session_id: null,
     tenant_id: TENANT, tenant_name: registro, sites: opz.sedi, context_site_id: stato.contesto, totp_active: false, recovery_email_verified: false,
@@ -194,6 +197,23 @@ export function simulaApi(page: Page, opz: Opzioni) {
       ob.version += 1;
       return json(route, 200, verOb());
     }
+    const baseOp = `${radice}/sites/${stato.contesto}/operators`;
+    if (chiave === `GET ${baseOp}`) return json(route, 200, { items: operatori, next_cursor: null, as_of: ISO });
+    if (chiave === `POST ${baseOp}`) {
+      const c = corpo as { code: string; first_name: string; last_name: string; driving_eligible?: boolean };
+      if (operatori.some((o) => o.code === c.code)) return problema(route, 409, "codice_operatore_esistente");
+      const nuovo = { id: `d0000000-0000-4000-8000-00000000010${operatori.length}`, code: c.code, first_name: c.first_name, last_name: c.last_name, main_site_id: stato.contesto!, status: "attivo", status_reason_code: null, driving_eligible: c.driving_eligible ?? true, account_id: null, qualifications: [], version: 1 };
+      operatori.push(nuovo);
+      return json(route, 201, { operator: nuovo, homonym_operator_ids: [], account: null, password_temporanea: null, temp_expires_at: null });
+    }
+    const opQ = percorso.startsWith(`${baseOp}/`) && percorso.endsWith("/qualifications") ? operatori.find((o) => percorso === `${baseOp}/${o.id}/qualifications`) : undefined;
+    if (opQ && metodo === "PUT") {
+      if (r.headers()["if-match"] !== `"${opQ.version}"`) return problema(route, 412, "versione_diversa");
+      const ids = (corpo as { qualification_ids: string[] }).qualification_ids;
+      opQ.qualifications = ids.flatMap((id) => qualifiche.filter((q) => q.id === id).map((q) => ({ qualification_id: q.id, code: q.code, label: q.label, valid_from: "2026-12-12" })));
+      opQ.version += 1;
+      return json(route, 200, opQ);
+    }
     if (chiave === `GET ${radice}/accounts`) return json(route, 200, { items: conti, next_cursor: null, as_of: ISO });
     if (chiave === `POST ${radice}/accounts`) {
       const c = corpo as { username: string; display_name: string; role_code: string; site_ids: string[] };
@@ -216,5 +236,5 @@ export function simulaApi(page: Page, opz: Opzioni) {
       return route.continue();
     });
   })();
-  return { chiamate, esterne, stato, ob, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
+  return { chiamate, esterne, stato, ob, operatori, qualifiche, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
 }

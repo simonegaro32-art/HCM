@@ -20,7 +20,7 @@ Piano: DoR §5 (`docs/m05/01_DoR_M05.md`). Due PR, una alla volta: (1) server, m
 
 ## W-STA-001 — evidenze e residui
 
-Parte SERVER (PR 1 di 2), branch `claude/w-sta-001-operatori`, sulle scelte provvisorie D1, D2, D5, D6 della DoR (se il titolare ne cambia una, si corregge prima del merge). Implementazione: IMPLEMENTED lato server; la parte hub (UI-RES-01/02 e focus del riquadro GP) e **NOT_STARTED** (PR 2, `frontend-mobile` e `hcm-design`). Revisione indipendente DEC-26 di `domain-architect`: **OK con correzioni, applicate** (vedi «Correzioni della revisione DEC-26»); nuova verifica CI `ci-ok`: NOT_RUN.
+Parte SERVER (PR 1 di 2), branch `claude/w-sta-001-operatori`, sulle scelte provvisorie D1, D2, D5, D6 della DoR (se il titolare ne cambia una, si corregge prima del merge). Implementazione: IMPLEMENTED lato server; la parte hub (UI-RES-01/02 e focus del riquadro GP) e **IMPLEMENTED** nel branch `claude/w-sta-001-hub` (PR 2, sezione «Parte HUB» sotto), non ancora in PR. Revisione indipendente DEC-26 di `domain-architect`: **OK con correzioni, applicate** (vedi «Correzioni della revisione DEC-26»); nuova verifica CI `ci-ok`: NOT_RUN.
 
 ### Cosa c'e
 
@@ -75,7 +75,7 @@ Cambi ai test esistenti (nessuno indebolito): versione di testa 0030 -> 0031 neg
 
 ### Residui
 
-- Hub UI-RES-01/02 e correzione della trappola del focus del riquadro credenziali del GP (PR 2).
+- Hub UI-RES-01/02 e correzione della trappola del focus del riquadro credenziali del GP: fatti nel branch `claude/w-sta-001-hub` (vedi «Parte HUB»); restano da fare la PR, la revisione e la CI.
 - Ambito dell'operatore per sede e trasferimenti (W-STA-002): fino ad allora un operatore e visibile solo dalla sede principale.
 - Sospensione o disattivazione dell'account non tocca l'operatore e viceversa; impatti su visite e piano (HCM-08 «cambi che impattano piano evidenziati»): M06.
 - Prestazioni e visite reali: la proposta con visite vere resta residuo M06 (DoR §1.2 punto 10).
@@ -85,3 +85,42 @@ Cambi ai test esistenti (nessuno indebolito): versione di testa 0030 -> 0031 neg
 - `display_name` di default dell'account creato = nome e cognome dell'operatore: dato personale duplicato, da trattare con l'anonimizzazione (TBD-11/12).
 - Anonimizzazione/cancellazione dell'account (`cancellazione_account.py`) non considera ancora `operator_id`; i nomi dell'operatore non rientrano nelle esportazioni privacy: da trattare con le regole di conservazione (TBD-11/12).
 - Il passo `operatori` dell'onboarding resta «in arrivo» (ondata 6, D19).
+
+## W-STA-001 — Parte HUB (PR 2 di 2)
+
+Branch `claude/w-sta-001-hub`, dal commit `024db4e` (server, PR #116). Implementazione: IMPLEMENTED (hub e correzione G-M04); revisione indipendente e CI (`ci-ok`): NOT_RUN. Perimetro: solo `frontend/`; nessun cambio a backend, contratto, CI, baseline o test negativi.
+
+### Cosa c'e
+
+- Voce «Operatori» nel menu dell'hub (UI hint per Direzione e Amministrativo con sede attiva): `frontend/src/pagine/Operatori.tsx` e `frontend/src/operatori/` (`api.ts`, `testi.ts`, `contesto.ts`, `Elenco.tsx`, `Dettaglio.tsx`, `Nuovo.tsx`). Tipi solo da `packages/api-types/schema.d.ts`.
+- UI-RES-01 elenco della sede: filtri sempre visibili di stato, qualifica (solo attive) e idoneita a una prestazione con giorno (vuoto = oggi); colonne codice, cognome e nome, stato con motivo, guida, qualifiche, account; «aggiornato alle» nel fuso della sede; paginazione con cursore; stato vuoto che dice cosa fare. Nessun ordinamento, ranking o indicatore di prestazione.
+- UI-RES-02 dettaglio: codice immutabile (solo lettura), nome, cognome, guida, stato con motivo dall'**elenco chiuso provvisorio** e passo di conferma; qualifiche multiple (insieme completo con `PUT`, le disattivate gia assegnate restano visibili e si possono togliere, quelle disattivate non assegnate non si offrono); account collegato (nome utente e stato, best effort) oppure collegamento di un account Operatore libero con ambito esattamente la sede, oppure creazione con password temporanea mostrata una sola volta (`RiquadroPassword`); cronologia (azione, esito, conteggi) senza nomi di terzi.
+- Creazione: dati, qualifiche, account facoltativo. Il contratto non accetta le qualifiche nella creazione: `POST` e poi `PUT` con la versione restituita; se il `PUT` fallisce l'operatore esiste e la UI lo dice. Omonimi (solo stessa sede) segnalati e mai uniti.
+- Errori: 401 esce; 404 `sede_non_disponibile` e 409 `contesto_sede_diverso` tornano alla scelta della sede; 403 sull'elenco chiude la pagina e nasconde la voce di menu per quella sede, 403 su una scrittura (es. manca `account.ordinari.gestire`) resta un messaggio; 404 uniforme, 409 (`codice_operatore_esistente`, `operatore_con_account`, `account_gia_collegato`, `stato_cambiato`), 412 e 428 (ricarica i dati), 422 per campo o `qualifica_non_disponibile`, `account_non_collegabile`; rete e 503 con messaggio chiaro. Nessun «fatto» prima della risposta del server; pulsanti disabilitati durante l'invio.
+- G-M04: `RiquadroCredenziali` e ora un dialogo modale: focus sul titolo, Tab e Maiusc+Tab restano nel riquadro, il resto della pagina e `inert`, il focus che esce rientra, `aria-modal`, Esc equivale a «Chiudi e dimentica la password»; alla chiusura (Esc o pulsante) il focus torna al pulsante d'origine, o a un pulsante alternativo se l'origine non c'e piu (`gp-crea-azienda`, `gp-rigenera-<id>`).
+
+### Prove
+
+| Prova | Esito |
+|---|---|
+| `npx tsc --noEmit -p frontend` (`npm run verifica-tipi`) | PASS |
+| Lint dell'hub | NOT_APPLICABLE (nessun linter configurato in `frontend/`; il controllo statico e `tsc` strict) |
+| `npm test` (Vitest, progetto unit: 218 prove, di cui 21 nuove in `operatori.test.tsx` e 3 nuove in `piattaforma.test.tsx`) | PASS |
+| `npm run build` | PASS |
+| Playwright (DEC-65), 10 scenari su Chromium (Google Chrome locale via `HCM_CHROMIUM`), incluso «operatori: la Direzione crea un operatore con due qualifiche» su API simulata | PASS |
+| `npm run test:integrazione` (contro l'API vera) | NOT_RUN (serve `HCM_API_URL`; nessun server avviato) |
+| Prova contro il server reale della PR #116 | NOT_RUN (l'hub e provato su API simulata costruita dal contratto) |
+| Contrasto AA, focus visibile con tastiera su browser reale, lettore di schermo, UX-TBD-12 | NOT_RUN (nessun audit; si usano solo token e classi esistenti, nessun colore nuovo) |
+
+### Scelte da far rivedere (hub)
+
+1. Voce di menu: la visibilita per Direzione e Amministrativo e solo un suggerimento; la prova vera e il 403 dell'elenco, che nasconde la voce per la sede. Non si legge il permesso dall'API dei permessi (riservata alla Direzione) per non dedurre permessi che il server non concede. Un Amministrativo con deny vede quindi la voce finche non apre la pagina una volta (e il server registra quella negazione).
+2. Il motivo di non attivita usa l'elenco chiuso provvisorio del server (stile API-TBD-01): a titolare confermare testi ed elenco.
+3. Cronologia: mostra solo azione ed esito, non l'autore (il contratto da' solo l'identificativo dell'account).
+4. L'elenco account candidati al collegamento si filtra nel client (ruolo Operatore, non disattivato, ambito esattamente la sede); il server resta autoritativo (422 `account_non_collegabile`). Richiede il permesso sugli account: senza, resta la sola creazione.
+5. Esc chiude il riquadro delle credenziali GP e cancella la password: coerente con la richiesta, ma e un modo rapido di perdere una password mai scaricata; l'avviso del riquadro lo dice.
+
+### Residui (hub)
+
+- Sede principale/effettiva, trasferimenti, turni, dotazioni e indisponibilita di UI-RES-02: fuori da W-STA-001 (W-STA-002 e M06).
+- Revisione DEC-26, PR e CI della parte hub; audit di accessibilita (UX-TBD-12).
