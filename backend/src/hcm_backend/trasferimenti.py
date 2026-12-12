@@ -22,15 +22,17 @@ sede) sulle due sedi in ordine stabile:
   passata). Da uno stato finale 409 `transizione_non_valida`; richiesta scaduta 409 `richiesta_scaduta`.
   Nessun testo libero e nessun motivo di rifiuto (scelta C). L'accettazione crea l'assegnazione NELLA STESSA
   transazione; se l'inizio e gia passato l'assegnazione parte dall'accettazione (audit
-  `inizio_dall_accettazione`). Per figura l'operatore scelto deve essere attivo, della sede di origine e con
-  la qualifica attiva per tutto il periodo (`idoneita.qualifiche_attive` ai confini); altrimenti 422
-  `operatore_non_idoneo`, senza effetti.
+  `inizio_dall_accettazione`; nella via diretta `inizio_da_adesso`). Per figura la qualifica deve essere
+  ancora attiva nel catalogo (422 `qualifica_non_disponibile`) e l'operatore scelto attivo, della sede di
+  origine e con la qualifica attiva per tutto il periodo (`idoneita.qualifiche_attive` ai confini);
+  altrimenti 422 `operatore_non_idoneo`, senza effetti.
 - Chiusura anticipata o annullamento (`POST .../site-assignments/{id}/end`, If-Match): chi gestisce l'origine
   O la destinazione (scelta A). Prima dell'inizio l'assegnazione si ANNULLA; dopo, la fine si anticipa a
   adesso (mai sotto `now()`, trigger); un'assegnazione terminata, annullata o conclusa non si tocca (409).
 
 Letture: i candidati (`GET S/transfer-candidates?origin_site_id=`, S = destinazione) espongono SOLO id,
-codice, nome, cognome e qualifiche aperte degli operatori ATTIVI della sede di origine: l'esposizione fra
+codice, nome, cognome e qualifiche ATTIVE (al giorno locale della sede di destinazione, catalogo attivo)
+degli operatori ATTIVI della sede di origine: l'esposizione fra
 sedi della stessa azienda e voluta da DEC-72 e non va oltre questi campi. Ogni lettura e scrittura e
 consentita solo con PER-029 sulla sede del percorso (deny per sede compresi); una risorsa non della sede e
 come inesistente (404 uniforme).
@@ -85,6 +87,7 @@ M_PERIODO_SOVRAPPOSTO = "periodo_sovrapposto"
 M_RICHIESTA_SCADUTA = "richiesta_scaduta"
 M_STATO = "stato_cambiato"
 INIZIO_ACCETTAZIONE = "inizio_dall_accettazione"
+INIZIO_DA_ADESSO = "inizio_da_adesso"  # trasferimento DIRETTO con inizio passato: parte da adesso
 
 LIMITE_PAGINA = 100
 StatoRichiesta = Literal["in_attesa", "accettata", "rifiutata", "ritirata", "scaduta"]
@@ -317,13 +320,17 @@ _CANDIDATI = text(
     "WHERE o.tenant_id = :t AND o.main_site_id = :origine AND o.status = 'attivo' "
     "AND (CAST(:qualifica AS uuid) IS NULL OR EXISTS (SELECT 1 FROM operator_qualification q "
     "WHERE q.tenant_id = o.tenant_id AND q.operator_id = o.id "
-    "AND q.qualification_id = CAST(:qualifica AS uuid) AND q.valid_to IS NULL)) "
+    "AND q.qualification_id = CAST(:qualifica AS uuid) AND q.valid_from <= :oggi "
+    "AND (q.valid_to IS NULL OR q.valid_to > :oggi) "
+    "AND EXISTS (SELECT 1 FROM qualification c WHERE c.tenant_id = q.tenant_id "
+    "AND c.id = q.qualification_id AND c.active))) "
     "AND (CAST(:cursore AS uuid) IS NULL OR o.id > CAST(:cursore AS uuid)) ORDER BY o.id LIMIT :limite"
 )
 _QUALIFICHE_APERTE = text(
     "SELECT oq.operator_id, oq.qualification_id, q.code, q.label FROM operator_qualification oq "
-    "JOIN qualification q ON q.tenant_id = oq.tenant_id AND q.id = oq.qualification_id "
-    "WHERE oq.tenant_id = :t AND oq.operator_id = ANY(:ids) AND oq.valid_to IS NULL "
+    "JOIN qualification q ON q.tenant_id = oq.tenant_id AND q.id = oq.qualification_id AND q.active "
+    "WHERE oq.tenant_id = :t AND oq.operator_id = ANY(:ids) AND oq.valid_from <= :oggi "
+    "AND (oq.valid_to IS NULL OR oq.valid_to > :oggi) "
     "ORDER BY lower(q.code), q.id"
 ).bindparams(bindparam("ids", type_=ARRAY(UUID(as_uuid=True))))
 _OUTBOX = text(
@@ -587,6 +594,10 @@ class ServizioTrasferimenti:
                     M_SEDE_NON_VALIDA, None, {sede.site_id}, CH_OPERATORI, "origin_site_id"
                 )
             await self._fuso(conn, attore, origine)  # inesistente o di un'altra azienda: 404 uniforme
+            # qualifiche ATTIVE al giorno locale della sede di DESTINAZIONE (stessa semantica di
+            # `idoneita.qualifiche_attive`: valid_from <= oggi < valid_to, qualifica di catalogo attiva)
+            fuso = await self._fuso(conn, attore, sede.site_id)
+            oggi = self.orologio().astimezone(fuso).date()
             righe = (
                 await conn.execute(
                     _CANDIDATI,
@@ -594,6 +605,7 @@ class ServizioTrasferimenti:
                         "t": attore.tenant_id,
                         "origine": origine,
                         "qualifica": qualifica,
+                        "oggi": oggi,
                         "cursore": cursore,
                         "limite": limite + 1,
                     },
@@ -603,7 +615,7 @@ class ServizioTrasferimenti:
             qualifiche: dict[uuid.UUID, list[QualificaCandidato]] = {}
             if pagina:
                 for q in await conn.execute(
-                    _QUALIFICHE_APERTE, {"t": attore.tenant_id, "ids": [r[0] for r in pagina]}
+                    _QUALIFICHE_APERTE, {"t": attore.tenant_id, "ids": [r[0] for r in pagina], "oggi": oggi}
                 ):
                     qualifiche.setdefault(q[0], []).append(
                         QualificaCandidato(qualification_id=q[1], code=str(q[2]), label=str(q[3]))
@@ -687,7 +699,7 @@ class ServizioTrasferimenti:
         except IntegrityError as exc:
             raise self._mappa(exc, operatore, sede) from exc
         riga_ass = (await conn.execute(_ASS_PER_ID, {"t": attore.tenant_id, "i": nuova})).one()
-        motivo = INIZIO_ACCETTAZIONE if inizio > dati.starts_at else ""
+        motivo = INIZIO_DA_ADESSO if inizio > dati.starts_at else ""
         await self._audit(conn, attore, A_ASSEGNAZIONE_CREA, nuova, sede, motivo)
         await self._evento(
             conn, attore, "trasferimento_assegnato", nuova, int(riga_ass[11]), sede, destinazione
@@ -756,12 +768,10 @@ class ServizioTrasferimenti:
             riga = (
                 await conn.execute(_OPERATORE, {"t": attore.tenant_id, "o": dati.operator_id})
             ).one_or_none()
-            if riga is None or riga[1] != origine:  # inesistente o non della sede di origine
+            # inesistente, non della sede di origine o NON ATTIVO: la stessa risposta (404), cosi lo stato
+            # dell'operatore di un'altra sede non si deduce dall'esito
+            if riga is None or riga[1] != origine or riga[2] != "attivo":
                 raise account.NonTrovato(M_OPERATORE, None, {sede}, CH_OPERATORI)
-            if riga[2] != "attivo":
-                raise account.RichiestaNonValida(
-                    M_NON_IDONEO, dati.operator_id, {sede}, CH_OPERATORI, "operator_id"
-                )
         elif (
             await conn.execute(_QUALIFICA_ATTIVA, {"t": attore.tenant_id, "q": dati.qualification_id})
         ).first() is None:  # inesistente, disattivata o di un'altra azienda: lo stesso 422
@@ -870,6 +880,12 @@ class ServizioTrasferimenti:
         await self._operatore_idoneo(conn, attore, sede, riga[2], operatore)
         inizio = max(riga[5], adesso)
         if riga[4] is not None:  # figura: la qualifica deve valere per tutto il periodo
+            if (  # e deve essere ancora attiva nel catalogo (puo essere stata disattivata dopo la richiesta)
+                await conn.execute(_QUALIFICA_ATTIVA, {"t": attore.tenant_id, "q": riga[4]})
+            ).first() is None:
+                raise account.RichiestaNonValida(
+                    M_QUALIFICA, richiesta, {sede}, CH_OPERATORI, "qualification_id"
+                )
             fuso = await self._fuso(conn, attore, riga[2])
             associazioni = (
                 await conn.execute(_ASSOCIAZIONI, {"t": attore.tenant_id, "o": operatore, "q": riga[4]})

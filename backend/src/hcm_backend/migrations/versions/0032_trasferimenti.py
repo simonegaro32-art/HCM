@@ -19,6 +19,9 @@ Entrambe le tabelle sono tenant-scoped: RLS ENABLE + FORCE e UNA policy con USIN
   Invarianti per trigger: l'inizio non cambia mai; la fine puo solo SCENDERE e mai sotto `now()` (fine
   anticipata, con `ended_early_at/by`); l'annullamento (`cancelled_at/by`) e ammesso solo PRIMA dell'inizio;
   una riga annullata o terminata in anticipo non si tocca piu. Nessun DELETE: lo storico resta.
+  All'INSERT l'inizio non puo precedere `now()` di piu di 5 minuti (tolleranza per lo scarto di orologio fra
+  applicazione e DB); indice unico parziale `(tenant_id, request_id) WHERE request_id IS NOT NULL`: una
+  richiesta genera al piu un'assegnazione.
 - `operator_transfer_request`: richiesta della sede di DESTINAZIONE alla sede di ORIGINE. Per PERSONA
   (`operator_id`, sede principale = origine) oppure per FIGURA (`qualification_id`; l'origine sceglie
   l'operatore all'accettazione): esattamente uno dei due. Stato `in_attesa`, `accettata`, `rifiutata`,
@@ -184,6 +187,11 @@ def upgrade() -> None:
         "FOREIGN KEY (tenant_id, assignment_id) REFERENCES operator_site_assignment (tenant_id, id) "
         "DEFERRABLE INITIALLY IMMEDIATE"
     )
+    # Una richiesta genera al piu UNA assegnazione (anche se la riga della richiesta e gia decisa).
+    op.execute(
+        "CREATE UNIQUE INDEX operator_site_assignment_richiesta_key ON operator_site_assignment "
+        "(tenant_id, request_id) WHERE request_id IS NOT NULL"
+    )
     op.execute(
         "CREATE INDEX operator_site_assignment_operatore_idx ON operator_site_assignment "
         "(tenant_id, operator_id, (lower(period)))"
@@ -215,6 +223,12 @@ def upgrade() -> None:
                 IF NEW.ended_early_at IS NOT NULL OR NEW.cancelled_at IS NOT NULL THEN
                     RAISE EXCEPTION 'operator_site_assignment: una nuova assegnazione nasce attiva'
                         USING ERRCODE = '23514';
+                END IF;
+                -- Un inizio nel passato non e mai ammesso (il lavoro gia svolto non si riassegna): tolleranza
+                -- di 5 minuti per lo scarto fra l'orologio dell'applicazione e quello del DB.
+                IF lower(NEW.period) < now() - interval '5 minutes' THEN
+                    RAISE EXCEPTION 'operator_site_assignment: l''inizio non puo essere nel passato '
+                        '(tolleranza 5 minuti)' USING ERRCODE = '23514';
                 END IF;
                 IF NEW.request_id IS NOT NULL THEN
                     SELECT true INTO v_ok FROM public.operator_transfer_request r

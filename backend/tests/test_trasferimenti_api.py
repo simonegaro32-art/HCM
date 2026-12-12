@@ -287,10 +287,12 @@ def test_tv_sta_002_trasferito_non_disponibile_all_origine_disponibile_alla_dest
     assert amb.client.get(amb.s(az, az.s2, "operators", x), headers=h2).status_code == 404
     assert amb.righe(az, "SELECT auth_revision FROM account WHERE id = %s", conto) == revisione
     assert amb.righe(az, "SELECT count(*) FROM tec_job")[0][0] == 0
-    # lo storico delle assegnazioni resta, letto da entrambe le sedi: conclusa
-    for sede, h in ((az.s1, h1),):
-        r = amb.client.get(amb.s(az, sede, "operators", x, "site-assignments"), headers=h)
-        assert [(i["id"], i["state"]) for i in r.json()["items"]] == [(ass["id"], "conclusa")]
+    # lo storico delle assegnazioni resta e lo legge l'ORIGINE (sede principale): conclusa
+    r = amb.client.get(amb.s(az, az.s1, "operators", x, "site-assignments"), headers=h1)
+    assert [(i["id"], i["state"]) for i in r.json()["items"]] == [(ass["id"], "conclusa")]
+    # la DESTINAZIONE, dopo la fine, non vede piu ne l'operatore ne lo storico: 404 uniforme (come inesistente)
+    assert amb.client.get(amb.s(az, az.s2, "operators", x, "site-assignments"), headers=h2).status_code == 404
+    assert amb.client.get(amb.s(az, az.s2, "operators", x), headers=h2).status_code == 404
 
 
 def test_sovrapposizione_409_e_periodi_adiacenti_ammessi_bt_org_003(amb: Amb, az: Azienda) -> None:
@@ -530,6 +532,8 @@ def test_inizio_passato_l_assegnazione_parte_dall_accettazione_con_audit(amb: Am
     y = operatore(amb, az, h1, az.s1, "M002")
     r = assegna(amb, az, h1, az.s1, y, az.s2, tra(days=-1), tra(days=2))
     assert r.status_code == 201 and datetime.fromisoformat(r.json()["starts_at"]) == tra(hours=3)
+    ev = [e for e in amb.eventi(az, "trasferimenti.assegnazione_crea") if e[1] == "consentito"]
+    assert [e[2] for e in ev] == ["inizio_da_adesso"]  # motivo distinto dall'accettazione
 
 
 def test_richiesta_per_figura_l_origine_sceglie_un_operatore_idoneo_per_tutto_il_periodo(
@@ -1230,3 +1234,217 @@ def test_nomi_assenti_da_audit_outbox_eventi_log_ed_errori_dei_trasferimenti(
     fuori = capfd.readouterr()
     tracce = (caplog.text + fuori.out + fuori.err).lower()
     assert NOME.lower() not in tracce and COGNOME.lower() not in tracce
+
+
+# --- correzioni della revisione DEC-26 (W-STA-002, parte server) -----
+
+
+def come_proprietario(amb: Amb, az: Azienda, sql: str, *args: Any) -> None:
+    """Prepara o altera i dati come PROPRIETARIO (solo per i test: il runtime non ha questi privilegi)."""
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute(sql, args)
+
+
+def test_ambito_vuoto_se_la_sede_principale_non_e_piu_nell_ambito_dell_account_fail_closed(
+    amb: Amb, az: Azienda
+) -> None:
+    """`identita.ambito_operatore`: la sede principale non e piu fra le sedi dell'account (revoca di
+    `account_site_scope` come proprietario) -> ambito VUOTO, durante e fuori da un'assegnazione; nessun titolo
+    offline nuovo; il titolo esistente e revocato con motivo `scope` (INT-09)."""
+    h1 = dir_su(amb, az, az.s1)
+    x, conto, nome = con_account(amb, az, h1, az.s1, "M001")
+    assert assegna(amb, az, h1, az.s1, x, az.s2, tra(hours=2), tra(hours=10)).status_code == 201
+    telefono = uuid.uuid4()
+
+    def handshake(titolo: str | None = None) -> dict[str, Any]:
+        r = amb.client.post(
+            "/api/v1/auth/login",
+            headers={"User-Agent": UA_ANDROID},
+            json={"company_code": az.id.hex, "username": nome, "password": PWD},
+        )
+        assert r.status_code == 200, r.text
+        corpo: dict[str, Any] = {"app_instance_id": str(telefono)}
+        if titolo is not None:
+            corpo["grant_id"] = titolo
+        r = amb.client.post(HANDSHAKE, headers={"Authorization": f"Bearer {r.json()['ticket']}"}, json=corpo)
+        assert r.status_code == 200, r.text
+        esito: dict[str, Any] = r.json()
+        return esito
+
+    # controllo positivo: con l'ambito intatto l'Operatore ha la sede principale e un titolo
+    iniziale = handshake()
+    assert [g["site_id"] for g in iniziale["grants"]] == [str(az.s1)]
+    assert sedi_operatore(amb, az, nome) == [str(az.s1)]
+    titolo = iniziale["grants"][0]["id"]
+    # la sede principale esce dall'ambito dell'account (revoca come proprietario, nessun passaggio dall'API)
+    come_proprietario(
+        amb,
+        az,
+        "UPDATE account_site_scope SET revoked_at = now(), revoked_by = granted_by "
+        "WHERE account_id = %s AND site_id = %s",
+        conto,
+        az.s1,
+    )
+    # fuori dall'assegnazione (prima dell'inizio): ambito vuoto, nessun titolo, quello esistente revocato
+    assert sedi_operatore(amb, az, nome) == []
+    prima = handshake(titolo)
+    assert prima["grants"] == [] and prima["presented_grant_status"] == "revocato"
+    assert amb.righe(az, "SELECT revoked_reason FROM offline_grant WHERE id = %s", uuid.UUID(titolo)) == [
+        ("scope",)
+    ]
+    # durante l'assegnazione: la destinazione NON si apre da sola (l'ambito non si sposta da qui)
+    amb.banco.avanza(hours=3)
+    assert sedi_operatore(amb, az, nome) == []
+    assert handshake()["grants"] == []
+    # dopo la fine: ancora vuoto
+    amb.banco.avanza(hours=8)
+    assert sedi_operatore(amb, az, nome) == []
+    assert handshake()["grants"] == []
+
+
+def test_candidati_espongono_solo_qualifiche_attive_al_giorno_della_destinazione(
+    amb: Amb, az: Azienda
+) -> None:
+    """Filtro `qualification_id` e qualifiche mostrate: associazione futura, scaduta e qualifica di catalogo
+    disattivata NON contano (oracolo `idoneita`: valid_from <= oggi < valid_to, catalogo attivo)."""
+    h1, h2 = dir_su(amb, az, az.s1), dir_su(amb, az, az.s2)
+    inf, fut, scad, off = (qualifica(amb, az, h1, c) for c in ("INF", "FUT", "SCA", "OFF"))
+    pieno = operatore(amb, az, h1, az.s1, "M001", inf, fut, scad, off)
+    solo_inf = operatore(amb, az, h1, az.s1, "M002", inf)
+    solo_off = operatore(amb, az, h1, az.s1, "M003", off)
+    # associazione futura (dal 2030-01-20) e scaduta (fino al 2030-01-07 ESCLUSO): oggi (locale) e il 2030-01-07
+    with psycopg.connect(
+        amb.owner
+    ) as c:  # SOLO preparazione dei dati: il trigger vieta di spostare `valid_from`
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute("ALTER TABLE operator_qualification DISABLE TRIGGER operator_qualification_invarianti")
+        c.execute(
+            "UPDATE operator_qualification SET valid_from = '2030-01-20' WHERE qualification_id = %s", (fut,)
+        )
+        c.execute(
+            "UPDATE operator_qualification SET valid_from = '2030-01-01', valid_to = '2030-01-07', "
+            "closed_by = created_by WHERE qualification_id = %s",
+            (scad,),
+        )
+        c.execute("ALTER TABLE operator_qualification ENABLE TRIGGER operator_qualification_invarianti")
+    come_proprietario(amb, az, "UPDATE qualification SET active = false WHERE id = %s", off)
+    url = amb.s(az, az.s2, "transfer-candidates")
+    base = {"origin_site_id": str(az.s1)}
+    r = amb.client.get(url, headers=h2, params=base)
+    assert r.status_code == 200, r.text
+    per_id = {c["id"]: {q["code"] for q in c["qualifications"]} for c in r.json()["items"]}
+    assert per_id == {pieno: {"INF"}, solo_inf: {"INF"}, solo_off: set()}
+    for escluso in (fut, scad, off):  # nessun candidato per una qualifica non attiva oggi
+        r = amb.client.get(url, headers=h2, params={**base, "qualification_id": escluso})
+        assert r.status_code == 200 and r.json()["items"] == [], escluso
+    r = amb.client.get(url, headers=h2, params={**base, "qualification_id": inf})
+    assert {c["id"] for c in r.json()["items"]} == {pieno, solo_inf}  # positivo di controllo
+    # il giorno cambia: dal 2030-01-20 l'associazione futura e attiva
+    amb.banco.avanza(days=13)
+    h2 = dir_su(amb, az, az.s2)
+    r = amb.client.get(url, headers=h2, params={**base, "qualification_id": fut})
+    assert [c["id"] for c in r.json()["items"]] == [pieno]
+
+
+def test_richiesta_per_persona_operatore_non_attivo_stessa_risposta_di_inesistente_e_altra_sede(
+    amb: Amb, az: Azienda
+) -> None:
+    h1, h2 = dir_su(amb, az, az.s1), dir_su(amb, az, az.s2)
+    inattivo = operatore(amb, az, h1, az.s1, "M001")
+    altra_sede = operatore(amb, az, h2, az.s2, "M002")
+    attivo = operatore(amb, az, h1, az.s1, "M003")
+    v = amb.client.get(amb.s(az, az.s1, "operators", inattivo), headers=h1).json()["version"]
+    assert (
+        amb.client.patch(
+            amb.s(az, az.s1, "operators", inattivo),
+            headers={**h1, **se(v)},
+            json={"status": "non_attivo", "reason_code": "altro"},
+        ).status_code
+        == 200
+    )
+    prima = conteggio(amb, az)
+    risposte = [
+        richiedi(amb, az, h2, az.s2, az.s1, tra(days=1), tra(days=2), operator_id=o)
+        for o in (inattivo, altra_sede, str(uuid.uuid4()))
+    ]
+    for r in risposte:
+        assert r.status_code == 404 and r.json()["code"] == "risorsa_non_disponibile", r.text  # 404 uniforme
+    # stessa risposta (a meno dell'identificativo di correlazione): lo stato non si deduce dall'esito
+    corpi = [{k: v for k, v in r.json().items() if k != "correlation_id"} for r in risposte]
+    assert corpi[0] == corpi[1] == corpi[2]
+    assert conteggio(amb, az) == prima
+    assert (
+        richiedi(amb, az, h2, az.s2, az.s1, tra(days=1), tra(days=2), operator_id=attivo).status_code == 201
+    )  # positivo di controllo
+
+
+def test_accettazione_per_figura_ricontrolla_che_la_qualifica_sia_ancora_attiva(
+    amb: Amb, az: Azienda
+) -> None:
+    h1, h2 = dir_su(amb, az, az.s1), dir_su(amb, az, az.s2)
+    inf = qualifica(amb, az, h1, "INF")
+    x = operatore(amb, az, h1, az.s1, "M001", inf)
+    chiesta = richiedi(amb, az, h2, az.s2, az.s1, tra(days=1), tra(days=2), qualification_id=inf).json()
+    come_proprietario(
+        amb, az, "UPDATE qualification SET active = false WHERE id = %s", inf
+    )  # dopo la richiesta
+    prima = conteggio(amb, az)
+    r = decidi(amb, az, h1, az.s1, chiesta["id"], "accept", 1, operator_id=x)
+    assert r.status_code == 422 and r.json()["field_errors"] == [
+        {"field": "qualification_id", "code": "qualifica_non_disponibile"}
+    ], r.text
+    assert conteggio(amb, az) == prima
+    assert amb.righe(
+        az, "SELECT state FROM operator_transfer_request WHERE id = %s", uuid.UUID(chiesta["id"])
+    ) == [("in_attesa",)]
+    # positivo di controllo: riattivata la qualifica, la stessa richiesta si accetta
+    come_proprietario(amb, az, "UPDATE qualification SET active = true WHERE id = %s", inf)
+    assert decidi(amb, az, h1, az.s1, chiesta["id"], "accept", 1, operator_id=x).status_code == 200
+
+
+def test_corsa_inizio_nel_passato_per_il_database_diventa_409_stato_cambiato_mai_500(
+    amb: Amb, az: Azienda
+) -> None:
+    """L'orologio dell'applicazione dice `adesso <= inizio` ma `now()` del database e oltre: il trigger rifiuta
+    (23514) e l'API risponde 409, senza effetti. L'orologio finto e portato a 10 minuti prima
+    dell'orologio reale del DB (oltre la tolleranza di 5 minuti)."""
+    amb.banco.orologio.ora = datetime.now(UTC) - timedelta(minutes=10)
+    h1 = dir_su(amb, az, az.s1)
+    x = operatore(amb, az, h1, az.s1, "M001")
+    prima = conteggio(amb, az)
+    adesso = amb.banco.orologio.ora
+    r = assegna(amb, az, h1, az.s1, x, az.s2, adesso + timedelta(minutes=1), adesso + timedelta(days=1))
+    assert r.status_code == 409 and r.json()["code"] == "transizione_non_valida", (
+        r.text
+    )  # `stato_cambiato` e il motivo interno
+    assert conteggio(amb, az) == prima
+
+
+def _errore_db(sqlstate: str, vincolo: str | None = None) -> Any:
+    from sqlalchemy.exc import IntegrityError
+
+    class Diag:
+        constraint_name = vincolo
+
+    class Orig(Exception):
+        diag = Diag()
+
+    Orig.sqlstate = sqlstate  # type: ignore[attr-defined]
+    return IntegrityError("INSERT", {}, Orig())
+
+
+def test_mappa_errori_del_database_nessun_500() -> None:
+    from hcm_backend import account
+
+    sede = uuid.uuid4()
+    mappa = trasferimenti.ServizioTrasferimenti._mappa
+    # il trigger (23514 senza vincolo) e le FK (23503) -> 409 stato_cambiato
+    for codice in ("23514", "23503"):
+        assert isinstance(mappa(_errore_db(codice), None, sede), account.TransizioneNonValida)
+    assert isinstance(mappa(_errore_db("23P01"), None, sede), trasferimenti.PeriodoSovrapposto)
+    assert isinstance(
+        mappa(_errore_db("23514", "operator_site_assignment_periodo"), None, sede), account.RichiestaNonValida
+    )
+    with pytest.raises(type(_errore_db("23514"))):  # tutto il resto resta un errore (non si maschera)
+        mappa(_errore_db("23505"), None, sede)

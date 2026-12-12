@@ -30,7 +30,9 @@ TABELLE = ("operator_site_assignment", "operator_transfer_request")
 ALTRI_RUOLI = ("hcm_maintenance", "hcm_retention", "hcm_platform")
 # SQL dei periodi, relativi all'orologio del database (i trigger usano `now()`)
 FUTURO = ("now() + interval '1 day'", "now() + interval '3 days'")
-IN_CORSO = ("now() - interval '1 hour'", "now() + interval '3 days'")
+# "In corso": l'INSERT rifiuta un inizio nel passato oltre 5 minuti (tolleranza), quindi si inserisce con inizio
+# `now()` e si prova in una transazione SUCCESSIVA, dove `now()` e gia maggiore dell'inizio (nessuna scorciatoia).
+IN_CORSO = ("now()", "now() + interval '3 days'")
 
 
 def _svuota(dsn: str) -> None:
@@ -386,6 +388,29 @@ def test_origine_e_la_sede_principale_niente_catene_periodo_semiaperto_e_non_vuo
     assert assegna(app_dsn, a, x, a.s1, a.s2, FUTURO, d)  # positivo
 
 
+def test_inizio_nel_passato_rifiutato_all_insert_con_tolleranza_di_5_minuti(
+    schema: str, app_dsn: str
+) -> None:
+    a = azienda_nuova(schema)
+    d = inserisci(schema, a, "direzione", [a.s1])
+    x = inserisci_operatore(app_dsn, a.id, a.s1, "M001")
+    for inizio in ("now() - interval '6 minutes'", "now() - interval '1 hour'", "now() - interval '3 days'"):
+        with pytest.raises(psycopg.errors.CheckViolation):
+            assegna(app_dsn, a, x, a.s1, a.s2, (inizio, "now() + interval '1 day'"), d)
+        with pytest.raises(
+            psycopg.errors.CheckViolation
+        ):  # nemmeno il proprietario (il trigger vale per tutti)
+            with come(schema, a.id) as c:
+                c.execute(
+                    "INSERT INTO operator_site_assignment (tenant_id, operator_id, origin_site_id, "
+                    f"destination_site_id, period, approved_by) VALUES (%s, %s, %s, %s, tstzrange({inizio}, "
+                    "now() + interval '1 day'), %s)",
+                    (a.id, x, a.s1, a.s2, d),
+                )
+    # dentro la tolleranza (scarto di orologio) e ammesso
+    assert assegna(app_dsn, a, x, a.s1, a.s2, ("now() - interval '1 minute'", "now() + interval '1 day'"), d)
+
+
 def test_fine_anticipata_solo_verso_il_basso_annullamento_solo_prima_dell_inizio_righe_chiuse_immutabili(
     schema: str, app_dsn: str
 ) -> None:
@@ -407,8 +432,8 @@ def test_fine_anticipata_solo_verso_il_basso_annullamento_solo_prima_dell_inizio
         # fine anticipata: ammessa, verso il basso, non sotto `now()`
         for fine in (
             "now() + interval '4 days'",
-            "now() - interval '1 minute'",
-        ):  # sale / sotto l'istante corrente
+            "lower(period) + interval '1 microsecond'",
+        ):  # sale / sotto l'istante corrente (l'inizio e gia passato in questa transazione)
             with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
                 c.execute(
                     "UPDATE operator_site_assignment SET period = tstzrange(lower(period), "
@@ -564,6 +589,25 @@ def test_richiesta_persona_o_figura_stati_coerenza_e_transizioni(schema: str, ap
         d,
         richiesta=figura,
     )
+    # una richiesta genera al piu un'assegnazione: indice unico parziale (tenant_id, request_id)
+    terzo = inserisci_operatore(app_dsn, a.id, a.s1, "M003")
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        assegna(
+            app_dsn,
+            a,
+            terzo,
+            a.s1,
+            a.s2,
+            ("now() + interval '1 day'", "now() + interval '2 days'"),
+            d,
+            richiesta=figura,
+        )
+    with come(schema, a.id) as c:
+        indice = c.execute(
+            "SELECT indexdef FROM pg_indexes WHERE indexname = 'operator_site_assignment_richiesta_key'"
+        ).fetchone()
+    assert indice is not None
+    assert "UNIQUE" in indice[0] and "request_id IS NOT NULL" in indice[0]
     with come(app_dsn, a.id) as c:
         c.execute(
             "UPDATE operator_transfer_request SET state = 'accettata', decided_by = %s, decided_at = now(), "

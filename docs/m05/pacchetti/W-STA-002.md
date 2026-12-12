@@ -62,15 +62,16 @@ Parte SERVER (PR 1 di 2), branch `claude/w-sta-002-trasferimenti`, sulle scelte 
 |---|---|
 | `ruff check backend`, `ruff format --check backend` | PASS |
 | `mypy` (206 file) | PASS |
-| `python -m hcm_backend.openapi --check openapi.json` | PASS |
+| `python -m hcm_backend.openapi --check openapi.json` | PASS (invariato dopo le correzioni DEC-26: `npm run genera-tipi` non necessario) |
 | `npm run genera-tipi` | PASS (schema.d.ts rigenerato) |
-| `tests/test_migrazione_0032.py` (L04: schema, RLS FORCE e policy, privilegi a colonne, cross-tenant col ruolo applicativo, FK interaziendali, EXCLUDE, origine = principale, trigger di fine e annullo, transizioni delle richieste, niente DELETE/TRUNCATE, downgrade e nuovo upgrade) | PASS (10 prove) |
-| `tests/test_trasferimenti_api.py` (TV-STA-002, CA-STA-002-01, SC-03-03 con ritorno senza job, SV-05 REST e WS con timer, INT-09 titolo offline con due dispositivi, negativi, PER-029 su entrambe le sedi, concorrenza accetta/accetta, accetta/rifiuta, richieste e creazioni sovrapposte, L12) | PASS (20 prove; 2 esecuzioni ripetute dei 30 test dei due file: PASS) |
+| `tests/test_migrazione_0032.py` (L04: schema, RLS FORCE e policy, privilegi a colonne, cross-tenant col ruolo applicativo, FK interaziendali, EXCLUDE, origine = principale, trigger di fine e annullo, transizioni delle richieste, niente DELETE/TRUNCATE, downgrade e nuovo upgrade) | PASS (11 prove, dopo le correzioni DEC-26: inizio passato, indice unico della richiesta) |
+| `tests/test_trasferimenti_api.py` (TV-STA-002, CA-STA-002-01, SC-03-03 con ritorno senza job, SV-05 REST e WS con timer, INT-09 titolo offline con due dispositivi, negativi, PER-029 su entrambe le sedi, concorrenza accetta/accetta, accetta/rifiuta, richieste e creazioni sovrapposte, L12) | PASS (26 prove, dopo le correzioni DEC-26: ambito fail closed, qualifiche attive dei candidati, operatore non attivo 404, qualifica disattivata all'accettazione, corsa 409, `_mappa`, `inizio_da_adesso`) |
 | `tests/test_isolamento_inventario.py`, `tests/test_sede_architettura.py`, `tests/test_tenant_ast.py`, `tests/test_openapi.py`, `tests/test_operatori_api.py` | PASS (nella suite completa) |
-| Suite completa del backend | PASS (1754 passed, 20 skipped senza broker) |
+| Suite completa del backend | PASS (1761 passed, 20 skipped senza broker; dopo le correzioni DEC-26) |
 | Prove con broker RabbitMQ (`HCM_BROKER_URL`) | NOT_RUN (20 SKIPPED: nessun broker locale; fa fede la CI) |
 | `scripts/check_baseline.sh`, `tests/harness` | PASS (118 passed) |
-| Revisione DEC-26 di `domain-architect`, CI (`ci-ok`) | NOT_RUN |
+| Revisione DEC-26 di `domain-architect` | Eseguita: correzioni applicate (sezione sopra); riesame NOT_RUN |
+| CI (`ci-ok`) | NOT_RUN |
 
 Cambi ai test esistenti (nessuno indebolito): versione di testa 0031 -> 0032 negli asserti delle prove di migrazione; elenco `ATTESE` dell'inventario di isolamento e elenco esatto delle rotte `S`; `operatori_ambiente.svuota_operatori_di_prova` svuota anche le due nuove tabelle (vincoli differiti). Nei due file di test nuovi `# ruff: noqa: E501` (e S608 in 0032) a livello di file, come altri test del repo.
 
@@ -85,6 +86,21 @@ Cambi ai test esistenti (nessuno indebolito): versione di testa 0031 -> 0032 neg
 7. Nella concorrenza chi perde l'accettazione riceve 412 (versione) o 409.
 8. Annullo se `adesso <= inizio`, altrimenti fine anticipata.
 9. `account.modifica` non cambia l'ambito di un account collegato a un operatore (422): l'ambito e gestito dai trasferimenti.
+
+### Correzioni della revisione DEC-26 (applicate)
+
+Revisione indipendente della parte server (commit 921ac34); la 0032 non e su `main` e quindi e modificata in place.
+
+1. (medio) Ramo fail closed di `identita.ambito_operatore` provato: con la sede principale non piu nell'ambito dell'account (revoca di `account_site_scope` come proprietario) `GET /me` ha ambito vuoto prima, durante e dopo l'assegnazione, l'handshake non emette titoli e il titolo esistente e revocato con motivo `scope`.
+2. (medio) Trigger `operator_site_assignment_invarianti`, ramo INSERT: 23514 se `lower(period) < now() - interval '5 minutes'` (tolleranza breve per lo scarto di orologio fra applicazione e DB; vale anche per il proprietario). Gli helper `IN_CORSO` dei test inseriscono con inizio `now()` e provano lo stato «in corso» in una transazione successiva (nessuna prova indebolita); negativi con inizio 6 minuti, 1 ora e 3 giorni fa, positivo a 1 minuto fa.
+3. (basso) Indice unico parziale `operator_site_assignment_richiesta_key (tenant_id, request_id) WHERE request_id IS NOT NULL`: una richiesta genera al piu un'assegnazione (prova con 23505 e controllo della definizione).
+4. (basso) `crea_richiesta` per persona: operatore non attivo = stessa risposta di inesistente e di altra sede (404 uniforme, motivo interno `operatore_non_disponibile`; il codice HTTP e `risorsa_non_disponibile`), corpi identici, nessun effetto.
+5. (basso) Candidati e filtro `qualification_id`: solo qualifiche ATTIVE al giorno locale della sede di destinazione (`valid_from <= oggi < valid_to`, catalogo attivo, come `idoneita.qualifiche_attive`); prove con associazione futura, scaduta e qualifica disattivata.
+6. (basso) Accettazione per figura: ricontrollo della qualifica di catalogo (422 `qualifica_non_disponibile`, senza effetti), con prova e positivo dopo la riattivazione.
+7. (basso) Trasferimento diretto con inizio passato: motivo di audit distinto `inizio_da_adesso` (l'accettazione resta `inizio_dall_accettazione`).
+8. (basso) Commento del test TV-STA-002 corretto (lo storico lo legge l'origine) e prova esplicita del 404 della destinazione dopo la fine.
+9. (basso) Corsa «`adesso <= inizio` ma `now()` del DB oltre la tolleranza»: il 23514 del trigger diventa 409 (`transizione_non_valida`, motivo interno `stato_cambiato`), mai 500; prova end to end con orologio finto portato a 10 minuti prima del `now()` reale e prova di unita su `_mappa`.
+10. Residuo confermato (nessun codice): timer e `rivaluta_ws` valgono solo per la replica che tiene la connessione (vedi Residui).
 
 ### Residui
 
