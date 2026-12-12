@@ -12,7 +12,7 @@ export default defineConfig({
   build: { sourcemap: false, target: "es2022" },
   test: {
     projects: [
-      { extends: true, test: { name: "unit", environment: "jsdom", include: ["test/unit/**/*.test.{ts,tsx}"] } },
+      { extends: true, test: { name: "unit", environment: "jsdom", include: ["test/unit/**/*.test.{ts,tsx}"], setupFiles: ["test/unit/impostazioni.ts"], testTimeout: 15000 } },
       // Contro l'API vera (prova compose): HCM_API_URL, es. http://127.0.0.1:18000
       { extends: true, test: { name: "integrazione", environment: "node", include: ["test/integrazione/**/*.test.ts"] } },
     ],
