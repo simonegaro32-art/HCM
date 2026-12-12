@@ -1597,6 +1597,81 @@ export interface paths {
         patch: operations["sede_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operatori Elenco
+         * @description Operatori della sede, filtrabili per stato, qualifica (associazione aperta) e idoneita a una
+         *     prestazione (revisione corrente) alla data `on` (default: oggi nella sede).
+         */
+        get: operations["operatori_elenco"];
+        put?: never;
+        /**
+         * Operatori Crea
+         * @description Crea un operatore nella sede (sede principale, immutabile). Con `account_id` collega un account
+         *     Operatore esistente, con `new_account` ne crea uno nella stessa transazione (password temporanea
+         *     mostrata una sola volta); senza, nessun account. Codice duplicato (anche con maiuscole diverse): 409.
+         *     Gli omonimi della sede sono segnalati, mai uniti.
+         */
+        post: operations["operatori_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operatori Dettaglio
+         * @description Dettaglio con `version` (ETag), qualifiche aperte ed eventi (solo codici e UUID). Operatore di
+         *     un'altra sede o di un'altra azienda: 404 uniforme.
+         */
+        get: operations["operatori_dettaglio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Operatori Modifica
+         * @description Nome, cognome, abilitazione alla guida e/o stato (non_attivo con motivo). Il codice non cambia;
+         *     If-Match = versione.
+         */
+        patch: operations["operatori_modifica"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/qualifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Operatori Qualifiche Sostituisci
+         * @description Sostituisce l'insieme delle qualifiche (anche vuoto): le tolte si chiudono, lo storico resta; una
+         *     qualifica disattivata non si assegna (422). If-Match = versione dell'operatore.
+         */
+        put: operations["operatori_qualifiche_sostituisci"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters": {
         parameters: {
             query?: never;
@@ -1961,6 +2036,27 @@ export interface components {
             username: string;
         };
         /**
+         * CreaOperatore
+         * @description Corpo di `POST S/operators`. `account_id` (collega) e `new_account` (crea) si escludono a vicenda;
+         *     nessuno dei due = operatore senza account (D1 a).
+         */
+        CreaOperatore: {
+            /** Account Id */
+            account_id?: string | null;
+            /** Code */
+            code: string;
+            /**
+             * Driving Eligible
+             * @default true
+             */
+            driving_eligible: boolean;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+            new_account?: components["schemas"]["NuovoAccountOperatore"] | null;
+        };
+        /**
          * CreaPrestazione
          * @description Corpo di `POST T/services`: codice (immutabile), nome e prima revisione (obbligatoria: una prestazione
          *     ha sempre una revisione corrente).
@@ -2098,7 +2194,7 @@ export interface components {
         };
         /**
          * DipendenzaPrestazione
-         * @description Una prestazione la cui revisione CORRENTE richiede l'elemento (M05 aggiungera gli operatori).
+         * @description Una prestazione la cui revisione CORRENTE richiede l'elemento.
          */
         DipendenzaPrestazione: {
             /** Active */
@@ -2233,6 +2329,18 @@ export interface components {
             items: components["schemas"]["DispositivoAccount"][];
             /** Truncated */
             truncated: boolean;
+        };
+        /** ElencoOperatori */
+        ElencoOperatori: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["OperatorePubblico"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /** ElencoParametriAzienda */
         ElencoParametriAzienda: {
@@ -2489,6 +2597,45 @@ export interface components {
             label_before?: string | null;
         };
         /**
+         * EventoOperatore
+         * @description Solo codici e UUID: nessun nome.
+         */
+        EventoOperatore: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "creato" | "anagrafica_modificata" | "stato_cambiato" | "guida_modificata" | "qualifiche_aggiornate" | "account_collegato";
+            /**
+             * Actor Account Id
+             * Format: uuid
+             */
+            actor_account_id: string;
+            /**
+             * Added Qualification Ids
+             * @default []
+             */
+            added_qualification_ids: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Driving Eligible After */
+            driving_eligible_after?: boolean | null;
+            /** Linked Account Id */
+            linked_account_id?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /**
+             * Removed Qualification Ids
+             * @default []
+             */
+            removed_qualification_ids: string[];
+            /** Status After */
+            status_after?: ("attivo" | "non_attivo") | null;
+        };
+        /**
          * EventoPubblico
          * @description Evento senza payload (HCM-08 API-022/023): il client ricarica il dato autorevole via REST.
          */
@@ -2649,6 +2796,23 @@ export interface components {
             display_name: string | null;
         };
         /**
+         * ModificaOperatore
+         * @description Corpo di `PATCH S/operators/{id}`: nome, cognome, guida e/o stato. Il codice e la sede principale non
+         *     cambiano (campo ignoto: 422). Il motivo serve (e solo) per `non_attivo`. Almeno un campo.
+         */
+        ModificaOperatore: {
+            /** Driving Eligible */
+            driving_eligible?: boolean | null;
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Status */
+            status?: ("attivo" | "non_attivo") | null;
+        };
+        /**
          * ModificaPrestazione
          * @description Corpo di `PATCH T/services/{id}`: nome, stato e/o blocco `revision` (nuova revisione corrente).
          */
@@ -2692,6 +2856,16 @@ export interface components {
             reason_code: string;
             /** Reason Note */
             reason_note?: string | null;
+        };
+        /**
+         * NuovoAccountOperatore
+         * @description Account Operatore da creare nella stessa operazione: ambito = la sede principale dell'operatore.
+         */
+        NuovoAccountOperatore: {
+            /** Display Name */
+            display_name?: string | null;
+            /** Username */
+            username: string;
         };
         /**
          * NuovoBloccoLegale
@@ -2741,6 +2915,92 @@ export interface components {
             parameters_confirmed_at: string | null;
             /** Steps */
             steps: components["schemas"]["PassoOnboarding"][];
+            /** Version */
+            version: number;
+        };
+        /**
+         * OperatoreCreato
+         * @description Esito della creazione. `account` e `password_temporanea` solo se l'account e stato creato qui (la
+         *     password si mostra UNA volta, mai in log o audit); `homonym_operator_ids`: omonimi della sede, mai
+         *     uniti.
+         */
+        OperatoreCreato: {
+            account?: components["schemas"]["AccountPubblico"] | null;
+            /** Homonym Operator Ids */
+            homonym_operator_ids: string[];
+            operator: components["schemas"]["OperatorePubblico"];
+            /** Password Temporanea */
+            password_temporanea?: string | null;
+            /** Temp Expires At */
+            temp_expires_at?: string | null;
+        };
+        /** OperatoreDettaglio */
+        OperatoreDettaglio: {
+            /** Account Id */
+            account_id: string | null;
+            /** Code */
+            code: string;
+            /** Driving Eligible */
+            driving_eligible: boolean;
+            /** Events */
+            events: components["schemas"]["EventoOperatore"][];
+            /** First Name */
+            first_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Name */
+            last_name: string;
+            /**
+             * Main Site Id
+             * Format: uuid
+             */
+            main_site_id: string;
+            /** Qualifications */
+            qualifications: components["schemas"]["QualificaAssegnata"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "attivo" | "non_attivo";
+            /** Status Reason Code */
+            status_reason_code: string | null;
+            /** Version */
+            version: number;
+        };
+        /** OperatorePubblico */
+        OperatorePubblico: {
+            /** Account Id */
+            account_id: string | null;
+            /** Code */
+            code: string;
+            /** Driving Eligible */
+            driving_eligible: boolean;
+            /** First Name */
+            first_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Name */
+            last_name: string;
+            /**
+             * Main Site Id
+             * Format: uuid
+             */
+            main_site_id: string;
+            /** Qualifications */
+            qualifications: components["schemas"]["QualificaAssegnata"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "attivo" | "non_attivo";
+            /** Status Reason Code */
+            status_reason_code: string | null;
             /** Version */
             version: number;
         };
@@ -2962,6 +3222,23 @@ export interface components {
             tenant_name: string;
             /** Totp Active */
             totp_active: boolean;
+        };
+        /** QualificaAssegnata */
+        QualificaAssegnata: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+            /**
+             * Qualification Id
+             * Format: uuid
+             */
+            qualification_id: string;
+            /**
+             * Valid From
+             * Format: date
+             */
+            valid_from: string;
         };
         /**
          * ReimpostazionePassword
@@ -3567,6 +3844,14 @@ export interface components {
             /** Exceptions */
             exceptions: components["schemas"]["VoceEccezione"][];
         };
+        /**
+         * SostituisciQualifiche
+         * @description Corpo di `PUT S/operators/{id}/qualifications`: l'insieme COMPLETO delle qualifiche (anche vuoto).
+         */
+        SostituisciQualifiche: {
+            /** Qualification Ids */
+            qualification_ids: string[];
+        };
         /** StatoAccettato */
         StatoAccettato: {
             /**
@@ -3687,7 +3972,8 @@ export interface components {
         };
         /**
          * VoceCatalogo
-         * @description Qualifica o tipo di dotazione. `used_by`: prestazioni la cui revisione corrente lo richiede.
+         * @description Qualifica o tipo di dotazione. `used_by`: prestazioni la cui revisione corrente lo richiede;
+         *     `used_by_operators`: operatori con l'associazione APERTA (solo il numero, mai nomi, W-STA-001).
          */
         VoceCatalogo: {
             /** Active */
@@ -3703,6 +3989,11 @@ export interface components {
             label: string;
             /** Used By */
             used_by: components["schemas"]["DipendenzaPrestazione"][];
+            /**
+             * Used By Operators
+             * @default 0
+             */
+            used_by_operators: number;
             /** Version */
             version: number;
         };
@@ -3736,6 +4027,11 @@ export interface components {
             label: string;
             /** Used By */
             used_by: components["schemas"]["DipendenzaPrestazione"][];
+            /**
+             * Used By Operators
+             * @default 0
+             */
+            used_by_operators: number;
             /** Version */
             version: number;
         };
@@ -10689,6 +10985,469 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SedeDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    operatori_elenco: {
+        parameters: {
+            query?: {
+                status?: ("attivo" | "non_attivo") | null;
+                qualification_id?: string | null;
+                service_id?: string | null;
+                on?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoOperatori"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    operatori_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreaOperatore"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Versione dell'operatore */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatoreCreato"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    operatori_dettaglio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                operator_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'operatore */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatoreDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    operatori_modifica: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                operator_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModificaOperatore"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'operatore */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatoreDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    operatori_qualifiche_sostituisci: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                operator_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SostituisciQualifiche"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'operatore */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorePubblico"];
                 };
             };
             /** @description Non autenticato */

@@ -1,0 +1,59 @@
+"""Ambiente di prova per gli operatori (W-STA-001): pulizia delle tabelle di storico, inserimenti sintetici.
+
+`svuota_operatori_di_prova` serve solo ai test: gli eventi sono di sola aggiunta, il collegamento account-
+operatore e immutabile e il `downgrade` della 0031 rifiuta (prova) se esiste anche una riga. Prima del
+`downgrade base` il proprietario sospende i soli trigger di sola aggiunta e di immutabilita (DDL, il limite
+noto dei registri) e toglie le righe sintetiche, azienda per azienda. Va chiamata PRIMA di
+`svuota_cataloghi_di_prova` (le qualifiche sono referenziate dalle associazioni). Nomi e codici inventati."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import psycopg
+
+PERMESSO_OPERATORI = "operativo.operatori.gestire"
+NOME = "Zxqvbrunhild"  # nomi sentinella: non devono comparire in audit, eventi, log, outbox o errori
+COGNOME = "Qwertzmann"
+
+
+def svuota_operatori_di_prova(owner_dsn: str) -> None:
+    with psycopg.connect(owner_dsn) as conn:
+        if not conn.execute("SELECT to_regclass('operator_event')").fetchone()[0]:  # type: ignore[index]
+            return
+        conn.execute("ALTER TABLE operator_event DISABLE TRIGGER operator_event_no_change")
+        conn.execute("ALTER TABLE account DISABLE TRIGGER account_operator_invarianti")
+        for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
+            conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            conn.execute("DELETE FROM operator_event")
+            conn.execute("UPDATE account SET operator_id = NULL WHERE operator_id IS NOT NULL")
+            conn.execute("DELETE FROM operator_qualification")
+            conn.execute("DELETE FROM operator")
+        conn.execute("ALTER TABLE account ENABLE TRIGGER account_operator_invarianti")
+        conn.execute("ALTER TABLE operator_event ENABLE TRIGGER operator_event_no_change")
+
+
+def inserisci_operatore(
+    dsn: str,
+    tenant: uuid.UUID,
+    sede: uuid.UUID,
+    codice: str,
+    nome: str = "Nome",
+    cognome: str = "Cognome",
+    stato: str = "attivo",
+) -> uuid.UUID:
+    """Un operatore inserito direttamente (ruolo e DSN a scelta del chiamante), contesto dell'azienda."""
+    with psycopg.connect(dsn) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+        riga: Any = c.execute(
+            "INSERT INTO operator (tenant_id, code, first_name, last_name, main_site_id) "
+            "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+            (tenant, codice, nome, cognome, sede),
+        ).fetchone()
+        if stato != "attivo":
+            c.execute(
+                "UPDATE operator SET status = %s, status_reason_code = 'motivo_prova' WHERE id = %s",
+                (stato, riga[0]),
+            )
+    return uuid.UUID(str(riga[0]))

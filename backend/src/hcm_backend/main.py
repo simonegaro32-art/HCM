@@ -13,7 +13,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 import structlog
@@ -53,6 +53,7 @@ from hcm_backend import (
     marchio,
     metriche,
     onboarding,
+    operatori,
     osservabilita,
     parametri,
     permessi,
@@ -134,6 +135,11 @@ AZIONI_AUDIT = {
     "onboarding_passo": onboarding.A_PASSO,
     "onboarding_parametri_conferma": onboarding.A_PARAMETRI,
     "onboarding_completa": onboarding.A_COMPLETA,
+    "operatori_elenco": operatori.A_ELENCO,
+    "operatori_crea": operatori.A_CREA,
+    "operatori_dettaglio": operatori.A_DETTAGLIO,
+    "operatori_modifica": operatori.A_MODIFICA,
+    "operatori_qualifiche_sostituisci": operatori.A_QUALIFICHE,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -262,6 +268,11 @@ def create_app(
     servizio_marchio = marchio.ServizioMarchio(engine, registro, orologio) if engine is not None else None
     servizio_onboarding = (
         onboarding.ServizioOnboarding(engine, registro, orologio) if engine is not None else None
+    )
+    servizio_operatori = (
+        operatori.ServizioOperatori(engine, registro, orologio, servizio_account)
+        if engine is not None and servizio_account is not None
+        else None
     )
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
@@ -412,6 +423,22 @@ def create_app(
                         op["responses"]["200"].setdefault("headers", {}).update(
                             {"ETag": {"description": descrizione, "schema": {"type": "string"}}}
                         )
+            if "/operators" in percorso:  # W-STA-001: If-Match obbligatorio in scrittura, ETag = versione
+                for metodo, op in operazioni.items():
+                    for p in op.get("parameters", []):
+                        if p["in"] == "header" and p["name"] == "if-match":
+                            p["required"] = True
+                    elenco = metodo == "get" and percorso.endswith("/operators")
+                    for codice in ("200", "201"):
+                        if codice in op["responses"] and not elenco:
+                            op["responses"][codice].setdefault("headers", {}).update(
+                                {
+                                    "ETag": {
+                                        "description": "Versione dell'operatore",
+                                        "schema": {"type": "string"},
+                                    }
+                                }
+                            )
             if percorso.endswith("/sites") and "post" in operazioni:
                 operazioni["post"]["responses"]["201"].setdefault("headers", {}).update(
                     {"ETag": {"description": "Versione della sede", "schema": {"type": "string"}}}
@@ -1586,6 +1613,144 @@ def create_app(
         completato = await onboarding_o_503().completa(sessione, versione)
         con_etag_numero(response, completato.version)
         return completato
+
+    # --- Operatori e qualifiche multiple (W-STA-001; HCM-08 API-008). Rotte `S`: guardia di sede, permesso
+    # `operativo.operatori.gestire` (PER-029) sulla sede, scritture con `verifica_in` nella propria
+    # transazione. ---
+
+    def operatori_o_503() -> operatori.ServizioOperatori:
+        if servizio_operatori is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_operatori
+
+    ERRORI_OPERATORI: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 412, 422, 428, 503)
+    }
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators",
+        response_model=operatori.ElencoOperatori,
+        tags=["operatori"],
+        operation_id="operatori_elenco",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def operatori_elenco(
+        stato: Annotated[operatori.Stato | None, Query(alias="status")] = None,
+        qualification_id: uuid.UUID | None = None,
+        service_id: uuid.UUID | None = None,
+        on: date | None = None,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=operatori.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> operatori.ElencoOperatori:
+        """Operatori della sede, filtrabili per stato, qualifica (associazione aperta) e idoneita a una
+        prestazione (revisione corrente) alla data `on` (default: oggi nella sede)."""
+        return await operatori_o_503().elenco(
+            sede,
+            stato=stato,
+            qualifica=qualification_id,
+            prestazione=service_id,
+            giorno=on,
+            cursore=cursor,
+            limite=limit,
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators",
+        response_model=operatori.OperatoreCreato,
+        status_code=status.HTTP_201_CREATED,
+        tags=["operatori"],
+        operation_id="operatori_crea",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def operatori_crea(
+        dati: operatori.CreaOperatore, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> operatori.OperatoreCreato:
+        """Crea un operatore nella sede (sede principale, immutabile). Con `account_id` collega un account
+        Operatore esistente, con `new_account` ne crea uno nella stessa transazione (password temporanea
+        mostrata una sola volta); senza, nessun account. Codice duplicato (anche con maiuscole diverse): 409.
+        Gli omonimi della sede sono segnalati, mai uniti."""
+        servizio = operatori_o_503()
+        async with servizio.scrittura(sede.sessione, operatori.A_CREA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            creato = await servizio.crea(conn, attore, sede.site_id, dati)
+        con_etag_numero(response, creato.operator.version)
+        response.headers["Location"] = (
+            f"/api/v1/tenants/{sede.sessione.tenant_id}/sites/{sede.site_id}/operators/{creato.operator.id}"
+        )
+        return creato
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}",
+        response_model=operatori.OperatoreDettaglio,
+        tags=["operatori"],
+        operation_id="operatori_dettaglio",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def operatori_dettaglio(
+        operator_id: uuid.UUID, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> operatori.OperatoreDettaglio:
+        """Dettaglio con `version` (ETag), qualifiche aperte ed eventi (solo codici e UUID). Operatore di
+        un'altra sede o di un'altra azienda: 404 uniforme."""
+        dettaglio = await operatori_o_503().dettaglio(sede, operator_id)
+        con_etag_numero(response, dettaglio.version)
+        return dettaglio
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}",
+        response_model=operatori.OperatoreDettaglio,
+        tags=["operatori"],
+        operation_id="operatori_modifica",
+        responses=ERRORI_OPERATORI,
+    )
+    async def operatori_modifica(
+        operator_id: uuid.UUID,
+        dati: operatori.ModificaOperatore,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> operatori.OperatoreDettaglio:
+        """Nome, cognome, abilitazione alla guida e/o stato (non_attivo con motivo). Il codice non cambia;
+        If-Match = versione."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = operatori_o_503()
+        async with servizio.scrittura(sede.sessione, operatori.A_MODIFICA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            esito = await servizio.modifica(conn, attore, sede.site_id, operator_id, dati, versione)
+        con_etag_numero(response, esito.version)
+        return esito
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/qualifications",
+        response_model=operatori.OperatorePubblico,
+        tags=["operatori"],
+        operation_id="operatori_qualifiche_sostituisci",
+        responses=ERRORI_OPERATORI,
+    )
+    async def operatori_qualifiche_sostituisci(
+        operator_id: uuid.UUID,
+        dati: operatori.SostituisciQualifiche,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> operatori.OperatorePubblico:
+        """Sostituisce l'insieme delle qualifiche (anche vuoto): le tolte si chiudono, lo storico resta; una
+        qualifica disattivata non si assegna (422). If-Match = versione dell'operatore."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = operatori_o_503()
+        async with servizio.scrittura(sede.sessione, operatori.A_QUALIFICHE) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            esito = await servizio.sostituisci_qualifiche(
+                conn, attore, sede.site_id, operator_id, dati, versione
+            )
+        con_etag_numero(response, esito.version)
+        return esito
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/accounts",
