@@ -649,9 +649,13 @@ class ServizioAccount:
             # Account assente, non attivo, di altra azienda o con revisione diversa: stessa risposta. L'audit
             # (`sessione_non_valida`) usa l'attore del ticket, marcato non verificato.
             raise NonAutenticato("sessione_non_valida")
+        return self.limita_gestione(attore)
+
+    @staticmethod
+    def limita_gestione(attore: Attore) -> Attore:
+        """Un deny sulla chiave di gestione toglie le sedi corrispondenti dall'ambito di gestione; senza
+        alcuna sede abilitata (A con deny su tutte le sedi) ogni rotta account e negata (403)."""
         if attore.ruolo in (DIREZIONE, AMMINISTRATIVO) and attore.site_ids:
-            # Un deny sulla chiave di gestione toglie le sedi corrispondenti dall'ambito di gestione; senza
-            # alcuna sede abilitata (A con deny su tutte le sedi) ogni rotta account e negata (403).
             abilitate = permessi.sedi_abilitate(attore, permessi.CH_ORDINARI)
             if not abilitate:
                 raise NonConsentito("permesso_negato")
@@ -737,59 +741,73 @@ class ServizioAccount:
     # -- creazione -------------------------------------------------------------------------------
 
     async def crea(self, sessione: Sessione, dati: CreaAccount) -> CreazioneAccount:
-        sedi = frozenset(dati.site_ids)
-        in_chiaro = genera_password_temporanea()
-        adesso = self.orologio()
-        scade = adesso + VALIDITA_PASSWORD_TEMPORANEA
-        nuovo = uuid.uuid4()
         async with (
             self._negazioni(sessione, "create"),
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
             attore = await self._attore(conn, sessione)
-            if not autorizza(
-                attore.ruolo, Azione.CREA, dati.role_code, scope_attore=attore.site_ids, scope_bersaglio=sedi
-            ):
-                raise self._nega(
-                    None,
-                    sedi,
-                    motivo_negazione(attore.ruolo, dati.role_code, attore.site_ids, sedi, False),
-                )
-            if not self._chiave_consentita(attore, dati.role_code, sedi):
-                raise self._nega(None, sedi, "permesso_negato")
-            hash_password = await asyncio.to_thread(password.calcola_hash_temporanea, in_chiaro)
-            p = {"t": attore.tenant_id, "id": nuovo, "now": adesso, "actor": attore.account_id}
-            try:
-                await conn.execute(
-                    text(
-                        "INSERT INTO account (id, tenant_id, username_normalized, display_name, "
-                        "role_code, status, created_at, created_by, updated_at, updated_by) "
-                        "VALUES (:id, :t, :u, :n, :r, 'in_attesa', :now, :actor, :now, :actor)"
-                    ),
-                    {**p, "u": dati.username, "n": dati.display_name, "r": dati.role_code},
-                )
-            except IntegrityError as exc:
-                if (
-                    getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
-                    == "account_tenant_username_key"
-                ):
-                    raise ConflittoRisorsa("username_duplicato") from None  # non si riflette lo username
-                raise
-            for sede in sorted(sedi):
-                await conn.execute(
-                    text(
-                        "INSERT INTO account_site_scope "
-                        "(tenant_id, account_id, site_id, granted_at, granted_by) "
-                        "VALUES (:t, :id, :s, :now, :actor)"
-                    ),
-                    {**p, "s": sede},
-                )
-            await conn.execute(
-                _CRED_CREA,
-                {**p, "h": hash_password, "alg": parametri_algoritmo(hash_password), "scade": scade},
+            return await self.crea_in(conn, attore, dati)
+
+    async def crea_in(
+        self,
+        conn: AsyncConnection,
+        attore: Attore,
+        dati: CreaAccount,
+        operator_id: uuid.UUID | None = None,
+    ) -> CreazioneAccount:
+        """Crea l'account nella transazione del chiamante (`conn`), con le STESSE regole e lo stesso audit di
+        `POST T/accounts`. `attore` e quello gia limitato da `limita_gestione`. `operator_id` collega
+        l'account a un operatore della stessa azienda (W-STA-001: solo ruolo `operatore`, FK composta e
+        indice unico lo garantiscono anche nel database). Le negazioni sono `NonConsentito`: l'audit lo scrive
+        il contesto `registra_negazioni` del chiamante."""
+        sedi = frozenset(dati.site_ids)
+        in_chiaro = genera_password_temporanea()
+        adesso = self.orologio()
+        scade = adesso + VALIDITA_PASSWORD_TEMPORANEA
+        nuovo = uuid.uuid4()
+        if not autorizza(
+            attore.ruolo, Azione.CREA, dati.role_code, scope_attore=attore.site_ids, scope_bersaglio=sedi
+        ):
+            raise self._nega(
+                None,
+                sedi,
+                motivo_negazione(attore.ruolo, dati.role_code, attore.site_ids, sedi, False),
             )
-            await self._evento(conn, attore, nuovo, None, "in_attesa", "creazione", None, adesso)
-            await self._audit(conn, attore, "create", "consentito", nuovo, sedi)
+        if not self._chiave_consentita(attore, dati.role_code, sedi):
+            raise self._nega(None, sedi, "permesso_negato")
+        hash_password = await asyncio.to_thread(password.calcola_hash_temporanea, in_chiaro)
+        p = {"t": attore.tenant_id, "id": nuovo, "now": adesso, "actor": attore.account_id}
+        try:
+            await conn.execute(
+                text(
+                    "INSERT INTO account (id, tenant_id, username_normalized, display_name, "
+                    "role_code, status, created_at, created_by, updated_at, updated_by, operator_id) "
+                    "VALUES (:id, :t, :u, :n, :r, 'in_attesa', :now, :actor, :now, :actor, :op)"
+                ),
+                {**p, "u": dati.username, "n": dati.display_name, "r": dati.role_code, "op": operator_id},
+            )
+        except IntegrityError as exc:
+            if (
+                getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+                == "account_tenant_username_key"
+            ):
+                raise ConflittoRisorsa("username_duplicato") from None  # non si riflette lo username
+            raise
+        for sede in sorted(sedi):
+            await conn.execute(
+                text(
+                    "INSERT INTO account_site_scope "
+                    "(tenant_id, account_id, site_id, granted_at, granted_by) "
+                    "VALUES (:t, :id, :s, :now, :actor)"
+                ),
+                {**p, "s": sede},
+            )
+        await conn.execute(
+            _CRED_CREA,
+            {**p, "h": hash_password, "alg": parametri_algoritmo(hash_password), "scade": scade},
+        )
+        await self._evento(conn, attore, nuovo, None, "in_attesa", "creazione", None, adesso)
+        await self._audit(conn, attore, "create", "consentito", nuovo, sedi)
         b = Bersaglio(
             nuovo, dati.username, dati.display_name, dati.role_code, "in_attesa", 1, adesso, adesso, sedi
         )
