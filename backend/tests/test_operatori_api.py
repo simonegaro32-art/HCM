@@ -957,3 +957,40 @@ def test_sta_007_nessuna_preferenza_di_guida_nello_schema_ne_nell_openapi(amb: A
     nomi = {k.lower() for k in spec["components"]["schemas"]}
     assert not [n for n in nomi if "prefer" in n or "favorit" in n]
     assert '"prefer' not in schemi and "preferenza" not in schemi and "preferred" not in schemi
+
+
+def test_sta_009_nessuna_preferenza_ne_zona_nello_schema_ne_nell_openapi(amb: Amb, az: Azienda) -> None:
+    """CA-STA-009-01 / GX-STA-009: la ricerca di un operatore non puo dipendere da preferenze personali o
+    zone preferite, perche nessuna tabella delle risorse e nessuna rotta degli operatori le modella."""
+    parole = ("prefer", "favorit", "zona", "zone", "territor", "area_pref", "gradiment", "wish", "desider")
+    tabelle = (
+        "operator",
+        "operator_qualification",
+        "operator_event",
+        "operator_site_assignment",
+        "operator_transfer_request",
+    )
+    colonne = [
+        f"{r[0]}.{r[1]}"
+        for r in amb.righe(
+            az,
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = ANY(%s)",
+            list(tabelle),
+        )
+    ]
+    assert {c.split(".")[0] for c in colonne} == set(tabelle), colonne
+    assert not [c for c in colonne if any(w in c.lower() for w in parole)], colonne
+    spec = amb.client.get("/openapi.json").json()
+    parametri: list[str] = []
+    for percorso, ops in spec["paths"].items():
+        if not any(k in percorso for k in ("/operators", "/transfer-requests", "/transfer-candidates")):
+            continue
+        for operazione in ops.values():
+            parametri += [q["name"] for q in operazione.get("parameters", [])]
+    assert "service_id" in parametri
+    assert not [n for n in parametri if any(w in n.lower() for w in parole)], parametri
+    for nome, schema in spec["components"]["schemas"].items():
+        if any(k in nome.lower() for k in ("operat", "transfer", "assignment", "candidat")):
+            campi = list(schema.get("properties", {}))
+            assert not [c for c in campi if any(w in c.lower() for w in parole)], (nome, campi)
