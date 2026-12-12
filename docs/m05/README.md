@@ -18,9 +18,9 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | Ondata | W | Stato implementazione | Stato verifica |
 |---|---|---|---|
 | 1 | W-STA-001 Qualifiche multiple | IMPLEMENTED (server PR #116, hub PR #117; [pacchetto](pacchetti/W-STA-001.md)) | PASS in CI (`ci-ok`) con revisione DEC-26 (server) e revisione del codice (hub) |
-| 1 | W-STA-002 Sede principale e trasferimenti (+ pagina hub sedi) | IN_REVIEW (server PR #118; hub IMPLEMENTED nel branch `claude/w-sta-002-hub`, PR 2 di 2; [pacchetto](pacchetti/W-STA-002.md)) | NOT_RUN (prove locali hub: vedi pacchetto; CI e revisione del codice hub NOT_RUN) |
-| 1 | W-STA-007 Abilitazione alla guida | NOT_STARTED | NOT_RUN |
-| 1 | W-STA-009 Nessuna preferenza individuale | NOT_STARTED | NOT_RUN |
+| 1 | W-STA-002 Sede principale e trasferimenti (+ pagina hub sedi) | IMPLEMENTED (server PR #118, hub PR #119; [pacchetto](pacchetti/W-STA-002.md)) | PASS in CI (`ci-ok`) con revisione DEC-26 (server) e revisione del codice (hub) |
+| 1 | W-STA-007 Abilitazione alla guida | IMPLEMENTED (server, PR #120; [pacchetto](pacchetti/W-STA-007.md)) | PASS in CI (`ci-ok`) |
+| 1 | W-STA-009 Nessuna preferenza individuale | IMPLEMENTED (solo prove; [pacchetto](pacchetti/W-STA-009.md)) | NOT_RUN fino a `ci-ok` |
 | 2 | W-VEH-002 Anagrafica e calendario veicoli | NOT_STARTED | NOT_RUN |
 | 2 | W-VEH-008 Indisponibilità manuale veicolo | NOT_STARTED | NOT_RUN |
 | 2 | W-VEH-007 Riutilizzo del mezzo al rientro | NOT_STARTED | NOT_RUN |

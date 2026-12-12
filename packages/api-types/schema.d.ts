@@ -1607,7 +1607,9 @@ export interface paths {
         /**
          * Operatori Elenco
          * @description Operatori della sede, filtrabili per stato, qualifica (associazione aperta) e idoneita a una
-         *     prestazione (revisione corrente) alla data `on` (default: oggi nella sede).
+         *     prestazione (revisione corrente) alla data `on` (default: oggi nella sede). `driving_eligible=true`
+         *     restituisce solo chi puo fare il conducente (attivo e autorizzato dall'azienda alla guida,
+         *     BR-RES-005); e indipendente dall'idoneita alla prestazione.
          */
         get: operations["operatori_elenco"];
         put?: never;
@@ -11530,6 +11532,7 @@ export interface operations {
                 qualification_id?: string | null;
                 service_id?: string | null;
                 on?: string | null;
+                driving_eligible?: boolean | null;
                 cursor?: string | null;
                 limit?: number;
             };

@@ -158,3 +158,47 @@ def test_la_copertura_e_massima_su_istanze_casuali_con_seme_fisso() -> None:
         for posto, operatore in esito.assegnati.items():  # ogni assegnato ha davvero la qualifica richiesta
             profilo = next(o for o in operatori if o.operator_id == operatore)
             assert posto.qualification_id in qualifiche_attive(profilo, G)
+
+
+# --- W-STA-007: abilitazione alla guida (REQ-STA-007, CA-STA-007-01, TV-STA-007, GX-STA-007) -----
+
+
+def test_puo_guidare_solo_se_attivo_e_autorizzato_nessun_altro_criterio() -> None:
+    from hcm_backend.idoneita import puo_guidare
+
+    for attivo in (True, False):
+        for autorizzato in (True, False):
+            assert puo_guidare(op(1, Q1, attivo=attivo), autorizzato) is (attivo and autorizzato)
+    # nessuna qualifica, nessuna sede, nessuna prestazione: il conducente non dipende da altro
+    assert puo_guidare(op(2), True)
+    assert not puo_guidare(op(3, Q1, Q2), False)
+
+
+def test_la_guida_non_cambia_l_idoneita_alla_prestazione() -> None:
+    from hcm_backend.idoneita import puo_guidare
+
+    p = op(1, Q1)
+    assert idoneo_alla_prestazione(p, [RuoloRichiesto(Q1, 1)], G)
+    assert not puo_guidare(p, False)  # non autorizzato alla guida: resta idoneo alla prestazione
+    assert idoneo_alla_prestazione(p, [RuoloRichiesto(Q1, 1)], G)
+
+
+def test_sta_009_il_profilo_di_idoneita_non_ha_preferenze_ne_zone() -> None:
+    """GX-STA-009 / CA-STA-009-01: l'oracolo giudica solo identita, stato e qualifiche; nessun campo di
+    preferenza personale o zona preferita puo entrare nella selezione."""
+    import dataclasses
+
+    assert [f.name for f in dataclasses.fields(ProfiloOperatore)] == ["operator_id", "attivo", "qualifiche"]
+    campi = [f.name for f in dataclasses.fields(QualificaOperatore)]
+    assert campi == ["qualification_id", "valid_from", "valid_to"]
+
+
+def test_sta_009_stesso_profilo_qualifiche_stesso_esito_in_ogni_ordine() -> None:
+    """GX-STA-009: operatori con lo stesso profilo di qualifiche hanno lo stesso esito di idoneita e la
+    copertura non dipende dall'ordine in cui arrivano (nessun criterio nascosto di preferenza)."""
+    gemelli = [op(n, Q1, Q2) for n in range(1, 6)]
+    requisiti = [RuoloRichiesto(Q1, 1), RuoloRichiesto(Q2, 1)]
+    assert {idoneo_alla_prestazione(o, requisiti, G) for o in gemelli} == {True}
+    attesa = copertura(requisiti, gemelli, G)
+    for permutazione in itertools.permutations(gemelli):
+        assert copertura(requisiti, list(permutazione), G) == attesa

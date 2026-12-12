@@ -885,3 +885,112 @@ def test_nomi_degli_operatori_assenti_da_log_audit_eventi_outbox_e_messaggi_d_er
     assert NOME.lower() not in tracce and COGNOME.lower() not in tracce
     # il database conserva i nomi solo in `operator` (e il nome visualizzato dell'account creato)
     assert amb.righe(az, "SELECT first_name, last_name FROM operator")[0] == (NOME, COGNOME)
+
+
+# --- W-STA-007: abilitazione alla guida (REQ-STA-007, CA-STA-007-01, TV-STA-007, GX-STA-007) -----
+
+
+def test_tv_sta_007_guida_non_filtra_l_idoneita_e_il_non_autorizzato_non_e_conducente(
+    amb: Amb, az: Azienda
+) -> None:
+    _, h = direzione(amb, az, az.s1)
+    inf = qualifica(amb, az, h, "INF")
+    p = prestazione(amb, az, h, "P1", (inf, 1))
+    guida = operatore(amb, az, h, az.s1, "G1")  # default: abilitato
+    no_guida = operatore(amb, az, h, az.s1, "G2", driving_eligible=False)
+    for i in (guida, no_guida):
+        assert qualifiche(amb, az, h, az.s1, i, 1, inf).status_code == 200
+    # GX-STA-007: l'elenco degli idonei alla prestazione e identico, con o senza abilitazione alla guida
+    assert idonei(amb, az, h, az.s1, service_id=p) == {guida, no_guida}
+    # mai conducente: il filtro lo esclude, per vero e per falso sono complementari
+    assert idonei(amb, az, h, az.s1, driving_eligible="true") == {guida}
+    assert idonei(amb, az, h, az.s1, driving_eligible="false") == {no_guida}
+    assert idonei(amb, az, h, az.s1, service_id=p, driving_eligible="true") == {guida}
+    assert idonei(amb, az, h, az.s1) == {guida, no_guida}
+    # un operatore non attivo non e conducente neanche se autorizzato
+    r = amb.client.patch(
+        amb.s(az, az.s1, "operators", guida),
+        headers={**h, **se(2)},
+        json={"status": "non_attivo", "reason_code": "sospensione_temporanea"},
+    )
+    assert r.status_code == 200, r.text
+    assert idonei(amb, az, h, az.s1, driving_eligible="true") == set()
+    # il cambio ha storico (D6); riabilitare riporta il conducente
+    url = amb.s(az, az.s1, "operators", no_guida)
+    r = amb.client.patch(url, headers={**h, **se(2)}, json={"driving_eligible": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["events"][0]["action"] == "creato"
+    assert r.json()["events"][-1]["action"] == "guida_modificata"
+    assert r.json()["events"][-1]["driving_eligible_after"] is True
+    assert idonei(amb, az, h, az.s1, driving_eligible="true") == {no_guida}
+    r = amb.client.patch(url, headers={**h, **se(3)}, json={"driving_eligible": False})
+    assert r.json()["events"][-1]["driving_eligible_after"] is False
+    assert idonei(amb, az, h, az.s1, driving_eligible="true") == set()
+    assert (
+        amb.client.get(amb.s(az, az.s1, "operators"), headers=h, params={"driving_eligible": "x"}).status_code
+        == 422
+    )
+
+
+def test_sta_007_nessuna_preferenza_di_guida_nello_schema_ne_nell_openapi(amb: Amb, az: Azienda) -> None:
+    parole = ("prefer", "favorit", "driver_pref", "conducente_pref")
+    colonne = [
+        r[0]
+        for r in amb.righe(
+            az,
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name IN ('operator', 'operator_event')",
+        )
+    ]
+    assert "driving_eligible" in colonne and colonne
+    assert not [c for c in colonne if any(w in c.lower() for w in parole)], colonne
+    spec = amb.client.get("/openapi.json").json()
+    trovati: list[str] = []
+    for percorso, ops in spec["paths"].items():
+        if "/operators" not in percorso:
+            continue
+        for operazione in ops.values():
+            trovati += [q["name"] for q in operazione.get("parameters", [])]
+    assert "driving_eligible" in trovati and "service_id" in trovati
+    assert not [n for n in trovati if any(w in n.lower() for w in parole)], trovati
+    schemi = json.dumps(spec["components"]["schemas"]).lower()
+    nomi = {k.lower() for k in spec["components"]["schemas"]}
+    assert not [n for n in nomi if "prefer" in n or "favorit" in n]
+    assert '"prefer' not in schemi and "preferenza" not in schemi and "preferred" not in schemi
+
+
+def test_sta_009_nessuna_preferenza_ne_zona_nello_schema_ne_nell_openapi(amb: Amb, az: Azienda) -> None:
+    """CA-STA-009-01 / GX-STA-009: la ricerca di un operatore non puo dipendere da preferenze personali o
+    zone preferite, perche nessuna tabella delle risorse e nessuna rotta degli operatori le modella."""
+    parole = ("prefer", "favorit", "zona", "zone", "territor", "area_pref", "gradiment", "wish", "desider")
+    tabelle = (
+        "operator",
+        "operator_qualification",
+        "operator_event",
+        "operator_site_assignment",
+        "operator_transfer_request",
+    )
+    colonne = [
+        f"{r[0]}.{r[1]}"
+        for r in amb.righe(
+            az,
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = ANY(%s)",
+            list(tabelle),
+        )
+    ]
+    assert {c.split(".")[0] for c in colonne} == set(tabelle), colonne
+    assert not [c for c in colonne if any(w in c.lower() for w in parole)], colonne
+    spec = amb.client.get("/openapi.json").json()
+    parametri: list[str] = []
+    for percorso, ops in spec["paths"].items():
+        if not any(k in percorso for k in ("/operators", "/transfer-requests", "/transfer-candidates")):
+            continue
+        for operazione in ops.values():
+            parametri += [q["name"] for q in operazione.get("parameters", [])]
+    assert "service_id" in parametri
+    assert not [n for n in parametri if any(w in n.lower() for w in parole)], parametri
+    for nome, schema in spec["components"]["schemas"].items():
+        if any(k in nome.lower() for k in ("operat", "transfer", "assignment", "candidat")):
+            campi = list(schema.get("properties", {}))
+            assert not [c for c in campi if any(w in c.lower() for w in parole)], (nome, campi)

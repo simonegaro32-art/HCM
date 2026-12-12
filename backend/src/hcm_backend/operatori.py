@@ -44,6 +44,11 @@ Regole:
 - Idoneita: la funzione pura `idoneita` e l'oracolo; `GET .../operators?service_id=` ne applica la regola
   IN SQL (nessun costo per gli scartati) alla revisione CORRENTE di una prestazione ATTIVA (operatore attivo
   che copre almeno un ruolo richiesto alla data `on`); una prestazione disattivata e come inesistente (404).
+- Guida (W-STA-007, BR-RES-005): `idoneita.puo_guidare` (attivo E `driving_eligible`) e l'UNICO oracolo del
+  futuro ruolo di conducente (W-VEH-003). `?driving_eligible=true|false` filtra con lo stesso predicato
+  (abilitazione AZIENDALE, non una preferenza: nessun campo o parametro di preferenza di guida esiste). Il
+  filtro di idoneita alla prestazione NON dipende dalla guida: un operatore non autorizzato alla guida resta
+  idoneo alla prestazione.
 
 Dati personali: nome e cognome compaiono SOLO nelle risposte della rotta e nella tabella `operator`. Mai in
 audit (codici fissi, UUID, chiave di permesso), `operator_event` (codici e UUID), log, outbox o messaggi
@@ -329,6 +334,10 @@ _ELENCO = text(
     "AND g.operator_id = o.id AND g.qualification_id = ANY(CAST(:richieste AS uuid[])) "
     "AND g.valid_from <= CAST(:giorno AS date) "
     "AND (g.valid_to IS NULL OR CAST(:giorno AS date) < g.valid_to))))) "
+    # conducente (W-STA-007, BR-RES-005): stesso predicato di `idoneita.puo_guidare`; indipendente dal filtro
+    # di idoneita alla prestazione (nessun legame fra i due)
+    "AND (CAST(:guida AS boolean) IS NULL "
+    "OR (o.status = 'attivo' AND o.driving_eligible) = CAST(:guida AS boolean)) "
     "AND (CAST(:cursore AS uuid) IS NULL OR o.id > CAST(:cursore AS uuid)) ORDER BY o.id LIMIT :limite"
 ).bindparams(bindparam("richieste", type_=_UUIDS))
 _SEDE = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
@@ -598,6 +607,7 @@ class ServizioOperatori:
         giorno: date | None,
         cursore: uuid.UUID | None,
         limite: int,
+        guida: bool | None = None,
     ) -> ElencoOperatori:
         """`GET S/operators`: operatori della sede, con filtri di stato, qualifica (associazione aperta) e
         idoneita a una prestazione (revisione corrente) a un giorno. Ordine per id; `next_cursor` opaco."""
@@ -638,6 +648,7 @@ class ServizioOperatori:
                         "effettiva": prestazione is not None,
                         "stato": stato,
                         "qualifica": qualifica,
+                        "guida": guida,
                         "giorno": data,
                         "richieste": richieste or None,
                         "cursore": cursore,
