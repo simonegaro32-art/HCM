@@ -3,7 +3,7 @@
 HCM-03 BR-CFG-001 (stato salvato, verifica dei prerequisiti, riuso dei normali strumenti di configurazione),
 HCM-08 `GET T/onboarding` e `POST T/onboarding/complete` (D/Dg, senza approvazione del gestore piattaforma),
 HCM-09 UI-CFG-01, HCM-07 DAT-007 (`onboarding_progress`: prontezza ricalcolata dalle entita ufficiali).
-DEC-69: minimi D12 scelti dal titolare il 2026-12-12 («La prima»); DEC-70: regole tecniche (proposta).
+DEC-69: minimi D12 scelti dal titolare il 2026-12-12 («La prima»); DEC-70: regole tecniche (approvate).
 
 Passi in M04: azienda (nome e logo, facoltativo), sedi, qualifiche, prestazioni, parametri, verifica. I passi
 operatori, veicoli e turni sono mostrati come NON disponibili (arrivano con M05, HCM-15 r.142) e non sono

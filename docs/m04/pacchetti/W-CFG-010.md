@@ -6,7 +6,7 @@ Record del pacchetto. Indice di M04: [README.md](../README.md). DoR: [01_DoR_M04
 
 REQ-CFG-010 «Onboarding guidato» (HCM-15:411; HCM-02:1297), CA-CFG-010-01, TV-CFG-010 (HCM-14:501), INT-16 (HCM-02:1846). Regola HCM-03 BR-CFG-001 (r.330). Dati HCM-07 DAT-007 r.70 (`onboarding_progress`, «prontezza ricalcolata dalle entità ufficiali»). API HCM-08 r.98-99 (`GET T/onboarding`, `POST T/onboarding/complete`, D/Dg, senza nuova approvazione del gestore). Interfaccia HCM-09 UI-CFG-01 (r.283), UX-TBD-13 (r.558). Gate G-M04 (HCM-15 r.142): il wizard completa la verifica delle risorse in M05 e il collaudo in M11.
 
-Stato del piano (`hcm-plan`): **READY** dopo la scelta D12 del titolare (2026-12-12, «La prima»), baseline integra sul commit `170a2f0`. Decisioni: [DEC-69](../../DECISIONI.md) (minimi, approvata) e DEC-70 (regole tecniche, proposta al titolare prima del merge).
+Stato del piano (`hcm-plan`): **READY** dopo la scelta D12 del titolare (2026-12-12, «La prima»), baseline integra sul commit `170a2f0`. Decisioni: [DEC-69](../../DECISIONI.md) (minimi, approvata) e DEC-70 (regole tecniche, approvata dal titolare il 2026-12-12).
 
 | # | Voce | Realizzazione |
 |---|---|---|

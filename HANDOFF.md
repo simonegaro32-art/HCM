@@ -9,7 +9,7 @@ work_key: W-CFG-010   # M04 ondata 4 (onboarding guidato) e gate G-M04
 milestone: M04
 baseline_commit: 170a2f0        # main dopo PR #112
 branch: claude/project-thread-ajycsg
-pr: "ondata 4: #113 (W-CFG-010 onboarding, server e hub, DEC-69/70, report G-M04) aperta: si unisce con ci-ok verde DOPO l'ok del titolare su DEC-70 (proposta)"
+pr: "ondata 4: #113 (W-CFG-010 onboarding, server e hub, DEC-69/70, report G-M04) aperta: DEC-70 approvata, si unisce con ci-ok verde"
 requirements: [REQ-CFG-010]
 acceptance: [CA-CFG-010-01]
 implementation_state: IN_REVIEW     # W-CFG-010 IN_REVIEW (PR #113); gli altri 8 W di M04 IMPLEMENTED
@@ -21,7 +21,7 @@ checks:
   not_run: [CI della PR #113, suite backend completa in locale (fa fede la CI), L13/UA-12 col titolare (rimandata a fine M06), Android su emulatore per logo e nome, staging (DEC-17)]
   failed: []
 blocking_tbd: []
-open_decisions: [DEC-70 regole tecniche dell'onboarding (proposta, chiesta al titolare il 2026-12-12)]
+open_decisions: []   # DEC-70 approvata dal titolare il 2026-12-12
 residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI", "npm audit signatures dell'app: retry x3 solo per EMISSINGSIGNATUREKEY (DEC-68)", "test locali: non lanciare due sessioni pytest in parallelo sullo stesso PostgreSQL (i ruoli sono del cluster)"]
 deadlines: []
 uso:
@@ -30,7 +30,7 @@ uso:
   run_ci: non misurati
   limite_raggiunto: no
   token: non misurati
-next_action: "Con l'ok del titolare su DEC-70 (segnarla APPROVATA) e ci-ok verde: python3 scripts/hcm_merge_pr.py 113. Poi chiedere la firma di G-M04 (docs/m04/G-M04_Report_Gate.md) con notifica. Dopo la firma: M05 (risorse) in un THREAD NUOVO, con DoR. Residui in §4 del report."
+next_action: "Con ci-ok verde: python3 scripts/hcm_merge_pr.py 113. Poi chiedere la firma di G-M04 (docs/m04/G-M04_Report_Gate.md) con notifica. Dopo la firma: M05 (risorse) in un THREAD NUOVO, con DoR. Residui in §4 del report."
 ```
 
 ## Stato M01
