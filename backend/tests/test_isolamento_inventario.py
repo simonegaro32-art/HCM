@@ -50,6 +50,9 @@ ATTESE = {
     "operator_event",
     "operator_site_assignment",  # W-STA-002 (0032)
     "operator_transfer_request",
+    "vehicle",  # W-VEH-002 (0033)
+    "vehicle_unavailability",
+    "vehicle_event",
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",

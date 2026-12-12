@@ -70,6 +70,7 @@ from hcm_backend import (
     titolo_offline,
     totp,
     trasferimenti,
+    veicoli,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
 from hcm_backend.config import Settings
@@ -151,6 +152,13 @@ AZIONI_AUDIT = {
     "trasferimenti_richiesta_rifiuta": trasferimenti.A_RICHIESTA_RIFIUTA,
     "trasferimenti_richiesta_ritira": trasferimenti.A_RICHIESTA_RITIRA,
     "trasferimenti_candidati_elenco": trasferimenti.A_CANDIDATI_ELENCO,
+    "veicoli_elenco": veicoli.A_ELENCO,
+    "veicoli_crea": veicoli.A_CREA,
+    "veicoli_dettaglio": veicoli.A_DETTAGLIO,
+    "veicoli_modifica": veicoli.A_MODIFICA,
+    "veicoli_indisponibilita_elenco": veicoli.A_INDISPONIBILITA_ELENCO,
+    "veicoli_indisponibilita_crea": veicoli.A_INDISPONIBILITA_CREA,
+    "veicoli_indisponibilita_termina": veicoli.A_INDISPONIBILITA_TERMINA,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -288,6 +296,7 @@ def create_app(
     servizio_trasferimenti = (
         trasferimenti.ServizioTrasferimenti(engine, registro, orologio) if engine is not None else None
     )
+    servizio_veicoli = veicoli.ServizioVeicoli(engine, registro, orologio) if engine is not None else None
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
     )
@@ -459,6 +468,24 @@ def create_app(
                                 {
                                     "ETag": {
                                         "description": "Versione della richiesta o dell'assegnazione",
+                                        "schema": {"type": "string"},
+                                    }
+                                }
+                            )
+            elif "/vehicles" in percorso:  # W-VEH-002: If-Match obbligatorio sul PATCH, ETag = versione
+                for metodo, op in operazioni.items():
+                    for p in op.get("parameters", []):
+                        if p["in"] == "header" and p["name"] == "if-match":
+                            p["required"] = True
+                    con_versione = percorso.endswith("}") and metodo in ("get", "patch")
+                    for codice in ("200", "201"):
+                        if codice in op["responses"] and (
+                            con_versione or (metodo == "post" and percorso.endswith("/vehicles"))
+                        ):
+                            op["responses"][codice].setdefault("headers", {}).update(
+                                {
+                                    "ETag": {
+                                        "description": "Versione del veicolo",
                                         "schema": {"type": "string"},
                                     }
                                 }
@@ -1861,6 +1888,184 @@ def create_app(
             esito = await servizio.collega_account(conn, attore, sede.site_id, operator_id, dati, versione)
         con_etag_numero(response, esito.operator.version)
         return esito
+
+    # --- Veicoli: anagrafica e calendario (W-VEH-002; HCM-08 r.122-124). Rotte `S`: guardia di sede,
+    # permesso `operativo.risorse.gestire` (PER-031) sulla sede, scritture con `verifica_in` nella propria
+    # transazione. ---
+
+    def veicoli_o_503() -> veicoli.ServizioVeicoli:
+        if servizio_veicoli is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_veicoli
+
+    ERRORI_VEICOLI: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 412, 422, 428, 503)
+    }
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles",
+        response_model=veicoli.ElencoVeicoli,
+        tags=["veicoli"],
+        operation_id="veicoli_elenco",
+        responses={k: v for k, v in ERRORI_VEICOLI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def veicoli_elenco(
+        stato: Annotated[veicoli.Stato | None, Query(alias="status")] = None,
+        da: Annotated[datetime | None, Query(alias="from")] = None,
+        a: Annotated[datetime | None, Query(alias="to")] = None,
+        available: bool | None = None,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=veicoli.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> veicoli.ElencoVeicoli:
+        """Veicoli della sede (filtro di stato). Con la finestra `from`/`to` (entrambi, con fuso, al piu 62
+        giorni) ogni veicolo riporta `available` (attivo e nessuna indisponibilita nella finestra) e i blocchi
+        che la toccano: e il calendario della sede. `available=true|false` filtra e richiede la finestra."""
+        if (da is not None and da.tzinfo is None) or (a is not None and a.tzinfo is None):
+            raise account.RichiestaNonValida(
+                veicoli.M_FINESTRA, None, {sede.site_id}, veicoli.CH_RISORSE, "from"
+            )
+        return await veicoli_o_503().elenco(
+            sede, stato=stato, da=da, a=a, disponibili=available, cursore=cursor, limite=limit
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles",
+        response_model=veicoli.VeicoloDettaglio,
+        status_code=status.HTTP_201_CREATED,
+        tags=["veicoli"],
+        operation_id="veicoli_crea",
+        responses={k: v for k, v in ERRORI_VEICOLI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def veicoli_crea(
+        dati: veicoli.CreaVeicolo, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> veicoli.VeicoloDettaglio:
+        """Crea un veicolo attivo nella sede (immutabile). Codice obbligatorio e immutabile; targa
+        facoltativa, normalizzata. Entrambi unici nell'azienda: duplicato 409 `codice_veicolo_esistente` o
+        `targa_esistente`, mai col valore."""
+        servizio = veicoli_o_503()
+        async with servizio.scrittura(sede.sessione, veicoli.A_CREA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            creato = await servizio.crea(conn, attore, sede.site_id, dati)
+        con_etag_numero(response, creato.version)
+        response.headers["Location"] = (
+            f"/api/v1/tenants/{sede.sessione.tenant_id}/sites/{sede.site_id}/vehicles/{creato.id}"
+        )
+        return creato
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}",
+        response_model=veicoli.VeicoloDettaglio,
+        tags=["veicoli"],
+        operation_id="veicoli_dettaglio",
+        responses={k: v for k, v in ERRORI_VEICOLI.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def veicoli_dettaglio(
+        vehicle_id: uuid.UUID, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> veicoli.VeicoloDettaglio:
+        """Dettaglio con `version` (ETag), indisponibilita in corso o future ed eventi (solo codici e UUID).
+        Veicolo di un'altra sede o di un'altra azienda: 404 uniforme."""
+        dettaglio = await veicoli_o_503().dettaglio(sede, vehicle_id)
+        con_etag_numero(response, dettaglio.version)
+        return dettaglio
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}",
+        response_model=veicoli.VeicoloDettaglio,
+        tags=["veicoli"],
+        operation_id="veicoli_modifica",
+        responses=ERRORI_VEICOLI,
+    )
+    async def veicoli_modifica(
+        vehicle_id: uuid.UUID,
+        dati: veicoli.ModificaVeicolo,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> veicoli.VeicoloDettaglio:
+        """Targa (normalizzata, unica; `null` la toglie) e/o stato. Codice e sede non cambiano; If-Match =
+        versione."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = veicoli_o_503()
+        async with servizio.scrittura(sede.sessione, veicoli.A_MODIFICA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            esito = await servizio.modifica(conn, attore, sede.site_id, vehicle_id, dati, versione)
+        con_etag_numero(response, esito.version)
+        return esito
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability",
+        response_model=veicoli.ElencoIndisponibilita,
+        tags=["veicoli"],
+        operation_id="veicoli_indisponibilita_elenco",
+        responses={k: v for k, v in ERRORI_VEICOLI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def veicoli_indisponibilita_elenco(
+        vehicle_id: uuid.UUID,
+        da: Annotated[datetime | None, Query(alias="from")] = None,
+        a: Annotated[datetime | None, Query(alias="to")] = None,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> veicoli.ElencoIndisponibilita:
+        """Indisponibilita che toccano la finestra (default: da 30 giorni fa a 90 giorni da adesso; al piu 120
+        giorni), anche annullate, in ordine di inizio."""
+        if (da is not None and da.tzinfo is None) or (a is not None and a.tzinfo is None):
+            raise account.RichiestaNonValida(
+                veicoli.M_FINESTRA, None, {sede.site_id}, veicoli.CH_RISORSE, "from"
+            )
+        return await veicoli_o_503().elenco_indisponibilita(sede, vehicle_id, da, a)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability",
+        response_model=veicoli.Indisponibilita,
+        status_code=status.HTTP_201_CREATED,
+        tags=["veicoli"],
+        operation_id="veicoli_indisponibilita_crea",
+        responses={k: v for k, v in ERRORI_VEICOLI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def veicoli_indisponibilita_crea(
+        vehicle_id: uuid.UUID, dati: veicoli.NuovaIndisponibilita, sede: sedi.SedeAttiva = guardia_sede
+    ) -> veicoli.Indisponibilita:
+        """Registra subito un'indisponibilita (manutenzione, guasto, preparazione, altro): inizio assente o
+        passato = adesso, fine assente = senza fine nota. Nessun If-Match: il fatto reale non aspetta."""
+        servizio = veicoli_o_503()
+        async with servizio.scrittura(sede.sessione, veicoli.A_INDISPONIBILITA_CREA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            return await servizio.crea_indisponibilita(conn, attore, sede.site_id, vehicle_id, dati)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability/{unavailability_id}/end",
+        response_model=veicoli.Indisponibilita,
+        tags=["veicoli"],
+        operation_id="veicoli_indisponibilita_termina",
+        responses={k: v for k, v in ERRORI_VEICOLI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def veicoli_indisponibilita_termina(
+        vehicle_id: uuid.UUID,
+        unavailability_id: uuid.UUID,
+        dati: veicoli.FineIndisponibilita | None = None,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> veicoli.Indisponibilita:
+        """Prima dell'inizio annulla (o accorcia, con una fine dopo l'inizio); dopo l'inizio chiude adesso o
+        alla fine indicata (futura, prima della fine attuale). Concluso, annullato o gia terminato: 409."""
+        servizio = veicoli_o_503()
+        async with servizio.scrittura(sede.sessione, veicoli.A_INDISPONIBILITA_TERMINA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            return await servizio.termina_indisponibilita(
+                conn,
+                attore,
+                sede.site_id,
+                vehicle_id,
+                unavailability_id,
+                dati or veicoli.FineIndisponibilita(),
+            )
 
     # --- Sede principale e trasferimenti (W-STA-002; HCM-08 API-008 `site-assignments`, DEC-72). Rotte `S`:
     # guardia di sede, PER-029 sulla sede del percorso (e su entrambe le sedi per il trasferimento diretto),
