@@ -9,7 +9,7 @@ Questo file è l'**indice** di M04: piani, evidenze, prove, revisioni e residui 
 | Milestone | M04 — Configurazione aziendale (HCM-15 §M04, r.135-143) |
 | Prerequisiti | G-M03 firmato il 2026-12-08 |
 | Avvio | 2026-12-08, ondata 1 (DoR) |
-| Decisioni del titolare | D1-D7 per l'ondata 1 (DoR §4); D8-D9, D13 (DEC-63-65), DEC-66; D10-D11 e ondata 3 (DEC-67, DEC-68) |
+| Decisioni del titolare | D1-D7 per l'ondata 1 (DoR §4); D8-D9, D13 (DEC-63-65), DEC-66; D10-D11 e ondata 3 (DEC-67, DEC-68); D12 e onboarding (DEC-69) |
 | Gate | G-M04, non iniziato |
 | Revisione baseline | 1.1, integrità OK sul commit `ed78498` |
 
@@ -24,8 +24,8 @@ Questo file è l'**indice** di M04: piani, evidenze, prove, revisioni e residui 
 | 2 | W-CFG-004 Configurazione guidata | IMPLEMENTED (server e hub, PR #104, [pacchetto](pacchetti/W-CFG-004.md)) | PASS con residui (CI verde, revisione DEC-26 OK; L07 nel browser dalla PR #108) |
 | 2 | W-CFG-003 Delega configurazione e account | IN_PROGRESS (passi 1-4 di 5 IMPLEMENTED: PR #105, #106, #107, #108; passo 5 L13 col titolare da preparare, [pacchetto](pacchetti/W-CFG-003.md)) | TV-CFG-003 PASS in CI; L07 PASS in CI per i percorsi coperti; L13 NOT_RUN |
 | 3 | W-CFG-007 Cataloghi qualifiche e risorse | IMPLEMENTED (server e hub, PR #111, [pacchetto](pacchetti/W-CFG-007.md)) | PASS con residui (CI verde, revisione DEC-26 OK; assegnazioni agli operatori in M05) |
-| 3 | W-CFG-005 Logo e nome dell'azienda | IN_REVIEW (server, hub e app, PR #112, [pacchetto](pacchetti/W-CFG-005.md)) | NOT_RUN fino alla CI (revisione DEC-26 OK; Android su emulatore NOT_RUN) |
-| 4 | W-CFG-010 | NOT_STARTED | NOT_RUN |
+| 3 | W-CFG-005 Logo e nome dell'azienda | IMPLEMENTED (server, hub e app, PR #112, [pacchetto](pacchetti/W-CFG-005.md)) | PASS con residui (CI verde, revisione DEC-26 OK; Android su emulatore NOT_RUN) |
+| 4 | W-CFG-010 Onboarding guidato | IN_REVIEW (server e hub, [pacchetto](pacchetti/W-CFG-010.md)) | NOT_RUN fino alla CI |
 
 ## Come aggiungere un record
 

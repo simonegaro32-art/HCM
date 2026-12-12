@@ -1097,6 +1097,88 @@ export interface paths {
         patch: operations["dotazioni_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/onboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Onboarding Leggi
+         * @description Passi, passo su cui riprendere, minimi mancanti (ricalcolati) e versione (ETag; 0 se mai
+         *     scritto).
+         */
+        get: operations["onboarding_leggi"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/onboarding/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Onboarding Completa
+         * @description Verifica i minimi nel database e completa l'onboarding; 409 `prerequisiti_mancanti` senza effetti.
+         *     Gia completato: risposta uguale, nessuna scrittura. If-Match = versione.
+         */
+        post: operations["onboarding_completa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/onboarding/parameters/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Onboarding Parametri Conferma
+         * @description La Direzione conferma i parametri dell'azienda (minimo dell'onboarding). If-Match = versione.
+         */
+        post: operations["onboarding_parametri_conferma"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/onboarding/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Onboarding Passo
+         * @description Salva il passo su cui riprendere il wizard. If-Match = versione; dopo il completamento 409.
+         */
+        put: operations["onboarding_passo"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/operational-history": {
         parameters: {
             query?: never;
@@ -2632,6 +2714,36 @@ export interface components {
              */
             reason_code: "contenzioso" | "richiesta_autorita" | "indagine_interna" | "conservazione_contrattuale";
         };
+        /**
+         * Onboarding
+         * @description Stato dell'onboarding dell'azienda. `missing`: codici fissi dei minimi mancanti, nell'ordine dei passi.
+         *     `version`: 0 finche non e mai stato scritto nulla.
+         */
+        Onboarding: {
+            /** Can Complete */
+            can_complete: boolean;
+            /** Can Confirm Parameters */
+            can_confirm_parameters: boolean;
+            /** Completed */
+            completed: boolean;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Current Step
+             * @enum {string}
+             */
+            current_step: "azienda" | "sedi" | "qualifiche" | "prestazioni" | "parametri" | "verifica";
+            /** Missing */
+            missing: string[];
+            /** Parameters Confirmed */
+            parameters_confirmed: boolean;
+            /** Parameters Confirmed At */
+            parameters_confirmed_at: string | null;
+            /** Steps */
+            steps: components["schemas"]["PassoOnboarding"][];
+            /** Version */
+            version: number;
+        };
         /** PaginaAccount */
         PaginaAccount: {
             /**
@@ -2723,6 +2835,22 @@ export interface components {
             site_revision_no: number;
             /** Value */
             value: boolean | number | string;
+        };
+        /**
+         * PassoOnboarding
+         * @description Un passo del wizard. `available`: falso per i passi che arrivano con M05. `required`: e un minimo
+         *     per completare (DEC-69). `ready`: il minimo e soddisfatto ORA (ricalcolato), sempre vero se non
+         *     richiesto.
+         */
+        PassoOnboarding: {
+            /** Available */
+            available: boolean;
+            /** Key */
+            key: string;
+            /** Ready */
+            ready: boolean;
+            /** Required */
+            required: boolean;
         };
         /** PasswordCambiata */
         PasswordCambiata: {
@@ -3251,6 +3379,17 @@ export interface components {
              * Format: uuid
              */
             qualification_id: string;
+        };
+        /**
+         * SalvaPasso
+         * @description Corpo di `PUT T/onboarding/progress`: il passo su cui riprendere (solo i passi disponibili).
+         */
+        SalvaPasso: {
+            /**
+             * Current Step
+             * @enum {string}
+             */
+            current_step: "azienda" | "sedi" | "qualifiche" | "prestazioni" | "parametri" | "verifica";
         };
         /** SedeAttivata */
         SedeAttivata: {
@@ -8102,6 +8241,378 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VoceCatalogo"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    onboarding_leggi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'onboarding */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Onboarding"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    onboarding_completa: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'onboarding */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Onboarding"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    onboarding_parametri_conferma: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'onboarding */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Onboarding"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    onboarding_passo: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalvaPasso"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'onboarding */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Onboarding"];
                 };
             };
             /** @description Non autenticato */

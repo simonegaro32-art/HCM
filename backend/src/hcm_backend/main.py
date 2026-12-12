@@ -52,6 +52,7 @@ from hcm_backend import (
     identita,
     marchio,
     metriche,
+    onboarding,
     osservabilita,
     parametri,
     permessi,
@@ -129,6 +130,10 @@ AZIONI_AUDIT = {
     "marchio_logo_leggi": marchio.A_LOGO_LEGGI,
     "marchio_logo_carica": marchio.A_LOGO_CARICA,
     "marchio_logo_togli": marchio.A_LOGO_TOGLI,
+    "onboarding_leggi": onboarding.A_LEGGI,
+    "onboarding_passo": onboarding.A_PASSO,
+    "onboarding_parametri_conferma": onboarding.A_PARAMETRI,
+    "onboarding_completa": onboarding.A_COMPLETA,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -255,6 +260,9 @@ def create_app(
         cataloghi.ServizioCataloghi(engine, registro, orologio) if engine is not None else None
     )
     servizio_marchio = marchio.ServizioMarchio(engine, registro, orologio) if engine is not None else None
+    servizio_onboarding = (
+        onboarding.ServizioOnboarding(engine, registro, orologio) if engine is not None else None
+    )
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
     )
@@ -389,7 +397,8 @@ def create_app(
                                     }
                                 }
                             )
-            if "/branding" in percorso:  # W-CFG-005: If-Match obbligatorio in scrittura, ETag = versione
+            # W-CFG-005, W-CFG-010: If-Match obbligatorio in scrittura, ETag = versione
+            if "/branding" in percorso or "/onboarding" in percorso:
                 for metodo, op in operazioni.items():
                     for p in op.get("parameters", []):
                         if p["in"] == "header" and p["name"] == "if-match":
@@ -397,6 +406,7 @@ def create_app(
                     if "200" in op["responses"]:
                         descrizione = (
                             "Impronta SHA-256 del logo" if percorso.endswith("/logo") and metodo == "get"
+                            else "Versione dell'onboarding" if "/onboarding" in percorso
                             else "Versione del marchio"
                         )  # fmt: skip
                         op["responses"]["200"].setdefault("headers", {}).update(
@@ -1495,6 +1505,87 @@ def create_app(
         tolto = await marchio_o_503().togli_logo(sessione, versione)
         con_etag_numero(response, tolto.version)
         return tolto
+
+    # --- Onboarding guidato (W-CFG-010; HCM-08 `T/onboarding`, HCM-09 UI-CFG-01). Minimi ricalcolati dal
+    # database (DEC-69); D, o A con la delega di configurazione, su tutte le sedi; conferma dei parametri solo
+    # dalla Direzione. Regole in `onboarding`. ---
+
+    def onboarding_o_503() -> onboarding.ServizioOnboarding:
+        if servizio_onboarding is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_onboarding
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/onboarding",
+        response_model=onboarding.Onboarding,
+        tags=["onboarding"],
+        operation_id="onboarding_leggi",
+        responses=ERRORI_MARCHIO_LETTURA,
+    )
+    async def onboarding_leggi(
+        response: Response, sessione: realtime.Sessione = identita_tenant
+    ) -> onboarding.Onboarding:
+        """Passi, passo su cui riprendere, minimi mancanti (ricalcolati) e versione (ETag; 0 se mai
+        scritto)."""
+        letto = await onboarding_o_503().leggi(sessione)
+        con_etag_numero(response, letto.version)
+        return letto
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/onboarding/progress",
+        response_model=onboarding.Onboarding,
+        tags=["onboarding"],
+        operation_id="onboarding_passo",
+        responses=ERRORI_CATALOGO,
+    )
+    async def onboarding_passo(
+        dati: onboarding.SalvaPasso,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> onboarding.Onboarding:
+        """Salva il passo su cui riprendere il wizard. If-Match = versione; dopo il completamento 409."""
+        versione = account.versione_da_if_match(if_match)
+        salvato = await onboarding_o_503().salva_passo(sessione, dati, versione)
+        con_etag_numero(response, salvato.version)
+        return salvato
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/onboarding/parameters/confirm",
+        response_model=onboarding.Onboarding,
+        tags=["onboarding"],
+        operation_id="onboarding_parametri_conferma",
+        responses=ERRORI_CATALOGO,
+    )
+    async def onboarding_parametri_conferma(
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> onboarding.Onboarding:
+        """La Direzione conferma i parametri dell'azienda (minimo dell'onboarding). If-Match = versione."""
+        versione = account.versione_da_if_match(if_match)
+        confermato = await onboarding_o_503().conferma_parametri(sessione, versione)
+        con_etag_numero(response, confermato.version)
+        return confermato
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/onboarding/complete",
+        response_model=onboarding.Onboarding,
+        tags=["onboarding"],
+        operation_id="onboarding_completa",
+        responses=ERRORI_CATALOGO,
+    )
+    async def onboarding_completa(
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> onboarding.Onboarding:
+        """Verifica i minimi nel database e completa l'onboarding; 409 `prerequisiti_mancanti` senza effetti.
+        Gia completato: risposta uguale, nessuna scrittura. If-Match = versione."""
+        versione = account.versione_da_if_match(if_match)
+        completato = await onboarding_o_503().completa(sessione, versione)
+        con_etag_numero(response, completato.version)
+        return completato
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/accounts",

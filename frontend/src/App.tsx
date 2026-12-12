@@ -12,14 +12,17 @@ import SceltaSede from "./componenti/SceltaSede";
 import { ProviderSede, type ContestoSede } from "./contesto/sede";
 import { leggiMarchio, type Marchio } from "./marchio/api";
 import { useLogoUrl } from "./marchio/useLogo";
+import { leggiOnboarding } from "./onboarding/api";
+import type { Destinazione } from "./pagine/Onboarding";
 
 // Pagine di amministrazione (UI-ADM-01, 02, 04): pezzi separati del bundle, scaricati solo quando servono.
 const GestioneAccount = lazy(() => import("./gestione/GestioneAccount"));
 const Permessi = lazy(() => import("./gestione/Permessi"));
 const Cataloghi = lazy(() => import("./pagine/Cataloghi"));
 const MarchioPagina = lazy(() => import("./pagine/Marchio"));
+const OnboardingPagina = lazy(() => import("./pagine/Onboarding"));
 
-type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "marchio";
+type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "marchio" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -43,6 +46,10 @@ export default function App({ client: dato }: { client?: Client }) {
   const [permessiDi, setPermessiDi] = useState<string | undefined>();
   // Marchio dell'azienda (W-CFG-005): nome e logo nell'intestazione. Solo dal server; se manca, resta il nome di registro.
   const [marchio, setMarchio] = useState<Marchio | null>(null);
+  // Configurazione iniziale (W-CFG-010): voce visibile solo se il server risponde e non e completata; al primo accesso
+  // si apre da sola. Scompare al completamento (lo dice il server).
+  const [onboardingAperto, setOnboardingAperto] = useState(false);
+  const [paginaLavoro, setPaginaLavoro] = useState<"parametri" | undefined>();
   const tenantId = profilo?.tenant_id;
   const logoUrl = useLogoUrl(client, tenantId, marchio?.has_logo ? marchio.logo_sha256 : null);
   // Incrementato a ogni ritorno all'accesso: una risposta arrivata dopo un'uscita o un 401 non aggiorna lo stato.
@@ -61,6 +68,8 @@ export default function App({ client: dato }: { client?: Client }) {
       setVista("lavoro");
       setPermessiDi(undefined);
       setMarchio(null);
+      setOnboardingAperto(false);
+      setPaginaLavoro(undefined);
       setAvviso(messaggio);
       setFase("accesso");
     },
@@ -129,6 +138,30 @@ export default function App({ client: dato }: { client?: Client }) {
     return () => c.abort();
   }, [client, tenantId]);
   const marchioAggiornato = useCallback((m: Marchio) => setMarchio(m), []);
+
+  // Dopo l'accesso di D o A si chiede lo stato dell'onboarding: se non e completato si apre il wizard (HCM-02
+  // REQ-CFG-010, «al primo accesso»). 403 o errore: nessuna voce (decide il server).
+  const ruolo = profilo?.role;
+  useEffect(() => {
+    if (!tenantId || (ruolo !== "direzione" && ruolo !== "amministrativo")) return;
+    const c = new AbortController();
+    void leggiOnboarding(client, tenantId, c.signal).then((e) => {
+      if (c.signal.aborted || e.tipo !== "ok" || e.dati.completed) return;
+      setOnboardingAperto(true);
+      setVista((v) => (v === "lavoro" ? "onboarding" : v));
+    });
+    return () => c.abort();
+  }, [client, tenantId, ruolo]);
+  const vaiDaOnboarding = useCallback((d: Destinazione) => {
+    if (d === "parametri") {
+      setPaginaLavoro("parametri");
+      setVista("lavoro");
+    } else setVista(d);
+  }, []);
+  const onboardingCompletato = useCallback(() => {
+    setOnboardingAperto(false);
+    setVista("lavoro");
+  }, []);
 
   /** 409/404 su una rotta di sede: nessuna sede attiva, si torna alla scelta e si riallinea l'elenco. */
   const sedeNonValida = useCallback(
@@ -229,6 +262,9 @@ export default function App({ client: dato }: { client?: Client }) {
           </div>
           <div><dt>Sede:</dt> <dd>{inCorso ? "cambio in corso…" : testoSede}</dd></div>
         </dl>
+        {onboardingAperto && (
+          <button type="button" aria-current={vista === "onboarding" ? "page" : undefined} onClick={() => setVista("onboarding")}>Configurazione iniziale</button>
+        )}
         {gestore && (
           <button type="button" aria-current={vista === "account" ? "page" : undefined} onClick={() => setVista("account")}>Account</button>
         )}
@@ -242,14 +278,18 @@ export default function App({ client: dato }: { client?: Client }) {
           <button type="button" aria-current={vista === "permessi" ? "page" : undefined} onClick={() => { setPermessiDi(undefined); setVista("permessi"); }}>Permessi e deleghe</button>
         )}
         <button type="button" aria-current={vista === "mio" ? "page" : undefined} onClick={() => setVista("mio")}>Il mio account</button>
-        {vista !== "lavoro" && <button type="button" onClick={() => setVista("lavoro")}>Torna al lavoro</button>}
+        {vista !== "lavoro" && <button type="button" onClick={() => { setPaginaLavoro(undefined); setVista("lavoro"); }}>Torna al lavoro</button>}
         {sedi.length > 1 && fase === "lavoro" && vista === "lavoro" && (
           <button type="button" onClick={() => { setAvviso(undefined); setFase("scelta"); }}>Cambia sede</button>
         )}
         <button type="button" onClick={() => void uscita()}>Esci</button>
       </header>
       <main className="contenuto">
-        {vista === "mio" ? (
+        {vista === "onboarding" ? (
+          <Suspense fallback={<p>Caricamento pagina…</p>}>
+            <OnboardingPagina client={client} profilo={profilo} vai={vaiDaOnboarding} suCompletato={onboardingCompletato} sessioneScaduta={sessioneScaduta} />
+          </Suspense>
+        ) : vista === "mio" ? (
           <Account client={client} sessioneScaduta={sessioneScaduta} fuso={attiva?.timezone} />
         ) : vista === "account" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>
@@ -286,7 +326,7 @@ export default function App({ client: dato }: { client?: Client }) {
           />
         ) : contesto ? (
           <ProviderSede value={contesto}>
-            <Lavoro key={contesto.sede.id} client={client} />
+            <Lavoro key={contesto.sede.id} client={client} paginaIniziale={paginaLavoro} />
           </ProviderSede>
         ) : (
           <p>Nessuna sede selezionabile con questo accesso.</p>

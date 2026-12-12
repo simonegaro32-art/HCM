@@ -531,7 +531,7 @@ def test_downgrade_con_regole_o_blocchi_e_rifiutato_senza_modifiche(schema: str)
     with pytest.raises(Exception, match="0021 rifiutato"):
         migrate.run(schema, "downgrade", "0020")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0029",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0030",)
         assert c.execute("SELECT count(*) FROM retention_rule_revision").fetchone() == (1,)
     assert _funzione_del_trigger(
         schema, "operational_history_event", "operational_history_event_no_delete"
@@ -578,7 +578,7 @@ def test_downgrade_senza_righe_risalita_e_privilegi(schema: str, retention_dsn: 
         c.execute("DELETE FROM operational_history_event")
     migrate.run(schema, "upgrade", "head")
     with come(schema) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0029",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0030",)
     # le righe di prima restano e dopo la risalita la conservazione funziona di nuovo
     assert amb.esistono(app_dsn, a.id, "operational_history_event", [s]) == {s}
     assert amb.esistono(app_dsn, a.id, "security_audit_event", [e]) == {e}

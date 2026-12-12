@@ -289,3 +289,37 @@ test("marchio: l'Amministrativo senza delega su tutte le sedi riceve 403 e la pa
   await expect(page.getByText(/Sola lettura/)).toBeVisible();
   await expect(page.getByRole("button", { name: /^(Salva il nome|Carica il logo|Togli il logo)/ })).toHaveCount(0);
 });
+
+test("configurazione iniziale: si apre al primo accesso, riprende dal passo salvato, conferma i parametri e completa", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, onboarding: { prestazione: true } });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Configurazione iniziale" })).toBeVisible();
+  const passi = page.getByRole("navigation", { name: "Passi della configurazione iniziale" });
+  await expect(passi.getByRole("button", { name: "Parametri (da fare)" })).toBeVisible();
+  await expect(passi.getByText("Operatori (in arrivo)")).toBeVisible();
+
+  // Interrompere: si salva il passo e si ricarica la pagina; si riprende da li.
+  await passi.getByRole("button", { name: /Parametri/ }).click();
+  await expect(page.getByRole("heading", { name: "Parametri", level: 3 })).toBeVisible();
+  expect(api.ob.passo).toBe("parametri");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Parametri", level: 3 })).toBeVisible();
+
+  await page.getByRole("button", { name: "Conferma i parametri attuali" }).click();
+  await page.getByRole("group", { name: "Conferma dei parametri" }).getByRole("button", { name: "Conferma i parametri" }).click();
+  await expect(page.getByText("Parametri confermati.", { exact: true }).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Vai al passo successivo: Verifica e completamento" }).click();
+  await expect(page.getByText("È tutto pronto per completare.")).toBeVisible();
+  await page.getByRole("button", { name: "Completa la configurazione iniziale" }).click();
+  await page.getByRole("button", { name: "Conferma: completa la configurazione" }).click();
+
+  // Interfaccia ordinaria: il wizard e la sua voce spariscono.
+  await expect(page.getByRole("navigation", { name: "Pagine della sede" })).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("button", { name: "Configurazione iniziale" })).toHaveCount(0);
+  expect(api.ob.completato).toBe(true);
+  expect(api.chiamate.filter((c) => c.metodo !== "GET" && c.percorso.includes("/onboarding")).map((c) => c.ifMatch)).toEqual(['"0"', '"1"', '"2"', '"3"']);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});

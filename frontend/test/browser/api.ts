@@ -26,6 +26,8 @@ export interface Opzioni {
   ruolo?: "direzione" | "amministrativo";
   /** Marchio iniziale dell'azienda simulata (W-CFG-005): nome scelto e logo PNG; assenti = nome di registro, nessun logo. */
   marchio?: { nome?: string; logo?: Buffer; registro?: string } | undefined;
+  /** Onboarding non completato (W-CFG-010); assente = 404 come prima (nessun wizard). */
+  onboarding?: { prestazione?: boolean } | undefined;
 }
 
 const json = (route: Route, stato: number, corpo: unknown) =>
@@ -57,6 +59,25 @@ export function simulaApi(page: Page, opz: Opzioni) {
     display_name: marchio.nome ?? registro, registry_name: registro, name_is_custom: marchio.nome !== null, has_logo: marchio.logo !== null,
     logo_sha256: marchio.logo ? createHash("sha256").update(marchio.logo).digest("hex") : null, logo_url: marchio.logo ? `/api/v1/tenants/${TENANT}/branding/logo` : null, version: marchio.version,
   });
+
+  // Onboarding (W-CFG-010): minimi ricalcolati dallo stato simulato, If-Match = version, 409 dopo il completamento.
+  const ob = { passo: "azienda", confermati: false, completato: false, version: 0 };
+  const ORDINE_OB = ["azienda", "sedi", "qualifiche", "operatori", "veicoli", "prestazioni", "turni", "parametri", "verifica"];
+  const REQ_OB: Record<string, string> = { sedi: "sedi_mancanti", qualifiche: "qualifica_mancante", prestazioni: "prestazione_mancante", parametri: "parametri_non_confermati" };
+  const mancantiOb = () => [
+    ...(qualifiche.some((q) => q.active) ? [] : ["qualifica_mancante"]),
+    ...(opz.onboarding?.prestazione ? [] : ["prestazione_mancante"]),
+    ...(ob.confermati ? [] : ["parametri_non_confermati"]),
+  ];
+  const verOb = () => {
+    const m = mancantiOb();
+    return {
+      steps: ORDINE_OB.map((k) => ({ key: k, available: !["operatori", "veicoli", "turni"].includes(k), required: k in REQ_OB, ready: !m.includes(REQ_OB[k] ?? "") })),
+      current_step: ob.passo, parameters_confirmed: ob.confermati, parameters_confirmed_at: ob.confermati ? ISO : null, completed: ob.completato,
+      completed_at: ob.completato ? ISO : null, missing: ob.completato ? [] : m, can_complete: !ob.completato && m.length === 0,
+      can_confirm_parameters: !ob.completato && !ob.confermati && (opz.ruolo ?? "direzione") === "direzione", version: ob.version,
+    };
+  };
 
   const profilo = () => ({
     account_id: conti[0]!.id, role: opz.ruolo ?? "direzione", display_name: "Utente Prova", site_ids: opz.sedi.map((s) => s.id), session_id: null,
@@ -160,6 +181,19 @@ export function simulaApi(page: Page, opz: Opzioni) {
       marchio.version += 1;
       return json(route, 200, verMarchio());
     }
+    if (opz.onboarding && percorso.startsWith(`${radice}/onboarding`)) {
+      if (chiave === `GET ${radice}/onboarding`) return json(route, 200, verOb());
+      if (ob.completato) return problema(route, 409, "onboarding_completato");
+      if (r.headers()["if-match"] !== `"${ob.version}"`) return problema(route, 412, "versione_diversa");
+      if (chiave === `PUT ${radice}/onboarding/progress`) ob.passo = (corpo as { current_step: string }).current_step;
+      else if (chiave === `POST ${radice}/onboarding/parameters/confirm`) ob.confermati = true;
+      else if (chiave === `POST ${radice}/onboarding/complete`) {
+        if (mancantiOb().length) return problema(route, 409, "prerequisiti_mancanti");
+        ob.completato = true;
+      } else return problema(route, 404, "non_trovato");
+      ob.version += 1;
+      return json(route, 200, verOb());
+    }
     if (chiave === `GET ${radice}/accounts`) return json(route, 200, { items: conti, next_cursor: null, as_of: ISO });
     if (chiave === `POST ${radice}/accounts`) {
       const c = corpo as { username: string; display_name: string; role_code: string; site_ids: string[] };
@@ -182,5 +216,5 @@ export function simulaApi(page: Page, opz: Opzioni) {
       return route.continue();
     });
   })();
-  return { chiamate, esterne, stato, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
+  return { chiamate, esterne, stato, ob, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
 }
