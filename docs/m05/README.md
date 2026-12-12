@@ -1,0 +1,45 @@
+# M05 — Risorse: record di milestone
+
+Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HANDOFF.md). DoR, ondate e decisioni dei 21 pacchetti: [01_DoR_M05.md](01_DoR_M05.md).
+
+Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui di ogni pacchetto vanno in `pacchetti/W-xxx.md`. Leggi solo il file del pacchetto su cui lavori; le decisioni restano in [`docs/DECISIONI.md`](../DECISIONI.md).
+
+| Campo | Valore |
+|---|---|
+| Milestone | M05 — Risorse (HCM-15 §M05, r.149-159; tabella r.413-437) |
+| Prerequisiti | G-M04 firmato il 2026-12-12 |
+| Avvio | 2026-12-12, DoR |
+| Decisioni del titolare | D0-D6 per l'ondata 1 (DoR §4.1): in attesa |
+| Gate | G-M05 (ondata 6) |
+| Revisione baseline | 1.1 |
+
+## Pacchetti
+
+| Ondata | W | Stato implementazione | Stato verifica |
+|---|---|---|---|
+| 1 | W-STA-001 Qualifiche multiple | NOT_STARTED | NOT_RUN |
+| 1 | W-STA-002 Sede principale e trasferimenti (+ pagina hub sedi) | NOT_STARTED | NOT_RUN |
+| 1 | W-STA-007 Abilitazione alla guida | NOT_STARTED | NOT_RUN |
+| 1 | W-STA-009 Nessuna preferenza individuale | NOT_STARTED | NOT_RUN |
+| 2 | W-VEH-002 Anagrafica e calendario veicoli | NOT_STARTED | NOT_RUN |
+| 2 | W-VEH-008 Indisponibilità manuale veicolo | NOT_STARTED | NOT_RUN |
+| 2 | W-VEH-007 Riutilizzo del mezzo al rientro | NOT_STARTED | NOT_RUN |
+| 2 | W-VEH-006 Attrezzature per operatore | NOT_STARTED | NOT_RUN |
+| 3 | W-STA-005 Turni spezzati e pause | NOT_STARTED | NOT_RUN |
+| 3 | W-STA-003 Turni da Excel (+ issue #102) | NOT_STARTED | NOT_RUN |
+| 3 | W-CFG-008 Importazione Excel configurabile | NOT_STARTED | NOT_RUN |
+| 3 | W-STA-015 Prevalenza dell'ultimo Excel | NOT_STARTED | NOT_RUN |
+| 4 | W-STA-014 Nuova importazione autorevole | NOT_STARTED | NOT_RUN |
+| 4 | W-STA-016 Fattibilità entro il turno | NOT_STARTED | NOT_RUN |
+| 4 | W-STA-006 Straordinari e sforamenti | NOT_STARTED | NOT_RUN |
+| 4 | W-STA-011 Idoneità per qualifica | NOT_STARTED | NOT_RUN |
+| 5 | W-VEH-001 Assegnazione automatica dei veicoli | NOT_STARTED | NOT_RUN |
+| 5 | W-VEH-003 Equipaggi dinamici | NOT_STARTED | NOT_RUN |
+| 5 | W-VEH-004 Stabilità del veicolo nel turno | NOT_STARTED | NOT_RUN |
+| 5 | W-STA-008 Continuità operatore-paziente | NOT_STARTED | NOT_RUN |
+| 6 | W-REQ-005 Checklist attrezzature (+ passi risorse dell'onboarding, Android, G-M05) | NOT_STARTED | NOT_RUN |
+
+## Come aggiungere un record
+
+- Nuovo pacchetto: crea `pacchetti/W-xxx.md` (titolo `# W-xxx — record di M05`, sezioni `## W-xxx — piano` e `## W-xxx — evidenze e residui`) e aggiorna la riga della tabella sopra.
+- Non riportare qui evidenze o residui: l'indice deve restare breve.
