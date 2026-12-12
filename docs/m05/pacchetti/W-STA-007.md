@@ -46,3 +46,7 @@ Implementazione: IMPLEMENTED (server). Revisione DEC-26 e CI (`ci-ok`): NOT_RUN.
 
 - Il ruolo di conducente su veicoli ed equipaggi arriva con W-VEH-003 (ondata 2 e 5): deve usare `puo_guidare`; oggi non esiste un conducente reale.
 - Prove con broker: NOT_RUN in locale.
+
+### Revisione
+
+Revisione dell'agente principale sul diff (filtro in sola lettura, nessuna migrazione, nessun dato nuovo esposto; la DoR non richiede DEC-26 per W-STA-007): nessun rilievo. Il predicato SQL coincide con `puo_guidare`; `service_id` non dipende dalla guida.
