@@ -353,7 +353,7 @@ def test_downgrade_rifiuta_con_anteprime_poi_riporta_la_funzione_di_0023(schema:
     with pytest.raises(Exception, match="downgrade 0024 rifiutato"):
         migrate.run(schema, "downgrade", "0023")
     with come(schema, a.id) as c:  # nessuna modifica
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0029",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0030",)
         assert c.execute("SELECT count(*) FROM privacy_action_preview").fetchone() == (1,)
     pa.svuota_privacy_di_prova(schema)
     migrate.run(schema, "downgrade", "0023")
@@ -376,7 +376,7 @@ def test_downgrade_rifiuta_con_anteprime_poi_riporta_la_funzione_di_0023(schema:
     pa.svuota_privacy_di_prova(schema)
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0029",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0030",)
         assert c.execute("SELECT to_regclass('privacy_action_preview')").fetchone() != (None,)
 
 

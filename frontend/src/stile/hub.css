@@ -70,3 +70,10 @@ button.pericolo { border-color: var(--colore-errore); color: var(--colore-errore
 .logo-azienda { display: block; height: 2rem; width: auto; max-width: 8rem; object-fit: contain; background: var(--colore-superficie); border-radius: var(--raggio); padding: var(--spazio-1); }
 .anteprima-logo { margin-bottom: var(--spazio-4); }
 .anteprima-logo .logo-azienda { height: 4rem; max-width: 16rem; border: var(--bordo); }
+/* Configurazione iniziale (W-CFG-010, UI-CFG-01): elenco dei passi a sinistra, passo corrente a destra. */
+.onboarding { display: grid; grid-template-columns: minmax(14rem, 18rem) 1fr; gap: var(--spazio-6); align-items: start; }
+@media (max-width: 48rem) { .onboarding { grid-template-columns: 1fr; } }
+.passi { list-style: decimal; margin: 0 0 var(--spazio-3); padding-left: var(--spazio-6); display: grid; gap: var(--spazio-2); }
+.passi button { width: 100%; text-align: left; }
+.passi button[aria-current="step"] { border-color: var(--colore-accento); border-width: 2px; font-weight: var(--peso-forte); }
+.passo-non-disponibile, .stato-passo { color: var(--colore-testo-secondario); }

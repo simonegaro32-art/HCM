@@ -20,8 +20,8 @@ function Appunto() {
   );
 }
 
-export default function Lavoro({ client }: { client: Client }) {
-  const [pagina, setPagina] = useState<"appunto" | "eventi" | "parametri">("appunto");
+export default function Lavoro({ client, paginaIniziale }: { client: Client; paginaIniziale?: "parametri" | undefined }) {
+  const [pagina, setPagina] = useState<"appunto" | "eventi" | "parametri">(paginaIniziale ?? "appunto");
   const voce = (id: typeof pagina, nome: string) => (
     <button type="button" aria-current={pagina === id ? "page" : undefined} onClick={() => setPagina(id)}>{nome}</button>
   );

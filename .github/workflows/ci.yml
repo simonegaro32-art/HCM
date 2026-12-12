@@ -158,7 +158,8 @@ jobs:
   backend:
     name: backend-checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # 25 minuti (DEC-71): la suite con PostgreSQL superava i 15 minuti; nessun controllo tolto.
+    timeout-minutes: 25
     # PostgreSQL reale per i test `db` del backend (W-ARC-017): migrazioni upgrade/downgrade/upgrade,
     # vincoli, versione ottimistica, outbox, RLS con ruolo non superutente creato dai test.
     services:
