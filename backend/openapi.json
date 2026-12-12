@@ -1,6 +1,52 @@
 {
   "components": {
     "schemas": {
+      "AccountCollegato": {
+        "description": "Esito di `POST S/operators/{id}/account`: `account` e `password_temporanea` solo se l'account e stato\ncreato qui (la password si mostra UNA volta, mai in log o audit).",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountPubblico"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operator": {
+            "$ref": "#/components/schemas/OperatorePubblico"
+          },
+          "password_temporanea": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password Temporanea"
+          },
+          "temp_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp Expires At"
+          }
+        },
+        "required": [
+          "operator"
+        ],
+        "title": "AccountCollegato",
+        "type": "object"
+      },
       "AccountPubblico": {
         "description": "Proiezione dell'account: mai credenziali, mai revisione di autenticazione.",
         "properties": {
@@ -499,6 +545,36 @@
           "duration_s"
         ],
         "title": "BloccoRevisione",
+        "type": "object"
+      },
+      "CollegaAccount": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST S/operators/{id}/account`: ESATTAMENTE uno fra `account_id` (collega un account\nOperatore esistente) e `new_account` (lo crea con password temporanea).",
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "new_account": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NuovoAccountOperatore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "CollegaAccount",
         "type": "object"
       },
       "ConfigurazioneTotp": {
@@ -2083,6 +2159,12 @@
           "reason_code": {
             "anyOf": [
               {
+                "enum": [
+                  "cessazione_rapporto",
+                  "sospensione_temporanea",
+                  "errore_inserimento",
+                  "altro"
+                ],
                 "type": "string"
               },
               {
@@ -2545,7 +2627,12 @@
           "reason_code": {
             "anyOf": [
               {
-                "pattern": "^[a-z][a-z_]{2,39}$",
+                "enum": [
+                  "cessazione_rapporto",
+                  "sospensione_temporanea",
+                  "errore_inserimento",
+                  "altro"
+                ],
                 "type": "string"
               },
               {
@@ -2996,6 +3083,12 @@
           "status_reason_code": {
             "anyOf": [
               {
+                "enum": [
+                  "cessazione_rapporto",
+                  "sospensione_temporanea",
+                  "errore_inserimento",
+                  "altro"
+                ],
                 "type": "string"
               },
               {
@@ -3084,6 +3177,12 @@
           "status_reason_code": {
             "anyOf": [
               {
+                "enum": [
+                  "cessazione_rapporto",
+                  "sospensione_temporanea",
+                  "errore_inserimento",
+                  "altro"
+                ],
                 "type": "string"
               },
               {
@@ -17261,6 +17360,190 @@
           }
         },
         "summary": "Operatori Modifica",
+        "tags": [
+          "operatori"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/account": {
+      "post": {
+        "description": "Collega un account Operatore esistente (`account_id`, ambito esattamente la sede) o ne crea uno\n(`new_account`, password temporanea mostrata una sola volta) a un operatore SENZA account non\ndisattivato (altrimenti 409). Serve PER-029 e `account.ordinari.gestire`. If-Match = versione.",
+        "operationId": "operatori_account_collega",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operator_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operator Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollegaAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountCollegato"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'operatore",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Operatori Account Collega",
         "tags": [
           "operatori"
         ]

@@ -20,8 +20,9 @@ from typing import Any
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
-from hcm_backend import migrate
+from hcm_backend import migrate, operatori
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 from tests.account_ambiente import Azienda, azienda_nuova
@@ -173,7 +174,7 @@ def test_tv_sta_001_due_qualifiche_proposto_per_le_idonee_escluso_per_la_mancant
     r = amb.client.patch(
         amb.s(az, az.s1, "operators", y),
         headers={**h, **se(r.json()["version"])},
-        json={"status": "non_attivo", "reason_code": "ferie"},
+        json={"status": "non_attivo", "reason_code": "sospensione_temporanea"},
     )
     assert r.status_code == 200, r.text
     assert idonei(amb, az, h, az.s1, service_id=p_inf) == {x}
@@ -210,6 +211,28 @@ def test_la_qualifica_chiusa_vale_ancora_nei_giorni_precedenti_la_chiusura(amb: 
     assert qualifiche(amb, az, h, az.s1, x, 3, inf).status_code == 200
     assert amb.righe(az, "SELECT count(*) FROM operator_qualification")[0][0] == 2
     assert idonei(amb, az, h, az.s1, service_id=p, on="2030-01-08") == {x}  # la nuova vale dal giorno 8
+
+
+def test_chiusura_prima_dell_apertura_e_un_conflitto_di_stato_409_non_un_422(amb: Amb, az: Azienda) -> None:
+    """Il CHECK `operator_qualification_intervallo` (fuso della sede cambiato dopo l'apertura) e un
+    conflitto di stato (409), distinto dal trigger della qualifica non attiva (422)."""
+    _, h = direzione(amb, az, az.s1)
+    inf = qualifica(amb, az, h, "INF")
+    x = operatore(amb, az, h, az.s1, "M001")
+
+    def fuso(nome: str) -> None:
+        with psycopg.connect(amb.owner) as c:
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            c.execute("UPDATE site SET timezone = %s WHERE id = %s", (nome, az.s1))
+
+    fuso("Pacific/Kiritimati")  # UTC+14: a quell'ora il giorno locale e quello dell'orologio
+    assert qualifiche(amb, az, h, az.s1, x, 1, inf).status_code == 200
+    prima = conteggio(amb, az)
+    fuso("Pacific/Pago_Pago")  # UTC-11: il giorno locale e il precedente, prima di `valid_from`
+    r = qualifiche(amb, az, h, az.s1, x, 2)  # chiusura con valid_to < valid_from
+    assert r.status_code == 409, r.text
+    assert conteggio(amb, az) == prima
+    assert amb.righe(az, "SELECT count(*) FROM operator_qualification WHERE valid_to IS NOT NULL")[0][0] == 0
 
 
 # --- qualifica disattivata (CA-CFG-007) e dipendenze dei cataloghi -----
@@ -303,11 +326,13 @@ def test_anagrafica_stato_guida_e_codice_immutabile(amb: Amb, az: Azienda) -> No
         {"main_site_id": str(az.s2)},
         {},
         {"status": "non_attivo"},
-        {"status": "attivo", "reason_code": "ferie"},
-        {"reason_code": "ferie"},
+        {"status": "attivo", "reason_code": "altro"},
+        {"reason_code": "altro"},
         {"status": "sospeso"},
         {"first_name": "  "},
         {"status": "non_attivo", "reason_code": "Testo libero con spazi"},
+        {"status": "non_attivo", "reason_code": "ferie"},  # ben formato ma fuori dall'elenco chiuso
+        {"status": "non_attivo", "reason_code": "ferie_lunghe"},
     ):
         assert amb.client.patch(url, headers={**h, **se(1)}, json=corpo).status_code == 422, corpo
     assert amb.righe(az, "SELECT code, version FROM operator")[0] == ("M001", 1)
@@ -323,9 +348,9 @@ def test_anagrafica_stato_guida_e_codice_immutabile(amb: Amb, az: Azienda) -> No
         False,
     )
     r = amb.client.patch(
-        url, headers={**h, **se(2)}, json={"status": "non_attivo", "reason_code": "ferie_lunghe"}
+        url, headers={**h, **se(2)}, json={"status": "non_attivo", "reason_code": "sospensione_temporanea"}
     )
-    assert r.json()["status"] == "non_attivo" and r.json()["status_reason_code"] == "ferie_lunghe"
+    assert r.json()["status"] == "non_attivo" and r.json()["status_reason_code"] == "sospensione_temporanea"
     # non terminale: si riattiva, il motivo sparisce, lo storico resta
     r = amb.client.patch(url, headers={**h, **se(3)}, json={"status": "attivo"})
     assert r.status_code == 200 and r.json()["status"] == "attivo" and r.json()["status_reason_code"] is None
@@ -334,7 +359,7 @@ def test_anagrafica_stato_guida_e_codice_immutabile(amb: Amb, az: Azienda) -> No
         ("creato", "attivo", None),
         ("anagrafica_modificata", None, None),
         ("guida_modificata", None, None),
-        ("stato_cambiato", "non_attivo", "ferie_lunghe"),
+        ("stato_cambiato", "non_attivo", "sospensione_temporanea"),
         ("stato_cambiato", "attivo", None),
     ]
     # il DB tiene il codice anche se qualcuno ci provasse
@@ -473,6 +498,200 @@ def test_collegamento_di_un_account_operatore_esistente_della_stessa_azienda(
     assert crea_op(amb, az, h, az.s1, "M002", account_id=str(o2)).status_code == 201
 
 
+def collega(
+    amb: Amb, az: Azienda, h: dict[str, str], sede: uuid.UUID, op: str, versione: int, **corpo: Any
+) -> Any:
+    return amb.client.post(
+        amb.s(az, sede, "operators", op, "account"), headers={**h, **se(versione)}, json=corpo
+    )
+
+
+def senza_account_collegati(amb: Amb, az: Azienda) -> int:
+    return int(amb.righe(az, "SELECT count(*) FROM account WHERE operator_id IS NOT NULL")[0][0])
+
+
+def test_si_collega_solo_un_account_con_ambito_esattamente_la_sede_dell_operatore(
+    amb: Amb, az: Azienda
+) -> None:
+    _, h = direzione(amb, az, az.s1)  # D con mandato su s1 e s2: l'ambito dell'attore non basta
+    solo_s2, _ = utente(amb.owner, az, ruolo=O, sedi=[az.s2])
+    s1_e_s2, _ = utente(amb.owner, az, ruolo=O, sedi=[az.s1, az.s2])
+    x = operatore(amb, az, h, az.s1, "M001")
+    prima = conteggio(amb, az)
+    for conto in (solo_s2, s1_e_s2):
+        for r in (
+            crea_op(amb, az, h, az.s1, "M002", account_id=str(conto)),
+            collega(amb, az, h, az.s1, x, 1, account_id=str(conto)),
+        ):
+            assert r.status_code == 422, r.text
+            assert r.json()["field_errors"][0]["code"] == "account_non_collegabile"
+    assert conteggio(amb, az) == prima  # nessun operatore, evento o collegamento
+    assert senza_account_collegati(amb, az) == 0
+    # un account della sola sede dell'operatore si collega
+    o1, _ = utente(amb.owner, az, ruolo=O, sedi=[az.s1])
+    assert collega(amb, az, h, az.s1, x, 1, account_id=str(o1)).status_code == 200
+
+
+def test_azione_account_collega_o_crea_solo_se_manca_un_account_non_disattivato(
+    amb: Amb, az: Azienda, altra: Azienda
+) -> None:
+    d, h = direzione(amb, az, az.s1)
+    _, hd2 = direzione(amb, az)
+    amb.sede(hd2, az.s2)
+    x = operatore(amb, az, h, az.s1, "M001")
+    y_s2 = operatore(amb, az, hd2, az.s2, "M002")
+    o1, _ = utente(amb.owner, az, ruolo=O, sedi=[az.s1])
+    o2, _ = utente(amb.owner, az, ruolo=O, sedi=[az.s1])
+    estraneo, _ = utente(amb.owner, altra, ruolo=O, sedi=[altra.s1])
+    url = amb.s(az, az.s1, "operators", x, "account")
+    prima = conteggio(amb, az)
+    # precondizione assente 428, diversa 412; corpo senza o con entrambi gli account 422
+    assert amb.client.post(url, headers=h, json={"account_id": str(o1)}).status_code == 428
+    assert collega(amb, az, h, az.s1, x, 9, account_id=str(o1)).status_code == 412
+    non_validi: list[dict[str, Any]] = [
+        {},
+        {"account_id": str(o1), "new_account": {"username": "doppio.uno"}},
+        {"altro": 1},
+    ]
+    for corpo in non_validi:
+        assert collega(amb, az, h, az.s1, x, 1, **corpo).status_code == 422, corpo
+    # account inesistente o di un'altra azienda: lo stesso 404; operatore di un'altra sede: 404 uniforme
+    for ignoto in (uuid.uuid4(), estraneo):
+        r = collega(amb, az, h, az.s1, x, 1, account_id=str(ignoto))
+        assert r.status_code == 404 and str(ignoto) not in r.text
+    assert collega(amb, az, h, az.s1, y_s2, 1, account_id=str(o1)).status_code == 404
+    assert collega(amb, az, h, az.s1, str(uuid.uuid4()), 1, account_id=str(o1)).status_code == 404
+    assert conteggio(amb, az) == prima
+    # collega un account esistente: versione avanzata, evento e audit, nessuna password
+    r = collega(amb, az, h, az.s1, x, 1, account_id=str(o1))
+    assert r.status_code == 200 and r.headers["etag"] == '"2"', r.text
+    assert r.json()["operator"]["account_id"] == str(o1) and r.json()["operator"]["version"] == 2
+    assert r.json()["account"] is None and r.json()["password_temporanea"] is None
+    # operatore con un account non disattivato: 409 (esistente o nuovo), nessun effetto
+    prima = conteggio(amb, az)
+    for corpo in ({"account_id": str(o2)}, {"new_account": {"username": "secondo.account"}}):
+        r = collega(amb, az, h, az.s1, x, 2, **corpo)
+        assert r.status_code == 409, r.text
+        assert senza_account_collegati(amb, az) == 1
+    assert conteggio(amb, az) == prima
+    # dopo la disattivazione dell'account il nuovo collegamento e ammesso (esistente o nuovo)
+    versione_account = amb.client.get(amb.t(az, "accounts", o1), headers=h).json()["version"]
+    r = amb.client.post(
+        amb.t(az, "accounts", o1, "deactivate"),
+        headers={**h, **se(versione_account)},
+        json={"reason_code": "prova"},
+    )
+    assert r.status_code == 200, r.text
+    dettaglio = amb.client.get(amb.s(az, az.s1, "operators", x), headers=h).json()
+    assert dettaglio["account_id"] is None  # l'account disattivato non conta
+    r = collega(amb, az, h, az.s1, x, dettaglio["version"], account_id=str(o2))
+    assert r.status_code == 200 and r.json()["operator"]["account_id"] == str(o2), r.text
+    # ... e di nuovo, dopo averlo disattivato, con un account CREATO (password temporanea una sola volta)
+    versione_account = amb.client.get(amb.t(az, "accounts", o2), headers=h).json()["version"]
+    assert (
+        amb.client.post(
+            amb.t(az, "accounts", o2, "deactivate"),
+            headers={**h, **se(versione_account)},
+            json={"reason_code": "prova"},
+        ).status_code
+        == 200
+    )
+    v = amb.client.get(amb.s(az, az.s1, "operators", x), headers=h).json()["version"]
+    r = collega(amb, az, h, az.s1, x, v, new_account={"username": "Nuovo.Operatore"})
+    assert r.status_code == 200, r.text
+    corpo = r.json()
+    assert corpo["account"]["role_code"] == "operatore" and corpo["account"]["site_ids"] == [str(az.s1)]
+    assert len(corpo["password_temporanea"]) == 8 and corpo["temp_expires_at"]
+    assert corpo["operator"]["account_id"] == corpo["account"]["id"]
+    assert amb.righe(
+        az, "SELECT operator_id FROM account WHERE id = %s", uuid.UUID(corpo["account"]["id"])
+    ) == [(uuid.UUID(x),)]
+    for url_lettura in (amb.s(az, az.s1, "operators", x), amb.s(az, az.s1, "operators")):
+        assert corpo["password_temporanea"] not in amb.client.get(url_lettura, headers=h).text
+    # tre account sono stati legati allo stesso operatore, uno solo non disattivato
+    assert amb.righe(
+        az,
+        "SELECT count(*), count(*) FILTER (WHERE status <> 'disattivato') FROM account "
+        "WHERE operator_id = %s",
+        uuid.UUID(x),
+    ) == [(3, 1)]
+    eventi = amb.client.get(amb.s(az, az.s1, "operators", x), headers=h).json()["events"]
+    assert [e["action"] for e in eventi] == ["creato"] + ["account_collegato"] * 3
+    assert {e[0] for e in amb.eventi(az, "")} >= {"operatori.account_collega", "account.create"}
+    assert d  # la Direzione e l'attore
+
+
+def test_azione_account_collega_richiede_per_029_e_account_ordinari_deny_403_senza_effetti(
+    amb: Amb, az: Azienda
+) -> None:
+    d, hd = direzione(amb, az, az.s1)
+    x = operatore(amb, az, hd, az.s1, "M001")
+    o1, _ = utente(amb.owner, az, ruolo=O, sedi=[az.s1])
+    senza_ordinari, h_no_ord = amb.utente(az, A, [az.s1])
+    amb.nega(az, senza_ordinari, d, "account.ordinari.gestire", None)
+    amb.sede(h_no_ord, az.s1)
+    senza_operatori, h_no_op = amb.utente(az, A, [az.s1])
+    amb.nega(az, senza_operatori, d, PERMESSO_OPERATORI, az.s1)
+    amb.sede(h_no_op, az.s1)
+    _, h_operatore = amb.utente(az, O, [az.s1])
+    prima = conteggio(amb, az)
+    for h in (h_no_ord, h_no_op, h_operatore):
+        for corpo in ({"account_id": str(o1)}, {"new_account": {"username": "negato.uno"}}):
+            assert collega(amb, az, h, az.s1, x, 1, **corpo).status_code == 403, corpo
+    # in creazione: l'Amministrativo senza account.ordinari.gestire non collega un account ESISTENTE
+    # (ne crea un operatore) ma l'operatore senza account gli e consentito (PER-029)
+    r = crea_op(amb, az, h_no_ord, az.s1, "M002", account_id=str(o1))
+    assert r.status_code == 403
+    assert amb.righe(az, "SELECT count(*) FROM operator WHERE code = 'M002'")[0][0] == 0
+    assert conteggio(amb, az) == prima and senza_account_collegati(amb, az) == 0
+    assert crea_op(amb, az, h_no_ord, az.s1, "M002").status_code == 201
+    # il consentito (Amministrativo senza deny) collega
+    _, ha = amb.utente(az, A, [az.s1])
+    amb.sede(ha, az.s1)
+    assert collega(amb, az, ha, az.s1, x, 1, account_id=str(o1)).status_code == 200
+    negati = {(e[1], e[2]) for e in amb.eventi(az, "operatori.account_collega") if e[1] == "negato"}
+    assert ("negato", "permesso_negato") in negati
+
+
+def test_collegamenti_concorrenti_sono_409_mai_500_simulati_in_modo_deterministico(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Le letture sotto blocco impediscono la corsa; le sue barriere (indice unico, trigger) sono simulate
+    facendo credere alla lettura che l'altra transazione non abbia ancora collegato."""
+    _, h = direzione(amb, az, az.s1)
+    x, y = operatore(amb, az, h, az.s1, "M001"), operatore(amb, az, h, az.s1, "M002")
+    o1, _ = utente(amb.owner, az, ruolo=O, sedi=[az.s1])
+    o2, _ = utente(amb.owner, az, ruolo=O, sedi=[az.s1])
+    assert collega(amb, az, h, az.s1, x, 1, account_id=str(o1)).status_code == 200
+    prima = conteggio(amb, az)
+    # a) l'operatore ha gia un account ma la lettura non lo vede: l'indice unico (23505) risponde 409
+    monkeypatch.setattr(
+        operatori,
+        "_PER_ID_BLOCCO",
+        text(operatori._PER_ID_BLOCCO.text.replace("a.status <> 'disattivato'", "false")),
+    )
+    r = collega(amb, az, h, az.s1, x, 2, account_id=str(o2))
+    assert r.status_code == 409, r.text
+    assert conteggio(amb, az) == prima
+    assert ("negato", "operatore_con_account") in {
+        (e[1], e[2]) for e in amb.eventi(az, "operatori.account_collega")
+    }
+    monkeypatch.undo()
+    # b) l'account e gia collegato ma la lettura non lo vede: il trigger (23514) risponde 409
+    letta_cieca = operatori._ACCOUNT.text.replace("a.operator_id,", "NULL::uuid,")
+    assert letta_cieca != operatori._ACCOUNT.text
+    monkeypatch.setattr(operatori, "_ACCOUNT", text(letta_cieca))
+    r = collega(amb, az, h, az.s1, y, 1, account_id=str(o1))
+    assert r.status_code == 409, r.text
+    r = crea_op(amb, az, h, az.s1, "M003", account_id=str(o1))
+    assert r.status_code == 409, r.text
+    assert conteggio(amb, az) == prima
+    assert senza_account_collegati(amb, az) == 1
+    assert ("negato", "account_gia_collegato") in {
+        (e[1], e[2]) for e in amb.eventi(az, "operatori.account_collega")
+    }
+
+
 # --- INT-16: due aziende, due sedi -----
 
 
@@ -553,7 +772,9 @@ def test_int_16_due_aziende_due_sedi_direzione_amministrativo_deny_operatore(
         amb.client.get(amb.s(altra, altra.s1, "operators", op1), headers=hd).status_code == 404
     )  # percorso altra azienda
     assert set(chiama(hd, az.s1, op_altra, altra).values()) == {404}
-    assert qualifiche(amb, az, hd, az.s1, op1, 99, inf_altra).status_code in (412, 422)
+    assert (
+        qualifiche(amb, az, hd, az.s1, op1, 99, inf_altra).status_code == 412
+    )  # la versione si controlla prima
     r = amb.client.get(amb.s(az, az.s1, "operators", op1), headers=hd)
     r = qualifiche(amb, az, hd, az.s1, op1, r.json()["version"], inf_altra)
     assert r.status_code == 422  # la qualifica di un'altra azienda e come una inesistente
@@ -605,6 +826,12 @@ def test_elenco_con_filtri_e_paginazione(amb: Amb, az: Azienda) -> None:
     assert sorted(visti) == sorted(ids[:3]) and len(visti) == 3 and visti == sorted(visti)
     r = amb.client.get(amb.s(az, az.s1, "operators"), headers=h, params={"service_id": str(uuid.uuid4())})
     assert r.status_code == 404
+    # una prestazione DISATTIVATA non si propone (scelta provvisoria): come inesistente, 404 uniforme
+    ignota = r.json()["code"]
+    r = amb.client.patch(amb.t(az, "services", p), headers={**h, **se(2)}, json={"active": False})
+    assert r.status_code == 200, r.text
+    r = amb.client.get(amb.s(az, az.s1, "operators"), headers=h, params={"service_id": p})
+    assert r.status_code == 404 and r.json()["code"] == ignota
     r = amb.client.get(amb.s(az, az.s1, "operators"), headers=h, params={"limit": 0})
     assert r.status_code == 422
     assert len(idonei(amb, az, h, az.s1)) == 5
@@ -638,7 +865,7 @@ def test_nomi_degli_operatori_assenti_da_log_audit_eventi_outbox_e_messaggi_d_er
     for r in risposte:
         assert NOME.lower() not in r.text.lower() and COGNOME.lower() not in r.text.lower(), r.text
     assert qualifiche(amb, az, h, az.s1, x, 1, inf).status_code == 200
-    r = amb.client.patch(url, headers={**h, **se(2)}, json={"status": "non_attivo", "reason_code": "ferie"})
+    r = amb.client.patch(url, headers={**h, **se(2)}, json={"status": "non_attivo", "reason_code": "altro"})
     assert r.status_code == 200 and COGNOME in r.text
     amb.client.get(url, headers=h)
     amb.client.get(amb.s(az, az.s1, "operators"), headers=h)

@@ -1651,6 +1651,28 @@ export interface paths {
         patch: operations["operatori_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Operatori Account Collega
+         * @description Collega un account Operatore esistente (`account_id`, ambito esattamente la sede) o ne crea uno
+         *     (`new_account`, password temporanea mostrata una sola volta) a un operatore SENZA account non
+         *     disattivato (altrimenti 409). Serve PER-029 e `account.ordinari.gestire`. If-Match = versione.
+         */
+        post: operations["operatori_account_collega"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/qualifications": {
         parameters: {
             query?: never;
@@ -1761,6 +1783,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccountCollegato
+         * @description Esito di `POST S/operators/{id}/account`: `account` e `password_temporanea` solo se l'account e stato
+         *     creato qui (la password si mostra UNA volta, mai in log o audit).
+         */
+        AccountCollegato: {
+            account?: components["schemas"]["AccountPubblico"] | null;
+            operator: components["schemas"]["OperatorePubblico"];
+            /** Password Temporanea */
+            password_temporanea?: string | null;
+            /** Temp Expires At */
+            temp_expires_at?: string | null;
+        };
         /**
          * AccountPubblico
          * @description Proiezione dell'account: mai credenziali, mai revisione di autenticazione.
@@ -2002,6 +2037,16 @@ export interface components {
             equipment?: components["schemas"]["DotazioneRichiesta"][];
             /** Roles */
             roles?: components["schemas"]["RuoloRichiesto"][];
+        };
+        /**
+         * CollegaAccount
+         * @description Corpo di `POST S/operators/{id}/account`: ESATTAMENTE uno fra `account_id` (collega un account
+         *     Operatore esistente) e `new_account` (lo crea con password temporanea).
+         */
+        CollegaAccount: {
+            /** Account Id */
+            account_id?: string | null;
+            new_account?: components["schemas"]["NuovoAccountOperatore"] | null;
         };
         /**
          * ConfigurazioneTotp
@@ -2626,7 +2671,7 @@ export interface components {
             /** Linked Account Id */
             linked_account_id?: string | null;
             /** Reason Code */
-            reason_code?: string | null;
+            reason_code?: ("cessazione_rapporto" | "sospensione_temporanea" | "errore_inserimento" | "altro") | null;
             /**
              * Removed Qualification Ids
              * @default []
@@ -2808,7 +2853,7 @@ export interface components {
             /** Last Name */
             last_name?: string | null;
             /** Reason Code */
-            reason_code?: string | null;
+            reason_code?: ("cessazione_rapporto" | "sospensione_temporanea" | "errore_inserimento" | "altro") | null;
             /** Status */
             status?: ("attivo" | "non_attivo") | null;
         };
@@ -2966,7 +3011,7 @@ export interface components {
              */
             status: "attivo" | "non_attivo";
             /** Status Reason Code */
-            status_reason_code: string | null;
+            status_reason_code: ("cessazione_rapporto" | "sospensione_temporanea" | "errore_inserimento" | "altro") | null;
             /** Version */
             version: number;
         };
@@ -3000,7 +3045,7 @@ export interface components {
              */
             status: "attivo" | "non_attivo";
             /** Status Reason Code */
-            status_reason_code: string | null;
+            status_reason_code: ("cessazione_rapporto" | "sospensione_temporanea" | "errore_inserimento" | "altro") | null;
             /** Version */
             version: number;
         };
@@ -11343,6 +11388,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OperatoreDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    operatori_account_collega: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                operator_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollegaAccount"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'operatore */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountCollegato"];
                 };
             };
             /** @description Non autenticato */

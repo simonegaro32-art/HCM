@@ -11,8 +11,9 @@ Tutte le tabelle sono tenant-scoped: RLS ENABLE + FORCE e UNA policy con USING e
   alla guida (D6, vero per default). Nessun telefono, codice fiscale o email. Il CODICE (D2) e obbligatorio,
   unico per azienda senza distinzione di maiuscole (`UNIQUE (tenant_id, lower(code))`) e immutabile, come la
   sede principale (i trasferimenti sono intervalli di W-STA-002, non una modifica dell'anagrafica). Stato
-  `attivo` o `non_attivo`: il motivo (codice fisso, mai testo libero) c'e se e solo se `non_attivo`. `version`
-  per l'`If-Match`: la incrementa il trigger a ogni UPDATE (il chiamante non la sceglie).
+  `attivo` o `non_attivo`: il motivo (elenco CHIUSO e PROVVISORIO di 4 codici, mai testo libero: da
+  confermare dal titolare) c'e se e solo se `non_attivo`. `version` per l'`If-Match`: la incrementa il
+  trigger a ogni UPDATE (il chiamante non la sceglie).
 - `operator_qualification`: N:M con `[valid_from, valid_to)` in date (l'estremo finale e ESCLUSO; `valid_to`
   NULL = associazione aperta). Una sola associazione per (operatore, qualifica) in ogni istante: vincolo di
   esclusione (`btree_gist`, 0001) sugli intervalli. Il runtime inserisce solo associazioni APERTE di
@@ -55,7 +56,10 @@ depends_on = None
 
 CONTESTO = "NULLIF(current_setting('hcm.tenant_id', true), '')::uuid"
 CODICE = "^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$"
-MOTIVO = "^[a-z][a-z_]{2,39}$"
+# Elenco CHIUSO e PROVVISORIO dei motivi di "non attivo" (stile API-TBD-01; DoR M05 D5): da confermare dal
+# titolare. Nessun testo libero; cambiarlo e una nuova migrazione.
+MOTIVI = ("cessazione_rapporto", "sospensione_temporanea", "errore_inserimento", "altro")
+MOTIVO = ", ".join(f"'{m}'" for m in MOTIVI)
 TABELLE = ("operator", "operator_qualification", "operator_event")
 INSERT = {
     "operator": "tenant_id, code, first_name, last_name, main_site_id, driving_eligible",
@@ -87,7 +91,7 @@ def upgrade() -> None:
             last_name text NOT NULL CHECK (char_length(last_name) BETWEEN 1 AND 120),
             main_site_id uuid NOT NULL,
             status text NOT NULL DEFAULT 'attivo' CHECK (status IN ('attivo', 'non_attivo')),
-            status_reason_code text CHECK (status_reason_code ~ '{MOTIVO}'),
+            status_reason_code text CHECK (status_reason_code IN ({MOTIVO})),
             driving_eligible boolean NOT NULL DEFAULT true,
             version bigint NOT NULL DEFAULT 1 CHECK (version >= 1),
             created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -216,7 +220,7 @@ def upgrade() -> None:
             ),
             actor_account_id uuid NOT NULL,
             status_after text CHECK (status_after IN ('attivo', 'non_attivo')),
-            reason_code text CHECK (reason_code ~ '{MOTIVO}'),
+            reason_code text CHECK (reason_code IN ({MOTIVO})),
             driving_eligible_after boolean,
             linked_account_id uuid,
             added_qualification_ids uuid[] NOT NULL DEFAULT '{{}}',

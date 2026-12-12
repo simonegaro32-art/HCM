@@ -140,6 +140,7 @@ AZIONI_AUDIT = {
     "operatori_dettaglio": operatori.A_DETTAGLIO,
     "operatori_modifica": operatori.A_MODIFICA,
     "operatori_qualifiche_sostituisci": operatori.A_QUALIFICHE,
+    "operatori_account_collega": operatori.A_ACCOUNT_COLLEGA,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -1750,6 +1751,33 @@ def create_app(
                 conn, attore, sede.site_id, operator_id, dati, versione
             )
         con_etag_numero(response, esito.version)
+        return esito
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/account",
+        response_model=operatori.AccountCollegato,
+        tags=["operatori"],
+        operation_id="operatori_account_collega",
+        responses=ERRORI_OPERATORI,
+    )
+    async def operatori_account_collega(
+        operator_id: uuid.UUID,
+        dati: operatori.CollegaAccount,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> operatori.AccountCollegato:
+        """Collega un account Operatore esistente (`account_id`, ambito esattamente la sede) o ne crea uno
+        (`new_account`, password temporanea mostrata una sola volta) a un operatore SENZA account non
+        disattivato (altrimenti 409). Serve PER-029 e `account.ordinari.gestire`. If-Match = versione."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = operatori_o_503()
+        async with servizio.scrittura(sede.sessione, operatori.A_ACCOUNT_COLLEGA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            esito = await servizio.collega_account(conn, attore, sede.site_id, operator_id, dati, versione)
+        con_etag_numero(response, esito.operator.version)
         return esito
 
     @app.get(

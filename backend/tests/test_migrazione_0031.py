@@ -295,20 +295,22 @@ def test_stato_e_motivo_coerenti(schema: str, app_dsn: str) -> None:
         with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
             c.execute("UPDATE operator SET status = 'non_attivo' WHERE id = %s", (operatore,))
         with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
-            c.execute("UPDATE operator SET status_reason_code = 'ferie' WHERE id = %s", (operatore,))
+            c.execute("UPDATE operator SET status_reason_code = 'altro' WHERE id = %s", (operatore,))
         with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
             c.execute(
-                "UPDATE operator SET status = 'sospeso', status_reason_code = 'ferie' WHERE id = %s",
+                "UPDATE operator SET status = 'sospeso', status_reason_code = 'altro' WHERE id = %s",
                 (operatore,),
             )
-        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():  # motivo non nel formato fisso
-            c.execute(
-                "UPDATE operator SET status = 'non_attivo', status_reason_code = 'Testo libero' "
-                "WHERE id = %s",
-                (operatore,),
-            )
+        # elenco CHIUSO provvisorio: ne un testo libero ne un codice ben formato ma fuori elenco
+        for fuori_elenco in ("Testo libero", "ferie", "ferie_lunghe"):
+            with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+                c.execute(
+                    "UPDATE operator SET status = 'non_attivo', status_reason_code = %s WHERE id = %s",
+                    (fuori_elenco, operatore),
+                )
         c.execute(
-            "UPDATE operator SET status = 'non_attivo', status_reason_code = 'ferie' WHERE id = %s",
+            "UPDATE operator SET status = 'non_attivo', status_reason_code = 'cessazione_rapporto' "
+            "WHERE id = %s",
             (operatore,),
         )
         c.execute(
@@ -400,7 +402,7 @@ def test_registro_eventi_di_sola_aggiunta_per_chiunque_e_contenuto_coerente(
     with come(app_dsn, a.id) as c:
         evento(c, "creato", "attivo", None, True)
         evento(c, "anagrafica_modificata")
-        evento(c, "stato_cambiato", "non_attivo", "ferie")
+        evento(c, "stato_cambiato", "non_attivo", "sospensione_temporanea")
         evento(c, "stato_cambiato", "attivo")
         evento(c, "guida_modificata", guida=False)
         evento(c, "account_collegato", collegato=d)
@@ -410,7 +412,8 @@ def test_registro_eventi_di_sola_aggiunta_per_chiunque_e_contenuto_coerente(
         {"azione": "creato"},  # senza stato e guida
         {"azione": "creato", "stato": "non_attivo", "guida": True},
         {"azione": "stato_cambiato", "stato": "non_attivo"},  # senza motivo
-        {"azione": "stato_cambiato", "stato": "attivo", "motivo": "ferie"},  # motivo con attivo
+        {"azione": "stato_cambiato", "stato": "attivo", "motivo": "altro"},  # motivo con attivo
+        {"azione": "stato_cambiato", "stato": "non_attivo", "motivo": "ferie"},  # motivo fuori elenco
         {"azione": "guida_modificata"},
         {"azione": "account_collegato"},
         {"azione": "anagrafica_modificata", "stato": "attivo"},  # nessun contenuto ammesso
@@ -462,9 +465,33 @@ def test_account_operator_id_solo_operatore_uno_attivo_collegamento_immutabile(
         ).fetchall() == [(o2,)]
         c.execute("UPDATE account SET operator_id = %s WHERE id = %s", (altro, o3))
         c.commit()
-    # il runtime non scrive quanto non gli e concesso: le altre colonne dell'account restano come prima
+    # privilegi sulla colonna: il runtime scrive `operator_id` (INSERT e UPDATE, per collegare); gli altri
+    # ruoli (manutenzione, retention, piattaforma) non hanno alcun privilegio su quella colonna
+    with psycopg.connect(schema) as c:
+        for priv in ("INSERT", "UPDATE"):
+            assert c.execute(
+                "SELECT has_column_privilege('hcm_runtime', 'account', 'operator_id', %s)", (priv,)
+            ).fetchone() == (True,), priv
+        for ruolo in ALTRI_RUOLI:
+            for priv in ("SELECT", "INSERT", "UPDATE", "REFERENCES"):
+                assert c.execute(
+                    "SELECT has_column_privilege(%s, 'account', 'operator_id', %s)", (ruolo, priv)
+                ).fetchone() == (False,), (ruolo, priv)
+    # il runtime stesso (non solo il proprietario) non cambia ne toglie un collegamento gia impostato
     with come(app_dsn, a.id) as c:
         assert c.execute("SELECT operator_id FROM account WHERE id = %s", (o3,)).fetchone() == (altro,)
+        for nuovo in (operatore, None):
+            with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+                c.execute("UPDATE account SET operator_id = %s WHERE id = %s", (nuovo, o3))
+        assert c.execute("SELECT operator_id FROM account WHERE id = %s", (o3,)).fetchone() == (altro,)
+    # NULL -> valore con il ruolo applicativo riesce (e una sola volta)
+    libero = inserisci(schema, a, "operatore", [a.s1])
+    terzo = inserisci_operatore(app_dsn, a.id, a.s1, "M003")
+    with come(app_dsn, a.id) as c:
+        c.execute("UPDATE account SET operator_id = %s WHERE id = %s", (terzo, libero))
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute("UPDATE account SET operator_id = %s WHERE id = %s", (altro, libero))
+        c.commit()
 
 
 def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, app_dsn: str) -> None:

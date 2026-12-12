@@ -33,6 +33,7 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators",  # GET e POST (W-STA-001)
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}",  # GET e PATCH
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/qualifications",  # PUT
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/account",  # POST
 )
 
 
@@ -120,6 +121,7 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/operators/{{operator_id}}", "GET"),
         (f"{base}/operators/{{operator_id}}", "PATCH"),
         (f"{base}/operators/{{operator_id}}/qualifications", "PUT"),
+        (f"{base}/operators/{{operator_id}}/account", "POST"),
     }
     assert difetti(app) == []
 

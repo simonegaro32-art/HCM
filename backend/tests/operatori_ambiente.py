@@ -53,7 +53,7 @@ def inserisci_operatore(
         ).fetchone()
         if stato != "attivo":
             c.execute(
-                "UPDATE operator SET status = %s, status_reason_code = 'motivo_prova' WHERE id = %s",
+                "UPDATE operator SET status = %s, status_reason_code = 'altro' WHERE id = %s",
                 (stato, riga[0]),
             )
     return uuid.UUID(str(riga[0]))

@@ -18,14 +18,16 @@ Regole:
   IMMUTABILE (campo `code` in PATCH = 422). Duplicato: 409 uniforme, mai col codice o col nome in risposta.
   Nessuna scelta automatica fra omonimi: due persone con lo stesso nome sono due operatori; la creazione
   SEGNALA gli omonimi della stessa sede (`homonym_operator_ids`, solo UUID) e non li unisce mai.
-- Account (D1): l'operatore puo non avere account. Alla creazione si collega un account Operatore ESISTENTE
-  dell'azienda (non disattivato, non gia collegato, con ambito dell'attore) oppure se ne CREA uno nella
-  STESSA transazione con `ServizioAccount.crea_in` (stesse regole, stesso audit, password temporanea DEC-53
-  mostrata una sola volta). Il collegamento si fa solo alla creazione e non si cambia (trigger). Creare
-  l'account richiede anche la gestione degli account ordinari (`account.ordinari.gestire`).
-- Stato: `attivo` o `non_attivo` con motivo (codice fisso). `non_attivo` non cancella nulla ne cambia le
-  visite (M06); l'operatore non attivo non e proponibile. Abilitazione alla guida (D6): vera per default, la
-  modifica resta nello storico.
+- Account (D1): l'operatore puo non avere account. Si collega un account Operatore ESISTENTE dell'azienda
+  (non disattivato, non gia collegato, con ambito ESATTAMENTE la sede dell'operatore) oppure se ne CREA uno
+  nella STESSA transazione con `ServizioAccount.crea_in` (stesse regole, stesso audit, password temporanea
+  DEC-53 mostrata una sola volta). Lo si fa alla creazione o con `POST .../operators/{id}/account` (solo se
+  l'operatore non ha un account non disattivato). Il collegamento di un account non si cambia (trigger).
+  Serve anche `account.ordinari.gestire`. Residuo W-STA-002: `account.modifica` puo cambiare l'ambito di un
+  account GIA collegato.
+- Stato: `attivo` o `non_attivo` con motivo (elenco CHIUSO e PROVVISORIO di 4 codici, da confermare dal
+  titolare). `non_attivo` non cancella nulla ne cambia le visite (M06); l'operatore non attivo non e
+  proponibile. Abilitazione alla guida (D6): vera per default, la modifica resta nello storico.
 - Qualifiche: `PUT .../qualifications` SOSTITUISCE l'insieme (idempotente). Le associazioni tolte si CHIUDONO
   (`valid_to` = oggi della sede, escluso), mai si cancellano: lo storico resta. Una qualifica DISATTIVATA non
   si assegna (422 `qualifica_non_disponibile`, stesso codice per inesistente, disattivata e di un'altra
@@ -33,8 +35,9 @@ Regole:
   trigger.
 - Scritture: `If-Match` = `version` dell'operatore (diversa 412, assente 428); riga bloccata con
   `FOR UPDATE`; nessuna modifica effettiva = nessuna scrittura, nessun evento, nessun incremento di versione.
-- Idoneita: la funzione pura `idoneita` e l'oracolo; `GET .../operators?service_id=` la applica alla
-  revisione CORRENTE della prestazione (operatore attivo che copre almeno un ruolo richiesto alla data `on`).
+- Idoneita: la funzione pura `idoneita` e l'oracolo; `GET .../operators?service_id=` ne applica la regola
+  IN SQL (nessun costo per gli scartati) alla revisione CORRENTE di una prestazione ATTIVA (operatore attivo
+  che copre almeno un ruolo richiesto alla data `on`); una prestazione disattivata e come inesistente (404).
 
 Dati personali: nome e cognome compaiono SOLO nelle risposte della rotta e nella tabella `operator`. Mai in
 audit (codici fissi, UUID, chiave di permesso), `operator_event` (codici e UUID), log, outbox o messaggi
@@ -48,7 +51,7 @@ import zoneinfo
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import date, datetime
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import bindparam, text
@@ -56,7 +59,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, idoneita, permessi, sedi
+from hcm_backend import account, audit, contesto, identita, permessi, sedi
 from hcm_backend.account import AccountPubblico
 from hcm_backend.cataloghi import CODICE, testo_pulito
 from hcm_backend.realtime import Sessione
@@ -67,7 +70,7 @@ A_DETTAGLIO = "operatori.dettaglio"
 A_CREA = "operatori.crea"
 A_MODIFICA = "operatori.modifica"
 A_QUALIFICHE = "operatori.qualifiche_sostituisci"
-A_ACCOUNT_COLLEGA = "operatori.account_collega"
+A_ACCOUNT_COLLEGA = "operatori.account_collega"  # evento di audit e azione di `POST S/operators/{id}/account`
 TIPO = "operator"
 
 M_NON_TROVATO = "operatore_non_disponibile"
@@ -75,16 +78,18 @@ M_CODICE_ESISTENTE = "codice_operatore_esistente"
 M_ACCOUNT_NON_TROVATO = "account_non_disponibile"
 M_ACCOUNT_NON_COLLEGABILE = "account_non_collegabile"
 M_ACCOUNT_GIA_COLLEGATO = "account_gia_collegato"
+M_OPERATORE_CON_ACCOUNT = "operatore_con_account"
 M_QUALIFICA = "qualifica_non_disponibile"  # stesso codice dei cataloghi
 M_PRESTAZIONE = "prestazione_non_disponibile"
 
 LIMITE_PAGINA = 100
-LOTTO = 100  # righe lette per volta quando si filtra per idoneita
 MAX_QUALIFICHE = 50
 EVENTI_MASSIMI = 200
-_CODICE_MOTIVO = r"^[a-z][a-z_]{2,39}$"
 _UUIDS = ARRAY(UUID(as_uuid=True))
 Stato = Literal["attivo", "non_attivo"]
+# Elenco CHIUSO e PROVVISORIO dei motivi di "non attivo" (stile API-TBD-01; DoR M05 D5): da CONFERMARE dal
+# titolare. Nessun testo libero; lo impone anche il CHECK della migrazione 0031.
+MotivoNonAttivo = Literal["cessazione_rapporto", "sospensione_temporanea", "errore_inserimento", "altro"]
 
 # --- Modelli di ingresso -----------------------------------------------------------------------------
 
@@ -123,6 +128,22 @@ class CreaOperatore(BaseModel):
         return self
 
 
+class CollegaAccount(BaseModel):
+    """Corpo di `POST S/operators/{id}/account`: ESATTAMENTE uno fra `account_id` (collega un account
+    Operatore esistente) e `new_account` (lo crea con password temporanea)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: uuid.UUID | None = None
+    new_account: NuovoAccountOperatore | None = None
+
+    @model_validator(mode="after")
+    def _uno_solo(self) -> CollegaAccount:
+        if (self.account_id is None) == (self.new_account is None):
+            raise ValueError("account esistente o nuovo: uno solo")
+        return self
+
+
 class ModificaOperatore(BaseModel):
     """Corpo di `PATCH S/operators/{id}`: nome, cognome, guida e/o stato. Il codice e la sede principale non
     cambiano (campo ignoto: 422). Il motivo serve (e solo) per `non_attivo`. Almeno un campo."""
@@ -133,7 +154,7 @@ class ModificaOperatore(BaseModel):
     last_name: str | None = Field(default=None, min_length=1, max_length=120)
     driving_eligible: bool | None = None
     status: Stato | None = None
-    reason_code: Annotated[str, Field(pattern=_CODICE_MOTIVO)] | None = None
+    reason_code: MotivoNonAttivo | None = None
 
     @field_validator("first_name", "last_name")
     @classmethod
@@ -186,7 +207,7 @@ class OperatorePubblico(BaseModel):
     last_name: str
     main_site_id: uuid.UUID
     status: Stato
-    status_reason_code: str | None
+    status_reason_code: MotivoNonAttivo | None
     driving_eligible: bool
     account_id: uuid.UUID | None
     qualifications: list[QualificaAssegnata]
@@ -207,7 +228,7 @@ class EventoOperatore(BaseModel):
     actor_account_id: uuid.UUID
     created_at: datetime
     status_after: Stato | None = None
-    reason_code: str | None = None
+    reason_code: MotivoNonAttivo | None = None
     driving_eligible_after: bool | None = None
     linked_account_id: uuid.UUID | None = None
     added_qualification_ids: list[uuid.UUID] = []
@@ -236,6 +257,16 @@ class OperatoreCreato(BaseModel):
     temp_expires_at: datetime | None = None
 
 
+class AccountCollegato(BaseModel):
+    """Esito di `POST S/operators/{id}/account`: `account` e `password_temporanea` solo se l'account e stato
+    creato qui (la password si mostra UNA volta, mai in log o audit)."""
+
+    operator: OperatorePubblico
+    account: AccountPubblico | None = None
+    password_temporanea: str | None = None
+    temp_expires_at: datetime | None = None
+
+
 # --- Accesso ai dati ---------------------------------------------------------------------------------
 
 _COLONNE = (
@@ -259,8 +290,16 @@ _ELENCO = text(
     "AND (CAST(:qualifica AS uuid) IS NULL OR EXISTS (SELECT 1 FROM operator_qualification q "
     "WHERE q.tenant_id = o.tenant_id AND q.operator_id = o.id "
     "AND q.qualification_id = CAST(:qualifica AS uuid) AND q.valid_to IS NULL)) "
+    # idoneita (CA-STA-001-01): operatore attivo con una qualifica richiesta ATTIVA al giorno (estremo finale
+    # escluso); senza requisiti di qualifica nessun vincolo. Filtro in SQL: il costo non dipende dal numero
+    # di operatori scartati e la pagina e di `limite` + 1 righe.
+    "AND (CAST(:giorno AS date) IS NULL OR (o.status = 'attivo' AND (CAST(:richieste AS uuid[]) IS NULL "
+    "OR EXISTS (SELECT 1 FROM operator_qualification g WHERE g.tenant_id = o.tenant_id "
+    "AND g.operator_id = o.id AND g.qualification_id = ANY(CAST(:richieste AS uuid[])) "
+    "AND g.valid_from <= CAST(:giorno AS date) "
+    "AND (g.valid_to IS NULL OR CAST(:giorno AS date) < g.valid_to))))) "
     "AND (CAST(:cursore AS uuid) IS NULL OR o.id > CAST(:cursore AS uuid)) ORDER BY o.id LIMIT :limite"
-)
+).bindparams(bindparam("richieste", type_=_UUIDS))
 _SEDE = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
 _APERTE = text(
     "SELECT oq.operator_id, oq.qualification_id, q.code, q.label, oq.valid_from "
@@ -268,10 +307,6 @@ _APERTE = text(
     "ON q.tenant_id = oq.tenant_id AND q.id = oq.qualification_id "
     "WHERE oq.tenant_id = :t AND oq.operator_id = ANY(:ids) AND oq.valid_to IS NULL "
     "ORDER BY lower(q.code), q.id"
-).bindparams(bindparam("ids", type_=_UUIDS))
-_TUTTE = text(
-    "SELECT operator_id, qualification_id, valid_from, valid_to FROM operator_qualification "
-    "WHERE tenant_id = :t AND operator_id = ANY(:ids)"
 ).bindparams(bindparam("ids", type_=_UUIDS))
 _ATTIVE = text(
     "SELECT id FROM qualification WHERE tenant_id = :t AND id = ANY(:ids) AND active ORDER BY id FOR SHARE"
@@ -282,7 +317,8 @@ _REQUISITI = text(
     "AND r.service_revision_id = s.current_revision_id "
     "WHERE s.tenant_id = :t AND s.id = :sid"
 )
-_PRESTAZIONE = text("SELECT 1 FROM service_catalog WHERE tenant_id = :t AND id = :sid")
+# una prestazione DISATTIVATA non si propone (scelta provvisoria): per l'idoneita e come inesistente
+_PRESTAZIONE = text("SELECT 1 FROM service_catalog WHERE tenant_id = :t AND id = :sid AND active")
 _OMONIMI = text(
     "SELECT id FROM operator WHERE tenant_id = :t AND main_site_id = :s "
     "AND lower(first_name) = lower(:f) AND lower(last_name) = lower(:l) ORDER BY id"
@@ -370,20 +406,6 @@ async def _aperte(
     return trovate
 
 
-async def _profili(
-    conn: AsyncConnection, tenant: uuid.UUID, righe: list[Any]
-) -> dict[uuid.UUID, idoneita.ProfiloOperatore]:
-    """Profili per la funzione pura: stato e TUTTE le associazioni (anche chiuse), per una data."""
-    per_operatore: dict[uuid.UUID, list[idoneita.QualificaOperatore]] = {}
-    if righe:
-        for r in await conn.execute(_TUTTE, {"t": tenant, "ids": [x[0] for x in righe]}):
-            per_operatore.setdefault(r[0], []).append(idoneita.QualificaOperatore(r[1], r[2], r[3]))
-    return {
-        x[0]: idoneita.ProfiloOperatore(x[0], x[5] == "attivo", tuple(per_operatore.get(x[0], ())))
-        for x in righe
-    }
-
-
 # --- Servizio ----------------------------------------------------------------------------------------
 
 
@@ -412,6 +434,12 @@ class ServizioOperatori:
     def _consentito(attore: identita.Attore, sede: uuid.UUID) -> None:
         if not permessi.consentito(attore, CH_OPERATORI, sede):
             raise account.NonConsentito("permesso_negato", None, {sede}, CH_OPERATORI)
+
+    @staticmethod
+    def _consentito_account(attore: identita.Attore, sede: uuid.UUID) -> None:
+        """Creare o collegare un account richiede ANCHE `account.ordinari.gestire` (deny per sede inclusi)."""
+        if not permessi.consentito(attore, permessi.CH_ORDINARI, sede):
+            raise account.NonConsentito("permesso_negato", None, {sede}, permessi.CH_ORDINARI)
 
     async def _oggi(self, conn: AsyncConnection, attore: identita.Attore, sede: uuid.UUID) -> date:
         """Il giorno di oggi nel fuso della sede (le qualifiche valgono per giorni locali)."""
@@ -509,44 +537,33 @@ class ServizioOperatori:
         ):
             attore = await sedi.verifica_in(conn, sede, self.orologio())
             self._consentito(attore, sede.site_id)
-            requisiti: list[idoneita.RuoloRichiesto] | None = None
-            data = giorno
+            richieste: list[uuid.UUID] | None = None
+            data: date | None = None
             if prestazione is not None:
                 if (
                     await conn.execute(_PRESTAZIONE, {"t": attore.tenant_id, "sid": prestazione})
-                ).first() is None:
+                ).first() is None:  # inesistente, disattivata o di un'altra azienda: lo stesso 404
                     raise account.NonTrovato(M_PRESTAZIONE, None, {sede.site_id}, CH_OPERATORI)
-                requisiti = [
-                    idoneita.RuoloRichiesto(r[0], int(r[1]))
-                    for r in await conn.execute(_REQUISITI, {"t": attore.tenant_id, "sid": prestazione})
-                ]
-                data = data or await self._oggi(conn, attore, sede.site_id)
-            raccolte: list[Any] = []
-            corrente = cursore
-            while len(raccolte) <= limite:
-                letti = (
-                    await conn.execute(
-                        _ELENCO,
-                        {
-                            "t": attore.tenant_id,
-                            "s": sede.site_id,
-                            "stato": stato,
-                            "qualifica": qualifica,
-                            "cursore": corrente,
-                            "limite": LOTTO,
-                        },
-                    )
+                requisiti = (
+                    await conn.execute(_REQUISITI, {"t": attore.tenant_id, "sid": prestazione})
                 ).all()
-                if requisiti is not None and data is not None:
-                    profili = await _profili(conn, attore.tenant_id, list(letti))
-                    raccolte.extend(
-                        r for r in letti if idoneita.idoneo_alla_prestazione(profili[r[0]], requisiti, data)
-                    )
-                else:
-                    raccolte.extend(letti)
-                if len(letti) < LOTTO:
-                    break
-                corrente = letti[-1][0]
+                richieste = sorted({r[0] for r in requisiti if int(r[1]) > 0}, key=lambda u: u.int)
+                data = giorno or await self._oggi(conn, attore, sede.site_id)
+            raccolte = (
+                await conn.execute(
+                    _ELENCO,
+                    {
+                        "t": attore.tenant_id,
+                        "s": sede.site_id,
+                        "stato": stato,
+                        "qualifica": qualifica,
+                        "giorno": data,
+                        "richieste": richieste or None,
+                        "cursore": cursore,
+                        "limite": limite + 1,
+                    },
+                )
+            ).all()
             pagina = raccolte[:limite]
             qualifiche = await _aperte(conn, attore.tenant_id, [r[0] for r in pagina])
             adesso = self.orologio()
@@ -580,6 +597,10 @@ class ServizioOperatori:
         """`POST S/operators`: operatore e, se richiesto, collegamento o creazione dell'account NELLA STESSA
         transazione: se una parte fallisce non resta nulla."""
         self._consentito(attore, sede)
+        if dati.account_id is not None or dati.new_account is not None:
+            self._consentito_account(
+                attore, sede
+            )  # PER-029 e account.ordinari.gestire, prima di ogni lettura
         omonimi = [
             r[0]
             for r in await conn.execute(
@@ -609,23 +630,9 @@ class ServizioOperatori:
             raise
         await self._scrivi_evento(conn, attore, nuovo, "creato", stato="attivo", guida=dati.driving_eligible)
         await self._audit(conn, attore, A_CREA, nuovo, sede)
-        creato: account.CreazioneAccount | None = None
-        collegato: uuid.UUID | None = None
-        if dati.new_account is not None:
-            nome = dati.new_account.display_name or f"{dati.first_name} {dati.last_name}"[:120]
-            richiesta = account.CreaAccount(
-                username=dati.new_account.username,
-                display_name=nome,
-                role_code="operatore",
-                site_ids=[sede],
-            )
-            creato = await self.account.crea_in(
-                conn, self.account.limita_gestione(attore), richiesta, operator_id=nuovo
-            )
-            collegato = creato.account.id
-        elif dati.account_id is not None:
-            await self._collega(conn, attore, sede, nuovo, dati.account_id)
-            collegato = dati.account_id
+        creato, collegato = await self._account(
+            conn, attore, sede, nuovo, dati.first_name, dati.last_name, dati.account_id, dati.new_account
+        )
         if collegato is not None:
             await self._scrivi_evento(conn, attore, nuovo, "account_collegato", collegato=collegato)
             await self._audit(conn, attore, A_ACCOUNT_COLLEGA, nuovo, sede, collegato)
@@ -633,6 +640,77 @@ class ServizioOperatori:
         return OperatoreCreato(
             operator=_operatore(riga, []),
             homonym_operator_ids=omonimi,
+            account=None if creato is None else creato.account,
+            password_temporanea=None if creato is None else creato.password_temporanea,
+            temp_expires_at=None if creato is None else creato.temp_expires_at,
+        )
+
+    async def _account(
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        sede: uuid.UUID,
+        operatore: uuid.UUID,
+        nome: str,
+        cognome: str,
+        esistente: uuid.UUID | None,
+        nuovo: NuovoAccountOperatore | None,
+    ) -> tuple[account.CreazioneAccount | None, uuid.UUID | None]:
+        """Collega un account esistente o ne crea uno (ambito = la sede del percorso), nella transazione del
+        chiamante. `display_name` di default = nome e cognome (residuo: anonimizzazione, TBD-11/12)."""
+        if nuovo is not None:
+            richiesta = account.CreaAccount(
+                username=nuovo.username,
+                display_name=nuovo.display_name or f"{nome} {cognome}"[:120],
+                role_code="operatore",
+                site_ids=[sede],
+            )
+            creato = await self.account.crea_in(
+                conn, self.account.limita_gestione(attore), richiesta, operator_id=operatore
+            )
+            return creato, creato.account.id
+        if esistente is not None:
+            await self._collega(conn, attore, sede, operatore, esistente)
+            return None, esistente
+        return None, None
+
+    async def collega_account(
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        sede: uuid.UUID,
+        operatore: uuid.UUID,
+        dati: CollegaAccount,
+        versione: int,
+    ) -> AccountCollegato:
+        """`POST S/operators/{id}/account`: collega (o crea) l'account di un operatore che NON ne ha uno non
+        disattivato. Serve PER-029 e `account.ordinari.gestire`. `If-Match` = versione dell'operatore; riga
+        bloccata, quindi due richieste concorrenti si serializzano (la seconda trova l'account: 409)."""
+        self._consentito(attore, sede)
+        self._consentito_account(attore, sede)
+        attuale = await self._riga(conn, attore, sede, operatore, True)
+        if int(attuale[8]) != versione:
+            raise account.VersioneDiversa("versione_diversa", operatore, {sede}, CH_OPERATORI)
+        if attuale[9] is not None:  # l'account non disattivato c'e gia
+            raise account.ConflittoRisorsa(M_OPERATORE_CON_ACCOUNT, operatore, {sede}, CH_OPERATORI)
+        creato, collegato = await self._account(
+            conn, attore, sede, operatore, str(attuale[2]), str(attuale[3]), dati.account_id, dati.new_account
+        )
+        # la versione dell'operatore avanza (If-Match e trigger): un UPDATE senza cambio di valori
+        await conn.execute(
+            text("UPDATE operator SET first_name = first_name WHERE tenant_id = :t AND id = :i"),
+            {"t": attore.tenant_id, "i": operatore},
+        )
+        if collegato is None:  # irraggiungibile: il modello impone uno dei due
+            raise account.RichiestaNonValida(
+                M_ACCOUNT_NON_COLLEGABILE, None, {sede}, CH_OPERATORI, "account_id"
+            )
+        await self._scrivi_evento(conn, attore, operatore, "account_collegato", collegato=collegato)
+        await self._audit(conn, attore, A_ACCOUNT_COLLEGA, operatore, sede, collegato)
+        riga = await self._riga(conn, attore, sede, operatore, False)
+        qualifiche = await _aperte(conn, attore.tenant_id, [operatore])
+        return AccountCollegato(
+            operator=_operatore(riga, qualifiche.get(operatore, [])),
             account=None if creato is None else creato.account,
             password_temporanea=None if creato is None else creato.password_temporanea,
             temp_expires_at=None if creato is None else creato.temp_expires_at,
@@ -662,7 +740,9 @@ class ServizioOperatori:
             scope_bersaglio=sedi_conto,
         ) or not all(permessi.consentito(attore, permessi.CH_ORDINARI, s) for s in sedi_conto):
             raise account.NonConsentito("ambito_insufficiente", conto, {sede}, CH_OPERATORI)
-        if riga[0] != identita.OPERATORE or riga[1] == "disattivato":
+        # ruolo Operatore, non disattivato e con ambito ESATTAMENTE la sede dell'operatore (la sede del
+        # percorso): un account con piu sedi o con un'altra sede non si collega (residuo W-STA-002)
+        if riga[0] != identita.OPERATORE or riga[1] == "disattivato" or sedi_conto != {sede}:
             raise account.RichiestaNonValida(
                 M_ACCOUNT_NON_COLLEGABILE, conto, {sede}, CH_OPERATORI, "account_id"
             )
@@ -680,7 +760,12 @@ class ServizioOperatori:
                 },
             )
         except IntegrityError as exc:
-            if getattr(exc.orig, "sqlstate", None) == "23505":
+            sqlstate = getattr(exc.orig, "sqlstate", None)
+            vincolo = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+            if sqlstate == "23505":  # l'operatore ha gia un account non disattivato (concorrenza)
+                raise account.ConflittoRisorsa(M_OPERATORE_CON_ACCOUNT, conto, {sede}, CH_OPERATORI) from exc
+            if sqlstate == "23514" and vincolo is None:
+                # trigger: l'account e stato collegato nel frattempo e il collegamento non si cambia
                 raise account.ConflittoRisorsa(M_ACCOUNT_GIA_COLLEGATO, conto, {sede}, CH_OPERATORI) from exc
             raise
 
@@ -787,7 +872,11 @@ class ServizioOperatori:
                     )
             except IntegrityError as exc:
                 sqlstate = getattr(exc.orig, "sqlstate", None)
-                if sqlstate == "23514":  # seconda barriera: qualifica disattivata nel frattempo
+                vincolo = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+                if sqlstate == "23514" and vincolo == "operator_qualification_intervallo":
+                    # chiusura prima dell'apertura (orologio o fuso cambiati): conflitto di stato, non un 422
+                    raise account.TransizioneNonValida("stato_cambiato", operatore, {sede}) from exc
+                if sqlstate == "23514" and vincolo is None:  # trigger, seconda barriera: qualifica non attiva
                     raise account.RichiestaNonValida(
                         M_QUALIFICA, operatore, {sede}, CH_OPERATORI, "qualification_ids"
                     ) from exc
