@@ -21,9 +21,12 @@ Tutte le tabelle sono tenant-scoped: RLS ENABLE + FORCE e UNA policy con USING e
   W-VEH-002; il rientro con preparazione arriva con W-VEH-007). Le indisponibilita POSSONO sovrapporsi fra
   loro e NON entrano in alcun vincolo di esclusione (HCM-07:184: le indisponibilita reali non sono impegni).
   Invarianti per trigger, come le assegnazioni della 0032: all'INSERT l'inizio non precede `now()` di piu di
-  5 minuti (nessuna indisponibilita retroattiva: il passato non si riscrive) e la riga nasce attiva; poi solo
-  fine anticipata (la fine scende, mai sotto `now()` ne fino all'inizio) o annullamento (solo prima
-  dell'inizio); una riga terminata o annullata non si tocca piu. Nessun DELETE: lo storico resta.
+  5 minuti (nessuna indisponibilita retroattiva: il passato non si riscrive) e la riga nasce attiva; poi,
+  finche non e annullata ne conclusa, solo fine anticipata (anche ripetuta: la fine scende, mai sotto
+  `now()`) o annullamento (solo prima dell'inizio, anche dopo un accorciamento); gli istanti di fine
+  anticipata e annullamento li fissa il trigger con `now()`. Una riga annullata o conclusa non si tocca piu.
+  Nessun DELETE: lo storico resta. L'evento che cita un blocco cita un blocco DELLO STESSO veicolo (FK
+  composta con `vehicle_id`).
 - `vehicle_event`: registro di SOLA AGGIUNTA (UPDATE, DELETE e TRUNCATE rifiutati per chiunque, SQLSTATE
   55000) con SOLI codici e UUID: mai codice o targa del veicolo (le targhe non entrano in storico, audit, log,
   outbox ne errori; DoR M05 §1.2 punto 9). Il contenuto dei campi e coerente con l'azione (CHECK).
@@ -140,9 +143,8 @@ def upgrade() -> None:
                 CHECK ((ended_early_at IS NULL) = (ended_early_by IS NULL)),
             CONSTRAINT vehicle_unavailability_annullamento_coerente
                 CHECK ((cancelled_at IS NULL) = (cancelled_by IS NULL)),
-            CONSTRAINT vehicle_unavailability_un_esito
-                CHECK (ended_early_at IS NULL OR cancelled_at IS NULL),
             CONSTRAINT vehicle_unavailability_tenant_id_id_key UNIQUE (tenant_id, id),
+            CONSTRAINT vehicle_unavailability_tenant_vehicle_id_key UNIQUE (tenant_id, vehicle_id, id),
             CONSTRAINT vehicle_unavailability_vehicle_fk FOREIGN KEY (tenant_id, vehicle_id)
                 REFERENCES vehicle (tenant_id, id),
             CONSTRAINT vehicle_unavailability_created_by_fk FOREIGN KEY (tenant_id, created_by)
@@ -176,8 +178,10 @@ def upgrade() -> None:
                 END IF;
                 RETURN NEW;
             END IF;
-            IF OLD.ended_early_at IS NOT NULL OR OLD.cancelled_at IS NOT NULL THEN
-                RAISE EXCEPTION 'vehicle_unavailability: indisponibilita gia terminata o annullata'
+            -- UPDATE: solo su una riga non annullata e non ancora conclusa
+            IF OLD.cancelled_at IS NOT NULL
+               OR (NOT upper_inf(OLD.period) AND upper(OLD.period) <= now()) THEN
+                RAISE EXCEPTION 'vehicle_unavailability: indisponibilita annullata o gia conclusa'
                     USING ERRCODE = '23514';
             END IF;
             IF (NEW.id, NEW.tenant_id, NEW.vehicle_id, NEW.reason_code, NEW.source, NEW.created_by,
@@ -189,20 +193,25 @@ def upgrade() -> None:
                     USING ERRCODE = '23514';
             END IF;
             IF NEW.cancelled_at IS NOT NULL THEN
-                -- annullamento: solo prima dell'inizio, periodo invariato
-                IF NEW.ended_early_at IS NOT NULL OR NEW.period IS DISTINCT FROM OLD.period
+                -- annullamento: solo prima dell'inizio, periodo e fine anticipata invariati
+                IF NEW.period IS DISTINCT FROM OLD.period
+                   OR (NEW.ended_early_at, NEW.ended_early_by) IS DISTINCT FROM
+                      (OLD.ended_early_at, OLD.ended_early_by)
                    OR now() >= lower(OLD.period) THEN
                     RAISE EXCEPTION 'vehicle_unavailability: l''annullamento e ammesso solo prima '
                         'dell''inizio' USING ERRCODE = '23514';
                 END IF;
+                NEW.cancelled_at := now();  -- l'istante lo fissa il database, non il chiamante
             ELSIF NEW.ended_early_at IS NOT NULL THEN
-                -- fine anticipata: la fine scende (o diventa finita), mai sotto l'istante corrente
+                -- fine anticipata (anche ripetuta): la fine scende o diventa finita, mai sotto l'istante
+                -- corrente
                 IF upper_inf(NEW.period)
                    OR NOT (upper_inf(OLD.period) OR upper(NEW.period) < upper(OLD.period))
                    OR upper(NEW.period) < now() THEN
                     RAISE EXCEPTION 'vehicle_unavailability: la fine puo solo anticipare e non scendere '
                         'sotto l''istante corrente' USING ERRCODE = '23514';
                 END IF;
+                NEW.ended_early_at := now();
             ELSE
                 RAISE EXCEPTION 'vehicle_unavailability: solo fine anticipata o annullamento'
                     USING ERRCODE = '23514';
@@ -245,8 +254,8 @@ def upgrade() -> None:
                 REFERENCES vehicle (tenant_id, id),
             CONSTRAINT vehicle_event_actor_fk FOREIGN KEY (tenant_id, actor_account_id)
                 REFERENCES account (tenant_id, id),
-            CONSTRAINT vehicle_event_unavailability_fk FOREIGN KEY (tenant_id, unavailability_id)
-                REFERENCES vehicle_unavailability (tenant_id, id)
+            CONSTRAINT vehicle_event_unavailability_fk FOREIGN KEY (tenant_id, vehicle_id, unavailability_id)
+                REFERENCES vehicle_unavailability (tenant_id, vehicle_id, id)
         )
         """
     )

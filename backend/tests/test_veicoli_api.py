@@ -25,7 +25,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from hcm_backend import migrate, veicoli
+from hcm_backend import migrate, sedi, veicoli
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 from tests.account_ambiente import T0, Azienda, azienda_nuova
@@ -300,11 +300,15 @@ def test_ciclo_di_vita_delle_indisponibilita(amb: Amb, az: Azienda) -> None:
     r = termina(amb, az, h, az.s1, v, futura["id"], T0 + 2 * GIORNO)
     assert r.status_code == 200 and r.json()["state"] == "programmata" and r.json()["ended_early"] is True
     assert datetime.fromisoformat(r.json()["ends_at"]) == T0 + 2 * GIORNO
+    r = termina(amb, az, h, az.s1, v, futura["id"], T0 + 36 * ORA)  # si puo accorciare ancora
+    assert r.status_code == 200 and datetime.fromisoformat(r.json()["ends_at"]) == T0 + 36 * ORA
+    assert termina(amb, az, h, az.s1, v, futura["id"], T0 + 2 * GIORNO).status_code == 422  # mai allungare
     seconda = blocca(
         amb, az, h, az.s1, v, "preparazione", starts_at=T0 + 5 * GIORNO, ends_at=T0 + 6 * GIORNO
     ).json()
     assert termina(amb, az, h, az.s1, v, seconda["id"], T0 + 7 * GIORNO).status_code == 422  # oltre la fine
-    r = termina(amb, az, h, az.s1, v, seconda["id"])
+    assert termina(amb, az, h, az.s1, v, seconda["id"], T0 + 132 * ORA).status_code == 200  # accorciata...
+    r = termina(amb, az, h, az.s1, v, seconda["id"])  # ...e poi annullata, prima dell'inizio
     assert r.status_code == 200 and r.json()["state"] == "annullata"
     assert disponibili(amb, az, h, T0 + 5 * GIORNO, T0 + 6 * GIORNO) == {v: True}
     assert termina(amb, az, h, az.s1, v, seconda["id"]).status_code == 409
@@ -327,7 +331,8 @@ def test_ciclo_di_vita_delle_indisponibilita(amb: Amb, az: Azienda) -> None:
     assert [b["id"] for b in dettaglio["unavailability"]] == [futura["id"]]
     assert [e["action"] for e in dettaglio["events"]] == [
         "creato", "indisponibilita_registrata", "indisponibilita_terminata", "indisponibilita_registrata",
-        "indisponibilita_terminata", "indisponibilita_registrata", "indisponibilita_annullata",
+        "indisponibilita_terminata", "indisponibilita_terminata", "indisponibilita_registrata",
+        "indisponibilita_terminata", "indisponibilita_annullata",
     ]  # fmt: skip
     assert dettaglio["version"] == 1  # le indisponibilita non toccano la versione dell'anagrafica
     # finestre non valide: 422
@@ -360,10 +365,12 @@ def test_int_16_due_aziende_due_sedi_amministrativo_deny_operatore_404_uniforme(
     v2 = veicolo(amb, az, hd2, az.s2, "V2", "EF456GH")
     v_altra = veicolo(amb, altra, h_altra, altra.s1, "V1", "AB123CD")  # stessa targa, altra azienda: ammessa
     assert [x["id"] for x in elenco(amb, az, ha, az.s1).json()["items"]] == [v1]  # solo la propria sede
-    assert blocca(amb, az, ha, az.s1, v1, starts_at=T0 + GIORNO).status_code == 201
+    b1 = blocca(amb, az, ha, az.s1, v1, starts_at=T0 + GIORNO).json()["id"]
+    b2 = blocca(amb, az, hd2, az.s2, v2, starts_at=T0 + GIORNO).json()["id"]
+    b_altra = blocca(amb, altra, h_altra, altra.s1, v_altra, starts_at=T0 + GIORNO).json()["id"]
     # veicolo di un'altra sede o di un'altra azienda dal percorso della propria sede: 404 uniforme
     attesi = []
-    for estraneo in (v2, v_altra, str(uuid.uuid4())):
+    for estraneo, blocco in ((v2, b2), (v_altra, b_altra), (str(uuid.uuid4()), b1)):
         for r in (
             amb.client.get(amb.s(az, az.s1, "vehicles", estraneo), headers=hd),
             amb.client.patch(
@@ -371,18 +378,58 @@ def test_int_16_due_aziende_due_sedi_amministrativo_deny_operatore_404_uniforme(
             ),
             blocca(amb, az, hd, az.s1, estraneo),
             amb.client.get(amb.s(az, az.s1, "vehicles", estraneo, "unavailability"), headers=hd),
+            termina(amb, az, hd, az.s1, estraneo, blocco),
         ):
             attesi.append((r.status_code, r.json()["code"]))
     assert set(attesi) == {(404, attesi[0][1])}
+    # veicolo proprio con il blocco di un veicolo di un'altra sede o azienda: 404, il blocco non cambia
+    for blocco in (b2, b_altra):
+        assert termina(amb, az, hd, az.s1, v1, blocco).status_code == 404
+    assert (
+        amb.client.get(amb.s(az, az.s2, "vehicles", v2), headers=hd2).json()["unavailability"][0]["state"]
+        == "programmata"
+    )
     # sede fuori ambito dell'Amministrativo: 404 dalla guardia; deny sulla sede e Operatore: 403
     assert elenco(amb, az, ha, az.s2).status_code in (404, 409)
-    for h in (ha_deny, ho):
-        assert elenco(amb, az, h, az.s1).status_code == 403
-        assert crea(amb, az, h, az.s1, "VX", "XX111XX").status_code == 403
-        assert blocca(amb, az, h, az.s1, v1).status_code == 403
+    url = amb.s(az, az.s1, "vehicles", v1)
+    prima = len(amb.eventi(az, "veicoli."))
+    for h in (ha_deny, ho):  # tutte e 7 le rotte
+        for r in (
+            elenco(amb, az, h, az.s1),
+            crea(amb, az, h, az.s1, "VX", "XX111XX"),
+            amb.client.get(url, headers=h),
+            amb.client.patch(url, headers={**h, **se(1)}, json={"status": "non_attivo"}),
+            amb.client.get(url + "/unavailability", headers=h),
+            blocca(amb, az, h, az.s1, v1),
+            termina(amb, az, h, az.s1, v1, b1),
+        ):
+            assert r.status_code == 403, r.text
+    # ogni negazione ha il suo audit: quelle dell'Amministrativo con deny dal servizio (`permesso_negato`),
+    # quelle dell'Operatore dalla guardia di sede (ruolo fuori dall'hub), con l'operazione della rotta
+    negati = [e for e in amb.eventi(az, "veicoli.")[prima:] if e[1] == "negato"]
+    assert len(negati) == 7 and {e[2] for e in negati} == {"permesso_negato"}, negati
+    guardia = [e for e in amb.eventi(az, sedi.A_PREFISSO_GUARDIA + "veicoli_") if e[2] == "ruolo_non_consentito"]
+    assert len(guardia) == 7 and {e[1] for e in guardia} == {"negato"}, guardia
+    assert {e[0] for e in negati} == {
+        "veicoli.elenco", "veicoli.crea", "veicoli.dettaglio", "veicoli.modifica", "veicoli.indisponibilita_elenco",
+        "veicoli.indisponibilita_crea", "veicoli.indisponibilita_termina",
+    }  # fmt: skip
+    assert amb.client.get(url, headers=hd).json()["status"] == "attivo"  # nulla e cambiato
     assert {r[0] for r in amb.righe(az, "SELECT code FROM vehicle")} == {"V1", "V2"}
     # nessun veicolo di `az` nell'altra azienda e viceversa
     assert [x["id"] for x in elenco(amb, altra, h_altra, altra.s1).json()["items"]] == [v_altra]
+
+
+def test_rifiuto_del_trigger_con_orologi_divergenti_e_409_mai_500(amb: Amb, az: Azienda) -> None:
+    """Orologio dell'applicazione indietro di un'ora rispetto al database: l'inizio "adesso" dell'app e passato
+    per il trigger (tolleranza 5 minuti), che rifiuta; la rotta risponde 409 `stato_cambiato`, nessuna riga."""
+    amb.banco.orologio.ora = datetime.now(UTC) - ORA
+    _, h = direzione(amb, az, az.s1)
+    v = veicolo(amb, az, h, az.s1, "V1", "AB123CD")
+    r = blocca(amb, az, h, az.s1, v, "guasto")
+    assert r.status_code == 409, r.text
+    assert amb.righe(az, "SELECT count(*) FROM vehicle_unavailability") == [(0,)]
+    assert [e[0] for e in amb.eventi(az, "veicoli.indisponibilita_crea")] == ["veicoli.indisponibilita_crea"]
 
 
 def test_codice_e_targa_assenti_da_log_audit_eventi_outbox_e_messaggi_d_errore(

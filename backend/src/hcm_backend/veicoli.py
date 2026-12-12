@@ -630,6 +630,8 @@ class ServizioVeicoli:
             raise CodiceEsistente(M_CODICE_ESISTENTE, veicolo, {sede}, CH_RISORSE) from exc
         if sqlstate == "23505" and vincolo == "vehicle_tenant_plate_key":
             raise TargaEsistente(M_TARGA_ESISTENTE, veicolo, {sede}, CH_RISORSE) from exc
+        if sqlstate is not None and sqlstate.startswith("23"):  # altro vincolo violato nel frattempo: mai 500
+            raise account.TransizioneNonValida(M_STATO, veicolo, {sede}, CH_RISORSE) from exc
 
     async def modifica(
         self,
@@ -716,8 +718,8 @@ class ServizioVeicoli:
     ) -> Indisponibilita:
         """`POST S/vehicles/{id}/unavailability/{uid}/end`. Prima dell'inizio: ANNULLA (senza `ends_at`, o con
         una fine non dopo l'inizio) oppure accorcia (fine dopo l'inizio). Dopo l'inizio: chiude adesso o alla
-        fine indicata (mai nel passato, sempre prima della fine attuale). Blocco concluso, annullato o gia
-        terminato: 409."""
+        fine indicata (mai nel passato, sempre prima della fine attuale). Si puo ripetere finche il blocco non
+        e concluso o annullato (allora 409)."""
         self._consentito(attore, sede)
         adesso = self.orologio()
         await self._riga(conn, attore, sede, veicolo, True)
@@ -727,13 +729,11 @@ class ServizioVeicoli:
         if riga is None:
             raise account.NonTrovato(M_INDISPONIBILITA, None, {sede}, CH_RISORSE)
         da, a = riga[4], riga[5]
-        if (
-            bool(riga[6]) or bool(riga[7]) or (a is not None and adesso >= a)
-        ):  # terminato, annullato, concluso
-            raise account.TransizioneNonValida("transizione_non_valida", blocco, {sede})
+        if bool(riga[7]) or (a is not None and adesso >= a):  # annullato o concluso
+            raise account.TransizioneNonValida("transizione_non_valida", veicolo, {sede}, CH_RISORSE)
         fine = dati.ends_at
         if fine is not None and (fine < adesso or (a is not None and fine >= a)):
-            raise account.RichiestaNonValida(M_PERIODO, blocco, {sede}, CH_RISORSE, "ends_at")
+            raise account.RichiestaNonValida(M_PERIODO, veicolo, {sede}, CH_RISORSE, "ends_at")
         annulla = adesso < da and (fine is None or fine <= da)
         parametri: dict[str, Any] = {
             "t": attore.tenant_id,
@@ -747,7 +747,7 @@ class ServizioVeicoli:
             async with conn.begin_nested():
                 await conn.execute(_BLOCCO_ANNULLA if annulla else _BLOCCO_ANTICIPA, parametri)
         except IntegrityError as exc:  # stato cambiato o orologi divergenti: mai un 500
-            raise account.TransizioneNonValida(M_STATO, blocco, {sede}) from exc
+            raise account.TransizioneNonValida(M_STATO, veicolo, {sede}, CH_RISORSE) from exc
         azione: AzioneEvento = "indisponibilita_annullata" if annulla else "indisponibilita_terminata"
         await self._scrivi_evento(conn, attore, veicolo, azione, blocco=blocco)
         await self._audit(conn, attore, A_INDISPONIBILITA_TERMINA, veicolo, sede)

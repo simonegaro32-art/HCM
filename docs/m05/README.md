@@ -9,7 +9,7 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | Milestone | M05 — Risorse (HCM-15 §M05, r.149-159; tabella r.413-437) |
 | Prerequisiti | G-M04 firmato il 2026-12-12 |
 | Avvio | 2026-12-12, DoR |
-| Decisioni del titolare | D0-D6 (DoR §4.1): consigliate applicate, scheda senza risposta; D3 sostituita da DEC-72 (richiesta e risposta); regole di dettaglio dei trasferimenti DEC-73 |
+| Decisioni del titolare | D0-D6 (DoR §4.1): consigliate applicate, scheda senza risposta; D3 sostituita da DEC-72 (richiesta e risposta); regole di dettaglio dei trasferimenti DEC-73; D7 = DEC-74 (targa facoltativa), D8 = DEC-75 (rientro: casella dell'Operatore, agenda solo come stima) |
 | Gate | G-M05 (ondata 6) |
 | Revisione baseline | 1.1 |
 
@@ -21,7 +21,7 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | 1 | W-STA-002 Sede principale e trasferimenti (+ pagina hub sedi) | IMPLEMENTED (server PR #118, hub PR #119; [pacchetto](pacchetti/W-STA-002.md)) | PASS in CI (`ci-ok`) con revisione DEC-26 (server) e revisione del codice (hub) |
 | 1 | W-STA-007 Abilitazione alla guida | IMPLEMENTED (server, PR #120; [pacchetto](pacchetti/W-STA-007.md)) | PASS in CI (`ci-ok`) |
 | 1 | W-STA-009 Nessuna preferenza individuale | IMPLEMENTED (solo prove; [pacchetto](pacchetti/W-STA-009.md)) | NOT_RUN fino a `ci-ok` |
-| 2 | W-VEH-002 Anagrafica e calendario veicoli | NOT_STARTED | NOT_RUN |
+| 2 | W-VEH-002 Anagrafica e calendario veicoli | IN_PROGRESS (server; [pacchetto](pacchetti/W-VEH-002.md)) | NOT_RUN fino a `ci-ok` |
 | 2 | W-VEH-008 Indisponibilità manuale veicolo | NOT_STARTED | NOT_RUN |
 | 2 | W-VEH-007 Riutilizzo del mezzo al rientro | NOT_STARTED | NOT_RUN |
 | 2 | W-VEH-006 Attrezzature per operatore | NOT_STARTED | NOT_RUN |

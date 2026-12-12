@@ -6,7 +6,9 @@ applicativo, contesto assente = nessuna riga), FK composte (un veicolo o un bloc
 impossibile nel database, nemmeno col contesto giusto), codice unico senza maiuscole e immutabile, targa
 normalizzata e unica, sede immutabile, versione dal database, periodo semiaperto con fine facoltativa,
 indisponibilita sovrapposte ammesse (nessuna esclusione), inizio passato rifiutato, fine anticipata solo verso
-il basso e mai sotto `now()`, annullamento solo prima dell'inizio, righe terminate immutabili, eventi di sola
+il basso (anche ripetuta) e mai sotto `now()`, annullamento solo prima dell'inizio (anche dopo un
+accorciamento), istanti fissati dal trigger, righe annullate immutabili, evento legato a un blocco dello stesso
+veicolo, eventi di sola
 aggiunta con contenuto coerente, inventario dei privilegi minimi (nessun DELETE), downgrade fail closed con
 righe e pulito senza, nuovo upgrade. Dati sintetici."""
 # ruff: noqa: E501, S608 (righe lunghe di SQL e commenti; SQL con soli letterali costanti del test)
@@ -265,18 +267,54 @@ def test_fine_anticipata_annullamento_e_righe_terminate_immutabili(schema: str, 
             c.execute("UPDATE vehicle_unavailability SET reason_code = 'altro' WHERE id = %s", (in_corso,))
         c.rollback()
         c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
-        # senza fine nota: si chiude con una fine finita futura; poi immutabile
+        # senza fine nota: si chiude con una fine finita futura (l'istante lo fissa il trigger, non il chiamante),
+        # poi si puo anticipare ancora, mai rialzare
         c.execute(
             "UPDATE vehicle_unavailability SET period = tstzrange(lower(period), now() + interval '1 hour', '[)'), "
+            "ended_early_at = '2000-01-01', ended_early_by = %s WHERE id = %s",
+            (attore, aperto),
+        )
+        c.commit()
+        assert c.execute(
+            "SELECT ended_early_at > now() - interval '1 hour' FROM vehicle_unavailability WHERE id = %s",
+            (aperto,),
+        ).fetchone() == (True,)
+        c.execute(
+            "UPDATE vehicle_unavailability SET period = tstzrange(lower(period), now() + interval '30 minutes', '[)'), "
             "ended_early_at = now(), ended_early_by = %s WHERE id = %s",
             (attore, aperto),
         )
         c.commit()
         with pytest.raises(psycopg.errors.CheckViolation):
             c.execute(
-                "UPDATE vehicle_unavailability SET period = tstzrange(lower(period), now() + interval '30 minutes', '[)'), "
+                "UPDATE vehicle_unavailability SET period = tstzrange(lower(period), now() + interval '2 hours', '[)'), "
                 "ended_early_at = now(), ended_early_by = %s WHERE id = %s",
                 (attore, aperto),
+            )
+        c.rollback()
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
+        # un blocco futuro accorciato si puo ancora annullare prima dell'inizio
+        accorciato = blocca(app_dsn, az, v, attore)
+        c.execute(
+            "UPDATE vehicle_unavailability SET period = tstzrange(lower(period), now() + interval '2 days', '[)'), "
+            "ended_early_at = now(), ended_early_by = %s WHERE id = %s",
+            (attore, accorciato),
+        )
+        c.execute(
+            "UPDATE vehicle_unavailability SET cancelled_at = '2000-01-01', cancelled_by = %s WHERE id = %s",
+            (attore, accorciato),
+        )
+        assert c.execute(
+            "SELECT cancelled_at > now() - interval '1 hour', ended_early_at IS NOT NULL FROM vehicle_unavailability "
+            "WHERE id = %s",
+            (accorciato,),
+        ).fetchone() == (True, True)
+        c.commit()
+        with pytest.raises(psycopg.errors.CheckViolation):  # annullato: immutabile
+            c.execute(
+                "UPDATE vehicle_unavailability SET period = tstzrange(lower(period), now() + interval '36 hours', '[)'), "
+                "ended_early_at = now(), ended_early_by = %s WHERE id = %s",
+                (attore, accorciato),
             )
         c.rollback()
         c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
@@ -293,6 +331,11 @@ def test_eventi_sola_aggiunta_e_contenuto_coerente(schema: str, app_dsn: str) ->
         c.execute(ins, (az.id, v, "indisponibilita_registrata", attore, None, b))
         c.execute(ins, (az.id, v, "targa_modificata", attore, None, None))
         c.commit()
+        altro = inserisci_veicolo(app_dsn, az.id, az.s1, "V2", "EF456GH")
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):  # blocco di un ALTRO veicolo
+            c.execute(ins, (az.id, altro, "indisponibilita_annullata", attore, None, b))
+        c.rollback()
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
         for incoerente in (
             ("creato", None, None),
             ("stato_cambiato", None, None),
