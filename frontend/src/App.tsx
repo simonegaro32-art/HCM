@@ -19,10 +19,11 @@ import type { Destinazione } from "./pagine/Onboarding";
 const GestioneAccount = lazy(() => import("./gestione/GestioneAccount"));
 const Permessi = lazy(() => import("./gestione/Permessi"));
 const Cataloghi = lazy(() => import("./pagine/Cataloghi"));
+const OperatoriPagina = lazy(() => import("./pagine/Operatori"));
 const MarchioPagina = lazy(() => import("./pagine/Marchio"));
 const OnboardingPagina = lazy(() => import("./pagine/Onboarding"));
 
-type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "marchio" | "onboarding";
+type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "marchio" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -49,6 +50,8 @@ export default function App({ client: dato }: { client?: Client }) {
   // Configurazione iniziale (W-CFG-010): voce visibile solo se il server risponde e non e completata; al primo accesso
   // si apre da sola. Scompare al completamento (lo dice il server).
   const [onboardingAperto, setOnboardingAperto] = useState(false);
+  // Sede per cui il server ha negato `operativo.operatori.gestire` (403 sull'elenco): la voce di menu si nasconde.
+  const [senzaOperatori, setSenzaOperatori] = useState<string | undefined>();
   const [paginaLavoro, setPaginaLavoro] = useState<"parametri" | undefined>();
   const tenantId = profilo?.tenant_id;
   const logoUrl = useLogoUrl(client, tenantId, marchio?.has_logo ? marchio.logo_sha256 : null);
@@ -70,6 +73,7 @@ export default function App({ client: dato }: { client?: Client }) {
       setMarchio(null);
       setOnboardingAperto(false);
       setPaginaLavoro(undefined);
+      setSenzaOperatori(undefined);
       setAvviso(messaggio);
       setFase("accesso");
     },
@@ -271,6 +275,9 @@ export default function App({ client: dato }: { client?: Client }) {
         {gestore && (
           <button type="button" aria-current={vista === "cataloghi" ? "page" : undefined} onClick={() => setVista("cataloghi")}>Cataloghi</button>
         )}
+        {gestore && attiva && (senzaOperatori !== attiva.id || vista === "operatori") && (
+          <button type="button" aria-current={vista === "operatori" ? "page" : undefined} onClick={() => setVista("operatori")}>Operatori</button>
+        )}
         {gestore && (
           <button type="button" aria-current={vista === "marchio" ? "page" : undefined} onClick={() => setVista("marchio")}>Logo e nome</button>
         )}
@@ -306,6 +313,16 @@ export default function App({ client: dato }: { client?: Client }) {
           <Suspense fallback={<p>Caricamento pagina…</p>}>
             <Cataloghi client={client} profilo={profilo} sessioneScaduta={sessioneScaduta} fuso={attiva?.timezone} />
           </Suspense>
+        ) : vista === "operatori" ? (
+          contesto ? (
+            <ProviderSede value={contesto}>
+              <Suspense fallback={<p>Caricamento pagina…</p>}>
+                <OperatoriPagina key={contesto.sede.id} client={client} suNegato={() => setSenzaOperatori(contesto.sede.id)} />
+              </Suspense>
+            </ProviderSede>
+          ) : (
+            <p>Per gestire gli operatori scegli prima la sede di lavoro.</p>
+          )
         ) : vista === "marchio" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>
             <MarchioPagina client={client} profilo={profilo} logoUrl={logoUrl} suAggiornato={marchioAggiornato} sessioneScaduta={sessioneScaduta} />

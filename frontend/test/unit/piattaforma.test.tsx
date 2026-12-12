@@ -255,3 +255,71 @@ test("senza hash si apre l'hub d'azienda, con il codice azienda", async () => {
   expect(await screen.findByLabelText("Codice azienda")).toBeTruthy();
   await waitFor(() => expect(screen.queryByText("Verifica dell'accesso…")).toBeNull());
 });
+
+// --- Riquadro credenziali: dialogo modale (G-M04) ---
+
+test("riquadro: il focus parte dal titolo, Tab e Maiusc+Tab restano dentro, il resto della pagina è inerte", async () => {
+  avvia({ aziende: [AZIENDA] });
+  await entra();
+  await screen.findByRole("row", { name: /AZ-OLD/ });
+  await compilaECrea();
+  const riquadro = await screen.findByRole("alertdialog");
+  expect(riquadro.getAttribute("aria-modal")).toBe("true");
+  const titolo = within(riquadro).getByRole("heading", { name: "Credenziali del primo accesso" });
+  expect(document.activeElement).toBe(titolo);
+  const scarica = within(riquadro).getByRole("button", { name: "Scarica di nuovo il PDF" });
+  const chiudi = within(riquadro).getByRole("button", { name: "Chiudi e dimentica la password" });
+  // Maiusc+Tab dal titolo e dal primo pulsante: si salta in fondo; Tab dall'ultimo: si torna al primo.
+  fireEvent.keyDown(titolo, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(chiudi);
+  fireEvent.keyDown(chiudi, { key: "Tab" });
+  expect(document.activeElement).toBe(scarica);
+  fireEvent.keyDown(scarica, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(chiudi);
+  // Tab fra i due pulsanti resta al browser (nessun intervento): non si blocca il normale ordine.
+  scarica.focus();
+  const evento = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+  scarica.dispatchEvent(evento);
+  expect(evento.defaultPrevented).toBe(false);
+  // Il resto della pagina non è raggiungibile: intestazione e contenuto fratelli sono inerti.
+  expect(document.querySelector("header.intestazione")?.hasAttribute("inert")).toBe(true);
+  expect(document.getElementById("gp-crea-azienda")?.closest("form")?.hasAttribute("inert")).toBe(true);
+  expect(riquadro.hasAttribute("inert")).toBe(false);
+  // Se il focus finisce fuori (es. un clic), rientra nel riquadro.
+  document.getElementById("gp-codice")?.focus();
+  expect(riquadro.contains(document.activeElement)).toBe(true);
+});
+
+test("riquadro: Esc chiude, dimentica la password e riporta il focus al pulsante di creazione", async () => {
+  avvia({ aziende: [AZIENDA] });
+  await entra();
+  await screen.findByRole("row", { name: /AZ-OLD/ });
+  const origine = screen.getByRole("button", { name: "Crea azienda e scarica il PDF" });
+  scrivi("Codice azienda", "AZ-NEW");
+  scrivi("Nome dell'azienda", "Azienda Nuova");
+  scrivi("Codice della sede", "S1");
+  scrivi("Nome della sede", "Sede Uno");
+  scrivi("Nome utente della Direzione", "direzione.rossi");
+  scrivi("Nome visualizzato della Direzione", "Mario Rossi");
+  origine.focus();
+  fireEvent.click(origine);
+  const riquadro = await screen.findByRole("alertdialog");
+  fireEvent.keyDown(riquadro, { key: "Escape" });
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(document.body.textContent).not.toContain(TEMP_PWD);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Crea azienda e scarica il PDF" }));
+  expect(document.querySelector("[inert]")).toBeNull(); // la pagina torna utilizzabile
+});
+
+test("riquadro dopo la rigenerazione: la chiusura (pulsante) riporta il focus al pulsante di riga d'origine", async () => {
+  avvia({ aziende: [AZIENDA] });
+  await entra();
+  fireEvent.click(await screen.findByRole("button", { name: "Rigenera credenziale di AZ-OLD" }));
+  scrivi("Nome utente da riportare nel PDF", "direzione.bianchi");
+  fireEvent.click(screen.getByRole("button", { name: "Rigenera e scarica il PDF" }));
+  await screen.findByRole("alertdialog");
+  fireEvent.click(screen.getByRole("button", { name: "Chiudi e dimentica la password" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  // Il modulo di rigenerazione è sparito: il focus va al pulsante della riga, non resta sul corpo della pagina.
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rigenera credenziale di AZ-OLD" }));
+});
