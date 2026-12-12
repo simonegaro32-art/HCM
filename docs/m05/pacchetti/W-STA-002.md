@@ -1,0 +1,98 @@
+# W-STA-002 — record di M05
+
+## W-STA-002 — piano
+
+Data 2026-12-12, commit di partenza `15455c4` (main dopo PR #116), baseline 1.1. Esito `hcm-plan` (analisi di `domain-architect`): **READY**, nessun TBD bloccante. Prerequisito: DEC-72 su `main` (arriva con la PR #117) prima del merge della PR server.
+
+```yaml
+stato: READY
+work_key: W-STA-002
+requisiti: [REQ-STA-002]
+accettazione: [CA-STA-002-01]
+riferimenti: [HCM-02:208-213, HCM-02:1839 INT-09, HCM-03:35 BR-ORG-003, HCM-03:370 SC-03-03, HCM-04:421 SV-05, HCM-07:126 operator_site_assignment, HCM-07:182-188 EXCLUDE, HCM-08:110 e 117 API-008 site-assignments, HCM-09:165 UI-RES-02, HCM-09:284 UI-CFG-02, HCM-14:348 TV-STA-002, HCM-15:419, DEC-72, D4 (DoR §4.1), G-M04 report §4 residuo 3 (pagina sedi)]
+perimetro_scrittura: ["PR1 server: migrations/versions/0032_trasferimenti.py, trasferimenti.py, identita.py, titolo_offline.py, realtime.py, main.py, operatori.py, account.py, backend/tests/, backend/openapi.json, packages/api-types/, docs/m05/", "PR2 hub: pagina Sedi (UI-CFG-02), sezione sede e trasferimenti di UI-RES-02, richieste in arrivo e in uscita, Vitest e Playwright"]
+prove_previste: [TV-STA-002, CA-STA-002-01 (trasferito non disponibile all'origine; interaziendale rifiutato in API e DB), SC-03-03, BR-ORG-003 (sovrapposizione 23P01 -> 409), SV-05 (REST, WS, titolo offline: solo destinazione nel periodo, ritorno senza job), INT-09, L04 sulla 0032 (RLS FORCE, privilegi, cross-tenant, EXCLUDE, downgrade), negativi (permessi, deny, persona non idonea, 412, accettazioni concorrenti, candidati con soli campi ammessi), L12, revisione DEC-26]
+tbd_bloccanti: []
+rischi: [esposizione tra sedi voluta da DEC-72 (candidati con soli codice, nome, qualifiche), ambito dipendente dal tempo (WS e titoli offline vivi oltre il confine), account_site_scope modificabile dopo il collegamento, rivaluta_ws solo sulla replica locale, titolo offline gia emesso valido offline fino a 24 h (INT-09 revoca al reconnect), impatto su visite confermate solo da M06]
+```
+
+### Piano tecnico, PR1 server (DEC-26)
+
+1. **0032, `operator_site_assignment`**: id, tenant_id, operator_id, origin_site_id, destination_site_id, `period tstzrange` semiaperto chiuso e non vuoto, kind `'temporaneo'`, request_id NULL, approved_by/at, ended_early_at/by, cancelled_at/by, version. FK composte verso operator e site (interaziendale impossibile per costruzione). CHECK origin <> destination; trigger: origin = `operator.main_site_id` (niente catene). `EXCLUDE USING gist (tenant_id WITH =, operator_id WITH =, period WITH &&) WHERE (cancelled_at IS NULL)`. Trigger: lower immutabile; upper puo solo scendere e mai sotto `now()`; annullamento solo prima di lower. La sede principale resta `operator.main_site_id` (fallback).
+2. **0032, `operator_transfer_request`**: id, tenant_id, destination_site_id, origin_site_id, operator_id NULL, qualification_id NULL (esattamente uno), period, state `in_attesa|accettata|rifiutata|ritirata` ("scaduta" calcolata in lettura), requested_by/at, decided_by/at, assignment_id NULL, version. Nessun testo libero. Entrambe: RLS ENABLE + FORCE, policy unica USING + WITH CHECK, REVOKE ALL poi GRANT a colonne, niente DELETE, downgrade fail closed con righe.
+3. **Stati**: accettata solo da chi ha PER-029 sull'origine (per figura sceglie operator_id: attivo, principale = origine, qualifica attiva per tutto il periodo, riuso di `idoneita.py`; per persona, solo quella), crea l'assegnazione nella stessa transazione; rifiutata dall'origine; ritirata dalla destinazione; da stato finale 409 `transizione_non_valida`; scaduta 409 `richiesta_scaduta`; inizio gia passato -> l'assegnazione parte dall'accettazione (audit).
+4. **Rotte** sotto `S` con PER-029 (`permessi.consentito`, deny compresi) e 404 uniforme: `GET operators/{id}/site-assignments`; `POST operators/{id}/site-assignments` (diretto, s = origine, PER-029 su entrambe altrimenti 403 senza effetti); `POST operators/{id}/site-assignments/{aid}/end` (If-Match; fine anticipata o annullamento); `POST transfer-requests` (s = destinazione); `GET transfer-requests?direction=in|out&state=`; `POST transfer-requests/{rid}/accept|reject` (s = origine), `/withdraw` (s = destinazione), con If-Match; `GET transfer-candidates?origin_site_id=` (s = destinazione, solo codice, nomi, qualifiche degli attivi).
+5. **Concorrenza**: advisory lock per (tenant, sede) sulle due sedi in ordine stabile, FOR UPDATE su richiesta e operatore; 23P01 -> 409 `periodo_sovrapposto`; 23503/23514 -> 409/422.
+6. **Sede effettiva** in `operatori.py`: `GET S/operators?service_id=&on=` usa la sede effettiva a `on` (esclude trasferiti fuori, include trasferiti dentro); l'elenco dell'origine mostra l'operatore marcato trasferito; PATCH e qualifiche solo dalla sede principale; la destinazione legge il dettaglio durante un'assegnazione corrente o futura.
+7. **Ambito dell'account Operatore (D4)** in `identita.py`: {destinazione} se un'assegnazione non annullata contiene now, altrimenti {main_site_id}; insieme vuoto se main_site_id non e nell'ambito dell'account; niente bump di auth_revision, niente job.
+8. **Realtime**: `rivaluta_ws` dopo accept, end e diretto; timer in-process al prossimo confine per le connessioni degli operatori; outbox `trasferimento_*` su origine e destinazione con soli id e versione.
+9. **Titolo offline**: sede effettiva a `adesso`; scadenza = min(validita, fine sessione, prossimo confine); revoca al reconnect con motivo `scope`.
+10. **Residuo `account.modifica`**: cambio di site_ids di un account con operator_id -> 422 `ambito_gestito_da_operatore` senza effetti, audit della negazione.
+11. Audit con soli codici e UUID; OpenAPI e tipi rigenerati; revisione DEC-26.
+
+### PR2 hub (dopo PR1 e #117)
+
+12. Pagina Sedi (UI-CFG-02) su `T/sites`; creazione solo Direzione con tutte le sedi (DEC-64/66).
+13. UI-RES-02 «Sede e trasferimenti»: sede principale ed effettiva, periodi, trasferimento diretto, fine anticipata.
+14. «Richieste di trasferimento» in arrivo e in uscita: per persona (candidati) o per figura; accetta, rifiuta, ritira; ora locale della sede; prove su 412/409/403.
+
+### Scelte provvisorie (scheda al titolare il 2026-12-12, consigliate)
+
+- A. Chiusura anticipata o annullamento: chi gestisce l'origine **o** la destinazione.
+- B. Durata massima: nessuna in M05, fine obbligatoria.
+- C. Motivo del rifiuto: nessuno.
+- Dell'agente: anagrafica e qualifiche solo dalla sede principale; dettaglio in sola lettura per la destinazione; inizio passato portato all'accettazione; niente catene.
+
+## W-STA-002 — evidenze e residui
+
+Parte SERVER (PR 1 di 2), branch `claude/w-sta-002-trasferimenti`, sulle scelte provvisorie A, B e C della DoR (se il titolare ne cambia una, si corregge prima del merge). Il testo di DEC-72 non e nel repository al momento dell'implementazione: si e seguito il piano. Implementazione: IMPLEMENTED lato server; la parte hub (pagina sedi) e **NOT_STARTED** (PR 2, `frontend-mobile` e `hcm-design`). Revisione indipendente DEC-26 di `domain-architect` e CI (`ci-ok`): NOT_RUN.
+
+### Cosa c'e
+
+- Migrazione `0032_trasferimenti`: `operator_site_assignment` (periodo `[)` non vuoto con due estremi; `EXCLUDE USING gist (tenant_id, operator_id, period WITH &&) WHERE cancelled_at IS NULL`; origine = sede principale dell'operatore, niente catene; inizio immutabile, fine solo anticipabile e mai prima di `now()`; annullo solo prima dell'inizio; righe concluse o annullate immutabili; versione incrementata dal trigger) e `operator_transfer_request` (persona XOR figura; stati `in_attesa|accettata|rifiutata|ritirata`, «scaduta» calcolata in lettura; transizioni solo da `in_attesa`; `accettata` richiede un'assegnazione coerente). RLS ENABLE + FORCE con policy unica USING e WITH CHECK su `tenant_id`; FK composte; FK circolari `DEFERRABLE INITIALLY IMMEDIATE`; REVOKE ALL poi GRANT a colonne al solo ruolo runtime; niente DELETE; downgrade fail closed (55000) con righe.
+- `trasferimenti.py` (`ServizioTrasferimenti`) e 9 rotte `S`: elenco/creazione diretta/fine anticipata o annullo delle assegnazioni; elenco/creazione/accetta/rifiuta/ritira delle richieste; `transfer-candidates`. PER-029 sulla sede del percorso (e su entrambe le sedi nella creazione diretta); If-Match; 404 uniforme; 409 `periodo_sovrapposto` (23P01); blocco consultivo per (azienda, sede) in ordine stabile piu `FOR UPDATE`; audit `trasferimenti.*` anche per i rifiuti; eventi in outbox `site:<uuid>` su origine e destinazione.
+- Ambito efficace dell'account Operatore (D4, SV-05) in `identita.ambito_operatore`: destinazione durante un'assegnazione non annullata, altrimenti sede principale (vuoto se questa non e nell'ambito dell'account); nessun job, nessun incremento di `auth_revision`. `Attore.confine` e il prossimo cambio. Timer WS per (azienda, account) in `main.pianifica_confine`, ripianificato da `rivaluta_ws`.
+- Titolo offline (INT-09): ambito efficace all'istante di emissione; scadenza = min(24 h, fine sessione, confine); una concessione per una sede non piu nell'ambito e revocata con motivo `scope` alla riconnessione se non ancora scaduta.
+- `operatori.py`: `effective_site_id` e `transfer` (`none|out|in`) nell'elenco; la destinazione legge il dettaglio in sola lettura (niente eventi ne account); scritture solo dalla sede principale. `account.modifica` rifiuta con 422 `ambito_gestito_da_operatore` il cambio d'ambito di un account collegato a un operatore.
+- Contratto `backend/openapi.json` e `packages/api-types/schema.d.ts` rigenerati con gli script del repo.
+
+### Prove (ambiente locale: PostgreSQL 16 usa e getta su porta 5455, ruoli non superutente e senza BYPASSRLS, dipendenze dal lockfile con Python 3.12)
+
+| Prova | Esito |
+|---|---|
+| `ruff check backend`, `ruff format --check backend` | PASS |
+| `mypy` (206 file) | PASS |
+| `python -m hcm_backend.openapi --check openapi.json` | PASS |
+| `npm run genera-tipi` | PASS (schema.d.ts rigenerato) |
+| `tests/test_migrazione_0032.py` (L04: schema, RLS FORCE e policy, privilegi a colonne, cross-tenant col ruolo applicativo, FK interaziendali, EXCLUDE, origine = principale, trigger di fine e annullo, transizioni delle richieste, niente DELETE/TRUNCATE, downgrade e nuovo upgrade) | PASS (10 prove) |
+| `tests/test_trasferimenti_api.py` (TV-STA-002, CA-STA-002-01, SC-03-03 con ritorno senza job, SV-05 REST e WS con timer, INT-09 titolo offline con due dispositivi, negativi, PER-029 su entrambe le sedi, concorrenza accetta/accetta, accetta/rifiuta, richieste e creazioni sovrapposte, L12) | PASS (20 prove; 2 esecuzioni ripetute dei 30 test dei due file: PASS) |
+| `tests/test_isolamento_inventario.py`, `tests/test_sede_architettura.py`, `tests/test_tenant_ast.py`, `tests/test_openapi.py`, `tests/test_operatori_api.py` | PASS (nella suite completa) |
+| Suite completa del backend | PASS (1754 passed, 20 skipped senza broker) |
+| Prove con broker RabbitMQ (`HCM_BROKER_URL`) | NOT_RUN (20 SKIPPED: nessun broker locale; fa fede la CI) |
+| `scripts/check_baseline.sh`, `tests/harness` | PASS (118 passed) |
+| Revisione DEC-26 di `domain-architect`, CI (`ci-ok`) | NOT_RUN |
+
+Cambi ai test esistenti (nessuno indebolito): versione di testa 0031 -> 0032 negli asserti delle prove di migrazione; elenco `ATTESE` dell'inventario di isolamento e elenco esatto delle rotte `S`; `operatori_ambiente.svuota_operatori_di_prova` svuota anche le due nuove tabelle (vincoli differiti). Nei due file di test nuovi `# ruff: noqa: E501` (e S608 in 0032) a livello di file, come altri test del repo.
+
+### Scelte da far rivedere
+
+1. Creazione diretta e accettazione: un inizio nel passato e portato a `adesso`.
+2. L'elenco semplice mantiene l'operatore trasferito alla sede di origine con `transfer: out`; con `service_id` l'origine lo esclude. Per `on` diverso da oggi l'istante e l'inizio del giorno locale della sede del percorso.
+3. Il dettaglio della destinazione e senza eventi e senza `account_id`.
+4. Candidati: operatori attivi della sede di origine, solo i campi DEC-72; la lettura e registrata come `consentito`.
+5. Destinazione di un'altra azienda o fuori ambito nella creazione diretta: 403 uniforme (non 404).
+6. Richiesta per persona con `operator_id` nel corpo dell'accettazione: 422; operatore non idoneo, inesistente o di altra sede: stesso 422 `operatore_non_idoneo`.
+7. Nella concorrenza chi perde l'accettazione riceve 412 (versione) o 409.
+8. Annullo se `adesso <= inizio`, altrimenti fine anticipata.
+9. `account.modifica` non cambia l'ambito di un account collegato a un operatore (422): l'ambito e gestito dai trasferimenti.
+
+### Residui
+
+- Hub: pagina sedi e trasferimenti (PR 2).
+- `rivaluta_ws` e il timer valgono solo per la replica che tiene la connessione.
+- Un Operatore puo sottoscrivere solo scope `account:` (la grammatica vieta `site:`): finche M06 non introduce scope per sede, la rivalutazione non ha effetto visibile sui canali.
+- Un titolo offline gia emesso resta valido offline fino a 24 h (limitato al confine solo se emesso dopo).
+- Impatto sulle visite confermate: M06.
+- `sedi.py` (`_SEDI`, `blocco_legale`) legge ancora direttamente `account_site_scope`.
+- Nei test l'orologio finto (2030) e il `now()` del database (data reale) differiscono: le regole dei trigger su `now()` sono provate con istanti coerenti col database; la fine anticipata usa `GREATEST(adesso, now())`.
+- Prove con broker: NOT_RUN in locale.

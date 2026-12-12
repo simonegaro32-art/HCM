@@ -18,7 +18,7 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | Ondata | W | Stato implementazione | Stato verifica |
 |---|---|---|---|
 | 1 | W-STA-001 Qualifiche multiple | NOT_STARTED | NOT_RUN |
-| 1 | W-STA-002 Sede principale e trasferimenti (+ pagina hub sedi) | NOT_STARTED | NOT_RUN |
+| 1 | W-STA-002 Sede principale e trasferimenti (+ pagina hub sedi) | IMPLEMENTED (server; hub NOT_STARTED) | NOT_RUN |
 | 1 | W-STA-007 Abilitazione alla guida | NOT_STARTED | NOT_RUN |
 | 1 | W-STA-009 Nessuna preferenza individuale | NOT_STARTED | NOT_RUN |
 | 2 | W-VEH-002 Anagrafica e calendario veicoli | NOT_STARTED | NOT_RUN |

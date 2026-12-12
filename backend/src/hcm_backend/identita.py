@@ -49,6 +49,24 @@ _ATTIVITA = text(
 )
 AGGIORNA_ATTIVITA = timedelta(minutes=5)
 _SEDI_AZIENDA = text("SELECT id FROM site WHERE tenant_id = :t")
+# Ambito dipendente dal tempo dell'account Operatore collegato a un operatore (W-STA-002, D4, SV-05): la sede
+# di destinazione dell'assegnazione non annullata che contiene `now` (al piu una: vincolo di esclusione) e il
+# prossimo CONFINE, cioe il primo istante futuro in cui la sede effettiva cambia (fine dell'assegnazione in
+# corso o inizio della prossima). Nessun job: il ritorno alla sede principale e un fatto del tempo.
+_OPERATORE_SEDE = text(
+    "SELECT o.main_site_id, "
+    "(SELECT s.destination_site_id FROM operator_site_assignment s WHERE s.tenant_id = o.tenant_id "
+    "AND s.operator_id = o.id AND s.cancelled_at IS NULL AND s.period @> CAST(:now AS timestamptz)), "
+    "(SELECT min(c.confine) FROM ("
+    "SELECT upper(s.period) AS confine FROM operator_site_assignment s WHERE s.tenant_id = o.tenant_id "
+    "AND s.operator_id = o.id AND s.cancelled_at IS NULL AND s.period @> CAST(:now AS timestamptz) "
+    "UNION ALL "
+    "SELECT lower(s.period) FROM operator_site_assignment s WHERE s.tenant_id = o.tenant_id "
+    "AND s.operator_id = o.id AND s.cancelled_at IS NULL AND lower(s.period) > CAST(:now AS timestamptz)"
+    ") c) "
+    "FROM account a JOIN operator o ON o.tenant_id = a.tenant_id AND o.id = a.operator_id "
+    "WHERE a.tenant_id = :t AND a.id = :a"
+)
 # Eccezioni e deleghe attive (W-SEC-001): rilette a ogni richiesta, nessuna cache.
 _ECCEZIONI = text(
     "SELECT permission_key, scope_site_id, effect FROM permission_exception "
@@ -95,6 +113,33 @@ class Attore:
     # Tutte le sedi dell'azienda (m-d): serve all'ambito `tenant`, riservato a chi le copre tutte. None =
     # non caricate: l'ambito `tenant` e negato (fail closed).
     sedi_azienda: frozenset[uuid.UUID] | None = None
+    # Solo per un account Operatore collegato a un operatore (W-STA-002): il primo istante futuro in cui
+    # `site_ids` cambia (fine del trasferimento in corso o inizio del prossimo). None = nessun confine noto.
+    confine: datetime | None = None
+
+
+async def ambito_operatore(
+    conn: AsyncConnection,
+    tenant_id: uuid.UUID,
+    account_id: uuid.UUID,
+    base: frozenset[uuid.UUID],
+    adesso: datetime,
+) -> tuple[frozenset[uuid.UUID], datetime | None]:
+    """Ambito EFFETTIVO di un account Operatore a `adesso` e prossimo confine (D4, SV-05).
+
+    Un account NON collegato a un operatore conserva `account_site_scope` (`base`). Un account collegato ha:
+    la sede di destinazione se un'assegnazione non annullata contiene `adesso`, altrimenti la sede principale
+    dell'operatore; l'insieme VUOTO se la sede principale non e piu fra le sedi dell'account (fail closed:
+    l'ambito dell'account non si allarga ne si sposta da qui). Calcolato a ogni richiesta, mai in cache.
+    """
+    riga = (
+        await conn.execute(_OPERATORE_SEDE, {"t": tenant_id, "a": account_id, "now": adesso})
+    ).one_or_none()
+    if riga is None:
+        return base, None
+    if riga[0] not in base:
+        return frozenset(), None
+    return frozenset({riga[1] if riga[1] is not None else riga[0]}), riga[2]
 
 
 async def _completa(
@@ -180,14 +225,32 @@ async def carica_attore(
         conn, sessione, adesso or datetime.now(UTC), ammetti_limitata=ammetti_limitata
     ):
         return None
+    adesso = adesso or datetime.now(UTC)
+    sedi, confine = await _ambito(
+        conn, sessione.tenant_id, sessione.account_id, str(riga[0]), riga[3], adesso
+    )
     base = Attore(
-        sessione.account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]), revisione=int(riga[2])
+        sessione.account_id, sessione.tenant_id, str(riga[0]), sedi, revisione=int(riga[2]), confine=confine
     )
     return await _completa(conn, sessione.tenant_id, sessione.account_id, base)
 
 
+async def _ambito(
+    conn: AsyncConnection,
+    tenant_id: uuid.UUID,
+    account_id: uuid.UUID,
+    ruolo: str,
+    sedi: object,
+    adesso: datetime,
+) -> tuple[frozenset[uuid.UUID], datetime | None]:
+    base = frozenset[uuid.UUID](sedi)  # type: ignore[call-overload]
+    if ruolo != OPERATORE:  # Direzione e Amministrativo: l'ambito resta quello dell'account
+        return base, None
+    return await ambito_operatore(conn, tenant_id, account_id, base, adesso)
+
+
 async def carica_attore_corrente(
-    conn: AsyncConnection, sessione: Sessione, account_id: uuid.UUID
+    conn: AsyncConnection, sessione: Sessione, account_id: uuid.UUID, adesso: datetime | None = None
 ) -> Attore | None:
     """Stato attuale di un account della stessa azienda, senza controllo della revisione del ticket.
 
@@ -198,5 +261,8 @@ async def carica_attore_corrente(
     riga = (await conn.execute(_ATTORE, {"t": sessione.tenant_id, "a": account_id})).one_or_none()
     if riga is None or riga[1] != ATTIVO or riga[0] not in RUOLI:
         return None
-    base = Attore(account_id, sessione.tenant_id, str(riga[0]), frozenset(riga[3]), revisione=int(riga[2]))
+    sedi, confine = await _ambito(
+        conn, sessione.tenant_id, account_id, str(riga[0]), riga[3], adesso or datetime.now(UTC)
+    )
+    base = Attore(account_id, sessione.tenant_id, str(riga[0]), sedi, revisione=int(riga[2]), confine=confine)
     return await _completa(conn, sessione.tenant_id, account_id, base)

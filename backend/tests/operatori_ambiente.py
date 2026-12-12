@@ -3,7 +3,8 @@
 `svuota_operatori_di_prova` serve solo ai test: gli eventi sono di sola aggiunta, il collegamento account-
 operatore e immutabile e il `downgrade` della 0031 rifiuta (prova) se esiste anche una riga. Prima del
 `downgrade base` il proprietario sospende i soli trigger di sola aggiunta e di immutabilita (DDL, il limite
-noto dei registri) e toglie le righe sintetiche, azienda per azienda. Va chiamata PRIMA di
+noto dei registri) e toglie le righe sintetiche, azienda per azienda (anche assegnazioni e richieste di
+trasferimento della 0032, a vincoli rinviati: le due tabelle si riferiscono a vicenda). Va chiamata PRIMA di
 `svuota_cataloghi_di_prova` (le qualifiche sono referenziate dalle associazioni). Nomi e codici inventati."""
 
 from __future__ import annotations
@@ -24,8 +25,13 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
             return
         conn.execute("ALTER TABLE operator_event DISABLE TRIGGER operator_event_no_change")
         conn.execute("ALTER TABLE account DISABLE TRIGGER account_operator_invarianti")
+        trasferimenti = bool(conn.execute("SELECT to_regclass('operator_site_assignment')").fetchone()[0])  # type: ignore[index]
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            if trasferimenti:  # W-STA-002 (0032): FK circolari rinviabili, poi assegnazioni e richieste
+                conn.execute("SET CONSTRAINTS ALL DEFERRED")
+                conn.execute("DELETE FROM operator_site_assignment")
+                conn.execute("DELETE FROM operator_transfer_request")
             conn.execute("DELETE FROM operator_event")
             conn.execute("UPDATE account SET operator_id = NULL WHERE operator_id IS NOT NULL")
             conn.execute("DELETE FROM operator_qualification")
