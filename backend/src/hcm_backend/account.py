@@ -955,6 +955,19 @@ class ServizioAccount:
             if b.stato == "disattivato":
                 # Terminale: nemmeno l'anagrafica cambia.
                 raise TransizioneNonValida("transizione_non_valida", b.id, b.site_ids & attore.site_ids)
+            if nuove is not None and nuove != b.site_ids:
+                # W-STA-002 (D4): l'ambito di un account collegato a un operatore deriva dalla sua sede
+                # principale e dai trasferimenti (`identita.ambito_operatore`): non si cambia a mano.
+                collegato = (
+                    await conn.execute(
+                        text("SELECT operator_id FROM account WHERE tenant_id = :t AND id = :id"),
+                        {"t": attore.tenant_id, "id": b.id},
+                    )
+                ).scalar_one_or_none()
+                if collegato is not None:
+                    raise RichiestaNonValida(
+                        "ambito_gestito_da_operatore", b.id, b.site_ids & attore.site_ids, "", "site_ids"
+                    )
             nome = dati.display_name if dati.display_name is not None else b.display_name
             aumento = (
                 1 if nuove is not None and nuove != b.site_ids else 0

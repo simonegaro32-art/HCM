@@ -69,6 +69,7 @@ from hcm_backend import (
     storico,
     titolo_offline,
     totp,
+    trasferimenti,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
 from hcm_backend.config import Settings
@@ -141,6 +142,15 @@ AZIONI_AUDIT = {
     "operatori_modifica": operatori.A_MODIFICA,
     "operatori_qualifiche_sostituisci": operatori.A_QUALIFICHE,
     "operatori_account_collega": operatori.A_ACCOUNT_COLLEGA,
+    "trasferimenti_assegnazioni_elenco": trasferimenti.A_ASSEGNAZIONI_ELENCO,
+    "trasferimenti_assegnazione_crea": trasferimenti.A_ASSEGNAZIONE_CREA,
+    "trasferimenti_assegnazione_termina": trasferimenti.A_ASSEGNAZIONE_TERMINA,
+    "trasferimenti_richieste_elenco": trasferimenti.A_RICHIESTE_ELENCO,
+    "trasferimenti_richiesta_crea": trasferimenti.A_RICHIESTA_CREA,
+    "trasferimenti_richiesta_accetta": trasferimenti.A_RICHIESTA_ACCETTA,
+    "trasferimenti_richiesta_rifiuta": trasferimenti.A_RICHIESTA_RIFIUTA,
+    "trasferimenti_richiesta_ritira": trasferimenti.A_RICHIESTA_RITIRA,
+    "trasferimenti_candidati_elenco": trasferimenti.A_CANDIDATI_ELENCO,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -275,6 +285,9 @@ def create_app(
         if engine is not None and servizio_account is not None
         else None
     )
+    servizio_trasferimenti = (
+        trasferimenti.ServizioTrasferimenti(engine, registro, orologio) if engine is not None else None
+    )
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
     )
@@ -349,7 +362,13 @@ def create_app(
             ricevitore_revoche.start()
         app.state.hub, app.state.ricevitore, app.state.loop = hub, ricevitore, asyncio.get_running_loop()
         app.state.ricevitore_revoche = ricevitore_revoche
+        app.state.timer_confini = timer_confini
         yield
+        for timer in list(
+            timer_confini.values()
+        ):  # W-STA-002: nessun timer di confine oltre la vita dell'app
+            timer.cancel()
+        timer_confini.clear()
         if ricevitore is not None:
             ricevitore.ferma()
         if ricevitore_revoche is not None:
@@ -424,7 +443,27 @@ def create_app(
                         op["responses"]["200"].setdefault("headers", {}).update(
                             {"ETag": {"description": descrizione, "schema": {"type": "string"}}}
                         )
-            if "/operators" in percorso:  # W-STA-001: If-Match obbligatorio in scrittura, ETag = versione
+            if any(x in percorso for x in ("/site-assignments", "/transfer-requests")):
+                # W-STA-002: If-Match obbligatorio nelle decisioni, ETag = versione della richiesta o
+                # dell'assegnazione (non sugli elenchi)
+                for metodo, op in operazioni.items():
+                    for p in op.get("parameters", []):
+                        if p["in"] == "header" and p["name"] == "if-match":
+                            p["required"] = True
+                    elenco = metodo == "get" and percorso.endswith(
+                        ("/site-assignments", "/transfer-requests")
+                    )
+                    for codice in ("200", "201"):
+                        if codice in op["responses"] and not elenco:
+                            op["responses"][codice].setdefault("headers", {}).update(
+                                {
+                                    "ETag": {
+                                        "description": "Versione della richiesta o dell'assegnazione",
+                                        "schema": {"type": "string"},
+                                    }
+                                }
+                            )
+            elif "/operators" in percorso:  # W-STA-001: If-Match obbligatorio in scrittura, ETag = versione
                 for metodo, op in operazioni.items():
                     for p in op.get("parameters", []):
                         if p["in"] == "header" and p["name"] == "if-match":
@@ -680,6 +719,32 @@ def create_app(
         attore = await attore_attuale(sessione)
         return attore is not None and permessi.ambito_consentito(attore, ambito)
 
+    timer_confini: dict[tuple[uuid.UUID, uuid.UUID], asyncio.TimerHandle] = {}
+    compiti_confine: set[asyncio.Task[None]] = set()
+
+    def pianifica_confine(
+        sessione: realtime.Sessione, account_id: uuid.UUID, confine: datetime | None
+    ) -> None:
+        """Timer in-process al prossimo confine di sede dell'Operatore (W-STA-002, SV-05): un solo timer per
+        account, sostituito a ogni rivalutazione. Allo scatto rilegge l'ambito dal database
+        (`rivaluta_ws`), che ripianifica il confine successivo. Vale per le connessioni di questa replica; le
+        altre rivalutano a ogni richiesta REST, collegamento e sottoscrizione (residuo dichiarato)."""
+        chiave = (sessione.tenant_id, account_id)
+        vecchio = timer_confini.pop(chiave, None)
+        if vecchio is not None:
+            vecchio.cancel()
+        if confine is None:
+            return
+        loop = asyncio.get_running_loop()
+
+        def scattato() -> None:
+            timer_confini.pop(chiave, None)
+            compito = loop.create_task(rivaluta_ws(sessione, account_id))
+            compiti_confine.add(compito)
+            compito.add_done_callback(compiti_confine.discard)
+
+        timer_confini[chiave] = loop.call_later(max(0.0, (confine - orologio()).total_seconds()), scattato)
+
     async def rivaluta_ws(sessione: realtime.Sessione, account_id: uuid.UUID) -> None:
         """Dopo il commit di una riduzione: ambiti ridotti (scope_changed) o connessioni chiuse. Mai un errore
         verso il chiamante: lo stato e gia committato."""
@@ -687,12 +752,25 @@ def create_app(
             if engine is None:
                 return
             async with contesto.transazione_async(engine, sessione) as conn:
-                attore = await identita.carica_attore_corrente(conn, sessione, account_id)
+                attore = await identita.carica_attore_corrente(conn, sessione, account_id, orologio())
             valuta = None if attore is None else (lambda ambito: permessi.ambito_consentito(attore, ambito))
             # le connessioni con ticket di una revisione precedente si chiudono (il ticket non vale piu)
             await hub.rivaluta_account(
                 sessione.tenant_id, account_id, valuta, None if attore is None else attore.revisione
             )
+            # W-STA-002: l'ambito di un Operatore cambia da solo al prossimo confine di sede (inizio o fine di
+            # un trasferimento): lo si rivaluta anche allora, senza job
+            if (
+                attore is not None
+                and attore.confine is not None
+                and any(
+                    c.sessione.account_id == account_id and c.sessione.tenant_id == sessione.tenant_id
+                    for c in list(hub.connessioni)
+                )
+            ):
+                pianifica_confine(sessione, account_id, attore.confine)
+            else:
+                pianifica_confine(sessione, account_id, None)
         except Exception as exc:
             osservabilita.log().warning("permessi.rivaluta_ws_fallita", errore=exc.__class__.__name__)
 
@@ -1779,6 +1857,217 @@ def create_app(
             esito = await servizio.collega_account(conn, attore, sede.site_id, operator_id, dati, versione)
         con_etag_numero(response, esito.operator.version)
         return esito
+
+    # --- Sede principale e trasferimenti (W-STA-002; HCM-08 API-008 `site-assignments`, DEC-72). Rotte `S`:
+    # guardia di sede, PER-029 sulla sede del percorso (e su entrambe le sedi per il trasferimento diretto),
+    # scritture con `verifica_in` nella propria transazione; dopo il commit i WebSocket dell'Operatore
+    # trasferito si rivalutano (`rivaluta_ws`). ---
+
+    def trasferimenti_o_503() -> trasferimenti.ServizioTrasferimenti:
+        if servizio_trasferimenti is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_trasferimenti
+
+    async def dopo_trasferimento(sessione: realtime.Sessione, effetti: trasferimenti.Effetti) -> None:
+        for conto in effetti.account_ids:
+            await rivaluta_ws(sessione, conto)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/site-assignments",
+        response_model=trasferimenti.ElencoAssegnazioni,
+        tags=["trasferimenti"],
+        operation_id="trasferimenti_assegnazioni_elenco",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def trasferimenti_assegnazioni_elenco(
+        operator_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> trasferimenti.ElencoAssegnazioni:
+        """Le assegnazioni temporanee dell'operatore che toccano la sede (come origine o destinazione)."""
+        return await trasferimenti_o_503().elenco_assegnazioni(sede, operator_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/site-assignments",
+        response_model=trasferimenti.AssegnazionePubblica,
+        status_code=status.HTTP_201_CREATED,
+        tags=["trasferimenti"],
+        operation_id="trasferimenti_assegnazione_crea",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def trasferimenti_assegnazione_crea(
+        operator_id: uuid.UUID,
+        dati: trasferimenti.NuovaAssegnazione,
+        response: Response,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> trasferimenti.AssegnazionePubblica:
+        """Trasferimento DIRETTO dell'operatore della sede a un'altra sede della stessa azienda, a tempo (fine
+        obbligatoria). Serve PER-029 su entrambe le sedi (403 senza effetti). Sovrapposizione: 409; operatore
+        non attivo: 422; inizio passato: parte da adesso."""
+        servizio = trasferimenti_o_503()
+        async with servizio.scrittura(sede.sessione, trasferimenti.A_ASSEGNAZIONE_CREA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU
+            creata, effetti = await servizio.assegna(conn, attore, sede.site_id, operator_id, dati)
+        await dopo_trasferimento(sede.sessione, effetti)
+        con_etag_numero(response, creata.version)
+        return creata
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/site-assignments/{assignment_id}/end",
+        response_model=trasferimenti.AssegnazionePubblica,
+        tags=["trasferimenti"],
+        operation_id="trasferimenti_assegnazione_termina",
+        responses=ERRORI_OPERATORI,
+    )
+    async def trasferimenti_assegnazione_termina(
+        operator_id: uuid.UUID,
+        assignment_id: uuid.UUID,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> trasferimenti.AssegnazionePubblica:
+        """Fine anticipata (assegnazione iniziata) o annullamento (non ancora iniziata). Chi gestisce
+        l'origine O la destinazione. If-Match = versione dell'assegnazione."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = trasferimenti_o_503()
+        async with servizio.scrittura(sede.sessione, trasferimenti.A_ASSEGNAZIONE_TERMINA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU
+            esito, effetti = await servizio.termina(
+                conn, attore, sede.site_id, operator_id, assignment_id, versione
+            )
+        await dopo_trasferimento(sede.sessione, effetti)
+        con_etag_numero(response, esito.version)
+        return esito
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests",
+        response_model=trasferimenti.ElencoRichieste,
+        tags=["trasferimenti"],
+        operation_id="trasferimenti_richieste_elenco",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def trasferimenti_richieste_elenco(
+        direction: trasferimenti.Direzione | None = None,
+        state: trasferimenti.StatoRichiesta | None = None,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=trasferimenti.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> trasferimenti.ElencoRichieste:
+        """Richieste di trasferimento della sede: `in` = in arrivo (la sede e l'origine), `out` = in uscita
+        (la sede e la destinazione). `scaduta` e calcolato dal periodo."""
+        return await trasferimenti_o_503().elenco_richieste(
+            sede, direzione=direction, stato=state, cursore=cursor, limite=limit
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests",
+        response_model=trasferimenti.RichiestaPubblica,
+        status_code=status.HTTP_201_CREATED,
+        tags=["trasferimenti"],
+        operation_id="trasferimenti_richiesta_crea",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def trasferimenti_richiesta_crea(
+        dati: trasferimenti.NuovaRichiesta, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> trasferimenti.RichiestaPubblica:
+        """La sede (destinazione) chiede a un'altra sede della stessa azienda un operatore preciso
+        (`operator_id`) oppure una figura (`qualification_id`) per un periodo con fine obbligatoria."""
+        servizio = trasferimenti_o_503()
+        async with servizio.scrittura(sede.sessione, trasferimenti.A_RICHIESTA_CREA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU
+            creata = await servizio.crea_richiesta(conn, attore, sede.site_id, dati)
+        con_etag_numero(response, creata.version)
+        return creata
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests/{request_id}/accept",
+        response_model=trasferimenti.EsitoAccettazione,
+        tags=["trasferimenti"],
+        operation_id="trasferimenti_richiesta_accetta",
+        responses=ERRORI_OPERATORI,
+    )
+    async def trasferimenti_richiesta_accetta(
+        request_id: uuid.UUID,
+        response: Response,
+        dati: trasferimenti.AccettaRichiesta | None = None,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> trasferimenti.EsitoAccettazione:
+        """L'origine accetta: crea l'assegnazione nella stessa transazione. Per una richiesta di figura
+        indica `operator_id` (attivo, della sede, qualificato per tutto il periodo: 422 altrimenti).
+        If-Match = versione della richiesta."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = trasferimenti_o_503()
+        async with servizio.scrittura(sede.sessione, trasferimenti.A_RICHIESTA_ACCETTA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU
+            esito, effetti = await servizio.accetta(
+                conn, attore, sede.site_id, request_id, dati or trasferimenti.AccettaRichiesta(), versione
+            )
+        await dopo_trasferimento(sede.sessione, effetti)
+        con_etag_numero(response, esito.request.version)
+        return esito
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests/{request_id}/reject",
+        response_model=trasferimenti.RichiestaPubblica,
+        tags=["trasferimenti"],
+        operation_id="trasferimenti_richiesta_rifiuta",
+        responses=ERRORI_OPERATORI,
+    )
+    async def trasferimenti_richiesta_rifiuta(
+        request_id: uuid.UUID,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> trasferimenti.RichiestaPubblica:
+        """L'origine rifiuta (nessun motivo). If-Match = versione della richiesta."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = trasferimenti_o_503()
+        async with servizio.scrittura(sede.sessione, trasferimenti.A_RICHIESTA_RIFIUTA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU
+            esito = await servizio.rifiuta(conn, attore, sede.site_id, request_id, versione)
+        con_etag_numero(response, esito.version)
+        return esito
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests/{request_id}/withdraw",
+        response_model=trasferimenti.RichiestaPubblica,
+        tags=["trasferimenti"],
+        operation_id="trasferimenti_richiesta_ritira",
+        responses=ERRORI_OPERATORI,
+    )
+    async def trasferimenti_richiesta_ritira(
+        request_id: uuid.UUID,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> trasferimenti.RichiestaPubblica:
+        """La destinazione ritira la propria richiesta. If-Match = versione della richiesta."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = trasferimenti_o_503()
+        async with servizio.scrittura(sede.sessione, trasferimenti.A_RICHIESTA_RITIRA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU
+            esito = await servizio.ritira(conn, attore, sede.site_id, request_id, versione)
+        con_etag_numero(response, esito.version)
+        return esito
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-candidates",
+        response_model=trasferimenti.ElencoCandidati,
+        tags=["trasferimenti"],
+        operation_id="trasferimenti_candidati_elenco",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def trasferimenti_candidati_elenco(
+        origin_site_id: uuid.UUID,
+        qualification_id: uuid.UUID | None = None,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=trasferimenti.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> trasferimenti.ElencoCandidati:
+        """Candidati al trasferimento verso la sede: operatori ATTIVI della sede di origine con SOLI id,
+        codice, nome, cognome e qualifiche (esposizione fra sedi voluta da DEC-72)."""
+        return await trasferimenti_o_503().candidati(
+            sede, origin_site_id, qualifica=qualification_id, cursore=cursor, limite=limit
+        )
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/accounts",
@@ -3121,15 +3410,20 @@ def create_app(
         if (origine is not None and origine not in settings.origini_ws) or sessione is None:
             await websocket.close(code=1008)
             return
+        attore_ws: identita.Attore | None = None
         try:
-            if sessione.account_id is not None and await attore_attuale(sessione) is None:
-                await websocket.close(code=1008)
-                return
+            if sessione.account_id is not None:
+                attore_ws = await attore_attuale(sessione)
+                if attore_ws is None:
+                    await websocket.close(code=1008)
+                    return
         except identita.SessioneLimitata:  # DEC-43: una sessione limitata dal wipe non apre WebSocket
             await websocket.close(code=1008)
             return
         await websocket.accept()
         c = hub.aggiungi(websocket, sessione)
+        if attore_ws is not None and attore_ws.confine is not None and sessione.account_id is not None:
+            pianifica_confine(sessione, sessione.account_id, attore_ws.confine)  # W-STA-002: confine di sede
         sorvegliante = asyncio.create_task(sorveglia_sessione(sessione))
         try:
             while True:

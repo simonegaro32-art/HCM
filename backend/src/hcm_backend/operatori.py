@@ -9,9 +9,14 @@ contesto 409, Operatore 403) e il gestore RILEGGE ambito e contesto nella PROPRI
 (`sedi.verifica_in`).
 
 Regole:
-- Un operatore appartiene alla sede PRINCIPALE con cui nasce (immutabile): fino a W-STA-002 e visibile e
-  gestibile solo nella sede principale. Un operatore di un'altra sede o di un'altra azienda e per l'attore
-  come uno inesistente: 404 uniforme (`operatore_non_disponibile`), mai un 403 che lo riveli.
+- Un operatore appartiene alla sede PRINCIPALE con cui nasce (immutabile) ed e gestibile (anagrafica,
+  stato, qualifiche, account) SOLO da essa. Con W-STA-002 (DEC-72, `trasferimenti.py`) la sede EFFETTIVA
+  dipende dal tempo: durante un'assegnazione la sede di destinazione lo vede nell'elenco (marcato `in`) e ne
+  legge il dettaglio in SOLA LETTURA (senza eventi ne account) per un'assegnazione corrente o futura; la sede
+  principale lo vede marcato `out`. `GET S/operators?service_id=&on=` usa la sede effettiva all'istante (oggi:
+  adesso; altro giorno: inizio del giorno locale della sede): esclude i trasferiti fuori, include i trasferiti
+  dentro. Un operatore fuori da queste regole o di un'altra azienda e per l'attore come uno inesistente: 404
+  uniforme (`operatore_non_disponibile`), mai un 403 che lo riveli.
 - Permesso: `operativo.operatori.gestire` sulla sede del percorso (deny per sede compresi) per ogni rotta, in
   lettura e in scrittura. Direzione e Amministrativo dell'ambito; l'Operatore non entra (403 dalla guardia).
 - CODICE (D2): obbligatorio, scelto dall'azienda, unico per azienda senza distinzione di maiuscole,
@@ -23,8 +28,9 @@ Regole:
   nella STESSA transazione con `ServizioAccount.crea_in` (stesse regole, stesso audit, password temporanea
   DEC-53 mostrata una sola volta). Lo si fa alla creazione o con `POST .../operators/{id}/account` (solo se
   l'operatore non ha un account non disattivato). Il collegamento di un account non si cambia (trigger).
-  Serve anche `account.ordinari.gestire`. Residuo W-STA-002: `account.modifica` puo cambiare l'ambito di un
-  account GIA collegato.
+  Serve anche `account.ordinari.gestire`. Un account collegato non cambia piu ambito con
+  `account.modifica` (422 `ambito_gestito_da_operatore`): l'ambito dell'Operatore e derivato dai trasferimenti
+  (`identita.ambito_operatore`).
 - Stato: `attivo` o `non_attivo` con motivo (elenco CHIUSO e PROVVISORIO di 4 codici, da confermare dal
   titolare). `non_attivo` non cancella nulla ne cambia le visite (M06); l'operatore non attivo non e
   proponibile. Abilitazione alla guida (D6): vera per default, la modifica resta nello storico.
@@ -50,7 +56,7 @@ import uuid
 import zoneinfo
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -212,6 +218,11 @@ class OperatorePubblico(BaseModel):
     account_id: uuid.UUID | None
     qualifications: list[QualificaAssegnata]
     version: int
+    # W-STA-002: sede effettiva ADESSO (la destinazione durante un'assegnazione) e marcatura rispetto alla
+    # sede da cui si guarda: `out` = trasferito fuori da questa sede (e la principale), `in` = di un'altra
+    # sede, trasferito qui; `none` altrimenti.
+    effective_site_id: uuid.UUID
+    transfer: Literal["none", "out", "in"] = "none"
 
 
 class EventoOperatore(BaseModel):
@@ -283,9 +294,29 @@ _PER_ID_BLOCCO = text(
     f"SELECT {_COLONNE} FROM operator o "  # noqa: S608
     "WHERE o.tenant_id = :t AND o.main_site_id = :s AND o.id = :i FOR UPDATE OF o"
 )
+# Assegnazione non annullata che contiene l'istante `:ora` (al piu una: vincolo di esclusione della 0032)
+_CORRENTE = (
+    "FROM operator_site_assignment a WHERE a.tenant_id = o.tenant_id AND a.operator_id = o.id "
+    "AND a.cancelled_at IS NULL AND a.period @> CAST(:ora AS timestamptz)"
+)
+_PER_ID_DESTINAZIONE = text(
+    f"SELECT {_COLONNE} FROM operator o "  # noqa: S608
+    "WHERE o.tenant_id = :t AND o.id = :i AND EXISTS (SELECT 1 FROM operator_site_assignment a "
+    "WHERE a.tenant_id = o.tenant_id AND a.operator_id = o.id AND a.destination_site_id = :s "
+    "AND a.cancelled_at IS NULL AND upper(a.period) > CAST(:ora AS timestamptz))"
+)
+_CORRENTI = text(
+    "SELECT a.operator_id, a.destination_site_id FROM operator_site_assignment a "
+    "WHERE a.tenant_id = :t AND a.operator_id = ANY(:ids) AND a.cancelled_at IS NULL "
+    "AND a.period @> CAST(:ora AS timestamptz)"
+).bindparams(bindparam("ids", type_=_UUIDS))
 _ELENCO = text(
     f"SELECT {_COLONNE} FROM operator o "  # noqa: S608
-    "WHERE o.tenant_id = :t AND o.main_site_id = :s "
+    # sede effettiva (W-STA-002): della sede principale, salvo (con `effettiva`, cioe per l'idoneita) chi e
+    # trasferito fuori all'istante; piu chi vi e trasferito dentro all'istante
+    "WHERE o.tenant_id = :t AND ((o.main_site_id = :s AND "
+    f"(NOT CAST(:effettiva AS boolean) OR NOT EXISTS (SELECT 1 {_CORRENTE}))) "
+    f"OR EXISTS (SELECT 1 {_CORRENTE} AND a.destination_site_id = :s)) "
     "AND (CAST(:stato AS text) IS NULL OR o.status = CAST(:stato AS text)) "
     "AND (CAST(:qualifica AS uuid) IS NULL OR EXISTS (SELECT 1 FROM operator_qualification q "
     "WHERE q.tenant_id = o.tenant_id AND q.operator_id = o.id "
@@ -363,7 +394,14 @@ _COLLEGA = text(
 )
 
 
-def _operatore(riga: Any, qualifiche: list[QualificaAssegnata]) -> OperatorePubblico:
+def _operatore(
+    riga: Any,
+    qualifiche: list[QualificaAssegnata],
+    sede: uuid.UUID | None = None,
+    corrente: uuid.UUID | None = None,
+) -> OperatorePubblico:
+    """`sede` = la sede da cui si guarda; `corrente` = destinazione dell'assegnazione in corso adesso."""
+    estraneo = sede is not None and riga[4] != sede  # visto dalla destinazione: nessun account
     return OperatorePubblico(
         id=riga[0],
         code=str(riga[1]),
@@ -374,8 +412,10 @@ def _operatore(riga: Any, qualifiche: list[QualificaAssegnata]) -> OperatorePubb
         status_reason_code=riga[6],
         driving_eligible=bool(riga[7]),
         version=int(riga[8]),
-        account_id=riga[9],
+        account_id=None if estraneo else riga[9],
         qualifications=qualifiche,
+        effective_site_id=corrente if corrente is not None else riga[4],
+        transfer="in" if estraneo else ("out" if corrente is not None and riga[4] == sede else "none"),
     )
 
 
@@ -391,6 +431,15 @@ def _evento(riga: Any) -> EventoOperatore:
         added_qualification_ids=list(riga[7] or []),
         removed_qualification_ids=list(riga[8] or []),
     )
+
+
+async def _correnti(
+    conn: AsyncConnection, tenant: uuid.UUID, ids: list[uuid.UUID], ora: datetime
+) -> dict[uuid.UUID, uuid.UUID]:
+    """Operatore -> sede di destinazione dell'assegnazione in corso all'istante `ora`."""
+    if not ids:
+        return {}
+    return {r[0]: r[1] for r in await conn.execute(_CORRENTI, {"t": tenant, "ids": ids, "ora": ora})}
 
 
 async def _aperte(
@@ -500,19 +549,42 @@ class ServizioOperatori:
             },
         )
 
-    @staticmethod
     async def _riga(
-        conn: AsyncConnection, attore: identita.Attore, sede: uuid.UUID, operatore: uuid.UUID, blocca: bool
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        sede: uuid.UUID,
+        operatore: uuid.UUID,
+        blocca: bool,
+        *,
+        lettura: bool = False,
     ) -> Any:
+        """L'operatore della sede PRINCIPALE `sede`. Con `lettura` anche quello che la sede riceve
+        (assegnazione corrente o futura, non annullata): sola lettura, mai per scrivere."""
         riga = (
             await conn.execute(
                 _PER_ID_BLOCCO if blocca else _PER_ID,
                 {"t": attore.tenant_id, "s": sede, "i": operatore},
             )
         ).one_or_none()
+        if riga is None and lettura:
+            riga = (
+                await conn.execute(
+                    _PER_ID_DESTINAZIONE,
+                    {"t": attore.tenant_id, "s": sede, "i": operatore, "ora": self.orologio()},
+                )
+            ).one_or_none()
         if riga is None:  # inesistente, di un'altra sede o di un'altra azienda: la stessa risposta
             raise account.NonTrovato(M_NON_TROVATO, None, {sede}, CH_OPERATORI)
         return riga
+
+    async def _pubblico(
+        self, conn: AsyncConnection, attore: identita.Attore, sede: uuid.UUID, riga: Any
+    ) -> OperatorePubblico:
+        """Operatore con qualifiche aperte, sede effettiva adesso e marcatura rispetto a `sede`."""
+        qualifiche = await _aperte(conn, attore.tenant_id, [riga[0]])
+        correnti = await _correnti(conn, attore.tenant_id, [riga[0]], self.orologio())
+        return _operatore(riga, qualifiche.get(riga[0], []), sede, correnti.get(riga[0]))
 
     # -- letture ---------------------------------------------------------------------------------
 
@@ -539,6 +611,13 @@ class ServizioOperatori:
             self._consentito(attore, sede.site_id)
             richieste: list[uuid.UUID] | None = None
             data: date | None = None
+            istante = self.orologio()
+            if giorno is not None and giorno != await self._oggi(conn, attore, sede.site_id):
+                # un altro giorno: la sede effettiva all'inizio del giorno locale della sede (W-STA-002)
+                fuso = (
+                    await conn.execute(_SEDE, {"t": attore.tenant_id, "s": sede.site_id})
+                ).scalar_one_or_none()
+                istante = datetime.combine(giorno, time.min, zoneinfo.ZoneInfo(str(fuso))).astimezone(UTC)
             if prestazione is not None:
                 if (
                     await conn.execute(_PRESTAZIONE, {"t": attore.tenant_id, "sid": prestazione})
@@ -555,6 +634,8 @@ class ServizioOperatori:
                     {
                         "t": attore.tenant_id,
                         "s": sede.site_id,
+                        "ora": istante,
+                        "effettiva": prestazione is not None,
                         "stato": stato,
                         "qualifica": qualifica,
                         "giorno": data,
@@ -567,8 +648,9 @@ class ServizioOperatori:
             pagina = raccolte[:limite]
             qualifiche = await _aperte(conn, attore.tenant_id, [r[0] for r in pagina])
             adesso = self.orologio()
+            correnti = await _correnti(conn, attore.tenant_id, [r[0] for r in pagina], adesso)
         return ElencoOperatori(
-            items=[_operatore(r, qualifiche.get(r[0], [])) for r in pagina],
+            items=[_operatore(r, qualifiche.get(r[0], []), sede.site_id, correnti.get(r[0])) for r in pagina],
             next_cursor=pagina[-1][0] if len(raccolte) > limite else None,
             as_of=adesso,
         )
@@ -581,12 +663,15 @@ class ServizioOperatori:
         ):
             attore = await sedi.verifica_in(conn, sede, self.orologio())
             self._consentito(attore, sede.site_id)
-            riga = await self._riga(conn, attore, sede.site_id, operatore, False)
-            qualifiche = await _aperte(conn, attore.tenant_id, [operatore])
-            eventi = (
-                await conn.execute(_EVENTI, {"t": attore.tenant_id, "o": operatore, "n": EVENTI_MASSIMI})
-            ).all()
-        base = _operatore(riga, qualifiche.get(operatore, []))
+            riga = await self._riga(conn, attore, sede.site_id, operatore, False, lettura=True)
+            base = await self._pubblico(conn, attore, sede.site_id, riga)
+            eventi = (  # la sede di destinazione legge in sola lettura: nessun evento, nessun account
+                []
+                if riga[4] != sede.site_id
+                else (
+                    await conn.execute(_EVENTI, {"t": attore.tenant_id, "o": operatore, "n": EVENTI_MASSIMI})
+                ).all()
+            )
         return OperatoreDettaglio(**base.model_dump(), events=[_evento(e) for e in eventi])
 
     # -- scritture (nella transazione del chiamante, dopo `sedi.verifica_in`) ----------------------
@@ -638,7 +723,7 @@ class ServizioOperatori:
             await self._audit(conn, attore, A_ACCOUNT_COLLEGA, nuovo, sede, collegato)
         riga = await self._riga(conn, attore, sede, nuovo, False)
         return OperatoreCreato(
-            operator=_operatore(riga, []),
+            operator=_operatore(riga, [], sede),
             homonym_operator_ids=omonimi,
             account=None if creato is None else creato.account,
             password_temporanea=None if creato is None else creato.password_temporanea,
@@ -708,9 +793,8 @@ class ServizioOperatori:
         await self._scrivi_evento(conn, attore, operatore, "account_collegato", collegato=collegato)
         await self._audit(conn, attore, A_ACCOUNT_COLLEGA, operatore, sede, collegato)
         riga = await self._riga(conn, attore, sede, operatore, False)
-        qualifiche = await _aperte(conn, attore.tenant_id, [operatore])
         return AccountCollegato(
-            operator=_operatore(riga, qualifiche.get(operatore, [])),
+            operator=await self._pubblico(conn, attore, sede, riga),
             account=None if creato is None else creato.account,
             password_temporanea=None if creato is None else creato.password_temporanea,
             temp_expires_at=None if creato is None else creato.temp_expires_at,
@@ -816,11 +900,10 @@ class ServizioOperatori:
                 await self._scrivi_evento(conn, attore, operatore, "guida_modificata", guida=guida)
             await self._audit(conn, attore, A_MODIFICA, operatore, sede)
         riga = await self._riga(conn, attore, sede, operatore, False)
-        qualifiche = await _aperte(conn, attore.tenant_id, [operatore])
+        base = await self._pubblico(conn, attore, sede, riga)
         eventi = (
             await conn.execute(_EVENTI, {"t": attore.tenant_id, "o": operatore, "n": EVENTI_MASSIMI})
         ).all()
-        base = _operatore(riga, qualifiche.get(operatore, []))
         return OperatoreDettaglio(**base.model_dump(), events=[_evento(e) for e in eventi])
 
     async def sostituisci_qualifiche(
@@ -893,5 +976,4 @@ class ServizioOperatori:
             )
             await self._audit(conn, attore, A_QUALIFICHE, operatore, sede)
         riga = await self._riga(conn, attore, sede, operatore, False)
-        qualifiche = await _aperte(conn, attore.tenant_id, [operatore])
-        return _operatore(riga, qualifiche.get(operatore, []))
+        return await self._pubblico(conn, attore, sede, riga)

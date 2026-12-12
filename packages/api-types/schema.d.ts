@@ -1694,6 +1694,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/site-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trasferimenti Assegnazioni Elenco
+         * @description Le assegnazioni temporanee dell'operatore che toccano la sede (come origine o destinazione).
+         */
+        get: operations["trasferimenti_assegnazioni_elenco"];
+        put?: never;
+        /**
+         * Trasferimenti Assegnazione Crea
+         * @description Trasferimento DIRETTO dell'operatore della sede a un'altra sede della stessa azienda, a tempo (fine
+         *     obbligatoria). Serve PER-029 su entrambe le sedi (403 senza effetti). Sovrapposizione: 409; operatore
+         *     non attivo: 422; inizio passato: parte da adesso.
+         */
+        post: operations["trasferimenti_assegnazione_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/site-assignments/{assignment_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trasferimenti Assegnazione Termina
+         * @description Fine anticipata (assegnazione iniziata) o annullamento (non ancora iniziata). Chi gestisce
+         *     l'origine O la destinazione. If-Match = versione dell'assegnazione.
+         */
+        post: operations["trasferimenti_assegnazione_termina"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/parameters": {
         parameters: {
             query?: never;
@@ -1734,6 +1781,115 @@ export interface paths {
          * @description Reset: la sede torna al valore ereditato (lo storico resta); If-Match = revisione di sede.
          */
         delete: operations["parametri_sede_reset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trasferimenti Candidati Elenco
+         * @description Candidati al trasferimento verso la sede: operatori ATTIVI della sede di origine con SOLI id,
+         *     codice, nome, cognome e qualifiche (esposizione fra sedi voluta da DEC-72).
+         */
+        get: operations["trasferimenti_candidati_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trasferimenti Richieste Elenco
+         * @description Richieste di trasferimento della sede: `in` = in arrivo (la sede e l'origine), `out` = in uscita
+         *     (la sede e la destinazione). `scaduta` e calcolato dal periodo.
+         */
+        get: operations["trasferimenti_richieste_elenco"];
+        put?: never;
+        /**
+         * Trasferimenti Richiesta Crea
+         * @description La sede (destinazione) chiede a un'altra sede della stessa azienda un operatore preciso
+         *     (`operator_id`) oppure una figura (`qualification_id`) per un periodo con fine obbligatoria.
+         */
+        post: operations["trasferimenti_richiesta_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests/{request_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trasferimenti Richiesta Accetta
+         * @description L'origine accetta: crea l'assegnazione nella stessa transazione. Per una richiesta di figura
+         *     indica `operator_id` (attivo, della sede, qualificato per tutto il periodo: 422 altrimenti).
+         *     If-Match = versione della richiesta.
+         */
+        post: operations["trasferimenti_richiesta_accetta"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests/{request_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trasferimenti Richiesta Rifiuta
+         * @description L'origine rifiuta (nessun motivo). If-Match = versione della richiesta.
+         */
+        post: operations["trasferimenti_richiesta_rifiuta"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests/{request_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trasferimenti Richiesta Ritira
+         * @description La destinazione ritira la propria richiesta. If-Match = versione della richiesta.
+         */
+        post: operations["trasferimenti_richiesta_ritira"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1783,6 +1939,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccettaRichiesta
+         * @description Corpo di `POST S/transfer-requests/{id}/accept`: `operator_id` serve (e solo) per una richiesta di
+         *     FIGURA; per una richiesta di persona e vietato.
+         */
+        AccettaRichiesta: {
+            /** Operator Id */
+            operator_id?: string | null;
+        };
         /**
          * AccountCollegato
          * @description Esito di `POST S/operators/{id}/account`: `account` e `password_temporanea` solo se l'account e stato
@@ -1868,6 +2033,64 @@ export interface components {
             reason_code: "richiesta_interessato" | "obbligo_legale" | "fine_rapporto" | "decisione_titolare";
             /** Target Version */
             target_version: number;
+        };
+        /** AssegnazionePubblica */
+        AssegnazionePubblica: {
+            /**
+             * Approved At
+             * Format: date-time
+             */
+            approved_at: string;
+            /**
+             * Approved By
+             * Format: uuid
+             */
+            approved_by: string;
+            /** Cancelled At */
+            cancelled_at: string | null;
+            /**
+             * Destination Site Id
+             * Format: uuid
+             */
+            destination_site_id: string;
+            /** Ended Early */
+            ended_early: boolean;
+            /** Ended Early At */
+            ended_early_at: string | null;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /**
+             * Origin Site Id
+             * Format: uuid
+             */
+            origin_site_id: string;
+            /** Request Id */
+            request_id: string | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "programmata" | "in_corso" | "conclusa" | "annullata";
+            /** Version */
+            version: number;
         };
         /** AvvisoPubblico */
         AvvisoPubblico: {
@@ -2037,6 +2260,25 @@ export interface components {
             equipment?: components["schemas"]["DotazioneRichiesta"][];
             /** Roles */
             roles?: components["schemas"]["RuoloRichiesto"][];
+        };
+        /**
+         * Candidato
+         * @description SOLI campi ammessi da DEC-72: id, codice, nome, cognome e qualifiche. Niente stato, sede, account.
+         */
+        Candidato: {
+            /** Code */
+            code: string;
+            /** First Name */
+            first_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Name */
+            last_name: string;
+            /** Qualifications */
+            qualifications: components["schemas"]["QualificaCandidato"][];
         };
         /**
          * CollegaAccount
@@ -2363,10 +2605,32 @@ export interface components {
             /** Site Ids */
             site_ids: string[];
         };
+        /** ElencoAssegnazioni */
+        ElencoAssegnazioni: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["AssegnazionePubblica"][];
+        };
         /** ElencoAziende */
         ElencoAziende: {
             /** Items */
             items: components["schemas"]["AziendaMetadati"][];
+        };
+        /** ElencoCandidati */
+        ElencoCandidati: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["Candidato"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /** ElencoDispositiviAccount */
         ElencoDispositiviAccount: {
@@ -2401,6 +2665,18 @@ export interface components {
         ElencoPrestazioni: {
             /** Items */
             items: components["schemas"]["Prestazione"][];
+        };
+        /** ElencoRichieste */
+        ElencoRichieste: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["RichiestaPubblica"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /** ElencoSedi */
         ElencoSedi: {
@@ -2466,6 +2742,11 @@ export interface components {
             ticket?: string | null;
             /** Ticket Expires At */
             ticket_expires_at?: string | null;
+        };
+        /** EsitoAccettazione */
+        EsitoAccettazione: {
+            assignment: components["schemas"]["AssegnazionePubblica"];
+            request: components["schemas"]["RichiestaPubblica"];
         };
         /**
          * EsitoConfermaWipe
@@ -2903,6 +3184,53 @@ export interface components {
             reason_note?: string | null;
         };
         /**
+         * NuovaAssegnazione
+         * @description Corpo di `POST S/operators/{id}/site-assignments`: S e l'origine; la fine e obbligatoria.
+         */
+        NuovaAssegnazione: {
+            /**
+             * Destination Site Id
+             * Format: uuid
+             */
+            destination_site_id: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /**
+         * NuovaRichiesta
+         * @description Corpo di `POST S/transfer-requests`: S e la destinazione. ESATTAMENTE uno fra `operator_id` (persona
+         *     della sede di origine) e `qualification_id` (figura: l'origine sceglie l'operatore).
+         */
+        NuovaRichiesta: {
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Operator Id */
+            operator_id?: string | null;
+            /**
+             * Origin Site Id
+             * Format: uuid
+             */
+            origin_site_id: string;
+            /** Qualification Id */
+            qualification_id?: string | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /**
          * NuovoAccountOperatore
          * @description Account Operatore da creare nella stessa operazione: ambito = la sede principale dell'operatore.
          */
@@ -2987,6 +3315,11 @@ export interface components {
             code: string;
             /** Driving Eligible */
             driving_eligible: boolean;
+            /**
+             * Effective Site Id
+             * Format: uuid
+             */
+            effective_site_id: string;
             /** Events */
             events: components["schemas"]["EventoOperatore"][];
             /** First Name */
@@ -3012,6 +3345,12 @@ export interface components {
             status: "attivo" | "non_attivo";
             /** Status Reason Code */
             status_reason_code: ("cessazione_rapporto" | "sospensione_temporanea" | "errore_inserimento" | "altro") | null;
+            /**
+             * Transfer
+             * @default none
+             * @enum {string}
+             */
+            transfer: "none" | "out" | "in";
             /** Version */
             version: number;
         };
@@ -3023,6 +3362,11 @@ export interface components {
             code: string;
             /** Driving Eligible */
             driving_eligible: boolean;
+            /**
+             * Effective Site Id
+             * Format: uuid
+             */
+            effective_site_id: string;
             /** First Name */
             first_name: string;
             /**
@@ -3046,6 +3390,12 @@ export interface components {
             status: "attivo" | "non_attivo";
             /** Status Reason Code */
             status_reason_code: ("cessazione_rapporto" | "sospensione_temporanea" | "errore_inserimento" | "altro") | null;
+            /**
+             * Transfer
+             * @default none
+             * @enum {string}
+             */
+            transfer: "none" | "out" | "in";
             /** Version */
             version: number;
         };
@@ -3285,6 +3635,18 @@ export interface components {
              */
             valid_from: string;
         };
+        /** QualificaCandidato */
+        QualificaCandidato: {
+            /** Code */
+            code: string;
+            /** Label */
+            label: string;
+            /**
+             * Qualification Id
+             * Format: uuid
+             */
+            qualification_id: string;
+        };
         /**
          * ReimpostazionePassword
          * @description Reset manuale (HCM-04 §5.3): nuova password temporanea mostrata una sola volta, come alla creazione.
@@ -3514,6 +3876,61 @@ export interface components {
              * @enum {string}
              */
             reason_code: "richiesta_interessato" | "obbligo_legale" | "fine_rapporto" | "decisione_titolare";
+        };
+        /** RichiestaPubblica */
+        RichiestaPubblica: {
+            /** Assignment Id */
+            assignment_id: string | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decided By */
+            decided_by: string | null;
+            /**
+             * Destination Site Id
+             * Format: uuid
+             */
+            destination_site_id: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Operator Id */
+            operator_id: string | null;
+            /**
+             * Origin Site Id
+             * Format: uuid
+             */
+            origin_site_id: string;
+            /** Qualification Id */
+            qualification_id: string | null;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /**
+             * Requested By
+             * Format: uuid
+             */
+            requested_by: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_attesa" | "accettata" | "rifiutata" | "ritirata" | "scaduta";
+            /** Version */
+            version: number;
         };
         /**
          * RichiestaRecuperoAvvio
@@ -11674,6 +12091,274 @@ export interface operations {
             };
         };
     };
+    trasferimenti_assegnazioni_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                operator_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoAssegnazioni"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    trasferimenti_assegnazione_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                operator_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NuovaAssegnazione"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Versione della richiesta o dell'assegnazione */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssegnazionePubblica"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    trasferimenti_assegnazione_termina: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                operator_id: string;
+                assignment_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione della richiesta o dell'assegnazione */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssegnazionePubblica"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     parametri_sede_elenco: {
         parameters: {
             query?: never;
@@ -11883,6 +12568,566 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ParametroSede"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    trasferimenti_candidati_elenco: {
+        parameters: {
+            query: {
+                origin_site_id: string;
+                qualification_id?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoCandidati"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    trasferimenti_richieste_elenco: {
+        parameters: {
+            query?: {
+                direction?: ("in" | "out") | null;
+                state?: ("in_attesa" | "accettata" | "rifiutata" | "ritirata" | "scaduta") | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoRichieste"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    trasferimenti_richiesta_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NuovaRichiesta"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Versione della richiesta o dell'assegnazione */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RichiestaPubblica"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    trasferimenti_richiesta_accetta: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                request_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AccettaRichiesta"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione della richiesta o dell'assegnazione */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsitoAccettazione"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    trasferimenti_richiesta_rifiuta: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                request_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione della richiesta o dell'assegnazione */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RichiestaPubblica"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    trasferimenti_richiesta_ritira: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                request_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione della richiesta o dell'assegnazione */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RichiestaPubblica"];
                 };
             };
             /** @description Non autenticato */

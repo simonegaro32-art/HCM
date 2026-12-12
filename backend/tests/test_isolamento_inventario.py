@@ -48,6 +48,8 @@ ATTESE = {
     "operator",  # W-STA-001 (0031)
     "operator_qualification",
     "operator_event",
+    "operator_site_assignment",  # W-STA-002 (0032)
+    "operator_transfer_request",
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",

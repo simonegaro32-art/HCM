@@ -9,7 +9,7 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | Milestone | M05 — Risorse (HCM-15 §M05, r.149-159; tabella r.413-437) |
 | Prerequisiti | G-M04 firmato il 2026-12-12 |
 | Avvio | 2026-12-12, DoR |
-| Decisioni del titolare | D0-D6 (DoR §4.1): consigliate applicate, scheda senza risposta; D3 sostituita da DEC-72 (richiesta e risposta) |
+| Decisioni del titolare | D0-D6 (DoR §4.1): consigliate applicate, scheda senza risposta; D3 sostituita da DEC-72 (richiesta e risposta); regole di dettaglio dei trasferimenti DEC-73 |
 | Gate | G-M05 (ondata 6) |
 | Revisione baseline | 1.1 |
 
@@ -17,8 +17,8 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 
 | Ondata | W | Stato implementazione | Stato verifica |
 |---|---|---|---|
-| 1 | W-STA-001 Qualifiche multiple | IN_REVIEW (server IMPLEMENTED, PR #116; hub in PR, [pacchetto](pacchetti/W-STA-001.md)) | server PASS in CI con revisione DEC-26; hub NOT_RUN |
-| 1 | W-STA-002 Sede principale e trasferimenti (+ pagina hub sedi) | NOT_STARTED | NOT_RUN |
+| 1 | W-STA-001 Qualifiche multiple | IMPLEMENTED (server PR #116, hub PR #117; [pacchetto](pacchetti/W-STA-001.md)) | PASS in CI (`ci-ok`) con revisione DEC-26 (server) e revisione del codice (hub) |
+| 1 | W-STA-002 Sede principale e trasferimenti (+ pagina hub sedi) | IN_REVIEW (server in PR; hub NOT_STARTED; [pacchetto](pacchetti/W-STA-002.md)) | NOT_RUN |
 | 1 | W-STA-007 Abilitazione alla guida | NOT_STARTED | NOT_RUN |
 | 1 | W-STA-009 Nessuna preferenza individuale | NOT_STARTED | NOT_RUN |
 | 2 | W-VEH-002 Anagrafica e calendario veicoli | NOT_STARTED | NOT_RUN |

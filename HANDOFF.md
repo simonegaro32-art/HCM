@@ -1,36 +1,36 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-12 15:45 (Roma), thread M05 ondata 1 (W-STA-001).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…72). Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-12 16:55 (Roma), thread M05 ondata 1 (W-STA-002).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…73). Record di M01: `docs/m01/README.md`.
 
 ```yaml
-work_key: W-STA-001   # M05 ondata 1 (operatori), primo pacchetto
+work_key: W-STA-002   # M05 ondata 1 (operatori), secondo pacchetto
 milestone: M05
-baseline_commit: 15455c4        # main dopo PR #116
-branch: claude/w-sta-001-hub
-pr: "#115 DoR M05 unita; #116 W-STA-001 server unita con ci-ok verde; PR hub W-STA-001 (pagina Operatori + focus riquadro GP) aperta, NON unita"
-requirements: [REQ-STA-001]
-acceptance: [CA-STA-001-01]
-implementation_state: IN_REVIEW     # server IMPLEMENTED (PR #116); hub IN_REVIEW
-verification_state: NOT_RUN         # CI della PR hub; revisione del codice hub interrotta (limite d'uso)
-changed_files: [frontend/src/pagine/Operatori.tsx, frontend/src/operatori/, frontend/src/App.tsx, frontend/src/piattaforma/RiquadroCredenziali.tsx, frontend/src/piattaforma/AreaGp.tsx, frontend/test/, docs/m05/pacchetti/W-STA-001.md, docs/DECISIONI.md, HANDOFF.md]
-last_verified_commit: 024db4e       # ci-ok verde sulla PR #116
+baseline_commit: 8461211        # main dopo PR #117
+branch: claude/w-sta-002-trasferimenti
+pr: "#116 W-STA-001 server e #117 W-STA-001 hub (+DEC-72) unite con ci-ok verde; PR server W-STA-002 aperta, NON unita"
+requirements: [REQ-STA-002]
+acceptance: [CA-STA-002-01]
+implementation_state: IN_REVIEW     # W-STA-001 IMPLEMENTED; W-STA-002 server IN_REVIEW, hub NOT_STARTED
+verification_state: NOT_RUN         # CI e revisione DEC-26 della PR server W-STA-002
+changed_files: [backend/src/hcm_backend/migrations/versions/0032_trasferimenti.py, backend/src/hcm_backend/trasferimenti.py, identita.py, operatori.py, titolo_offline.py, account.py, main.py, backend/tests/, backend/openapi.json, packages/api-types/schema.d.ts, docs/m05/, docs/DECISIONI.md]
+last_verified_commit: bcb3799       # ci-ok verde sulla PR #117
 checks:
-  executed: ["PR #116: ci-ok verde, revisione DEC-26 OK con correzioni applicate, suite backend 1723 PASS in locale", "hub: Vitest 218 PASS, tsc, build, Playwright 10 PASS con API simulata"]
-  not_run: [CI della PR hub, revisione del codice hub (code-reviewer interrotto dal limite d'uso), prova dell'hub contro il server reale, contrasto AA]
+  executed: ["PR #117: revisione del codice (4 rilievi corretti), ci-ok verde", "W-STA-002 server in locale: ruff, mypy, openapi --check, suite backend 1754 PASS (20 skipped broker = NOT_RUN), harness 118 PASS, baseline OK"]
+  not_run: [CI e revisione DEC-26 della PR server W-STA-002, hub W-STA-002 (pagina Sedi, trasferimenti, richieste), contrasto AA]
   failed: []
 blocking_tbd: []
-open_decisions: ["Scheda D0-D6 della DoR M05 senza risposta: si procede sulle consigliate (tutte a); D3 superata da DEC-72", "Motivi di 'non attivo' provvisori (cessazione_rapporto, sospensione_temporanea, errore_inserimento, altro) da confermare in blocco col titolare"]
+open_decisions: ["Scheda D0-D6 senza risposta: consigliate applicate (regola del titolare fino al 13/12 8:00: senza risposta vale la consigliata)", "Motivi di 'non attivo' provvisori da confermare in blocco col titolare"]
 residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI", "npm audit signatures dell'app: retry x3 solo per EMISSINGSIGNATUREKEY (DEC-68)", "backend-checks: limite 25 minuti (DEC-71); la suite cresce, tenere d'occhio la durata", "test locali: PostgreSQL usa e getta in /tmp e venv Python 3.12 dal lockfile (il Python di sistema è 3.13); non lanciare due sessioni pytest in parallelo", "worktree dei subagent negato nei thread: i subagent lavorano nel checkout principale, uno alla volta"]
 deadlines: []
 uso:
   modello: claude-opus-5-5
-  sessioni: 1 (thread M05 ondata 1, con domain-architect x2, backend-data x2, frontend-mobile x1)
+  sessioni: 2 (thread M05 ondata 1, poi thread «Sviluppare M05 ondata 1 operatori»)
   run_ci: non misurati
-  limite_raggiunto: sì (limite delle 5 ore, 12/12 ~13:10 Roma)
+  limite_raggiunto: sì una volta (12/12 ~13:10 Roma); regola del titolare fino al 13/12 8:00: ripartire subito al ripristino
   token: non misurati
-next_action: "In un THREAD NUOVO (ondata 1 M05, continua): 1) revisione del codice della PR hub W-STA-001 (code-reviewer) e correzioni; unire con ci-ok verde (python3 scripts/hcm_merge_pr.py N). 2) W-STA-002 trasferimenti con il flusso richiesta/risposta di DEC-72 e la pagina hub delle sedi (DoR §3). 3) W-STA-007, W-STA-009. Poi HANDOFF e stop a fine ondata. Leggere docs/m05/README.md, docs/m05/01_DoR_M05.md e docs/m05/pacchetti/W-STA-001.md."
+next_action: "1) PR server W-STA-002: revisione DEC-26 (domain-architect), correzioni, merge con ci-ok verde. 2) PR hub W-STA-002 (pagina Sedi UI-CFG-02, sezione Sede e trasferimenti, richieste in arrivo/uscita; piano punti 12-14 in docs/m05/pacchetti/W-STA-002.md). 3) W-STA-007, W-STA-009. Poi HANDOFF e fine ondata (il coordinatore apre il thread successivo)."
 ```
 
 ## Stato M01

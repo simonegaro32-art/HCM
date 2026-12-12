@@ -18,8 +18,12 @@ Regole del servizio:
 - L'handshake e riservato al ruolo O con client Android (altrimenti 403 uniforme). L'azienda viene SOLO
   dall'identita della sessione (DEC-31): il corpo porta solo l'identificativo dell'installazione e, se c'e,
   quello del titolo presentato. Un titolo di un altro account, dispositivo o azienda e un 404 uniforme.
-- Nuovi titoli (Q3): uno per ogni sede nell'ambito attuale dell'O; `expires_at` = minimo fra ora + 24 ore
-  e la scadenza assoluta della sessione (Q1); i titoli attivi dello stesso dispositivo e sede diventano
+- Nuovi titoli (Q3): uno per ogni sede nell'ambito EFFETTIVO dell'O all'ora del server (la sede di
+  destinazione durante un trasferimento, altrimenti la principale: W-STA-002, SV-05, INT-09); `expires_at` =
+  minimo fra ora + 24 ore, la scadenza assoluta della sessione (Q1) e il prossimo CONFINE di sede (inizio o
+  fine di un trasferimento: un titolo non vale mai oltre il cambio di sede). Un titolo gia emesso per una sede
+  che non e piu nell'ambito e `revocato` con motivo `scope` al primo contatto (resta valido OFFLINE fino alla
+  sua scadenza, al piu 24 ore: residuo dichiarato); i titoli attivi dello stesso dispositivo e sede diventano
   `superseded` (Q5). Dispositivo revocato: nessun titolo nuovo (Q6). Nessuna pulizia dei titoli (Q7).
 - Alla rilevazione di una revoca si registra `revoked_at` e il motivo (con l'audit), SOLO se il titolo non e
   ancora scaduto: la riga di un titolo scaduto non si modifica mai, anche se lo stato riportato e `revocato`.
@@ -122,8 +126,7 @@ _VISTO = text("UPDATE device SET last_seen_at = :now WHERE tenant_id = :t AND id
 _TITOLO = text(
     "SELECT g.id, g.scope_site_id, g.expires_at, g.revocation_version, g.revoked_at, g.revoked_reason, "
     "s.revoked_at, a.status, a.auth_revision, t.status, d.revoked_at, "
-    "EXISTS (SELECT 1 FROM account_site_scope x WHERE x.tenant_id = g.tenant_id "
-    "AND x.account_id = g.account_id AND x.site_id = g.scope_site_id AND x.revoked_at IS NULL), "
+    "true, "  # appartenenza all'ambito EFFETTIVO a `adesso`: la calcola `_leggi_titolo` (W-STA-002, SV-05)
     "s.tenant_access_revision <> t.access_revision "
     "FROM offline_grant g "
     "JOIN session s ON s.tenant_id = g.tenant_id AND s.id = g.session_id "
@@ -135,10 +138,6 @@ _TITOLO = text(
 _REVOCA_TITOLO = text(
     "UPDATE offline_grant SET revoked_at = :now, revoked_reason = :motivo "
     "WHERE tenant_id = :t AND id = :g AND revoked_at IS NULL AND expires_at > :now"
-)
-_SEDI = text(
-    "SELECT site_id FROM account_site_scope WHERE tenant_id = :t AND account_id = :a AND revoked_at IS NULL "
-    "ORDER BY site_id"
 )
 # Solo i titoli ancora ATTIVI (non scaduti): un titolo scaduto resta com'e (non lo si tocca mai).
 _SOSTITUISCI = text(
@@ -327,7 +326,7 @@ class ServizioTitoloOffline:
             raise account.NonTrovato("titolo_non_disponibile")
         return TitoloLetto(
             riga[0], riga[1], riga[2], int(riga[3]), riga[4], riga[5], riga[6], str(riga[7]),
-            int(riga[8]), str(riga[9]), riga[10], bool(riga[11]), bool(riga[12]),
+            int(riga[8]), str(riga[9]), riga[10], riga[1] in attore.site_ids, bool(riga[12]),
         )  # fmt: skip
 
     async def handshake(self, sessione: Sessione, dati: RichiestaHandshake) -> EsitoHandshake:
@@ -382,10 +381,9 @@ class ServizioTitoloOffline:
             nuovi: list[TitoloPubblico] = []
             if not revocato and wipe is None:  # Q6: dispositivo revocato, nessun titolo nuovo
                 scadenza = min(adesso + VALIDITA, scade_sessione)
-                sedi = [
-                    r[0] for r in await conn.execute(_SEDI, {"t": attore.tenant_id, "a": attore.account_id})
-                ]
-                for sede in sedi:
+                if attore.confine is not None:  # SV-05: mai oltre il cambio di sede
+                    scadenza = min(scadenza, attore.confine)
+                for sede in sorted(attore.site_ids, key=lambda u: u.int):  # ambito effettivo a `adesso`
                     await conn.execute(
                         _SOSTITUISCI,
                         {"t": attore.tenant_id, "a": attore.account_id, "d": dispositivo, "site": sede,
