@@ -42,6 +42,11 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests/{request_id}/reject",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-requests/{request_id}/withdraw",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-candidates",  # GET
+    # W-VEH-002: veicoli e indisponibilita
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles",  # GET e POST
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}",  # GET e PATCH
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability",  # GET e POST
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability/{unavailability_id}/end",
 )
 
 
@@ -139,6 +144,13 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/transfer-requests/{{request_id}}/reject", "POST"),
         (f"{base}/transfer-requests/{{request_id}}/withdraw", "POST"),
         (f"{base}/transfer-candidates", "GET"),
+        (f"{base}/vehicles", "GET"),  # W-VEH-002
+        (f"{base}/vehicles", "POST"),
+        (f"{base}/vehicles/{{vehicle_id}}", "GET"),
+        (f"{base}/vehicles/{{vehicle_id}}", "PATCH"),
+        (f"{base}/vehicles/{{vehicle_id}}/unavailability", "GET"),
+        (f"{base}/vehicles/{{vehicle_id}}/unavailability", "POST"),
+        (f"{base}/vehicles/{{vehicle_id}}/unavailability/{{unavailability_id}}/end", "POST"),
     }
     assert difetti(app) == []
 
