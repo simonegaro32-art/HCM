@@ -162,3 +162,13 @@ Branch `claude/w-sta-002-hub` (da `claude/w-sta-002-trasferimenti`, PR #118 non 
 - Elenco operatori: una pagina fino a 10 da 50 per i nomi e la scelta della persona (tetto: oltre 500 operatori attivi non tutti sono selezionabili).
 - Nessun aggiornamento in tempo reale dell'elenco richieste (si rilegge su azione o cambio filtro).
 - Contrasto AA, percorso Tab completo, audit WCAG (UX-TBD-12): NOT_RUN. Revisione del codice e CI: NOT_RUN.
+
+### Revisione del codice della parte hub (`code-reviewer`, 2026-12-12)
+
+Esito: nessun bloccante; tre rilievi, corretti.
+1. (medio) «Mostra altre richieste» restava bloccato su «Caricamento…» se si cambiava filtro durante la seconda pagina: l'effetto dell'elenco azzera lo stato; prova nuova (rossa senza la correzione).
+2. (basso) Il 404 `sede_non_disponibile` sui periodi veniva letto come «trasferimento finito»: ora passa alla gestione comune (sede non valida).
+3. (basso) Focus perso quando il pulsante diventa il pannello di conferma: il pulsante di conferma riceve il focus (chiusura/annullamento, trasferimento diretto, nuova richiesta).
+Nota lasciata al titolare: in Sedi un solo 403 mette tutta la pagina in sola lettura (scelta dichiarata).
+Prove dopo le correzioni: `tsc` PASS, `npm test` PASS (256). In CI l'attesa delle query asincrone e stata portata a 5 s (`test/unit/impostazioni.ts`, PR #118) per le prove instabili sui runner carichi.
+

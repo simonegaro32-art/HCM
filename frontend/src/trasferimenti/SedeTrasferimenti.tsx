@@ -47,7 +47,7 @@ export default function SedeTrasferimenti({ ctx, op, soloLettura, ricarica }: { 
       (e) => {
         if (c.signal.aborted) return;
         if (e.tipo === "ok") return setPeriodi(e.dati.items);
-        if (e.tipo === "problema" && e.problema.stato === 404) {
+        if (e.tipo === "problema" && e.problema.stato === 404 && e.problema.code !== "sede_non_disponibile") {
           return setPeriodi({ errore: "Errore: questo operatore non è più visibile da questa sede: il trasferimento è finito. Torna all'elenco." });
         }
         setPeriodi({ errore: e.tipo === "rete" ? TESTO_RETE("Il caricamento dei periodi") : fallimentoRef.current(e, "Il caricamento dei periodi", testoTrasferimento) });
@@ -153,7 +153,7 @@ export default function SedeTrasferimenti({ ctx, op, soloLettura, ricarica }: { 
                           Attenzione: {a.state === "programmata" ? "il trasferimento non è ancora iniziato e verrà annullato" : "il trasferimento è in corso e finirà adesso: l'operatore torna alla sede principale"}. Conferma per procedere.
                         </p>
                         <div className="azioni">
-                          <button type="button" className="primaria" disabled={invio} onClick={() => void chiudi(a)}>{invio ? "Operazione in corso…" : a.state === "programmata" ? "Conferma l'annullamento" : "Conferma la chiusura"}</button>
+                          <button type="button" className="primaria" autoFocus disabled={invio} onClick={() => void chiudi(a)}>{invio ? "Operazione in corso…" : a.state === "programmata" ? "Conferma l'annullamento" : "Conferma la chiusura"}</button>
                           <button type="button" disabled={invio} onClick={() => setConferma(undefined)}>Indietro</button>
                         </div>
                       </>
@@ -187,7 +187,7 @@ export default function SedeTrasferimenti({ ctx, op, soloLettura, ricarica }: { 
           )}
           <div className="azioni">
             {anteprima ? (
-              <button type="button" className="primaria" disabled={invio} onClick={() => void invia()}>{invio ? "Operazione in corso…" : "Conferma il trasferimento"}</button>
+              <button type="button" className="primaria" autoFocus disabled={invio} onClick={() => void invia()}>{invio ? "Operazione in corso…" : "Conferma il trasferimento"}</button>
             ) : (
               <button type="submit" className="primaria" disabled={invio || !destinazione}>Controlla il trasferimento</button>
             )}

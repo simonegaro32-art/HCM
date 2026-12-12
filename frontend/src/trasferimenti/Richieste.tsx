@@ -64,6 +64,7 @@ export default function Richieste({ ctx, suCambiato }: { ctx: ContestoOperatori;
     setErrore(undefined);
     setRighe([]);
     setSeguente(null);
+    setPiu(false); // una pagina in arrivo per un filtro superato non deve bloccare il pulsante
     setAzione(undefined);
     void elencoRichieste(client, tenantId, siteId, { direzione, stato: STATI.find((x) => x === stato) }, c.signal).then(
       (e) => {

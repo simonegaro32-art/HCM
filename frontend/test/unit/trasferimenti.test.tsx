@@ -535,6 +535,27 @@ test("risposte superate: l'elenco di una direzione lenta non compare dopo il cam
   expect(s.chiamate.length).toBeGreaterThan(0);
 });
 
+test("risposte superate: una seconda pagina lenta di un filtro abbandonato non blocca «Mostra altre richieste»", async () => {
+  let rilascia: (r: Response) => void = () => undefined;
+  const lenta = new Promise<Response>((ok) => { rilascia = ok; });
+  monta({
+    richieste: TUTTE,
+    forzaAsync: { [`GET ${radice}/transfer-requests`]: (u: URL) => {
+      const q = u.searchParams;
+      if (q.get("cursor")) return q.get("direction") === "in" ? lenta : json(200, { items: [], next_cursor: null, as_of: "2026-12-12T09:30:00Z" });
+      return json(200, { items: q.get("direction") === "out" ? [R_OUT_FIGURA] : [R_IN_PERSONA], next_cursor: "pagina-2", as_of: "2026-12-12T09:30:00Z" });
+    } },
+  });
+  await vaiRichieste();
+  fireEvent.click(await screen.findByRole("button", { name: /Mostra altre richieste/ }));
+  scrivi("Quali richieste", "out");
+  expect(await screen.findByText("Una figura: Operatore socio-sanitario")).toBeTruthy();
+  rilascia(json(200, { items: [], next_cursor: null, as_of: "2026-12-12T09:30:00Z" }));
+  await new Promise((r) => setTimeout(r, 20));
+  const piu = await screen.findByRole("button", { name: /Mostra altre richieste/ });
+  expect((piu as HTMLButtonElement).disabled).toBe(false);
+});
+
 test("risposte superate: i candidati di una sede abbandonata non si applicano alla nuova scelta", async () => {
   let rilascia: (r: Response) => void = () => undefined;
   const lenta = new Promise<Response>((ok) => { rilascia = ok; });

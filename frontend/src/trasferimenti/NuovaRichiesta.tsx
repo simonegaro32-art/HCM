@@ -145,7 +145,7 @@ export default function NuovaRichiesta({ ctx, suTorna, suInviata }: { ctx: Conte
         )}
         <div className="azioni">
           {anteprima ? (
-            <button type="button" className="primaria" disabled={invio} onClick={() => void invia()}>{invio ? "Invio in corso…" : "Invia la richiesta"}</button>
+            <button type="button" className="primaria" autoFocus disabled={invio} onClick={() => void invia()}>{invio ? "Invio in corso…" : "Invia la richiesta"}</button>
           ) : (
             <button type="submit" className="primaria" disabled={invio || !origine}>Controlla la richiesta</button>
           )}

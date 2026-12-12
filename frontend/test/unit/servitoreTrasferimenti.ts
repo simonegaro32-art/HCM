@@ -34,7 +34,7 @@ export interface OpzioniTrasferimenti extends OpzioniOperatori {
   /** Il trasferimento diretto da 403 (non si gestiscono entrambe le sedi). */
   negaDiretto?: boolean;
   /** Il `GET site-assignments` risponde cosi (es. 404 dopo la fine del trasferimento). */
-  forzaAsync?: Record<string, () => Response | Promise<Response>>;
+  forzaAsync?: Record<string, (url: URL) => Response | Promise<Response>>;
 }
 
 const UTENTE = "22222222-2222-4222-8222-222222222222";
@@ -78,7 +78,7 @@ export function creaServitoreTrasferimenti(opz: OpzioniTrasferimenti = {}) {
     chiamate.push({ metodo: r.method, percorso, ifMatch: r.headers.get("if-match"), query: url.search, ...(corpo ? { corpo } : {}) });
     const chiave = `${r.method} ${percorso}`;
     const forzata = opz.forzaAsync?.[chiave];
-    if (forzata) return forzata();
+    if (forzata) return forzata(url);
 
     if (chiave === `GET ${radice}/sites`) return json(200, { items: [sedeA, sedeB, sedeC] });
     // Elenco operatori della sede e dettaglio dell'ospite: campi della sede effettiva e del trasferimento.
