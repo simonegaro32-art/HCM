@@ -408,7 +408,9 @@ def test_int_16_due_aziende_due_sedi_amministrativo_deny_operatore_404_uniforme(
     # quelle dell'Operatore dalla guardia di sede (ruolo fuori dall'hub), con l'operazione della rotta
     negati = [e for e in amb.eventi(az, "veicoli.")[prima:] if e[1] == "negato"]
     assert len(negati) == 7 and {e[2] for e in negati} == {"permesso_negato"}, negati
-    guardia = [e for e in amb.eventi(az, sedi.A_PREFISSO_GUARDIA + "veicoli_") if e[2] == "ruolo_non_consentito"]
+    guardia = [
+        e for e in amb.eventi(az, sedi.A_PREFISSO_GUARDIA + "veicoli_") if e[2] == "ruolo_non_consentito"
+    ]
     assert len(guardia) == 7 and {e[1] for e in guardia} == {"negato"}, guardia
     assert {e[0] for e in negati} == {
         "veicoli.elenco", "veicoli.crea", "veicoli.dettaglio", "veicoli.modifica", "veicoli.indisponibilita_elenco",
