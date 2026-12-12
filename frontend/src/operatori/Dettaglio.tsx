@@ -1,4 +1,5 @@
-// Dettaglio di un operatore (UI-RES-02): dati, qualifiche multiple, account. Ogni modifica usa If-Match con la versione
+// Dettaglio di un operatore (UI-RES-02): dati, qualifiche multiple, account, sede e trasferimenti (W-STA-002; dalla sede
+// di destinazione e in sola lettura). Ogni modifica usa If-Match con la versione
 // letta e mostra l'esito solo dopo la risposta del server; dopo 412/428/409 si ricaricano i dati. Nessuna prestazione
 // o classifica: solo anagrafica, qualifiche e collegamento all'account.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -10,6 +11,7 @@ import {
   type Esito, type MotivoNonAttivo, type Operatore, type OperatoreDettaglio,
 } from "./api";
 import type { ContestoOperatori } from "./contesto";
+import SedeTrasferimenti from "../trasferimenti/SedeTrasferimenti";
 import { AIUTO_USERNAME_OPERATORE, MOTIVI, testoMotivo, testoStato, TESTO_RETE } from "./testi";
 
 const data = (iso: string) => iso.split("-").reverse().join("/");
@@ -61,6 +63,9 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
     );
   }
   const nome = `${op.last_name} ${op.first_name}`;
+  // Visto dalla sede di destinazione (l'operatore e di un'altra sede): solo lettura, anagrafica e qualifiche restano
+  // della sede principale (DEC-72/73). Il server comunque rifiuterebbe le scritture.
+  const soloLettura = op.main_site_id !== ctx.siteId;
   return (
     <article className="gestione" aria-labelledby={`${uid}-titolo`}>
       <div>
@@ -68,33 +73,58 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
         <h3 id={`${uid}-titolo`} tabIndex={-1} ref={titolo}>Operatore {nome}</h3>
       </div>
       {avviso && <Messaggio testo={`${avviso} I dati mostrati potrebbero non essere aggiornati.`} />}
-      <Dati ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp(o); suCambiato(); }} />
-      <Qualifiche ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp((v) => (typeof v === "object" && "id" in v ? { ...v, ...o } : v)); suCambiato(); void carica(); }} />
-      <AccountSezione ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp((v) => (typeof v === "object" && "id" in v ? { ...v, ...o } : v)); suCambiato(); void carica(); }} />
-      <section className="sezione" aria-labelledby={`${uid}-cron`}>
-        <h4 id={`${uid}-cron`}>Cronologia</h4>
-        {op.events.length === 0 ? <p>Nessuna modifica registrata.</p> : (
-          <table>
-            <caption>Modifiche all'operatore (orari della sede)</caption>
-            <thead><tr><th scope="col">Quando</th><th scope="col">Che cosa</th><th scope="col">Dettaglio</th></tr></thead>
-            <tbody>
-              {[...op.events].reverse().map((ev, i) => (
-                <tr key={`${ev.created_at}-${i}`}>
-                  <td className="numeri">{quandoFmt(ev.created_at, fuso)}</td>
-                  <td>{AZIONI[ev.action] ?? "Modifica"}</td>
-                  <td>{[
-                    ev.status_after ? `Stato: ${testoStato(ev.status_after)}${ev.reason_code ? ` (${testoMotivo(ev.reason_code)})` : ""}` : "",
-                    ev.driving_eligible_after === null || ev.driving_eligible_after === undefined ? "" : `Guida: ${ev.driving_eligible_after ? "abilitato" : "non abilitato"}`,
-                    ev.added_qualification_ids.length ? `Aggiunte: ${ev.added_qualification_ids.length}` : "",
-                    ev.removed_qualification_ids.length ? `Tolte: ${ev.removed_qualification_ids.length}` : "",
-                  ].filter(Boolean).join("; ")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      {soloLettura ? (
+        <DatiSolaLettura op={op} />
+      ) : (
+        <>
+          <Dati ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp(o); suCambiato(); }} />
+          <Qualifiche ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp((v) => (typeof v === "object" && "id" in v ? { ...v, ...o } : v)); suCambiato(); void carica(); }} />
+          <AccountSezione ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp((v) => (typeof v === "object" && "id" in v ? { ...v, ...o } : v)); suCambiato(); void carica(); }} />
+        </>
+      )}
+      <SedeTrasferimenti ctx={ctx} op={op} soloLettura={soloLettura} ricarica={async () => { await carica(); suCambiato(); }} />
+      {!soloLettura && (
+        <section className="sezione" aria-labelledby={`${uid}-cron`}>
+          <h4 id={`${uid}-cron`}>Cronologia</h4>
+          {op.events.length === 0 ? <p>Nessuna modifica registrata.</p> : (
+            <table>
+              <caption>Modifiche all'operatore (orari della sede)</caption>
+              <thead><tr><th scope="col">Quando</th><th scope="col">Che cosa</th><th scope="col">Dettaglio</th></tr></thead>
+              <tbody>
+                {[...op.events].reverse().map((ev, i) => (
+                  <tr key={`${ev.created_at}-${i}`}>
+                    <td className="numeri">{quandoFmt(ev.created_at, fuso)}</td>
+                    <td>{AZIONI[ev.action] ?? "Modifica"}</td>
+                    <td>{[
+                      ev.status_after ? `Stato: ${testoStato(ev.status_after)}${ev.reason_code ? ` (${testoMotivo(ev.reason_code)})` : ""}` : "",
+                      ev.driving_eligible_after === null || ev.driving_eligible_after === undefined ? "" : `Guida: ${ev.driving_eligible_after ? "abilitato" : "non abilitato"}`,
+                      ev.added_qualification_ids.length ? `Aggiunte: ${ev.added_qualification_ids.length}` : "",
+                      ev.removed_qualification_ids.length ? `Tolte: ${ev.removed_qualification_ids.length}` : "",
+                    ].filter(Boolean).join("; ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
     </article>
+  );
+}
+
+/** Dettaglio visto dalla sede di destinazione: codice, nome e qualifiche, senza moduli, account o cronologia. */
+function DatiSolaLettura({ op }: { op: OperatoreDettaglio }) {
+  const uid = useId();
+  return (
+    <section className="modulo" aria-labelledby={`${uid}-t`}>
+      <h4 id={`${uid}-t`}>Dati dell'operatore (sola lettura)</h4>
+      <p className="messaggio attenzione">Attenzione: questo operatore è di un'altra sede e ti è stato trasferito per un periodo. Nome, qualifiche e account li modifica la sua sede principale.</p>
+      <dl className="valori">
+        <div><dt>Codice</dt><dd>{op.code}</dd></div>
+        <div><dt>Cognome e nome</dt><dd>{op.last_name} {op.first_name}</dd></div>
+        <div><dt>Qualifiche</dt><dd>{op.qualifications.length === 0 ? "Nessuna" : op.qualifications.map((q) => `${q.label} (${q.code})`).join(", ")}</dd></div>
+      </dl>
+    </section>
   );
 }
 

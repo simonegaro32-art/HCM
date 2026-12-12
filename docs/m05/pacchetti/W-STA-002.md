@@ -112,3 +112,63 @@ Revisione indipendente della parte server (commit 921ac34); la 0032 non e su `ma
 - `sedi.py` (`_SEDI`, `blocco_legale`) legge ancora direttamente `account_site_scope`.
 - Nei test l'orologio finto (2030) e il `now()` del database (data reale) differiscono: le regole dei trigger su `now()` sono provate con istanti coerenti col database; la fine anticipata usa `GREATEST(adesso, now())`.
 - Prove con broker: NOT_RUN in locale.
+
+## Parte HUB (PR 2 di 2)
+
+Branch `claude/w-sta-002-hub` (da `claude/w-sta-002-trasferimenti`, PR #118 non ancora unita: contratto e tipi vengono da li). Piano punti 12-14, scelte A, B, C = DEC-73. Nessuna modifica a backend, contratto, tipi, CI, baseline. Nessuna nuova libreria npm. Implementazione: **IMPLEMENTED** (hub); revisione del codice (revisori di `hcm-verify`) e CI (`ci-ok`): NOT_RUN.
+
+### Cosa c'e
+
+- **Pagina Sedi (UI-CFG-02)** `frontend/src/pagine/Sedi.tsx`, `frontend/src/sedi/api.ts`, voce di menu «Sedi» per Direzione e Amministrativo. Elenco da `GET T/sites`; creazione (`POST T/sites`) offerta solo alla Direzione; modifica di nome, fuso e indirizzo (`GET`/`PATCH S` con If-Match della versione letta; solo i campi cambiati; indirizzo svuotato = `null`); il cambio di fuso chiede una conferma che spiega l'effetto. Il codice non si cambia. Il server e autoritativo: 403 porta la pagina in sola lettura, 409 `codice_sede_esistente`, 412 ricarica, 404 uniforme. Dopo ogni esito positivo l'hub rilegge l'elenco delle sedi (anche la sede attiva se e cambiata).
+- **UI-RES-02 «Sede e trasferimenti»** `frontend/src/trasferimenti/SedeTrasferimenti.tsx` nel dettaglio operatore: sede principale, sede di oggi (`effective_site_id`) e situazione (`transfer`: nessuno, in uscita, ricevuto); elenco dei periodi (`GET .../site-assignments`) con stato programmato, in corso, concluso, chiuso in anticipo, annullato; trasferimento diretto con anteprima e conferma (403 spiegato: serve gestire entrambe le sedi e si rimanda alla richiesta); fine anticipata o annullamento (`.../end`, If-Match = versione dell'assegnazione, conferma prima). Visto dalla sede di destinazione (`main_site_id` diverso dalla sede attiva) il dettaglio e **in sola lettura**: codice, nome e qualifiche, niente moduli, account, cronologia o trasferimento diretto; si puo solo chiudere o annullare (DEC-73 A). Nell'elenco gli operatori in uscita o ricevuti portano una nota.
+- **«Richieste di trasferimento»** `Richieste.tsx` e `NuovaRichiesta.tsx` (scheda nella pagina Operatori): in arrivo (la sede e l'origine) e in uscita (la sede e la destinazione), filtro di stato (predefinito «In attesa»); «scaduta» come la manda il server. Accetta (per figura si sceglie la persona fra gli operatori attivi della sede con la qualifica; il server ricontrolla), rifiuta (nessun motivo, DEC-73 C), ritira; conferma prima, If-Match della versione letta, esito solo dopo la risposta, 404/409/412 ricaricano l'elenco lasciando il messaggio. Creazione per persona (candidati da `transfer-candidates?origin_site_id=`: solo codice, nome e qualifiche) o per figura (qualifica attiva), con anteprima e conferma. Nomi delle persone: in arrivo dagli operatori della sede, in uscita dai candidati dell'origine; se non risolvibili il testo dice «nome non disponibile».
+- **Ora locale** `trasferimenti/ora.ts`: i periodi si scrivono nell'ora della sede attiva (campi `datetime-local`) e partono con l'offset del suo fuso (es. `2026-12-20T08:00:00+01:00`); un'ora inesistente (salto dell'ora legale) si rifiuta, un'ora che si ripete vale la prima volta. Orari mostrati nello stesso fuso, con l'indicazione «ora di Sede ...».
+- **Risposte superate**: ogni caricamento ha un `AbortController` e il controllo `signal.aborted` (elenco richieste, periodi, candidati, operatori, sedi); la paginazione usa un contatore di generazione; al cambio sede la pagina si smonta (key). Nessun dato in `localStorage`/`sessionStorage` (provato nei test unitari e in Playwright). Nessuna password o credenziale tocca questa parte.
+- Ritocchi a codice esistente: `operatori/api.ts` esporta `prova` e `ifMatch`; `ContestoOperatori` ha `sedi`, `sediStato` e `fallimento` accetta un `spiega` opzionale; `hub.css` estende la regola dei campi orario a `datetime-local`; il server finto degli operatori risponde anche a `GET T/sites` e a `site-assignments` (vuoto).
+
+### Prove (ambiente locale, da `frontend/`)
+
+| Prova | Esito |
+|---|---|
+| `npm run verifica-tipi` | PASS |
+| `npm test` (Vitest, 255 prove; nuove: `trasferimenti.test.tsx` 28, `sedi.test.tsx` 8; stati vuoto, caricamento ed errore; 403/404/409/412/422; sola lettura dalla destinazione; ora locale con inverno, estate, mezz'ora e ora inesistente; risposte superate con mutazione di controllo) | PASS (255 passed); in cicli ripetuti 1 prova su 255 fallisce ogni tanto per tempi sotto carico anche in file non toccati (vedi Residui) |
+| `npm run build` | PASS |
+| Playwright (Chromium, `HCM_CHROMIUM`, `--trace off`): 2 percorsi nuovi (accettazione per figura con scelta della persona, nuova richiesta per persona con offset +01:00, ritiro; creazione sede con menu da tastiera) + 10 esistenti | PASS (12 passed) |
+| Revisione del codice con i revisori di `hcm-verify`; CI (`ci-ok`) | NOT_RUN |
+
+### Scelte dell'agente (da confermare in revisione)
+
+1. Richieste e trasferimenti stanno dentro la pagina Operatori (due schede «Elenco operatori» e «Richieste di trasferimento»), non in una voce di menu propria: lo stesso permesso PER-029 e lo stesso 403 che chiude la pagina.
+2. La pagina Sedi si offre ad Amministrativo oltre che alla Direzione (modifica con delega); la creazione solo alla Direzione. Il server decide; 403 = sola lettura.
+3. Il fuso della sede si scrive come nome IANA in un campo di testo (con aiuto), validato dal server (422).
+4. Un operatore non attivo non offre il trasferimento diretto (il server darebbe 422 `operatore_non_idoneo`).
+5. Una richiesta accettata si mostra in elenco con il nuovo stato (non sparisce) finche non si cambia filtro.
+
+### Checklist hcm-design §7
+
+- [x] Nessun elemento della lista §2: testi in italiano senza marketing, nessuna emoji, niente card o statistiche, niente placeholder al posto delle label, pulsanti con verbo e oggetto («Conferma il trasferimento», «Invia la richiesta»).
+- [x] Solo valori dai token: nessun colore o misura inline; classi esistenti (`modulo`, `conferma`, `filtri`, `azioni`, `messaggio`); unico ritocco al CSS: `input[type="datetime-local"]` condivide la regola dei campi orario.
+- [ ] Contrasto AA: **NOT_RUN** (nessuno strumento; si riusano i token e le classi gia in uso).
+- [x] Web, tastiera: moduli nativi, label su ogni campo, focus spostato sul titolo o sul pannello di conferma (provato in Playwright, voce «Sedi» raggiunta da tastiera); percorso Tab completo di tutte le nuove schermate: NOT_RUN.
+- [ ] Android: non applicabile (solo hub).
+- [x] Stati vuoto, caricamento, errore e rete progettati e provati (vedi prove); stato offline dell'app: non applicabile all'hub.
+- [x] Nessun dato non autorizzato: dell'altra sede si vedono solo codice, nome e qualifiche dei candidati; messaggi d'errore senza nomi o valori inviati.
+
+### Residui
+
+- Sotto carico la suite Vitest ha mostrato fallimenti sporadici (1 prova su 255, in file diversi, anche `sessioniDispositivi` e `operatori` gia esistenti; con il codice di partenza 2 volte su 10 in una serie): sono timeout di `findBy*` a 1 s, non regressioni della funzione; da valutare se alzare il timeout di default.
+- I nomi nelle richieste accettate per figura non sono nella risposta del server (solo l'id dell'assegnazione): in elenco si vede la figura, non la persona scelta.
+- Nomi nelle richieste in uscita: solo per candidati ancora attivi.
+- Elenco operatori: una pagina fino a 10 da 50 per i nomi e la scelta della persona (tetto: oltre 500 operatori attivi non tutti sono selezionabili).
+- Nessun aggiornamento in tempo reale dell'elenco richieste (si rilegge su azione o cambio filtro).
+- Contrasto AA, percorso Tab completo, audit WCAG (UX-TBD-12): NOT_RUN. Revisione del codice e CI: NOT_RUN.
+
+### Revisione del codice della parte hub (`code-reviewer`, 2026-12-12)
+
+Esito: nessun bloccante; tre rilievi, corretti.
+1. (medio) «Mostra altre richieste» restava bloccato su «Caricamento…» se si cambiava filtro durante la seconda pagina: l'effetto dell'elenco azzera lo stato; prova nuova (rossa senza la correzione).
+2. (basso) Il 404 `sede_non_disponibile` sui periodi veniva letto come «trasferimento finito»: ora passa alla gestione comune (sede non valida).
+3. (basso) Focus perso quando il pulsante diventa il pannello di conferma: il pulsante di conferma riceve il focus (chiusura/annullamento, trasferimento diretto, nuova richiesta).
+Nota lasciata al titolare: in Sedi un solo 403 mette tutta la pagina in sola lettura (scelta dichiarata).
+Prove dopo le correzioni: `tsc` PASS, `npm test` PASS (256). In CI l'attesa delle query asincrone e stata portata a 5 s (`test/unit/impostazioni.ts`, PR #118) per le prove instabili sui runner carichi.
+

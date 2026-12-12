@@ -50,7 +50,7 @@ td.numeri { font-variant-numeric: var(--font-numeri); }
 .voce .conferma, .voce .modifica { border-top: var(--bordo); padding-top: var(--spazio-3); margin-bottom: var(--spazio-3); }
 .voce small { display: block; color: var(--colore-testo-secondario); }
 .voce .storico { margin-top: var(--spazio-3); }
-input[type="time"] { min-height: 2.5rem; padding: var(--spazio-2) var(--spazio-3); border: var(--bordo); border-radius: var(--raggio); background: var(--colore-superficie); color: var(--colore-testo); font-variant-numeric: var(--font-numeri); }
+input[type="time"], input[type="datetime-local"] { min-height: 2.5rem; padding: var(--spazio-2) var(--spazio-3); border: var(--bordo); border-radius: var(--raggio); background: var(--colore-superficie); color: var(--colore-testo); font-variant-numeric: var(--font-numeri); }
 button.collegamento { border: 0; background: transparent; color: var(--colore-accento); text-decoration: underline; padding: var(--spazio-2) 0; min-height: 2.5rem; }
 .aiuto { margin: var(--spazio-1) 0 0; color: var(--colore-testo-secondario); font-size: 0.9rem; }
 .account { display: grid; gap: var(--spazio-6); max-width: 60rem; }

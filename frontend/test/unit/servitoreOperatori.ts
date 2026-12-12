@@ -1,7 +1,7 @@
 // Server finto degli operatori (W-STA-001): risponde come il contratto OpenAPI (If-Match = version, 412/428, 409, 422,
 // 403, 404) e registra le chiamate. Dati sintetici, nessuna rete.
 import { vi } from "vitest";
-import { json, problema, sedeA, TENANT } from "./servitore";
+import { json, problema, sedeA, sedeB, TENANT } from "./servitore";
 
 export const Q = { inf: "a0000000-0000-4000-8000-000000000001", oss: "a0000000-0000-4000-8000-000000000002", adi: "a0000000-0000-4000-8000-000000000003" };
 export const SERVIZIO = "c0000000-0000-4000-8000-000000000001";
@@ -68,7 +68,10 @@ export function creaServitoreOperatori(opz: OpzioniOperatori = {}) {
     if (chiave === `GET ${radice}/accounts/44444444-0000-4000-8000-0000000000aa`) {
       return json(200, { id: "44444444-0000-4000-8000-0000000000aa", username: "marco.neri", display_name: "Marco Neri", role_code: "operatore", status: "sospeso", site_ids: [sedeA.id], version: 2, created_at: T0, updated_at: T0 });
     }
+    if (chiave === `GET ${radice}/sites`) return json(200, { items: [sedeA, sedeB] });
     if (!percorso.startsWith(base)) return problema(404, "non_trovato");
+    // Trasferimenti (W-STA-002): qui nessun periodo; le prove dedicate usano servitoreTrasferimenti.
+    if (r.method === "GET" && /\/operators\/[^/]+\/site-assignments$/.test(percorso)) return json(200, { items: [], as_of: "2026-12-12T09:30:00Z" });
 
     if (chiave === `GET ${base}`) {
       if (opz.senzaPermesso) return problema(403, "permesso_negato");
