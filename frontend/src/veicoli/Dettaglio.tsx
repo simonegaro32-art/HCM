@@ -1,0 +1,218 @@
+// Dettaglio di un veicolo (UI-RES-06/07): targa (facoltativa, DEC-74) e stato con If-Match; fermi in corso e programmati
+// con motivo e orari nel fuso della sede; registrazione immediata di un fermo (il fatto reale non aspetta: nessuna
+// conferma delle visite qui, impatti e scenari arrivano con W-VEH-008); fine anticipata e annullamento; storico.
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Messaggio, Selezione } from "../componenti/moduli";
+import { daOraLocale, quandoSede } from "../trasferimenti/ora";
+import { leggiVeicolo, modificaVeicolo, registraFermo, terminaFermo, type EventoVeicolo, type Indisponibilita, type Motivo, type VeicoloDettaglio } from "./api";
+import type { Esito } from "../operatori/api";
+import type { ContestoVeicoli } from "./contesto";
+import { AIUTO_TARGA, MOTIVI, STATO_FERMO, testoMotivo, testoStato, TESTO_RETE } from "./testi";
+
+const AZIONI: Record<EventoVeicolo["action"], string> = {
+  creato: "Veicolo creato",
+  targa_modificata: "Targa modificata",
+  stato_cambiato: "Stato cambiato",
+  indisponibilita_registrata: "Fermo registrato",
+  indisponibilita_terminata: "Fermo chiuso o accorciato",
+  indisponibilita_annullata: "Fermo annullato",
+};
+
+export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: ContestoVeicoli; id: string; suTorna(): void; suCambiato(): void }) {
+  const { client, tenantId, siteId, fuso, fallimento } = ctx;
+  const uid = useId();
+  const [v, setV] = useState<VeicoloDettaglio | null>(null);
+  const [caricamento, setCaricamento] = useState<"carico" | "ok" | "errore">("carico");
+  const [errore, setErrore] = useState<string | undefined>();
+  const [fatto, setFatto] = useState<string | undefined>();
+  const [invio, setInvio] = useState(false);
+  const [targa, setTarga] = useState("");
+  const [motivo, setMotivo] = useState<Motivo>("manutenzione");
+  const [inizio, setInizio] = useState("");
+  const [fine, setFine] = useState("");
+  const [nuoveFini, setNuoveFini] = useState<Record<string, string>>({});
+  const viva = useRef(true);
+  const titolo = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { viva.current = true; return () => { viva.current = false; }; }, []);
+  const caricato = v !== null;
+  useEffect(() => { if (caricato) titolo.current?.focus(); }, [caricato]); // il focus va sul dettaglio appena aperto
+
+  const ricarica = useCallback(async (segnale?: AbortSignal) => {
+    const e = await leggiVeicolo(client, tenantId, siteId, id, segnale);
+    if (!viva.current || segnale?.aborted) return;
+    if (e.tipo === "ok") {
+      setV(e.dati);
+      setTarga(e.dati.plate ?? "");
+      setCaricamento("ok");
+    } else {
+      setErrore(e.tipo === "rete" ? TESTO_RETE("Il caricamento") : fallimento(e, "Il caricamento"));
+      setCaricamento("errore");
+    }
+  }, [client, tenantId, siteId, id, fallimento]);
+
+  useEffect(() => {
+    const c = new AbortController();
+    void ricarica(c.signal).catch(() => undefined);
+    return () => c.abort();
+  }, [ricarica]);
+
+  /** Esegue una scrittura: messaggio solo dopo la risposta del server; su 412/428/409 ricarica i dati. */
+  async function scrivi<T>(azione: string, chiamata: () => Promise<Esito<T>>, riuscito: string | ((dati: T) => string)) {
+    if (invio) return false;
+    setInvio(true);
+    setErrore(undefined);
+    setFatto(undefined);
+    const e = await chiamata();
+    if (!viva.current) return false;
+    setInvio(false);
+    if (e.tipo !== "ok") {
+      setErrore(e.tipo === "rete" ? TESTO_RETE(azione) : fallimento(e, azione));
+      if (e.tipo === "problema" && [409, 412, 428].includes(e.problema.stato) && !["targa_esistente"].includes(e.problema.code)) await ricarica();
+      return false;
+    }
+    setFatto(`Fatto: ${typeof riuscito === "string" ? riuscito : riuscito(e.dati)}.`);
+    suCambiato();
+    await ricarica();
+    return true;
+  }
+
+  async function salvaTarga(ev: FormEvent, togli = false) {
+    ev.preventDefault();
+    if (!v) return;
+    await scrivi("La modifica della targa", () => modificaVeicolo(client, tenantId, siteId, id, v.version, { plate: togli ? null : targa.trim() || null }), togli || !targa.trim() ? "targa tolta" : "targa salvata");
+  }
+
+  async function cambiaStato() {
+    if (!v) return;
+    const nuovo = v.status === "attivo" ? "non_attivo" : "attivo";
+    await scrivi("Il cambio di stato", () => modificaVeicolo(client, tenantId, siteId, id, v.version, { status: nuovo }), nuovo === "attivo" ? "veicolo di nuovo attivo" : "veicolo segnato come non attivo");
+  }
+
+  async function registra(ev: FormEvent) {
+    ev.preventDefault();
+    const da = inizio ? daOraLocale(inizio, fuso) : undefined;
+    const a = fine ? daOraLocale(fine, fuso) : undefined;
+    if ((da && da.tipo === "errore") || (a && a.tipo === "errore")) return setErrore("Errore: l'ora scelta non esiste nel fuso della sede (cambio dell'ora legale). Scegli un'altra ora.");
+    const daIso = da?.tipo === "ok" ? da : undefined;
+    const aIso = a?.tipo === "ok" ? a : undefined;
+    if (daIso && aIso && aIso.istante <= daIso.istante) return setErrore("Errore: la fine deve essere dopo l'inizio.");
+    const ok = await scrivi(
+      "La registrazione del fermo",
+      () => registraFermo(client, tenantId, siteId, id, { reason_code: motivo, ...(daIso ? { starts_at: daIso.iso } : {}), ...(aIso ? { ends_at: aIso.iso } : {}) }),
+      "fermo registrato",
+    );
+    if (ok) { setInizio(""); setFine(""); }
+  }
+
+  async function termina(f: Indisponibilita, conFine: boolean) {
+    const valore = nuoveFini[f.id] ?? "";
+    let iso: string | undefined;
+    if (conFine) {
+      const a = daOraLocale(valore, fuso);
+      if (a.tipo === "errore") return setErrore(a.motivo === "mancante" ? "Errore: scrivi la nuova fine del fermo." : "Errore: l'ora scelta non esiste nel fuso della sede (cambio dell'ora legale). Scegli un'altra ora.");
+      iso = a.iso;
+    }
+    const ok = await scrivi(
+      f.state === "programmata" && !conFine ? "L'annullamento del fermo" : "La chiusura del fermo",
+      () => terminaFermo(client, tenantId, siteId, id, f.id, iso),
+      (dati: Indisponibilita) => (dati.state === "annullata" ? "fermo annullato" : conFine ? "fine del fermo anticipata" : "fermo chiuso adesso"),
+    );
+    if (ok) setNuoveFini((n) => ({ ...n, [f.id]: "" }));
+  }
+
+  if (caricamento === "carico") return <p role="status">Caricamento del veicolo…</p>;
+  if (!v) {
+    return (
+      <section>
+        <Messaggio testo={errore} />
+        <button type="button" onClick={suTorna}>Torna all'elenco</button>
+      </section>
+    );
+  }
+  const fermi = v.unavailability;
+  return (
+    <section aria-labelledby={`${uid}-t`}>
+      <h3 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Veicolo {v.code}</h3>
+      <button type="button" onClick={suTorna}>Torna all'elenco</button>
+      <Messaggio testo={errore} />
+      <Messaggio testo={fatto} tipo="ok" />
+      <dl>
+        <dt>Codice</dt><dd>{v.code} (non si può cambiare)</dd>
+        <dt>Targa</dt><dd>{v.plate ?? "Nessuna"}</dd>
+        <dt>Stato</dt><dd>{testoStato(v.status)}</dd>
+        <dt>Adesso</dt><dd>{v.status !== "attivo" ? "Non utilizzabile: il veicolo non è attivo" : v.available_now ? "Disponibile" : "Fermo"}</dd>
+      </dl>
+
+      <form className="modulo" onSubmit={(ev) => void salvaTarga(ev)} aria-label="Modifica della targa">
+        <div className="campo">
+          <label htmlFor={`${uid}-targa`}>Targa</label>
+          <input id={`${uid}-targa`} type="text" maxLength={20} autoComplete="off" value={targa} aria-describedby={`${uid}-targa-aiuto`} onChange={(ev) => setTarga(ev.target.value)} />
+          <p id={`${uid}-targa-aiuto`} className="aiuto">{AIUTO_TARGA}</p>
+        </div>
+        <div className="azioni">
+          <button type="submit" disabled={invio}>Salva targa</button>
+          {v.plate && <button type="button" disabled={invio} onClick={(ev) => void salvaTarga(ev, true)}>Togli targa</button>}
+        </div>
+      </form>
+      <div className="azioni sezione">
+        <button type="button" disabled={invio} onClick={() => void cambiaStato()}>{v.status === "attivo" ? "Segna come non attivo" : "Segna come attivo"}</button>
+      </div>
+      <p className="aiuto">Un veicolo non attivo non è mai disponibile. Nulla si cancella: fermi e storico restano.</p>
+
+      <form className="modulo" onSubmit={(ev) => void registra(ev)} aria-labelledby={`${uid}-fermo`}>
+        <h4 id={`${uid}-fermo`}>Registra un fermo</h4>
+        <p>Il fermo vale subito: dal suo inizio il veicolo non si usa. Orari nel fuso della sede.</p>
+        <Selezione id={`${uid}-motivo`} etichetta="Motivo" valore={motivo} suCambio={(x) => setMotivo(x as Motivo)} opzioni={MOTIVI.map((m) => ({ valore: m.valore, testo: m.testo }))} />
+        <div className="campo">
+          <label htmlFor={`${uid}-inizio`}>Inizio (facoltativo)</label>
+          <input id={`${uid}-inizio`} type="datetime-local" value={inizio} aria-describedby={`${uid}-inizio-aiuto`} onChange={(ev) => setInizio(ev.target.value)} />
+          <p id={`${uid}-inizio-aiuto`} className="aiuto">Se vuoto o già passato, il fermo parte da adesso.</p>
+        </div>
+        <div className="campo">
+          <label htmlFor={`${uid}-fine`}>Fine (facoltativa)</label>
+          <input id={`${uid}-fine`} type="datetime-local" value={fine} aria-describedby={`${uid}-fine-aiuto`} onChange={(ev) => setFine(ev.target.value)} />
+          <p id={`${uid}-fine-aiuto`} className="aiuto">Se vuota, il fermo resta aperto finché non lo chiudi (per esempio un guasto senza data di riparazione).</p>
+        </div>
+        <div className="azioni"><button type="submit" className="primaria" disabled={invio}>{invio ? "Invio in corso…" : "Registra fermo"}</button></div>
+      </form>
+
+      <h4>Fermi in corso e programmati</h4>
+      {fermi.length === 0 ? (
+        <p>Nessun fermo in corso o programmato.</p>
+      ) : (
+        <table>
+          <caption>Fermi del veicolo {v.code}. Orari nel fuso della sede.</caption>
+          <thead><tr><th scope="col">Motivo</th><th scope="col">Inizio</th><th scope="col">Fine</th><th scope="col">Stato</th><th scope="col">Azioni</th></tr></thead>
+          <tbody>
+            {fermi.map((f) => (
+              <tr key={f.id}>
+                <th scope="row">{testoMotivo(f.reason_code)}</th>
+                <td>{quandoSede(f.starts_at, fuso)}</td>
+                <td>{f.ends_at ? quandoSede(f.ends_at, fuso) : "Non nota"}{f.ended_early ? " (anticipata)" : ""}</td>
+                <td>{STATO_FERMO[f.state] ?? f.state}</td>
+                <td>
+                  <button type="button" disabled={invio} aria-describedby={`${uid}-f-${f.id}`} onClick={() => void termina(f, false)}>{f.state === "programmata" ? "Annulla fermo" : "Chiudi adesso"}</button>
+                  <div className="campo">
+                    <label htmlFor={`${uid}-nf-${f.id}`}>Nuova fine</label>
+                    <input id={`${uid}-nf-${f.id}`} type="datetime-local" aria-describedby={`${uid}-f-${f.id}`} value={nuoveFini[f.id] ?? ""} onChange={(ev) => setNuoveFini((n) => ({ ...n, [f.id]: ev.target.value }))} />
+                  </div>
+                  <button type="button" disabled={invio} aria-describedby={`${uid}-f-${f.id}`} onClick={() => void termina(f, true)}>Anticipa la fine</button>
+                  <span id={`${uid}-f-${f.id}`} hidden>Fermo per {testoMotivo(f.reason_code)} dal {quandoSede(f.starts_at, fuso)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <h4>Storico</h4>
+      <ol>
+        {v.events.slice().reverse().map((e, i) => (
+          <li key={`${e.created_at}-${i}`}>
+            {quandoSede(e.created_at, fuso)}: {AZIONI[e.action]}{e.status_after ? ` (${testoStato(e.status_after)})` : ""}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
