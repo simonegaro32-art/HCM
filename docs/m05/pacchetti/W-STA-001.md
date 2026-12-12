@@ -123,4 +123,14 @@ Branch `claude/w-sta-001-hub`, dal commit `024db4e` (server, PR #116). Implement
 ### Residui (hub)
 
 - Sede principale/effettiva, trasferimenti, turni, dotazioni e indisponibilita di UI-RES-02: fuori da W-STA-001 (W-STA-002 e M06).
-- Revisione DEC-26, PR e CI della parte hub; audit di accessibilita (UX-TBD-12).
+- Audit di accessibilita (UX-TBD-12).
+- Selettore degli account candidati: legge fino a 20 pagine da 100 account e filtra nel client; un filtro lato server per ruolo e sede sarebbe meglio (contratto attuale senza filtro).
+
+### Revisione del codice della parte hub (PR #117, `code-reviewer`, 2026-12-12)
+
+Esito: nessun bloccante; quattro rilievi, corretti.
+1. «Mostra altri operatori» poteva aggiungere righe di un filtro superato: contatore di generazione in `Elenco.tsx`, le risposte vecchie si scartano.
+2. Un ricaricamento fallito del dettaglio dopo la creazione dell'account smontava il riquadro della password temporanea: ora il dettaglio gia mostrato resta, con un avviso; prova nuova in `operatori.test.tsx`.
+3. Candidati al collegamento solo dalla prima pagina di account: ora si seguono le pagine (tetto 20 x 100).
+4. Prova 412/409: verifica anche il ricaricamento dei dati.
+Esiti dopo le correzioni: `tsc --noEmit` PASS, `npm test` PASS (15 file, 219 prove). Osservazione: in 1 avvio a freddo su 4 la prova «qualifica non piu disponibile (422)» e fallita anche senza le correzioni (tempi del primo avvio); ripetuta, PASS: da tenere d'occhio.

@@ -22,6 +22,7 @@ export default function Elenco({ ctx, suApri, suNuovo, aggiornato }: { ctx: Cont
   const [errore, setErrore] = useState<string | undefined>();
   const [piu, setPiu] = useState(false);
   const attivo = useRef(true);
+  const generazione = useRef(0);
   const fallimentoRef = useRef(fallimento);
   fallimentoRef.current = fallimento;
   const suNegatoRef = useRef(ctx.suNegato);
@@ -39,6 +40,7 @@ export default function Elenco({ ctx, suApri, suNuovo, aggiornato }: { ctx: Cont
   useEffect(() => {
     const c = new AbortController();
     attivo.current = true;
+    generazione.current += 1;
     setCaricamento("carico");
     setErrore(undefined);
     setRighe([]);
@@ -65,8 +67,9 @@ export default function Elenco({ ctx, suApri, suNuovo, aggiornato }: { ctx: Cont
   async function altri() {
     if (!seguente || piu) return;
     setPiu(true);
+    const mia = generazione.current; // risposte di un filtro superato si scartano
     const e = await elencoOperatori(client, tenantId, siteId, filtri(seguente));
-    if (!attivo.current) return;
+    if (!attivo.current || mia !== generazione.current) return;
     setPiu(false);
     if (e.tipo === "ok") {
       setRighe((r) => [...r, ...e.dati.items.filter((n) => !r.some((x) => x.id === n.id))]);

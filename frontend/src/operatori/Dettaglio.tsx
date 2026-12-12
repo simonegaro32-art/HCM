@@ -25,6 +25,7 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const uid = useId();
   const [op, setOp] = useState<OperatoreDettaglio | "carico" | { errore: string }>("carico");
+  const [avviso, setAvviso] = useState<string | undefined>();
   const attivo = useRef(true);
   const fallimentoRef = useRef(fallimento);
   fallimentoRef.current = fallimento;
@@ -32,8 +33,11 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
   const carica = useCallback(async (segnale?: AbortSignal) => {
     const e = await leggiOperatore(client, tenantId, siteId, id, segnale);
     if (segnale?.aborted || !attivo.current) return;
+    const errore = e.tipo === "ok" ? undefined : e.tipo === "rete" ? TESTO_RETE("Il caricamento") : fallimentoRef.current(e, "Il caricamento");
+    setAvviso(errore);
     if (e.tipo === "ok") setOp(e.dati);
-    else setOp({ errore: e.tipo === "rete" ? TESTO_RETE("Il caricamento") : fallimentoRef.current(e, "Il caricamento") });
+    // un ricaricamento fallito non smonta il dettaglio gia mostrato (es. password temporanea appena creata): solo avviso
+    else setOp((v) => (typeof v === "object" && "id" in v ? v : { errore: errore ?? "" }));
   }, [client, tenantId, siteId, id]);
   useEffect(() => {
     attivo.current = true;
@@ -63,6 +67,7 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
         <button type="button" onClick={suTorna}>Torna all'elenco</button>
         <h3 id={`${uid}-titolo`} tabIndex={-1} ref={titolo}>Operatore {nome}</h3>
       </div>
+      {avviso && <Messaggio testo={`${avviso} I dati mostrati potrebbero non essere aggiornati.`} />}
       <Dati ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp(o); suCambiato(); }} />
       <Qualifiche ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp((v) => (typeof v === "object" && "id" in v ? { ...v, ...o } : v)); suCambiato(); void carica(); }} />
       <AccountSezione ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp((v) => (typeof v === "object" && "id" in v ? { ...v, ...o } : v)); suCambiato(); void carica(); }} />
@@ -280,10 +285,20 @@ function AccountSezione({ ctx, op, ricarica, suAggiornato }: PropsSezione & { su
     if (!senzaAccount) return;
     const c = new AbortController();
     setCandidati("carico");
-    void elencoAccount(client, tenantId, {}, c.signal).then((e) => {
-      if (c.signal.aborted) return;
-      setCandidati(e.tipo === "ok" ? e.dati.items.filter((a) => a.role_code === "operatore" && a.status !== "disattivato" && a.site_ids.length === 1 && a.site_ids[0] === siteId) : "errore");
-    });
+    // Tutte le pagine (tetto di 20 pagine da 100), poi filtro: il server verifica comunque il collegamento.
+    void (async () => {
+      const tutti: AccountPubblico[] = [];
+      let cursore: string | undefined;
+      for (let i = 0; i < 20; i += 1) {
+        const e = await elencoAccount(client, tenantId, cursore ? { cursore } : {}, c.signal);
+        if (c.signal.aborted) return;
+        if (e.tipo !== "ok") return setCandidati("errore");
+        tutti.push(...e.dati.items);
+        cursore = e.dati.next ?? undefined;
+        if (!cursore) break;
+      }
+      setCandidati(tutti.filter((a) => a.role_code === "operatore" && a.status !== "disattivato" && a.site_ids.length === 1 && a.site_ids[0] === siteId));
+    })().catch(() => undefined);
     return () => c.abort();
   }, [client, tenantId, siteId, senzaAccount, op.version]);
 

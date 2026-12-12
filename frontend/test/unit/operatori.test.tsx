@@ -160,6 +160,7 @@ test("412, 428, 409 e 404 sul dettaglio: messaggio chiaro e dati ricaricati", as
   scrivi("Nome", "Altro");
   clic("Salva i dati");
   expect((await screen.findByRole("alert")).textContent).toContain("modificato da un'altra persona");
+  await waitFor(() => expect(s.chiamate.filter((c) => c.metodo === "GET" && c.percorso === `${base}/${ID1}`).length).toBeGreaterThan(1)); // ricaricato
   s.stato.versioneCambiata = false;
   cleanup();
 
@@ -171,11 +172,12 @@ test("412, 428, 409 e 404 sul dettaglio: messaggio chiaro e dati ricaricati", as
   expect(t.chiamate.filter((c) => c.metodo === "GET" && c.percorso === `${base}/${ID1}`).length).toBeGreaterThan(1); // ricaricato
   cleanup();
 
-  monta({ forza: { [`PATCH ${base}/${ID1}`]: () => problema(409, "stato_cambiato") } });
+  const u = monta({ forza: { [`PATCH ${base}/${ID1}`]: () => problema(409, "stato_cambiato") } });
   await aperto(/^Apri Bianchi Giulia/);
   scrivi("Nome", "Altro");
   clic("Salva i dati");
   expect((await screen.findByRole("alert")).textContent).toContain("Lo stato dell'operatore è cambiato");
+  await waitFor(() => expect(u.chiamate.filter((c) => c.metodo === "GET" && c.percorso === `${base}/${ID1}`).length).toBeGreaterThan(1)); // ricaricato
   cleanup();
 
   monta({ forza: { [`GET ${base}/${ID1}`]: () => problema(404, "operatore_non_disponibile") } });
@@ -251,6 +253,19 @@ test("creazione di un account dal dettaglio: password temporanea una volta sola,
   expect(screen.queryByText("Temp-Op-Una-Volta-7")).toBeNull();
   expect(document.body.textContent).not.toContain("Temp-Op-Una-Volta-7");
   expect(await screen.findByText("Fatto: account creato e collegato all'operatore.")).toBeTruthy();
+});
+
+test("ricaricamento fallito dopo la creazione dell'account: la password temporanea resta visibile", async () => {
+  const forza: Record<string, () => Response> = {};
+  monta({ forza });
+  await aperto(/^Apri Bianchi Giulia/);
+  forza[`GET ${base}/${ID1}`] = () => problema(503, "servizio_non_disponibile");
+  fireEvent.click(await screen.findByLabelText("Crea un nuovo account"));
+  scrivi("Nome utente", "giulia.bianchi");
+  clic("Crea e collega l'account");
+  const riquadro = await screen.findByRole("region", { name: "Account creato: password temporanea" });
+  expect(await screen.findByText(/I dati mostrati potrebbero non essere aggiornati/)).toBeTruthy();
+  expect(within(riquadro).getByText("Temp-Op-Una-Volta-7")).toBeTruthy();
 });
 
 test("account: 403 (manca la gestione degli account), 409 (ha già un account) e 422 (non collegabile) con messaggi chiari", async () => {
