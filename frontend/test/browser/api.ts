@@ -82,6 +82,10 @@ export function simulaApi(page: Page, opz: Opzioni) {
   // Operatori (W-STA-001): elenco, creazione, dettaglio e sostituzione delle qualifiche; If-Match = version.
   const operatori: { id: string; code: string; first_name: string; last_name: string; main_site_id: string; status: string; status_reason_code: null; driving_eligible: boolean; account_id: null; qualifications: { qualification_id: string; code: string; label: string; valid_from: string }[]; version: number }[] = [];
 
+  // Trasferimenti tra sedi (W-STA-002): richieste e candidati; If-Match = version, 412 se superata, 409 se gia decisa.
+  const richieste: { id: string; origin_site_id: string; destination_site_id: string; operator_id: string | null; qualification_id: string | null; starts_at: string; ends_at: string; state: string; requested_at: string; requested_by: string; decided_at: string | null; decided_by: string | null; assignment_id: string | null; version: number }[] = [];
+  const candidati = [{ id: "b0000000-0000-4000-8000-000000000001", code: "B-001", first_name: "Sara", last_name: "Rossi", qualifications: [{ qualification_id: "a0000000-0000-4000-8000-000000000001", code: "INF", label: "Infermiere" }] }];
+  const sedeDettaglio = (id: string) => opz.sedi.find((x) => x.id === id);
   const profilo = () => ({
     account_id: conti[0]!.id, role: opz.ruolo ?? "direzione", display_name: "Utente Prova", site_ids: opz.sedi.map((s) => s.id), session_id: null,
     tenant_id: TENANT, tenant_name: registro, sites: opz.sedi, context_site_id: stato.contesto, totp_active: false, recovery_email_verified: false,
@@ -214,6 +218,41 @@ export function simulaApi(page: Page, opz: Opzioni) {
       opQ.version += 1;
       return json(route, 200, opQ);
     }
+    const baseSede = `${radice}/sites/${stato.contesto}`;
+    if (chiave === `GET ${baseSede}/transfer-requests`) {
+      const q = new URL(r.url()).searchParams;
+      const proprie = richieste.filter((x) => (q.get("direction") === "out" ? x.destination_site_id : x.origin_site_id) === stato.contesto && (!q.get("state") || x.state === q.get("state")));
+      return json(route, 200, { items: proprie, next_cursor: null, as_of: ISO });
+    }
+    if (chiave === `GET ${baseSede}/transfer-candidates`) return new URL(r.url()).searchParams.get("origin_site_id") === opz.sedi[1]?.id ? json(route, 200, { items: candidati, next_cursor: null, as_of: ISO }) : problema(route, 404, "risorsa_non_disponibile");
+    if (chiave === `POST ${baseSede}/transfer-requests`) {
+      const c = corpo as { origin_site_id: string; operator_id?: string; qualification_id?: string; starts_at: string; ends_at: string };
+      const nuova = { id: `a1000000-0000-4000-8000-00000000010${richieste.length}`, origin_site_id: c.origin_site_id, destination_site_id: stato.contesto!, operator_id: c.operator_id ?? null, qualification_id: c.qualification_id ?? null, starts_at: new Date(c.starts_at).toISOString(), ends_at: new Date(c.ends_at).toISOString(), state: "in_attesa", requested_at: ISO, requested_by: conti[0]!.id, decided_at: null, decided_by: null, assignment_id: null, version: 1 };
+      richieste.push(nuova);
+      return json(route, 201, nuova);
+    }
+    const decisione = new RegExp(`^${baseSede}/transfer-requests/([^/]+)/(accept|reject|withdraw)$`).exec(percorso);
+    if (decisione && metodo === "POST") {
+      const x = richieste.find((y) => y.id === decisione[1]);
+      if (!x) return problema(route, 404, "risorsa_non_disponibile");
+      if (r.headers()["if-match"] !== `"${x.version}"`) return problema(route, 412, "versione_diversa");
+      if (x.state !== "in_attesa") return problema(route, 409, "transizione_non_valida");
+      x.state = decisione[2] === "accept" ? "accettata" : decisione[2] === "reject" ? "rifiutata" : "ritirata";
+      x.version += 1;
+      if (decisione[2] !== "accept") return json(route, 200, x);
+      const persona = x.operator_id ?? (corpo as { operator_id?: string } | undefined)?.operator_id;
+      if (!persona) return json(route, 422, { type: "x", title: "x", status: 422, code: "validazione", correlation_id: "c", field_errors: [{ field: "operator_id", code: "operatore_non_idoneo" }] });
+      return json(route, 200, { request: x, assignment: { id: "f0000000-0000-4000-8000-000000000001", operator_id: persona, origin_site_id: x.origin_site_id, destination_site_id: x.destination_site_id, starts_at: x.starts_at, ends_at: x.ends_at, state: "programmata", ended_early: false, ended_early_at: null, cancelled_at: null, request_id: x.id, approved_at: ISO, approved_by: conti[0]!.id, version: 1 } });
+    }
+    // Sedi (UI-CFG-02): dettaglio con version, creazione e modifica.
+    const sedeUrl = new RegExp(`^${radice}/sites/([^/]+)$`).exec(percorso);
+    if (sedeUrl && metodo === "GET") { const d = sedeDettaglio(sedeUrl[1]!); return d ? json(route, 200, { ...d, address: null, version: 1 }) : problema(route, 404, "sede_non_disponibile"); }
+    if (chiave === `POST ${radice}/sites`) {
+      const c = corpo as { code: string; name: string; timezone: string };
+      const nuova = { id: "cccccccc-0000-4000-8000-00000000000c", code: c.code, name: c.name, timezone: c.timezone };
+      opz.sedi.push(nuova);
+      return json(route, 201, { ...nuova, address: null, version: 1 });
+    }
     if (chiave === `GET ${radice}/accounts`) return json(route, 200, { items: conti, next_cursor: null, as_of: ISO });
     if (chiave === `POST ${radice}/accounts`) {
       const c = corpo as { username: string; display_name: string; role_code: string; site_ids: string[] };
@@ -236,5 +275,5 @@ export function simulaApi(page: Page, opz: Opzioni) {
       return route.continue();
     });
   })();
-  return { chiamate, esterne, stato, ob, operatori, qualifiche, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
+  return { chiamate, esterne, stato, ob, operatori, qualifiche, richieste, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
 }

@@ -20,10 +20,11 @@ const GestioneAccount = lazy(() => import("./gestione/GestioneAccount"));
 const Permessi = lazy(() => import("./gestione/Permessi"));
 const Cataloghi = lazy(() => import("./pagine/Cataloghi"));
 const OperatoriPagina = lazy(() => import("./pagine/Operatori"));
+const SediPagina = lazy(() => import("./pagine/Sedi"));
 const MarchioPagina = lazy(() => import("./pagine/Marchio"));
 const OnboardingPagina = lazy(() => import("./pagine/Onboarding"));
 
-type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "marchio" | "onboarding";
+type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "sedi" | "marchio" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -186,6 +187,20 @@ export default function App({ client: dato }: { client?: Client }) {
     [client, sessioneScaduta],
   );
 
+  /** Dopo una creazione o modifica di sede: si rilegge l'elenco del server (anche la sede attiva, se e cambiata). */
+  const sediCambiate = useCallback(() => {
+    const p = profiloRef.current;
+    if (!p) return;
+    const gen = generazione.current;
+    void elencoSedi(client, p.tenant_id).then((r) => {
+      if (gen !== generazione.current) return;
+      if (r.tipo === "non_autenticato") return sessioneScaduta();
+      if (r.tipo !== "ok") return;
+      setSedi(r.sedi);
+      setAttiva((a) => (a ? (r.sedi.find((s) => s.id === a.id) ?? a) : a));
+    });
+  }, [client, sessioneScaduta]);
+
   async function confermaSede(sede: Sede) {
     if (attiva?.id === sede.id) {
       setFase("lavoro");
@@ -279,6 +294,9 @@ export default function App({ client: dato }: { client?: Client }) {
           <button type="button" aria-current={vista === "operatori" ? "page" : undefined} onClick={() => setVista("operatori")}>Operatori</button>
         )}
         {gestore && (
+          <button type="button" aria-current={vista === "sedi" ? "page" : undefined} onClick={() => setVista("sedi")}>Sedi</button>
+        )}
+        {gestore && (
           <button type="button" aria-current={vista === "marchio" ? "page" : undefined} onClick={() => setVista("marchio")}>Logo e nome</button>
         )}
         {direzione && (
@@ -323,6 +341,10 @@ export default function App({ client: dato }: { client?: Client }) {
           ) : (
             <p>Per gestire gli operatori scegli prima la sede di lavoro.</p>
           )
+        ) : vista === "sedi" ? (
+          <Suspense fallback={<p>Caricamento pagina…</p>}>
+            <SediPagina client={client} profilo={profilo} sessioneScaduta={sessioneScaduta} suSediCambiate={sediCambiate} />
+          </Suspense>
         ) : vista === "marchio" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>
             <MarchioPagina client={client} profilo={profilo} logoUrl={logoUrl} suAggiornato={marchioAggiornato} sessioneScaduta={sessioneScaduta} />
