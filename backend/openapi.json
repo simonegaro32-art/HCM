@@ -17241,7 +17241,7 @@
     },
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators": {
       "get": {
-        "description": "Operatori della sede, filtrabili per stato, qualifica (associazione aperta) e idoneita a una\nprestazione (revisione corrente) alla data `on` (default: oggi nella sede).",
+        "description": "Operatori della sede, filtrabili per stato, qualifica (associazione aperta) e idoneita a una\nprestazione (revisione corrente) alla data `on` (default: oggi nella sede). `driving_eligible=true`\nrestituisce solo chi puo fare il conducente (attivo e autorizzato dall'azienda alla guida,\nBR-RES-005); e indipendente dall'idoneita alla prestazione.",
         "operationId": "operatori_elenco",
         "parameters": [
           {
@@ -17333,6 +17333,22 @@
                 }
               ],
               "title": "On"
+            }
+          },
+          {
+            "in": "query",
+            "name": "driving_eligible",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Driving Eligible"
             }
           },
           {

@@ -106,6 +106,15 @@ def idoneo_alla_prestazione(
     return bool(ruoli_coperti(profilo, elenco, giorno))
 
 
+def puo_guidare(profilo: ProfiloOperatore, autorizzato_alla_guida: bool) -> bool:
+    """Oracolo unico del conducente (W-STA-007; REQ-STA-007, CA-STA-007-01, BR-RES-005).
+
+    L'operatore e ATTIVO e autorizzato alla guida dall'azienda (`operator.driving_eligible`, vero per
+    default). Nessun altro criterio: nessuna preferenza, patente, scadenza, qualifica o sede.
+    Indipendente dall'idoneita alla prestazione."""
+    return profilo.attivo and autorizzato_alla_guida
+
+
 def posti(requisiti: Iterable[RuoloRichiesto]) -> tuple[Posto, ...]:
     """Posti distinti richiesti, in ordine stabile (qualifica, indice). Ruoli ripetuti per la stessa qualifica
     si sommano: la prestazione richiede quel numero complessivo di professionisti."""

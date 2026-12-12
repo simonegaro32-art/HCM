@@ -1718,18 +1718,22 @@ def create_app(
         qualification_id: uuid.UUID | None = None,
         service_id: uuid.UUID | None = None,
         on: date | None = None,
+        driving_eligible: bool | None = None,
         cursor: uuid.UUID | None = None,
         limit: int = Query(default=50, ge=1, le=operatori.LIMITE_PAGINA),
         sede: sedi.SedeAttiva = guardia_sede,
     ) -> operatori.ElencoOperatori:
         """Operatori della sede, filtrabili per stato, qualifica (associazione aperta) e idoneita a una
-        prestazione (revisione corrente) alla data `on` (default: oggi nella sede)."""
+        prestazione (revisione corrente) alla data `on` (default: oggi nella sede). `driving_eligible=true`
+        restituisce solo chi puo fare il conducente (attivo e autorizzato dall'azienda alla guida,
+        BR-RES-005); e indipendente dall'idoneita alla prestazione."""
         return await operatori_o_503().elenco(
             sede,
             stato=stato,
             qualifica=qualification_id,
             prestazione=service_id,
             giorno=on,
+            guida=driving_eligible,
             cursore=cursor,
             limite=limit,
         )
