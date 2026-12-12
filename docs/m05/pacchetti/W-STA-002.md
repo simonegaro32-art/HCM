@@ -36,7 +36,7 @@ rischi: [esposizione tra sedi voluta da DEC-72 (candidati con soli codice, nome,
 13. UI-RES-02 «Sede e trasferimenti»: sede principale ed effettiva, periodi, trasferimento diretto, fine anticipata.
 14. «Richieste di trasferimento» in arrivo e in uscita: per persona (candidati) o per figura; accetta, rifiuta, ritira; ora locale della sede; prove su 412/409/403.
 
-### Scelte provvisorie (scheda al titolare il 2026-12-12, consigliate)
+### Scelte A, B, C (confermate dal titolare il 2026-12-12, DEC-73)
 
 - A. Chiusura anticipata o annullamento: chi gestisce l'origine **o** la destinazione.
 - B. Durata massima: nessuna in M05, fine obbligatoria.

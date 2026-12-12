@@ -25,6 +25,8 @@ export default function AreaGp({ cliente, nome, sessioneScaduta, suEsci }: { cli
   const [inCorso, setInCorso] = useState(false);
   const [credenziali, setCredenziali] = useState<CredenzialiPrimoAccesso | null>(null);
   const [scaricato, setScaricato] = useState(false);
+  // Pulsante di riga a cui tornare dopo la rigenerazione (il modulo che l'ha lanciata sparisce).
+  const [origineId, setOrigineId] = useState<string | undefined>();
   const [rigenera, setRigenera] = useState<Azienda | null>(null);
   const [avanzate, setAvanzate] = useState<Azienda | null>(null);
   const [esito, setEsito] = useState<string | undefined>();
@@ -74,6 +76,7 @@ export default function AreaGp({ cliente, nome, sessioneScaduta, suEsci }: { cli
     if (e.tipo === "ok") {
       const d = e.dati.first_director;
       setF({ codice: "", nome: "", sedeCodice: "", sedeNome: "", fuso: "Europe/Rome", utente: "", visualizzato: "" });
+      setOrigineId("gp-crea-azienda");
       mostraCredenziali({ codiceAzienda: e.dati.code, username: d.username, passwordTemporanea: d.temporary_password, scadenza: d.temp_expires_at });
       void carica();
     } else {
@@ -95,6 +98,7 @@ export default function AreaGp({ cliente, nome, sessioneScaduta, suEsci }: { cli
     if (e.tipo === "ok") {
       setRigenera(null);
       setDirigente("");
+      setOrigineId(`gp-rigenera-${az.id}`);
       mostraCredenziali({ codiceAzienda: az.code, username: utente, passwordTemporanea: e.dati.temporary_password, scadenza: e.dati.temp_expires_at });
     } else {
       setMessaggio(e.tipo === "conflitto" ? MSG_409_RIGENERA : ERRORI[e.tipo]);
@@ -119,7 +123,7 @@ export default function AreaGp({ cliente, nome, sessioneScaduta, suEsci }: { cli
       <main className="contenuto">
         <h1>Aziende</h1>
         {messaggio && <p role="alert" className={`messaggio ${messaggio.startsWith("Attenzione") ? "attenzione" : "errore"}`}>{messaggio}</p>}
-        {credenziali && <RiquadroCredenziali credenziali={credenziali} scaricato={scaricato} suChiudi={chiudiRiquadro} />}
+        {credenziali && <RiquadroCredenziali credenziali={credenziali} scaricato={scaricato} suChiudi={chiudiRiquadro} {...(origineId ? { origineAlternativa: origineId } : {})} />}
         {aziende === "carico" && <p role="status">Caricamento delle aziende…</p>}
         {aziende === "errore" && (
           <p role="alert" className="messaggio errore">Errore: elenco delle aziende non disponibile. <button type="button" onClick={() => void carica()}>Riprova a caricare l'elenco</button></p>
@@ -139,7 +143,7 @@ export default function AreaGp({ cliente, nome, sessioneScaduta, suEsci }: { cli
                   <td className="numeri">{dataRoma(a.created_at)}</td>
                   <td>
                     <div className="azioni">
-                    <button type="button" onClick={() => { setAvanzate(null); setRigenera(a); setDirigente(""); setMessaggio(undefined); setEsito(undefined); }}>Rigenera credenziale di {a.code}</button>
+                    <button type="button" id={`gp-rigenera-${a.id}`} onClick={() => { setAvanzate(null); setRigenera(a); setDirigente(""); setMessaggio(undefined); setEsito(undefined); }}>Rigenera credenziale di {a.code}</button>
                     <button type="button" onClick={() => { setRigenera(null); setAvanzate(a); setMessaggio(undefined); setEsito(undefined); }}>Impostazioni avanzate di {a.code}</button>
                     </div>
                   </td>
@@ -199,7 +203,7 @@ export default function AreaGp({ cliente, nome, sessioneScaduta, suEsci }: { cli
             {campo("utente", "Nome utente della Direzione", { maxLength: 128 })}
             {campo("visualizzato", "Nome visualizzato della Direzione", { maxLength: 120 })}
           </fieldset>
-          <button type="submit" className="primaria" disabled={inCorso}>{inCorso ? "Creazione in corso…" : "Crea azienda e scarica il PDF"}</button>
+          <button type="submit" id="gp-crea-azienda" className="primaria" disabled={inCorso}>{inCorso ? "Creazione in corso…" : "Crea azienda e scarica il PDF"}</button>
         </form>
       </main>
     </>

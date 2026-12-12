@@ -323,3 +323,38 @@ test("configurazione iniziale: si apre al primo accesso, riprende dal passo salv
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });
+
+test("operatori: la Direzione crea un operatore con due qualifiche e lo ritrova nell'elenco", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true });
+  api.qualifiche.push({ id: "a0000000-0000-4000-8000-000000000002", code: "OSS", label: "Operatore socio-sanitario", active: true, version: 1 });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  await page.getByRole("button", { name: "Operatori", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Operatori", exact: true })).toBeVisible();
+  await expect(page.getByText(/Non c'è ancora nessun operatore in questa sede/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Nuovo operatore" }).click();
+  await expect(page.getByRole("heading", { name: "Nuovo operatore" })).toBeFocused();
+  await page.getByLabel("Codice operatore").fill("OP-100");
+  await page.getByLabel("Nome", { exact: true }).fill("Elena");
+  await page.getByLabel("Cognome").fill("Verdi");
+  await page.getByLabel(/Infermiere/).check();
+  await page.getByLabel(/Operatore socio-sanitario/).check();
+  await page.getByRole("button", { name: "Crea operatore" }).click();
+  await expect(page.getByText(/Fatto: operatore Verdi Elena \(OP-100\) creato\./)).toBeVisible();
+
+  // Prima la creazione, poi l'assegnazione delle due qualifiche con la versione appena restituita.
+  const post = api.chiamate.find((c) => c.metodo === "POST" && c.percorso.endsWith("/operators"));
+  expect(post?.corpo).toEqual({ code: "OP-100", first_name: "Elena", last_name: "Verdi", driving_eligible: true });
+  const put = api.chiamate.find((c) => c.metodo === "PUT" && c.percorso.endsWith("/qualifications"));
+  expect(put?.ifMatch).toBe('"1"');
+  expect(put?.corpo).toEqual({ qualification_ids: ["a0000000-0000-4000-8000-000000000001", "a0000000-0000-4000-8000-000000000002"] });
+
+  await page.getByRole("button", { name: "Torna all'elenco" }).click();
+  const riga = page.getByRole("row", { name: /OP-100/ });
+  await expect(riga).toContainText("Verdi Elena");
+  await expect(riga).toContainText("Infermiere (INF), Operatore socio-sanitario (OSS)");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});

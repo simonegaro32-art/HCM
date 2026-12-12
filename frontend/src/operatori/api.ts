@@ -1,0 +1,113 @@
+// Chiamate della pagina «Operatori» (W-STA-001, HCM-09 UI-RES-01/02). Tipi solo dal contratto OpenAPI. Il server e
+// autoritativo: nessuna azione e data per riuscita prima della risposta e nessun permesso e dedotto dal client.
+import type { components } from "@hcm/api-types";
+import type { Client } from "../api/client";
+
+export type Operatore = components["schemas"]["OperatorePubblico"];
+export type OperatoreDettaglio = components["schemas"]["OperatoreDettaglio"];
+export type OperatoreCreato = components["schemas"]["OperatoreCreato"];
+export type AccountCollegato = components["schemas"]["AccountCollegato"];
+export type EventoOperatore = components["schemas"]["EventoOperatore"];
+export type CreaOperatore = components["schemas"]["CreaOperatore"];
+export type NuovoAccountOperatore = components["schemas"]["NuovoAccountOperatore"];
+export type ModificaOperatore = components["schemas"]["ModificaOperatore"];
+export type MotivoNonAttivo = NonNullable<ModificaOperatore["reason_code"]>;
+
+/** Una risposta del server che non e un successo: stato HTTP, codice del problema e campi non validi (mai valori). */
+export interface Problema { stato: number; code: string; campi: { campo: string; codice: string }[] }
+
+export type Esito<T> =
+  | { tipo: "ok"; dati: T }
+  | { tipo: "scaduta" } // 401
+  | { tipo: "problema"; problema: Problema }
+  | { tipo: "rete" };
+
+interface Risposta { data?: unknown; error?: unknown; response: Response }
+
+async function prova<T>(chiamata: () => Promise<Risposta>): Promise<Esito<T>> {
+  let r: Risposta;
+  try {
+    r = await chiamata();
+  } catch (e) {
+    if (e instanceof Error && e.name === "AbortError") throw e;
+    return { tipo: "rete" };
+  }
+  const s = r.response.status;
+  if (r.response.ok && r.data !== undefined) return { tipo: "ok", dati: r.data as T };
+  if (s === 401) return { tipo: "scaduta" };
+  const corpo = (r.error ?? {}) as { code?: unknown; field_errors?: { field?: unknown; code?: unknown }[] };
+  return {
+    tipo: "problema",
+    problema: {
+      stato: s,
+      code: typeof corpo.code === "string" ? corpo.code : "",
+      campi: (corpo.field_errors ?? []).map((c) => ({ campo: String(c.field ?? ""), codice: String(c.code ?? "") })),
+    },
+  };
+}
+
+const ifMatch = (versione: number) => `"${versione}"`;
+const sede = (tenantId: string, siteId: string) => ({ tenant_id: tenantId, site_id: siteId });
+
+export interface FiltriElenco {
+  stato?: "attivo" | "non_attivo" | undefined;
+  qualificazione?: string | undefined;
+  prestazione?: string | undefined;
+  /** Giorno dell'idoneita (AAAA-MM-GG); vale solo con la prestazione. */
+  giorno?: string | undefined;
+  cursore?: string | undefined;
+}
+
+export interface PaginaOperatori { items: Operatore[]; next: string | null; asOf: string }
+
+export async function elencoOperatori(client: Client, tenantId: string, siteId: string, f: FiltriElenco, segnale?: AbortSignal): Promise<Esito<PaginaOperatori>> {
+  const query = {
+    limit: 50,
+    ...(f.stato ? { status: f.stato } : {}),
+    ...(f.qualificazione ? { qualification_id: f.qualificazione } : {}),
+    ...(f.prestazione ? { service_id: f.prestazione, ...(f.giorno ? { on: f.giorno } : {}) } : {}),
+    ...(f.cursore ? { cursor: f.cursore } : {}),
+  };
+  const e = await prova<components["schemas"]["ElencoOperatori"]>(() =>
+    client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators", { params: { path: sede(tenantId, siteId), query }, ...(segnale ? { signal: segnale } : {}) }),
+  );
+  return e.tipo === "ok" ? { tipo: "ok", dati: { items: e.dati.items, next: e.dati.next_cursor, asOf: e.dati.as_of } } : e;
+}
+
+export const leggiOperatore = (client: Client, tenantId: string, siteId: string, id: string, segnale?: AbortSignal) =>
+  prova<OperatoreDettaglio>(() =>
+    client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}", {
+      params: { path: { ...sede(tenantId, siteId), operator_id: id } },
+      ...(segnale ? { signal: segnale } : {}),
+    }),
+  );
+
+export const creaOperatore = (client: Client, tenantId: string, siteId: string, corpo: CreaOperatore) =>
+  prova<OperatoreCreato>(() => client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators", { params: { path: sede(tenantId, siteId) }, body: corpo }));
+
+export const modificaOperatore = (client: Client, tenantId: string, siteId: string, id: string, versione: number, corpo: ModificaOperatore) =>
+  prova<OperatoreDettaglio>(() =>
+    client.PATCH("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}", {
+      params: { path: { ...sede(tenantId, siteId), operator_id: id }, header: { "if-match": ifMatch(versione) } },
+      body: corpo,
+    }),
+  );
+
+export const sostituisciQualifiche = (client: Client, tenantId: string, siteId: string, id: string, versione: number, qualificationIds: string[]) =>
+  prova<Operatore>(() =>
+    client.PUT("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/qualifications", {
+      params: { path: { ...sede(tenantId, siteId), operator_id: id }, header: { "if-match": ifMatch(versione) } },
+      body: { qualification_ids: qualificationIds },
+    }),
+  );
+
+export const collegaAccount = (
+  client: Client, tenantId: string, siteId: string, id: string, versione: number,
+  corpo: { account_id: string } | { new_account: NuovoAccountOperatore },
+) =>
+  prova<AccountCollegato>(() =>
+    client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/account", {
+      params: { path: { ...sede(tenantId, siteId), operator_id: id }, header: { "if-match": ifMatch(versione) } },
+      body: corpo,
+    }),
+  );
