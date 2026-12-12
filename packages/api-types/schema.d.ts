@@ -1897,6 +1897,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Veicoli Elenco
+         * @description Veicoli della sede (filtro di stato). Con la finestra `from`/`to` (entrambi, con fuso, al piu 62
+         *     giorni) ogni veicolo riporta `available` (attivo e nessuna indisponibilita nella finestra) e i blocchi
+         *     che la toccano: e il calendario della sede. `available=true|false` filtra e richiede la finestra.
+         */
+        get: operations["veicoli_elenco"];
+        put?: never;
+        /**
+         * Veicoli Crea
+         * @description Crea un veicolo attivo nella sede (immutabile). Codice obbligatorio e immutabile; targa
+         *     facoltativa, normalizzata. Entrambi unici nell'azienda: duplicato 409 `codice_veicolo_esistente` o
+         *     `targa_esistente`, mai col valore.
+         */
+        post: operations["veicoli_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Veicoli Dettaglio
+         * @description Dettaglio con `version` (ETag), indisponibilita in corso o future ed eventi (solo codici e UUID).
+         *     Veicolo di un'altra sede o di un'altra azienda: 404 uniforme.
+         */
+        get: operations["veicoli_dettaglio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Veicoli Modifica
+         * @description Targa (normalizzata, unica; `null` la toglie) e/o stato. Codice e sede non cambiano; If-Match =
+         *     versione.
+         */
+        patch: operations["veicoli_modifica"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Veicoli Indisponibilita Elenco
+         * @description Indisponibilita che toccano la finestra (default: da 30 giorni fa a 90 giorni da adesso; al piu 120
+         *     giorni), anche annullate, in ordine di inizio.
+         */
+        get: operations["veicoli_indisponibilita_elenco"];
+        put?: never;
+        /**
+         * Veicoli Indisponibilita Crea
+         * @description Registra subito un'indisponibilita (manutenzione, guasto, preparazione, altro): inizio assente o
+         *     passato = adesso, fine assente = senza fine nota. Nessun If-Match: il fatto reale non aspetta.
+         */
+        post: operations["veicoli_indisponibilita_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability/{unavailability_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Veicoli Indisponibilita Termina
+         * @description Prima dell'inizio annulla (o accorcia, con una fine dopo l'inizio); dopo l'inizio chiude adesso o
+         *     alla fine indicata (futura, prima della fine attuale). Concluso, annullato o gia terminato: 409.
+         */
+        post: operations["veicoli_indisponibilita_termina"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -2372,6 +2473,16 @@ export interface components {
             timezone: string;
         };
         /**
+         * CreaVeicolo
+         * @description Corpo di `POST S/vehicles`: la sede e quella del percorso (immutabile).
+         */
+        CreaVeicolo: {
+            /** Code */
+            code: string;
+            /** Plate */
+            plate?: string | null;
+        };
+        /**
          * CreaVoce
          * @description Corpo di `POST T/qualifications` e `POST T/equipment-types`: codice (immutabile) ed etichetta.
          */
@@ -2641,6 +2752,21 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** ElencoIndisponibilita */
+        ElencoIndisponibilita: {
+            /** Items */
+            items: components["schemas"]["Indisponibilita"][];
+            /**
+             * Window From
+             * Format: date-time
+             */
+            window_from: string;
+            /**
+             * Window To
+             * Format: date-time
+             */
+            window_to: string;
+        };
         /** ElencoOperatori */
         ElencoOperatori: {
             /**
@@ -2696,6 +2822,18 @@ export interface components {
             items: components["schemas"]["SessioneAccount"][];
             /** Truncated */
             truncated: boolean;
+        };
+        /** ElencoVeicoli */
+        ElencoVeicoli: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["VeicoloPubblico"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /** ElencoVoci */
         ElencoVoci: {
@@ -3040,6 +3178,39 @@ export interface components {
              */
             site_id: string;
         };
+        /**
+         * EventoVeicolo
+         * @description Solo codici e UUID: nessun codice o targa del veicolo.
+         */
+        EventoVeicolo: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "creato" | "targa_modificata" | "stato_cambiato" | "indisponibilita_registrata" | "indisponibilita_terminata" | "indisponibilita_annullata";
+            /**
+             * Actor Account Id
+             * Format: uuid
+             */
+            actor_account_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Status After */
+            status_after?: ("attivo" | "non_attivo") | null;
+            /** Unavailability Id */
+            unavailability_id?: string | null;
+        };
+        /**
+         * FineIndisponibilita
+         * @description Corpo (facoltativo) di `POST S/vehicles/{id}/unavailability/{uid}/end`: `ends_at` assente = adesso.
+         */
+        FineIndisponibilita: {
+            /** Ends At */
+            ends_at?: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3083,6 +3254,53 @@ export interface components {
             confirm_outside_recommended: boolean;
             /** Value */
             value: boolean | number | string;
+        };
+        /** Indisponibilita */
+        Indisponibilita: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /** Ended Early */
+            ended_early: boolean;
+            /** Ends At */
+            ends_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "manutenzione" | "guasto" | "preparazione" | "altro";
+            /**
+             * Source
+             * @constant
+             */
+            source: "manuale";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "programmata" | "in_corso" | "conclusa" | "annullata";
+            /**
+             * Vehicle Id
+             * Format: uuid
+             */
+            vehicle_id: string;
         };
         /**
          * Marchio
@@ -3165,6 +3383,17 @@ export interface components {
             timezone?: string | null;
         };
         /**
+         * ModificaVeicolo
+         * @description Corpo di `PATCH S/vehicles/{id}`: targa (`null` la toglie) e/o stato. Codice e sede non cambiano
+         *     (campo ignoto: 422).
+         */
+        ModificaVeicolo: {
+            /** Plate */
+            plate?: string | null;
+            /** Status */
+            status?: ("attivo" | "non_attivo") | null;
+        };
+        /**
          * ModificaVoce
          * @description Corpo di `PATCH` di una qualifica o di un tipo di dotazione: etichetta e/o stato. Il codice non si
          *     cambia (campo ignoto: 422). Almeno un campo.
@@ -3205,6 +3434,22 @@ export interface components {
              * Format: date-time
              */
             starts_at: string;
+        };
+        /**
+         * NuovaIndisponibilita
+         * @description Corpo di `POST S/vehicles/{id}/unavailability`. `starts_at` assente o passato = da adesso; `ends_at`
+         *     assente = senza fine nota (si chiude poi con `end`).
+         */
+        NuovaIndisponibilita: {
+            /** Ends At */
+            ends_at?: string | null;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "manutenzione" | "guasto" | "preparazione" | "altro";
+            /** Starts At */
+            starts_at?: string | null;
         };
         /**
          * NuovaRichiesta
@@ -4396,6 +4641,77 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * VeicoloDettaglio
+         * @description Dettaglio: `unavailability` = blocchi in corso o futuri (non annullati), piu gli eventi.
+         */
+        VeicoloDettaglio: {
+            /** Available */
+            available?: boolean | null;
+            /** Available Now */
+            available_now: boolean;
+            /** Code */
+            code: string;
+            /** Events */
+            events: components["schemas"]["EventoVeicolo"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Plate */
+            plate: string | null;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "attivo" | "non_attivo";
+            /**
+             * Unavailability
+             * @default []
+             */
+            unavailability: components["schemas"]["Indisponibilita"][];
+            /** Version */
+            version: number;
+        };
+        /** VeicoloPubblico */
+        VeicoloPubblico: {
+            /** Available */
+            available?: boolean | null;
+            /** Available Now */
+            available_now: boolean;
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Plate */
+            plate: string | null;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "attivo" | "non_attivo";
+            /**
+             * Unavailability
+             * @default []
+             */
+            unavailability: components["schemas"]["Indisponibilita"][];
+            /** Version */
+            version: number;
         };
         /**
          * VistaPermessi
@@ -13194,6 +13510,616 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    veicoli_elenco: {
+        parameters: {
+            query?: {
+                status?: ("attivo" | "non_attivo") | null;
+                from?: string | null;
+                to?: string | null;
+                available?: boolean | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoVeicoli"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    veicoli_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreaVeicolo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Versione del veicolo */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VeicoloDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    veicoli_dettaglio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                vehicle_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione del veicolo */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VeicoloDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    veicoli_modifica: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                vehicle_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModificaVeicolo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione del veicolo */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VeicoloDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    veicoli_indisponibilita_elenco: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                vehicle_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoIndisponibilita"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    veicoli_indisponibilita_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                vehicle_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NuovaIndisponibilita"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Indisponibilita"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    veicoli_indisponibilita_termina: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                vehicle_id: string;
+                unavailability_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FineIndisponibilita"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Indisponibilita"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */
