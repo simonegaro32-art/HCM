@@ -1,36 +1,36 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-12 16:55 (Roma), thread M05 ondata 1 (W-STA-002).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…73). Record di M01: `docs/m01/README.md`.
+Ultimo aggiornamento: 2026-12-12 18:20 (Roma), fine dell'ondata 1 di M05 (operatori).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…73). Record di M05: `docs/m05/README.md`.
 
 ```yaml
-work_key: W-STA-002   # M05 ondata 1 (operatori), secondo pacchetto
+work_key: M05-ondata-1   # W-STA-001, 002, 007, 009 (operatori) chiusa
 milestone: M05
-baseline_commit: 8461211        # main dopo PR #117
-branch: claude/w-sta-002-trasferimenti
-pr: "#116 W-STA-001 server e #117 W-STA-001 hub (+DEC-72) unite con ci-ok verde; PR server W-STA-002 aperta, NON unita"
-requirements: [REQ-STA-002]
-acceptance: [CA-STA-002-01]
-implementation_state: IN_REVIEW     # W-STA-001 IMPLEMENTED; W-STA-002 server IN_REVIEW, hub NOT_STARTED
-verification_state: NOT_RUN         # CI e revisione DEC-26 della PR server W-STA-002
-changed_files: [backend/src/hcm_backend/migrations/versions/0032_trasferimenti.py, backend/src/hcm_backend/trasferimenti.py, identita.py, operatori.py, titolo_offline.py, account.py, main.py, backend/tests/, backend/openapi.json, packages/api-types/schema.d.ts, docs/m05/, docs/DECISIONI.md]
-last_verified_commit: bcb3799       # ci-ok verde sulla PR #117
+baseline_commit: da36484        # main dopo PR #119
+branch: claude/w-sta-009-preferenze
+pr: "#116-#119 unite con ci-ok verde (W-STA-001 server e hub, W-STA-002 server e hub); #120 W-STA-007 da unire con ci-ok verde; PR di W-STA-009 con questo HANDOFF"
+requirements: [REQ-STA-001, REQ-STA-002, REQ-STA-007, REQ-STA-009]
+acceptance: [CA-STA-001-01, CA-STA-002-01, CA-STA-007-01, CA-STA-009-01]
+implementation_state: IMPLEMENTED   # i 4 W dell'ondata 1
+verification_state: NOT_RUN         # PASS in CI per 001 e 002; 007 e 009 fino al loro ci-ok
+changed_files: [docs/m05/pacchetti/W-STA-009.md, backend/tests/test_idoneita.py, backend/tests/test_operatori_api.py, docs/m05/README.md, HANDOFF.md]
+last_verified_commit: 7d90797       # ci-ok verde sulla PR #119
 checks:
-  executed: ["PR #117: revisione del codice (4 rilievi corretti), ci-ok verde", "W-STA-002 server in locale: ruff, mypy, openapi --check, suite backend 1754 PASS (20 skipped broker = NOT_RUN), harness 118 PASS, baseline OK"]
-  not_run: [CI e revisione DEC-26 della PR server W-STA-002, hub W-STA-002 (pagina Sedi, trasferimenti, richieste), contrasto AA]
+  executed: ["revisioni DEC-26 di W-STA-001 e W-STA-002 server (correzioni applicate)", "revisione del codice degli hub di W-STA-001 (4 rilievi) e W-STA-002 (3 rilievi), corretti", "suite backend 1765 PASS in locale (20 skipped broker = NOT_RUN)", "Vitest 256 PASS, Playwright 12 PASS (API simulata)"]
+  not_run: [ci-ok di #120 e della PR di W-STA-009, prova dell'hub contro il server reale, contrasto AA (UX-TBD-12), Android]
   failed: []
 blocking_tbd: []
-open_decisions: ["Scheda D0-D6 senza risposta: consigliate applicate (regola del titolare fino al 13/12 8:00: senza risposta vale la consigliata)", "Motivi di 'non attivo' provvisori da confermare in blocco col titolare"]
-residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI", "npm audit signatures dell'app: retry x3 solo per EMISSINGSIGNATUREKEY (DEC-68)", "backend-checks: limite 25 minuti (DEC-71); la suite cresce, tenere d'occhio la durata", "test locali: PostgreSQL usa e getta in /tmp e venv Python 3.12 dal lockfile (il Python di sistema è 3.13); non lanciare due sessioni pytest in parallelo", "worktree dei subagent negato nei thread: i subagent lavorano nel checkout principale, uno alla volta"]
+open_decisions: ["Scheda D0-D6 senza risposta: consigliate applicate (regola del titolare: senza risposta vale la consigliata)", "Motivi di 'non attivo' provvisori (cessazione_rapporto, sospensione_temporanea, errore_inserimento, altro) da confermare in blocco col titolare", "Sedi: un 403 mette tutta la pagina in sola lettura (scelta dell'agente da rivedere)"]
+residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI", "npm audit signatures dell'app: retry x3 solo per EMISSINGSIGNATUREKEY (DEC-68)", "backend-checks: limite 25 minuti (DEC-71); la suite cresce, tenere d'occhio la durata", "test locali: PostgreSQL usa e getta in /tmp e venv Python 3.12 dal lockfile (il Python di sistema è 3.13); non lanciare due sessioni pytest in parallelo", "worktree dei subagent negato nei thread: i subagent lavorano nel checkout principale, uno alla volta", "Vitest: attesa delle query asincrone a 5 s (frontend/test/unit/impostazioni.ts) per prove instabili sui runner carichi; se tornano rosse a caso, cercare la causa e non alzare ancora il limite"]
 deadlines: []
 uso:
   modello: claude-opus-5-5
-  sessioni: 2 (thread M05 ondata 1, poi thread «Sviluppare M05 ondata 1 operatori»)
+  sessioni: 2 (thread «Sviluppare M05 Risorse» e «Sviluppare M05 ondata 1 operatori»)
   run_ci: non misurati
   limite_raggiunto: sì una volta (12/12 ~13:10 Roma); regola del titolare fino al 13/12 8:00: ripartire subito al ripristino
   token: non misurati
-next_action: "1) PR server W-STA-002: revisione DEC-26 (domain-architect), correzioni, merge con ci-ok verde. 2) PR hub W-STA-002 (pagina Sedi UI-CFG-02, sezione Sede e trasferimenti, richieste in arrivo/uscita; piano punti 12-14 in docs/m05/pacchetti/W-STA-002.md). 3) W-STA-007, W-STA-009. Poi HANDOFF e fine ondata (il coordinatore apre il thread successivo)."
+next_action: "Se #120 o la PR di W-STA-009 non sono unite: unirle con ci-ok verde (python3 scripts/hcm_merge_pr.py N). Poi M05 ondata 2 (veicoli: W-VEH-002 -> 008 -> 007 -> 006) in un THREAD NUOVO aperto dal coordinatore: chiedere al titolare D7 (targa, motivi di indisponibilità) e D8 (chi registra il rientro) con scheda e consigliata (DoR §4.2). Leggere HANDOFF, DECISIONI, docs/m05/README.md, docs/m05/01_DoR_M05.md."
 ```
 
 ## Stato M01
