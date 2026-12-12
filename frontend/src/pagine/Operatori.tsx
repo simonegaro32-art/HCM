@@ -1,21 +1,24 @@
 // Pagina «Operatori» (W-STA-001, HCM-09 UI-RES-01 e UI-RES-02): elenco della sede attiva con filtri di qualifica, stato e
-// idoneita a una prestazione, dettaglio con qualifiche multiple e account, creazione. Serve il permesso
+// idoneita a una prestazione, dettaglio con qualifiche multiple, account e sede e trasferimenti, creazione; richieste di
+// trasferimento tra sedi (W-STA-002, DEC-72/73). Serve il permesso
 // `operativo.operatori.gestire` sulla sede (PER-029): lo decide il server; se la lettura dell'elenco da' 403 la pagina non mostra azioni e
 // avvisa l'hub, che nasconde la voce. Nessun ranking, nessun indicatore di prestazione. Al cambio sede la pagina si
 // smonta (key = id sede) e nessun dato della sede precedente resta a schermo.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { elencoSedi, type Sede } from "../api/accesso";
 import type { Client } from "../api/client";
 import { elencoPrestazioni, elencoVoci, type Prestazione, type Voce } from "../cataloghi/api";
 import { Messaggio } from "../componenti/moduli";
 import { useSede } from "../contesto/sede";
-import type { Esito } from "../operatori/api";
+import type { Esito, Problema } from "../operatori/api";
 import type { ContestoOperatori } from "../operatori/contesto";
 import Dettaglio from "../operatori/Dettaglio";
 import Elenco from "../operatori/Elenco";
 import Nuovo from "../operatori/Nuovo";
 import { testoProblema } from "../operatori/testi";
+import Richieste from "../trasferimenti/Richieste";
 
-type Schermata = { t: "elenco" } | { t: "nuovo" } | { t: "dettaglio"; id: string };
+type Schermata = { t: "elenco" } | { t: "nuovo" } | { t: "dettaglio"; id: string } | { t: "richieste" };
 
 export default function Operatori({ client, suNegato }: { client: Client; suNegato?: (() => void) | undefined }) {
   const { tenantId, sede, sessioneScaduta, sedeNonValida } = useSede();
@@ -24,6 +27,8 @@ export default function Operatori({ client, suNegato }: { client: Client; suNega
   const [qualifiche, setQualifiche] = useState<Voce[]>([]);
   const [prestazioni, setPrestazioni] = useState<Prestazione[]>([]);
   const [cataloghi, setCataloghi] = useState<"carico" | "ok" | "errore">("carico");
+  const [sedi, setSedi] = useState<Sede[]>([]);
+  const [sediStato, setSediStato] = useState<"carico" | "ok" | "errore">("carico");
   const [aggiornato, setAggiornato] = useState(0);
   const suNegatoRef = useRef(suNegato);
   suNegatoRef.current = suNegato;
@@ -41,8 +46,20 @@ export default function Operatori({ client, suNegato }: { client: Client; suNega
     return () => c.abort();
   }, [client, tenantId, sessioneScaduta]);
 
+  // Sedi dell'azienda: nomi nei trasferimenti e scelta della destinazione. Un errore non blocca la pagina.
+  useEffect(() => {
+    const c = new AbortController();
+    void elencoSedi(client, tenantId, c.signal).then((r) => {
+      if (c.signal.aborted) return;
+      if (r.tipo === "non_autenticato") return sessioneScaduta();
+      if (r.tipo === "ok") setSedi(r.sedi);
+      setSediStato(r.tipo === "ok" ? "ok" : "errore");
+    });
+    return () => c.abort();
+  }, [client, tenantId, sessioneScaduta]);
+
   const fallimento = useCallback(
-    (e: Exclude<Esito<unknown>, { tipo: "ok" }>, azione: string): string => {
+    (e: Exclude<Esito<unknown>, { tipo: "ok" }>, azione: string, spiega: (p: Problema, azione: string) => string = testoProblema): string => {
       if (e.tipo === "scaduta") {
         sessioneScaduta();
         return "Sessione scaduta. Accedi di nuovo.";
@@ -50,7 +67,7 @@ export default function Operatori({ client, suNegato }: { client: Client; suNega
       if (e.tipo === "rete") return `Attenzione: server non raggiungibile. ${azione} non è stato eseguito: riprova tra poco.`;
       const p = e.problema;
       if ((p.stato === 404 && p.code === "sede_non_disponibile") || (p.stato === 409 && p.code === "contesto_sede_diverso")) sedeNonValida(p.stato);
-      return testoProblema(p, azione);
+      return spiega(p, azione);
     },
     [sessioneScaduta, sedeNonValida],
   );
@@ -67,12 +84,19 @@ export default function Operatori({ client, suNegato }: { client: Client; suNega
       </section>
     );
   }
-  const ctx: ContestoOperatori = { client, tenantId, siteId: sede.id, fuso: sede.timezone, qualifiche, prestazioni, cataloghi, fallimento, suNegato: nega };
+  const ctx: ContestoOperatori = { client, tenantId, siteId: sede.id, fuso: sede.timezone, qualifiche, prestazioni, cataloghi, sedi, sediStato, fallimento, suNegato: nega };
   const torna = () => setSchermata({ t: "elenco" });
   return (
     <section aria-labelledby="titolo-operatori">
       <h2 id="titolo-operatori">Operatori</h2>
       <p>Operatori della sede {sede.name} ({sede.code}) e delle loro qualifiche. Il codice di un operatore non si cambia; nulla si cancella: un operatore che non lavora più si segna come non attivo.</p>
+      {(schermata.t === "elenco" || schermata.t === "richieste") && (
+        <nav className="pagine" aria-label="Operatori">
+          <button type="button" aria-current={schermata.t === "elenco" ? "page" : undefined} onClick={() => setSchermata({ t: "elenco" })}>Elenco operatori</button>
+          <button type="button" aria-current={schermata.t === "richieste" ? "page" : undefined} onClick={() => setSchermata({ t: "richieste" })}>Richieste di trasferimento</button>
+        </nav>
+      )}
+      {schermata.t === "richieste" && <Richieste ctx={ctx} suCambiato={() => setAggiornato((n) => n + 1)} />}
       {schermata.t === "elenco" && <Elenco ctx={ctx} aggiornato={aggiornato} suApri={(id) => setSchermata({ t: "dettaglio", id })} suNuovo={() => setSchermata({ t: "nuovo" })} />}
       {schermata.t === "nuovo" && <Nuovo ctx={ctx} suTorna={() => { setAggiornato((n) => n + 1); torna(); }} suApri={(id) => { setAggiornato((n) => n + 1); setSchermata({ t: "dettaglio", id }); }} />}
       {schermata.t === "dettaglio" && <Dettaglio key={schermata.id} ctx={ctx} id={schermata.id} suTorna={torna} suCambiato={() => setAggiornato((n) => n + 1)} />}

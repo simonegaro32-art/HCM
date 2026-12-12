@@ -78,6 +78,7 @@ export default function Elenco({ ctx, suApri, suNuovo, aggiornato }: { ctx: Cont
     } else setErrore(e.tipo === "rete" ? TESTO_RETE("Il caricamento") : fallimento(e, "Il caricamento"));
   }
 
+  const nomeSede = (id: string) => ctx.sedi.find((x) => x.id === id)?.name ?? "un'altra sede";
   const attive = qualifiche.filter((q) => q.active);
   const ora = quando ? new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(quando)) : undefined;
   const conFiltri = Boolean(stato || qualifica || prestazione);
@@ -122,7 +123,11 @@ export default function Elenco({ ctx, suApri, suNuovo, aggiornato }: { ctx: Cont
             {righe.map((o) => (
               <tr key={o.id}>
                 <th scope="row">{o.code}</th>
-                <td>{o.last_name} {o.first_name}</td>
+                <td>
+                  {o.last_name} {o.first_name}
+                  {o.transfer === "out" && <small><br />In trasferimento presso {nomeSede(o.effective_site_id)}</small>}
+                  {o.transfer === "in" && <small><br />Ricevuto da {nomeSede(o.main_site_id)}</small>}
+                </td>
                 <td>{testoStato(o.status)}{o.status_reason_code ? ` (${testoMotivo(o.status_reason_code)})` : ""}</td>
                 <td>{o.driving_eligible ? "Abilitato" : "Non abilitato"}</td>
                 <td>{o.qualifications.length === 0 ? "Nessuna" : o.qualifications.map((q) => `${q.label} (${q.code})`).join(", ")}</td>

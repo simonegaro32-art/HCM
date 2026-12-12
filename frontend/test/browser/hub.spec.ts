@@ -358,3 +358,85 @@ test("operatori: la Direzione crea un operatore con due qualifiche e lo ritrova 
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });
+
+async function scegliSedeAlfa(page: Page) {
+  await expect(page.getByRole("heading", { name: "Scegli la sede" })).toBeVisible();
+  await page.getByLabel("Sede Alfa (SA)").check();
+  await page.getByRole("button", { name: "Conferma sede Sede Alfa" }).click();
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+}
+
+test("trasferimenti: chiede una persona all'altra sede nell'ora locale, poi accetta una richiesta per figura scegliendo la persona", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA, sedeB], autenticato: true });
+  const INF = "a0000000-0000-4000-8000-000000000001";
+  api.operatori.push({ id: "d0000000-0000-4000-8000-000000000001", code: "OP-001", first_name: "Giulia", last_name: "Bianchi", main_site_id: sedeA.id, status: "attivo", status_reason_code: null, driving_eligible: true, account_id: null, qualifications: [{ qualification_id: INF, code: "INF", label: "Infermiere", valid_from: "2026-12-01" }], version: 1 });
+  // richiesta in arrivo per figura (la sede Beta chiede un Infermiere alla sede Alfa)
+  api.richieste.push({ id: "a1000000-0000-4000-8000-000000000900", origin_site_id: sedeA.id, destination_site_id: sedeB.id, operator_id: null, qualification_id: INF, starts_at: "2026-12-21T07:00:00Z", ends_at: "2026-12-28T17:00:00Z", state: "in_attesa", requested_at: "2026-12-11T10:00:00Z", requested_by: "22222222-2222-4222-8222-222222222222", decided_at: null, decided_by: null, assignment_id: null, version: 3 });
+  await api.pronto;
+  await page.goto("/");
+  await scegliSedeAlfa(page);
+  await page.getByRole("button", { name: "Operatori", exact: true }).click();
+  await page.getByRole("button", { name: "Richieste di trasferimento" }).click();
+  await expect(page.getByRole("heading", { name: "Richieste di trasferimento" })).toBeVisible();
+
+  // In arrivo: la figura chiesta dalla sede Beta; accettazione con scelta della persona e If-Match della versione letta.
+  await expect(page.getByRole("rowheader", { name: "Una figura: Infermiere" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "21/12/2026, 08:00", exact: true })).toBeVisible(); // 07:00 UTC = ora di Roma
+  await page.getByRole("button", { name: /^Accetta la richiesta dal 21\/12\/2026, 08:00/ }).click();
+  const pannello = page.getByRole("group", { name: "Accettare la richiesta" });
+  await expect(pannello).toBeFocused();
+  await expect(pannello.getByRole("button", { name: "Conferma l'accettazione" })).toBeDisabled();
+  await pannello.getByLabel("Persona da trasferire").selectOption({ label: "Bianchi Giulia (OP-001)" });
+  await pannello.getByRole("button", { name: "Conferma l'accettazione" }).click();
+  await expect(page.getByText(/Fatto: richiesta accettata\. Il trasferimento verso Sede Beta \(SB\) è registrato\./)).toBeVisible();
+  const accetta = api.chiamate.find((c) => c.percorso.endsWith("/accept"));
+  expect(accetta?.ifMatch).toBe('"3"');
+  expect(accetta?.corpo).toEqual({ operator_id: "d0000000-0000-4000-8000-000000000001" });
+
+  // Nuova richiesta per persona: periodo nell'ora di Roma, inviato con offset +01:00; compare fra le uscite.
+  await page.getByRole("button", { name: "Chiedi un operatore a un'altra sede" }).click();
+  await expect(page.getByRole("heading", { name: "Chiedi un operatore a un'altra sede" })).toBeFocused();
+  await page.getByLabel("Sede a cui chiedere").selectOption({ label: "Sede Beta (SB)" });
+  await page.getByLabel("Persona", { exact: true }).selectOption({ label: "Rossi Sara (B-001) – Infermiere" });
+  await page.getByLabel(/^Inizio/).fill("2026-12-22T08:00");
+  await page.getByLabel(/^Fine/).fill("2026-12-23T18:00");
+  await page.getByRole("button", { name: "Controlla la richiesta" }).click();
+  await expect(page.getByText(/chiedere a Sede Beta \(SB\) Rossi Sara \(B-001\), dal 22\/12\/2026, 08:00 al 23\/12\/2026, 18:00/)).toBeVisible();
+  expect(api.conteggio("POST", `/api/v1/tenants/${TENANT}/sites/${sedeA.id}/transfer-requests`)).toBe(0);
+  await page.getByRole("button", { name: "Invia la richiesta" }).click();
+  await expect(page.getByText(/Fatto: richiesta inviata a Sede Beta \(SB\)/)).toBeVisible();
+  const nuova = api.chiamate.find((c) => c.metodo === "POST" && c.percorso.endsWith("/transfer-requests"));
+  expect(nuova?.corpo).toEqual({ origin_site_id: sedeB.id, operator_id: "b0000000-0000-4000-8000-000000000001", starts_at: "2026-12-22T08:00:00+01:00", ends_at: "2026-12-23T18:00:00+01:00" });
+  await expect(page.getByLabel("Quali richieste")).toHaveValue("out");
+  await expect(page.getByRole("rowheader", { name: "Persona: Rossi Sara (B-001)" })).toBeVisible();
+
+  // Ritiro con conferma e If-Match; un'azione gia decisa da altri darebbe 409/412 (provato nei test unitari).
+  await page.getByRole("button", { name: /^Ritira la richiesta dal 22\/12\/2026, 08:00/ }).click();
+  await page.getByRole("button", { name: "Conferma il ritiro" }).click();
+  await expect(page.getByText("Fatto: richiesta ritirata.")).toBeVisible();
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("sedi: la Direzione crea una sede e la ritrova nell'elenco; il menu Sedi e raggiungibile da tastiera", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  const voce = page.getByRole("button", { name: "Sedi", exact: true });
+  await voce.focus();
+  await expect(voce).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Sedi", exact: true })).toBeVisible();
+  await expect(page.getByRole("row", { name: /SA Sede Alfa/ })).toBeVisible();
+  await page.getByRole("button", { name: "Nuova sede" }).click();
+  await expect(page.getByRole("heading", { name: "Nuova sede" })).toBeFocused();
+  await page.getByLabel("Codice della sede").fill("SG");
+  await page.getByLabel("Nome", { exact: true }).fill("Sede Gamma");
+  await page.getByRole("button", { name: "Crea la sede" }).click();
+  await expect(page.getByText("Fatto: sede Sede Gamma (SG) creata.")).toBeVisible();
+  await expect(page.getByRole("row", { name: /SG Sede Gamma Europe\/Rome/ })).toBeVisible();
+  expect(api.chiamate.find((c) => c.metodo === "POST" && c.percorso.endsWith("/sites"))?.corpo).toEqual({ code: "SG", name: "Sede Gamma", timezone: "Europe/Rome" });
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
