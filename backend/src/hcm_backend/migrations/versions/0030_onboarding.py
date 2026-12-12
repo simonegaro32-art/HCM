@@ -18,7 +18,8 @@ alla prima scrittura (senza riga: passo iniziale, nulla confermato, versione vis
 
 RLS ENABLE + FORCE e UNA policy con USING e WITH CHECK su `tenant_id` (come 0028 e 0029). Privilegi minimi
 (REVOKE ALL poi GRANT): `hcm_runtime` SELECT, INSERT e UPDATE a colonne (mai `version`, le date, `tenant_id`
-in UPDATE); nessun DELETE. Nessun privilegio a manutenzione, conservazione, piattaforma.
+in UPDATE; `completed_by` solo in UPDATE: una riga non nasce gia completata); nessun DELETE. Nessun
+privilegio a manutenzione, conservazione, piattaforma.
 
 Rollback (fail closed, come 0027-0029): `downgrade` rifiuta (55000, nessuna modifica) se esiste anche una sola
 riga: lo stato dell'onboarding e un dato dell'azienda. Con la tabella vuota toglie tabella, trigger e
@@ -126,7 +127,7 @@ def upgrade() -> None:
     op.execute("REVOKE ALL ON onboarding_progress FROM hcm_maintenance")
     op.execute("GRANT SELECT ON onboarding_progress TO hcm_runtime")
     op.execute(
-        "GRANT INSERT (tenant_id, current_step, parameters_confirmed_by, completed_by, updated_by) "
+        "GRANT INSERT (tenant_id, current_step, parameters_confirmed_by, updated_by) "
         "ON onboarding_progress TO hcm_runtime"
     )
     op.execute(

@@ -1,5 +1,5 @@
 // Chiamate dell'onboarding guidato (W-CFG-010, UI-CFG-01). Tipi solo dal contratto OpenAPI. Il server e autoritativo:
-// minimi, permessi e completamento li decide lui (DEC-69); il client non deduce nulla e rilegge dopo ogni rifiuto.
+// minimi, permessi e completamento li decide lui (DEC-69, DEC-70); il client non deduce nulla e rilegge dopo ogni rifiuto.
 import type { components } from "@hcm/api-types";
 import type { Client } from "../api/client";
 import { prova, type Esito } from "../cataloghi/api";

@@ -3,7 +3,7 @@
 HCM-03 BR-CFG-001 (stato salvato, verifica dei prerequisiti, riuso dei normali strumenti di configurazione),
 HCM-08 `GET T/onboarding` e `POST T/onboarding/complete` (D/Dg, senza approvazione del gestore piattaforma),
 HCM-09 UI-CFG-01, HCM-07 DAT-007 (`onboarding_progress`: prontezza ricalcolata dalle entita ufficiali).
-DEC-69: minimi D12 scelti dal titolare il 2026-12-12 («La prima»).
+DEC-69: minimi D12 scelti dal titolare il 2026-12-12 («La prima»); DEC-70: regole tecniche (proposta).
 
 Passi in M04: azienda (nome e logo, facoltativo), sedi, qualifiche, prestazioni, parametri, verifica. I passi
 operatori, veicoli e turni sono mostrati come NON disponibili (arrivano con M05, HCM-15 r.142) e non sono
@@ -16,7 +16,7 @@ completamento (mai salvati, mai dal client):
 - almeno una prestazione attiva con una revisione corrente (`prestazione_mancante`);
 - parametri confermati dalla Direzione (`parametri_non_confermati`).
 
-Autorizzazioni (DEC-69, come i cataloghi e il marchio di DEC-67):
+Autorizzazioni (DEC-70, come i cataloghi e il marchio di DEC-67):
 - lettura, salvataggio del passo e completamento: Direzione, o Amministrativo con la delega di
   configurazione, con `configurazione.azienda_sedi` (PER-052) consentita su TUTTE le sedi dell'azienda;
 - conferma dei parametri: SOLO la Direzione con `configurazione.parametri` su tutte le sedi (DEC-64: i
@@ -24,7 +24,9 @@ Autorizzazioni (DEC-69, come i cataloghi e il marchio di DEC-67):
 
 Scritture: transazione unica con lock consultivo per azienda PRIMA di rileggere l'attore e lo stato.
 `If-Match` = `version` (0 finche non esiste la riga): diversa = 412, assente = 428. Dopo il completamento
-ogni scrittura risponde 409 `onboarding_completato` (il wizard scompare; la riga e congelata dal database).
+ogni scrittura risponde 409 `onboarding_completato` (il wizard scompare; la riga e congelata dal database),
+tranne `complete`, che risponde lo stato senza scritture qualunque sia l'`If-Match` (ripetere il completamento
+gia avvenuto non e un conflitto).
 Prerequisiti mancanti al completamento: 409 `prerequisiti_mancanti`, nessuna scrittura (l'elenco dei
 mancanti si legge con `GET`). Nessuna modifica effettiva = nessuna scrittura. Audit con codici fissi
 (`onboarding.*`) nella stessa transazione; negazioni con motivo fisso.
@@ -226,7 +228,7 @@ class ServizioOnboarding:
 
     @staticmethod
     def _consentito(attore: identita.Attore) -> None:
-        """D, o A con la delega di configurazione, con PER-052 su TUTTE le sedi (DEC-69)."""
+        """D, o A con la delega di configurazione, con PER-052 su TUTTE le sedi (DEC-70)."""
         cataloghi.scrittura_azienda_consentita(attore, CH_ONBOARDING)
 
     async def _audit(self, conn: AsyncConnection, attore: identita.Attore, codice: str, chiave: str) -> None:

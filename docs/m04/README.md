@@ -9,7 +9,7 @@ Questo file è l'**indice** di M04: piani, evidenze, prove, revisioni e residui 
 | Milestone | M04 — Configurazione aziendale (HCM-15 §M04, r.135-143) |
 | Prerequisiti | G-M03 firmato il 2026-12-08 |
 | Avvio | 2026-12-08, ondata 1 (DoR) |
-| Decisioni del titolare | D1-D7 per l'ondata 1 (DoR §4); D8-D9, D13 (DEC-63-65), DEC-66; D10-D11 e ondata 3 (DEC-67, DEC-68); D12 e onboarding (DEC-69) |
+| Decisioni del titolare | D1-D7 per l'ondata 1 (DoR §4); D8-D9, D13 (DEC-63-65), DEC-66; D10-D11 e ondata 3 (DEC-67, DEC-68); D12 e onboarding (DEC-69; DEC-70 proposta) |
 | Gate | G-M04, non iniziato |
 | Revisione baseline | 1.1, integrità OK sul commit `ed78498` |
 

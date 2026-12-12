@@ -4,7 +4,7 @@ Sessioni reali (login, ticket HMAC), ruolo applicativo reale, RLS FORCE. Provati
 riprendere da una sessione nuova; avvio impedito con i minimi di DEC-69 mancanti, senza scritture; completare
 e passare all'interfaccia ordinaria: dopo il completamento il wizard non accetta piu scritture), minimi
 ricalcolati (una qualifica o una prestazione disattivata torna a mancare), permessi positivi e negativi
-(DEC-69: D o A delegato su tutte le sedi; conferma dei parametri solo D), `If-Match`, corpo rigido, audit con
+(DEC-70: D o A delegato su tutte le sedi; conferma dei parametri solo D), `If-Match`, corpo rigido, audit con
 codici fissi, due aziende isolate (INT-16), contratto OpenAPI. Dati sintetici.
 """
 
@@ -13,13 +13,14 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from hcm_backend import account, identita, migrate, onboarding
+from hcm_backend import account, identita, migrate, onboarding, permessi
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 from tests.account_ambiente import Azienda, azienda_nuova
@@ -217,7 +218,7 @@ def test_i_minimi_si_ricalcolano_una_prestazione_o_qualifica_disattivata_torna_a
     assert righe(amb, az)[0][2] is None  # mai completato
 
 
-# --- permessi (DEC-69) ---------------------------------------------------------------------------------
+# --- permessi (DEC-70) ---------------------------------------------------------------------------------
 
 
 def scrive(amb: Amb, az: Azienda, h: dict[str, str], v: int = 0) -> list[int]:
@@ -316,12 +317,37 @@ def test_int_16_due_aziende_onboarding_indipendenti_e_isolati(amb: Amb, az: Azie
     assert passo(amb, az, hb, "sedi", 2).status_code == 404
     assert conferma(amb, az, hb, 2).status_code == 404
     assert completa(amb, az, hb, 2).status_code == 404
+    # nemmeno l'Amministrativo delegato ovunque o l'Operatore dell'altra azienda
+    db, _ = amb.utente(altra, D, [altra.s1, altra.s2])
+    ab, hab = amb.utente(altra, A, [altra.s1, altra.s2])
+    amb.delega(altra, ab, db, altra.s1)
+    amb.delega(altra, ab, db, altra.s2)
+    _, hob = amb.utente(altra, O, [altra.s1])
+    for h in (hab, hob):
+        assert leggi(amb, az, h).status_code == 404
+        assert passo(amb, az, h, "sedi", 2).status_code == 404
+        assert completa(amb, az, h, 2).status_code == 404
     # e il proprio e indipendente: i cataloghi della prima non contano
     stato = leggi(amb, altra, hb).json()
     assert (stato["completed"], stato["version"]) == (False, 0)
     assert stato["missing"] == TUTTI[1:]
     assert righe(amb, altra) == []
     assert righe(amb, az) == [("parametri", da, da, 2)]
+
+
+def test_due_completamenti_in_parallelo_uno_solo_scrive(amb: Amb, az: Azienda) -> None:
+    _, h1 = amb.utente(az, D, [az.s1, az.s2])
+    _, h2 = amb.utente(az, D, [az.s1, az.s2])
+    q = qualifica(amb, az, h1)
+    prestazione(amb, az, h1, q)
+    assert conferma(amb, az, h1, 0).status_code == 200
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        esiti = list(pool.map(lambda h: completa(amb, az, h, 1), (h1, h2)))
+    assert sorted(r.status_code for r in esiti) == [200, 200]  # il secondo trova gia completato
+    assert {r.headers["etag"] for r in esiti} == {'"2"'}
+    completati = [x for x in azioni(amb, az) if x[0] == "onboarding.completamento" and x[1] == "consentito"]
+    assert len(completati) == 1
+    assert righe(amb, az)[0][3] == 2
 
 
 # --- contratto e regole senza database ------------------------------------------------------------------
@@ -380,6 +406,14 @@ def test_regola_di_accesso_e_di_conferma_senza_database() -> None:
     assert onboarding._puo_confermare(_attore(A, {s1, s2}, {s1, s2}, deleghe=True)) is False
     assert onboarding._puo_confermare(_attore(D, {s1}, {s1, s2})) is False
     assert onboarding._puo_confermare(_attore(D, set(), set())) is False
+    # un deny sui parametri in una sede toglie la conferma (sul DB il deny a una Direzione non e ammesso dal
+    # trigger di permission_exception: la prova e qui, sulla regola)
+    con_deny = identita.Attore(
+        account_id=uuid.uuid4(), tenant_id=uuid.uuid4(), ruolo=D, site_ids=frozenset({s1, s2}),
+        eccezioni=frozenset({identita.EccezioneAttiva("configurazione.parametri", s2, permessi.DENY)}),
+        sedi_azienda=frozenset({s1, s2}),
+    )  # fmt: skip
+    assert onboarding._puo_confermare(con_deny) is False
 
 
 def test_ordine_dei_passi_e_minimi_coerenti() -> None:

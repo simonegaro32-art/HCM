@@ -42,12 +42,13 @@ export default function OnboardingPagina({ client, profilo, vai, suCompletato, s
     if (segnale?.aborted || !viva.current) return undefined;
     if (e.tipo === "ok") {
       setStato({ tipo: "ok", o: e.dati });
+      if (e.dati.completed) suCompletato(); // completata altrove: la voce dell'hub sparisce
       return e.dati;
     }
     if (e.tipo === "scaduta") sessioneScaduta();
     setStato({ tipo: "errore", testo: e.tipo === "negato" ? "Il tuo accesso non consente la configurazione iniziale." : testoErrore(e) });
     return undefined;
-  }, [client, tenantId, sessioneScaduta]);
+  }, [client, tenantId, sessioneScaduta, suCompletato]);
 
   useEffect(() => {
     viva.current = true;

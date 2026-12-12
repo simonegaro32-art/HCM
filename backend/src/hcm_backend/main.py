@@ -1507,8 +1507,8 @@ def create_app(
         return tolto
 
     # --- Onboarding guidato (W-CFG-010; HCM-08 `T/onboarding`, HCM-09 UI-CFG-01). Minimi ricalcolati dal
-    # database (DEC-69); D, o A con la delega di configurazione, su tutte le sedi; conferma dei parametri solo
-    # dalla Direzione. Regole in `onboarding`. ---
+    # database (DEC-69, DEC-70); D, o A con la delega di configurazione, su tutte le sedi; conferma dei
+    # parametri solo dalla Direzione. Regole in `onboarding`. ---
 
     def onboarding_o_503() -> onboarding.ServizioOnboarding:
         if servizio_onboarding is None:
@@ -1581,7 +1581,7 @@ def create_app(
         sessione: realtime.Sessione = identita_tenant,
     ) -> onboarding.Onboarding:
         """Verifica i minimi nel database e completa l'onboarding; 409 `prerequisiti_mancanti` senza effetti.
-        Gia completato: risposta uguale, nessuna scrittura. If-Match = versione."""
+        If-Match = versione; gia completato: risposta uguale, nessuna scrittura, qualunque If-Match."""
         versione = account.versione_da_if_match(if_match)
         completato = await onboarding_o_503().completa(sessione, versione)
         con_etag_numero(response, completato.version)

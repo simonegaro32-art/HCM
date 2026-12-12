@@ -2,7 +2,7 @@
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
 Ultimo aggiornamento: 2026-12-11 21:45 (Roma), thread M04 ondata 3 (Expo, cataloghi, logo e nome).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…69). Record di M01: `docs/m01/README.md`.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…70). Record di M01: `docs/m01/README.md`.
 
 ```yaml
 work_key: W-CFG-005   # M04 ondata 3 (W-CFG-007 e W-CFG-005, aggiornamento Expo)

@@ -11982,7 +11982,7 @@
     },
     "/api/v1/tenants/{tenant_id}/onboarding/complete": {
       "post": {
-        "description": "Verifica i minimi nel database e completa l'onboarding; 409 `prerequisiti_mancanti` senza effetti.\nGia completato: risposta uguale, nessuna scrittura. If-Match = versione.",
+        "description": "Verifica i minimi nel database e completa l'onboarding; 409 `prerequisiti_mancanti` senza effetti.\nIf-Match = versione; gia completato: risposta uguale, nessuna scrittura, qualunque If-Match.",
         "operationId": "onboarding_completa",
         "parameters": [
           {

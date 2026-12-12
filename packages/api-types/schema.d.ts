@@ -1130,7 +1130,7 @@ export interface paths {
         /**
          * Onboarding Completa
          * @description Verifica i minimi nel database e completa l'onboarding; 409 `prerequisiti_mancanti` senza effetti.
-         *     Gia completato: risposta uguale, nessuna scrittura. If-Match = versione.
+         *     If-Match = versione; gia completato: risposta uguale, nessuna scrittura, qualunque If-Match.
          */
         post: operations["onboarding_completa"];
         delete?: never;

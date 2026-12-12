@@ -105,6 +105,9 @@ def test_inventario_privilegi_runtime_a_colonne_nessuno_per_gli_altri_ruoli(sche
         assert c.execute(
             "SELECT has_column_privilege('hcm_runtime', %s, 'tenant_id', 'UPDATE')", (TABELLA,)
         ).fetchone() == (False,)
+        assert c.execute(  # una riga non nasce gia completata
+            "SELECT has_column_privilege('hcm_runtime', %s, 'completed_by', 'INSERT')", (TABELLA,)
+        ).fetchone() == (False,)
         for ruolo in ALTRI_RUOLI:
             for priv in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"):
                 assert c.execute(
@@ -143,12 +146,15 @@ def test_passi_e_coerenza(schema: str, app_dsn: str) -> None:
     for passo in ("operatori", "veicoli", "turni", "fine", ""):
         with pytest.raises(psycopg.errors.CheckViolation):
             crea(app_dsn, az, d, passo)
-    with come(app_dsn, az.id) as c, pytest.raises(psycopg.errors.CheckViolation):
-        c.execute(  # completato senza parametri confermati
+    with come(schema, az.id) as c, pytest.raises(psycopg.errors.CheckViolation):
+        c.execute(  # completato senza parametri confermati (anche il proprietario)
             "INSERT INTO onboarding_progress (tenant_id, current_step, completed_by, updated_by) "
             "VALUES (%s, 'verifica', %s, %s)",
             (az.id, d, d),
         )
+    crea(app_dsn, az, d)
+    with come(app_dsn, az.id) as c, pytest.raises(psycopg.errors.CheckViolation):
+        c.execute("UPDATE onboarding_progress SET completed_by = %s", (d,))  # senza conferma
 
 
 def test_date_e_versione_dal_database_conferma_non_annullabile_e_riga_congelata(
