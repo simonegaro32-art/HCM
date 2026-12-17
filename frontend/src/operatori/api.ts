@@ -101,6 +101,14 @@ export const sostituisciQualifiche = (client: Client, tenantId: string, siteId: 
     }),
   );
 
+export const sostituisciDotazioni = (client: Client, tenantId: string, siteId: string, id: string, versione: number, equipmentTypeIds: string[]) =>
+  prova<Operatore>(() =>
+    client.PUT("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/equipment", {
+      params: { path: { ...sede(tenantId, siteId), operator_id: id }, header: { "if-match": ifMatch(versione) } },
+      body: { equipment_type_ids: equipmentTypeIds },
+    }),
+  );
+
 export const collegaAccount = (
   client: Client, tenantId: string, siteId: string, id: string, versione: number,
   corpo: { account_id: string } | { new_account: NuovoAccountOperatore },

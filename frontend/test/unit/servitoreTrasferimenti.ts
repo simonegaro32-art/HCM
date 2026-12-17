@@ -61,7 +61,7 @@ export function creaServitoreTrasferimenti(opz: OpzioniTrasferimenti = {}) {
     { id: CAND1, code: "B-001", first_name: "Sara", last_name: "Rossi", qualifications: [{ qualification_id: Q.inf, code: "INF", label: "Infermiere" }] },
     { id: CAND2, code: "B-002", first_name: "Piero", last_name: "Gialli", qualifications: [] },
   ];
-  const ospite = { id: OP_OSPITE, code: "B-100", first_name: "Luca", last_name: "Conti", main_site_id: sedeB.id, effective_site_id: sedeA.id, status: "attivo", status_reason_code: null, driving_eligible: false, account_id: null, qualifications: [{ qualification_id: Q.oss, code: "OSS", label: "Operatore socio-sanitario", valid_from: "2026-12-01" }], transfer: "in", version: 4 };
+  const ospite = { id: OP_OSPITE, code: "B-100", first_name: "Luca", last_name: "Conti", main_site_id: sedeB.id, effective_site_id: sedeA.id, status: "attivo", status_reason_code: null, driving_eligible: false, account_id: null, equipment: [], missing_equipment: [], qualifications: [{ qualification_id: Q.oss, code: "OSS", label: "Operatore socio-sanitario", valid_from: "2026-12-01" }], transfer: "in", version: 4 };
   const chiamate: { metodo: string; percorso: string; ifMatch: string | null; corpo?: Record<string, unknown>; query: string }[] = [];
   const scadute = new Set<string>();
   let n = 0;
@@ -85,7 +85,7 @@ export function creaServitoreTrasferimenti(opz: OpzioniTrasferimenti = {}) {
     if (chiave === `GET ${s}/operators`) {
       if (opz.senzaPermesso) return problema(403, "permesso_negato");
       const q = url.searchParams;
-      const propri = base.operatori.filter((o) => !q.get("status") || o.status === q.get("status")).map((o) => ({ ...o, effective_site_id: o.main_site_id, transfer: "none" }));
+      const propri = base.operatori.filter((o) => !q.get("status") || o.status === q.get("status")).map((o) => ({ ...o, missing_equipment: [], effective_site_id: o.main_site_id, transfer: "none" }));
       return json(200, { items: opz.vuoto ? [] : [...propri, ...(q.get("status") === "non_attivo" ? [] : [ospite])], next_cursor: null, as_of: ADESSO });
     }
     if (chiave === `GET ${s}/operators/${OP_OSPITE}`) return json(200, { ...ospite, events: [] });

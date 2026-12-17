@@ -7,7 +7,7 @@ import { creaClient } from "../../src/api/client";
 import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
 import Operatori from "../../src/pagine/Operatori";
 import { json, creaServitore, problema, PWD, sedeA, TENANT } from "./servitore";
-import { ACC_LIBERO, creaServitoreOperatori, Q, SERVIZIO, type OpzioniOperatori } from "./servitoreOperatori";
+import { ACC_LIBERO, creaServitoreOperatori, D, Q, SERVIZIO, type OpzioniOperatori } from "./servitoreOperatori";
 
 afterEach(() => {
   cleanup();
@@ -213,6 +213,63 @@ test("qualifica non più disponibile (422): messaggio senza codici tecnici", asy
   expect((await screen.findByRole("alert")).textContent).toBe("Errore: Una qualifica scelta non è più disponibile. Ricarica la pagina e scegli di nuovo.");
 });
 
+// --- Dettaglio: dotazione standard (DEC-76) ---
+
+test("dotazione standard: tipi aperti con data, disattivati non offerti, sostituzione dell'insieme con If-Match, nessuna quantità", async () => {
+  const s = monta();
+  await aperto(/^Apri Bianchi Giulia/);
+  expect(screen.getByRole("heading", { name: "Dotazione standard" })).toBeTruthy();
+  expect(screen.getByText(/Non è un inventario: non ci sono quantità/)).toBeTruthy();
+  const fs = within(screen.getByRole("group", { name: "Tipi di dotazione dell'operatore" }));
+  expect((fs.getByLabelText(/Zaino medicazioni \(ZAINO\), dal 01\/12\/2026/) as HTMLInputElement).checked).toBe(true);
+  expect((fs.getByLabelText(/Ossimetro \(OSSI\)/) as HTMLInputElement).checked).toBe(false);
+  expect(fs.queryByLabelText(/Tablet vecchio/)).toBeNull();
+  expect(fs.queryByRole("spinbutton")).toBeNull();
+  expect((screen.getByRole("button", { name: "Salva dotazione" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(fs.getByLabelText(/Ossimetro/));
+  clic("Salva dotazione");
+  expect(await screen.findByText("Fatto: dotazione standard aggiornata (2).")).toBeTruthy();
+  const p = ultimaChiamata(s, "PUT");
+  expect(p.percorso).toBe(`${base}/${ID1}/equipment`);
+  expect(p.ifMatch).toBe('"3"');
+  expect(p.corpo).toEqual({ equipment_type_ids: [D.zaino, D.ossimetro] });
+});
+
+test("dotazione standard: tipo non più disponibile (422) con messaggio chiaro; 412 ricarica i dati", async () => {
+  monta({ forza: { [`PUT ${base}/${ID1}/equipment`]: () => json(422, { type: "x", title: "x", status: 422, code: "validazione", correlation_id: "c", field_errors: [{ field: "equipment_type_ids", code: "tipo_dotazione_non_disponibile" }] }) } });
+  await aperto(/^Apri Bianchi Giulia/);
+  fireEvent.click(screen.getByLabelText(/Ossimetro/));
+  clic("Salva dotazione");
+  expect((await screen.findByRole("alert")).textContent).toBe("Errore: I tipi di dotazione scelti non sono validi o sono stati disattivati. Ricarica la pagina e riprova.");
+});
+
+test("dotazione standard: 412 e 409 dal server dicono di controllare i dati ricaricati", async () => {
+  const s = monta();
+  await aperto(/^Apri Bianchi Giulia/);
+  s.stato.versioneCambiata = true;
+  fireEvent.click(screen.getByLabelText(/Ossimetro/));
+  clic("Salva dotazione");
+  expect((await screen.findByRole("alert")).textContent).toContain("modificato da un'altra persona");
+});
+
+test("ricerca per prestazione: avviso «Dotazione mancante» senza escludere l'operatore; tipo disattivato segnalato", async () => {
+  const s = monta();
+  await screen.findByText("OP-001");
+  // Senza prestazione nessun avviso.
+  expect(screen.queryByText(/Dotazione mancante/)).toBeNull();
+  scrivi("Idonei alla prestazione", SERVIZIO);
+  await waitFor(() => expect(new URLSearchParams(ultimaChiamata(s, "GET").query).get("service_id")).toBe(SERVIZIO));
+  const g = await riga("OP-001");
+  // Giulia ha lo zaino: manca solo il tipo disattivato; e resta in elenco.
+  expect(g.getByText("Dotazione mancante: Tablet vecchio (tipo disattivato)")).toBeTruthy();
+  s.operatori[0]!.equipment = [];
+  scrivi("Idonei alla prestazione", "");
+  await waitFor(() => expect(screen.queryByText(/Dotazione mancante/)).toBeNull());
+  scrivi("Idonei alla prestazione", SERVIZIO);
+  const g2 = await screen.findByText("Dotazione mancante: Zaino medicazioni, Tablet vecchio (tipo disattivato)");
+  expect(g2.closest("tr")!.textContent).toContain("OP-001");
+});
+
 // --- Dettaglio: account ---
 
 test("account collegato: nome utente e stato; nessuna azione di collegamento", async () => {
@@ -402,7 +459,7 @@ async function entraNellHub(ruolo: Ruolo, opz: OpzioniOperatori = {}) {
   const ops = creaServitoreOperatori(opz);
   const instrada = (input: RequestInfo | URL, init?: RequestInit) => {
     const percorso = new URL(input instanceof Request ? input.url : String(input)).pathname;
-    return /\/(operators|qualifications|services|accounts)(\/|$)/.test(percorso) ? ops.fetchFinto(input, init) : hub.fetchFinto(input, init);
+    return /\/(operators|qualifications|equipment-types|services|accounts)(\/|$)/.test(percorso) ? ops.fetchFinto(input, init) : hub.fetchFinto(input, init);
   };
   const client = creaClient("http://api.prova", instrada as typeof fetch);
   render(<App client={client} />);

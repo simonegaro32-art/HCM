@@ -27,6 +27,8 @@ export default function Operatori({ client, suNegato }: { client: Client; suNega
   const [qualifiche, setQualifiche] = useState<Voce[]>([]);
   const [prestazioni, setPrestazioni] = useState<Prestazione[]>([]);
   const [cataloghi, setCataloghi] = useState<"carico" | "ok" | "errore">("carico");
+  const [dotazioni, setDotazioni] = useState<Voce[]>([]);
+  const [dotazioniStato, setDotazioniStato] = useState<"carico" | "ok" | "errore">("carico");
   const [sedi, setSedi] = useState<Sede[]>([]);
   const [sediStato, setSediStato] = useState<"carico" | "ok" | "errore">("carico");
   const [aggiornato, setAggiornato] = useState(0);
@@ -42,6 +44,18 @@ export default function Operatori({ client, suNegato }: { client: Client; suNega
       if (q.tipo === "ok") setQualifiche(q.dati);
       if (p.tipo === "ok") setPrestazioni(p.dati);
       setCataloghi(q.tipo === "ok" && p.tipo === "ok" ? "ok" : "errore");
+    });
+    return () => c.abort();
+  }, [client, tenantId, sessioneScaduta]);
+
+  // Tipi di dotazione: servono solo alla sezione «Dotazione standard». Un errore non blocca la pagina.
+  useEffect(() => {
+    const c = new AbortController();
+    void elencoVoci(client, tenantId, "dotazioni", c.signal).then((r) => {
+      if (c.signal.aborted) return;
+      if (r.tipo === "scaduta") return sessioneScaduta();
+      if (r.tipo === "ok") setDotazioni(r.dati);
+      setDotazioniStato(r.tipo === "ok" ? "ok" : "errore");
     });
     return () => c.abort();
   }, [client, tenantId, sessioneScaduta]);
@@ -84,7 +98,7 @@ export default function Operatori({ client, suNegato }: { client: Client; suNega
       </section>
     );
   }
-  const ctx: ContestoOperatori = { client, tenantId, siteId: sede.id, fuso: sede.timezone, qualifiche, prestazioni, cataloghi, sedi, sediStato, fallimento, suNegato: nega };
+  const ctx: ContestoOperatori = { client, tenantId, siteId: sede.id, fuso: sede.timezone, qualifiche, prestazioni, dotazioni, dotazioniStato, cataloghi, sedi, sediStato, fallimento, suNegato: nega };
   const torna = () => setSchermata({ t: "elenco" });
   return (
     <section aria-labelledby="titolo-operatori">

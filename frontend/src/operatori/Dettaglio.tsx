@@ -7,7 +7,7 @@ import { elencoAccount, leggiAccount, type AccountPubblico } from "../api/gestio
 import { Campo, Messaggio, Selezione } from "../componenti/moduli";
 import RiquadroPassword, { type PasswordTemporanea } from "../componenti/RiquadroPassword";
 import {
-  collegaAccount, leggiOperatore, modificaOperatore, sostituisciQualifiche,
+  collegaAccount, leggiOperatore, modificaOperatore, sostituisciDotazioni, sostituisciQualifiche,
   type Esito, type MotivoNonAttivo, type Operatore, type OperatoreDettaglio,
 } from "./api";
 import type { ContestoOperatori } from "./contesto";
@@ -79,6 +79,7 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
         <>
           <Dati ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp(o); suCambiato(); }} />
           <Qualifiche ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp((v) => (typeof v === "object" && "id" in v ? { ...v, ...o } : v)); suCambiato(); void carica(); }} />
+          <Dotazione ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp((v) => (typeof v === "object" && "id" in v ? { ...v, ...o } : v)); suCambiato(); void carica(); }} />
           <AccountSezione ctx={ctx} op={op} ricarica={() => carica()} suAggiornato={(o) => { setOp((v) => (typeof v === "object" && "id" in v ? { ...v, ...o } : v)); suCambiato(); void carica(); }} />
         </>
       )}
@@ -274,6 +275,65 @@ function Qualifiche({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggi
         ))}
       </fieldset>
       <button type="submit" className="primaria" disabled={invio || !modificato}>{invio ? "Salvataggio in corso…" : "Salva qualifiche"}</button>
+    </form>
+  );
+}
+
+// --- Dotazione standard (DEC-76) ---
+
+function Dotazione({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggiornato(o: Operatore): void }) {
+  const uid = useId();
+  const attuali = op.equipment.map((q) => q.equipment_type_id);
+  const [scelte, setScelte] = useState<string[]>(attuali);
+  const [invio, setInvio] = useState(false);
+  const [esito, setEsito] = useState<Testo>();
+  const viva = useRef(true);
+  useEffect(() => () => { viva.current = false; }, []);
+  const chiave = attuali.slice().sort().join();
+  useEffect(() => setScelte(attuali), [op.version, chiave]);
+
+  // Si offrono i tipi attivi; quelli gia assegnati ma disattivati restano visibili e si possono togliere.
+  const opzioni = [
+    ...ctx.dotazioni.filter((t) => t.active || attuali.includes(t.id)),
+    ...op.equipment.filter((q) => !ctx.dotazioni.some((c) => c.id === q.equipment_type_id)).map((q) => ({ id: q.equipment_type_id, code: q.code, label: q.label, active: false })),
+  ];
+  const modificato = scelte.slice().sort().join() !== chiave;
+  const dal = (id: string) => op.equipment.find((q) => q.equipment_type_id === id)?.valid_from;
+
+  async function salva(ev: FormEvent) {
+    ev.preventDefault();
+    if (invio || !modificato) return;
+    setInvio(true);
+    setEsito(undefined);
+    const e = await sostituisciDotazioni(ctx.client, ctx.tenantId, ctx.siteId, op.id, op.version, scelte);
+    if (!viva.current) return;
+    setInvio(false);
+    if (e.tipo === "ok") {
+      suAggiornato(e.dati);
+      setEsito({ testo: `Fatto: dotazione standard aggiornata (${e.dati.equipment.length}).`, ok: true });
+    } else {
+      const t = await dopoErrore(e, ctx, "L'aggiornamento della dotazione", ricarica);
+      if (viva.current) setEsito({ testo: t });
+    }
+  }
+
+  return (
+    <form className="modulo" onSubmit={(ev) => void salva(ev)} aria-labelledby={`${uid}-t`}>
+      <h4 id={`${uid}-t`}>Dotazione standard</h4>
+      <p>I tipi di dotazione che l'operatore ha con sé di solito. Non è un inventario: non ci sono quantità né singoli oggetti. Serve a segnalare, nella ricerca per prestazione, se manca una dotazione richiesta. Togliere un tipo lo chiude da oggi: lo storico resta.</p>
+      <Messaggio testo={esito?.testo} {...(esito?.ok ? { tipo: "ok" as const } : {})} />
+      {ctx.dotazioniStato === "errore" && <p className="messaggio attenzione" role="alert">Attenzione: l'elenco dei tipi di dotazione non è disponibile. Ricarica la pagina.</p>}
+      <fieldset>
+        <legend>Tipi di dotazione dell'operatore</legend>
+        {opzioni.length === 0 && ctx.dotazioniStato !== "errore" && <p>Nessun tipo di dotazione nei cataloghi. Aggiungili dalla pagina Cataloghi.</p>}
+        {opzioni.map((t) => (
+          <label key={t.id} className="opzione">
+            <input type="checkbox" checked={scelte.includes(t.id)} onChange={(ev) => setScelte((s) => (ev.target.checked ? [...s, t.id] : s.filter((x) => x !== t.id)))} />
+            {t.label} ({t.code}){t.active ? "" : " – tipo disattivato"}{dal(t.id) ? `, dal ${data(dal(t.id)!)}` : ""}
+          </label>
+        ))}
+      </fieldset>
+      <button type="submit" className="primaria" disabled={invio || !modificato}>{invio ? "Salvataggio in corso…" : "Salva dotazione"}</button>
     </form>
   );
 }

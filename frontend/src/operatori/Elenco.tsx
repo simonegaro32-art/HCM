@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Messaggio, Selezione } from "../componenti/moduli";
 import { elencoOperatori, type FiltriElenco, type Operatore } from "./api";
 import type { ContestoOperatori } from "./contesto";
-import { testoMotivo, testoStato, TESTO_RETE } from "./testi";
+import { testoDotazioneMancante, testoMotivo, testoStato, TESTO_RETE } from "./testi";
 
 type Caricamento = "carico" | "ok" | "errore";
 
@@ -95,7 +95,7 @@ export default function Elenco({ ctx, suApri, suNuovo, aggiornato }: { ctx: Cont
           suCambio={(v) => { setPrestazione(v); if (!v) setGiorno(""); }}
           vuota="Nessuna"
           opzioni={prestazioni.filter((p) => p.active).map((p) => ({ valore: p.id, testo: `${p.name} (${p.code})` }))}
-          aiuto="Mostra gli operatori attivi con almeno una delle qualifiche richieste dalla prestazione, nel giorno scelto."
+          aiuto="Mostra gli operatori attivi con almeno una delle qualifiche richieste dalla prestazione, nel giorno scelto. Se manca una dotazione richiesta lo segnala, ma l'operatore resta nell'elenco."
         />
         <div className="campo">
           <label htmlFor={`${id}-giorno`}>Giorno dell'idoneità</label>
@@ -126,6 +126,7 @@ export default function Elenco({ ctx, suApri, suNuovo, aggiornato }: { ctx: Cont
                 <td>
                   {o.last_name} {o.first_name}
                   {o.transfer === "out" && <small><br />In trasferimento presso {nomeSede(o.effective_site_id)}</small>}
+                  {o.missing_equipment.length > 0 && <small><br />{testoDotazioneMancante(o.missing_equipment)}</small>}
                   {o.transfer === "in" && <small><br />Ricevuto da {nomeSede(o.main_site_id)}</small>}
                 </td>
                 <td>{testoStato(o.status)}{o.status_reason_code ? ` (${testoMotivo(o.status_reason_code)})` : ""}</td>
