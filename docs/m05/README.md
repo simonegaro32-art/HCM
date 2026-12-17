@@ -22,7 +22,7 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | 1 | W-STA-007 Abilitazione alla guida | IMPLEMENTED (server, PR #120; [pacchetto](pacchetti/W-STA-007.md)) | PASS in CI (`ci-ok`) |
 | 1 | W-STA-009 Nessuna preferenza individuale | IMPLEMENTED (solo prove; [pacchetto](pacchetti/W-STA-009.md)) | NOT_RUN fino a `ci-ok` |
 | 2 | W-VEH-002 Anagrafica e calendario veicoli | IMPLEMENTED (server PR #122, hub PR #123; [pacchetto](pacchetti/W-VEH-002.md)) | PASS in CI (server) con revisione DEC-26; hub NOT_RUN fino a `ci-ok` |
-| 2 | W-VEH-008 Indisponibilità manuale veicolo | NOT_STARTED | NOT_RUN |
+| 2 | W-VEH-008 Indisponibilità manuale veicolo | IMPLEMENTED (regole pure; [pacchetto](pacchetti/W-VEH-008.md)) | NOT_RUN fino a `ci-ok` |
 | 2 | W-VEH-007 Riutilizzo del mezzo al rientro | NOT_STARTED | NOT_RUN |
 | 2 | W-VEH-006 Attrezzature per operatore | NOT_STARTED | NOT_RUN |
 | 3 | W-STA-005 Turni spezzati e pause | NOT_STARTED | NOT_RUN |
