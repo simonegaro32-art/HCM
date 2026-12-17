@@ -76,5 +76,8 @@ def test_multiqualificato_non_copre_due_posti_simultanei() -> None:
     esito = verifica_conferma(REQUISITI, [doppio], G)
     assert not esito.ammessa and esito.codice == "qualifica_mancante" and len(esito.scoperti) == 1
     assert verifica_conferma([RuoloRichiesto(INF, 2)], [op(1, INF), doppio], G).ammessa
-    # prestazione senza requisiti di qualifica: nessun posto, chiunque in piu e in eccesso
-    assert verifica_conferma([], [], G).ammessa
+    # prestazione senza requisiti di qualifica: nessun vincolo di qualifica, solo operatori attivi
+    assert verifica_conferma([], [op(1)], G).ammessa
+    assert verifica_conferma([RuoloRichiesto(INF, 0)], [op(2, OSS)], G).ammessa
+    esito = verifica_conferma([], [op(1), op(3, attivo=False)], G)
+    assert (esito.codice, esito.non_idonei) == ("qualifica_mancante", (op(3).operator_id,))

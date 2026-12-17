@@ -267,23 +267,25 @@ class ServizioSforamenti:
         if not oggi - timedelta(days=GIORNI_INDIETRO) <= giorno <= oggi:
             raise account.RichiestaNonValida(M_GIORNO, None, {sede}, CH_OPERATORI, "service_date")
         confini = confini_giorno(giorno, fuso)
+        # tutto l'arco in cui puo finire il lavoro del giorno di servizio (anche dopo mezzanotte)
+        arco = (confini[0], confini[0] + DURATA_GIORNO)
         op = (await conn.execute(_OPERATORE, {"t": attore.tenant_id, "o": operatore})).one_or_none()
         effettivi: list[tuple[datetime, datetime]] = []
         if op is not None:
             assegnazioni = [
                 (r[0], r[1], r[2])
                 for r in await conn.execute(
-                    _ASSEGNAZIONI, {"t": attore.tenant_id, "o": operatore, "da": confini[0], "a": confini[1]}
+                    _ASSEGNAZIONI, {"t": attore.tenant_id, "o": operatore, "da": arco[0], "a": arco[1]}
                 )
             ]
-            effettivi = intervalli_effettivi(op[0], assegnazioni, confini, sede)
+            effettivi = intervalli_effettivi(op[0], assegnazioni, arco, sede)
         if not effettivi:  # inesistente, altra azienda o mai di questa sede nel giorno
             raise account.NonTrovato(M_OPERATORE, None, {sede}, CH_OPERATORI)
         quando = dati.ended_at
         if (
             quando > adesso + TOLLERANZA_FUTURO
             or quando < adesso - RITARDO_MASSIMO
-            or not confini[0] < quando <= confini[0] + DURATA_GIORNO
+            or not arco[0] < quando <= arco[1]
         ):
             raise account.RichiestaNonValida(M_ISTANTE, None, {sede}, CH_OPERATORI, "ended_at")
         if not any(da < quando <= a for da, a in effettivi):  # finito mentre lavorava per un'altra sede

@@ -213,6 +213,9 @@ def verifica_conferma(
     """Una squadra si conferma solo se l'accoppiamento massimo occupa tutti i posti e tutti gli assegnati.
     Nessuna deroga (non c'e parametro per forzare): vale per la proposta come per la conferma manuale."""
     squadra = list({o.operator_id: o for o in assegnati}.values())
+    if not posti(requisiti):  # nessun requisito di qualifica: basta che gli assegnati siano attivi
+        spenti = sorted((o.operator_id for o in squadra if not o.attivo), key=lambda u: u.int)
+        return EsitoConferma((), tuple(spenti), ())
     esito = copertura(requisiti, squadra, giorno)
     occupanti = set(esito.assegnati.values())
     fuori = sorted((o for o in squadra if o.operator_id not in occupanti), key=lambda o: o.operator_id.int)

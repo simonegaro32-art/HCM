@@ -185,6 +185,15 @@ def test_ca_sta_006_sforamento_reale_con_tempi_effettivi_e_conflitto(amb: Amb, a
         r.json()["overrun_minutes"],
         r.json()["shift_id"],
     ) == ("nessun_turno", None, None)
+    # turno della sera fino a mezzanotte: lo sforamento finisce dopo mezzanotte e vale per il giorno del turno
+    sera = operatore(amb, az, hd, az.s1, "S003")
+    g2 = g - timedelta(1)
+    turno_passato(amb, az, sera, d, g2, "18:00", "23:59")
+    r = registra(amb, az, hd, sera, g2, locale(amb, az, g, "00:39"))
+    assert r.status_code == 201 and (r.json()["conflict"], r.json()["overrun_minutes"]) == (
+        "oltre_turno",
+        40,
+    ), r.text
     # fine dentro il turno: non e uno sforamento
     r = registra(amb, az, hd, op, g, locale(amb, az, g, "13:00"))
     assert r.status_code == 422 and r.json()["field_errors"] == [
@@ -193,7 +202,7 @@ def test_ca_sta_006_sforamento_reale_con_tempi_effettivi_e_conflitto(amb: Amb, a
     # elenco dal piu recente
     r = amb.client.get(amb.s(az, az.s1, "operators", op, "overruns"), headers=hd)
     assert r.status_code == 200 and [x["id"] for x in r.json()["items"]] == [corpo["id"]]
-    assert amb.righe(az, "SELECT count(*) FROM operator_operational_event") == [(2,)]
+    assert amb.righe(az, "SELECT count(*) FROM operator_operational_event") == [(3,)]
 
 
 @pytest.mark.db
