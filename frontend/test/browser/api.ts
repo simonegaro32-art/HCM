@@ -80,7 +80,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
   };
 
   // Operatori (W-STA-001): elenco, creazione, dettaglio e sostituzione delle qualifiche; If-Match = version.
-  const operatori: { id: string; code: string; first_name: string; last_name: string; main_site_id: string; status: string; status_reason_code: null; driving_eligible: boolean; account_id: null; qualifications: { qualification_id: string; code: string; label: string; valid_from: string }[]; version: number }[] = [];
+  const operatori: { id: string; code: string; first_name: string; last_name: string; main_site_id: string; status: string; status_reason_code: null; driving_eligible: boolean; account_id: null; qualifications: { qualification_id: string; code: string; label: string; valid_from: string }[]; equipment: never[]; missing_equipment: never[]; version: number }[] = [];
 
   // Trasferimenti tra sedi (W-STA-002): richieste e candidati; If-Match = version, 412 se superata, 409 se gia decisa.
   const richieste: { id: string; origin_site_id: string; destination_site_id: string; operator_id: string | null; qualification_id: string | null; starts_at: string; ends_at: string; state: string; requested_at: string; requested_by: string; decided_at: string | null; decided_by: string | null; assignment_id: string | null; version: number }[] = [];
@@ -206,7 +206,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
     if (chiave === `POST ${baseOp}`) {
       const c = corpo as { code: string; first_name: string; last_name: string; driving_eligible?: boolean };
       if (operatori.some((o) => o.code === c.code)) return problema(route, 409, "codice_operatore_esistente");
-      const nuovo = { id: `d0000000-0000-4000-8000-00000000010${operatori.length}`, code: c.code, first_name: c.first_name, last_name: c.last_name, main_site_id: stato.contesto!, status: "attivo", status_reason_code: null, driving_eligible: c.driving_eligible ?? true, account_id: null, qualifications: [], version: 1 };
+      const nuovo = { id: `d0000000-0000-4000-8000-00000000010${operatori.length}`, code: c.code, first_name: c.first_name, last_name: c.last_name, main_site_id: stato.contesto!, status: "attivo", status_reason_code: null, driving_eligible: c.driving_eligible ?? true, account_id: null, qualifications: [], equipment: [], missing_equipment: [], version: 1 };
       operatori.push(nuovo);
       return json(route, 201, { operator: nuovo, homonym_operator_ids: [], account: null, password_temporanea: null, temp_expires_at: null });
     }

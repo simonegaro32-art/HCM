@@ -41,6 +41,14 @@ Regole:
   trigger.
 - Scritture: `If-Match` = `version` dell'operatore (diversa 412, assente 428); riga bloccata con
   `FOR UPDATE`; nessuna modifica effettiva = nessuna scrittura, nessun evento, nessun incremento di versione.
+- Dotazioni standard (W-VEH-006, DEC-76): `PUT .../equipment` (`equipment_type_ids`) SOSTITUISCE l'insieme
+  come le qualifiche (stesso permesso, ambito, 404 uniforme, `If-Match`, idempotenza; le tolte si CHIUDONO con
+  `valid_to` = oggi della sede). Un tipo inesistente, DISATTIVATO o di un'altra azienda: 422
+  `dotazione_non_disponibile`. Nessuna quantita, serie o legame col veicolo (BR-ORG-007). Dettaglio ed elenco
+  mostrano `equipment` (associazioni aperte). Con `service_id`, ogni elemento dell'elenco ha
+  `missing_equipment`: i tipi richiesti dalla revisione corrente della prestazione e non posseduti alla data
+  `on` (`idoneita.dotazioni_mancanti`); e SOLO una segnalazione (BR-EQP-003) e non cambia il filtro. Senza
+  `service_id` il campo e SEMPRE presente e vuoto.
 - Idoneita: la funzione pura `idoneita` e l'oracolo; `GET .../operators?service_id=` ne applica la regola
   IN SQL (nessun costo per gli scartati) alla revisione CORRENTE di una prestazione ATTIVA (operatore attivo
   che copre almeno un ruolo richiesto alla data `on`); una prestazione disattivata e come inesistente (404).
@@ -70,7 +78,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, permessi, sedi
+from hcm_backend import account, audit, contesto, identita, idoneita, permessi, sedi
 from hcm_backend.account import AccountPubblico
 from hcm_backend.cataloghi import CODICE, testo_pulito
 from hcm_backend.realtime import Sessione
@@ -81,6 +89,7 @@ A_DETTAGLIO = "operatori.dettaglio"
 A_CREA = "operatori.crea"
 A_MODIFICA = "operatori.modifica"
 A_QUALIFICHE = "operatori.qualifiche_sostituisci"
+A_DOTAZIONI = "operatori.dotazioni_sostituisci"
 A_ACCOUNT_COLLEGA = "operatori.account_collega"  # evento di audit e azione di `POST S/operators/{id}/account`
 TIPO = "operator"
 
@@ -91,10 +100,12 @@ M_ACCOUNT_NON_COLLEGABILE = "account_non_collegabile"
 M_ACCOUNT_GIA_COLLEGATO = "account_gia_collegato"
 M_OPERATORE_CON_ACCOUNT = "operatore_con_account"
 M_QUALIFICA = "qualifica_non_disponibile"  # stesso codice dei cataloghi
+M_DOTAZIONE = "dotazione_non_disponibile"
 M_PRESTAZIONE = "prestazione_non_disponibile"
 
 LIMITE_PAGINA = 100
 MAX_QUALIFICHE = 50
+MAX_DOTAZIONI = 50
 EVENTI_MASSIMI = 200
 _UUIDS = ARRAY(UUID(as_uuid=True))
 Stato = Literal["attivo", "non_attivo"]
@@ -201,6 +212,21 @@ class SostituisciQualifiche(BaseModel):
         return v
 
 
+class SostituisciDotazioni(BaseModel):
+    """Corpo di `PUT S/operators/{id}/equipment`: l'insieme COMPLETO dei tipi di dotazione (anche vuoto)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    equipment_type_ids: list[uuid.UUID] = Field(max_length=MAX_DOTAZIONI)
+
+    @field_validator("equipment_type_ids")
+    @classmethod
+    def _senza_doppioni(cls, v: list[uuid.UUID]) -> list[uuid.UUID]:
+        if len(set(v)) != len(v):
+            raise ValueError("tipo di dotazione ripetuto")
+        return v
+
+
 # --- Modelli di uscita -------------------------------------------------------------------------------
 
 
@@ -209,6 +235,24 @@ class QualificaAssegnata(BaseModel):
     code: str
     label: str
     valid_from: date
+
+
+class DotazioneAssegnata(BaseModel):
+    equipment_type_id: uuid.UUID
+    code: str
+    label: str
+    valid_from: date
+
+
+class DotazioneMancante(BaseModel):
+    """Tipo richiesto dalla prestazione e non posseduto: solo segnalazione."""
+
+    equipment_type_id: uuid.UUID
+    code: str
+    label: str
+    # tipo disattivato nel catalogo ma ancora richiesto dalla revisione corrente: la mancanza resta segnalata
+    # (BR-EQP-003, mai rappresentarla come disponibile) e non si sana assegnandolo (il PUT lo rifiuta)
+    type_active: bool
 
 
 class OperatorePubblico(BaseModel):
@@ -222,6 +266,11 @@ class OperatorePubblico(BaseModel):
     driving_eligible: bool
     account_id: uuid.UUID | None
     qualifications: list[QualificaAssegnata]
+    # W-VEH-006: dotazioni standard aperte OGGI (giorno della sede); `missing_equipment` solo con `service_id`
+    # nell'elenco, valutate alla data `on` (con `on` diverso da oggi un tipo può comparire in entrambe);
+    # sempre presenti, vuote senza `service_id`: segnalazione, mai esclusione
+    equipment: list[DotazioneAssegnata]
+    missing_equipment: list[DotazioneMancante]
     version: int
     # W-STA-002: sede effettiva ADESSO (la destinazione durante un'assegnazione) e marcatura rispetto alla
     # sede da cui si guarda: `out` = trasferito fuori da questa sede (e la principale), `in` = di un'altra
@@ -240,6 +289,7 @@ class EventoOperatore(BaseModel):
         "guida_modificata",
         "qualifiche_aggiornate",
         "account_collegato",
+        "dotazioni_aggiornate",
     ]
     actor_account_id: uuid.UUID
     created_at: datetime
@@ -249,6 +299,8 @@ class EventoOperatore(BaseModel):
     linked_account_id: uuid.UUID | None = None
     added_qualification_ids: list[uuid.UUID] = []
     removed_qualification_ids: list[uuid.UUID] = []
+    added_equipment_type_ids: list[uuid.UUID] = []
+    removed_equipment_type_ids: list[uuid.UUID] = []
 
 
 class OperatoreDettaglio(OperatorePubblico):
@@ -348,6 +400,28 @@ _APERTE = text(
     "WHERE oq.tenant_id = :t AND oq.operator_id = ANY(:ids) AND oq.valid_to IS NULL "
     "ORDER BY lower(q.code), q.id"
 ).bindparams(bindparam("ids", type_=_UUIDS))
+_APERTE_DOTAZIONI = text(
+    "SELECT oe.operator_id, oe.equipment_type_id, t.code, t.label, oe.valid_from "
+    "FROM operator_equipment oe JOIN equipment_type t "
+    "ON t.tenant_id = oe.tenant_id AND t.id = oe.equipment_type_id "
+    "WHERE oe.tenant_id = :t AND oe.operator_id = ANY(:ids) AND oe.valid_to IS NULL "
+    "ORDER BY lower(t.code), t.id"
+).bindparams(bindparam("ids", type_=_UUIDS))
+# associazioni (anche chiuse o future) dei tipi richiesti: la funzione pura `dotazioni_mancanti` le giudica
+_DOTAZIONI_ALLA_DATA = text(
+    "SELECT operator_id, equipment_type_id, valid_from, valid_to FROM operator_equipment "
+    "WHERE tenant_id = :t AND operator_id = ANY(:ids) AND equipment_type_id = ANY(:tipi)"
+).bindparams(bindparam("ids", type_=_UUIDS), bindparam("tipi", type_=_UUIDS))
+_DOTAZIONI_RICHIESTE = text(
+    "SELECT DISTINCT t.id, t.code, t.label, t.active FROM service_catalog s "
+    "JOIN service_equipment_requirement e ON e.tenant_id = s.tenant_id "
+    "AND e.service_revision_id = s.current_revision_id "
+    "JOIN equipment_type t ON t.tenant_id = e.tenant_id AND t.id = e.equipment_type_id "
+    "WHERE s.tenant_id = :t AND s.id = :sid ORDER BY t.id"
+)
+_TIPI_ATTIVI = text(
+    "SELECT id FROM equipment_type WHERE tenant_id = :t AND id = ANY(:ids) AND active ORDER BY id FOR SHARE"
+).bindparams(bindparam("ids", type_=_UUIDS))
 _ATTIVE = text(
     "SELECT id FROM qualification WHERE tenant_id = :t AND id = ANY(:ids) AND active ORDER BY id FOR SHARE"
 ).bindparams(bindparam("ids", type_=_UUIDS))
@@ -379,15 +453,30 @@ _CHIUDI = text(
     "UPDATE operator_qualification SET valid_to = :a_data, closed_by = :a WHERE tenant_id = :t "
     "AND operator_id = :o AND qualification_id = ANY(:ids) AND valid_to IS NULL"
 ).bindparams(bindparam("ids", type_=_UUIDS))
+_APRI_DOTAZIONE = text(
+    "INSERT INTO operator_equipment (tenant_id, operator_id, equipment_type_id, valid_from, created_by) "
+    "VALUES (:t, :o, :q, :da, :a)"
+)
+_CHIUDI_DOTAZIONI = text(
+    "UPDATE operator_equipment SET valid_to = :a_data, closed_by = :a WHERE tenant_id = :t "
+    "AND operator_id = :o AND equipment_type_id = ANY(:ids) AND valid_to IS NULL"
+).bindparams(bindparam("ids", type_=_UUIDS))
 _EVENTO = text(
     "INSERT INTO operator_event (tenant_id, operator_id, action, actor_account_id, status_after, "
     "reason_code, driving_eligible_after, linked_account_id, added_qualification_ids, "
-    "removed_qualification_ids) "
-    "VALUES (:t, :o, :azione, :a, :stato, :motivo, :guida, :account, :aggiunte, :tolte)"
-).bindparams(bindparam("aggiunte", type_=_UUIDS), bindparam("tolte", type_=_UUIDS))
+    "removed_qualification_ids, added_equipment_type_ids, removed_equipment_type_ids) "
+    "VALUES (:t, :o, :azione, :a, :stato, :motivo, :guida, :account, :aggiunte, :tolte, "
+    ":aggiunte_dot, :tolte_dot)"
+).bindparams(
+    bindparam("aggiunte", type_=_UUIDS),
+    bindparam("tolte", type_=_UUIDS),
+    bindparam("aggiunte_dot", type_=_UUIDS),
+    bindparam("tolte_dot", type_=_UUIDS),
+)
 _EVENTI = text(
     "SELECT action, actor_account_id, created_at, status_after, reason_code, driving_eligible_after, "
-    "linked_account_id, added_qualification_ids, removed_qualification_ids FROM ("
+    "linked_account_id, added_qualification_ids, removed_qualification_ids, added_equipment_type_ids, "
+    "removed_equipment_type_ids FROM ("
     "SELECT * FROM operator_event WHERE tenant_id = :t AND operator_id = :o "
     "ORDER BY created_at DESC, id DESC LIMIT :n) e ORDER BY created_at, id"
 )
@@ -408,6 +497,8 @@ def _operatore(
     qualifiche: list[QualificaAssegnata],
     sede: uuid.UUID | None = None,
     corrente: uuid.UUID | None = None,
+    dotazioni: list[DotazioneAssegnata] | None = None,
+    mancanti: list[DotazioneMancante] | None = None,
 ) -> OperatorePubblico:
     """`sede` = la sede da cui si guarda; `corrente` = destinazione dell'assegnazione in corso adesso."""
     estraneo = sede is not None and riga[4] != sede  # visto dalla destinazione: nessun account
@@ -423,6 +514,8 @@ def _operatore(
         version=int(riga[8]),
         account_id=None if estraneo else riga[9],
         qualifications=qualifiche,
+        equipment=dotazioni or [],
+        missing_equipment=mancanti or [],
         effective_site_id=corrente if corrente is not None else riga[4],
         transfer="in" if estraneo else ("out" if corrente is not None and riga[4] == sede else "none"),
     )
@@ -439,6 +532,8 @@ def _evento(riga: Any) -> EventoOperatore:
         linked_account_id=riga[6],
         added_qualification_ids=list(riga[7] or []),
         removed_qualification_ids=list(riga[8] or []),
+        added_equipment_type_ids=list(riga[9] or []),
+        removed_equipment_type_ids=list(riga[10] or []),
     )
 
 
@@ -462,6 +557,47 @@ async def _aperte(
             QualificaAssegnata(qualification_id=r[1], code=str(r[2]), label=str(r[3]), valid_from=r[4])
         )
     return trovate
+
+
+async def _aperte_dotazioni(
+    conn: AsyncConnection, tenant: uuid.UUID, ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[DotazioneAssegnata]]:
+    trovate: dict[uuid.UUID, list[DotazioneAssegnata]] = {}
+    if not ids:
+        return trovate
+    for r in await conn.execute(_APERTE_DOTAZIONI, {"t": tenant, "ids": ids}):
+        trovate.setdefault(r[0], []).append(
+            DotazioneAssegnata(equipment_type_id=r[1], code=str(r[2]), label=str(r[3]), valid_from=r[4])
+        )
+    return trovate
+
+
+async def _mancanti(
+    conn: AsyncConnection,
+    tenant: uuid.UUID,
+    ids: list[uuid.UUID],
+    prestazione: uuid.UUID,
+    giorno: date,
+) -> dict[uuid.UUID, list[DotazioneMancante]]:
+    """Per operatore, i tipi richiesti dalla revisione corrente della prestazione e non posseduti al giorno.
+    Solo segnalazione (`idoneita.dotazioni_mancanti`): non filtra nessuno."""
+    richieste = {
+        r[0]: DotazioneMancante(
+            equipment_type_id=r[0], code=str(r[1]), label=str(r[2]), type_active=bool(r[3])
+        )
+        for r in await conn.execute(_DOTAZIONI_RICHIESTE, {"t": tenant, "sid": prestazione})
+    }
+    if not richieste or not ids:
+        return {}
+    possedute: dict[uuid.UUID, list[idoneita.DotazioneOperatore]] = {}
+    for r in await conn.execute(_DOTAZIONI_ALLA_DATA, {"t": tenant, "ids": ids, "tipi": list(richieste)}):
+        possedute.setdefault(r[0], []).append(idoneita.DotazioneOperatore(r[1], r[2], r[3]))
+    esito: dict[uuid.UUID, list[DotazioneMancante]] = {}
+    for o in ids:
+        manca = idoneita.dotazioni_mancanti(richieste, possedute.get(o, []), giorno)
+        if manca:
+            esito[o] = [richieste[t] for t in manca]
+    return esito
 
 
 # --- Servizio ----------------------------------------------------------------------------------------
@@ -541,6 +677,8 @@ class ServizioOperatori:
         collegato: uuid.UUID | None = None,
         aggiunte: list[uuid.UUID] | None = None,
         tolte: list[uuid.UUID] | None = None,
+        aggiunte_dotazioni: list[uuid.UUID] | None = None,
+        tolte_dotazioni: list[uuid.UUID] | None = None,
     ) -> None:
         await conn.execute(
             _EVENTO,
@@ -555,6 +693,8 @@ class ServizioOperatori:
                 "account": collegato,
                 "aggiunte": aggiunte or [],
                 "tolte": tolte or [],
+                "aggiunte_dot": aggiunte_dotazioni or [],
+                "tolte_dot": tolte_dotazioni or [],
             },
         )
 
@@ -592,8 +732,11 @@ class ServizioOperatori:
     ) -> OperatorePubblico:
         """Operatore con qualifiche aperte, sede effettiva adesso e marcatura rispetto a `sede`."""
         qualifiche = await _aperte(conn, attore.tenant_id, [riga[0]])
+        dotazioni = await _aperte_dotazioni(conn, attore.tenant_id, [riga[0]])
         correnti = await _correnti(conn, attore.tenant_id, [riga[0]], self.orologio())
-        return _operatore(riga, qualifiche.get(riga[0], []), sede, correnti.get(riga[0]))
+        return _operatore(
+            riga, qualifiche.get(riga[0], []), sede, correnti.get(riga[0]), dotazioni.get(riga[0], [])
+        )
 
     # -- letture ---------------------------------------------------------------------------------
 
@@ -658,10 +801,26 @@ class ServizioOperatori:
             ).all()
             pagina = raccolte[:limite]
             qualifiche = await _aperte(conn, attore.tenant_id, [r[0] for r in pagina])
+            dotazioni = await _aperte_dotazioni(conn, attore.tenant_id, [r[0] for r in pagina])
+            mancanti = (
+                await _mancanti(conn, attore.tenant_id, [r[0] for r in pagina], prestazione, data)
+                if prestazione is not None and data is not None
+                else {}
+            )
             adesso = self.orologio()
             correnti = await _correnti(conn, attore.tenant_id, [r[0] for r in pagina], adesso)
         return ElencoOperatori(
-            items=[_operatore(r, qualifiche.get(r[0], []), sede.site_id, correnti.get(r[0])) for r in pagina],
+            items=[
+                _operatore(
+                    r,
+                    qualifiche.get(r[0], []),
+                    sede.site_id,
+                    correnti.get(r[0]),
+                    dotazioni.get(r[0], []),
+                    mancanti.get(r[0], []),
+                )
+                for r in pagina
+            ],
             next_cursor=pagina[-1][0] if len(raccolte) > limite else None,
             as_of=adesso,
         )
@@ -986,5 +1145,87 @@ class ServizioOperatori:
                 conn, attore, operatore, "qualifiche_aggiornate", aggiunte=da_aprire, tolte=da_chiudere
             )
             await self._audit(conn, attore, A_QUALIFICHE, operatore, sede)
+        riga = await self._riga(conn, attore, sede, operatore, False)
+        return await self._pubblico(conn, attore, sede, riga)
+
+    async def sostituisci_dotazioni(
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        sede: uuid.UUID,
+        operatore: uuid.UUID,
+        dati: SostituisciDotazioni,
+        versione: int,
+    ) -> OperatorePubblico:
+        """`PUT S/operators/{id}/equipment`: sostituisce l'insieme dei tipi di dotazione standard. Le tolte si
+        chiudono (storico), le nuove si aprono se il tipo e ATTIVO (422 altrimenti). `If-Match` = versione."""
+        self._consentito(attore, sede)
+        attuale = await self._riga(conn, attore, sede, operatore, True)
+        if int(attuale[8]) != versione:
+            raise account.VersioneDiversa("versione_diversa", operatore, {sede}, CH_OPERATORI)
+        voluto = set(dati.equipment_type_ids)
+        aperte = await _aperte_dotazioni(conn, attore.tenant_id, [operatore])
+        correnti = {d.equipment_type_id for d in aperte.get(operatore, [])}
+        da_aprire = sorted(voluto - correnti, key=lambda u: u.int)
+        da_chiudere = sorted(correnti - voluto, key=lambda u: u.int)
+        if da_aprire or da_chiudere:
+            oggi = await self._oggi(conn, attore, sede)
+            if da_aprire:
+                attivi = {
+                    r[0] for r in await conn.execute(_TIPI_ATTIVI, {"t": attore.tenant_id, "ids": da_aprire})
+                }
+                if attivi != set(da_aprire):  # inesistente, disattivato o di un'altra azienda: stesso 422
+                    raise account.RichiestaNonValida(
+                        M_DOTAZIONE, operatore, {sede}, CH_OPERATORI, "equipment_type_ids"
+                    )
+            try:
+                if da_chiudere:
+                    await conn.execute(
+                        _CHIUDI_DOTAZIONI,
+                        {
+                            "t": attore.tenant_id,
+                            "o": operatore,
+                            "ids": da_chiudere,
+                            "a_data": oggi,
+                            "a": attore.account_id,
+                        },
+                    )
+                for tipo in da_aprire:
+                    await conn.execute(
+                        _APRI_DOTAZIONE,
+                        {
+                            "t": attore.tenant_id,
+                            "o": operatore,
+                            "q": tipo,
+                            "da": oggi,
+                            "a": attore.account_id,
+                        },
+                    )
+            except IntegrityError as exc:
+                sqlstate = getattr(exc.orig, "sqlstate", None)
+                vincolo = getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+                if sqlstate == "23514" and vincolo == "operator_equipment_intervallo":
+                    raise account.TransizioneNonValida("stato_cambiato", operatore, {sede}) from exc
+                if sqlstate == "23514" and vincolo is None:  # trigger, seconda barriera: tipo non attivo
+                    raise account.RichiestaNonValida(
+                        M_DOTAZIONE, operatore, {sede}, CH_OPERATORI, "equipment_type_ids"
+                    ) from exc
+                if sqlstate in ("23P01", "23505"):  # intervalli sovrapposti o seconda aperta (concorrenza)
+                    raise account.TransizioneNonValida("stato_cambiato", operatore, {sede}) from exc
+                raise
+            # la versione dell'operatore avanza (If-Match e trigger): un UPDATE senza cambio di valori
+            await conn.execute(
+                text("UPDATE operator SET first_name = first_name WHERE tenant_id = :t AND id = :i"),
+                {"t": attore.tenant_id, "i": operatore},
+            )
+            await self._scrivi_evento(
+                conn,
+                attore,
+                operatore,
+                "dotazioni_aggiornate",
+                aggiunte_dotazioni=da_aprire,
+                tolte_dotazioni=da_chiudere,
+            )
+            await self._audit(conn, attore, A_DOTAZIONI, operatore, sede)
         riga = await self._riga(conn, attore, sede, operatore, False)
         return await self._pubblico(conn, attore, sede, riga)

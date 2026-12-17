@@ -12,6 +12,9 @@ export interface ContestoOperatori {
   /** Qualifiche e prestazioni dell'azienda (cataloghi): servono ai filtri e alla scelta delle qualifiche. */
   qualifiche: Voce[];
   prestazioni: Prestazione[];
+  /** Tipi di dotazione dell'azienda (catalogo `equipment-types`): servono alla dotazione standard dell'operatore (DEC-76). */
+  dotazioni: Voce[];
+  dotazioniStato: "carico" | "ok" | "errore";
   cataloghi: "carico" | "ok" | "errore";
   /** Sedi dell'azienda nell'ambito di chi lavora (nomi nei trasferimenti, scelta della destinazione): vuote se non disponibili. */
   sedi: Sede[];

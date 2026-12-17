@@ -1408,6 +1408,66 @@
         "title": "DispositivoAccount",
         "type": "object"
       },
+      "DotazioneAssegnata": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "equipment_type_id": {
+            "format": "uuid",
+            "title": "Equipment Type Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "valid_from": {
+            "format": "date",
+            "title": "Valid From",
+            "type": "string"
+          }
+        },
+        "required": [
+          "equipment_type_id",
+          "code",
+          "label",
+          "valid_from"
+        ],
+        "title": "DotazioneAssegnata",
+        "type": "object"
+      },
+      "DotazioneMancante": {
+        "description": "Tipo richiesto dalla prestazione e non posseduto: solo segnalazione.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "equipment_type_id": {
+            "format": "uuid",
+            "title": "Equipment Type Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "type_active": {
+            "title": "Type Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "equipment_type_id",
+          "code",
+          "label",
+          "type_active"
+        ],
+        "title": "DotazioneMancante",
+        "type": "object"
+      },
       "DotazionePubblica": {
         "properties": {
           "code": {
@@ -2501,7 +2561,8 @@
               "stato_cambiato",
               "guida_modificata",
               "qualifiche_aggiornate",
-              "account_collegato"
+              "account_collegato",
+              "dotazioni_aggiornate"
             ],
             "title": "Action",
             "type": "string"
@@ -2510,6 +2571,15 @@
             "format": "uuid",
             "title": "Actor Account Id",
             "type": "string"
+          },
+          "added_equipment_type_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Added Equipment Type Ids",
+            "type": "array"
           },
           "added_qualification_ids": {
             "default": [],
@@ -2564,6 +2634,15 @@
               }
             ],
             "title": "Reason Code"
+          },
+          "removed_equipment_type_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Removed Equipment Type Ids",
+            "type": "array"
           },
           "removed_qualification_ids": {
             "default": [],
@@ -3800,6 +3879,13 @@
             "title": "Effective Site Id",
             "type": "string"
           },
+          "equipment": {
+            "items": {
+              "$ref": "#/components/schemas/DotazioneAssegnata"
+            },
+            "title": "Equipment",
+            "type": "array"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/EventoOperatore"
@@ -3824,6 +3910,13 @@
             "format": "uuid",
             "title": "Main Site Id",
             "type": "string"
+          },
+          "missing_equipment": {
+            "items": {
+              "$ref": "#/components/schemas/DotazioneMancante"
+            },
+            "title": "Missing Equipment",
+            "type": "array"
           },
           "qualifications": {
             "items": {
@@ -3883,6 +3976,8 @@
           "driving_eligible",
           "account_id",
           "qualifications",
+          "equipment",
+          "missing_equipment",
           "version",
           "effective_site_id",
           "events"
@@ -3917,6 +4012,13 @@
             "title": "Effective Site Id",
             "type": "string"
           },
+          "equipment": {
+            "items": {
+              "$ref": "#/components/schemas/DotazioneAssegnata"
+            },
+            "title": "Equipment",
+            "type": "array"
+          },
           "first_name": {
             "title": "First Name",
             "type": "string"
@@ -3934,6 +4036,13 @@
             "format": "uuid",
             "title": "Main Site Id",
             "type": "string"
+          },
+          "missing_equipment": {
+            "items": {
+              "$ref": "#/components/schemas/DotazioneMancante"
+            },
+            "title": "Missing Equipment",
+            "type": "array"
           },
           "qualifications": {
             "items": {
@@ -3993,6 +4102,8 @@
           "driving_eligible",
           "account_id",
           "qualifications",
+          "equipment",
+          "missing_equipment",
           "version",
           "effective_site_id"
         ],
@@ -6132,6 +6243,26 @@
           "delegations"
         ],
         "title": "SostituisciDeleghe",
+        "type": "object"
+      },
+      "SostituisciDotazioni": {
+        "additionalProperties": false,
+        "description": "Corpo di `PUT S/operators/{id}/equipment`: l'insieme COMPLETO dei tipi di dotazione (anche vuoto).",
+        "properties": {
+          "equipment_type_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Equipment Type Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "equipment_type_ids"
+        ],
+        "title": "SostituisciDotazioni",
         "type": "object"
       },
       "SostituisciEccezioni": {
@@ -18721,6 +18852,190 @@
           }
         },
         "summary": "Operatori Account Collega",
+        "tags": [
+          "operatori"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/equipment": {
+      "put": {
+        "description": "Sostituisce l'insieme delle dotazioni standard (anche vuoto): le tolte si chiudono, lo storico\nresta; un tipo disattivato, inesistente o di un'altra azienda non si assegna (422). If-Match =\nversione dell'operatore.",
+        "operationId": "operatori_dotazioni_sostituisci",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operator_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operator Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SostituisciDotazioni"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorePubblico"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'operatore",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Operatori Dotazioni Sostituisci",
         "tags": [
           "operatori"
         ]

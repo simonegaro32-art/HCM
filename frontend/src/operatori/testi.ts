@@ -23,6 +23,8 @@ const PER_CODICE: Record<string, string> = {
   account_gia_collegato: "Questo account è già collegato a un altro operatore.",
   operatore_con_account: "Questo operatore ha già un account. Per collegarne un altro, disattiva prima quello attuale dalla pagina Account.",
   qualifica_non_disponibile: "Una qualifica scelta non è più disponibile. Ricarica la pagina e scegli di nuovo.",
+  dotazione_non_disponibile: "Un tipo di dotazione scelto non è più disponibile. Ricarica la pagina e scegli di nuovo.",
+  tipo_dotazione_non_disponibile: "Un tipo di dotazione scelto non è più disponibile. Ricarica la pagina e scegli di nuovo.",
   prestazione_non_disponibile: "La prestazione scelta non è più disponibile. Sceglierne un'altra o togli il filtro.",
   stato_cambiato: "Lo stato dell'operatore è cambiato nel frattempo. Controlla i dati aggiornati e riprova.",
   versione_diversa: "L'operatore è stato modificato da un'altra persona. Abbiamo ricaricato i dati: controlla e riprova.",
@@ -37,6 +39,7 @@ const PER_CAMPO: Record<string, string> = {
   display_name: "Il nome visualizzato non è valido: da 1 a 120 caratteri.",
   reason_code: "Scegli un motivo dall'elenco.",
   qualification_ids: "Le qualifiche scelte non sono valide. Ricarica la pagina e riprova.",
+  equipment_type_ids: "I tipi di dotazione scelti non sono validi o sono stati disattivati. Ricarica la pagina e riprova.",
   account_id: "L'account scelto non è valido.",
 };
 
@@ -55,6 +58,10 @@ export function testoProblema(p: Problema, azione: string): string {
   if (p.stato === 503) return `Errore: il servizio non è disponibile. ${azione} non è stato eseguito: riprova tra poco.`;
   return `Errore: ${azione} non è riuscito. Riprova.`;
 }
+
+/** Avviso per un operatore che non ha la dotazione richiesta dalla prestazione: solo segnalazione, mai esclusione. */
+export const testoDotazioneMancante = (m: { label: string; type_active: boolean }[]) =>
+  `Dotazione mancante: ${m.map((x) => (x.type_active ? x.label : `${x.label} (tipo disattivato)`)).join(", ")}`;
 
 export const AIUTO_USERNAME_OPERATORE = "Da 3 a 64 caratteri: lettere minuscole, numeri, punto, trattino e trattino basso. Non si cambia dopo.";
 export const TESTO_RETE = (azione: string) => `Attenzione: server non raggiungibile. ${azione} non è stato eseguito: riprova tra poco.`;

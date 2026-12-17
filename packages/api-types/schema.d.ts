@@ -1675,6 +1675,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/equipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Operatori Dotazioni Sostituisci
+         * @description Sostituisce l'insieme delle dotazioni standard (anche vuoto): le tolte si chiudono, lo storico
+         *     resta; un tipo disattivato, inesistente o di un'altra azienda non si assegna (422). If-Match =
+         *     versione dell'operatore.
+         */
+        put: operations["operatori_dotazioni_sostituisci"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/qualifications": {
         parameters: {
             query?: never;
@@ -2685,6 +2707,40 @@ export interface components {
             revoked_reason: ("user" | "admin" | "account") | null;
             wipe: components["schemas"]["StatoWipe"];
         };
+        /** DotazioneAssegnata */
+        DotazioneAssegnata: {
+            /** Code */
+            code: string;
+            /**
+             * Equipment Type Id
+             * Format: uuid
+             */
+            equipment_type_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Valid From
+             * Format: date
+             */
+            valid_from: string;
+        };
+        /**
+         * DotazioneMancante
+         * @description Tipo richiesto dalla prestazione e non posseduto: solo segnalazione.
+         */
+        DotazioneMancante: {
+            /** Code */
+            code: string;
+            /**
+             * Equipment Type Id
+             * Format: uuid
+             */
+            equipment_type_id: string;
+            /** Label */
+            label: string;
+            /** Type Active */
+            type_active: boolean;
+        };
         /** DotazionePubblica */
         DotazionePubblica: {
             /** Code */
@@ -3102,12 +3158,17 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "creato" | "anagrafica_modificata" | "stato_cambiato" | "guida_modificata" | "qualifiche_aggiornate" | "account_collegato";
+            action: "creato" | "anagrafica_modificata" | "stato_cambiato" | "guida_modificata" | "qualifiche_aggiornate" | "account_collegato" | "dotazioni_aggiornate";
             /**
              * Actor Account Id
              * Format: uuid
              */
             actor_account_id: string;
+            /**
+             * Added Equipment Type Ids
+             * @default []
+             */
+            added_equipment_type_ids: string[];
             /**
              * Added Qualification Ids
              * @default []
@@ -3124,6 +3185,11 @@ export interface components {
             linked_account_id?: string | null;
             /** Reason Code */
             reason_code?: ("cessazione_rapporto" | "sospensione_temporanea" | "errore_inserimento" | "altro") | null;
+            /**
+             * Removed Equipment Type Ids
+             * @default []
+             */
+            removed_equipment_type_ids: string[];
             /**
              * Removed Qualification Ids
              * @default []
@@ -3608,6 +3674,8 @@ export interface components {
              * Format: uuid
              */
             effective_site_id: string;
+            /** Equipment */
+            equipment: components["schemas"]["DotazioneAssegnata"][];
             /** Events */
             events: components["schemas"]["EventoOperatore"][];
             /** First Name */
@@ -3624,6 +3692,8 @@ export interface components {
              * Format: uuid
              */
             main_site_id: string;
+            /** Missing Equipment */
+            missing_equipment: components["schemas"]["DotazioneMancante"][];
             /** Qualifications */
             qualifications: components["schemas"]["QualificaAssegnata"][];
             /**
@@ -3655,6 +3725,8 @@ export interface components {
              * Format: uuid
              */
             effective_site_id: string;
+            /** Equipment */
+            equipment: components["schemas"]["DotazioneAssegnata"][];
             /** First Name */
             first_name: string;
             /**
@@ -3669,6 +3741,8 @@ export interface components {
              * Format: uuid
              */
             main_site_id: string;
+            /** Missing Equipment */
+            missing_equipment: components["schemas"]["DotazioneMancante"][];
             /** Qualifications */
             qualifications: components["schemas"]["QualificaAssegnata"][];
             /**
@@ -4621,6 +4695,14 @@ export interface components {
         SostituisciDeleghe: {
             /** Delegations */
             delegations: components["schemas"]["VoceDelega"][];
+        };
+        /**
+         * SostituisciDotazioni
+         * @description Corpo di `PUT S/operators/{id}/equipment`: l'insieme COMPLETO dei tipi di dotazione (anche vuoto).
+         */
+        SostituisciDotazioni: {
+            /** Equipment Type Ids */
+            equipment_type_ids: string[];
         };
         /**
          * SostituisciEccezioni
@@ -12306,6 +12388,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccountCollegato"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    operatori_dotazioni_sostituisci: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                operator_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SostituisciDotazioni"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'operatore */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorePubblico"];
                 };
             };
             /** @description Non autenticato */

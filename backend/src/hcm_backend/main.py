@@ -143,6 +143,7 @@ AZIONI_AUDIT = {
     "operatori_dettaglio": operatori.A_DETTAGLIO,
     "operatori_modifica": operatori.A_MODIFICA,
     "operatori_qualifiche_sostituisci": operatori.A_QUALIFICHE,
+    "operatori_dotazioni_sostituisci": operatori.A_DOTAZIONI,
     "operatori_account_collega": operatori.A_ACCOUNT_COLLEGA,
     "trasferimenti_assegnazioni_elenco": trasferimenti.A_ASSEGNAZIONI_ELENCO,
     "trasferimenti_assegnazione_crea": trasferimenti.A_ASSEGNAZIONE_CREA,
@@ -1863,6 +1864,35 @@ def create_app(
                 conn, sede, orologio()
             )  # TOCTOU: nella transazione della scrittura
             esito = await servizio.sostituisci_qualifiche(
+                conn, attore, sede.site_id, operator_id, dati, versione
+            )
+        con_etag_numero(response, esito.version)
+        return esito
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/equipment",
+        response_model=operatori.OperatorePubblico,
+        tags=["operatori"],
+        operation_id="operatori_dotazioni_sostituisci",
+        responses=ERRORI_OPERATORI,
+    )
+    async def operatori_dotazioni_sostituisci(
+        operator_id: uuid.UUID,
+        dati: operatori.SostituisciDotazioni,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> operatori.OperatorePubblico:
+        """Sostituisce l'insieme delle dotazioni standard (anche vuoto): le tolte si chiudono, lo storico
+        resta; un tipo disattivato, inesistente o di un'altra azienda non si assegna (422). If-Match =
+        versione dell'operatore."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = operatori_o_503()
+        async with servizio.scrittura(sede.sessione, operatori.A_DOTAZIONI) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            esito = await servizio.sostituisci_dotazioni(
                 conn, attore, sede.site_id, operator_id, dati, versione
             )
         con_etag_numero(response, esito.version)

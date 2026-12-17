@@ -233,7 +233,7 @@ test("nessun dato di sessioni e dispositivi in storage o console", async () => {
   const spie = (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
   await entra();
   const r = await apriDettaglio("Omar Neri");
-  fireEvent.click(within(r).getByRole("button", { name: "Chiudi tutte le sessioni" }));
+  fireEvent.click(await within(r).findByRole("button", { name: "Chiudi tutte le sessioni" })); // i dati arrivano dopo la regione
   fireEvent.click(within(r).getByRole("button", { name: "Conferma: chiudi tutte le sessioni" }));
   await within(r).findByText(/Fatto: chiuse/);
   const tutto = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
