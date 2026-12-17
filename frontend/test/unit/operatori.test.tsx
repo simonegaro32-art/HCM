@@ -243,7 +243,24 @@ test("dotazione standard: tipo non più disponibile (422) con messaggio chiaro; 
   expect((await screen.findByRole("alert")).textContent).toBe("Errore: I tipi di dotazione scelti non sono validi o sono stati disattivati. Ricarica la pagina e riprova.");
 });
 
-test("dotazione standard: 412 e 409 dal server dicono di controllare i dati ricaricati", async () => {
+test("dotazione standard: codice reale del server (422 dotazione_non_disponibile) e 409 che ricarica il dettaglio", async () => {
+  const a = monta({ forza: { [`PUT ${base}/${ID1}/equipment`]: () => problema(422, "dotazione_non_disponibile") } });
+  await aperto(/^Apri Bianchi Giulia/);
+  fireEvent.click(screen.getByLabelText(/Ossimetro/));
+  clic("Salva dotazione");
+  expect((await screen.findByRole("alert")).textContent).toContain("Un tipo di dotazione scelto non è più disponibile");
+  expect(a.chiamate.some((c) => c.metodo === "PUT")).toBe(true);
+  cleanup();
+  const b = monta({ forza: { [`PUT ${base}/${ID1}/equipment`]: () => problema(409, "stato_cambiato") } });
+  await aperto(/^Apri Bianchi Giulia/);
+  const letture = b.chiamate.filter((c) => c.metodo === "GET" && c.percorso === `${base}/${ID1}`).length;
+  fireEvent.click(screen.getByLabelText(/Ossimetro/));
+  clic("Salva dotazione");
+  expect((await screen.findByRole("alert")).textContent).toContain("Lo stato dell'operatore è cambiato");
+  await waitFor(() => expect(b.chiamate.filter((c) => c.metodo === "GET" && c.percorso === `${base}/${ID1}`).length).toBeGreaterThan(letture));
+});
+
+test("dotazione standard: 412 dal server dicono di controllare i dati ricaricati", async () => {
   const s = monta();
   await aperto(/^Apri Bianchi Giulia/);
   s.stato.versioneCambiata = true;

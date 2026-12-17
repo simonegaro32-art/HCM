@@ -35,3 +35,9 @@ Esito OK, nessun bloccante.
 3. (minore) Tipo disattivato ancora richiesto: **corretto** con la strada a) di BR-EQP-003, resta segnalato con `type_active: false` (prova aggiunta).
 4. (minore) `equipment` è oggi, `missing_equipment` alla data `on`: **documentato** nel contratto.
 5. (minore) Conversioni 23505/23P01 → 409 e 23514 del trigger → 422 non provate via API: **residuo**, come per le qualifiche di W-STA-001; difficili da provocare senza iniezione di guasti.
+
+## W-VEH-006 — hub (UI-RES-09, parte M05)
+
+- Dettaglio dell'operatore: sezione «Dotazione standard» (tipi attivi, quelli assegnati e disattivati restano visibili e si tolgono, nessuna quantità). Elenco con prestazione: «Dotazione mancante: …» con «(tipo disattivato)», l'operatore non viene mai escluso.
+- Revisione del codice (code-reviewer): 3 rilievi, **corretti**: tipo mostrato «disattivato» mentre il catalogo carica o non risponde (corretto anche per le qualifiche); frase «Nessun tipo nei cataloghi» durante il caricamento; prove del 422 reale `dotazione_non_disponibile` e del 409 con ricarica aggiunte.
+- Locale: Vitest 272 PASS, `tsc` pulito, build PASS (prima della revisione). Playwright e prova contro il server reale: NOT_RUN.

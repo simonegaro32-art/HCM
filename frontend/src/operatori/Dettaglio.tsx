@@ -236,7 +236,7 @@ function Qualifiche({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggi
   // Si offrono le qualifiche attive; quelle gia assegnate ma disattivate restano visibili e si possono togliere.
   const opzioni = [
     ...ctx.qualifiche.filter((q) => q.active || attuali.includes(q.id)),
-    ...op.qualifications.filter((q) => !ctx.qualifiche.some((c) => c.id === q.qualification_id)).map((q) => ({ id: q.qualification_id, code: q.code, label: q.label, active: false })),
+    ...op.qualifications.filter((q) => !ctx.qualifiche.some((c) => c.id === q.qualification_id)).map((q) => ({ id: q.qualification_id, code: q.code, label: q.label, active: ctx.cataloghi === "ok" ? false : undefined })),
   ];
   const modificato = scelte.slice().sort().join() !== chiave;
   const dal = (id: string) => op.qualifications.find((q) => q.qualification_id === id)?.valid_from;
@@ -270,7 +270,7 @@ function Qualifiche({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggi
         {opzioni.map((q) => (
           <label key={q.id} className="opzione">
             <input type="checkbox" checked={scelte.includes(q.id)} onChange={(ev) => setScelte((s) => (ev.target.checked ? [...s, q.id] : s.filter((x) => x !== q.id)))} />
-            {q.label} ({q.code}){q.active ? "" : " – disattivata"}{dal(q.id) ? `, dal ${data(dal(q.id)!)}` : ""}
+            {q.label} ({q.code}){q.active === false ? " – disattivata" : ""}{dal(q.id) ? `, dal ${data(dal(q.id)!)}` : ""}
           </label>
         ))}
       </fieldset>
@@ -295,7 +295,7 @@ function Dotazione({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggio
   // Si offrono i tipi attivi; quelli gia assegnati ma disattivati restano visibili e si possono togliere.
   const opzioni = [
     ...ctx.dotazioni.filter((t) => t.active || attuali.includes(t.id)),
-    ...op.equipment.filter((q) => !ctx.dotazioni.some((c) => c.id === q.equipment_type_id)).map((q) => ({ id: q.equipment_type_id, code: q.code, label: q.label, active: false })),
+    ...op.equipment.filter((q) => !ctx.dotazioni.some((c) => c.id === q.equipment_type_id)).map((q) => ({ id: q.equipment_type_id, code: q.code, label: q.label, active: ctx.dotazioniStato === "ok" ? false : undefined })),
   ];
   const modificato = scelte.slice().sort().join() !== chiave;
   const dal = (id: string) => op.equipment.find((q) => q.equipment_type_id === id)?.valid_from;
@@ -325,11 +325,12 @@ function Dotazione({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggio
       {ctx.dotazioniStato === "errore" && <p className="messaggio attenzione" role="alert">Attenzione: l'elenco dei tipi di dotazione non è disponibile. Ricarica la pagina.</p>}
       <fieldset>
         <legend>Tipi di dotazione dell'operatore</legend>
-        {opzioni.length === 0 && ctx.dotazioniStato !== "errore" && <p>Nessun tipo di dotazione nei cataloghi. Aggiungili dalla pagina Cataloghi.</p>}
+        {ctx.dotazioniStato === "carico" && <p>Caricamento dei tipi di dotazione…</p>}
+        {opzioni.length === 0 && ctx.dotazioniStato === "ok" && <p>Nessun tipo di dotazione nei cataloghi. Aggiungili dalla pagina Cataloghi.</p>}
         {opzioni.map((t) => (
           <label key={t.id} className="opzione">
             <input type="checkbox" checked={scelte.includes(t.id)} onChange={(ev) => setScelte((s) => (ev.target.checked ? [...s, t.id] : s.filter((x) => x !== t.id)))} />
-            {t.label} ({t.code}){t.active ? "" : " – tipo disattivato"}{dal(t.id) ? `, dal ${data(dal(t.id)!)}` : ""}
+            {t.label} ({t.code}){t.active === false ? " – tipo disattivato" : ""}{dal(t.id) ? `, dal ${data(dal(t.id)!)}` : ""}
           </label>
         ))}
       </fieldset>
