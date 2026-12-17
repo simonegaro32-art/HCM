@@ -70,6 +70,7 @@ from hcm_backend import (
     titolo_offline,
     totp,
     trasferimenti,
+    turni,
     veicoli,
     veicoli_rientri,
 )
@@ -163,6 +164,9 @@ AZIONI_AUDIT = {
     "veicoli_indisponibilita_termina": veicoli.A_INDISPONIBILITA_TERMINA,
     "veicoli_rientro_elenco": veicoli_rientri.A_RIENTRO_ELENCO,
     "veicoli_rientro_registra": veicoli_rientri.A_RIENTRO_REGISTRA,
+    "turni_elenco": turni.A_ELENCO,
+    "turni_crea": turni.A_CREA,
+    "turni_modifica": turni.A_MODIFICA,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -304,6 +308,7 @@ def create_app(
     servizio_rientri = (
         veicoli_rientri.ServizioRientri(engine, registro, orologio) if engine is not None else None
     )
+    servizio_turni = turni.ServizioTurni(engine, registro, orologio) if engine is not None else None
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
     )
@@ -2150,6 +2155,76 @@ def create_app(
             return await servizio.registra_rientro(
                 conn, attore, sede.site_id, vehicle_id, dati or veicoli_rientri.NuovoRientro()
             )
+
+    # --- Turni spezzati e pause (W-STA-005; HCM-08 r.131-132 `S/shifts`). Rotte `S`: guardia di sede,
+    # PER-030 `operativo.turni.importare` sulla sede, scritture con `verifica_in` nella propria
+    # transazione. ---
+
+    def turni_o_503() -> turni.ServizioTurni:
+        if servizio_turni is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_turni
+
+    ERRORI_TURNI: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 422, 503)
+    }
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts",
+        response_model=turni.ElencoTurni,
+        tags=["turni"],
+        operation_id="turni_elenco",
+        responses=ERRORI_TURNI,
+    )
+    async def turni_elenco(
+        da: Annotated[date, Query(alias="from")],
+        a: Annotated[date, Query(alias="to")],
+        operator_id: uuid.UUID | None = None,
+        include_superseded: bool = False,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> turni.ElencoTurni:
+        """Turni della sede nei giorni `[from, to]` (date locali della sede, estremi compresi, al piu
+        62 giorni): revisioni correnti con segmenti di lavoro e pause; `include_superseded=true` aggiunge
+        lo storico. Un giorno senza revisione non ha turno (nessun turno standard)."""
+        return await turni_o_503().elenco(sede, da=da, a=a, operatore=operator_id, storico=include_superseded)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts",
+        response_model=turni.Turno,
+        status_code=status.HTTP_201_CREATED,
+        tags=["turni"],
+        operation_id="turni_crea",
+        responses=ERRORI_TURNI,
+    )
+    async def turni_crea(dati: turni.NuovoTurno, sede: sedi.SedeAttiva = guardia_sede) -> turni.Turno:
+        """Prima revisione (manuale) del turno di un operatore in un giorno: segmenti `lavoro` e `pausa` in
+        ore locali della sede. Turno gia presente: 409 `turno_esistente` (si modifica con PATCH)."""
+        servizio = turni_o_503()
+        async with servizio.scrittura(sede.sessione, turni.A_CREA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            return await servizio.crea(conn, attore, sede.site_id, dati)
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts/{shift_id}",
+        response_model=turni.Turno,
+        tags=["turni"],
+        operation_id="turni_modifica",
+        responses=ERRORI_TURNI,
+    )
+    async def turni_modifica(
+        shift_id: uuid.UUID, dati: turni.ModificaTurno, sede: sedi.SedeAttiva = guardia_sede
+    ) -> turni.Turno:
+        """Nuova revisione che sostituisce `{shift_id}` (anche per aggiungere una pausa manuale; lista vuota =
+        giorno senza turno). `{shift_id}` non piu corrente: 409 `revisione_superata`. Segmenti identici:
+        nessuna nuova revisione."""
+        servizio = turni_o_503()
+        async with servizio.scrittura(sede.sessione, turni.A_MODIFICA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            return await servizio.modifica(conn, attore, sede.site_id, shift_id, dati)
 
     # --- Sede principale e trasferimenti (W-STA-002; HCM-08 API-008 `site-assignments`, DEC-72). Rotte `S`:
     # guardia di sede, PER-029 sulla sede del percorso (e su entrambe le sedi per il trasferimento diretto),
