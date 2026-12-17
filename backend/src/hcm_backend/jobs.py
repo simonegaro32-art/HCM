@@ -13,6 +13,9 @@
   `riconcilia` non ripubblica nulla. Finestra TOCTOU dichiarata: la verifica e quella della stessa istruzione
   di presa (READ COMMITTED), quindi un job gia preso quando la disattivazione si conferma finisce il suo
   tentativo; non si interrompono i job in corso e il runtime non puo bloccare la riga di `tenant`.
+- Job nati prima di una disattivazione (issue #102, DEC-77): ogni job porta la revisione di accesso
+  dell'azienda al momento dell'invio; alla presa, se l'azienda nel frattempo e stata disattivata (e
+  riattivata), la revisione e diversa e il job diventa `scartato` senza essere eseguito: si rilancia da capo.
 - Il correlation ID (W-ARC-012) viaggia in un'intestazione del messaggio e finisce nei log del job;
   i log non contengono parametri, esiti o testo degli errori, solo tipo, stato e classe dell'errore.
 """
@@ -97,6 +100,20 @@ app = crea_app()
 _ENGINES: dict[str, Engine] = {}
 # Stato dell'azienda del contesto corrente (RLS: il runtime vede solo la propria, la manutenzione l'elenco).
 _ATTIVA = text("SELECT status = 'attivo' FROM tenant WHERE id = :t")
+_RILANCIA = text(
+    "UPDATE tec_job SET stato = 'in_coda', tentativi = 0, errore = NULL, esito = NULL, lease_fino = NULL, "
+    "parametri = CAST(:par AS jsonb), max_tentativi = :m, priorita = :p, aggiornato_il = now(), "
+    "tenant_access_revision = (SELECT access_revision FROM tenant WHERE id = :t) "
+    "WHERE tipo = :tipo AND chiave_dedup = :k AND stato = 'scartato' RETURNING id, tenant_access_revision"
+)
+# Job in coda (o con lease scaduta) nato in una revisione di accesso diversa da quella attuale: scartato.
+_SCARTA = text(
+    "UPDATE tec_job SET stato = 'scartato', errore = 'azienda_disattivata_dopo_l_invio', lease_fino = NULL, "
+    "aggiornato_il = now() WHERE id = :id "
+    "AND (stato = 'in_coda' OR (stato = 'in_esecuzione' AND lease_fino < now())) "
+    "AND tenant_access_revision IS DISTINCT FROM (SELECT access_revision FROM tenant WHERE id = :t) "
+    "AND tenant_access_revision IS NOT NULL RETURNING id"
+)
 _DSN_WORKER: str | None = None
 
 
@@ -136,9 +153,10 @@ def invia(
             raise AziendaNonAttiva
         row = conn.execute(
             text(
-                "INSERT INTO tec_job (tenant_id, tipo, priorita, chiave_dedup, parametri, max_tentativi) "
-                "VALUES (:t, :tipo, :p, :k, CAST(:par AS jsonb), :m) "
-                "ON CONFLICT (tenant_id, tipo, chiave_dedup) DO NOTHING RETURNING id"
+                "INSERT INTO tec_job (tenant_id, tipo, priorita, chiave_dedup, parametri, max_tentativi, "
+                "tenant_access_revision) VALUES (:t, :tipo, :p, :k, CAST(:par AS jsonb), :m, "
+                "(SELECT access_revision FROM tenant WHERE id = :t)) "
+                "ON CONFLICT (tenant_id, tipo, chiave_dedup) DO NOTHING RETURNING id, tenant_access_revision"
             ),
             {
                 "t": tenant_id,
@@ -150,11 +168,27 @@ def invia(
             },
         ).one_or_none()
         if row is None:
-            existing = conn.execute(
-                text("SELECT id FROM tec_job WHERE tipo = :tipo AND chiave_dedup = :k"),
-                {"tipo": tipo, "k": chiave_dedup},
-            ).scalar_one()
-            return Invio(existing, False)
+            # Un job `scartato` (azienda disattivata dopo l'invio, #102) si rilancia da capo con gli stessi
+            # tipo e chiave: torna in coda con la revisione di accesso e i parametri di adesso.
+            row = conn.execute(
+                _RILANCIA,
+                {
+                    "tipo": tipo,
+                    "k": chiave_dedup,
+                    "t": tenant_id,
+                    "par": json.dumps(parametri or {}),
+                    "m": max_tentativi,
+                    "p": int(priorita),
+                },
+            ).one_or_none()
+            if row is None:
+                existing = conn.execute(
+                    text("SELECT id FROM tec_job WHERE tipo = :tipo AND chiave_dedup = :k"),
+                    {"tipo": tipo, "k": chiave_dedup},
+                ).scalar_one()
+                return Invio(existing, False)
+        if row.tenant_access_revision is None:  # fail closed: un job nuovo porta sempre la revisione
+            raise RuntimeError("tec_job senza revisione di accesso dell'azienda")
     pubblica(tenant_id, row.id, priorita)
     return Invio(row.id, True)
 
@@ -201,12 +235,22 @@ def _esegui(tenant: str, job: str) -> str:
                 "UPDATE tec_job SET stato = 'in_esecuzione', tentativi = tentativi + 1, "
                 "lease_fino = now() + make_interval(secs => :lease), aggiornato_il = now() "
                 "WHERE id = :id AND (stato = 'in_coda' OR (stato = 'in_esecuzione' AND lease_fino < now())) "
-                "AND EXISTS (SELECT 1 FROM tenant WHERE id = tec_job.tenant_id AND status = 'attivo') "
+                "AND EXISTS (SELECT 1 FROM tenant WHERE id = tec_job.tenant_id AND status = 'attivo' "
+                "AND (tec_job.tenant_access_revision IS NULL "
+                "OR tec_job.tenant_access_revision = tenant.access_revision)) "
                 "RETURNING tipo, priorita, parametri, tentativi, max_tentativi"
             ),
             {"id": job, "lease": LEASE_SECONDI},
         ).one_or_none()
         attiva = claimed is not None or conn.execute(_ATTIVA, {"t": tenant_id}).scalar() is True
+        scartato = (
+            claimed is None
+            and attiva
+            and conn.execute(_SCARTA, {"id": job, "t": tenant_id}).one_or_none() is not None
+        )
+    if scartato:  # nato prima di una disattivazione: mai eseguito, si rilancia da capo (#102)
+        osservabilita.log().info("job.scartato", job_id=job)
+        return "scartato"
     if claimed is None:
         if not attiva:  # D7-ii: il job resta com'e (in coda), non si esegue
             osservabilita.log().info("job.azienda_non_attiva", job_id=job)

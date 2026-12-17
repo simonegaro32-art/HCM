@@ -316,7 +316,8 @@ _SEGMENTI = text(
 _SUPERA = text("UPDATE shift_revision SET superseded_at = now() WHERE tenant_id = :t AND id = :i")
 _CREA = text(
     "INSERT INTO shift_revision (tenant_id, site_id, operator_id, service_date, revision_no, source_kind, "
-    "supersedes_id, created_by) VALUES (:t, :s, :o, :g, :n, 'manuale', :prec, :by) RETURNING id"
+    "import_batch_id, supersedes_id, created_by) "
+    "VALUES (:t, :s, :o, :g, :n, :origine, :lotto, :prec, :by) RETURNING id"
 )
 _SEGMENTO = text(
     "INSERT INTO shift_segment (tenant_id, shift_revision_id, period, kind) "
@@ -552,7 +553,10 @@ class ServizioTurni:
         numero: int,
         precedente: uuid.UUID | None,
         segmenti: list[Segmento],
+        lotto: uuid.UUID | None = None,
     ) -> uuid.UUID:
+        """Nuova revisione (e chiusura della precedente). `lotto` = import confermato (W-STA-003): origine
+        `import`; altrimenti `manuale`."""
         try:
             async with conn.begin_nested():  # un 409 non deve lasciare la transazione in errore
                 if precedente is not None:
@@ -568,6 +572,8 @@ class ServizioTurni:
                             "n": numero,
                             "prec": precedente,
                             "by": attore.account_id,
+                            "origine": "manuale" if lotto is None else "import",
+                            "lotto": lotto,
                         },
                     )
                 ).scalar_one()

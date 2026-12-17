@@ -35,6 +35,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
+from starlette.concurrency import run_in_threadpool
 
 from hcm_backend import (
     __version__,
@@ -71,8 +72,10 @@ from hcm_backend import (
     totp,
     trasferimenti,
     turni,
+    turni_import,
     veicoli,
     veicoli_rientri,
+    xlsx,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
 from hcm_backend.config import Settings
@@ -167,6 +170,10 @@ AZIONI_AUDIT = {
     "turni_elenco": turni.A_ELENCO,
     "turni_crea": turni.A_CREA,
     "turni_modifica": turni.A_MODIFICA,
+    "turni_import_modello": turni_import.A_MODELLO,
+    "turni_import_anteprima": turni_import.A_ANTEPRIMA,
+    "turni_import_leggi": turni_import.A_LETTURA,
+    "turni_import_conferma": turni_import.A_CONFERMA,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -309,6 +316,9 @@ def create_app(
         veicoli_rientri.ServizioRientri(engine, registro, orologio) if engine is not None else None
     )
     servizio_turni = turni.ServizioTurni(engine, registro, orologio) if engine is not None else None
+    servizio_import_turni = (
+        turni_import.ServizioImportTurni(servizio_turni) if servizio_turni is not None else None
+    )
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
     )
@@ -2225,6 +2235,115 @@ def create_app(
                 conn, sede, orologio()
             )  # TOCTOU: nella transazione della scrittura
             return await servizio.modifica(conn, attore, sede.site_id, shift_id, dati)
+
+    # --- Turni da Excel (W-STA-003, W-STA-015; HCM-08 r.135-138 `S/shift-imports`, DEC-78). Stesso
+    # permesso dei turni manuali; il file si legge nella richiesta e non si conserva. Regole in
+    # `turni_import`. ---
+
+    def import_turni_o_503() -> turni_import.ServizioImportTurni:
+        if servizio_import_turni is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_import_turni
+
+    ERRORI_IMPORT_TURNI: dict[int | str, dict[str, Any]] = {
+        **ERRORI_TURNI,
+        400: {"model": errori.Problema, "description": "Caricamento interrotto"},
+    }
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/template",
+        response_model=None,
+        response_class=Response,
+        tags=["turni"],
+        operation_id="turni_import_modello",
+        responses={
+            **ERRORI_TURNI,
+            200: {
+                "description": "Modello standard (.xlsx)",
+                "content": {xlsx.TIPO_XLSX: {"schema": BINARIO}},
+            },
+        },
+    )
+    async def turni_import_modello(sede: sedi.SedeAttiva = guardia_sede) -> Response:
+        """Modello standard scaricabile: una riga per segmento con codice operatore, data, inizio, fine e tipo
+        (`lavoro` o `pausa`), ore locali della sede."""
+        dati = await import_turni_o_503().modello(sede)
+        return Response(
+            dati,
+            media_type=xlsx.TIPO_XLSX,
+            headers={
+                "Content-Disposition": f'attachment; filename="{turni_import.NOME_MODELLO}"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports",
+        response_model=turni_import.Importazione,
+        status_code=status.HTTP_201_CREATED,
+        tags=["turni"],
+        operation_id="turni_import_anteprima",
+        responses=ERRORI_IMPORT_TURNI,
+        openapi_extra={"requestBody": {"required": True, "content": {xlsx.TIPO_XLSX: {"schema": BINARIO}}}},
+    )
+    async def turni_import_anteprima(
+        request: Request,
+        coverage_start: date,
+        coverage_end: date,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> turni_import.Importazione:
+        """Carica un file `.xlsx` (corpo grezzo, al piu 2 MB e 5.000 righe) per la sede del percorso e il
+        periodo `[coverage_start, coverage_end]` (date locali, al piu 62 giorni, da oggi): anteprima con
+        errori bloccanti e variazioni. Il file non si conserva. Rifiuti del file: 422 con campo `file`
+        (`file_non_xlsx`, `file_danneggiato`, `file_con_macro`, `file_troppo_grande`, `troppe_righe`,
+        `intestazione_mancante`, `file_vuoto`)."""
+        servizio = import_turni_o_503()
+        grezzo: bytes | None
+        try:
+            grezzo = await marchio.leggi_corpo_limitato(request, turni_import.MAX_BYTE)
+        except marchio.LogoNonValido:
+            grezzo = None  # oltre il limite: 422 `file_troppo_grande` dopo il controllo del permesso
+        except marchio.RichiestaInterrotta:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "richiesta_interrotta") from None
+        # lettura del file in un thread, prima della transazione e del lock di sede
+        letto = await run_in_threadpool(turni_import.analizza, grezzo)
+        async with servizio.turni.scrittura(sede.sessione, turni_import.A_ANTEPRIMA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU
+            return await servizio.anteprima(conn, attore, sede.site_id, coverage_start, coverage_end, letto)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/{import_id}",
+        response_model=turni_import.Importazione,
+        tags=["turni"],
+        operation_id="turni_import_leggi",
+        responses=ERRORI_TURNI,
+    )
+    async def turni_import_leggi(
+        import_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> turni_import.Importazione:
+        """Stato dell'importazione: in anteprima errori e variazioni ricalcolati sullo stato attuale (`stale`
+        se i turni del perimetro sono cambiati); confermata: conteggi delle revisioni create."""
+        return await import_turni_o_503().leggi(sede, import_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/{import_id}/confirm",
+        response_model=turni_import.Importazione,
+        tags=["turni"],
+        operation_id="turni_import_conferma",
+        responses=ERRORI_TURNI,
+    )
+    async def turni_import_conferma(
+        import_id: uuid.UUID, dati: turni_import.ConfermaImport, sede: sedi.SedeAttiva = guardia_sede
+    ) -> turni_import.Importazione:
+        """Conferma esplicita: l'import sostituisce tutti i turni della sede nel periodo (prevale su import
+        precedenti e modifiche manuali, con storico). `base` diversa o turni cambiati: 409
+        `anteprima_superata`; errori: 422 `import_con_errori`; turni tolti senza `accept_removals`: 422
+        `rimozioni_da_accettare`. Conferma ripetuta: stesso esito."""
+        servizio = import_turni_o_503()
+        async with servizio.turni.scrittura(sede.sessione, turni_import.A_CONFERMA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU
+            return await servizio.conferma(conn, attore, sede.site_id, import_id, dati)
 
     # --- Sede principale e trasferimenti (W-STA-002; HCM-08 API-008 `site-assignments`, DEC-72). Rotte `S`:
     # guardia di sede, PER-029 sulla sede del percorso (e su entrambe le sedi per il trasferimento diretto),

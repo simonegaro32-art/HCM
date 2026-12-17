@@ -17,6 +17,39 @@ const PER_CODICE: Record<string, string> = {
   pausa_fuori_lavoro: "Una pausa deve stare dentro un intervallo di lavoro.",
   pausa_al_bordo: "Una pausa non può iniziare o finire insieme al lavoro: in quel caso cambia l'orario di lavoro.",
   ora_inesistente: "Quell'ora non esiste quel giorno per il passaggio all'ora legale.",
+  // import da Excel (W-STA-003)
+  file_non_xlsx: "Il file non è un foglio Excel (.xlsx). Salvalo come «Cartella di lavoro Excel» e riprova.",
+  file_danneggiato: "Il file è danneggiato o non si riesce a leggere. Salvalo di nuovo da Excel e riprova.",
+  file_con_macro: "Il file contiene macro: non è ammesso. Salvalo come .xlsx senza macro e riprova.",
+  file_troppo_grande: "Il file è troppo grande (al massimo 2 MB).",
+  troppe_righe: "Il file ha troppe righe (al massimo 5.000).",
+  intestazione_mancante: "Nella prima riga mancano i nomi delle colonne: Codice operatore, Data, Inizio, Fine (e Tipo). Parti dal modello.",
+  file_vuoto: "Il file non contiene turni.",
+  importazione_non_disponibile: "Questa importazione non è più disponibile. Carica di nuovo il file.",
+  anteprima_superata: "I turni della sede sono cambiati dopo l'anteprima (o c'è un'anteprima più recente). Carica di nuovo il file.",
+  anteprima_scaduta: "L'anteprima è scaduta (vale 24 ore). Carica di nuovo il file.",
+  import_con_errori: "Il file ha righe con errori: correggile e caricalo di nuovo.",
+  rimozioni_da_accettare: "Alcuni operatori perdono turni: conferma di averlo letto spuntando la casella.",
+};
+
+/** Errori di una riga del file (anteprima dell'import), in parole semplici. */
+export const ERRORI_RIGA: Record<string, string> = {
+  codice_mancante: "manca il codice dell'operatore",
+  operatore_sconosciuto: "codice non trovato tra gli operatori della sede in quel giorno",
+  operatore_non_attivo: "l'operatore non è attivo",
+  data_non_valida: "data non valida (usa AAAA-MM-GG o GG/MM/AAAA)",
+  fuori_periodo: "la data è fuori dal periodo scelto",
+  ora_non_valida: "ora non valida (usa HH:MM)",
+  ora_inesistente: "ora che non esiste per il passaggio all'ora legale",
+  tipo_non_valido: "il tipo deve essere «lavoro» o «pausa»",
+  formula_non_ammessa: "contiene una formula: incolla i valori",
+  troppi_segmenti: "troppe righe per lo stesso operatore e giorno (al massimo 12)",
+  sede_non_effettiva: "in quegli orari l'operatore lavora per un'altra sede",
+  fine_prima_inizio: "la fine non è dopo l'inizio",
+  lavori_sovrapposti: "si sovrappone a un altro intervallo di lavoro",
+  pause_sovrapposte: "si sovrappone a un'altra pausa",
+  pausa_fuori_lavoro: "la pausa non sta dentro un intervallo di lavoro",
+  pausa_al_bordo: "la pausa inizia o finisce insieme al lavoro",
 };
 
 export function testoProblema(p: Problema, azione: string): string {

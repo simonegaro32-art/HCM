@@ -427,7 +427,9 @@ def test_due_richieste_concorrenti_con_la_stessa_versione_ne_passa_una(mondo: Mo
 # =============================== TV-CFG-009 / SV-31 ===============================
 
 
-def test_sv_31_azienda_a_disattivata_mentre_b_lavora(mondo: Mondo, gp: Gp) -> None:
+def test_sv_31_azienda_a_disattivata_mentre_b_lavora(
+    mondo: Mondo, gp: Gp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     a, b = mondo.azienda(), mondo.azienda()
     t = mondo.sessione(gp)["ticket"]
     # --- prima: A e B lavorano
@@ -449,9 +451,11 @@ def test_sv_31_azienda_a_disattivata_mentre_b_lavora(mondo: Mondo, gp: Gp) -> No
     for s, job in ((a, job_a), (b, job_b)):
         mondo.sql(
             s.az,
-            "INSERT INTO tec_job (id, tenant_id, tipo, priorita, chiave_dedup, parametri) "
-            "VALUES (%s, %s, 'prova.stato_azienda', 3, %s, '{\"x\": 1}'::jsonb)",
-            job, s.az.id, job.hex,
+            "INSERT INTO tec_job (id, tenant_id, tipo, priorita, chiave_dedup, parametri, "
+            "tenant_access_revision) "
+            "VALUES (%s, %s, 'prova.stato_azienda', 3, %s, '{\"x\": 1}'::jsonb, "
+            "(SELECT access_revision FROM tenant WHERE id = %s))",
+            job, s.az.id, job.hex, s.az.id,
         )  # fmt: skip
     mondo.sql(
         a.az,
@@ -625,8 +629,31 @@ def test_sv_31_azienda_a_disattivata_mentre_b_lavora(mondo: Mondo, gp: Gp) -> No
         ("tenant",)
     ], "motivo di revoca `tenant`, anche dopo la riattivazione"
     assert len(r.json()["grants"]) == 2, "titoli nuovi per la nuova sessione"
-    # i job tornano eseguibili e si ripubblicano; le sessioni vecchie no
+    # il job nato prima della disattivazione non riparte: scartato senza esecuzione (#102, DEC-77); un job
+    # nuovo gira; la riconciliazione riprende
+    assert jobs._esegui(str(a.az.id), str(job_a)) == "scartato"
+    assert mondo.sql(a.az, "SELECT stato, tentativi, esito FROM tec_job WHERE id = %s", job_a) == [
+        ("scartato", 0, None)
+    ]
+    assert jobs._esegui(str(a.az.id), str(job_a)) == "duplicato", "uno stato finale non si riprende"
+    # chi lo aveva chiesto lo rilancia con la stessa chiave: torna in coda con la revisione di adesso e gira
+    pubblicati: list[uuid.UUID] = []
+    monkeypatch.setattr(jobs, "pubblica", lambda _t, j, _p, ritardo=0: pubblicati.append(j))
+    rilancio = jobs.invia(mondo.dsn["app"], a.az.id, "prova.stato_azienda", jobs.Priorita.P3, job_a.hex)
+    assert (rilancio.job_id, rilancio.nuovo, pubblicati) == (job_a, True, [job_a])
     assert jobs._esegui(str(a.az.id), str(job_a)) == "completato"
+    doppio = jobs.invia(mondo.dsn["app"], a.az.id, "prova.stato_azienda", jobs.Priorita.P3, job_a.hex)
+    assert (doppio.nuovo, pubblicati) == (False, [job_a]), "un job completato non si rilancia"
+    nuovo_job = uuid.uuid4()
+    mondo.sql(
+        a.az,
+        "INSERT INTO tec_job (id, tenant_id, tipo, priorita, chiave_dedup, parametri, "
+        "tenant_access_revision) "
+        "VALUES (%s, %s, 'prova.stato_azienda', 3, 'dopo', '{\"x\": 1}'::jsonb, "
+        "(SELECT access_revision FROM tenant WHERE id = %s))",
+        nuovo_job, a.az.id, a.az.id,
+    )  # fmt: skip
+    assert jobs._esegui(str(a.az.id), str(nuovo_job)) == "completato"
     ric = jobs.riconcilia_tutti(mondo.dsn["maint"])
     assert a.az.id in ric.per_tenant
     # l'audit dell'azienda ha i due eventi e la Direzione li vede, senza identita del GP
