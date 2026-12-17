@@ -32,7 +32,7 @@ piano:
 
 ## W-VEH-002 — evidenze e residui
 
-Implementazione: IMPLEMENTED (server). Revisione DEC-26 e CI (`ci-ok`): NOT_RUN.
+Implementazione: IMPLEMENTED (server PR #122, unita il 2026-12-12 con `ci-ok` verde; hub nella PR successiva).
 
 | Prova | Esito |
 |---|---|
@@ -40,13 +40,12 @@ Implementazione: IMPLEMENTED (server). Revisione DEC-26 e CI (`ci-ok`): NOT_RUN.
 | `python -m hcm_backend.openapi --check openapi.json` (dopo `--write`), `npm run genera-tipi` | PASS |
 | `tests/test_migrazione_0033.py` (9 prove: schema, RLS positivo/negativo/senza contesto, FK composte, codice e targa, periodi, fine anticipata e annullamento, eventi di sola aggiunta, privilegi, downgrade fail closed) | PASS |
 | `tests/test_veicoli_api.py` (8 prove: TV-VEH-002/GX-VEH-002, oracolo, non attivo, targa normalizzata e facoltativa, ciclo di vita dei blocchi, INT-16, L12) | PASS |
-| Suite completa del backend | NOT_RUN (in corso) |
+| Suite completa del backend (locale) | 2 prove d'architettura di sede da aggiornare con le nuove rotte (corrette); `test_worker` in errore per un database di prova rimasto da una sessione interrotta (ambiente locale, non il codice) |
 | Revisione DEC-26 (`domain-architect`) | Eseguita: nessun rilievo bloccante; 3 maggiori e 5 minori, tutti corretti (sotto) |
-| CI (`ci-ok`) | NOT_RUN |
+| CI (`ci-ok`) PR #122 | PASS |
 
 ### Residui
 
-- Pagina hub Veicoli (UI-RES-06/07): PR successiva di questo pacchetto.
 - Impatti su visite confermate, conflitti e scenari quando si blocca un veicolo già prenotato: W-VEH-008 (prova con visite reali in M06).
 - Rientro e preparazione (`vehicle_operational_event`, sorgente `rientro`): W-VEH-007 con DEC-75.
 - Motivi di indisponibilità provvisori: da confermare in blocco col titolare.
@@ -63,3 +62,13 @@ Revisore `domain-architect` (sola lettura) sul diff da `79b1875`. Verificati sen
 6. (minore) audit della fine con il bersaglio sbagliato: ora il veicolo, con la chiave di permesso.
 7. (minore) istanti di fine anticipata e annullamento scelti dal chiamante: ora li fissa il trigger con `now()`.
 8. (minore) evento legato a un blocco di un altro veicolo: FK composta `(tenant_id, vehicle_id, unavailability_id)`.
+
+## W-VEH-002 — pagina hub (UI-RES-06/07)
+
+Pagina «Veicoli» (`frontend/src/veicoli/`, `frontend/src/pagine/Veicoli.tsx`, voce di menu in `App.tsx`): calendario settimanale della sede (una riga per veicolo, fermi nei giorni, navigazione tra settimane, filtro per stato), nuovo veicolo (codice e targa facoltativa), dettaglio con targa e stato (`If-Match`), registrazione di un fermo, chiusura anticipata o annullamento, storico. Fuso della sede per giorni e orari; messaggi d'esito solo dopo la risposta del server.
+
+| Prova | Esito |
+|---|---|
+| `frontend/test/unit/veicoli.test.tsx` (9 prove, orologio finto) | PASS (locale) |
+| Revisione del codice (`code-reviewer`) | Eseguita: 5 rilievi, tutti corretti (focus sul titolo, `aria-describedby`, messaggio dalla risposta, `setPiu(false)` al ricaricamento, `.catch` sull'annullamento) |
+| CI (`ci-ok`) | NOT_RUN fino alla PR |

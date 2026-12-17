@@ -1,36 +1,33 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-12 18:20 (Roma), fine dell'ondata 1 di M05 (operatori).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…73). Record di M05: `docs/m05/README.md`.
+Ultimo aggiornamento: 2026-12-13 08:05 (Roma), stop delle 8:00 a metà dell'ondata 2 di M05 (veicoli).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…75). Record di M05: `docs/m05/README.md`.
 
 ```yaml
-work_key: M05-ondata-1   # W-STA-001, 002, 007, 009 (operatori) chiusa
+work_key: M05-ondata-2   # W-VEH-002 -> 008 -> 007 -> 006 (veicoli), IN CORSO
 milestone: M05
-baseline_commit: da36484        # main dopo PR #119
-branch: claude/w-sta-009-preferenze
-pr: "#116-#119 unite con ci-ok verde (W-STA-001 server e hub, W-STA-002 server e hub); #120 W-STA-007 da unire con ci-ok verde; PR di W-STA-009 con questo HANDOFF"
-requirements: [REQ-STA-001, REQ-STA-002, REQ-STA-007, REQ-STA-009]
-acceptance: [CA-STA-001-01, CA-STA-002-01, CA-STA-007-01, CA-STA-009-01]
-implementation_state: IMPLEMENTED   # i 4 W dell'ondata 1
-verification_state: NOT_RUN         # PASS in CI per 001 e 002; 007 e 009 fino al loro ci-ok
-changed_files: [docs/m05/pacchetti/W-STA-009.md, backend/tests/test_idoneita.py, backend/tests/test_operatori_api.py, docs/m05/README.md, HANDOFF.md]
-last_verified_commit: 7d90797       # ci-ok verde sulla PR #119
+baseline_commit: fd4419c        # main dopo PR #122
+branch: claude/project-thread-5c5jy0
+pr: "#122 unita (W-VEH-002 server, DEC-74/75); #123 aperta con ci-ok VERDE sul commit 0d563bd (W-VEH-002 hub): unirla per prima (questo HANDOFF è aggiunto alla stessa PR, attendere il nuovo ci-ok)"
+requirements: [REQ-VEH-002, REQ-VEH-008, REQ-VEH-007, REQ-VEH-006]
+acceptance: [CA-VEH-002-01, CA-VEH-008-01, CA-VEH-007-01, CA-VEH-006-01]
+implementation_state: IN_PROGRESS   # 002 IMPLEMENTED; 008 e 007 pronti NON committati (patch); 006 NOT_STARTED
+verification_state: NOT_RUN         # PASS in CI per 002 server; il resto fino al ci-ok
+lavoro_salvato_fuori_dal_repo: "/mnt/project-files/hcm-wip/m05-ondata2-veh008-veh007.patch (git apply su 0d563bd, verificato con git apply --check). Contiene: W-VEH-008 (veicoli_impatti.py + test_veicoli_impatti.py, record docs/m05/pacchetti/W-VEH-008.md) e W-VEH-007 (migrazione 0034_rientri_veicoli.py, veicoli_rientri.py, parametri.valore_di_sede, 2 rotte S/vehicles/{id}/returns, vehicle_event 'rientro_registrato', test_migrazione_0034.py, test_rientri_veicoli_api.py, head 0033->0034 nei test di migrazione, openapi.json e schema.d.ts rigenerati, hub: «Registra il rientro in sede» e «Ultimi rientri» nel dettaglio veicolo + prova Vitest; record docs/m05/pacchetti/W-VEH-007.md)"
 checks:
-  executed: ["revisioni DEC-26 di W-STA-001 e W-STA-002 server (correzioni applicate)", "revisione del codice degli hub di W-STA-001 (4 rilievi) e W-STA-002 (3 rilievi), corretti", "suite backend 1765 PASS in locale (20 skipped broker = NOT_RUN)", "Vitest 256 PASS, Playwright 12 PASS (API simulata)"]
-  not_run: [ci-ok di #120 e della PR di W-STA-009, prova dell'hub contro il server reale, contrasto AA (UX-TBD-12), Android]
+  executed: ["W-VEH-002: revisione DEC-26 (8 rilievi corretti), code-reviewer hub (5 rilievi corretti), ci-ok PR #122 e #123", "W-VEH-008: 4 prove pure PASS in locale", "W-VEH-007: revisione DEC-26 (2 maggiori e 6 minori: 7 corretti, 1 lasciato come prassi del repo, decisione aperta sulla rettifica), test 0034 e API PASS in locale, Vitest 266 PASS, build PASS"]
+  not_run: [ci-ok di W-VEH-008 e W-VEH-007, suite backend completa con la 0034, revisione del codice dell'hub dei rientri]
   failed: []
 blocking_tbd: []
-open_decisions: ["Scheda D0-D6 senza risposta: consigliate applicate (regola del titolare: senza risposta vale la consigliata)", "Motivi di 'non attivo' provvisori (cessazione_rapporto, sospensione_temporanea, errore_inserimento, altro) da confermare in blocco col titolare", "Sedi: un 403 mette tutta la pagina in sola lettura (scelta dell'agente da rivedere)"]
-residui_harness: ["graphify: installato dallo script dell'ambiente cloud Default (graphify 0.9.127). Nei thread di progetto cloud gli hook e le permission di .claude/settings.json NON vengono eseguiti: grafo da generare a mano con graphify update . e perimetro HK-02 solo come regola scritta più controlli CI", "npm audit signatures dell'app: retry x3 solo per EMISSINGSIGNATUREKEY (DEC-68)", "backend-checks: limite 25 minuti (DEC-71); la suite cresce, tenere d'occhio la durata", "test locali: PostgreSQL usa e getta in /tmp e venv Python 3.12 dal lockfile (il Python di sistema è 3.13); non lanciare due sessioni pytest in parallelo", "worktree dei subagent negato nei thread: i subagent lavorano nel checkout principale, uno alla volta", "Vitest: attesa delle query asincrone a 5 s (frontend/test/unit/impostazioni.ts) per prove instabili sui runner carichi; se tornano rosse a caso, cercare la causa e non alzare ancora il limite"]
+open_decisions: ["Motivi di fermo provvisori (manutenzione, guasto, preparazione, altro) da confermare in blocco", "Rettifica di un rientro registrato per errore (evento compensativo o Idempotency-Key): decidere nel piano di W-VEH-001", "Motivi di 'non attivo' degli operatori provvisori, da confermare"]
+residui_harness: ["Nei thread cloud hook e permission di .claude/settings.json non girano: perimetro come regola scritta più CI", "backend-checks: limite 25 minuti (DEC-71)", "test locali: PostgreSQL in /tmp e venv Python 3.12; mai due pytest in parallelo; se compare DependentObjectsStillExist su hcm_retention, eliminare il database hcm_test_* rimasto da una sessione interrotta", "worktree dei subagent negato nei thread"]
 deadlines: []
 uso:
   modello: claude-opus-5-5
-  sessioni: 2 (thread «Sviluppare M05 Risorse» e «Sviluppare M05 ondata 1 operatori»)
-  run_ci: non misurati
-  limite_raggiunto: sì una volta (12/12 ~13:10 Roma); regola del titolare fino al 13/12 8:00: ripartire subito al ripristino
-  token: non misurati
-next_action: "Se #120 o la PR di W-STA-009 non sono unite: unirle con ci-ok verde (python3 scripts/hcm_merge_pr.py N). Poi M05 ondata 2 (veicoli: W-VEH-002 -> 008 -> 007 -> 006) in un THREAD NUOVO aperto dal coordinatore: chiedere al titolare D7 (targa, motivi di indisponibilità) e D8 (chi registra il rientro) con scheda e consigliata (DoR §4.2). Leggere HANDOFF, DECISIONI, docs/m05/README.md, docs/m05/01_DoR_M05.md."
+  sessioni: 1 (thread «Sviluppare M05 ondata 2 veicoli»)
+  limite_raggiunto: no; stop alle 8:00 del 13/12 per la finestra del titolare
+next_action: "Thread NUOVO al via di Simone. 1) Unire #123 con ci-ok verde (python3 scripts/hcm_merge_pr.py 123). 2) Ripartire il branch da main, git apply della patch in /mnt/project-files/hcm-wip/, aprire PR W-VEH-008 (solo veicoli_impatti.py, test_veicoli_impatti.py, record 008) e unirla con ci-ok; poi PR W-VEH-007 con il resto (revisione del codice dell'hub prima del merge; suite backend completa). 3) W-VEH-006 attrezzature per operatore (PUT S/operators/{id}/equipment come le qualifiche di W-STA-001, operator_equipment, UI-RES-09, DEC-26). 4) Fine ondata: HANDOFF e avviso al coordinatore; ondata 3 in thread nuovo."
 ```
 
 ## Stato M01
