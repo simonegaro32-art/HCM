@@ -1,0 +1,293 @@
+"""Conferma delle occupazioni sul database (W-VEH-001; REQ-VEH-001, CA-VEH-001-01, TV-VEH-001; SC-03-11;
+HCM-07 §9.2; HCM-15:157). Ruolo applicativo reale.
+
+Provati: proposta pura poi conferma (due visite e un veicolo: la seconda conferma e rifiutata dal database
+anche forzandola), due conferme CONCORRENTI dello stesso mezzo (vince la prima, la seconda fallisce, una sola
+riga attiva), fermo del veicolo e veicolo non attivo o d'altra sede rifiutati, sostituzione atomica (in caso
+di errore restano le occupazioni originali), occupazione gia sostituita da un altro rifiutata, operatore in
+una sede non operativa rifiutato. Dati sintetici."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+import uuid
+from collections.abc import Awaitable, Callable, Iterator, Sequence
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import psycopg
+import pytest
+
+from hcm_backend import contesto, db, migrate
+from hcm_backend.assegnazione_veicoli import Uso, VeicoloCandidato, proponi
+from hcm_backend.occupazioni import (
+    NonConfermabile,
+    NuovaOccupazione,
+    OccupazioneNonAttiva,
+    RisorsaNonValida,
+    Sostituita,
+    conferma,
+)
+from tests.account_ambiente import Azienda, azienda_nuova, inserisci
+from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
+from tests.veicoli_ambiente import inserisci_veicolo, svuota_veicoli_di_prova
+
+pytestmark = pytest.mark.db
+T0 = datetime(2031, 3, 3, 8, 0, tzinfo=UTC)
+
+
+def h(ore: float) -> datetime:
+    return T0 + timedelta(hours=ore)
+
+
+@pytest.fixture(scope="module")
+def schema(owner_dsn: str) -> Iterator[str]:
+    migrate.run(owner_dsn, "upgrade", "head")
+    yield owner_dsn
+    svuota_veicoli_di_prova(owner_dsn)
+    svuota_operatori_di_prova(owner_dsn)
+    migrate.run(owner_dsn, "downgrade", "base")
+
+
+@pytest.fixture(autouse=True)
+def _pulito(schema: str) -> Iterator[None]:
+    yield
+    svuota_veicoli_di_prova(schema)
+    svuota_operatori_di_prova(schema)
+
+
+def _base(dsn: str) -> tuple[Azienda, uuid.UUID]:
+    az = azienda_nuova(dsn)
+    return az, inserisci(dsn, az, "amministrativo", [az.s1, az.s2])
+
+
+def esegui(app_dsn: str, tenant: uuid.UUID, azione: Callable[[Any], Awaitable[Any]]) -> Any:
+    """Una transazione dell'applicazione col contesto dell'azienda; l'errore annulla tutto."""
+
+    async def go() -> Any:
+        engine = db.make_engine(app_dsn)
+        try:
+            async with contesto.transazione_async(engine, tenant) as conn:
+                return await azione(conn)
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(go())
+
+
+def confermati(
+    app_dsn: str,
+    az: Azienda,
+    attore: uuid.UUID,
+    nuove: Sequence[NuovaOccupazione],
+    sostituisce: Sequence[Sostituita] = (),
+) -> list[uuid.UUID]:
+    return esegui(app_dsn, az.id, lambda conn: conferma(conn, az.id, attore, nuove, sostituisce))  # type: ignore[no-any-return]
+
+
+def attive(owner: str, az: Azienda, tabella: str) -> list[tuple[Any, ...]]:
+    with psycopg.connect(owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
+        return c.execute(
+            f"SELECT id, lower(occupied_range), upper(occupied_range) FROM {tabella} WHERE active ORDER BY 2"  # noqa: S608
+        ).fetchall()
+
+
+def mezzo(v: uuid.UUID, sede: uuid.UUID, da: float, a: float) -> NuovaOccupazione:
+    return NuovaOccupazione("veicolo", v, sede, h(da), h(a))
+
+
+def test_ca_proposta_poi_conferma_due_visite_un_veicolo(schema: str, app_dsn: str) -> None:
+    """La proposta assegna il mezzo a una sola visita; forzare la seconda conferma: rifiutata."""
+    az, attore = _base(schema)
+    v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ10", "ZZ100AA")
+    u1, u2 = uuid.uuid4(), uuid.uuid4()
+    proposta = proponi(
+        [Uso(u1, az.s1, h(0), h(2)), Uso(u2, az.s1, h(1), h(3))],
+        {v1: VeicoloCandidato("MZ10", az.s1, "attivo")},
+    )
+    assert proposta.assegnazioni == {u1: v1} and proposta.richiede_conferma
+    confermati(app_dsn, az, attore, [mezzo(v1, az.s1, 0, 2)])
+    with pytest.raises(NonConfermabile) as e:
+        confermati(app_dsn, az, attore, [mezzo(v1, az.s1, 1, 3)])
+    assert e.value.codice == "sovrapposizione"
+    assert len(attive(schema, az, "vehicle_commitment")) == 1
+
+
+def test_sc_03_11_conferme_concorrenti_dello_stesso_mezzo_vince_una(schema: str, app_dsn: str) -> None:
+    az, attore = _base(schema)
+    v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ11", "ZZ110AA")
+    barriera = threading.Barrier(2)
+    esiti: list[str] = []
+
+    def prova(da: float, a: float) -> None:
+        async def azione(conn: Any) -> None:
+            await asyncio.to_thread(barriera.wait, 10)
+            await conferma(conn, az.id, attore, [mezzo(v1, az.s1, da, a)])
+            await asyncio.sleep(0.3)  # la prima tiene aperta la transazione: l'altra deve aspettarla
+
+        try:
+            esegui(app_dsn, az.id, azione)
+            esiti.append("ok")
+        except NonConfermabile as exc:
+            esiti.append(exc.codice)
+
+    fili = [threading.Thread(target=prova, args=(0, 2)), threading.Thread(target=prova, args=(1, 3))]
+    for f in fili:
+        f.start()
+    for f in fili:
+        f.join(30)
+    assert sorted(esiti) == ["ok", "sovrapposizione"]
+    assert len(attive(schema, az, "vehicle_commitment")) == 1
+
+
+def test_fermo_stato_e_sede_del_veicolo(schema: str, app_dsn: str) -> None:
+    az, attore = _base(schema)
+    v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ12", "ZZ120AA")
+    spento = inserisci_veicolo(schema, az.id, az.s1, "MZ13", "ZZ130AA", stato="non_attivo")
+    with psycopg.connect(schema) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
+        c.execute(
+            "INSERT INTO vehicle_unavailability (tenant_id, vehicle_id, period, reason_code, created_by) "
+            "VALUES (%s, %s, tstzrange(%s, %s, '[)'), 'manutenzione', %s)",
+            (az.id, v1, h(1), h(2), attore),
+        )
+        c.commit()
+    for nuova in (mezzo(v1, az.s1, 1.5, 3), mezzo(spento, az.s1, 0, 1), mezzo(v1, az.s2, 3, 4)):
+        with pytest.raises(NonConfermabile) as e:
+            confermati(app_dsn, az, attore, [nuova])
+        assert e.value.codice == "veicolo_indisponibile"
+    confermati(app_dsn, az, attore, [mezzo(v1, az.s1, 2, 3)])  # dopo il fermo `[)`
+    assert len(attive(schema, az, "vehicle_commitment")) == 1
+
+
+def test_sostituzione_atomica_e_conferma_vecchia(schema: str, app_dsn: str) -> None:
+    """Sostituire un blocco: vecchie disattivate e nuove inserite insieme; con un errore restano le originali;
+    chi sostituisce un'occupazione gia sostituita da un altro e rifiutato."""
+    az, attore = _base(schema)
+    op = inserisci_operatore(schema, az.id, az.s1, "OCC10")
+    v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ14", "ZZ140AA")
+    v2 = inserisci_veicolo(schema, az.id, az.s1, "MZ15", "ZZ150AA")
+    vecchie = confermati(
+        app_dsn, az, attore, [NuovaOccupazione("operatore", op, az.s1, h(0), h(2)), mezzo(v1, az.s1, 0, 2)]
+    )
+    altro = confermati(app_dsn, az, attore, [mezzo(v2, az.s1, 5, 6)])
+    sost = [Sostituita("operatore", vecchie[0]), Sostituita("veicolo", vecchie[1])]
+    # la nuova versione va in conflitto (v2 occupato alle 5): nulla cambia
+    with pytest.raises(NonConfermabile):
+        confermati(
+            app_dsn,
+            az,
+            attore,
+            [NuovaOccupazione("operatore", op, az.s1, h(1), h(5.5)), mezzo(v2, az.s1, 1, 5.5)],
+            sost,
+        )
+    assert [r[0] for r in attive(schema, az, "operator_commitment")] == [vecchie[0]]
+    assert {r[0] for r in attive(schema, az, "vehicle_commitment")} == {vecchie[1], altro[0]}
+    # sovrapposta alla vecchia: ammessa perche la vecchia e disattivata nella stessa transazione
+    nuove = confermati(
+        app_dsn,
+        az,
+        attore,
+        [NuovaOccupazione("operatore", op, az.s1, h(1), h(3)), mezzo(v1, az.s1, 1, 3)],
+        sost,
+    )
+    assert [r[0] for r in attive(schema, az, "operator_commitment")] == [nuove[0]]
+    with pytest.raises(OccupazioneNonAttiva):  # la stessa sostituzione una seconda volta
+        confermati(app_dsn, az, attore, [mezzo(v1, az.s1, 8, 9)], sost)
+
+
+def test_operatore_fuori_dalla_sede_operativa(schema: str, app_dsn: str) -> None:
+    az, attore = _base(schema)
+    op = inserisci_operatore(schema, az.id, az.s1, "OCC11")
+    with pytest.raises(RisorsaNonValida):
+        confermati(app_dsn, az, attore, [NuovaOccupazione("operatore", op, az.s2, h(0), h(1))])
+    assert attive(schema, az, "operator_commitment") == []
+
+
+def test_sc_03_11_conferme_concorrenti_dello_stesso_operatore(schema: str, app_dsn: str) -> None:
+    az, attore = _base(schema)
+    op = inserisci_operatore(schema, az.id, az.s1, "OCC12")
+    barriera = threading.Barrier(2)
+    esiti: list[str] = []
+
+    def prova(da: float, a: float) -> None:
+        async def azione(conn: Any) -> None:
+            await asyncio.to_thread(barriera.wait, 10)
+            await conferma(conn, az.id, attore, [NuovaOccupazione("operatore", op, az.s1, h(da), h(a))])
+            await asyncio.sleep(0.3)
+
+        try:
+            esegui(app_dsn, az.id, azione)
+            esiti.append("ok")
+        except NonConfermabile as exc:
+            esiti.append(exc.codice)
+
+    fili = [threading.Thread(target=prova, args=(0, 2)), threading.Thread(target=prova, args=(1, 3))]
+    for f in fili:
+        f.start()
+    for f in fili:
+        f.join(30)
+    assert sorted(esiti) == ["ok", "sovrapposizione"]
+    assert len(attive(schema, az, "operator_commitment")) == 1
+
+
+@pytest.mark.parametrize("risorsa", ["operatore", "veicolo"])
+def test_conferma_in_corso_blocca_trasferimento_fermo_e_cambio_di_stato(
+    schema: str, app_dsn: str, risorsa: str
+) -> None:
+    """Finche la conferma non chiude, chi prende la riga di operatore o veicolo `FOR UPDATE` (trasferimento,
+    fermo, rientro, cambio di stato) aspetta: niente occupazione confermata su una sede o un mezzo appena
+    cambiati. Provato con un `lock_timeout` breve sull'altra connessione."""
+    az, attore = _base(schema)
+    op = inserisci_operatore(schema, az.id, az.s1, "OCC13")
+    v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ16", "ZZ160AA")
+    tabella, rid = ("operator", op) if risorsa == "operatore" else ("vehicle", v1)
+    nuova = NuovaOccupazione(risorsa, rid, az.s1, h(0), h(1))  # type: ignore[arg-type]
+    esito: list[str] = []
+    dentro = threading.Event()
+
+    def altra_transazione() -> None:
+        dentro.wait(10)
+        with psycopg.connect(app_dsn) as c:
+            c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
+            c.execute("SET lock_timeout = '200ms'")
+            try:
+                c.execute(f"SELECT id FROM {tabella} WHERE id = %s FOR UPDATE", (rid,))  # noqa: S608
+                esito.append("preso")
+            except psycopg.errors.LockNotAvailable:
+                esito.append("attende")
+
+    async def azione(conn: Any) -> None:
+        await conferma(conn, az.id, attore, [nuova])
+        dentro.set()
+        await asyncio.to_thread(filo.join, 10)
+
+    filo = threading.Thread(target=altra_transazione)
+    filo.start()
+    esegui(app_dsn, az.id, azione)
+    assert esito == ["attende"]
+
+
+def test_insert_diretto_su_veicolo_in_fermo_rifiutato_dal_database(schema: str, app_dsn: str) -> None:
+    """Anche scavalcando il servizio (INSERT del ruolo applicativo), un mezzo fermo non si occupa."""
+    az, attore = _base(schema)
+    v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ17", "ZZ170AA")
+    with psycopg.connect(schema) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
+        c.execute(
+            "INSERT INTO vehicle_unavailability (tenant_id, vehicle_id, period, reason_code, created_by) "
+            "VALUES (%s, %s, tstzrange(%s, NULL, '[)'), 'guasto', %s)",
+            (az.id, v1, h(1), attore),
+        )
+        c.commit()
+    with psycopg.connect(app_dsn) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
+        with pytest.raises(psycopg.errors.CheckViolation) as e:
+            c.execute(
+                "INSERT INTO vehicle_commitment (tenant_id, site_id, vehicle_id, occupied_range, created_by) "
+                "VALUES (%s, %s, %s, tstzrange(%s, %s, '[)'), %s)",
+                (az.id, az.s1, v1, h(5), h(6), attore),
+            )
+        assert e.value.diag.constraint_name == "vehicle_commitment_disponibile"

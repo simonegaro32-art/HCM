@@ -56,6 +56,8 @@ ATTESE = {
     "vehicle_operational_event",  # W-VEH-007 (0034)
     "operator_equipment",  # W-VEH-006 (0035)
     "operator_operational_event",  # W-STA-006 (0040)
+    "operator_commitment",  # W-VEH-001 (0041)
+    "vehicle_commitment",
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",

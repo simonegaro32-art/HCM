@@ -87,7 +87,7 @@ def turno(
 
 
 def test_schema_rls_force_policy_unica_e_privilegi_minimi(schema: str) -> None:
-    assert versione(schema) == "0040"
+    assert versione(schema) == "0041"
     with psycopg.connect(schema) as c:
         for tabella in TABELLE:
             assert c.execute(
@@ -272,7 +272,7 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
         c.commit()
     with pytest.raises(Exception, match="downgrade 0036 rifiutato"):
         migrate.run(schema, "downgrade", "0035")
-    assert versione(schema) == "0040"
+    assert versione(schema) == "0041"
     svuota_operatori_di_prova(schema)
     migrate.run(schema, "downgrade", "0035")
     assert versione(schema) == "0035"
@@ -284,4 +284,4 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
             "('shift_revision_invarianti', 'shift_segment_invarianti', 'shift_sola_lettura')"
         ).fetchone() == (0,)
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0040"
+    assert versione(schema) == "0041"
