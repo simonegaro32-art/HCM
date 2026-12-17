@@ -1810,6 +1810,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Turni Elenco
+         * @description Turni della sede nei giorni `[from, to]` (date locali della sede, estremi compresi, al piu
+         *     62 giorni): revisioni correnti con segmenti di lavoro e pause; `include_superseded=true` aggiunge
+         *     lo storico. Un giorno senza revisione non ha turno (nessun turno standard).
+         */
+        get: operations["turni_elenco"];
+        put?: never;
+        /**
+         * Turni Crea
+         * @description Prima revisione (manuale) del turno di un operatore in un giorno: segmenti `lavoro` e `pausa` in
+         *     ore locali della sede. Turno gia presente: 409 `turno_esistente` (si modifica con PATCH).
+         */
+        post: operations["turni_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts/{shift_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Turni Modifica
+         * @description Nuova revisione che sostituisce `{shift_id}` (anche per aggiungere una pausa manuale; lista vuota =
+         *     giorno senza turno). `{shift_id}` non piu corrente: 409 `revisione_superata`. Segmenti identici:
+         *     nessuna nuova revisione.
+         */
+        patch: operations["turni_modifica"];
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-candidates": {
         parameters: {
             query?: never;
@@ -2910,6 +2959,23 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** ElencoTurni */
+        ElencoTurni: {
+            /** Items */
+            items: components["schemas"]["Turno"][];
+            /** Timezone */
+            timezone: string;
+            /**
+             * Window From
+             * Format: date
+             */
+            window_from: string;
+            /**
+             * Window To
+             * Format: date
+             */
+            window_to: string;
+        };
         /** ElencoVeicoli */
         ElencoVeicoli: {
             /**
@@ -3480,6 +3546,15 @@ export interface components {
             timezone?: string | null;
         };
         /**
+         * ModificaTurno
+         * @description Corpo di `PATCH S/shifts/{id}`: i segmenti della NUOVA revisione (sostituiscono tutti i precedenti;
+         *     lista vuota = giorno senza turno). Pausa manuale = un segmento `pausa` in piu.
+         */
+        ModificaTurno: {
+            /** Segments */
+            segments: components["schemas"]["SegmentoIngresso"][];
+        };
+        /**
          * ModificaVeicolo
          * @description Corpo di `PATCH S/vehicles/{id}`: targa (`null` la toglie) e/o stato. Codice e sede non cambiano
          *     (campo ignoto: 422).
@@ -3614,6 +3689,24 @@ export interface components {
             preparation_minutes?: number | null;
             /** Returned At */
             returned_at?: string | null;
+        };
+        /**
+         * NuovoTurno
+         * @description Corpo di `POST S/shifts`: prima revisione (manuale) di operatore e giorno nella sede del percorso.
+         */
+        NuovoTurno: {
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /** Segments */
+            segments: components["schemas"]["SegmentoIngresso"][];
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
         };
         /**
          * Onboarding
@@ -4589,6 +4682,46 @@ export interface components {
             /** Timezone */
             timezone: string;
         };
+        /** SegmentoIngresso */
+        SegmentoIngresso: {
+            /**
+             * End
+             * @description Ora locale della sede, HH:MM (24:00 = mezzanotte)
+             */
+            end: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "lavoro" | "pausa";
+            /**
+             * Start
+             * @description Ora locale della sede, HH:MM
+             */
+            start: string;
+        };
+        /** SegmentoPubblico */
+        SegmentoPubblico: {
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "lavoro" | "pausa";
+            /** Local End */
+            local_end: string;
+            /** Local Start */
+            local_start: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
         /**
          * SessioneAccount
          * @description Una sessione attiva di un altro account: mai digest, refresh, IP o User-Agent grezzo.
@@ -4787,6 +4920,58 @@ export interface components {
              * Format: uuid
              */
             site_id: string;
+        };
+        /** Turno */
+        Turno: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /** Current */
+            current: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Import Batch Id */
+            import_batch_id: string | null;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /** Revision No */
+            revision_no: number;
+            /** Segments */
+            segments: components["schemas"]["SegmentoPubblico"][];
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /**
+             * Source Kind
+             * @enum {string}
+             */
+            source_kind: "manuale" | "import";
+            /** Superseded At */
+            superseded_at: string | null;
+            /** Supersedes Id */
+            supersedes_id: string | null;
+            /** Work Minutes */
+            work_minutes: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -13214,6 +13399,257 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    turni_elenco: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                operator_id?: string | null;
+                include_superseded?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoTurni"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    turni_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NuovoTurno"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Turno"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    turni_modifica: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                shift_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModificaTurno"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Turno"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

@@ -49,6 +49,8 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability",  # GET e POST
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability/{unavailability_id}/end",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/returns",  # GET e POST (W-VEH-007)
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts",  # GET e POST (W-STA-005)
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts/{shift_id}",  # PATCH
 )
 
 
@@ -156,6 +158,9 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/vehicles/{{vehicle_id}}/unavailability/{{unavailability_id}}/end", "POST"),
         (f"{base}/vehicles/{{vehicle_id}}/returns", "GET"),  # W-VEH-007
         (f"{base}/vehicles/{{vehicle_id}}/returns", "POST"),
+        (f"{base}/shifts", "GET"),  # W-STA-005
+        (f"{base}/shifts", "POST"),
+        (f"{base}/shifts/{{shift_id}}", "PATCH"),
     }
     assert difetti(app) == []
 
