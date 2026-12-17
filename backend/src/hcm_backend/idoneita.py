@@ -22,6 +22,11 @@ Regole:
   anche se ha piu qualifiche: non si duplica per soddisfare due posti simultanei. L'assegnazione e un
   accoppiamento massimo (cammini aumentanti): trova la copertura completa ogni volta che esiste (nessun esito
   peggiore di un'assegnazione avida) ed e deterministica (operatori e posti in ordine di UUID).
+- Conferma (W-STA-011; REQ-STA-011, CA-STA-011-01, DEC-82): una squadra si conferma solo se copre TUTTI i
+  posti con professionisti distinti e idonei: ogni assegnato occupa un posto (nessuno senza la
+  qualifica richiesta, nessuno in piu del numero richiesto). Non esiste alcun parametro di deroga: la conferma
+  manuale passa dalla stessa regola (codice D14 `qualifica_mancante`). La sostituzione di un operatore e una
+  nuova conferma della squadra risultante.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import Literal
 
 
 @dataclass(frozen=True)
@@ -180,3 +186,48 @@ def copertura(
     return EsitoCopertura(
         assegnati={p: per_posto[p] for p in elenco_posti if p in per_posto}, scoperti=scoperti
     )
+
+
+@dataclass(frozen=True)
+class EsitoConferma:
+    """Esito della verifica di una squadra da confermare (CA-STA-011-01)."""
+
+    scoperti: tuple[Posto, ...]
+    non_idonei: tuple[uuid.UUID, ...]  # assegnati che non possono coprire alcun posto richiesto
+    in_eccesso: tuple[uuid.UUID, ...]  # idonei ma oltre il numero richiesto
+
+    @property
+    def ammessa(self) -> bool:
+        return not (self.scoperti or self.non_idonei or self.in_eccesso)
+
+    @property
+    def codice(self) -> Literal["qualifica_mancante", "numero_non_coerente"] | None:
+        if self.scoperti or self.non_idonei:
+            return "qualifica_mancante"
+        return "numero_non_coerente" if self.in_eccesso else None
+
+
+def verifica_conferma(
+    requisiti: Sequence[RuoloRichiesto], assegnati: Iterable[ProfiloOperatore], giorno: date
+) -> EsitoConferma:
+    """Una squadra si conferma solo se l'accoppiamento massimo occupa tutti i posti e tutti gli assegnati.
+    Nessuna deroga (non c'e parametro per forzare): vale per la proposta come per la conferma manuale."""
+    squadra = list({o.operator_id: o for o in assegnati}.values())
+    esito = copertura(requisiti, squadra, giorno)
+    occupanti = set(esito.assegnati.values())
+    fuori = sorted((o for o in squadra if o.operator_id not in occupanti), key=lambda o: o.operator_id.int)
+    non_idonei = tuple(o.operator_id for o in fuori if not ruoli_coperti(o, requisiti, giorno))
+    in_eccesso = tuple(o.operator_id for o in fuori if ruoli_coperti(o, requisiti, giorno))
+    return EsitoConferma(esito.scoperti, non_idonei, in_eccesso)
+
+
+def verifica_sostituzione(
+    requisiti: Sequence[RuoloRichiesto],
+    assegnati: Iterable[ProfiloOperatore],
+    uscente: uuid.UUID,
+    entrante: ProfiloOperatore,
+    giorno: date,
+) -> EsitoConferma:
+    """Sostituire `uscente` con `entrante` e una nuova conferma della squadra risultante (CA-STA-011-01)."""
+    squadra = [o for o in assegnati if o.operator_id != uscente]
+    return verifica_conferma(requisiti, [*squadra, entrante], giorno)
