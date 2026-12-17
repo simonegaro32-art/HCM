@@ -1,36 +1,36 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-17 (Roma), fine dell'ondata 5 di M05 (occupazioni ed equipaggi).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…84). Record di M05: `docs/m05/README.md`.
+Ultimo aggiornamento: 2026-12-17 (Roma), fine dell'ondata 6 di M05 e report G-M05 pronto per la firma.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…86). Record di M05: `docs/m05/README.md`; report di gate: `docs/m05/G-M05_Report_Gate.md`.
 
 ```yaml
-work_key: M05-ondata-5   # W-VEH-001 -> W-VEH-003 -> W-VEH-004 -> W-STA-008, CHIUSA lato codice
+work_key: M05-gate   # ondata 6 (W-REQ-005, passi risorse dell'onboarding, Android) CHIUSA; G-M05 da firmare
 milestone: M05
-baseline_commit: 4c4f05a        # main dopo PR #131
-branch: claude/project-thread-et6xty
-pr: "#132 (tutta l'ondata 5, issue #133 e questo HANDOFF): da unire con ci-ok verde"
-requirements: [REQ-VEH-001, REQ-VEH-003, REQ-VEH-004, REQ-STA-008]
-acceptance: [CA-VEH-001-01, CA-VEH-003-01, CA-VEH-004-01, CA-STA-008-01]   # tutti parziali fino a M06 (visite)
-implementation_state: IMPLEMENTED   # migrazione 0041 occupazioni, servizio interno di conferma, regole pure (assegnazione_veicoli, equipaggi, continuita)
-verification_state: NOT_RUN         # fino al ci-ok della PR #132
-changed_files: [backend/src/hcm_backend/migrations/versions/0041_occupazioni.py, backend/src/hcm_backend/occupazioni.py, backend/src/hcm_backend/assegnazione_veicoli.py, backend/src/hcm_backend/equipaggi.py, backend/src/hcm_backend/continuita.py, backend/tests/, frontend/test/unit/ (helper per #133), docs/DECISIONI.md, docs/m05/, HANDOFF.md]
-last_verified_commit: null          # ci-ok non ancora verde sull'ultimo commit dell'ondata
+baseline_commit: ded4fd7        # main dopo PR #134
+branch: claude/project-thread-zwx6jv
+pr: "PR del report G-M05 e di questo HANDOFF (da unire con ci-ok verde); PR #134 (ondata 6) unita"
+requirements: [REQ-REQ-005, REQ-CFG-010]
+acceptance: [CA-REQ-005-01]
+implementation_state: IMPLEMENTED   # 0042 checklist, 0043 passi onboarding, hub Checklist, schermata app, passo emulatore
+verification_state: PASS            # ci-ok verde della PR #134 su 975a69b (anche android-build con emulatore)
+changed_files: [docs/m05/G-M05_Report_Gate.md, docs/m05/README.md, HANDOFF.md]
+last_verified_commit: 975a69b
 checks:
-  executed: ["W-VEH-001: revisione DEC-26 (0 bloccanti, 3 maggiori, 3 minori: corretti o dichiarati in DEC-83)", "equipaggi e continuita: /code-review medium, 5 rilievi corretti", "locale con PostgreSQL 16: migrazione 0041, occupazioni (anche conferme concorrenti e serializzazione con trasferimenti e fermi), assegnazione, equipaggi, continuita, prodotto unico, inventario isolamento, tenant AST, architettura PASS", "harness 118, Vitest 288, tsc PASS; i tre file Vitest instabili 4 giri su 4 verdi con la CPU occupata"]
-  not_run: [ci-ok dell'ultimo commit, suite backend completa in locale (solo in CI), Android]
-  failed: ["primo giro CI della PR #132: backend-checks rosso su TV-CFG-006 (colonna source_plan_revision_id con termine vietato): colonna tolta, arriva in M06"]
+  executed: ["W-REQ-005: revisione DEC-26 (1 bloccante: test delle migrazioni 0042/0043 aggiunti; mancanze sempre visibili, istante del controllo dal database, extra passato non rimovibile, origine manuale coerente: corretti)", "hub e app: revisione del codice (1 rilievo: esiti del giorno vecchio, corretto)", "ci-ok verde sulla PR #134 (suite backend completa, Playwright, Vitest, emulatore Android)"]
+  not_run: ["UA-04 completa (visite in M06)", "telefono fisico (TBD-23)", "L13/UA-12 col titolare (fine M06)"]
+  failed: ["primo giro CI della PR #134: test_migrazione_0037 si aspettava ancora la versione 0041, corretto", "android-build: EMISSINGSIGNATUREKEY su un giro, passato al giro successivo"]
 blocking_tbd: []
-open_decisions: ["Motivi e limiti provvisori (fermo veicoli, 'non attivo' operatori, sforamenti, import) da confermare in blocco col titolare", "Codici di non fattibilita D14 (DEC-80) e nuovi codici provvisori di DEC-84 da confermare in blocco (TBD-05)", "D16 15 minuti provvisori (TBD-14); tolleranza della continuita ricorrente CON-04 ancora da decidere (nessun valore nel codice)", "Tutti i CA di M05 legati alle visite parziali fino a M06, da riportare nel report G-M05", "M06: FK di route_block_id e colonna della revisione di origine delle occupazioni con un nome ammesso da TV-CFG-006; alert quando un fermo o un trasferimento nasce dopo un'occupazione confermata", "Rettifica per aggiunta degli sforamenti (M08)", "Pulizia periodica delle anteprime di import abbandonate (TBD-11/12)"]
-residui_harness: ["Nei thread cloud hook e permission di .claude/settings.json non girano: perimetro come regola scritta piu CI", "backend-checks: limite 25 minuti (DEC-71); con l'ondata 5 il job dura circa 23 minuti, da tenere d'occhio", "android-build: npm audit signatures puo fallire 3 volte di fila con EMISSINGSIGNATUREKEY (DEC-68); un rilancio dei job falliti basta", "compose-integration: l'avvio dei container puo fallire (exit 255) per cause esterne; un rilancio dei job falliti basta", "frontend-checks: i test Vitest instabili per tempi (sessioniDispositivi, gestione, operatori) sono stati corretti con la issue #133; se ne compare un altro, stesso rimedio (aspettare la fine dei caricamenti, mai alzare i timeout)", "test locali: PostgreSQL usa e getta come utente postgres, avviato con -o \"-p 5433 -k /tmp -c listen_addresses=localhost\", HCM_PG_ADMIN_DSN=postgresql://postgres@localhost:5433/postgres; venv con python3.12; mai due pytest in parallelo", "Playwright locale: HCM_CHROMIUM=/opt/pw-browsers/chromium", "test_tenant_ast: l'origine di transazione_async deve essere un nome semplice (es. sessione = sede.sessione)", "TV-CFG-006 (test_prodotto_unico): nessun nome di tabella, colonna o vincolo con termini come plan, module, feature; controllarlo prima di copiare nomi da HCM-07"]
+open_decisions: ["Firma di G-M05 da parte del titolare (report in docs/m05/G-M05_Report_Gate.md)", "Valori provvisori da confermare in blocco: motivi operatori e veicoli, D14, D16 15 minuti, finestre checklist 60/30/7 giorni (DEC-85), limiti Excel", "Tolleranza della continuita ricorrente CON-04 ancora senza valore", "CA di M05 legati alle visite parziali fino a M06; avviso in tempo reale e offline della checklist in M08", "M06: FK di route_block_id, colonna della revisione di origine delle occupazioni con nome ammesso da TV-CFG-006, alert su fermi o trasferimenti dopo un'occupazione confermata, extra della checklist dalle visite (SC-03-27)", "Rettifica per aggiunta degli sforamenti (M08)", "Pulizia periodica delle anteprime di import abbandonate (TBD-11/12)"]
+residui_harness: ["Nei thread cloud hook e permission di .claude/settings.json non girano: perimetro come regola scritta piu CI", "backend-checks: limite 25 minuti (DEC-71); con l'ondata 6 il job dura circa 23 minuti e 20 secondi: al prossimo aumento serve una decisione (dividere il job o alzare il limite)", "android-build: npm audit signatures puo fallire 3 volte di fila con EMISSINGSIGNATUREKEY (DEC-68); un rilancio basta", "compose-integration: l'avvio dei container puo fallire (exit 255) per cause esterne; un rilancio basta", "Una nuova migrazione cambia la versione di testa: aggiornare TUTTI i test che la confrontano (grep di '\"00NN\"' in backend/tests, anche test_migrazione_0025/0026/0037)", "test locali: PostgreSQL usa e getta come utente postgres sulla porta 5433, HCM_PG_ADMIN_DSN=postgresql://postgres@localhost:5433/postgres; venv con python3.12; mai due pytest in parallelo", "Playwright locale: npm run build prima, poi HCM_CHROMIUM=/opt/pw-browsers/chromium npx playwright test", "TV-CFG-006 (test_prodotto_unico): le rotte GET senza parametri rispondono 200/422 anche a D e A, mai 403; nessun nome con plan, module, feature"]
 deadlines: []
 uso:
   modello: claude-opus-5-5
-  sessioni: 1 (thread «Sviluppare M05 ondata 5», 17/12, con una pausa per limite d'uso)
-  run_ci: non misurati
-  limite_raggiunto: si, una volta (ripresa dopo il ripristino)
+  sessioni: 1 (thread «Sviluppare M05 ondata 6 e gate», 17/12, con un riassunto del contesto)
+  run_ci: 4 (2 annullati da push successivi)
+  limite_raggiunto: no
   token: non misurati
-next_action: "1) Se la PR #132 non e unita: unirla con ci-ok verde (python3 scripts/hcm_merge_pr.py 132). 2) Ondata 6 di M05 in un THREAD NUOVO: W-REQ-005 (checklist attrezzature, D18 con la consigliata: rotte M/checklists e schermata minima Expo con prova su emulatore), poi i passi operatori, veicoli e turni dell'onboarding e la verifica delle risorse (D19 con la consigliata), logo e nome su emulatore Android (residuo n.7), UA-04 in integrazione e report G-M05 (la firma resta del titolare). Leggere HANDOFF, DECISIONI, docs/m05/README.md e la DoR."
+next_action: "1) Se la PR del report G-M05 non e unita: unirla con ci-ok verde (python3 scripts/hcm_merge_pr.py <n>). 2) Attendere la firma del titolare su G-M05 (docs/m05/G-M05_Report_Gate.md §6): alla firma registrarla in §6 con data e parole del titolare. 3) Solo dopo la firma: DoR di M06 (visite e pianificazione) in un THREAD NUOVO, leggendo HANDOFF, DECISIONI, il report G-M05 §4 e HCM-15 §M06."
 ```
 
 ## Stato M01
