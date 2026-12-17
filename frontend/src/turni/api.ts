@@ -1,0 +1,51 @@
+// Chiamate della pagina «Turni» (W-STA-005, HCM-09 UI-RES-04). Tipi solo dal contratto OpenAPI. Il server e
+// autoritativo: normalizza i segmenti, decide se il turno e ammesso e conserva lo storico delle revisioni.
+import type { components } from "@hcm/api-types";
+import type { Client } from "../api/client";
+import { elencoOperatori, prova, type Esito, type Operatore } from "../operatori/api";
+
+export type Turno = components["schemas"]["Turno"];
+export type SegmentoIngresso = components["schemas"]["SegmentoIngresso"];
+export type TipoSegmento = SegmentoIngresso["kind"];
+
+const sede = (tenantId: string, siteId: string) => ({ tenant_id: tenantId, site_id: siteId });
+
+/** Turni correnti della sede nei giorni [da, a] (date locali AAAA-MM-GG, estremi compresi). */
+export const elencoTurni = (client: Client, tenantId: string, siteId: string, da: string, a: string, segnale?: AbortSignal) =>
+  prova<components["schemas"]["ElencoTurni"]>(() =>
+    client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts", {
+      params: { path: sede(tenantId, siteId), query: { from: da, to: a } },
+      ...(segnale ? { signal: segnale } : {}),
+    }),
+  );
+
+export const creaTurno = (client: Client, tenantId: string, siteId: string, operatorId: string, giorno: string, segmenti: SegmentoIngresso[]) =>
+  prova<Turno>(() =>
+    client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts", {
+      params: { path: sede(tenantId, siteId) },
+      body: { operator_id: operatorId, service_date: giorno, segments: segmenti },
+    }),
+  );
+
+/** Nuova revisione che sostituisce `id` (lista vuota = nessun turno quel giorno). */
+export const modificaTurno = (client: Client, tenantId: string, siteId: string, id: string, segmenti: SegmentoIngresso[]) =>
+  prova<Turno>(() =>
+    client.PATCH("/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts/{shift_id}", {
+      params: { path: { ...sede(tenantId, siteId), shift_id: id } },
+      body: { segments: segmenti },
+    }),
+  );
+
+/** Operatori attivi della sede (tutte le pagine, al piu 500): sono le righe del calendario. */
+export async function operatoriSede(client: Client, tenantId: string, siteId: string, segnale?: AbortSignal): Promise<Esito<Operatore[]>> {
+  const tutti: Operatore[] = [];
+  let cursore: string | undefined;
+  for (let i = 0; i < 10; i += 1) {
+    const e = await elencoOperatori(client, tenantId, siteId, { stato: "attivo", cursore }, segnale);
+    if (e.tipo !== "ok") return e;
+    tutti.push(...e.dati.items);
+    if (!e.dati.next) break;
+    cursore = e.dati.next;
+  }
+  return { tipo: "ok", dati: tutti };
+}
