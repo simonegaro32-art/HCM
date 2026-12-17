@@ -2738,6 +2738,8 @@ export interface components {
             equipment_type_id: string;
             /** Label */
             label: string;
+            /** Type Active */
+            type_active: boolean;
         };
         /** DotazionePubblica */
         DotazionePubblica: {
@@ -3672,10 +3674,7 @@ export interface components {
              * Format: uuid
              */
             effective_site_id: string;
-            /**
-             * Equipment
-             * @default []
-             */
+            /** Equipment */
             equipment: components["schemas"]["DotazioneAssegnata"][];
             /** Events */
             events: components["schemas"]["EventoOperatore"][];
@@ -3693,10 +3692,7 @@ export interface components {
              * Format: uuid
              */
             main_site_id: string;
-            /**
-             * Missing Equipment
-             * @default []
-             */
+            /** Missing Equipment */
             missing_equipment: components["schemas"]["DotazioneMancante"][];
             /** Qualifications */
             qualifications: components["schemas"]["QualificaAssegnata"][];
@@ -3729,10 +3725,7 @@ export interface components {
              * Format: uuid
              */
             effective_site_id: string;
-            /**
-             * Equipment
-             * @default []
-             */
+            /** Equipment */
             equipment: components["schemas"]["DotazioneAssegnata"][];
             /** First Name */
             first_name: string;
@@ -3748,10 +3741,7 @@ export interface components {
              * Format: uuid
              */
             main_site_id: string;
-            /**
-             * Missing Equipment
-             * @default []
-             */
+            /** Missing Equipment */
             missing_equipment: components["schemas"]["DotazioneMancante"][];
             /** Qualifications */
             qualifications: components["schemas"]["QualificaAssegnata"][];

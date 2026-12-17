@@ -20,3 +20,18 @@ piano:
   - "GET S/operators?service_id=: per ogni operatore missing_equipment = tipi richiesti dalla revisione corrente della prestazione e non posseduti; nessun filtro; funzione pura dotazioni_mancanti"
   - "hub UI-RES-09 (parte M05): dotazione standard nel dettaglio dell'operatore, avviso «Dotazione mancante» nella ricerca per prestazione"
 ```
+
+## W-VEH-006 — evidenze e residui (parte server)
+
+- Migrazione `0035_dotazioni_operatori`: `operator_equipment` come `operator_qualification` (RLS ENABLE+FORCE, FK composte, privilegi a colonne senza DELETE, trigger: tipo attivo all'inserimento e solo chiusura, una sola associazione aperta per tipo), `operator_event` con azione `dotazioni_aggiornate`, downgrade fail closed. Cataloghi: un tipo usato da un operatore conta in `used_by_operators`.
+- `PUT S/operators/{id}/equipment` (If-Match, idempotente, 422 `dotazione_non_disponibile`); `equipment` nel dettaglio e nell'elenco; `missing_equipment` con `service_id` (alla data `on`), solo segnalazione; `type_active` marca un tipo richiesto ma disattivato. Funzione pura `idoneita.dotazioni_mancanti`.
+- Locale: migrazioni 0009-0035, integrità, inventario, permessi, OpenAPI, architettura 360 PASS (3 SKIPPED broker = NOT_RUN); operatori, dotazioni, idoneità, cataloghi, trasferimenti 100 PASS; dopo la revisione 35 PASS sui file toccati. `ruff`, `mypy`, `tsc` puliti. CI: NOT_RUN fino a `ci-ok`.
+
+### Revisione DEC-26 (domain-architect, 2026-12-17)
+
+Esito OK, nessun bloccante.
+1. (maggiore) CA-VEH-006-01 provato solo in parte: la **segnalazione** nella ricerca per prestazione è provata; il **controllo all'assegnazione** di una visita non esiste ancora (M06). Stato: CA-VEH-006-01 e TV-VEH-006 **parziali**, la parte assegnazione resta NOT_RUN e passa al pacchetto di M06 che assegna gli operatori alle visite (scelta dell'agente con delega del titolare, da riportare nel report G-M05).
+2. (minore) `equipment` e `missing_equipment` opzionali nel contratto: **corretto**, ora obbligatori.
+3. (minore) Tipo disattivato ancora richiesto: **corretto** con la strada a) di BR-EQP-003, resta segnalato con `type_active: false` (prova aggiunta).
+4. (minore) `equipment` è oggi, `missing_equipment` alla data `on`: **documentato** nel contratto.
+5. (minore) Conversioni 23505/23P01 → 409 e 23514 del trigger → 422 non provate via API: **residuo**, come per le qualifiche di W-STA-001; difficili da provocare senza iniezione di guasti.

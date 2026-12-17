@@ -273,6 +273,14 @@ def test_ca_veh_006_01_missing_equipment_e_solo_segnalazione_nessun_filtro(amb: 
         c.commit()
     for giorno, atteso in (("2030-01-07", ["BORSA"]), ("2030-01-09", ["BORSA"]), ("2030-01-10", [])):
         assert mancanti(elenco(amb, az, h, az.s1, service_id=p_borsa, on=giorno), futuro) == atteso
+    # tipo disattivato ma ancora richiesto: la mancanza resta segnalata, marcata come non assegnabile
+    r = amb.client.patch(amb.t(az, "equipment-types", ecg), headers={**h, **se(1)}, json={"active": False})
+    assert r.status_code == 200
+    e = elenco(amb, az, h, az.s1, service_id=p_due)
+    assert {m["code"]: m["type_active"] for m in e[senza]["missing_equipment"]} == {
+        "BORSA": True,
+        "ECG": False,
+    }
     # nessun dato di inventario: nessuna quantita, serie, magazzino o veicolo nello schema ne nelle risposte
     r = amb.client.get(amb.s(az, az.s1, "operators", con), headers=h).json()
     assert set(r["equipment"][0]) == {"equipment_type_id", "code", "label", "valid_from"}

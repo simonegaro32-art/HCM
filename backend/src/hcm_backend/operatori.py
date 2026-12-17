@@ -250,6 +250,9 @@ class DotazioneMancante(BaseModel):
     equipment_type_id: uuid.UUID
     code: str
     label: str
+    # tipo disattivato nel catalogo ma ancora richiesto dalla revisione corrente: la mancanza resta segnalata
+    # (BR-EQP-003, mai rappresentarla come disponibile) e non si sana assegnandolo (il PUT lo rifiuta)
+    type_active: bool
 
 
 class OperatorePubblico(BaseModel):
@@ -263,10 +266,11 @@ class OperatorePubblico(BaseModel):
     driving_eligible: bool
     account_id: uuid.UUID | None
     qualifications: list[QualificaAssegnata]
-    # W-VEH-006: dotazioni standard aperte; `missing_equipment` solo con `service_id` nell'elenco (altrimenti
-    # sempre vuoto): segnalazione, mai esclusione
-    equipment: list[DotazioneAssegnata] = []
-    missing_equipment: list[DotazioneMancante] = []
+    # W-VEH-006: dotazioni standard aperte OGGI (giorno della sede); `missing_equipment` solo con `service_id`
+    # nell'elenco, valutate alla data `on` (con `on` diverso da oggi un tipo può comparire in entrambe);
+    # sempre presenti, vuote senza `service_id`: segnalazione, mai esclusione
+    equipment: list[DotazioneAssegnata]
+    missing_equipment: list[DotazioneMancante]
     version: int
     # W-STA-002: sede effettiva ADESSO (la destinazione durante un'assegnazione) e marcatura rispetto alla
     # sede da cui si guarda: `out` = trasferito fuori da questa sede (e la principale), `in` = di un'altra
@@ -409,7 +413,7 @@ _DOTAZIONI_ALLA_DATA = text(
     "WHERE tenant_id = :t AND operator_id = ANY(:ids) AND equipment_type_id = ANY(:tipi)"
 ).bindparams(bindparam("ids", type_=_UUIDS), bindparam("tipi", type_=_UUIDS))
 _DOTAZIONI_RICHIESTE = text(
-    "SELECT DISTINCT t.id, t.code, t.label FROM service_catalog s "
+    "SELECT DISTINCT t.id, t.code, t.label, t.active FROM service_catalog s "
     "JOIN service_equipment_requirement e ON e.tenant_id = s.tenant_id "
     "AND e.service_revision_id = s.current_revision_id "
     "JOIN equipment_type t ON t.tenant_id = e.tenant_id AND t.id = e.equipment_type_id "
@@ -578,7 +582,9 @@ async def _mancanti(
     """Per operatore, i tipi richiesti dalla revisione corrente della prestazione e non posseduti al giorno.
     Solo segnalazione (`idoneita.dotazioni_mancanti`): non filtra nessuno."""
     richieste = {
-        r[0]: DotazioneMancante(equipment_type_id=r[0], code=str(r[1]), label=str(r[2]))
+        r[0]: DotazioneMancante(
+            equipment_type_id=r[0], code=str(r[1]), label=str(r[2]), type_active=bool(r[3])
+        )
         for r in await conn.execute(_DOTAZIONI_RICHIESTE, {"t": tenant, "sid": prestazione})
     }
     if not richieste or not ids:

@@ -1453,12 +1453,17 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "type_active": {
+            "title": "Type Active",
+            "type": "boolean"
           }
         },
         "required": [
           "equipment_type_id",
           "code",
-          "label"
+          "label",
+          "type_active"
         ],
         "title": "DotazioneMancante",
         "type": "object"
@@ -3875,7 +3880,6 @@
             "type": "string"
           },
           "equipment": {
-            "default": [],
             "items": {
               "$ref": "#/components/schemas/DotazioneAssegnata"
             },
@@ -3908,7 +3912,6 @@
             "type": "string"
           },
           "missing_equipment": {
-            "default": [],
             "items": {
               "$ref": "#/components/schemas/DotazioneMancante"
             },
@@ -3973,6 +3976,8 @@
           "driving_eligible",
           "account_id",
           "qualifications",
+          "equipment",
+          "missing_equipment",
           "version",
           "effective_site_id",
           "events"
@@ -4008,7 +4013,6 @@
             "type": "string"
           },
           "equipment": {
-            "default": [],
             "items": {
               "$ref": "#/components/schemas/DotazioneAssegnata"
             },
@@ -4034,7 +4038,6 @@
             "type": "string"
           },
           "missing_equipment": {
-            "default": [],
             "items": {
               "$ref": "#/components/schemas/DotazioneMancante"
             },
@@ -4099,6 +4102,8 @@
           "driving_eligible",
           "account_id",
           "qualifications",
+          "equipment",
+          "missing_equipment",
           "version",
           "effective_site_id"
         ],
