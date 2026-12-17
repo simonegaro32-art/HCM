@@ -369,7 +369,7 @@ async function scegliSedeAlfa(page: Page) {
 test("trasferimenti: chiede una persona all'altra sede nell'ora locale, poi accetta una richiesta per figura scegliendo la persona", async ({ page }) => {
   const api = simulaApi(page, { sedi: [sedeA, sedeB], autenticato: true });
   const INF = "a0000000-0000-4000-8000-000000000001";
-  api.operatori.push({ id: "d0000000-0000-4000-8000-000000000001", code: "OP-001", first_name: "Giulia", last_name: "Bianchi", main_site_id: sedeA.id, status: "attivo", status_reason_code: null, driving_eligible: true, account_id: null, qualifications: [{ qualification_id: INF, code: "INF", label: "Infermiere", valid_from: "2026-12-01" }], version: 1 });
+  api.operatori.push({ id: "d0000000-0000-4000-8000-000000000001", code: "OP-001", first_name: "Giulia", last_name: "Bianchi", main_site_id: sedeA.id, status: "attivo", status_reason_code: null, driving_eligible: true, account_id: null, qualifications: [{ qualification_id: INF, code: "INF", label: "Infermiere", valid_from: "2026-12-01" }], equipment: [], missing_equipment: [], version: 1 });
   // richiesta in arrivo per figura (la sede Beta chiede un Infermiere alla sede Alfa)
   api.richieste.push({ id: "a1000000-0000-4000-8000-000000000900", origin_site_id: sedeA.id, destination_site_id: sedeB.id, operator_id: null, qualification_id: INF, starts_at: "2026-12-21T07:00:00Z", ends_at: "2026-12-28T17:00:00Z", state: "in_attesa", requested_at: "2026-12-11T10:00:00Z", requested_by: "22222222-2222-4222-8222-222222222222", decided_at: null, decided_by: null, assignment_id: null, version: 3 });
   await api.pronto;
