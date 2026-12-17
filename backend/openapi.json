@@ -1952,6 +1952,22 @@
         "title": "ElencoSessioniAccount",
         "type": "object"
       },
+      "ElencoSforamenti": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Sforamento"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ElencoSforamenti",
+        "type": "object"
+      },
       "ElencoTurni": {
         "properties": {
           "items": {
@@ -4291,6 +4307,47 @@
           }
         },
         "title": "NuovoRientro",
+        "type": "object"
+      },
+      "NuovoSforamento": {
+        "additionalProperties": false,
+        "properties": {
+          "client_event_id": {
+            "description": "Id generato da chi invia: rende l'invio idempotente",
+            "format": "uuid",
+            "title": "Client Event Id",
+            "type": "string"
+          },
+          "ended_at": {
+            "description": "Istante reale di fine del lavoro",
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "prestazione_prolungata",
+              "traffico",
+              "imprevisto",
+              "altro"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "service_date": {
+            "description": "Giorno di servizio (data locale della sede)",
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_date",
+          "ended_at",
+          "reason",
+          "client_event_id"
+        ],
+        "title": "NuovoSforamento",
         "type": "object"
       },
       "NuovoTurno": {
@@ -6912,6 +6969,128 @@
           "challenge_expires_at"
         ],
         "title": "SfidaPubblica",
+        "type": "object"
+      },
+      "Sforamento": {
+        "properties": {
+          "client_event_id": {
+            "format": "uuid",
+            "title": "Client Event Id",
+            "type": "string"
+          },
+          "conflict": {
+            "enum": [
+              "oltre_turno",
+              "nessun_turno"
+            ],
+            "title": "Conflict",
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "overrun_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overrun Minutes"
+          },
+          "planned_end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fine prevista del segmento di lavoro superato",
+            "title": "Planned End"
+          },
+          "reason": {
+            "enum": [
+              "prestazione_prolungata",
+              "traffico",
+              "imprevisto",
+              "altro"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded_by": {
+            "format": "uuid",
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "reported_at": {
+            "format": "date-time",
+            "title": "Reported At",
+            "type": "string"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Revisione del turno in vigore alla registrazione",
+            "title": "Shift Id"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          },
+          "source": {
+            "const": "hub",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "operator_id",
+          "site_id",
+          "service_date",
+          "ended_at",
+          "reported_at",
+          "source",
+          "recorded_by",
+          "reason",
+          "client_event_id",
+          "shift_id",
+          "planned_end",
+          "overrun_minutes",
+          "conflict"
+        ],
+        "title": "Sforamento",
         "type": "object"
       },
       "SostituisciDeleghe": {
@@ -20272,6 +20451,290 @@
           }
         },
         "summary": "Operatori Dotazioni Sostituisci",
+        "tags": [
+          "operatori"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/overruns": {
+      "get": {
+        "description": "Ultimi sforamenti reali dell'operatore registrati nella sede (al piu 50), dal piu recente.",
+        "operationId": "operatori_sforamento_elenco",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operator_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operator Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElencoSforamenti"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'operatore",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Operatori Sforamento Elenco",
+        "tags": [
+          "operatori"
+        ]
+      },
+      "post": {
+        "description": "Registra uno sforamento reale: il lavoro e finito a `ended_at` (fino a 72 ore fa). Il tempo\neffettivo si salva cosi com'e; il conflitto col turno in vigore (`oltre_turno` con i minuti, o\n`nessun_turno`) si fotografa nella riga. Nessun turno o visita viene modificato. Fine dentro il\nturno: 422 `entro_il_turno`. Stesso `client_event_id`: stesso esito (dati diversi: 409\n`evento_duplicato`).",
+        "operationId": "operatori_sforamento_registra",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operator_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Operator Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NuovoSforamento"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sforamento"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Versione dell'operatore",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Operatori Sforamento Registra",
         "tags": [
           "operatori"
         ]

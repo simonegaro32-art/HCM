@@ -67,6 +67,7 @@ from hcm_backend import (
     sedi,
     sessioni,
     sessioni_altrui,
+    sforamenti,
     sicurezza,
     storico,
     titolo_offline,
@@ -151,6 +152,8 @@ AZIONI_AUDIT = {
     "operatori_qualifiche_sostituisci": operatori.A_QUALIFICHE,
     "operatori_dotazioni_sostituisci": operatori.A_DOTAZIONI,
     "operatori_account_collega": operatori.A_ACCOUNT_COLLEGA,
+    "operatori_sforamento_elenco": sforamenti.A_ELENCO,
+    "operatori_sforamento_registra": sforamenti.A_REGISTRA,
     "trasferimenti_assegnazioni_elenco": trasferimenti.A_ASSEGNAZIONI_ELENCO,
     "trasferimenti_assegnazione_crea": trasferimenti.A_ASSEGNAZIONE_CREA,
     "trasferimenti_assegnazione_termina": trasferimenti.A_ASSEGNAZIONE_TERMINA,
@@ -326,6 +329,9 @@ def create_app(
     )
     servizio_import_turni = (
         turni_import.ServizioImportTurni(servizio_turni) if servizio_turni is not None else None
+    )
+    servizio_sforamenti = (
+        sforamenti.ServizioSforamenti(servizio_turni) if servizio_turni is not None else None
     )
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
@@ -1947,6 +1953,53 @@ def create_app(
             esito = await servizio.collega_account(conn, attore, sede.site_id, operator_id, dati, versione)
         con_etag_numero(response, esito.operator.version)
         return esito
+
+    # --- Sforamenti reali (W-STA-006, DEC-81). Rotte `S`: guardia di sede, PER-029 sulla sede, scritture con
+    # `verifica_in` nella propria transazione. ---
+
+    def sforamenti_o_503() -> sforamenti.ServizioSforamenti:
+        if servizio_sforamenti is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_sforamenti
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/overruns",
+        response_model=sforamenti.ElencoSforamenti,
+        tags=["operatori"],
+        operation_id="operatori_sforamento_elenco",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def operatori_sforamento_elenco(
+        operator_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> sforamenti.ElencoSforamenti:
+        """Ultimi sforamenti reali dell'operatore registrati nella sede (al piu 50), dal piu recente."""
+        servizio = sforamenti_o_503()
+        async with servizio.scrittura(sede.sessione, sforamenti.A_ELENCO) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())
+            return await servizio.elenco(conn, attore, sede.site_id, operator_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/overruns",
+        response_model=sforamenti.Sforamento,
+        status_code=status.HTTP_201_CREATED,
+        tags=["operatori"],
+        operation_id="operatori_sforamento_registra",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def operatori_sforamento_registra(
+        operator_id: uuid.UUID, dati: sforamenti.NuovoSforamento, sede: sedi.SedeAttiva = guardia_sede
+    ) -> sforamenti.Sforamento:
+        """Registra uno sforamento reale: il lavoro e finito a `ended_at` (fino a 72 ore fa). Il tempo
+        effettivo si salva cosi com'e; il conflitto col turno in vigore (`oltre_turno` con i minuti, o
+        `nessun_turno`) si fotografa nella riga. Nessun turno o visita viene modificato. Fine dentro il
+        turno: 422 `entro_il_turno`. Stesso `client_event_id`: stesso esito (dati diversi: 409
+        `evento_duplicato`)."""
+        servizio = sforamenti_o_503()
+        async with servizio.scrittura(sede.sessione, sforamenti.A_REGISTRA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            return await servizio.registra(conn, attore, sede.site_id, operator_id, dati)
 
     # --- Veicoli: anagrafica e calendario (W-VEH-002; HCM-08 r.122-124). Rotte `S`: guardia di sede,
     # permesso `operativo.risorse.gestire` (PER-031) sulla sede, scritture con `verifica_in` nella propria

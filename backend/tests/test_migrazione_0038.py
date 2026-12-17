@@ -85,7 +85,7 @@ def lotto(
 
 
 def test_schema_rls_force_policy_unica_e_privilegi_minimi(schema: str) -> None:
-    assert versione(schema) == "0039"
+    assert versione(schema) == "0040"
     with psycopg.connect(schema) as c:
         for tabella in TABELLE:
             assert c.execute(
@@ -249,7 +249,7 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
         c.commit()
     with pytest.raises(Exception, match="downgrade 0038 rifiutato"):
         migrate.run(schema, "downgrade", "0037")
-    assert versione(schema) == "0039"
+    assert versione(schema) == "0040"
     svuota_operatori_di_prova(schema)
     migrate.run(schema, "downgrade", "0037")
     assert versione(schema) == "0037"
@@ -264,4 +264,4 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
             "SELECT count(*) FROM pg_constraint WHERE conname = 'shift_revision_import_batch_fk'"
         ).fetchone() == (0,)
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0039"
+    assert versione(schema) == "0040"

@@ -1743,6 +1743,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/overruns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Operatori Sforamento Elenco
+         * @description Ultimi sforamenti reali dell'operatore registrati nella sede (al piu 50), dal piu recente.
+         */
+        get: operations["operatori_sforamento_elenco"];
+        put?: never;
+        /**
+         * Operatori Sforamento Registra
+         * @description Registra uno sforamento reale: il lavoro e finito a `ended_at` (fino a 72 ore fa). Il tempo
+         *     effettivo si salva cosi com'e; il conflitto col turno in vigore (`oltre_turno` con i minuti, o
+         *     `nessun_turno`) si fotografa nella riga. Nessun turno o visita viene modificato. Fine dentro il
+         *     turno: 422 `entro_il_turno`. Stesso `client_event_id`: stesso esito (dati diversi: 409
+         *     `evento_duplicato`).
+         */
+        post: operations["operatori_sforamento_registra"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/qualifications": {
         parameters: {
             query?: never;
@@ -3112,6 +3140,11 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** ElencoSforamenti */
+        ElencoSforamenti: {
+            /** Items */
+            items: components["schemas"]["Sforamento"][];
+        };
         /** ElencoTurni */
         ElencoTurni: {
             /** Items */
@@ -4042,6 +4075,32 @@ export interface components {
             preparation_minutes?: number | null;
             /** Returned At */
             returned_at?: string | null;
+        };
+        /** NuovoSforamento */
+        NuovoSforamento: {
+            /**
+             * Client Event Id
+             * Format: uuid
+             * @description Id generato da chi invia: rende l'invio idempotente
+             */
+            client_event_id: string;
+            /**
+             * Ended At
+             * Format: date-time
+             * @description Istante reale di fine del lavoro
+             */
+            ended_at: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "prestazione_prolungata" | "traffico" | "imprevisto" | "altro";
+            /**
+             * Service Date
+             * Format: date
+             * @description Giorno di servizio (data locale della sede)
+             */
+            service_date: string;
         };
         /**
          * NuovoTurno
@@ -5176,6 +5235,76 @@ export interface components {
              * @constant
              */
             status: "totp_required";
+        };
+        /** Sforamento */
+        Sforamento: {
+            /**
+             * Client Event Id
+             * Format: uuid
+             */
+            client_event_id: string;
+            /**
+             * Conflict
+             * @enum {string}
+             */
+            conflict: "oltre_turno" | "nessun_turno";
+            /**
+             * Ended At
+             * Format: date-time
+             */
+            ended_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /** Overrun Minutes */
+            overrun_minutes: number | null;
+            /**
+             * Planned End
+             * @description Fine prevista del segmento di lavoro superato
+             */
+            planned_end: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "prestazione_prolungata" | "traffico" | "imprevisto" | "altro";
+            /**
+             * Recorded By
+             * Format: uuid
+             */
+            recorded_by: string;
+            /**
+             * Reported At
+             * Format: date-time
+             */
+            reported_at: string;
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /**
+             * Shift Id
+             * @description Revisione del turno in vigore alla registrazione
+             */
+            shift_id: string | null;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /**
+             * Source
+             * @constant
+             */
+            source: "hub";
         };
         /** SostituisciDeleghe */
         SostituisciDeleghe: {
@@ -13378,6 +13507,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    operatori_sforamento_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                operator_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione dell'operatore */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoSforamenti"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    operatori_sforamento_registra: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                operator_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NuovoSforamento"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Versione dell'operatore */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sforamento"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */
