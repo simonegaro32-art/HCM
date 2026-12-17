@@ -9,7 +9,7 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | Milestone | M05 — Risorse (HCM-15 §M05, r.149-159; tabella r.413-437) |
 | Prerequisiti | G-M04 firmato il 2026-12-12 |
 | Avvio | 2026-12-12, DoR |
-| Decisioni del titolare | D0-D6 (DoR §4.1): consigliate applicate, scheda senza risposta; D3 sostituita da DEC-72 (richiesta e risposta); regole di dettaglio dei trasferimenti DEC-73; D7 = DEC-74 (targa facoltativa), D8 = DEC-75 (rientro: casella dell'Operatore, agenda solo come stima); D9-D13 = DEC-78/79; D14 = DEC-80 (codici di non fattibilità); D15 = DEC-81 (sforamenti dall'hub) |
+| Decisioni del titolare | D0-D6 (DoR §4.1): consigliate applicate, scheda senza risposta; D3 sostituita da DEC-72 (richiesta e risposta); regole di dettaglio dei trasferimenti DEC-73; D7 = DEC-74 (targa facoltativa), D8 = DEC-75 (rientro: casella dell'Operatore, agenda solo come stima); D9-D13 = DEC-78/79; D14 = DEC-80 (codici di non fattibilità); D15 = DEC-81 (sforamenti dall'hub); W-VEH-001 = DEC-83; D16 e D17 = DEC-84 |
 | Gate | G-M05 (ondata 6) |
 | Revisione baseline | 1.1 |
 
@@ -33,10 +33,10 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | 4 | W-STA-016 Fattibilità entro il turno | IMPLEMENTED (validatore puro, DEC-80; [pacchetto](pacchetti/W-STA-014.md)) | NOT_RUN fino a `ci-ok`; CA-STA-016-01 parziale (visite in M06) |
 | 4 | W-STA-006 Straordinari e sforamenti | IMPLEMENTED (server e hub, 0040, DEC-81; [pacchetto](pacchetti/W-STA-006.md)) | NOT_RUN fino a `ci-ok`; CA-STA-006-01 parziale (visite in M06) |
 | 4 | W-STA-011 Idoneità per qualifica | IMPLEMENTED (regola pura, DEC-82; [pacchetto](pacchetti/W-STA-011.md)) | NOT_RUN fino a `ci-ok`; CA-STA-011-01 parziale (conferma vera in M06) |
-| 5 | W-VEH-001 Assegnazione automatica dei veicoli | NOT_STARTED | NOT_RUN |
-| 5 | W-VEH-003 Equipaggi dinamici | NOT_STARTED | NOT_RUN |
-| 5 | W-VEH-004 Stabilità del veicolo nel turno | NOT_STARTED | NOT_RUN |
-| 5 | W-STA-008 Continuità operatore-paziente | NOT_STARTED | NOT_RUN |
+| 5 | W-VEH-001 Assegnazione automatica dei veicoli | IMPLEMENTED (0041 occupazioni, proposta pura, DEC-83; [pacchetto](pacchetti/W-VEH-001.md)) | NOT_RUN fino a `ci-ok`; CA-VEH-001-01 parziale (conferma delle visite in M06) |
+| 5 | W-VEH-003 Equipaggi dinamici | IMPLEMENTED (regola pura, D16 provvisoria, DEC-84; [pacchetto](pacchetti/W-VEH-003.md)) | NOT_RUN fino a `ci-ok`; CA-VEH-003-01 parziale (blocchi veri in M06) |
+| 5 | W-VEH-004 Stabilità del veicolo nel turno | IMPLEMENTED (regola pura con W-VEH-003, DEC-84; [pacchetto](pacchetti/W-VEH-003.md)) | NOT_RUN fino a `ci-ok`; CA-VEH-004-01 parziale (approvazione vera in M06) |
+| 5 | W-STA-008 Continuità operatore-paziente | IMPLEMENTED (regola di confronto pura, D17, DEC-84; [pacchetto](pacchetti/W-STA-008.md)) | NOT_RUN fino a `ci-ok`; CA-STA-008-01 parziale (uso nel motore in M06) |
 | 6 | W-REQ-005 Checklist attrezzature (+ passi risorse dell'onboarding, Android, G-M05) | NOT_STARTED | NOT_RUN |
 
 ## Come aggiungere un record

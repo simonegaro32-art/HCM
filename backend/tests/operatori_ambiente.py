@@ -30,6 +30,9 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
         turni = bool(conn.execute("SELECT to_regclass('shift_revision')").fetchone()[0])  # type: ignore[index]
         importazioni = bool(conn.execute("SELECT to_regclass('shift_import_batch')").fetchone()[0])  # type: ignore[index]
         sforamenti = bool(conn.execute("SELECT to_regclass('operator_operational_event')").fetchone()[0])  # type: ignore[index]
+        occupazioni = bool(conn.execute("SELECT to_regclass('operator_commitment')").fetchone()[0])  # type: ignore[index]
+        if occupazioni:  # W-VEH-001 (0041): nessun DELETE
+            conn.execute("ALTER TABLE operator_commitment DISABLE TRIGGER operator_commitment_invarianti")
         if sforamenti:  # W-STA-006 (0040): registro di sola aggiunta
             conn.execute(
                 "ALTER TABLE operator_operational_event DISABLE TRIGGER operator_operational_event_invarianti"
@@ -49,6 +52,8 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
             conn.execute("ALTER TABLE shift_import_batch DISABLE TRIGGER shift_import_batch_no_delete")
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            if occupazioni:
+                conn.execute("DELETE FROM operator_commitment")
             if sforamenti:
                 conn.execute("DELETE FROM operator_operational_event")
             if turni:
@@ -71,6 +76,8 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
             conn.execute("DELETE FROM operator_qualification")
             conn.execute("DELETE FROM operator")
         conn.execute("ALTER TABLE account ENABLE TRIGGER account_operator_invarianti")
+        if occupazioni:
+            conn.execute("ALTER TABLE operator_commitment ENABLE TRIGGER operator_commitment_invarianti")
         if sforamenti:
             conn.execute(
                 "ALTER TABLE operator_operational_event ENABLE TRIGGER operator_operational_event_invarianti"

@@ -23,19 +23,26 @@ def svuota_veicoli_di_prova(owner_dsn: str) -> None:
         if not conn.execute("SELECT to_regclass('vehicle_event')").fetchone()[0]:  # type: ignore[index]
             return
         rientri = bool(conn.execute("SELECT to_regclass('vehicle_operational_event')").fetchone()[0])  # type: ignore[index]
+        occupazioni = bool(conn.execute("SELECT to_regclass('vehicle_commitment')").fetchone()[0])  # type: ignore[index]
         conn.execute("ALTER TABLE vehicle_event DISABLE TRIGGER vehicle_event_no_change")
+        if occupazioni:  # 0041 (W-VEH-001): nessun DELETE
+            conn.execute("ALTER TABLE vehicle_commitment DISABLE TRIGGER vehicle_commitment_invarianti")
         if rientri:  # 0034 (W-VEH-007)
             conn.execute(
                 "ALTER TABLE vehicle_operational_event DISABLE TRIGGER vehicle_operational_event_invarianti"
             )
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            if occupazioni:
+                conn.execute("DELETE FROM vehicle_commitment")
             if rientri:
                 conn.execute("DELETE FROM vehicle_operational_event")
             conn.execute("DELETE FROM vehicle_event")
             conn.execute("DELETE FROM vehicle_unavailability")
             conn.execute("DELETE FROM vehicle")
         conn.execute("ALTER TABLE vehicle_event ENABLE TRIGGER vehicle_event_no_change")
+        if occupazioni:
+            conn.execute("ALTER TABLE vehicle_commitment ENABLE TRIGGER vehicle_commitment_invarianti")
         if rientri:
             conn.execute(
                 "ALTER TABLE vehicle_operational_event ENABLE TRIGGER vehicle_operational_event_invarianti"

@@ -30,7 +30,18 @@ function monta(opz: OpzioniOperatori = {}) {
 const clic = (n: string | RegExp) => fireEvent.click(screen.getByRole("button", { name: n }));
 const scrivi = (etichetta: string | RegExp, valore: string) => fireEvent.change(screen.getByLabelText(etichetta), { target: { value: valore } });
 const riga = async (testo: string) => within((await screen.findByText(testo)).closest("tr") as HTMLElement);
-const aperto = async (nome: RegExp) => { fireEvent.click(await screen.findByRole("button", { name: nome })); await screen.findByRole("heading", { name: /^Operatore / }); };
+const aperto = async (nome: RegExp) => {
+  fireEvent.click(await screen.findByRole("button", { name: nome }));
+  await screen.findByRole("heading", { name: /^Operatore / });
+  // Il dettaglio compare prima dei cataloghi: si aspetta la fine dei caricamenti (test stabili sotto carico).
+  await waitFor(() => expect(screen.queryByText(/^Caricamento dei tipi di dotazione…$/)).toBeNull());
+};
+/** Spunta una casella e aspetta che il pulsante di salvataggio si accenda, poi salva. */
+const spuntaESalva = async (casella: RegExp, pulsante: string) => {
+  fireEvent.click(screen.getByLabelText(casella));
+  await waitFor(() => expect((screen.getByRole("button", { name: pulsante }) as HTMLButtonElement).disabled).toBe(false));
+  clic(pulsante);
+};
 const ultimaChiamata = (s: ReturnType<typeof monta>, metodo: string) => s.chiamate.filter((c) => c.metodo === metodo).at(-1)!;
 
 // --- Elenco (UI-RES-01) ---
@@ -238,24 +249,21 @@ test("dotazione standard: tipi aperti con data, disattivati non offerti, sostitu
 test("dotazione standard: tipo non più disponibile (422) con messaggio chiaro; 412 ricarica i dati", async () => {
   monta({ forza: { [`PUT ${base}/${ID1}/equipment`]: () => json(422, { type: "x", title: "x", status: 422, code: "validazione", correlation_id: "c", field_errors: [{ field: "equipment_type_ids", code: "tipo_dotazione_non_disponibile" }] }) } });
   await aperto(/^Apri Bianchi Giulia/);
-  fireEvent.click(screen.getByLabelText(/Ossimetro/));
-  clic("Salva dotazione");
+  await spuntaESalva(/Ossimetro/, "Salva dotazione");
   expect((await screen.findByRole("alert")).textContent).toBe("Errore: I tipi di dotazione scelti non sono validi o sono stati disattivati. Ricarica la pagina e riprova.");
 });
 
 test("dotazione standard: codice reale del server (422 dotazione_non_disponibile) e 409 che ricarica il dettaglio", async () => {
   const a = monta({ forza: { [`PUT ${base}/${ID1}/equipment`]: () => problema(422, "dotazione_non_disponibile") } });
   await aperto(/^Apri Bianchi Giulia/);
-  fireEvent.click(screen.getByLabelText(/Ossimetro/));
-  clic("Salva dotazione");
+  await spuntaESalva(/Ossimetro/, "Salva dotazione");
   expect((await screen.findByRole("alert")).textContent).toContain("Un tipo di dotazione scelto non è più disponibile");
   expect(a.chiamate.some((c) => c.metodo === "PUT")).toBe(true);
   cleanup();
   const b = monta({ forza: { [`PUT ${base}/${ID1}/equipment`]: () => problema(409, "stato_cambiato") } });
   await aperto(/^Apri Bianchi Giulia/);
   const letture = b.chiamate.filter((c) => c.metodo === "GET" && c.percorso === `${base}/${ID1}`).length;
-  fireEvent.click(screen.getByLabelText(/Ossimetro/));
-  clic("Salva dotazione");
+  await spuntaESalva(/Ossimetro/, "Salva dotazione");
   expect((await screen.findByRole("alert")).textContent).toContain("Lo stato dell'operatore è cambiato");
   await waitFor(() => expect(b.chiamate.filter((c) => c.metodo === "GET" && c.percorso === `${base}/${ID1}`).length).toBeGreaterThan(letture));
 });
@@ -264,8 +272,7 @@ test("dotazione standard: 412 dal server dicono di controllare i dati ricaricati
   const s = monta();
   await aperto(/^Apri Bianchi Giulia/);
   s.stato.versioneCambiata = true;
-  fireEvent.click(screen.getByLabelText(/Ossimetro/));
-  clic("Salva dotazione");
+  await spuntaESalva(/Ossimetro/, "Salva dotazione");
   expect((await screen.findByRole("alert")).textContent).toContain("modificato da un'altra persona");
 });
 
