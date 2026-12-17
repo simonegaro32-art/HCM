@@ -1787,6 +1787,22 @@
         "title": "ElencoRichieste",
         "type": "object"
       },
+      "ElencoRientri": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Rientro"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "ElencoRientri",
+        "type": "object"
+      },
       "ElencoSedi": {
         "properties": {
           "items": {
@@ -2761,7 +2777,8 @@
               "stato_cambiato",
               "indisponibilita_registrata",
               "indisponibilita_terminata",
-              "indisponibilita_annullata"
+              "indisponibilita_annullata",
+              "rientro_registrato"
             ],
             "title": "Action",
             "type": "string"
@@ -2964,7 +2981,10 @@
             "type": "string"
           },
           "source": {
-            "const": "manuale",
+            "enum": [
+              "manuale",
+              "rientro"
+            ],
             "title": "Source",
             "type": "string"
           },
@@ -3574,6 +3594,39 @@
           "reason_code"
         ],
         "title": "NuovoBloccoLegale",
+        "type": "object"
+      },
+      "NuovoRientro": {
+        "additionalProperties": false,
+        "description": "Corpo (facoltativo) di `POST S/vehicles/{id}/returns`.",
+        "properties": {
+          "preparation_minutes": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preparation Minutes"
+          },
+          "returned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned At"
+          }
+        },
+        "title": "NuovoRientro",
         "type": "object"
       },
       "Onboarding": {
@@ -5604,6 +5657,65 @@
           "unsynced_risk_acknowledged"
         ],
         "title": "RichiestaWipeDispositivo",
+        "type": "object"
+      },
+      "Rientro": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "preparation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Indisponibilita"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preparation_minutes": {
+            "title": "Preparation Minutes",
+            "type": "integer"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "format": "uuid",
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "returned_at": {
+            "format": "date-time",
+            "title": "Returned At",
+            "type": "string"
+          },
+          "source": {
+            "const": "hub",
+            "title": "Source",
+            "type": "string"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "vehicle_id",
+          "returned_at",
+          "recorded_at",
+          "source",
+          "recorded_by",
+          "preparation_minutes"
+        ],
+        "title": "Rientro",
         "type": "object"
       },
       "RilascioBloccoLegale": {
@@ -21445,6 +21557,281 @@
           }
         },
         "summary": "Veicoli Modifica",
+        "tags": [
+          "veicoli"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/returns": {
+      "get": {
+        "description": "Ultimi rientri registrati del veicolo (al piu 50), dal piu recente, con la preparazione nata.",
+        "operationId": "veicoli_rientro_elenco",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ElencoRientri"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Veicoli Rientro Elenco",
+        "tags": [
+          "veicoli"
+        ]
+      },
+      "post": {
+        "description": "Registra il rientro reale del mezzo in sede (adesso o fino a 24 ore fa). Preparazione assente = il\nparametro della sede (DEC-63): se finisce dopo adesso il mezzo resta indisponibile fino alla sua fine.\nNessun If-Match: il fatto reale non aspetta.",
+        "operationId": "veicoli_rientro_registra",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/NuovoRientro"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Dati"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rientro"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Veicoli Rientro Registra",
         "tags": [
           "veicoli"
         ]

@@ -1,4 +1,4 @@
-// Server finto dei veicoli (W-VEH-002): risponde come il contratto OpenAPI (If-Match = version, 412/428, 409, 422, 403,
+// Server finto dei veicoli (W-VEH-002, rientri W-VEH-007): risponde come il contratto OpenAPI (If-Match = version, 412/428, 409, 422, 403,
 // 404) e registra le chiamate. Dati sintetici, nessuna rete.
 import { vi } from "vitest";
 import { json, problema, sedeA, TENANT } from "./servitore";
@@ -9,7 +9,7 @@ export const V2 = "e0000000-0000-4000-8000-000000000002";
 export const F1 = "f0000000-0000-4000-8000-000000000001";
 const ATTORE = "22222222-2222-4222-8222-222222222222";
 
-interface Fermo { id: string; vehicle_id: string; reason_code: string; source: "manuale"; starts_at: string; ends_at: string | null; state: string; ended_early: boolean; created_by: string; created_at: string }
+interface Fermo { id: string; vehicle_id: string; reason_code: string; source: "manuale" | "rientro"; starts_at: string; ends_at: string | null; state: string; ended_early: boolean; created_by: string; created_at: string }
 interface Mezzo { id: string; code: string; plate: string | null; site_id: string; status: "attivo" | "non_attivo"; version: number }
 
 export interface OpzioniVeicoli {
@@ -27,6 +27,7 @@ export function creaServitoreVeicoli(opz: OpzioniVeicoli = {}) {
   const fermi: Fermo[] = opz.vuoto ? [] : [
     { id: F1, vehicle_id: V1, reason_code: "manutenzione", source: "manuale", starts_at: "2026-12-15T07:00:00Z", ends_at: "2026-12-15T11:00:00Z", state: "programmata", ended_early: false, created_by: ATTORE, created_at: ADESSO },
   ];
+  const rientri: { id: string; vehicle_id: string; returned_at: string; recorded_at: string; source: "hub"; recorded_by: string; preparation_minutes: number; preparation: Fermo | null }[] = [];
   const chiamate: { metodo: string; percorso: string; ifMatch: string | null; corpo?: Record<string, unknown>; query: string }[] = [];
   const attivi = (v: Mezzo) => fermi.filter((f) => f.vehicle_id === v.id && f.state !== "annullata");
   const tocca = (f: Fermo, da: number, a: number) => Date.parse(f.starts_at) < a && (f.ends_at === null || da < Date.parse(f.ends_at));
@@ -74,7 +75,7 @@ export function creaServitoreVeicoli(opz: OpzioniVeicoli = {}) {
       veicoli.push(nuovo);
       return json(201, dettaglio(nuovo));
     }
-    const m = /^\/vehicles\/([^/]+)(\/unavailability(?:\/([^/]+)\/end)?)?$/.exec(percorso.slice(base.length - "/vehicles".length));
+    const m = /^\/vehicles\/([^/]+)(\/unavailability(?:\/([^/]+)\/end)?|\/returns)?$/.exec(percorso.slice(base.length - "/vehicles".length));
     const v = m ? veicoli.find((x) => x.id === m[1]) : undefined;
     if (!m || !v) return problema(404, "veicolo_non_disponibile");
     if (r.method === "GET" && !m[2]) return json(200, dettaglio(v));
@@ -91,6 +92,22 @@ export function creaServitoreVeicoli(opz: OpzioniVeicoli = {}) {
       if (c.status) v.status = c.status;
       v.version += 1;
       return json(200, dettaglio(v));
+    }
+    if (m[2] === "/returns" && r.method === "GET") return json(200, { items: rientri.filter((x) => x.vehicle_id === v.id).slice().reverse() });
+    if (m[2] === "/returns" && r.method === "POST") {
+      const c = (corpo ?? {}) as { returned_at?: string; preparation_minutes?: number };
+      const quando = c.returned_at ? Date.parse(c.returned_at) : adesso;
+      if (quando > adesso + 300_000 || quando < adesso - 86_400_000) return json(422, { type: "urn:hcm:errore:richiesta_non_valida", title: "Richiesta non valida", status: 422, code: "richiesta_non_valida", field_errors: [{ field: "returned_at", code: "rientro_non_valido" }] });
+      const minuti = c.preparation_minutes ?? 15; // parametro della sede nel server finto
+      n += 1;
+      let prep: Fermo | null = null;
+      if (minuti > 0 && quando + minuti * 60_000 > adesso) {
+        prep = { id: `f0000000-0000-4000-8000-0000000002${n}0`, vehicle_id: v.id, reason_code: "preparazione", source: "rientro", starts_at: new Date(Math.max(quando, adesso)).toISOString(), ends_at: new Date(quando + minuti * 60_000).toISOString(), state: "in_corso", ended_early: false, created_by: ATTORE, created_at: ADESSO };
+        fermi.push(prep);
+      }
+      const nuovo = { id: `a0000000-0000-4000-8000-0000000002${n}0`, vehicle_id: v.id, returned_at: new Date(quando).toISOString(), recorded_at: ADESSO, source: "hub" as const, recorded_by: ATTORE, preparation_minutes: minuti, preparation: prep };
+      rientri.push(nuovo);
+      return json(201, nuovo);
     }
     if (r.method === "POST" && m[2] === "/unavailability") {
       const c = corpo as { reason_code: string; starts_at?: string; ends_at?: string };
@@ -112,5 +129,5 @@ export function creaServitoreVeicoli(opz: OpzioniVeicoli = {}) {
     return problema(404, "non_trovato");
   });
 
-  return { fetchFinto, chiamate, veicoli, fermi };
+  return { fetchFinto, chiamate, veicoli, fermi, rientri };
 }

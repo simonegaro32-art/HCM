@@ -9,6 +9,7 @@ export type VeicoloDettaglio = components["schemas"]["VeicoloDettaglio"];
 export type Indisponibilita = components["schemas"]["Indisponibilita"];
 export type EventoVeicolo = components["schemas"]["EventoVeicolo"];
 export type Motivo = Indisponibilita["reason_code"];
+export type Rientro = components["schemas"]["Rientro"];
 export type StatoVeicolo = Veicolo["status"];
 
 const sede = (tenantId: string, siteId: string) => ({ tenant_id: tenantId, site_id: siteId });
@@ -63,5 +64,22 @@ export const terminaFermo = (client: Client, tenantId: string, siteId: string, i
     client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability/{unavailability_id}/end", {
       params: { path: { ...sede(tenantId, siteId), vehicle_id: id, unavailability_id: fermo } },
       body: fine ? { ends_at: fine } : {},
+    }),
+  );
+
+// Rientro del mezzo in sede (W-VEH-007, DEC-75): registrato dall'Amministrativo fino all'app (M08), poi come riserva.
+export const leggiRientri = (client: Client, tenantId: string, siteId: string, id: string, segnale?: AbortSignal) =>
+  prova<components["schemas"]["ElencoRientri"]>(() =>
+    client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/returns", {
+      params: { path: { ...sede(tenantId, siteId), vehicle_id: id } },
+      ...(segnale ? { signal: segnale } : {}),
+    }),
+  );
+
+export const registraRientro = (client: Client, tenantId: string, siteId: string, id: string, corpo: { returned_at?: string; preparation_minutes?: number }) =>
+  prova<Rientro>(() =>
+    client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/returns", {
+      params: { path: { ...sede(tenantId, siteId), vehicle_id: id } },
+      body: corpo,
     }),
   );

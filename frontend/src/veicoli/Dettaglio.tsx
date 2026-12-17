@@ -1,10 +1,12 @@
 // Dettaglio di un veicolo (UI-RES-06/07): targa (facoltativa, DEC-74) e stato con If-Match; fermi in corso e programmati
 // con motivo e orari nel fuso della sede; registrazione immediata di un fermo (il fatto reale non aspetta: nessuna
 // conferma delle visite qui, impatti e scenari arrivano con W-VEH-008); fine anticipata e annullamento; storico.
+// Rientro in sede (W-VEH-007, DEC-75): lo registra una persona, mai dedotto da un orario stimato; la preparazione
+// facoltativa (vuota = parametro della sede) diventa un fermo «Preparazione» fino alla sua fine.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Messaggio, Selezione } from "../componenti/moduli";
 import { daOraLocale, quandoSede } from "../trasferimenti/ora";
-import { leggiVeicolo, modificaVeicolo, registraFermo, terminaFermo, type EventoVeicolo, type Indisponibilita, type Motivo, type VeicoloDettaglio } from "./api";
+import { leggiRientri, leggiVeicolo, modificaVeicolo, registraFermo, registraRientro, terminaFermo, type EventoVeicolo, type Indisponibilita, type Motivo, type Rientro, type VeicoloDettaglio } from "./api";
 import type { Esito } from "../operatori/api";
 import type { ContestoVeicoli } from "./contesto";
 import { AIUTO_TARGA, MOTIVI, STATO_FERMO, testoMotivo, testoStato, TESTO_RETE } from "./testi";
@@ -16,7 +18,10 @@ const AZIONI: Record<EventoVeicolo["action"], string> = {
   indisponibilita_registrata: "Fermo registrato",
   indisponibilita_terminata: "Fermo chiuso o accorciato",
   indisponibilita_annullata: "Fermo annullato",
+  rientro_registrato: "Rientro in sede registrato",
 };
+
+const MINUTI = /^(\d|[1-5]\d|60)$/;
 
 export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: ContestoVeicoli; id: string; suTorna(): void; suCambiato(): void }) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
@@ -31,6 +36,10 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
   const [inizio, setInizio] = useState("");
   const [fine, setFine] = useState("");
   const [nuoveFini, setNuoveFini] = useState<Record<string, string>>({});
+  const [rientri, setRientri] = useState<Rientro[]>([]);
+  const [rientriErrore, setRientriErrore] = useState<string | null>(null);
+  const [rientratoAlle, setRientratoAlle] = useState("");
+  const [preparazione, setPreparazione] = useState("");
   const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
   useEffect(() => { viva.current = true; return () => { viva.current = false; }; }, []);
@@ -38,10 +47,17 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
   useEffect(() => { if (caricato) titolo.current?.focus(); }, [caricato]); // il focus va sul dettaglio appena aperto
 
   const ricarica = useCallback(async (segnale?: AbortSignal) => {
-    const e = await leggiVeicolo(client, tenantId, siteId, id, segnale);
+    const [e, r] = await Promise.all([leggiVeicolo(client, tenantId, siteId, id, segnale), leggiRientri(client, tenantId, siteId, id, segnale)]);
     if (!viva.current || segnale?.aborted) return;
     if (e.tipo === "ok") {
       setV(e.dati);
+      if (r.tipo === "ok") {
+        setRientri(r.dati.items);
+        setRientriErrore(null);
+      } else {
+        setRientri([]);
+        setRientriErrore(r.tipo === "rete" ? TESTO_RETE("La lettura dei rientri") : fallimento(r, "La lettura dei rientri"));
+      }
       setTarga(e.dati.plate ?? "");
       setCaricamento("ok");
     } else {
@@ -120,6 +136,23 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
     if (ok) setNuoveFini((n) => ({ ...n, [f.id]: "" }));
   }
 
+  async function rientra(ev: FormEvent) {
+    ev.preventDefault();
+    const quando = rientratoAlle ? daOraLocale(rientratoAlle, fuso) : undefined;
+    if (quando && quando.tipo === "errore") return setErrore("Errore: l'ora scelta non esiste nel fuso della sede (cambio dell'ora legale). Scegli un'altra ora.");
+    const minuti = preparazione.trim();
+    if (minuti && !MINUTI.test(minuti)) return setErrore("Errore: la preparazione va da 0 a 60 minuti.");
+    const ok = await scrivi(
+      "La registrazione del rientro",
+      () => registraRientro(client, tenantId, siteId, id, { ...(quando?.tipo === "ok" ? { returned_at: quando.iso } : {}), ...(minuti ? { preparation_minutes: Number(minuti) } : {}) }),
+      (dati: Rientro) =>
+        dati.preparation?.ends_at
+          ? `rientro registrato; il veicolo è in preparazione fino a ${quandoSede(dati.preparation.ends_at, fuso)}`
+          : "rientro registrato; il veicolo è subito utilizzabile",
+    );
+    if (ok) { setRientratoAlle(""); setPreparazione(""); }
+  }
+
   if (caricamento === "carico") return <p role="status">Caricamento del veicolo…</p>;
   if (!v) {
     return (
@@ -176,6 +209,22 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
         <div className="azioni"><button type="submit" className="primaria" disabled={invio}>{invio ? "Invio in corso…" : "Registra fermo"}</button></div>
       </form>
 
+      <form className="modulo" onSubmit={(ev) => void rientra(ev)} aria-labelledby={`${uid}-rientro`}>
+        <h4 id={`${uid}-rientro`}>Registra il rientro in sede</h4>
+        <p>Usalo quando il veicolo è davvero tornato in sede: il rientro non si deduce mai dall'orario previsto. Più avanti lo segnerà l'operatore dall'app.</p>
+        <div className="campo">
+          <label htmlFor={`${uid}-rientrato`}>Ora del rientro (facoltativa)</label>
+          <input id={`${uid}-rientrato`} type="datetime-local" value={rientratoAlle} aria-describedby={`${uid}-rientrato-aiuto`} onChange={(ev) => setRientratoAlle(ev.target.value)} />
+          <p id={`${uid}-rientrato-aiuto`} className="aiuto">Se vuota vale adesso. Al più 24 ore fa, mai nel futuro.</p>
+        </div>
+        <div className="campo">
+          <label htmlFor={`${uid}-prep`}>Preparazione in minuti (facoltativa)</label>
+          <input id={`${uid}-prep`} type="text" inputMode="numeric" maxLength={2} value={preparazione} aria-describedby={`${uid}-prep-aiuto`} onChange={(ev) => setPreparazione(ev.target.value)} />
+          <p id={`${uid}-prep-aiuto`} className="aiuto">Da 0 a 60. Se vuota vale il valore della sede (pagina Parametri). Durante la preparazione il veicolo non si usa.</p>
+        </div>
+        <div className="azioni"><button type="submit" disabled={invio}>{invio ? "Invio in corso…" : "Registra rientro"}</button></div>
+      </form>
+
       <h4>Fermi in corso e programmati</h4>
       {fermi.length === 0 ? (
         <p>Nessun fermo in corso o programmato.</p>
@@ -186,7 +235,7 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
           <tbody>
             {fermi.map((f) => (
               <tr key={f.id}>
-                <th scope="row">{testoMotivo(f.reason_code)}</th>
+                <th scope="row">{testoMotivo(f.reason_code)}{f.source === "rientro" ? " (dopo il rientro)" : ""}</th>
                 <td>{quandoSede(f.starts_at, fuso)}</td>
                 <td>{f.ends_at ? quandoSede(f.ends_at, fuso) : "Non nota"}{f.ended_early ? " (anticipata)" : ""}</td>
                 <td>{STATO_FERMO[f.state] ?? f.state}</td>
@@ -199,6 +248,27 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
                   <button type="button" disabled={invio} aria-describedby={`${uid}-f-${f.id}`} onClick={() => void termina(f, true)}>Anticipa la fine</button>
                   <span id={`${uid}-f-${f.id}`} hidden>Fermo per {testoMotivo(f.reason_code)} dal {quandoSede(f.starts_at, fuso)}</span>
                 </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <h4>Ultimi rientri</h4>
+      {rientriErrore ? (
+        <p role="alert">{rientriErrore}</p>
+      ) : rientri.length === 0 ? (
+        <p>Nessun rientro registrato.</p>
+      ) : (
+        <table>
+          <caption>Rientri in sede del veicolo {v.code}, dal più recente. Orari nel fuso della sede.</caption>
+          <thead><tr><th scope="col">Rientro</th><th scope="col">Registrato</th><th scope="col">Preparazione</th></tr></thead>
+          <tbody>
+            {rientri.map((r) => (
+              <tr key={r.id}>
+                <th scope="row">{quandoSede(r.returned_at, fuso)}</th>
+                <td>{quandoSede(r.recorded_at, fuso)}</td>
+                <td>{r.preparation_minutes === 0 ? "Nessuna" : `${r.preparation_minutes} minuti`}</td>
               </tr>
             ))}
           </tbody>

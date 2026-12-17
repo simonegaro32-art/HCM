@@ -1,5 +1,6 @@
 // Pagina «Veicoli» (W-VEH-002, HCM-09 UI-RES-06/07): elenco con calendario settimanale dei fermi nel fuso della sede,
-// targa facoltativa (DEC-74), dettaglio con fermi, registrazione, chiusura e annullamento, 403/409/412.
+// targa facoltativa (DEC-74), dettaglio con fermi, registrazione, chiusura e annullamento, 403/409/412; rientro in sede
+// con preparazione (W-VEH-007, DEC-75).
 // Fetch finto, orologio fisso (solo Date), nessuna rete, dati sintetici.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -166,4 +167,42 @@ test("rete assente e fermo gia concluso (409): messaggi chiari, nessun «fatto»
   s.fetchFinto.mockRejectedValueOnce(new TypeError("rete"));
   clic("Registra fermo");
   expect(await screen.findByText(/server non raggiungibile/)).toBeTruthy();
+});
+
+test("rientro in sede: preparazione dal parametro della sede, poi senza preparazione, ora non valida", async () => {
+  const s = monta();
+  fireEvent.click(await screen.findByRole("button", { name: "Apri MEZZO-1" }));
+  await screen.findByRole("heading", { name: "Veicolo MEZZO-1" });
+  expect(screen.getByText("Nessun rientro registrato.")).toBeTruthy();
+  clic("Registra rientro");
+  // preparazione vuota = parametro della sede (15 nel server finto): fermo «Preparazione» fino alle 10:15 di Roma
+  expect(await screen.findByText(/Fatto: rientro registrato; il veicolo è in preparazione fino a .*10:15/)).toBeTruthy();
+  expect(ultima(s, "POST").corpo).toEqual({});
+  await waitFor(() => fermo("Preparazione (dopo il rientro)"));
+  expect(screen.getByText("15 minuti")).toBeTruthy();
+  // preparazione 0 indicata: subito utilizzabile
+  scrivi("Preparazione in minuti (facoltativa)", "0");
+  clic("Registra rientro");
+  expect(await screen.findByText("Fatto: rientro registrato; il veicolo è subito utilizzabile.")).toBeTruthy();
+  expect(ultima(s, "POST").corpo).toEqual({ preparation_minutes: 0 });
+  // minuti fuori intervallo: nessuna chiamata
+  const prima = s.chiamate.length;
+  scrivi("Preparazione in minuti (facoltativa)", "75");
+  clic("Registra rientro");
+  expect(await screen.findByText("Errore: la preparazione va da 0 a 60 minuti.")).toBeTruthy();
+  expect(s.chiamate.length).toBe(prima);
+  // ora nel futuro: il server rifiuta, messaggio chiaro, nessun «fatto»
+  scrivi("Preparazione in minuti (facoltativa)", "");
+  scrivi("Ora del rientro (facoltativa)", "2026-12-14T12:00");
+  clic("Registra rientro");
+  expect(await screen.findByText("Errore: L'ora del rientro non è valida: non può essere nel futuro né più di 24 ore fa.")).toBeTruthy();
+  expect(Date.parse(String(ultima(s, "POST").corpo?.["returned_at"]))).toBe(Date.parse("2026-12-14T11:00:00Z")); // 12:00 a Roma
+});
+
+test("lettura dei rientri non riuscita: avviso, mai «Nessun rientro registrato»", async () => {
+  monta({ forza: { [`GET ${base}/${V1}/returns`]: () => problema(503, "servizio_non_disponibile") } });
+  fireEvent.click(await screen.findByRole("button", { name: "Apri MEZZO-1" }));
+  await screen.findByRole("heading", { name: "Veicolo MEZZO-1" });
+  expect(await screen.findByText(/La lettura dei rientri/)).toBeTruthy();
+  expect(screen.queryByText("Nessun rientro registrato.")).toBeNull();
 });
