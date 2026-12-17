@@ -1,11 +1,11 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-17 (Roma), fine dell'ondata 6 di M05 e report G-M05 pronto per la firma.
+Ultimo aggiornamento: 2026-12-17 (Roma), fine dell'ondata 6 di M05 e G-M05 firmato dal titolare (PASS con residui, 22:57 Roma).
 Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…86). Record di M05: `docs/m05/README.md`; report di gate: `docs/m05/G-M05_Report_Gate.md`.
 
 ```yaml
-work_key: M05-gate   # ondata 6 (W-REQ-005, passi risorse dell'onboarding, Android) CHIUSA; G-M05 da firmare
+work_key: M05-gate   # ondata 6 CHIUSA; G-M05 FIRMATO il 2026-12-17, M05 chiusa
 milestone: M05
 baseline_commit: ded4fd7        # main dopo PR #134
 branch: claude/project-thread-zwx6jv
@@ -21,7 +21,7 @@ checks:
   not_run: ["UA-04 completa (visite in M06)", "telefono fisico (TBD-23)", "L13/UA-12 col titolare (fine M06)"]
   failed: ["primo giro CI della PR #134: test_migrazione_0037 si aspettava ancora la versione 0041, corretto", "android-build: EMISSINGSIGNATUREKEY su un giro, passato al giro successivo"]
 blocking_tbd: []
-open_decisions: ["Firma di G-M05 da parte del titolare (report in docs/m05/G-M05_Report_Gate.md)", "Valori provvisori da confermare in blocco: motivi operatori e veicoli, D14, D16 15 minuti, finestre checklist 60/30/7 giorni (DEC-85), limiti Excel", "Tolleranza della continuita ricorrente CON-04 ancora senza valore", "CA di M05 legati alle visite parziali fino a M06; avviso in tempo reale e offline della checklist in M08", "M06: FK di route_block_id, colonna della revisione di origine delle occupazioni con nome ammesso da TV-CFG-006, alert su fermi o trasferimenti dopo un'occupazione confermata, extra della checklist dalle visite (SC-03-27)", "Rettifica per aggiunta degli sforamenti (M08)", "Pulizia periodica delle anteprime di import abbandonate (TBD-11/12)"]
+open_decisions: ["Valori provvisori da confermare in blocco: motivi operatori e veicoli, D14, D16 15 minuti, finestre checklist 60/30/7 giorni (DEC-85), limiti Excel", "Tolleranza della continuita ricorrente CON-04 ancora senza valore", "CA di M05 legati alle visite parziali fino a M06; avviso in tempo reale e offline della checklist in M08", "M06: FK di route_block_id, colonna della revisione di origine delle occupazioni con nome ammesso da TV-CFG-006, alert su fermi o trasferimenti dopo un'occupazione confermata, extra della checklist dalle visite (SC-03-27)", "Rettifica per aggiunta degli sforamenti (M08)", "Pulizia periodica delle anteprime di import abbandonate (TBD-11/12)"]
 residui_harness: ["Nei thread cloud hook e permission di .claude/settings.json non girano: perimetro come regola scritta piu CI", "backend-checks: limite 25 minuti (DEC-71); con l'ondata 6 il job dura circa 23 minuti e 20 secondi: al prossimo aumento serve una decisione (dividere il job o alzare il limite)", "android-build: npm audit signatures puo fallire 3 volte di fila con EMISSINGSIGNATUREKEY (DEC-68); un rilancio basta", "compose-integration: l'avvio dei container puo fallire (exit 255) per cause esterne; un rilancio basta", "Una nuova migrazione cambia la versione di testa: aggiornare TUTTI i test che la confrontano (grep di '\"00NN\"' in backend/tests, anche test_migrazione_0025/0026/0037)", "test locali: PostgreSQL usa e getta come utente postgres sulla porta 5433, HCM_PG_ADMIN_DSN=postgresql://postgres@localhost:5433/postgres; venv con python3.12; mai due pytest in parallelo", "Playwright locale: npm run build prima, poi HCM_CHROMIUM=/opt/pw-browsers/chromium npx playwright test", "TV-CFG-006 (test_prodotto_unico): le rotte GET senza parametri rispondono 200/422 anche a D e A, mai 403; nessun nome con plan, module, feature"]
 deadlines: []
 uso:
@@ -30,7 +30,7 @@ uso:
   run_ci: 4 (2 annullati da push successivi)
   limite_raggiunto: no
   token: non misurati
-next_action: "1) Se la PR del report G-M05 non e unita: unirla con ci-ok verde (python3 scripts/hcm_merge_pr.py <n>). 2) Attendere la firma del titolare su G-M05 (docs/m05/G-M05_Report_Gate.md §6): alla firma registrarla in §6 con data e parole del titolare. 3) Solo dopo la firma: DoR di M06 (visite e pianificazione) in un THREAD NUOVO, leggendo HANDOFF, DECISIONI, il report G-M05 §4 e HCM-15 §M06."
+next_action: "1) Se la PR del report G-M05 (#135) non e unita: unirla con ci-ok verde (python3 scripts/hcm_merge_pr.py 135). 2) M06 (visite e pianificazione): DoR in un THREAD NUOVO, leggendo HANDOFF, DECISIONI, il report G-M05 §4 (residui) e HCM-15 §M06."
 ```
 
 ## Stato M01

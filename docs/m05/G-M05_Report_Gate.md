@@ -2,7 +2,7 @@
 
 Data 2026-12-17 (Roma). Milestone M05 "Risorse". Baseline 1.1 integra. Riferimenti: HCM-15 §M05 (r.149-159, tabella r.413-437), indice di milestone [README.md](README.md), record per pacchetto in [pacchetti/](pacchetti/), DoR in [01_DoR_M05.md](01_DoR_M05.md). Decisioni del titolare in M05: DEC-72…86 (`docs/DECISIONI.md`).
 
-**Da firmare dal titolare.** Esito proposto: PASS con residui (§5).
+**Firmato dal titolare il 2026-12-17: PASS con residui.**
 
 ## 1. Pacchetti W (21 di 21)
 
@@ -78,4 +78,4 @@ Il passaggio di M05 **non** autorizza acquisti, servizi a pagamento, pubblicazio
 
 ## 6. Firma del titolare
 
-In attesa della firma del titolare.
+**G-M05 PASS con residui**, firmato dal titolare il 2026-12-17 alle 22:57 (Roma) con «Vai firmo» in risposta alla richiesta di firma nel thread di M05 ondata 6. M05 è chiusa; M06 (visite e pianificazione) può partire, un'ondata per thread. La firma non autorizza spese, staging, dati reali o pubblicazioni.

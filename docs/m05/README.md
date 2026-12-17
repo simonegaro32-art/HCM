@@ -10,7 +10,7 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | Prerequisiti | G-M04 firmato il 2026-12-12 |
 | Avvio | 2026-12-12, DoR |
 | Decisioni del titolare | D0-D6 (DoR §4.1): consigliate applicate, scheda senza risposta; D3 sostituita da DEC-72 (richiesta e risposta); regole di dettaglio dei trasferimenti DEC-73; D7 = DEC-74 (targa facoltativa), D8 = DEC-75 (rientro: casella dell'Operatore, agenda solo come stima); D9-D13 = DEC-78/79; D14 = DEC-80 (codici di non fattibilità); D15 = DEC-81 (sforamenti dall'hub); W-VEH-001 = DEC-83; D16 e D17 = DEC-84; D18 = DEC-85; D19 = DEC-86 |
-| Gate | G-M05: report pronto, [G-M05_Report_Gate.md](G-M05_Report_Gate.md), in attesa della firma del titolare |
+| Gate | G-M05 PASS con residui, firmato dal titolare il 2026-12-17 ([G-M05_Report_Gate.md](G-M05_Report_Gate.md)) |
 | Revisione baseline | 1.1 |
 
 ## Pacchetti
