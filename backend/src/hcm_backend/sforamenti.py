@@ -20,8 +20,10 @@ e turni» degli operatori):
   (BR-RES-004: mai annullamenti automatici ne alterazione dei dati reali). Il CONFLITTO si calcola sul turno
   in vigore nella sede e si fotografa nella riga (`sforamento`, regola pura): `oltre_turno` con la fine
   prevista del segmento di lavoro superato e i minuti di sforamento; `nessun_turno` se quel giorno
-  l'operatore non ha turno nella sede. Un fine lavoro che cade DENTRO un segmento di lavoro non e uno
-  sforamento: 422 `entro_il_turno` (si registrerebbe un'anomalia che non c'e). Motivo da elenco chiuso
+  l'operatore non ha turno nella sede. Un fine lavoro che cade DENTRO un segmento di lavoro (422
+  `entro_il_turno`) o prima dell'inizio del turno (422 `prima_del_turno`) non e uno sforamento. Un fine
+  lavoro mentre l'operatore lavorava per un'altra sede (trasferimento nel giorno) non si attribuisce a
+  questa sede: 422 `fuori_dalla_sede`. Motivo da elenco chiuso
   provvisorio, nessuna nota libera (nessun dato clinico). `client_event_id` rende idempotente l'invio:
   lo stesso id con gli stessi dati restituisce il fatto gia registrato, con dati diversi 409
   `evento_duplicato`.
@@ -30,6 +32,11 @@ e turni» degli operatori):
 L'operatore deve lavorare per la sede nel giorno di servizio (sede principale fuori dai trasferimenti,
 destinazione durante un trasferimento, W-STA-002); altrimenti 404 uniforme `operatore_non_disponibile`.
 Un operatore oggi non attivo puo comunque avere uno sforamento di ieri.
+
+Limiti dichiarati (DEC-81): nessuna rettifica in M05 (registro di sola aggiunta; rettifica per aggiunta con
+l'app in M08); deduplica solo per `client_event_id` (due registrazioni dello stesso fine lavoro da due
+schede restano due fatti: deduplica e priorita dei conflitti restano a TBD-05). L'elenco mostra alla sede
+di destinazione anche gli sforamenti di trasferimenti passati.
 
 Avvisi: l'anomalia e la riga stessa (con `conflict`), mostrata nell'hub. Avvisi operativi in tempo reale e
 proposte di rimedio arrivano con le visite (M06) e l'app (M08).
@@ -70,6 +77,9 @@ M_OPERATORE = "operatore_non_disponibile"
 M_GIORNO = "giorno_non_ammesso"
 M_ISTANTE = "sforamento_non_valido"
 M_ENTRO = "entro_il_turno"
+M_PRIMA = "prima_del_turno"
+M_ALTRA_SEDE = "fuori_dalla_sede"
+M_STATO = "stato_cambiato"
 M_DUPLICATO = "evento_duplicato"
 
 Motivo = Literal["prestazione_prolungata", "traffico", "imprevisto", "altro"]
@@ -94,17 +104,21 @@ class Esito:
     minuti: int | None = None
 
 
-def sforamento(segmenti: Iterable[Segmento], fine_effettiva: datetime) -> Esito | None:
-    """Regola pura: il conflitto di un fine lavoro reale col turno. None = il fine lavoro cade dentro un
-    segmento di lavoro o prima dell'inizio del turno: non e uno sforamento. Senza segmenti di lavoro
-    (nessun turno o giorno esplicitamente senza turno): `nessun_turno`. Altrimenti il segmento di lavoro
-    iniziato per ultimo prima del fine lavoro e quello superato: minuti arrotondati per eccesso."""
+def sforamento(segmenti: Iterable[Segmento], fine_effettiva: datetime) -> Esito | str:
+    """Regola pura: il conflitto di un fine lavoro reale col turno. Non e uno sforamento (codice fisso) un
+    fine lavoro dentro un segmento di lavoro (`entro_il_turno`) o prima dell'inizio del turno
+    (`prima_del_turno`). Senza segmenti di lavoro (nessun turno o giorno esplicitamente senza turno):
+    `nessun_turno`. Altrimenti il segmento di lavoro iniziato per ultimo prima del fine lavoro e quello
+    superato, anche se il fine lavoro cade in una pausa o nella lacuna di un turno spezzato (il lavoro e
+    continuato oltre la fine prevista di quel segmento): minuti arrotondati per eccesso."""
     lavori = sorted(s for s in segmenti if s.tipo == "lavoro")
     if not lavori:
         return Esito("nessun_turno")
     iniziati = [s for s in lavori if s.inizio < fine_effettiva]
-    if not iniziati or fine_effettiva <= iniziati[-1].fine:
-        return None
+    if not iniziati:
+        return M_PRIMA
+    if fine_effettiva <= iniziati[-1].fine:
+        return M_ENTRO
     superato = iniziati[-1]
     minuti = math.ceil((fine_effettiva - superato.fine).total_seconds() / 60)
     return Esito("oltre_turno", superato.fine, minuti)
@@ -242,12 +256,16 @@ class ServizioSforamenti:
         self._consentito(attore, sede)
         # stesso lock di turni, import e trasferimenti: il turno letto e quello in vigore
         await conn.execute(_BLOCCA, {"chiave": f"trasferimenti:{attore.tenant_id}:{sede}"})
+        # stesso invio gia registrato: stesso esito, anche oltre le finestre (app offline, M08)
+        gia = (await conn.execute(_PER_CLIENTE, {"t": attore.tenant_id, "cid": dati.client_event_id})).first()
+        if gia is not None:
+            return self._ripetuto(gia, sede, operatore, dati)
         fuso = await self.turni._fuso(conn, attore, sede)
         adesso = self.orologio()
         oggi = adesso.astimezone(fuso).date()
         giorno = dati.service_date
         if not oggi - timedelta(days=GIORNI_INDIETRO) <= giorno <= oggi:
-            raise account.RichiestaNonValida(M_GIORNO, operatore, {sede}, CH_OPERATORI, "service_date")
+            raise account.RichiestaNonValida(M_GIORNO, None, {sede}, CH_OPERATORI, "service_date")
         confini = confini_giorno(giorno, fuso)
         op = (await conn.execute(_OPERATORE, {"t": attore.tenant_id, "o": operatore})).one_or_none()
         effettivi: list[tuple[datetime, datetime]] = []
@@ -267,10 +285,9 @@ class ServizioSforamenti:
             or quando < adesso - RITARDO_MASSIMO
             or not confini[0] < quando <= confini[0] + DURATA_GIORNO
         ):
-            raise account.RichiestaNonValida(M_ISTANTE, operatore, {sede}, CH_OPERATORI, "ended_at")
-        gia = (await conn.execute(_PER_CLIENTE, {"t": attore.tenant_id, "cid": dati.client_event_id})).first()
-        if gia is not None:
-            return self._ripetuto(gia, sede, operatore, dati)
+            raise account.RichiestaNonValida(M_ISTANTE, None, {sede}, CH_OPERATORI, "ended_at")
+        if not any(da < quando <= a for da, a in effettivi):  # finito mentre lavorava per un'altra sede
+            raise account.RichiestaNonValida(M_ALTRA_SEDE, None, {sede}, CH_OPERATORI, "ended_at")
         turno: uuid.UUID | None = None
         segmenti: list[Segmento] = []
         for r in await conn.execute(_TURNO, {"t": attore.tenant_id, "o": operatore, "g": giorno, "s": sede}):
@@ -278,8 +295,8 @@ class ServizioSforamenti:
             if r[1] is not None:
                 segmenti.append(Segmento(r[2], r[3], r[1]))
         esito = sforamento(segmenti, quando)
-        if esito is None:
-            raise account.RichiestaNonValida(M_ENTRO, operatore, {sede}, CH_OPERATORI, "ended_at")
+        if isinstance(esito, str):  # entro il turno o prima del suo inizio: non e uno sforamento
+            raise account.RichiestaNonValida(esito, operatore, {sede}, CH_OPERATORI, "ended_at")
         try:
             async with conn.begin_nested():
                 riga = (
@@ -310,8 +327,8 @@ class ServizioSforamenti:
             gia = (
                 await conn.execute(_PER_CLIENTE, {"t": attore.tenant_id, "cid": dati.client_event_id})
             ).first()
-            if gia is None:
-                raise
+            if gia is None:  # stato cambiato fra lettura e scrittura: mai un 500 ne dettagli SQL
+                raise account.TransizioneNonValida(M_STATO, None, {sede}, CH_OPERATORI) from exc
             return self._ripetuto(gia, sede, operatore, dati)  # stesso invio in parallelo
         await self._audit(conn, attore, A_REGISTRA, riga[0], sede)
         return _pubblico(riga)

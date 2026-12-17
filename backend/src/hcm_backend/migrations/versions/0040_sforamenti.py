@@ -16,7 +16,11 @@ composte), DAT-019 (RLS fail closed).
   turno: `shift_revision_id` (il turno in vigore), `planned_end` (fine prevista del segmento di lavoro
   superato), `overrun_minutes` (> 0) e `conflict` = `oltre_turno`; senza turno del giorno nella sede
   `conflict` = `nessun_turno` e niente fine prevista ne minuti. Un CHECK tiene coerenti le colonne; il
-  trigger verifica che la revisione citata sia dello stesso operatore, giorno di servizio e sede.
+  trigger verifica che la revisione citata sia dello stesso operatore, giorno di servizio e sede, che per
+  `oltre_turno` la fine prevista sia la fine di un suo segmento di lavoro e i minuti valgano
+  ceil(occurred_at - planned_end), e che `nessun_turno` non citi un turno con segmenti di lavoro.
+- Nessuna rettifica in M05: un errore di registrazione resta (sola aggiunta, BR-RES-004). Una rettifica per
+  AGGIUNTA (nuovo tipo che rimanda all'originale) e residuo di M08 con l'app (DEC-81).
 - Idempotenza (HCM-07): `client_event_id` unico per azienda: lo stesso invio ripetuto non crea un secondo
   fatto.
 
@@ -105,6 +109,23 @@ def upgrade() -> None:
                 ) THEN
                     RAISE EXCEPTION '{TABELLA}: il turno citato deve essere dello stesso operatore, giorno '
                         'e sede' USING ERRCODE = '23514';
+                END IF;
+                IF NEW.conflict = 'oltre_turno' AND (NOT EXISTS (
+                    SELECT 1 FROM public.shift_segment g
+                    WHERE g.tenant_id = NEW.tenant_id AND g.shift_revision_id = NEW.shift_revision_id
+                      AND g.kind = 'lavoro' AND upper(g.period) = NEW.planned_end
+                ) OR NEW.overrun_minutes IS DISTINCT FROM
+                    ceil(extract(epoch FROM NEW.occurred_at - NEW.planned_end) / 60)::integer) THEN
+                    RAISE EXCEPTION '{TABELLA}: fine prevista e minuti da un segmento di lavoro '
+                        'del turno citato' USING ERRCODE = '23514';
+                END IF;
+                IF NEW.conflict = 'nessun_turno' AND NEW.shift_revision_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM public.shift_segment g
+                    WHERE g.tenant_id = NEW.tenant_id AND g.shift_revision_id = NEW.shift_revision_id
+                      AND g.kind = 'lavoro'
+                ) THEN
+                    RAISE EXCEPTION '{TABELLA}: nessun_turno con un turno che ha segmenti di lavoro'
+                        USING ERRCODE = '23514';
                 END IF;
                 RETURN NEW;
             END IF;

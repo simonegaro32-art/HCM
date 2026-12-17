@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -76,13 +77,35 @@ def _base(dsn: str) -> tuple[Azienda, uuid.UUID, uuid.UUID]:
     return az, attore, inserisci_operatore(dsn, az.id, az.s1, f"OP{uuid.uuid4().hex[:6]}")
 
 
-def turno(dsn: str, az: Azienda, operatore: uuid.UUID, attore: uuid.UUID) -> uuid.UUID:
+BASE = datetime.now(UTC).replace(microsecond=0)
+FINE_TURNO = BASE - timedelta(minutes=30)  # fine del segmento di lavoro: lo sforamento finisce a BASE
+
+
+def lit(momento: datetime) -> str:
+    return f"'{momento.isoformat()}'::timestamptz"
+
+
+def turno(
+    dsn: str,
+    az: Azienda,
+    operatore: uuid.UUID,
+    attore: uuid.UUID,
+    lavoro: bool = False,
+    giorno: str = "current_date",
+) -> uuid.UUID:
+    """Revisione corrente del giorno (con un segmento di lavoro che finisce a FINE_TURNO, se `lavoro`)."""
     with come(dsn, az.id) as c:
         riga: Any = c.execute(
             "INSERT INTO shift_revision (tenant_id, operator_id, site_id, service_date, revision_no, source_kind, created_by) "
-            "VALUES (%s, %s, %s, current_date, 1, 'manuale', %s) RETURNING id",
+            f"VALUES (%s, %s, %s, {giorno}, 1, 'manuale', %s) RETURNING id",
             (az.id, operatore, az.s1, attore),
         ).fetchone()
+        if lavoro:
+            c.execute(
+                "INSERT INTO shift_segment (tenant_id, shift_revision_id, period, kind) "
+                "VALUES (%s, %s, tstzrange(%s, %s, '[)'), 'lavoro')",
+                (az.id, riga[0], FINE_TURNO - timedelta(hours=2), FINE_TURNO),
+            )
         c.commit()
     return uuid.UUID(str(riga[0]))
 
@@ -93,7 +116,7 @@ def evento(
     operatore: uuid.UUID,
     attore: uuid.UUID,
     *,
-    quando: str = "now()",
+    quando: str = lit(BASE),
     rev: uuid.UUID | None = None,
     conflitto: str = "nessun_turno",
     prevista: str = "NULL",
@@ -163,12 +186,43 @@ def test_rls_cross_tenant_fk_composte_e_turno_dello_stesso_operatore(schema: str
     rev = turno(schema, az, secondo, attore)
     with pytest.raises(psycopg.errors.CheckViolation):
         evento(schema, az, operatore, attore, rev=rev)
-    # turno giusto, conflitto coerente: ammesso
-    rev = turno(schema, az, operatore, attore)
+    # turno dello stesso operatore ma di un altro giorno: rifiutato
+    ieri = turno(schema, az, operatore, attore, lavoro=True, giorno="current_date - 1")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        evento(
+            schema,
+            az,
+            operatore,
+            attore,
+            rev=ieri,
+            conflitto="oltre_turno",
+            prevista=lit(FINE_TURNO),
+            minuti="30",
+        )
+    # turno giusto, conflitto coerente: ammesso; fine prevista non di un segmento o minuti sbagliati: rifiutati
+    rev = turno(schema, az, operatore, attore, lavoro=True)
+    for prevista, minuti in ((lit(FINE_TURNO - timedelta(minutes=1)), "31"), (lit(FINE_TURNO), "29")):
+        with pytest.raises(psycopg.errors.CheckViolation):
+            evento(
+                schema,
+                az,
+                operatore,
+                attore,
+                rev=rev,
+                conflitto="oltre_turno",
+                prevista=prevista,
+                minuti=minuti,
+            )
     evento(
-        schema, az, operatore, attore, rev=rev, conflitto="oltre_turno",
-        prevista="now() - interval '30 minutes'", minuti="30",
-    )  # fmt: skip
+        schema, az, operatore, attore, rev=rev, conflitto="oltre_turno", prevista=lit(FINE_TURNO), minuti="30"
+    )
+    # `nessun_turno` che cita un turno con lavoro: rifiutato; con un turno vuoto: ammesso
+    with pytest.raises(psycopg.errors.CheckViolation):
+        evento(schema, az, operatore, attore, rev=rev)
+    vuoto = turno(schema, az, secondo, attore, giorno="current_date - 2")
+    evento(schema, az, secondo, attore, rev=None)
+    with pytest.raises(psycopg.errors.CheckViolation):  # turno vuoto di un altro giorno
+        evento(schema, az, secondo, attore, rev=vuoto)
 
 
 def test_istanti_conflitto_motivi_idempotenza_e_sola_aggiunta(schema: str) -> None:
@@ -187,7 +241,7 @@ def test_istanti_conflitto_motivi_idempotenza_e_sola_aggiunta(schema: str) -> No
         with pytest.raises(psycopg.errors.CheckViolation):
             evento(schema, az, operatore, attore, quando=quando)
     evento(schema, az, operatore, attore, quando="now() - interval '71 hours'")
-    rev = turno(schema, az, operatore, attore)
+    rev = turno(schema, az, operatore, attore, lavoro=True)
     incoerenti = [
         {"conflitto": "oltre_turno"},  # senza turno, fine prevista e minuti
         {

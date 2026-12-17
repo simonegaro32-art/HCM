@@ -12,9 +12,11 @@ Operatore 403, audit senza nomi, elenco. Dati sintetici."""
 
 from __future__ import annotations
 
+import threading
 import uuid
 import zoneinfo
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
@@ -60,9 +62,9 @@ def test_regola_sforamento_conflitto_minuti_e_casi_non_sforamento() -> None:
         "oltre_turno", _t("18:00"), 1
     )  # per eccesso
     assert sforamento(spezzato, _t("11:10")) == Esito("oltre_turno", _t("11:00"), 10)  # dentro la pausa
-    assert sforamento(spezzato, _t("14:00")) is None  # fine esattamente a fine turno: nessuno sforamento
-    assert sforamento(spezzato, _t("17:00")) is None  # dentro la seconda parte del turno spezzato
-    assert sforamento(spezzato, _t("07:30")) is None  # prima dell'inizio del turno
+    assert sforamento(spezzato, _t("14:00")) == "entro_il_turno"  # fine esattamente a fine turno
+    assert sforamento(spezzato, _t("17:00")) == "entro_il_turno"  # dentro la seconda parte del turno spezzato
+    assert sforamento(spezzato, _t("07:30")) == "prima_del_turno"
     assert sforamento([], _t("10:00")) == Esito("nessun_turno")
     assert sforamento([Segmento(_t("09:00"), _t("10:00"), "pausa")], _t("10:30")) == Esito("nessun_turno")
 
@@ -262,3 +264,140 @@ def test_int_16_altra_sede_altra_azienda_ruoli_e_audit_senza_nomi(amb: Amb, az: 
         amb.righe(az, "SELECT * FROM operator_operational_event")
     )
     assert NOME not in testo and COGNOME not in testo and "S201" not in testo
+
+
+def assegna(
+    amb: Amb,
+    az: Azienda,
+    op: str,
+    da: uuid.UUID,
+    a: uuid.UUID,
+    inizio: datetime,
+    fine: datetime,
+    autore: uuid.UUID,
+    annullata: bool = False,
+) -> None:
+    """Trasferimento gia iniziato scritto dal proprietario (il trigger vieta l'inizio nel passato: sospeso)."""
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute("ALTER TABLE operator_site_assignment DISABLE TRIGGER operator_site_assignment_invarianti")
+        c.execute(
+            "INSERT INTO operator_site_assignment (tenant_id, operator_id, origin_site_id, destination_site_id, period, "
+            "approved_by, cancelled_at, cancelled_by) VALUES (%s, %s, %s, %s, tstzrange(%s, %s, '[)'), %s, %s, %s)",
+            (
+                az.id,
+                op,
+                da,
+                a,
+                inizio,
+                fine,
+                autore,
+                inizio if annullata else None,
+                autore if annullata else None,
+            ),
+        )
+        c.execute("ALTER TABLE operator_site_assignment ENABLE TRIGGER operator_site_assignment_invarianti")
+
+
+@pytest.mark.db
+def test_operatore_trasferito_sede_effettiva_e_fine_fuori_dalla_sede(amb: Amb, az: Azienda) -> None:
+    d, hd = amb.utente(az, D, [az.s1, az.s2])
+    amb.sede(hd, az.s2)
+    ospite = operatore(amb, az, hd, az.s2, "S301")  # sede 2, trasferito tutto il giorno nella sede 1
+    annullato = operatore(amb, az, hd, az.s2, "S302")  # trasferimento annullato: resta della sede 2
+    amb.sede(hd, az.s1)
+    mezzo = operatore(amb, az, hd, az.s1, "S303")  # sede 1, trasferito nella sede 2 da mezzogiorno
+    g = ieri(amb, az)
+    domani = locale(amb, az, g + timedelta(2), "00:00")
+    assegna(amb, az, ospite, az.s2, az.s1, locale(amb, az, g, "00:00"), domani, d)
+    assegna(amb, az, annullato, az.s2, az.s1, locale(amb, az, g, "00:00"), domani, d, annullata=True)
+    assegna(amb, az, mezzo, az.s1, az.s2, locale(amb, az, g, "12:00"), domani, d)
+    fine = locale(amb, az, g, "15:00")
+    # destinazione: registra e legge; origine (giorno tutto coperto dal trasferimento): 404
+    r = registra(amb, az, hd, ospite, g, fine)
+    assert r.status_code == 201 and r.json()["conflict"] == "nessun_turno", r.text
+    assert amb.client.get(amb.s(az, az.s1, "operators", ospite, "overruns"), headers=hd).status_code == 200
+    assert registra(amb, az, hd, annullato, g, fine).status_code == 404  # annullato: mai della sede 1
+    assert amb.client.get(amb.s(az, az.s1, "operators", annullato, "overruns"), headers=hd).status_code == 404
+    amb.sede(hd, az.s2)
+    r = amb.client.post(
+        amb.s(az, az.s2, "operators", ospite, "overruns"),
+        headers=hd,
+        json={
+            "service_date": g.isoformat(),
+            "ended_at": fine.isoformat(),
+            "reason": "altro",
+            "client_event_id": str(uuid.uuid4()),
+        },
+    )
+    assert r.status_code == 404
+    amb.sede(hd, az.s1)
+    # turno nella sede 1 fino alle 11, poi la sede 2: un fine lavoro alle 17 non e della sede 1
+    turno_passato(amb, az, mezzo, d, g, "08:00", "11:00")
+    r = registra(amb, az, hd, mezzo, g, locale(amb, az, g, "17:00"))
+    assert r.status_code == 422 and r.json()["field_errors"] == [
+        {"field": "ended_at", "code": "fuori_dalla_sede"}
+    ]
+    r = registra(amb, az, hd, mezzo, g, locale(amb, az, g, "11:30"))
+    assert r.status_code == 201 and (r.json()["conflict"], r.json()["overrun_minutes"]) == ("oltre_turno", 30)
+    r = registra(amb, az, hd, mezzo, g, locale(amb, az, g, "07:00"))
+    assert r.status_code == 422 and r.json()["field_errors"][0]["code"] == "prima_del_turno"
+
+
+def in_parallelo(*chiamate: Callable[[], Any]) -> list[Any]:
+    barriera = threading.Barrier(len(chiamate))
+
+    def avvia(f: Callable[[], Any]) -> Any:
+        barriera.wait(10)
+        return f()
+
+    with ThreadPoolExecutor(len(chiamate)) as ex:
+        return list(ex.map(avvia, chiamate))
+
+
+@pytest.mark.db
+def test_idempotenza_in_parallelo_altra_sede_e_limiti_72_e_36_ore(amb: Amb, az: Azienda) -> None:
+    _, hd = amb.utente(az, D, [az.s1, az.s2])
+    amb.sede(hd, az.s2)
+    op2 = operatore(amb, az, hd, az.s2, "S402")
+    amb.sede(hd, az.s1)
+    op = operatore(amb, az, hd, az.s1, "S401")
+    g = ieri(amb, az)
+    fine = locale(amb, az, g, "16:00")
+    cid = str(uuid.uuid4())
+    esiti = in_parallelo(*(lambda: registra(amb, az, hd, op, g, fine, client_event_id=cid) for _ in range(3)))
+    assert [r.status_code for r in esiti] == [201] * 3, [r.text for r in esiti]
+    assert len({r.json()["id"] for r in esiti}) == 1
+    assert amb.righe(az, "SELECT count(*) FROM operator_operational_event") == [(1,)]
+    # stesso id da un'altra sede per un altro operatore: 409, nessun dato dell'altro fatto
+    amb.sede(hd, az.s2)
+    r = amb.client.post(
+        amb.s(az, az.s2, "operators", op2, "overruns"),
+        headers=hd,
+        json={
+            "service_date": g.isoformat(),
+            "ended_at": fine.isoformat(),
+            "reason": "altro",
+            "client_event_id": cid,
+        },
+    )
+    assert r.status_code == 409 and r.json()["code"] == "evento_duplicato" and op not in r.text
+    amb.sede(hd, az.s1)
+    # oltre 36 ore dall'inizio del giorno di servizio (l'altro ieri): rifiutato
+    g2 = g - timedelta(1)
+    r = registra(amb, az, hd, op, g2, locale(amb, az, g2, "00:00") + timedelta(hours=36, minutes=1))
+    assert r.status_code == 422 and r.json()["field_errors"] == [
+        {"field": "ended_at", "code": "sforamento_non_valido"}
+    ]
+    # oltre 72 ore fa: rifiutato (giorno fuori finestra se l'istante cade quattro giorni fa)
+    vecchio = datetime.now(UTC) - timedelta(hours=73)
+    giorno = vecchio.astimezone(fuso(amb, az)).date()
+    r = registra(amb, az, hd, op, giorno, vecchio)
+    atteso = (
+        ("ended_at", "sforamento_non_valido")
+        if giorno >= g - timedelta(2)
+        else ("service_date", "giorno_non_ammesso")
+    )
+    assert r.status_code == 422 and r.json()["field_errors"] == [{"field": atteso[0], "code": atteso[1]}]
+    # lo stesso invio di prima resta lo stesso esito anche se ripetuto dopo altri tentativi
+    assert registra(amb, az, hd, op, g, fine, client_event_id=cid).json()["id"] == esiti[0].json()["id"]
