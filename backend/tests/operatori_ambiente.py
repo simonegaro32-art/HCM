@@ -25,6 +25,7 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
             return
         conn.execute("ALTER TABLE operator_event DISABLE TRIGGER operator_event_no_change")
         conn.execute("ALTER TABLE account DISABLE TRIGGER account_operator_invarianti")
+        dotazioni = bool(conn.execute("SELECT to_regclass('operator_equipment')").fetchone()[0])  # type: ignore[index]
         trasferimenti = bool(conn.execute("SELECT to_regclass('operator_site_assignment')").fetchone()[0])  # type: ignore[index]
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
@@ -34,6 +35,8 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
                 conn.execute("DELETE FROM operator_transfer_request")
             conn.execute("DELETE FROM operator_event")
             conn.execute("UPDATE account SET operator_id = NULL WHERE operator_id IS NOT NULL")
+            if dotazioni:  # W-VEH-006 (0035)
+                conn.execute("DELETE FROM operator_equipment")
             conn.execute("DELETE FROM operator_qualification")
             conn.execute("DELETE FROM operator")
         conn.execute("ALTER TABLE account ENABLE TRIGGER account_operator_invarianti")

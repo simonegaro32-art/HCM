@@ -14,6 +14,9 @@ Regole:
   matrice di abilita, livello o gerarchia fra qualifiche (REQ-STA-001): una qualifica non ne implica
   un'altra.
 - Idoneita alla PRESTAZIONE: l'operatore puo occupare almeno un ruolo richiesto.
+- Dotazioni (W-VEH-006, DEC-76; BR-EQP-001/003): una dotazione standard mancante rispetto ai requisiti della
+  prestazione e una SEGNALAZIONE (`dotazioni_mancanti`), mai un'esclusione: non entra in
+  `idoneo_alla_prestazione` ne in `copertura`. Nessuna quantita, serie o magazzino (BR-ORG-007).
 - Copertura (GX-STA-001): un ruolo con `count` = n vale n POSTI distinti; ogni posto richiede un
   professionista DIVERSO e un operatore occupa AL PIU UN posto fra quelli richiesti nello stesso intervallo,
   anche se ha piu qualifiche: non si duplica per soddisfare due posti simultanei. L'assegnazione e un
@@ -34,6 +37,18 @@ class QualificaOperatore:
     """Una associazione operatore-qualifica con il suo intervallo `[valid_from, valid_to)`."""
 
     qualification_id: uuid.UUID
+    valid_from: date
+    valid_to: date | None = None
+
+    def attiva(self, giorno: date) -> bool:
+        return self.valid_from <= giorno and (self.valid_to is None or giorno < self.valid_to)
+
+
+@dataclass(frozen=True)
+class DotazioneOperatore:
+    """Una dotazione standard operatore-tipo con il suo intervallo `[valid_from, valid_to)`."""
+
+    equipment_type_id: uuid.UUID
     valid_from: date
     valid_to: date | None = None
 
@@ -104,6 +119,16 @@ def idoneo_alla_prestazione(
     if not any(r.count > 0 for r in elenco):
         return True
     return bool(ruoli_coperti(profilo, elenco, giorno))
+
+
+def dotazioni_mancanti(
+    richieste: Iterable[uuid.UUID], possedute: Iterable[DotazioneOperatore], giorno: date
+) -> tuple[uuid.UUID, ...]:
+    """Tipi di dotazione richiesti dalla prestazione che l'operatore NON possiede al giorno (associazione
+    aperta: `valid_from <= giorno < valid_to`). Senza doppioni, in ordine di UUID. Solo segnalazione: non
+    cambia l'idoneita ne la copertura (BR-EQP-003: decide l'Amministrativo)."""
+    avute = {d.equipment_type_id for d in possedute if d.attiva(giorno)}
+    return tuple(sorted(set(richieste) - avute, key=lambda u: u.int))
 
 
 def puo_guidare(profilo: ProfiloOperatore, autorizzato_alla_guida: bool) -> bool:

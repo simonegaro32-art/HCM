@@ -108,17 +108,31 @@ class Catalogo:
         requisiti: str | None,
         colonna_req: str | None,
         operatori: str | None = None,
+        colonna_op: str | None = None,
     ) -> None:
         self.tabella, self.etichetta = tabella, etichetta
         self.requisiti, self.colonna_req = requisiti, colonna_req
-        self.operatori = operatori  # tabella delle associazioni agli operatori (W-STA-001), se esiste
+        self.operatori = operatori  # tabella delle associazioni agli operatori (W-STA-001, W-VEH-006)
+        self.colonna_op = colonna_op  # colonna della voce di catalogo in quella tabella
 
 
 QUALIFICHE = Catalogo(
-    "qualification", "label", "service_role_requirement", "qualification_id", "operator_qualification"
+    "qualification",
+    "label",
+    "service_role_requirement",
+    "qualification_id",
+    "operator_qualification",
+    "qualification_id",
 )
-# Le dotazioni per operatore (`operator_equipment`) arrivano con W-VEH-006: fino ad allora nessun operatore.
-DOTAZIONI = Catalogo("equipment_type", "label", "service_equipment_requirement", "equipment_type_id")
+# Le dotazioni standard degli operatori (`operator_equipment`, W-VEH-006): un tipo usato conta come usato.
+DOTAZIONI = Catalogo(
+    "equipment_type",
+    "label",
+    "service_equipment_requirement",
+    "equipment_type_id",
+    "operator_equipment",
+    "equipment_type_id",
+)
 _UUIDS = ARRAY(UUID(as_uuid=True))
 
 
@@ -369,12 +383,13 @@ def _dipendenze(t: Catalogo, una: bool) -> Any:
     )
 
 
-def _operatori_associati(una: bool) -> Any:
-    """Numero di operatori con l'associazione aperta, per qualifica (W-STA-001): solo conteggio."""
+def _operatori_associati(t: Catalogo, una: bool) -> Any:
+    """Numero di operatori con l'associazione aperta, per voce (W-STA-001, W-VEH-006): solo conteggio.
+    Tabella e colonna sono nomi fissi del `Catalogo`, mai input."""
     return text(
-        "SELECT x.qualification_id, count(DISTINCT x.operator_id) FROM operator_qualification x "  # noqa: S608
+        f"SELECT x.{t.colonna_op}, count(DISTINCT x.operator_id) FROM {t.operatori} x "  # noqa: S608
         "WHERE x.tenant_id = :t AND x.valid_to IS NULL"
-        f"{' AND x.qualification_id = :i' if una else ''} GROUP BY x.qualification_id"
+        f"{f' AND x.{t.colonna_op} = :i' if una else ''} GROUP BY x.{t.colonna_op}"
     )
 
 
@@ -493,13 +508,13 @@ async def _dipendenze_di(
 async def _operatori_di(
     conn: AsyncConnection, t: Catalogo, tenant: uuid.UUID, voce: uuid.UUID | None
 ) -> dict[uuid.UUID, int]:
-    """Operatori con l'associazione aperta, per voce. Le dotazioni non hanno associazioni (W-VEH-006)."""
-    if t.operatori is None:
+    """Operatori con l'associazione aperta, per voce (qualifiche e dotazioni standard)."""
+    if t.operatori is None or t.colonna_op is None:
         return {}
     parametri: dict[str, Any] = {"t": tenant}
     if voce is not None:
         parametri["i"] = voce
-    return {r[0]: int(r[1]) for r in await conn.execute(_operatori_associati(voce is not None), parametri)}
+    return {r[0]: int(r[1]) for r in await conn.execute(_operatori_associati(t, voce is not None), parametri)}
 
 
 async def _revisioni(
