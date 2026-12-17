@@ -28,14 +28,21 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
         dotazioni = bool(conn.execute("SELECT to_regclass('operator_equipment')").fetchone()[0])  # type: ignore[index]
         trasferimenti = bool(conn.execute("SELECT to_regclass('operator_site_assignment')").fetchone()[0])  # type: ignore[index]
         turni = bool(conn.execute("SELECT to_regclass('shift_revision')").fetchone()[0])  # type: ignore[index]
+        importazioni = bool(conn.execute("SELECT to_regclass('shift_import_batch')").fetchone()[0])  # type: ignore[index]
         if turni:  # W-STA-005 (0036): revisioni e segmenti senza DELETE
             conn.execute("ALTER TABLE shift_segment DISABLE TRIGGER shift_segment_no_change")
             conn.execute("ALTER TABLE shift_revision DISABLE TRIGGER shift_revision_no_delete")
+        if importazioni:  # W-STA-003 (0038): lotti senza DELETE, righe solo fuori dall'anteprima
+            conn.execute("ALTER TABLE shift_import_row DISABLE TRIGGER shift_import_row_invarianti")
+            conn.execute("ALTER TABLE shift_import_batch DISABLE TRIGGER shift_import_batch_no_delete")
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
             if turni:
                 conn.execute("DELETE FROM shift_segment")
                 conn.execute("DELETE FROM shift_revision")
+            if importazioni:
+                conn.execute("DELETE FROM shift_import_row")
+                conn.execute("DELETE FROM shift_import_batch")
             if trasferimenti:  # W-STA-002 (0032): FK circolari rinviabili, poi assegnazioni e richieste
                 conn.execute("SET CONSTRAINTS ALL DEFERRED")
                 conn.execute("DELETE FROM operator_site_assignment")
@@ -50,6 +57,9 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
         if turni:
             conn.execute("ALTER TABLE shift_segment ENABLE TRIGGER shift_segment_no_change")
             conn.execute("ALTER TABLE shift_revision ENABLE TRIGGER shift_revision_no_delete")
+        if importazioni:
+            conn.execute("ALTER TABLE shift_import_row ENABLE TRIGGER shift_import_row_invarianti")
+            conn.execute("ALTER TABLE shift_import_batch ENABLE TRIGGER shift_import_batch_no_delete")
         conn.execute("ALTER TABLE operator_event ENABLE TRIGGER operator_event_no_change")
 
 

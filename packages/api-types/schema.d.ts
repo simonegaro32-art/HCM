@@ -1810,6 +1810,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turni Import Anteprima
+         * @description Carica un file `.xlsx` (corpo grezzo, al piu 2 MB e 5.000 righe) per la sede del percorso e il
+         *     periodo `[coverage_start, coverage_end]` (date locali, al piu 62 giorni, da oggi): anteprima con
+         *     errori bloccanti e variazioni. Il file non si conserva. Rifiuti del file: 422 con campo `file`
+         *     (`file_non_xlsx`, `file_danneggiato`, `file_con_macro`, `file_troppo_grande`, `troppe_righe`,
+         *     `intestazione_mancante`, `file_vuoto`).
+         */
+        post: operations["turni_import_anteprima"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Turni Import Modello
+         * @description Modello standard scaricabile: una riga per segmento con codice operatore, data, inizio, fine e tipo
+         *     (`lavoro` o `pausa`), ore locali della sede.
+         */
+        get: operations["turni_import_modello"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/{import_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Turni Import Leggi
+         * @description Stato dell'importazione: in anteprima errori e variazioni ricalcolati sullo stato attuale (`stale`
+         *     se i turni del perimetro sono cambiati); confermata: conteggi delle revisioni create.
+         */
+        get: operations["turni_import_leggi"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/{import_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turni Import Conferma
+         * @description Conferma esplicita: l'import sostituisce tutti i turni della sede nel periodo (prevale su import
+         *     precedenti e modifiche manuali, con storico). `base` diversa o turni cambiati: 409
+         *     `anteprima_superata`; errori: 422 `import_con_errori`; turni tolti senza `accept_removals`: 422
+         *     `rimozioni_da_accettare`. Conferma ripetuta: stesso esito.
+         */
+        post: operations["turni_import_conferma"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts": {
         parameters: {
             query?: never;
@@ -2490,6 +2579,16 @@ export interface components {
             account_id?: string | null;
             new_account?: components["schemas"]["NuovoAccountOperatore"] | null;
         };
+        /** ConfermaImport */
+        ConfermaImport: {
+            /**
+             * Accept Removals
+             * @default false
+             */
+            accept_removals: boolean;
+            /** Base */
+            base: string;
+        };
         /**
          * ConfigurazioneTotp
          * @description Mostrata una sola volta: il segreto non si puo rileggere.
@@ -3011,6 +3110,16 @@ export interface components {
             /** Field */
             field: string;
         };
+        /** ErroreRiga */
+        ErroreRiga: {
+            /** Code */
+            code: string;
+            /**
+             * Row
+             * @description Numero di riga del foglio (1 = intestazione)
+             */
+            row: number;
+        };
         /**
          * EsitoAccessoPubblico
          * @description Esito di un passo di accesso: un ticket (accesso completo) o una sfida da completare. Mai segreti.
@@ -3404,6 +3513,76 @@ export interface components {
             riferimento_id: string;
             /** Tipo */
             tipo: string;
+        };
+        /** Importazione */
+        Importazione: {
+            /**
+             * Base
+             * @description Impronta dei turni del perimetro all'anteprima: da rimandare alla conferma
+             */
+            base: string;
+            /** Changes */
+            changes: components["schemas"]["Variazione"][];
+            /** Confirmed At */
+            confirmed_at: string | null;
+            /**
+             * Coverage End
+             * Format: date
+             */
+            coverage_end: string;
+            /**
+             * Coverage Start
+             * Format: date
+             */
+            coverage_start: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error Count */
+            error_count: number;
+            /** Errors */
+            errors: components["schemas"]["ErroreRiga"][];
+            /** Errors Truncated */
+            errors_truncated: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** New Count */
+            new_count: number;
+            /** Removed Count */
+            removed_count: number;
+            /** Replaced Count */
+            replaced_count: number;
+            /** Row Count */
+            row_count: number;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /**
+             * Stale
+             * @description Vero se i turni del perimetro sono cambiati dopo l'anteprima
+             */
+            stale: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "anteprima" | "confermato" | "superato";
+            /** Timezone */
+            timezone: string;
+            /** Unchanged Count */
+            unchanged_count: number;
         };
         /**
          * ImpostaParametro
@@ -4985,6 +5164,28 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Variazione */
+        Variazione: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "nuovo" | "sostituito" | "tolto";
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /** Work Minutes After */
+            work_minutes_after: number;
+            /** Work Minutes Before */
+            work_minutes_before: number;
         };
         /**
          * VeicoloDettaglio
@@ -13399,6 +13600,344 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    turni_import_anteprima: {
+        parameters: {
+            query: {
+                coverage_start: string;
+                coverage_end: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Importazione"];
+                };
+            };
+            /** @description Caricamento interrotto */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    turni_import_modello: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Modello standard (.xlsx) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    turni_import_leggi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                import_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Importazione"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    turni_import_conferma: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                import_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfermaImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Importazione"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

@@ -70,7 +70,7 @@ def cambia_stato(owner: str, tenant: uuid.UUID, nuovo: str) -> None:
 
 def test_presa_scarta_il_job_nato_prima_della_disattivazione(schema: tuple[str, str]) -> None:
     owner, _ = schema
-    assert versione(owner) == "0037"
+    assert versione(owner) == "0038"
     az = azienda_nuova(owner)
     vecchio, legacy = job(owner, az.id), job(owner, az.id, con_revisione=False)
     cambia_stato(owner, az.id, "disattivato")
@@ -101,4 +101,4 @@ def test_downgrade_scartato_diventa_fallito_poi_nuovo_upgrade(schema: tuple[str,
             "AND column_name = 'tenant_access_revision'"
         ).fetchone() == (0,)
     migrate.run(owner, "upgrade", "head")
-    assert versione(owner) == "0037"
+    assert versione(owner) == "0038"

@@ -22,7 +22,8 @@ export function testoTurno(t: Turno | undefined): string {
   return t.segments.map((s) => (s.kind === "pausa" ? `pausa ${s.local_start}–${s.local_end}` : `${s.local_start}–${s.local_end}`)).join(", ");
 }
 
-export default function Calendario({ ctx }: { ctx: ContestoTurni }) {
+/** `aggiorna`: cambia quando i turni sono cambiati altrove (import confermato) e il calendario va ricaricato. */
+export default function Calendario({ ctx, aggiorna = 0 }: { ctx: ContestoTurni; aggiorna?: number }) {
   const { client, tenantId, siteId, fuso } = ctx;
   const id = useId();
   const oggi = oggiSede(Date.now(), fuso);
@@ -67,7 +68,7 @@ export default function Calendario({ ctx }: { ctx: ContestoTurni }) {
       setCaricamento("errore");
     })().catch(() => undefined);
     return () => c.abort();
-  }, [client, tenantId, siteId, giorni, giro]);
+  }, [client, tenantId, siteId, giorni, giro, aggiorna]);
 
   const turno = useCallback((op: string, g: string) => turni.find((t) => t.operator_id === op && t.service_date === g), [turni]);
   const titoloSettimana = `${nomeGiorno(giorni[0]!)} – ${nomeGiorno(giorni[6]!)}`;

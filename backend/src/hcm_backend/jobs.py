@@ -100,6 +100,12 @@ app = crea_app()
 _ENGINES: dict[str, Engine] = {}
 # Stato dell'azienda del contesto corrente (RLS: il runtime vede solo la propria, la manutenzione l'elenco).
 _ATTIVA = text("SELECT status = 'attivo' FROM tenant WHERE id = :t")
+_RILANCIA = text(
+    "UPDATE tec_job SET stato = 'in_coda', tentativi = 0, errore = NULL, esito = NULL, lease_fino = NULL, "
+    "parametri = CAST(:par AS jsonb), max_tentativi = :m, priorita = :p, aggiornato_il = now(), "
+    "tenant_access_revision = (SELECT access_revision FROM tenant WHERE id = :t) "
+    "WHERE tipo = :tipo AND chiave_dedup = :k AND stato = 'scartato' RETURNING id, tenant_access_revision"
+)
 # Job in coda (o con lease scaduta) nato in una revisione di accesso diversa da quella attuale: scartato.
 _SCARTA = text(
     "UPDATE tec_job SET stato = 'scartato', errore = 'azienda_disattivata_dopo_l_invio', lease_fino = NULL, "
@@ -150,7 +156,7 @@ def invia(
                 "INSERT INTO tec_job (tenant_id, tipo, priorita, chiave_dedup, parametri, max_tentativi, "
                 "tenant_access_revision) VALUES (:t, :tipo, :p, :k, CAST(:par AS jsonb), :m, "
                 "(SELECT access_revision FROM tenant WHERE id = :t)) "
-                "ON CONFLICT (tenant_id, tipo, chiave_dedup) DO NOTHING RETURNING id"
+                "ON CONFLICT (tenant_id, tipo, chiave_dedup) DO NOTHING RETURNING id, tenant_access_revision"
             ),
             {
                 "t": tenant_id,
@@ -162,11 +168,27 @@ def invia(
             },
         ).one_or_none()
         if row is None:
-            existing = conn.execute(
-                text("SELECT id FROM tec_job WHERE tipo = :tipo AND chiave_dedup = :k"),
-                {"tipo": tipo, "k": chiave_dedup},
-            ).scalar_one()
-            return Invio(existing, False)
+            # Un job `scartato` (azienda disattivata dopo l'invio, #102) si rilancia da capo con gli stessi
+            # tipo e chiave: torna in coda con la revisione di accesso e i parametri di adesso.
+            row = conn.execute(
+                _RILANCIA,
+                {
+                    "tipo": tipo,
+                    "k": chiave_dedup,
+                    "t": tenant_id,
+                    "par": json.dumps(parametri or {}),
+                    "m": max_tentativi,
+                    "p": int(priorita),
+                },
+            ).one_or_none()
+            if row is None:
+                existing = conn.execute(
+                    text("SELECT id FROM tec_job WHERE tipo = :tipo AND chiave_dedup = :k"),
+                    {"tipo": tipo, "k": chiave_dedup},
+                ).scalar_one()
+                return Invio(existing, False)
+        if row.tenant_access_revision is None:  # fail closed: un job nuovo porta sempre la revisione
+            raise RuntimeError("tec_job senza revisione di accesso dell'azienda")
     pubblica(tenant_id, row.id, priorita)
     return Invio(row.id, True)
 

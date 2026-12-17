@@ -427,7 +427,9 @@ def test_due_richieste_concorrenti_con_la_stessa_versione_ne_passa_una(mondo: Mo
 # =============================== TV-CFG-009 / SV-31 ===============================
 
 
-def test_sv_31_azienda_a_disattivata_mentre_b_lavora(mondo: Mondo, gp: Gp) -> None:
+def test_sv_31_azienda_a_disattivata_mentre_b_lavora(
+    mondo: Mondo, gp: Gp, monkeypatch: pytest.MonkeyPatch
+) -> None:
     a, b = mondo.azienda(), mondo.azienda()
     t = mondo.sessione(gp)["ticket"]
     # --- prima: A e B lavorano
@@ -634,6 +636,14 @@ def test_sv_31_azienda_a_disattivata_mentre_b_lavora(mondo: Mondo, gp: Gp) -> No
         ("scartato", 0, None)
     ]
     assert jobs._esegui(str(a.az.id), str(job_a)) == "duplicato", "uno stato finale non si riprende"
+    # chi lo aveva chiesto lo rilancia con la stessa chiave: torna in coda con la revisione di adesso e gira
+    pubblicati: list[uuid.UUID] = []
+    monkeypatch.setattr(jobs, "pubblica", lambda _t, j, _p, ritardo=0: pubblicati.append(j))
+    rilancio = jobs.invia(mondo.dsn["app"], a.az.id, "prova.stato_azienda", jobs.Priorita.P3, job_a.hex)
+    assert (rilancio.job_id, rilancio.nuovo, pubblicati) == (job_a, True, [job_a])
+    assert jobs._esegui(str(a.az.id), str(job_a)) == "completato"
+    doppio = jobs.invia(mondo.dsn["app"], a.az.id, "prova.stato_azienda", jobs.Priorita.P3, job_a.hex)
+    assert (doppio.nuovo, pubblicati) == (False, [job_a]), "un job completato non si rilancia"
     nuovo_job = uuid.uuid4()
     mondo.sql(
         a.az,

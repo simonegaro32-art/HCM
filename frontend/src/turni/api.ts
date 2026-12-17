@@ -49,3 +49,39 @@ export async function operatoriSede(client: Client, tenantId: string, siteId: st
   }
   return { tipo: "ok", dati: { items: tutti, troncato: true } };
 }
+
+// --- Turni da Excel (W-STA-003, HCM-09 UI-RES-05, DEC-78) ---
+
+export type Importazione = components["schemas"]["Importazione"];
+export const TIPO_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const MAX_FILE_BYTE = 2 * 1024 * 1024; // aiuto locale: decide il server (D9, provvisorio)
+
+/** Il modello standard `.xlsx`, scaricato con il client autenticato. */
+export async function scaricaModello(client: Client, tenantId: string, siteId: string): Promise<Esito<Blob>> {
+  return prova<Blob>(() =>
+    client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/template", {
+      params: { path: sede(tenantId, siteId) },
+      parseAs: "blob",
+    }),
+  );
+}
+
+/** Carica il file per il periodo [da, a]: il server lo legge subito e restituisce l'anteprima (il file non si conserva). */
+export const caricaImport = (client: Client, tenantId: string, siteId: string, da: string, a: string, file: Blob) =>
+  prova<Importazione>(async () => {
+    const byte = await file.arrayBuffer();
+    return client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports", {
+      params: { path: sede(tenantId, siteId), query: { coverage_start: da, coverage_end: a } },
+      body: byte as unknown as string, // corpo grezzo .xlsx
+      bodySerializer: (b: unknown) => b as BodyInit,
+      headers: { "Content-Type": TIPO_XLSX },
+    });
+  });
+
+export const confermaImport = (client: Client, tenantId: string, siteId: string, imp: Importazione, accettaRimozioni: boolean) =>
+  prova<Importazione>(() =>
+    client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/{import_id}/confirm", {
+      params: { path: { ...sede(tenantId, siteId), import_id: imp.id } },
+      body: { base: imp.base, accept_removals: accettaRimozioni },
+    }),
+  );
