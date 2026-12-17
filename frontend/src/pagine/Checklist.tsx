@@ -61,9 +61,12 @@ export default function Checklist({ client, suNegato }: { client: Client; suNega
     return noto ? `Errore: ${noto}` : `Errore: ${azione} non è riuscita. Riprova.`;
   }, [sessioneScaduta, sedeNonValida]);
 
+  // Il giorno scelto ora: una risposta arrivata per un altro giorno si scarta (niente esiti del giorno vecchio).
+  const giornoRef = useRef(giorno);
+  giornoRef.current = giorno;
   const caricaEsiti = useCallback(async (g: string, segnale?: AbortSignal) => {
     const e = await leggiEsiti(client, tenantId, sede.id, g, segnale);
-    if (!viva.current || segnale?.aborted) return;
+    if (!viva.current || segnale?.aborted || g !== giornoRef.current) return;
     if (e.tipo === "ok") return setEsiti(e.dati);
     if (e.tipo === "problema" && e.problema.stato === 403) { setNegato(true); suNegatoRef.current?.(); return; }
     setEsiti({ errore: fallimento(e, "La lettura degli esiti") });
@@ -157,7 +160,7 @@ export default function Checklist({ client, suNegato }: { client: Client; suNega
         <h3 id={`${uid}-e`}>Esiti del giorno</h3>
         <div className="campo">
           <label htmlFor={`${uid}-g`}>Giorno</label>
-          <input id={`${uid}-g`} type="date" value={giorno} aria-describedby={`${uid}-g-aiuto`} onChange={(ev) => ev.target.value && setGiorno(ev.target.value)} />
+          <input id={`${uid}-g`} type="date" value={giorno} disabled={invio} aria-describedby={`${uid}-g-aiuto`} onChange={(ev) => ev.target.value && setGiorno(ev.target.value)} />
           <p id={`${uid}-g-aiuto`} className="aiuto">Giorno della sede. Gli esiti si leggono fino a 30 giorni fa; gli extra si preparano fino a 60 giorni avanti.</p>
         </div>
         {esiti === "carico" ? (
