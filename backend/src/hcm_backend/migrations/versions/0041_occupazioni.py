@@ -12,9 +12,11 @@ servizio e rientro compresi, HCM-07:167-168): il database rende IMPOSSIBILE la d
   simultanei in sedi diverse, HCM-07:184). Storico, proposte e indisponibilita reali NON entrano nel vincolo:
   le proposte non scrivono qui (DAT-013), le indisponibilita stanno in `vehicle_unavailability`.
 - `kind` = `blocco` (un blocco di percorso; valori nuovi in M06 se servono). `route_block_id` e
-  `source_plan_revision_id` sono facoltativi e SENZA FK: le tabelle del piano nascono in M06, che aggiungera
-  le FK composte per espansione (DoR M05 §1.2 punto 4). Nessuna rotta API scrive qui in M05: scrive solo il
-  servizio interno `occupazioni.conferma`, usato dalle prove e, in M06, dalla conferma delle visite.
+  facoltativo e SENZA FK: le tabelle dei percorsi nascono in M06, che aggiungera la FK composta e la colonna
+  della revisione di origine (HCM-07:167) per espansione (DoR M05 §1.2 punto 4; il nome della colonna di
+  HCM-07 contiene un termine vietato dal controllo di prodotto unico TV-CFG-006 e va scelto in M06).
+  Nessuna rotta API scrive qui in M05: scrive solo il servizio interno `occupazioni.conferma`, usato dalle
+  prove e, in M06, dalla conferma delle visite.
 - Sede (DAT-003, HCM-07:186 «la sede nel blocco e una proprieta temporalmente verificata»): per il veicolo
   la FK composta `(tenant_id, site_id, vehicle_id)` verso il nuovo vincolo unico `vehicle (tenant_id, site_id,
   id)` impedisce un mezzo di un'altra sede (CA-VEH-001-01: «un veicolo di altra sede non e usato»; la sede
@@ -69,9 +71,7 @@ TABELLE = {
         "FOREIGN KEY (tenant_id, site_id, vehicle_id) REFERENCES vehicle (tenant_id, site_id, id)",
     ),
 }
-INSERT_COMUNI = (
-    "tenant_id, site_id, occupied_range, kind, route_block_id, source_plan_revision_id, created_by"
-)
+INSERT_COMUNI = "tenant_id, site_id, occupied_range, kind, route_block_id, created_by"
 UPDATE = "active, deactivated_at, deactivated_by"
 
 # Verifiche all'inserimento, specifiche della risorsa (dentro la funzione del trigger).
@@ -151,7 +151,6 @@ def upgrade() -> None:
                 kind text NOT NULL DEFAULT 'blocco' CHECK (kind IN ('blocco')),
                 active boolean NOT NULL DEFAULT true,
                 route_block_id uuid,
-                source_plan_revision_id uuid,
                 created_by uuid NOT NULL,
                 created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
                 deactivated_at timestamptz,
@@ -198,7 +197,6 @@ def upgrade() -> None:
                        AND NEW.{risorsa} = OLD.{risorsa} AND NEW.occupied_range = OLD.occupied_range
                        AND NEW.kind = OLD.kind
                        AND NEW.route_block_id IS NOT DISTINCT FROM OLD.route_block_id
-                       AND NEW.source_plan_revision_id IS NOT DISTINCT FROM OLD.source_plan_revision_id
                        AND NEW.created_by = OLD.created_by AND NEW.created_at = OLD.created_at
                        AND NEW.deactivated_by IS NOT NULL THEN
                         NEW.deactivated_at := clock_timestamp();

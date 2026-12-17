@@ -21,7 +21,7 @@ rischi: ["doppia occupazione con conferme concorrenti", "veicolo di un'altra sed
 - **Migrazione 0041**: `operator_commitment` e `vehicle_commitment` (HCM-07 §9) con `EXCLUDE USING gist (tenant, risorsa, occupied_range &&) WHERE (active)` senza `site_id`; RLS FORCE; FK composte; il veicolo deve essere della sede (FK verso il nuovo `vehicle (tenant_id, site_id, id)`); l'operatore deve avere quella sede come sede OPERATIVA per tutto l'intervallo (trasferimento o sede principale, trigger); risorse non attive rifiutate; sola disattivazione, nessun DELETE o TRUNCATE; downgrade fail closed.
 - **`occupazioni.conferma`** (servizio interno, nessuna rotta): sostituzione atomica in un SAVEPOINT, esiti `veicolo_indisponibile` e `sovrapposizione` (codici D14). Il trigger della 0041 legge operatore e veicolo `FOR SHARE` (serializzazione con trasferimenti, fermi, rientri e cambi di stato) e rifiuta un veicolo fermo anche con un INSERT diretto.
 - **`assegnazione_veicoli.proponi`** (regola pura): proposta deterministica, solo veicoli della sede, liberi da fermi e occupazioni, sempre da confermare.
-- **Residuo M06:** la proposta e la conferma vere delle visite (blocchi di percorso, FK di `route_block_id` e `source_plan_revision_id`), la verifica del rientro reale nell'eseguibilità del giorno e gli alert quando un trasferimento o un fermo nasce dopo un'occupazione già confermata.
+- **Residuo M06:** la proposta e la conferma vere delle visite (blocchi di percorso, FK di `route_block_id` e colonna della revisione di origine, tolta in M05 perché il nome di HCM-07 contiene un termine vietato da TV-CFG-006), la verifica del rientro reale nell'eseguibilità del giorno e gli alert quando un trasferimento o un fermo nasce dopo un'occupazione già confermata.
 
 ## Evidenze
 

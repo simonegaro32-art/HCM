@@ -33,7 +33,6 @@ COMUNI = {
     "occupied_range",
     "kind",
     "route_block_id",
-    "source_plan_revision_id",
     "created_by",
 }
 T0 = datetime(2031, 3, 3, 8, 0, tzinfo=UTC)
