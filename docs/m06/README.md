@@ -1,0 +1,33 @@
+# M06 — Richieste e pianificazione ordinaria: record di milestone
+
+Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HANDOFF.md). DoR, ondate e decisioni dei 39 pacchetti: [01_DoR_M06.md](01_DoR_M06.md).
+
+Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui di ogni pacchetto vanno in `pacchetti/W-xxx.md`. Leggi solo il file del pacchetto su cui lavori; le decisioni restano in [`docs/DECISIONI.md`](../DECISIONI.md).
+
+| Campo | Valore |
+|---|---|
+| Milestone | M06 — Richieste e pianificazione ordinaria (HCM-15 §M06, r.163-171; tabella r.439-482) |
+| Prerequisiti | G-M05 firmato il 2026-12-17 |
+| Avvio | 2026-12-17, DoR |
+| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D34 nei thread delle ondate |
+| Gate | G-M06 (ondata 7) |
+| Revisione baseline | 1.1 |
+
+## Pacchetti
+
+| Ondata | W | Stato implementazione | Stato verifica |
+|---|---|---|---|
+| 1 | W-REQ-001 Anagrafica minima del paziente | NOT_STARTED | NOT_RUN |
+| 1 | W-REQ-007 Domicilio e accesso | NOT_STARTED | NOT_RUN |
+| 1 | W-HUB-029 Nessun archivio pazienti attivi/inattivi | NOT_STARTED | NOT_RUN |
+| 2 | W-REQ-006, W-REQ-003, W-REQ-008, W-REQ-004, W-REQ-002, W-HUB-033, W-HUB-025, W-HUB-026 | NOT_STARTED | NOT_RUN |
+| 3 | W-HUB-006, W-HUB-028, W-HUB-027, W-LIF-002, W-HUB-011, W-VIS-003, W-LIF-001 | NOT_STARTED | NOT_RUN |
+| 4 | W-VIS-001, W-VIS-002, W-LIF-003, W-LIF-004, W-LIF-005 | NOT_STARTED | NOT_RUN |
+| 5 | W-HUB-009, W-HUB-003, W-REQ-009, W-HUB-005, W-HUB-030 | NOT_STARTED | NOT_RUN |
+| 6 | W-HUB-008, W-HUB-007, W-HUB-024, W-HUB-032 | NOT_STARTED | NOT_RUN |
+| 7 | W-HUB-002, W-HUB-001, W-HUB-010, W-HUB-015, W-HUB-014, W-HUB-012, W-HUB-018 + G-M06 | NOT_STARTED | NOT_RUN |
+
+## Come aggiungere un record
+
+- Nuovo pacchetto: crea `pacchetti/W-xxx.md` (titolo `# W-xxx — record di M06`, sezioni `## W-xxx — piano` e `## W-xxx — evidenze e residui`) e aggiorna la riga della tabella sopra (le righe delle ondate 2-7 si dividono per W quando l'ondata parte).
+- Non riportare qui evidenze o residui: l'indice deve restare breve.
