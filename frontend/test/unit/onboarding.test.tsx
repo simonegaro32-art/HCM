@@ -39,16 +39,28 @@ function montaApp(opz: OpzioniOnboarding = {}, ruolo: "D" | "A" | "O" = "D") {
 
 const passi = () => within(screen.getByRole("navigation", { name: "Passi della configurazione iniziale" }));
 
-test("passi nell'ordine, stato a parole, passi di M05 non selezionabili, passo salvato evidenziato", async () => {
-  montaPagina("direzione", { passo: "qualifiche" });
+test("passi nell'ordine, stato a parole, passi delle risorse selezionabili (DEC-86), passo salvato evidenziato", async () => {
+  montaPagina("direzione", { passo: "qualifiche", veicolo: false });
   await screen.findByRole("heading", { name: "Qualifiche", level: 3 });
   const voci = passi().getAllByRole("listitem").map((li) => li.textContent);
   expect(voci).toEqual([
-    "Nome e logo (facoltativo)", "Sedi (fatto)", "Qualifiche (da fare)", "Operatori (in arrivo)", "Veicoli (in arrivo)",
-    "Prestazioni (da fare)", "Turni (in arrivo)", "Parametri (da fare)", "Verifica e completamento (facoltativo)",
+    "Nome e logo (facoltativo)", "Sedi (fatto)", "Qualifiche (da fare)", "Operatori (fatto)", "Veicoli (da fare)",
+    "Prestazioni (da fare)", "Turni (facoltativo)", "Parametri (da fare)", "Verifica e completamento (facoltativo)",
   ]);
   expect(passi().getByRole("button", { name: /Qualifiche/ }).getAttribute("aria-current")).toBe("step");
-  expect(passi().queryByRole("button", { name: /Operatori/ })).toBeNull();
+  expect(screen.queryByText(/In arrivo/)).toBeNull(); // nessun passo e piu «in arrivo»
+});
+
+test("passo Veicoli: spiega il minimo, apre la pagina Veicoli; in Verifica dice cosa manca", async () => {
+  const s = montaPagina("direzione", { passo: "veicoli", veicolo: false, operatore: false });
+  await screen.findByRole("heading", { name: "Veicoli", level: 3 });
+  expect(screen.getByText(/Serve almeno un veicolo attivo/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Apri Veicoli" }));
+  expect(s.vai).toHaveBeenCalledWith("veicoli");
+  fireEvent.click(passi().getByRole("button", { name: /Verifica/ }));
+  await screen.findByRole("heading", { name: "Verifica e completamento", level: 3 });
+  expect(screen.getByText(/Manca almeno un operatore attivo con una qualifica/)).toBeTruthy();
+  expect(screen.getByText(/Manca almeno un veicolo attivo/)).toBeTruthy();
 });
 
 test("scegliere un passo lo salva sul server con If-Match; il pulsante della pagina standard apre Cataloghi", async () => {

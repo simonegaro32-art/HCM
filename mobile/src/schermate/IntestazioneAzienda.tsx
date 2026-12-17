@@ -15,7 +15,7 @@ export function IntestazioneAzienda() {
   const nome = marchio?.nome ?? "HCM";
   return (
     <View style={stili.riga} accessible accessibilityRole="header" accessibilityLabel={nome}>
-      {logo !== null && <Image source={{ uri: logo }} style={stili.logo} resizeMode="contain" accessible={false} />}
+      {logo !== null && <Image source={{ uri: logo }} style={stili.logo} resizeMode="contain" accessible={false} testID="logo-azienda" />}
       <Text style={stili.nome} numberOfLines={2}>
         {nome}
       </Text>

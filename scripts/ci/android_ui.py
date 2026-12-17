@@ -2,6 +2,7 @@
 """Aiuto minimo per la prova su emulatore: legge la UI con uiautomator, attende testi, tocca pulsanti.
 
 Uso: android_ui.py <adb> attendi "<testo>" <secondi> | android_ui.py <adb> tocca "<testo>"
+     android_ui.py <adb> attendi_id "<testID>" <secondi>   (elemento senza testo, es. il logo: resource-id)
      android_ui.py <adb> scrivi "<etichetta del campo>" "<valore>"   (campo cercato per accessibilityLabel)
 Il valore da scrivere non viene mai stampato (può essere una password di prova).
 """
@@ -40,6 +41,17 @@ def attendi(adb: str, testo: str, secondi: float) -> ET.Element:
                 return n
         time.sleep(1)
     print(f"ERRORE: {testo!r} non comparso in {secondi:.0f} s. Testi a schermo: {visti}")
+    sys.exit(1)
+
+
+def attendi_id(adb: str, ident: str, secondi: float) -> None:
+    fine = time.monotonic() + secondi
+    while time.monotonic() < fine:
+        if any(n.get("resource-id", "").endswith(ident) for n in nodi(adb)):
+            print(f"OK: elemento {ident!r}")
+            return
+        time.sleep(1)
+    print(f"ERRORE: elemento {ident!r} non comparso in {secondi:.0f} s")
     sys.exit(1)
 
 
@@ -87,6 +99,8 @@ if __name__ == "__main__":
     adb, azione, testo = sys.argv[1], sys.argv[2], sys.argv[3]
     if azione == "attendi":
         attendi(adb, testo, float(sys.argv[4]))
+    elif azione == "attendi_id":
+        attendi_id(adb, testo, float(sys.argv[4]))
     elif azione == "tocca":
         tocca(adb, testo)
     elif azione == "scrivi":

@@ -47,6 +47,7 @@ from hcm_backend import (
     cache,
     cancellazione_account,
     cataloghi,
+    checklist,
     contesto,
     db,
     dispositivi_altrui,
@@ -332,6 +333,9 @@ def create_app(
     )
     servizio_sforamenti = (
         sforamenti.ServizioSforamenti(servizio_turni) if servizio_turni is not None else None
+    )
+    servizio_checklist = (
+        checklist.ServizioChecklist(engine, registro, orologio) if engine is not None else None
     )
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
@@ -2000,6 +2004,103 @@ def create_app(
                 conn, sede, orologio()
             )  # TOCTOU: nella transazione della scrittura
             return await servizio.registra(conn, attore, sede.site_id, operator_id, dati)
+
+    # --- Checklist delle attrezzature (W-REQ-005, DEC-85). Rotte `S`: guardia di sede, PER-031 sulla sede,
+    # rilettura con `verifica_in` nella propria transazione. Rotte `M`: solo Operatore collegato a un
+    # operatore, PER-035, sede dell'ambito effettivo (HCM-08 API-002). ---
+
+    def checklist_o_503() -> checklist.ServizioChecklist:
+        if servizio_checklist is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_checklist
+
+    ERRORI_CHECKLIST: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 422, 503)
+    }
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists/standard",
+        response_model=checklist.ChecklistStandard,
+        tags=["checklist"],
+        operation_id="checklist_standard_leggi",
+        responses={k: v for k, v in ERRORI_CHECKLIST.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def checklist_standard_leggi(sede: sedi.SedeAttiva = guardia_sede) -> checklist.ChecklistStandard:
+        """La checklist della sede: i tipi di dotazione che tutto il personale della sede controlla ogni
+        giorno."""
+        servizio = checklist_o_503()
+        async with servizio.scrittura(sede.sessione, checklist.A_STANDARD_LEGGI) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())
+            return await servizio.standard(conn, attore, sede.site_id)
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists/standard",
+        response_model=checklist.ChecklistStandard,
+        tags=["checklist"],
+        operation_id="checklist_standard_sostituisci",
+        responses=ERRORI_CHECKLIST,
+    )
+    async def checklist_standard_sostituisci(
+        dati: checklist.SostituisciStandard, sede: sedi.SedeAttiva = guardia_sede
+    ) -> checklist.ChecklistStandard:
+        """Sostituisce l'insieme dei tipi della checklist della sede (anche vuoto): i tolti si chiudono da
+        oggi, i nuovi valgono da oggi, lo storico resta. Un tipo disattivato, inesistente o di un'altra
+        azienda: 422 `dotazione_non_disponibile`."""
+        servizio = checklist_o_503()
+        async with servizio.scrittura(sede.sessione, checklist.A_STANDARD) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            return await servizio.sostituisci_standard(conn, attore, sede.site_id, dati)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists",
+        response_model=checklist.EsitiSede,
+        tags=["checklist"],
+        operation_id="checklist_esiti",
+        responses={k: v for k, v in ERRORI_CHECKLIST.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def checklist_esiti(
+        service_date: date | None = None, sede: sedi.SedeAttiva = guardia_sede
+    ) -> checklist.EsitiSede:
+        """Esiti del giorno (predefinito: oggi) per ogni operatore che lavora per la sede: voci con origini e
+        stato, e le mancanze dichiarate (`non_disponibile`). Nessun annullamento automatico."""
+        servizio = checklist_o_503()
+        async with servizio.scrittura(sede.sessione, checklist.A_ESITI) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())
+            return await servizio.esiti(conn, attore, sede.site_id, service_date)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists/extras",
+        response_model=checklist.Extra,
+        status_code=status.HTTP_201_CREATED,
+        tags=["checklist"],
+        operation_id="checklist_extra_aggiungi",
+        responses=ERRORI_CHECKLIST,
+    )
+    async def checklist_extra_aggiungi(
+        dati: checklist.NuovoExtra, sede: sedi.SedeAttiva = guardia_sede
+    ) -> checklist.Extra:
+        """Aggiunge a un operatore un extra per un giorno (oggi o fino a 60 giorni avanti). L'operatore deve
+        lavorare per la sede quel giorno (404 uniforme). Lo stesso extra gia attivo: 409
+        `extra_gia_presente`."""
+        servizio = checklist_o_503()
+        async with servizio.scrittura(sede.sessione, checklist.A_EXTRA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            return await servizio.aggiungi_extra(conn, attore, sede.site_id, dati)
+
+    @app.delete(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists/extras/{extra_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["checklist"],
+        operation_id="checklist_extra_rimuovi",
+        responses={k: v for k, v in ERRORI_CHECKLIST.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def checklist_extra_rimuovi(extra_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede) -> Response:
+        """Rimuove un extra attivo (la riga resta nello storico con l'istante di rimozione)."""
+        servizio = checklist_o_503()
+        async with servizio.scrittura(sede.sessione, checklist.A_EXTRA_RIMOSSO) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            await servizio.rimuovi_extra(conn, attore, sede.site_id, extra_id)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     # --- Veicoli: anagrafica e calendario (W-VEH-002; HCM-08 r.122-124). Rotte `S`: guardia di sede,
     # permesso `operativo.risorse.gestire` (PER-031) sulla sede, scritture con `verifica_in` nella propria
@@ -3917,6 +4018,35 @@ def create_app(
         """Seleziona la sede operativa attiva della sessione corrente (hub D/A, REQ-HUB-016). Non amplia i
         permessi: la sede deve stare nell'ambito dell'account; vale solo per questa sessione."""
         return await sedi_o_503().imposta_contesto(sessione, dati.site_id)
+
+    @app.get(
+        "/api/v1/me/checklists/daily",
+        response_model=checklist.ChecklistDelGiorno,
+        tags=["checklist"],
+        operation_id="me_checklist_giorno",
+        responses={k: v for k, v in ERRORI_CHECKLIST.items() if k in (401, 403, 422, 503)},
+    )
+    async def me_checklist_giorno(
+        service_date: date | None = None, sessione: realtime.Sessione = identita_me
+    ) -> checklist.ChecklistDelGiorno:
+        """La checklist propria del giorno (predefinito: oggi; da ieri a 7 giorni avanti) per la sede in cui
+        l'Operatore lavora: dotazione propria, checklist della sede ed extra, una voce per tipo."""
+        return await checklist_o_503().mia_del_giorno(sessione, service_date)
+
+    @app.post(
+        "/api/v1/me/checklists/{checklist_id}/events",
+        response_model=checklist.EsitoSpunta,
+        tags=["checklist"],
+        operation_id="me_checklist_spunta",
+        responses=ERRORI_CHECKLIST,
+    )
+    async def me_checklist_spunta(
+        checklist_id: uuid.UUID, dati: checklist.NuovaSpunta, sessione: realtime.Sessione = identita_me
+    ) -> checklist.EsitoSpunta:
+        """Spunta di una voce: disponibile o non disponibile (la mancanza e segnalata all'Amministrativo
+        negli esiti della sede). Idempotente per `client_event_id`; `item_revision` diversa: 409
+        `voce_cambiata`; voce non piu pertinente: 409 `voce_non_pertinente`."""
+        return await checklist_o_503().spunta(sessione, checklist_id, dati)
 
     @app.post(
         "/api/v1/me/sync/handshake",

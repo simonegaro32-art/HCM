@@ -75,7 +75,7 @@ def stato(dsn: str, az: Azienda) -> tuple[Any, ...]:
 
 
 def test_schema_dopo_la_0030_rls_force_e_una_policy_con_using_e_with_check(schema: str) -> None:
-    assert versione(schema) == "0041"
+    assert versione(schema) == "0043"
     with psycopg.connect(schema) as c:
         assert c.execute(
             "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
@@ -143,7 +143,7 @@ def test_fk_composta_nessun_attore_di_unaltra_azienda(schema: str, app_dsn: str)
 def test_passi_e_coerenza(schema: str, app_dsn: str) -> None:
     az = azienda_nuova(schema)
     d = inserisci(schema, az, "direzione", [az.s1])
-    for passo in ("operatori", "veicoli", "turni", "fine", ""):
+    for passo in ("fine", "", "inesistente"):  # operatori, veicoli e turni ammessi dalla 0043 (DEC-86)
         with pytest.raises(psycopg.errors.CheckViolation):
             crea(app_dsn, az, d, passo)
     with come(schema, az.id) as c, pytest.raises(psycopg.errors.CheckViolation):
@@ -192,7 +192,7 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
     crea(app_dsn, az, d)
     with pytest.raises(Exception, match="downgrade 0030 rifiutato"):
         migrate.run(schema, "downgrade", "0029")
-    assert versione(schema) == "0041"  # nessuna modifica
+    assert versione(schema) == "0043"  # nessuna modifica
     svuota_onboarding_di_prova(schema)
     migrate.run(schema, "downgrade", "0029")
     assert versione(schema) == "0029"
@@ -203,4 +203,4 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
         ).fetchone() == (0,)
         assert c.execute("SELECT to_regclass('tenant_branding')").fetchone() != (None,)  # la 0029 resta
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0041"
+    assert versione(schema) == "0043"

@@ -21,13 +21,14 @@ const Permessi = lazy(() => import("./gestione/Permessi"));
 const Cataloghi = lazy(() => import("./pagine/Cataloghi"));
 const OperatoriPagina = lazy(() => import("./pagine/Operatori"));
 const VeicoliPagina = lazy(() => import("./pagine/Veicoli"));
+const ChecklistPagina = lazy(() => import("./pagine/Checklist"));
 const TurniPagina = lazy(() => import("./pagine/Turni"));
 const SediPagina = lazy(() => import("./pagine/Sedi"));
 const MarchioPagina = lazy(() => import("./pagine/Marchio"));
 const FormatiPagina = lazy(() => import("./pagine/Formati"));
 const OnboardingPagina = lazy(() => import("./pagine/Onboarding"));
 
-type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
+type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -58,6 +59,7 @@ export default function App({ client: dato }: { client?: Client }) {
   const [senzaOperatori, setSenzaOperatori] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.risorse.gestire` (403 sull'elenco dei veicoli): la voce si nasconde.
   const [senzaVeicoli, setSenzaVeicoli] = useState<string | undefined>();
+  const [senzaChecklist, setSenzaChecklist] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.turni.importare` (403 sui turni): la voce si nasconde.
   const [senzaTurni, setSenzaTurni] = useState<string | undefined>();
   const [paginaLavoro, setPaginaLavoro] = useState<"parametri" | undefined>();
@@ -305,6 +307,9 @@ export default function App({ client: dato }: { client?: Client }) {
         {gestore && attiva && (senzaVeicoli !== attiva.id || vista === "veicoli") && (
           <button type="button" aria-current={vista === "veicoli" ? "page" : undefined} onClick={() => setVista("veicoli")}>Veicoli</button>
         )}
+        {gestore && attiva && (senzaChecklist !== attiva.id || vista === "checklist") && (
+          <button type="button" aria-current={vista === "checklist" ? "page" : undefined} onClick={() => setVista("checklist")}>Checklist</button>
+        )}
         {gestore && attiva && (senzaTurni !== attiva.id || vista === "turni") && (
           <button type="button" aria-current={vista === "turni" ? "page" : undefined} onClick={() => setVista("turni")}>Turni</button>
         )}
@@ -368,6 +373,16 @@ export default function App({ client: dato }: { client?: Client }) {
             </ProviderSede>
           ) : (
             <p>Per gestire i veicoli scegli prima la sede di lavoro.</p>
+          )
+        ) : vista === "checklist" ? (
+          contesto ? (
+            <ProviderSede value={contesto}>
+              <Suspense fallback={<p>Caricamento pagina…</p>}>
+                <ChecklistPagina key={contesto.sede.id} client={client} suNegato={() => setSenzaChecklist(contesto.sede.id)} />
+              </Suspense>
+            </ProviderSede>
+          ) : (
+            <p>Per gestire le checklist scegli prima la sede di lavoro.</p>
           )
         ) : vista === "turni" ? (
           contesto ? (

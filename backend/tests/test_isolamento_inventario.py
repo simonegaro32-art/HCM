@@ -58,6 +58,12 @@ ATTESE = {
     "operator_operational_event",  # W-STA-006 (0040)
     "operator_commitment",  # W-VEH-001 (0041)
     "vehicle_commitment",
+    "site_checklist_standard",  # W-REQ-005 (0042)
+    "checklist_extra",
+    "daily_checklist",
+    "daily_checklist_item",
+    "checklist_item_origin",
+    "checklist_event",
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",

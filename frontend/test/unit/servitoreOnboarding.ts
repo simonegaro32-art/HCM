@@ -3,12 +3,14 @@ import { vi } from "vitest";
 import { problema, TENANT } from "./servitore";
 
 const ORDINE = ["azienda", "sedi", "qualifiche", "operatori", "veicoli", "prestazioni", "turni", "parametri", "verifica"];
-const M04 = new Set(["azienda", "sedi", "qualifiche", "prestazioni", "parametri", "verifica"]);
-const REQUISITO: Record<string, string> = { sedi: "sedi_mancanti", qualifiche: "qualifica_mancante", prestazioni: "prestazione_mancante", parametri: "parametri_non_confermati" };
+const REQUISITO: Record<string, string> = { sedi: "sedi_mancanti", qualifiche: "qualifica_mancante", operatori: "operatore_mancante", veicoli: "veicolo_mancante", prestazioni: "prestazione_mancante", parametri: "parametri_non_confermati" };
 
 export interface OpzioniOnboarding {
   passo?: string;
   qualifica?: boolean;
+  /** Minimi delle risorse (D19, DEC-86): operatore attivo con qualifica e veicolo attivo. Predefinito: presenti. */
+  operatore?: boolean;
+  veicolo?: boolean;
   prestazione?: boolean;
   confermati?: boolean;
   completato?: boolean;
@@ -21,20 +23,22 @@ export interface OpzioniOnboarding {
 export function creaServitoreOnboarding(opz: OpzioniOnboarding = {}) {
   const base = `/api/v1/tenants/${TENANT}/onboarding`;
   const st = {
-    passo: opz.passo ?? "azienda", qualifica: opz.qualifica ?? false, prestazione: opz.prestazione ?? false,
+    passo: opz.passo ?? "azienda", qualifica: opz.qualifica ?? false, operatore: opz.operatore ?? true, veicolo: opz.veicolo ?? true, prestazione: opz.prestazione ?? false,
     confermati: opz.confermati ?? false, completato: opz.completato ?? false, version: opz.passo || opz.confermati ? 1 : 0,
   };
   const puoConfermare = opz.puoConfermare ?? true;
   const chiamate: { metodo: string; percorso: string; ifMatch: string | null; corpo?: unknown }[] = [];
   const mancanti = () => [
     ...(st.qualifica ? [] : ["qualifica_mancante"]),
+    ...(st.operatore ? [] : ["operatore_mancante"]),
+    ...(st.veicolo ? [] : ["veicolo_mancante"]),
     ...(st.prestazione ? [] : ["prestazione_mancante"]),
     ...(st.confermati ? [] : ["parametri_non_confermati"]),
   ];
   const stato = () => {
     const m = mancanti();
     return {
-      steps: ORDINE.map((k) => ({ key: k, available: M04.has(k), required: k in REQUISITO, ready: !m.includes(REQUISITO[k] ?? "") })),
+      steps: ORDINE.map((k) => ({ key: k, available: true, required: k in REQUISITO, ready: !m.includes(REQUISITO[k] ?? "") })),
       current_step: st.passo, parameters_confirmed: st.confermati, parameters_confirmed_at: st.confermati ? "2026-12-12T10:00:00Z" : null,
       completed: st.completato, completed_at: st.completato ? "2026-12-12T10:05:00Z" : null,
       missing: st.completato ? [] : m, can_complete: !st.completato && m.length === 0,

@@ -17,6 +17,14 @@ import psycopg
 PERMESSO_OPERATORI = "operativo.operatori.gestire"
 NOME = "Zxqvbrunhild"  # nomi sentinella: non devono comparire in audit, eventi, log, outbox o errori
 COGNOME = "Qwertzmann"
+CHECKLIST = (  # W-REQ-005 (0042), nell'ordine delle FK
+    "site_checklist_standard",
+    "checklist_extra",
+    "daily_checklist",
+    "daily_checklist_item",
+    "checklist_item_origin",
+    "checklist_event",
+)
 
 
 def svuota_operatori_di_prova(owner_dsn: str) -> None:
@@ -31,6 +39,10 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
         importazioni = bool(conn.execute("SELECT to_regclass('shift_import_batch')").fetchone()[0])  # type: ignore[index]
         sforamenti = bool(conn.execute("SELECT to_regclass('operator_operational_event')").fetchone()[0])  # type: ignore[index]
         occupazioni = bool(conn.execute("SELECT to_regclass('operator_commitment')").fetchone()[0])  # type: ignore[index]
+        checklist = bool(conn.execute("SELECT to_regclass('checklist_event')").fetchone()[0])  # type: ignore[index]
+        if checklist:  # W-REQ-005 (0042): storico della checklist senza DELETE
+            for t in CHECKLIST:
+                conn.execute(f"ALTER TABLE {t} DISABLE TRIGGER {t}_invarianti")
         if occupazioni:  # W-VEH-001 (0041): nessun DELETE
             conn.execute("ALTER TABLE operator_commitment DISABLE TRIGGER operator_commitment_invarianti")
         if sforamenti:  # W-STA-006 (0040): registro di sola aggiunta
@@ -52,6 +64,9 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
             conn.execute("ALTER TABLE shift_import_batch DISABLE TRIGGER shift_import_batch_no_delete")
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            if checklist:
+                for t in reversed(CHECKLIST):
+                    conn.execute(f"DELETE FROM {t}")  # noqa: S608 (nomi fissi)
             if occupazioni:
                 conn.execute("DELETE FROM operator_commitment")
             if sforamenti:
@@ -76,6 +91,9 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
             conn.execute("DELETE FROM operator_qualification")
             conn.execute("DELETE FROM operator")
         conn.execute("ALTER TABLE account ENABLE TRIGGER account_operator_invarianti")
+        if checklist:
+            for t in CHECKLIST:
+                conn.execute(f"ALTER TABLE {t} ENABLE TRIGGER {t}_invarianti")
         if occupazioni:
             conn.execute("ALTER TABLE operator_commitment ENABLE TRIGGER operator_commitment_invarianti")
         if sforamenti:

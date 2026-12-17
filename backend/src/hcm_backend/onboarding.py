@@ -5,16 +5,19 @@ HCM-08 `GET T/onboarding` e `POST T/onboarding/complete` (D/Dg, senza approvazio
 HCM-09 UI-CFG-01, HCM-07 DAT-007 (`onboarding_progress`: prontezza ricalcolata dalle entita ufficiali).
 DEC-69: minimi D12 scelti dal titolare il 2026-12-12 («La prima»); DEC-70: regole tecniche (approvate).
 
-Passi in M04: azienda (nome e logo, facoltativo), sedi, qualifiche, prestazioni, parametri, verifica. I passi
-operatori, veicoli e turni sono mostrati come NON disponibili (arrivano con M05, HCM-15 r.142) e non sono
-prerequisiti in M04.
+Passi: azienda (nome e logo, facoltativo), sedi, qualifiche, operatori, veicoli, prestazioni, turni,
+parametri, verifica. I passi operatori, veicoli e turni sono disponibili da M05 (HCM-15 r.142, residuo n.2
+di G-M04, DEC-86); prima erano mostrati come non disponibili.
 
 MINIMI per completare (DEC-69), RICALCOLATI dal database a ogni lettura e dentro la transazione del
 completamento (mai salvati, mai dal client):
 - almeno una sede (`sedi_mancanti`);
 - almeno una qualifica attiva (`qualifica_mancante`);
 - almeno una prestazione attiva con una revisione corrente (`prestazione_mancante`);
-- parametri confermati dalla Direzione (`parametri_non_confermati`).
+- parametri confermati dalla Direzione (`parametri_non_confermati`);
+- da M05 (D19, DEC-86): almeno un operatore ATTIVO con almeno una qualifica aperta (`operatore_mancante`) e
+  almeno un veicolo ATTIVO (`veicolo_mancante`); i turni restano facoltativi. Un onboarding gia completato
+  resta completato (DEC-70: stato congelato, `missing` vuoto).
 
 Autorizzazioni (DEC-70, come i cataloghi e il marchio di DEC-67):
 - lettura, salvataggio del passo e completamento: Direzione, o Amministrativo con la delega di
@@ -48,9 +51,11 @@ from hcm_backend.realtime import Sessione
 CH_ONBOARDING = "configurazione.azienda_sedi"  # PER-052 (D `S`, A `Dg`, O `-`)
 CH_PARAMETRI = parametri.CH_PARAMETRI
 
-Passo = Literal["azienda", "sedi", "qualifiche", "prestazioni", "parametri", "verifica"]
+Passo = Literal[
+    "azienda", "sedi", "qualifiche", "operatori", "veicoli", "prestazioni", "turni", "parametri", "verifica"
+]  # fmt: skip
 PASSI_M04: tuple[str, ...] = ("azienda", "sedi", "qualifiche", "prestazioni", "parametri", "verifica")
-PASSI_M05: tuple[str, ...] = ("operatori", "veicoli", "turni")  # mostrati, non disponibili in M04
+PASSI_M05: tuple[str, ...] = ("operatori", "veicoli", "turni")  # disponibili da M05 (DEC-86)
 ORDINE: tuple[str, ...] = (
     "azienda",
     "sedi",
@@ -69,6 +74,8 @@ M_SEDI = "sedi_mancanti"
 M_QUALIFICA = "qualifica_mancante"
 M_PRESTAZIONE = "prestazione_mancante"
 M_PARAMETRI = "parametri_non_confermati"
+M_OPERATORE = "operatore_mancante"  # D19, DEC-86
+M_VEICOLO = "veicolo_mancante"
 
 # Codici di audit fissi (mai input).
 A_LEGGI = "onboarding.lettura"
@@ -128,7 +135,11 @@ _PRONTEZZA = text(
     "SELECT (SELECT count(*) FROM site WHERE tenant_id = :t), "
     "(SELECT count(*) FROM qualification WHERE tenant_id = :t AND active), "
     "(SELECT count(*) FROM service_catalog "
-    "WHERE tenant_id = :t AND active AND current_revision_id IS NOT NULL)"
+    "WHERE tenant_id = :t AND active AND current_revision_id IS NOT NULL), "
+    "(SELECT count(*) FROM operator o WHERE o.tenant_id = :t AND o.status = 'attivo' AND EXISTS ("
+    "SELECT 1 FROM operator_qualification q WHERE q.tenant_id = o.tenant_id AND q.operator_id = o.id "
+    "AND q.valid_to IS NULL)), "
+    "(SELECT count(*) FROM vehicle WHERE tenant_id = :t AND status = 'attivo')"
 )
 _CREA = text(
     "INSERT INTO onboarding_progress (tenant_id, current_step, parameters_confirmed_by, updated_by) "
@@ -159,12 +170,16 @@ async def _salvato(conn: AsyncConnection, tenant: uuid.UUID, blocco: bool = Fals
 
 async def mancanti(conn: AsyncConnection, tenant: uuid.UUID, conferma: datetime | None) -> list[str]:
     """Minimi mancanti (DEC-69), ricalcolati dalle entita ufficiali sotto RLS, nell'ordine dei passi."""
-    sedi, qualifiche, prestazioni = (await conn.execute(_PRONTEZZA, {"t": tenant})).one()
+    sedi, qualifiche, prestazioni, operatori, veicoli = (await conn.execute(_PRONTEZZA, {"t": tenant})).one()
     esito: list[str] = []
     if not sedi:
         esito.append(M_SEDI)
     if not qualifiche:
         esito.append(M_QUALIFICA)
+    if not operatori:
+        esito.append(M_OPERATORE)
+    if not veicoli:
+        esito.append(M_VEICOLO)
     if not prestazioni:
         esito.append(M_PRESTAZIONE)
     if conferma is None:
@@ -173,7 +188,8 @@ async def mancanti(conn: AsyncConnection, tenant: uuid.UUID, conferma: datetime 
 
 
 _REQUISITO_DI_PASSO = {
-    "sedi": M_SEDI, "qualifiche": M_QUALIFICA, "prestazioni": M_PRESTAZIONE, "parametri": M_PARAMETRI,
+    "sedi": M_SEDI, "qualifiche": M_QUALIFICA, "operatori": M_OPERATORE, "veicoli": M_VEICOLO,
+    "prestazioni": M_PRESTAZIONE, "parametri": M_PARAMETRI,
 }  # fmt: skip
 
 
@@ -190,7 +206,7 @@ def _vista(salvato: _Salvato, manca: list[str], attore: identita.Attore) -> Onbo
     passi = [
         PassoOnboarding(
             key=k,
-            available=k in PASSI_M04,
+            available=k in PASSI_M04 or k in PASSI_M05,
             required=k in _REQUISITO_DI_PASSO,
             ready=_REQUISITO_DI_PASSO.get(k) not in manca,
         )
@@ -199,7 +215,7 @@ def _vista(salvato: _Salvato, manca: list[str], attore: identita.Attore) -> Onbo
     completato = salvato.completato is not None
     return Onboarding(
         steps=passi,
-        current_step=salvato.passo,  # type: ignore[arg-type]  # CHECK del database: solo PASSI_M04
+        current_step=salvato.passo,  # type: ignore[arg-type]  # CHECK del database: solo i passi noti
         parameters_confirmed=salvato.conferma is not None,
         parameters_confirmed_at=salvato.conferma,
         completed=completato,

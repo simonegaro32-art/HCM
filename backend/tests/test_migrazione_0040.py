@@ -138,7 +138,7 @@ def evento(
 
 
 def test_schema_rls_force_e_privilegi_minimi(schema: str) -> None:
-    assert versione(schema) == "0041"
+    assert versione(schema) == "0043"
     with psycopg.connect(schema) as c:
         assert c.execute(
             "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = %s", (TABELLA,)
@@ -277,11 +277,11 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
     evento(schema, az, operatore, attore)
     with pytest.raises(Exception, match="downgrade 0040 rifiutato"):
         migrate.run(schema, "downgrade", "0039")
-    assert versione(schema) == "0041"
+    assert versione(schema) == "0043"
     svuota_operatori_di_prova(schema)
     migrate.run(schema, "downgrade", "0039")
     assert versione(schema) == "0039"
     with psycopg.connect(schema) as c:
         assert c.execute("SELECT to_regclass(%s)", (TABELLA,)).fetchone() == (None,)
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0041"
+    assert versione(schema) == "0043"

@@ -101,7 +101,7 @@ def occupa(
 
 
 def test_schema_rls_force_esclusione_e_privilegi_minimi(schema: str) -> None:
-    assert versione(schema) == "0041"
+    assert versione(schema) == "0043"
     with psycopg.connect(schema) as c:
         for tabella, colonna in zip(TABELLE, ("operator_id", "vehicle_id"), strict=True):
             assert c.execute(
@@ -298,7 +298,7 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
     occupa(app_dsn, az, "vehicle_commitment", mezzo, az.s1, h(0), h(1), attore)
     with pytest.raises(Exception, match="downgrade 0041 rifiutato"):
         migrate.run(schema, "downgrade", "0040")
-    assert versione(schema) == "0041"
+    assert versione(schema) == "0043"
     svuota_veicoli_di_prova(schema)
     migrate.run(schema, "downgrade", "0040")
     assert versione(schema) == "0040"
@@ -310,4 +310,4 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
             is None
         )
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0041"
+    assert versione(schema) == "0043"
