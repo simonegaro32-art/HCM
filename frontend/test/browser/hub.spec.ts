@@ -141,7 +141,8 @@ test("tastiera: Tab raggiunge i controlli principali e il focus e visibile", asy
 
   const nomi: string[] = [];
   const contorni: string[] = [];
-  for (let i = 0; i < 12; i++) {
+  // Limite di sicurezza del giro: cresce con le voci del menu (Turni, W-STA-005).
+  for (let i = 0; i < 16; i++) {
     await page.keyboard.press("Tab");
     const info = await page.evaluate(() => {
       const e = document.activeElement as HTMLElement;
