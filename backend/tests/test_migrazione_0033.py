@@ -90,7 +90,7 @@ def _base(dsn: str) -> tuple[Azienda, uuid.UUID, uuid.UUID]:
 
 
 def test_schema_dopo_la_0033_rls_force_e_una_policy_con_using_e_with_check(schema: str) -> None:
-    assert versione(schema) == "0038"
+    assert versione(schema) == "0039"
     with psycopg.connect(schema) as c:
         for tabella in TABELLE:
             assert c.execute(
@@ -415,7 +415,7 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
     _base(schema)
     with pytest.raises(Exception, match="downgrade 0033 rifiutato"):
         migrate.run(schema, "downgrade", "0032")
-    assert versione(schema) == "0038"  # nessuna modifica
+    assert versione(schema) == "0039"  # nessuna modifica
     svuota_veicoli_di_prova(schema)
     migrate.run(schema, "downgrade", "0032")
     assert versione(schema) == "0032"
@@ -424,4 +424,4 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
             assert c.execute("SELECT to_regclass(%s)", (tabella,)).fetchone() == (None,)
         assert c.execute("SELECT count(*) FROM pg_proc WHERE proname LIKE 'vehicle%%'").fetchone() == (0,)
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0038"
+    assert versione(schema) == "0039"

@@ -41,7 +41,7 @@ import re
 import uuid
 import zoneinfo
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
@@ -145,6 +145,8 @@ class RigaFile:
     fine: str | None
     errori: list[str] = field(default_factory=list)
     operatore: uuid.UUID | None = None
+    riga: int = 0  # riga del foglio, per i messaggi (formato standard: = numero)
+    colonna: str | None = None  # colonna del foglio (formato a calendario)
 
 
 def _norm(v: xlsx.Valore) -> str:
@@ -240,7 +242,7 @@ def leggi_file(dati: bytes) -> list[RigaFile]:
         valori = {c: cella(riga, c) for c in _SINONIMI}
         errori: list[str] = []
         if any(v is xlsx.FORMULA for v in valori.values()):
-            esito.append(RigaFile(riga.numero, None, None, None, None, None, [R_FORMULA]))
+            esito.append(RigaFile(riga.numero, None, None, None, None, None, [R_FORMULA], riga=riga.numero))
             continue
         codice = converti_codice(valori["codice"])
         giorno = converti_data(valori["data"], foglio.data1904)
@@ -255,7 +257,7 @@ def leggi_file(dati: bytes) -> list[RigaFile]:
             errori.append(R_ORA)
         if tipo is None:
             errori.append(R_TIPO)
-        esito.append(RigaFile(riga.numero, codice, giorno, tipo, inizio, fine, errori))
+        esito.append(RigaFile(riga.numero, codice, giorno, tipo, inizio, fine, errori, riga=riga.numero))
     return esito
 
 
@@ -265,18 +267,23 @@ class Letto:
 
     impronta: str
     righe: list[RigaFile] | str
+    formato: tuple[uuid.UUID, int] | None = None  # formato proprio usato (W-CFG-008): id e versione
 
 
-def analizza(dati: bytes | None) -> Letto:
+def analizza(
+    dati: bytes | None,
+    lettore: Callable[[bytes], list[RigaFile]] = leggi_file,
+    formato: tuple[uuid.UUID, int] | None = None,
+) -> Letto:
     """Lettura pura (nessun I/O): si chiama in un thread prima della transazione. `None` = corpo oltre il
-    limite."""
+    limite. `lettore` = modello standard o un formato proprio (`turni_formati.leggi_con_formato`)."""
     if dati is None:
-        return Letto("", xlsx.E_TROPPO_GRANDE)
+        return Letto("", xlsx.E_TROPPO_GRANDE, formato)
     impronta = hashlib.sha256(dati).hexdigest()
     try:
-        return Letto(impronta, leggi_file(dati))
+        return Letto(impronta, lettore(dati), formato)
     except xlsx.XlsxNonValido as exc:
-        return Letto(impronta, exc.codice)
+        return Letto(impronta, exc.codice, formato)
 
 
 def modello() -> bytes:
@@ -300,6 +307,7 @@ class Piano:
     errori: dict[int, list[str]]
     nuovi: dict[tuple[uuid.UUID, date], list[Segmento]]
     correnti: dict[tuple[uuid.UUID, date], Corrente]
+    posizioni: dict[int, tuple[int, str | None]] = field(default_factory=dict)  # numero -> riga, colonna
 
     def variazioni(self) -> list[tuple[uuid.UUID, date, Azione, Corrente | None, list[Segmento]]]:
         esito: list[tuple[uuid.UUID, date, Azione, Corrente | None, list[Segmento]]] = []
@@ -356,7 +364,8 @@ def valida_gruppo(
 
 
 class ErroreRiga(BaseModel):
-    row: int = Field(description="Numero di riga del foglio (1 = intestazione)")
+    row: int = Field(description="Numero di riga del foglio (1 = prima riga)")
+    column: str | None = Field(default=None, description="Colonna del foglio (formato a calendario)")
     code: str
 
 
@@ -380,6 +389,8 @@ class Importazione(BaseModel):
     confirmed_at: datetime | None
     row_count: int
     error_count: int
+    mapping_id: uuid.UUID | None = Field(description="Formato proprio usato (null = modello standard)")
+    mapping_version: int | None
     base: str = Field(
         description="Impronta dei turni del perimetro all'anteprima: da rimandare alla conferma"
     )
@@ -426,7 +437,7 @@ _CORRENTI = text(
 )
 _LOTTO_COLONNE = (
     "id, site_id, status, coverage_start, coverage_end, created_at, confirmed_at, row_count, error_count, "
-    "base_digest"
+    "base_digest, mapping_id, mapping_version"
 )
 _LOTTO = text(
     f"SELECT {_LOTTO_COLONNE} FROM shift_import_batch WHERE tenant_id = :t AND site_id = :s AND id = :i"  # noqa: S608
@@ -436,7 +447,8 @@ _LOTTO_BLOCCO = text(
     "FOR UPDATE"
 )
 _RIGHE = text(
-    "SELECT row_no, operator_id, service_date, kind, start_local, end_local, error_codes "
+    "SELECT row_no, operator_id, service_date, kind, start_local, end_local, error_codes, sheet_row, "
+    "sheet_col "
     "FROM shift_import_row WHERE tenant_id = :t AND batch_id = :i ORDER BY row_no"
 )
 _APERTE = text(
@@ -451,13 +463,13 @@ _CONFERMA_LOTTO = text(
 _TOGLI_RIGHE = text("DELETE FROM shift_import_row WHERE tenant_id = :t AND batch_id = :i")
 _NUOVO_LOTTO = text(
     "INSERT INTO shift_import_batch (tenant_id, site_id, coverage_start, coverage_end, content_digest, "
-    "base_digest, row_count, error_count, created_by) VALUES (:t, :s, :da, :a, :impronta, :base, :righe, "
-    ":errori, :by) RETURNING id"
+    "base_digest, row_count, error_count, created_by, mapping_id, mapping_version) VALUES (:t, :s, :da, :a, "
+    ":impronta, :base, :righe, :errori, :by, :formato, :versione) RETURNING id"
 )
 _NUOVA_RIGA = text(
     "INSERT INTO shift_import_row (tenant_id, batch_id, row_no, operator_id, service_date, kind, "
-    "start_local, end_local, error_codes) "
-    "VALUES (:t, :i, :n, :o, :g, :tipo, :da, :a, CAST(:errori AS text[]))"
+    "start_local, end_local, error_codes, sheet_row, sheet_col) "
+    "VALUES (:t, :i, :n, :o, :g, :tipo, :da, :a, CAST(:errori AS text[]), :riga, :colonna)"
 )
 _ESITO_CONFERMA = text(
     "SELECT r.revision_no, r.operator_id, r.service_date, "
@@ -548,7 +560,7 @@ class ServizioImportTurni:
             if segmenti is not None:
                 nuovi[chiave] = segmenti
         correnti = await self._correnti(conn, attore, sede, da, a)
-        return Piano(errori, nuovi, correnti)
+        return Piano(errori, nuovi, correnti, {r.numero: (r.riga or r.numero, r.colonna) for r in righe})
 
     # -- periodo e lettura ---------------------------------------------------------------------------------
 
@@ -573,8 +585,15 @@ class ServizioImportTurni:
         invariati = 0
         stale = False
         if piano is not None:
-            for numero in sorted(piano.errori):
-                errori.extend(ErroreRiga(row=numero, code=c) for c in piano.errori[numero])
+            posizioni = piano.posizioni
+
+            def chiave(n: int) -> tuple[int, str, int]:
+                riga, colonna = posizioni.get(n, (n, None))
+                return (riga, colonna or "", n)
+
+            for numero in sorted(piano.errori, key=chiave):
+                riga, colonna = posizioni.get(numero, (numero, None))
+                errori.extend(ErroreRiga(row=riga, column=colonna, code=c) for c in piano.errori[numero])
             if not piano.errori:
                 for operatore, giorno, azione, prima, dopo in piano.variazioni():
                     conteggi[azione] += 1
@@ -606,6 +625,8 @@ class ServizioImportTurni:
             confirmed_at=lotto[6],
             row_count=lotto[7],
             error_count=lotto[8],
+            mapping_id=lotto[10],
+            mapping_version=lotto[11],
             base=lotto[9],
             stale=stale,
             errors=errori[:MAX_ERRORI_MOSTRATI],
@@ -621,7 +642,7 @@ class ServizioImportTurni:
         self, conn: AsyncConnection, attore: identita.Attore, lotto: uuid.UUID
     ) -> list[RigaFile]:
         return [
-            RigaFile(r[0], None, r[2], r[3], r[4], r[5], list(r[6]), r[1])
+            RigaFile(r[0], None, r[2], r[3], r[4], r[5], list(r[6]), r[1], r[7] or r[0], r[8])
             for r in await conn.execute(_RIGHE, {"t": attore.tenant_id, "i": lotto})
         ]
 
@@ -708,6 +729,8 @@ class ServizioImportTurni:
                     "righe": len(righe),
                     "errori": len(piano.errori),
                     "by": attore.account_id,
+                    "formato": letto.formato[0] if letto.formato else None,
+                    "versione": letto.formato[1] if letto.formato else None,
                 },
             )
         ).scalar_one()
@@ -726,6 +749,8 @@ class ServizioImportTurni:
                     "da": r.inizio,
                     "a": r.fine,
                     "errori": errati,
+                    "riga": r.riga or r.numero,
+                    "colonna": r.colonna,
                 }
             )
         if valori:
