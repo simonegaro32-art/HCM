@@ -48,3 +48,7 @@ Esito: nessun bloccante; 2 maggiori, 6 minori.
 ### Decisione aperta (prima di W-VEH-001)
 
 Rettifica di un rientro registrato per errore (veicolo sbagliato, doppio clic): oggi resta nello storico e la preparazione si chiude o si annulla dal fermo. Quando i rientri libereranno i mezzi (W-VEH-001) servirà un evento di rettifica (nuovo tipo, sola aggiunta) o una chiave di idempotenza: da decidere nel piano di W-VEH-001.
+
+### Revisione del codice dell'hub (code-reviewer, 2026-12-17)
+
+1 rilievo importante, **corretto**: se la lettura dei rientri falliva la pagina mostrava «Nessun rientro registrato.» e poteva indurre un secondo rientro; ora mostra un avviso (prova Vitest aggiunta). Minore corretto: «Invio in corso…» anche sul pulsante del rientro. Vitest dei veicoli 11 PASS, `tsc` pulito.

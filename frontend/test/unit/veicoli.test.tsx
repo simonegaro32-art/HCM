@@ -198,3 +198,11 @@ test("rientro in sede: preparazione dal parametro della sede, poi senza preparaz
   expect(await screen.findByText("Errore: L'ora del rientro non è valida: non può essere nel futuro né più di 24 ore fa.")).toBeTruthy();
   expect(Date.parse(String(ultima(s, "POST").corpo?.["returned_at"]))).toBe(Date.parse("2026-12-14T11:00:00Z")); // 12:00 a Roma
 });
+
+test("lettura dei rientri non riuscita: avviso, mai «Nessun rientro registrato»", async () => {
+  monta({ forza: { [`GET ${base}/${V1}/returns`]: () => problema(503, "servizio_non_disponibile") } });
+  fireEvent.click(await screen.findByRole("button", { name: "Apri MEZZO-1" }));
+  await screen.findByRole("heading", { name: "Veicolo MEZZO-1" });
+  expect(await screen.findByText(/La lettura dei rientri/)).toBeTruthy();
+  expect(screen.queryByText("Nessun rientro registrato.")).toBeNull();
+});

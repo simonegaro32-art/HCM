@@ -37,6 +37,7 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
   const [fine, setFine] = useState("");
   const [nuoveFini, setNuoveFini] = useState<Record<string, string>>({});
   const [rientri, setRientri] = useState<Rientro[]>([]);
+  const [rientriErrore, setRientriErrore] = useState<string | null>(null);
   const [rientratoAlle, setRientratoAlle] = useState("");
   const [preparazione, setPreparazione] = useState("");
   const viva = useRef(true);
@@ -50,7 +51,13 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
     if (!viva.current || segnale?.aborted) return;
     if (e.tipo === "ok") {
       setV(e.dati);
-      setRientri(r.tipo === "ok" ? r.dati.items : []);
+      if (r.tipo === "ok") {
+        setRientri(r.dati.items);
+        setRientriErrore(null);
+      } else {
+        setRientri([]);
+        setRientriErrore(r.tipo === "rete" ? TESTO_RETE("La lettura dei rientri") : fallimento(r, "La lettura dei rientri"));
+      }
       setTarga(e.dati.plate ?? "");
       setCaricamento("ok");
     } else {
@@ -215,7 +222,7 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
           <input id={`${uid}-prep`} type="text" inputMode="numeric" maxLength={2} value={preparazione} aria-describedby={`${uid}-prep-aiuto`} onChange={(ev) => setPreparazione(ev.target.value)} />
           <p id={`${uid}-prep-aiuto`} className="aiuto">Da 0 a 60. Se vuota vale il valore della sede (pagina Parametri). Durante la preparazione il veicolo non si usa.</p>
         </div>
-        <div className="azioni"><button type="submit" disabled={invio}>Registra rientro</button></div>
+        <div className="azioni"><button type="submit" disabled={invio}>{invio ? "Invio in corso…" : "Registra rientro"}</button></div>
       </form>
 
       <h4>Fermi in corso e programmati</h4>
@@ -248,7 +255,9 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
       )}
 
       <h4>Ultimi rientri</h4>
-      {rientri.length === 0 ? (
+      {rientriErrore ? (
+        <p role="alert">{rientriErrore}</p>
+      ) : rientri.length === 0 ? (
         <p>Nessun rientro registrato.</p>
       ) : (
         <table>
