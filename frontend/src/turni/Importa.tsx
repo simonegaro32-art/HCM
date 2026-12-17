@@ -1,12 +1,14 @@
 // Importazione dei turni da Excel (UI-RES-05, W-STA-003, DEC-78): modello scaricabile, periodo, file, anteprima con
 // errori bloccanti e variazioni, conferma esplicita. Il server è autoritativo: legge il file, valida ogni riga, sostituisce
 // tutti i turni della sede nel periodo e conserva lo storico; qui si mostra solo quello che risponde. Il file non viene
-// conservato dal server. Chi perde turni è un avviso da confermare con una casella.
-import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+// conservato dal server. Chi perde turni è un avviso da confermare con una casella. Il file può seguire il modello standard
+// o un formato proprio dell'azienda (W-CFG-008, pagina «Formati Excel»): l'elenco mostra solo i formati attivi.
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { Messaggio } from "../componenti/moduli";
 import type { Operatore } from "../operatori/api";
 import { oggiSede, piuGiorni } from "../veicoli/calendario";
 import { caricaImport, confermaImport, MAX_FILE_BYTE, operatoriSede, scaricaModello, type Importazione } from "./api";
+import { elencoFormati, type Formato } from "./formati_api";
 import type { ContestoTurni } from "./contesto";
 import { ERRORI_RIGA } from "./testi";
 
@@ -42,6 +44,8 @@ export default function Importa({ ctx, suConfermato }: { ctx: ContestoTurni; suC
   const [anteprima, setAnteprima] = useState<Importazione | undefined>();
   const [accetto, setAccetto] = useState(false);
   const [nomi, setNomi] = useState<Map<string, string>>(new Map());
+  const [formati, setFormati] = useState<Formato[]>([]);
+  const [formato, setFormato] = useState("");
   const inputFile = useRef<HTMLInputElement>(null);
   const titoloAnteprima = useRef<HTMLHeadingElement>(null);
   const ctxRef = useRef(ctx);
@@ -57,6 +61,18 @@ export default function Importa({ ctx, suConfermato }: { ctx: ContestoTurni; suC
     titoloAnteprima.current?.focus();
     return () => c.abort();
   }, [anteprima, client, tenantId, siteId]);
+
+  const caricaFormati = useCallback(async (segnale?: AbortSignal) => {
+    const e = await elencoFormati(client, tenantId, segnale);
+    if (segnale?.aborted || e.tipo !== "ok") return; // senza elenco resta il modello standard
+    setFormati(e.dati.filter((f) => f.active));
+  }, [client, tenantId]);
+
+  useEffect(() => {
+    const c = new AbortController();
+    void caricaFormati(c.signal);
+    return () => c.abort();
+  }, [caricaFormati]);
 
   function nuovoFile(e: ChangeEvent<HTMLInputElement>) {
     setFile(e.target.files?.[0]);
@@ -80,10 +96,16 @@ export default function Importa({ ctx, suConfermato }: { ctx: ContestoTurni; suC
     if (!file) return setErrore("Errore: scegli il file Excel da caricare.");
     if (!da || !a) return setErrore("Errore: indica il primo e l'ultimo giorno del periodo.");
     if (file.size > MAX_FILE_BYTE) return setErrore("Errore: il file è troppo grande (al massimo 2 MB).");
+    const scelto = formati.find((f) => f.id === formato);
+    if (formato && !scelto) return setErrore("Errore: il formato scelto non è più disponibile. Scegline un altro.");
     setLavoro(true);
-    const e = await caricaImport(client, tenantId, siteId, da, a, file);
+    const e = await caricaImport(client, tenantId, siteId, da, a, file, scelto);
     setLavoro(false);
     if (e.tipo === "ok") return setAnteprima(e.dati);
+    if (e.tipo === "problema" && e.problema.stato === 409 && e.problema.code === "formato_cambiato") {
+      await caricaFormati(); // versione nuova del formato: l'elenco si aggiorna, l'utente ricarica il file
+      return setErrore("Attenzione: il formato scelto è stato modificato da un'altra persona. Ho aggiornato l'elenco: carica di nuovo il file.");
+    }
     if (e.tipo === "problema" && e.problema.stato === 403) return ctxRef.current.suNegato();
     const campo = e.tipo === "problema" ? e.problema.campi[0]?.campo : undefined;
     if (campo === "coverage_end") return setErrore("Errore: il periodo va da 1 a 62 giorni e l'ultimo giorno non può essere prima del primo.");
@@ -128,6 +150,15 @@ export default function Importa({ ctx, suConfermato }: { ctx: ContestoTurni; suC
           <label htmlFor={`${id}-a`}>Ultimo giorno</label>
           <input id={`${id}-a`} type="date" value={a} min={da} onChange={(e) => { setA(e.target.value); setAnteprima(undefined); }} required />
         </div>
+        {formati.length > 0 && (
+          <div className="campo">
+            <label htmlFor={`${id}-formato`}>Formato del file</label>
+            <select id={`${id}-formato`} value={formato} onChange={(e) => { setFormato(e.target.value); setAnteprima(undefined); }}>
+              <option value="">Modello standard</option>
+              {formati.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </div>
+        )}
         <div className="campo">
           <label htmlFor={`${id}-file`}>File Excel (.xlsx, al massimo 2 MB)</label>
           <input ref={inputFile} id={`${id}-file`} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={nuovoFile} />
@@ -146,10 +177,10 @@ export default function Importa({ ctx, suConfermato }: { ctx: ContestoTurni; suC
               <Messaggio testo={`Errore: ${anteprima.error_count} righe su ${anteprima.row_count} hanno errori. Correggi il file e caricalo di nuovo: finché ci sono errori non si può confermare.`} />
               <table>
                 <caption>Righe con errori</caption>
-                <thead><tr><th scope="col">Riga del file</th><th scope="col">Problema</th></tr></thead>
+                <thead><tr><th scope="col">Riga del file</th><th scope="col">Colonna</th><th scope="col">Problema</th></tr></thead>
                 <tbody>
                   {anteprima.errors.map((er, i) => (
-                    <tr key={`${er.row}-${er.code}-${i}`}><td>{er.row}</td><td>{ERRORI_RIGA[er.code] ?? "valore non valido"}</td></tr>
+                    <tr key={`${er.row}-${er.code}-${i}`}><td>{er.row}</td><td>{er.column ?? "—"}</td><td>{ERRORI_RIGA[er.code] ?? "valore non valido"}</td></tr>
                   ))}
                 </tbody>
               </table>

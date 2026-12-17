@@ -128,7 +128,7 @@ test("doppio clic sulla conferma: parte una sola richiesta", async () => {
 test("revoca del dispositivo: motivo obbligatorio, conferma, POST con il codice del motivo", async () => {
   const s = await entra();
   const r = await apriDettaglio("Omar Neri");
-  fireEvent.click(within(r).getByRole("button", { name: /Revoca il dispositivo/ }));
+  fireEvent.click(await within(r).findByRole("button", { name: /Revoca il dispositivo/ })); // attende il caricamento dei telefoni (in CI può arrivare dopo il dettaglio)
   const conferma = within(r).getByRole("button", { name: "Conferma: revoca il dispositivo" }) as HTMLButtonElement;
   expect(conferma.disabled).toBe(true);
   expect(within(r).getByText(/non è istantanea se il telefono è offline/)).toBeTruthy();

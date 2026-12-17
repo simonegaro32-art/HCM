@@ -66,12 +66,13 @@ export async function scaricaModello(client: Client, tenantId: string, siteId: s
   );
 }
 
-/** Carica il file per il periodo [da, a]: il server lo legge subito e restituisce l'anteprima (il file non si conserva). */
-export const caricaImport = (client: Client, tenantId: string, siteId: string, da: string, a: string, file: Blob) =>
+/** Carica il file per il periodo [da, a] con il modello standard o un formato proprio (W-CFG-008): il server lo legge subito e
+ * restituisce l'anteprima (il file non si conserva). */
+export const caricaImport = (client: Client, tenantId: string, siteId: string, da: string, a: string, file: Blob, formato?: { id: string; version: number }) =>
   prova<Importazione>(async () => {
     const byte = await file.arrayBuffer();
     return client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports", {
-      params: { path: sede(tenantId, siteId), query: { coverage_start: da, coverage_end: a } },
+      params: { path: sede(tenantId, siteId), query: { coverage_start: da, coverage_end: a, ...(formato ? { mapping_id: formato.id, mapping_version: formato.version } : {}) } },
       body: byte as unknown as string, // corpo grezzo .xlsx
       bodySerializer: (b: unknown) => b as BodyInit,
       headers: { "Content-Type": TIPO_XLSX },

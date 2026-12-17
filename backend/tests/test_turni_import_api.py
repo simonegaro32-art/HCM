@@ -425,9 +425,9 @@ def test_int_16_altra_sede_altra_azienda_ruoli_e_audit_senza_nomi(amb: Amb, az: 
     )  # fmt: skip
     # l'operatore della sede 1 e un codice inesistente hanno gli stessi esiti: nessun oracolo sui codici
     assert r.status_code == 201 and r.json()["errors"] == [
-        {"row": 2, "code": "operatore_sconosciuto"},
-        {"row": 3, "code": "fuori_periodo"},
-        {"row": 4, "code": "fuori_periodo"},
+        {"row": 2, "column": None, "code": "operatore_sconosciuto"},
+        {"row": 3, "column": None, "code": "fuori_periodo"},
+        {"row": 4, "column": None, "code": "fuori_periodo"},
     ]
     assert amb.righe(
         az,

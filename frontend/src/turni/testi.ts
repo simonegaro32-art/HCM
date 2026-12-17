@@ -29,6 +29,8 @@ const PER_CODICE: Record<string, string> = {
   anteprima_superata: "I turni della sede sono cambiati dopo l'anteprima (o c'è un'anteprima più recente). Carica di nuovo il file.",
   anteprima_scaduta: "L'anteprima è scaduta (vale 24 ore). Carica di nuovo il file.",
   import_con_errori: "Il file ha righe con errori: correggile e caricalo di nuovo.",
+  formato_cambiato: "Il formato scelto è stato modificato da un'altra persona. Ricarica la pagina per vedere la versione nuova e riprova.",
+  formato_non_disponibile: "Il formato scelto non è più disponibile (disattivato o cambiato). Ricarica la pagina e scegline un altro.",
   rimozioni_da_accettare: "Alcuni operatori perdono turni: conferma di averlo letto spuntando la casella.",
 };
 

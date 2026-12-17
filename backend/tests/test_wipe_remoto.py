@@ -534,6 +534,14 @@ CORPI_FISSI: dict[str, dict[str, Any]] = {  # corpi con vincoli che lo schema Op
     "prestazioni_modifica": {"active": False},
     "marchio_modifica": {"display_name": "Nuovo nome"},  # W-CFG-005
     "me_email_verification_start": {"email": "mario@esempio.test", "current_password": "x"},
+    "formati_excel_crea": {  # W-CFG-008: colonne diverse tra loro (vincolo che lo schema non esprime)
+        "name": "Formato",
+        "definition": {
+            "layout": "righe", "first_data_row": 2, "operator_code": "A", "date": "B", "start": "C",
+            "end": "D",
+        },
+    },
+    "formati_excel_modifica": {"active": False},
 }  # fmt: skip
 
 

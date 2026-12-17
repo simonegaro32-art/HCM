@@ -24,9 +24,10 @@ const VeicoliPagina = lazy(() => import("./pagine/Veicoli"));
 const TurniPagina = lazy(() => import("./pagine/Turni"));
 const SediPagina = lazy(() => import("./pagine/Sedi"));
 const MarchioPagina = lazy(() => import("./pagine/Marchio"));
+const FormatiPagina = lazy(() => import("./pagine/Formati"));
 const OnboardingPagina = lazy(() => import("./pagine/Onboarding"));
 
-type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "turni" | "sedi" | "marchio" | "onboarding";
+type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -313,6 +314,9 @@ export default function App({ client: dato }: { client?: Client }) {
         {gestore && (
           <button type="button" aria-current={vista === "marchio" ? "page" : undefined} onClick={() => setVista("marchio")}>Logo e nome</button>
         )}
+        {gestore && (
+          <button type="button" aria-current={vista === "formati" ? "page" : undefined} onClick={() => setVista("formati")}>Formati Excel</button>
+        )}
         {direzione && (
           <button type="button" aria-current={vista === "permessi" ? "page" : undefined} onClick={() => { setPermessiDi(undefined); setVista("permessi"); }}>Permessi e deleghe</button>
         )}
@@ -375,6 +379,10 @@ export default function App({ client: dato }: { client?: Client }) {
           ) : (
             <p>Per gestire i turni scegli prima la sede di lavoro.</p>
           )
+        ) : vista === "formati" ? (
+          <Suspense fallback={<p>Caricamento pagina…</p>}>
+            <FormatiPagina client={client} profilo={profilo} sessioneScaduta={sessioneScaduta} />
+          </Suspense>
         ) : vista === "sedi" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>
             <SediPagina client={client} profilo={profilo} sessioneScaduta={sessioneScaduta} suSediCambiate={sediCambiate} />

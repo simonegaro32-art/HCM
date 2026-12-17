@@ -8,6 +8,7 @@ di log JSON e una misura di durata. Le metriche dell'API si espongono su una por
 from __future__ import annotations
 
 import asyncio
+import functools
 import os
 import time
 import uuid
@@ -72,6 +73,7 @@ from hcm_backend import (
     totp,
     trasferimenti,
     turni,
+    turni_formati,
     turni_import,
     veicoli,
     veicoli_rientri,
@@ -174,6 +176,9 @@ AZIONI_AUDIT = {
     "turni_import_anteprima": turni_import.A_ANTEPRIMA,
     "turni_import_leggi": turni_import.A_LETTURA,
     "turni_import_conferma": turni_import.A_CONFERMA,
+    "formati_excel_elenco": turni_formati.A_ELENCO,
+    "formati_excel_crea": turni_formati.A_CREA,
+    "formati_excel_modifica": turni_formati.A_MODIFICA,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -316,6 +321,9 @@ def create_app(
         veicoli_rientri.ServizioRientri(engine, registro, orologio) if engine is not None else None
     )
     servizio_turni = turni.ServizioTurni(engine, registro, orologio) if engine is not None else None
+    servizio_formati = (
+        turni_formati.ServizioFormati(engine, registro, orologio) if engine is not None else None
+    )
     servizio_import_turni = (
         turni_import.ServizioImportTurni(servizio_turni) if servizio_turni is not None else None
     )
@@ -2291,13 +2299,18 @@ def create_app(
         request: Request,
         coverage_start: date,
         coverage_end: date,
+        mapping_id: uuid.UUID | None = None,
+        mapping_version: int | None = Query(default=None, ge=1),
         sede: sedi.SedeAttiva = guardia_sede,
     ) -> turni_import.Importazione:
         """Carica un file `.xlsx` (corpo grezzo, al piu 2 MB e 5.000 righe) per la sede del percorso e il
         periodo `[coverage_start, coverage_end]` (date locali, al piu 62 giorni, da oggi): anteprima con
         errori bloccanti e variazioni. Il file non si conserva. Rifiuti del file: 422 con campo `file`
         (`file_non_xlsx`, `file_danneggiato`, `file_con_macro`, `file_troppo_grande`, `troppe_righe`,
-        `intestazione_mancante`, `file_vuoto`)."""
+        `intestazione_mancante`, `file_vuoto`). `mapping_id` con `mapping_version` (entrambi o nessuno):
+        formato proprio attivo dell'azienda alla versione vista dall'utente (W-CFG-008, HCM-08:134;
+        inesistente o disattivato: 422 `formato_non_disponibile`; versione non piu corrente: 409
+        `formato_cambiato`), altrimenti il modello standard."""
         servizio = import_turni_o_503()
         grezzo: bytes | None
         try:
@@ -2306,10 +2319,21 @@ def create_app(
             grezzo = None  # oltre il limite: 422 `file_troppo_grande` dopo il controllo del permesso
         except marchio.RichiestaInterrotta:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "richiesta_interrotta") from None
+        lettore: Callable[[bytes], list[turni_import.RigaFile]] = turni_import.leggi_file
+        formato: tuple[uuid.UUID, int] | None = None
+        if (mapping_id is None) != (mapping_version is None):
+            campo = "mapping_version" if mapping_version is None else "mapping_id"
+            raise account.RichiestaNonValida("formato_incompleto", None, {sede.site_id}, "", campo)
+        if mapping_id is not None and mapping_version is not None:
+            definizione = await formati_o_503().per_caricamento(sede, mapping_id, mapping_version)
+            lettore = functools.partial(turni_formati.leggi_con_formato, definizione=definizione)
+            formato = (mapping_id, mapping_version)
         # lettura del file in un thread, prima della transazione e del lock di sede
-        letto = await run_in_threadpool(turni_import.analizza, grezzo)
+        letto = await run_in_threadpool(turni_import.analizza, grezzo, lettore, formato)
         async with servizio.turni.scrittura(sede.sessione, turni_import.A_ANTEPRIMA) as conn:
             attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU
+            if formato is not None:  # stesso formato e versione fino al commit del lotto
+                await turni_formati.ServizioFormati.per_import(conn, attore, *formato, sede.site_id)
             return await servizio.anteprima(conn, attore, sede.site_id, coverage_start, coverage_end, letto)
 
     @app.get(
@@ -2344,6 +2368,71 @@ def create_app(
         async with servizio.turni.scrittura(sede.sessione, turni_import.A_CONFERMA) as conn:
             attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU
             return await servizio.conferma(conn, attore, sede.site_id, import_id, dati)
+
+    # --- Formati Excel propri (W-CFG-008; HCM-08 r.133-134 `T/shift-import-mappings`, D13 = DEC-67).
+    # Lettura D/A; scrittura D o A delegato con PER-055 su tutte le sedi. Regole in `turni_formati`. ---
+
+    def formati_o_503() -> turni_formati.ServizioFormati:
+        if servizio_formati is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_formati
+
+    ERRORI_FORMATI: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 412, 422, 428, 503)
+    }
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/shift-import-mappings",
+        response_model=turni_formati.ElencoFormati,
+        tags=["turni"],
+        operation_id="formati_excel_elenco",
+        responses={k: v for k, v in ERRORI_FORMATI.items() if k in (401, 403, 503)},
+    )
+    async def formati_excel_elenco(
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> turni_formati.ElencoFormati:
+        """Formati Excel propri dell'azienda (attivi e disattivati), con la definizione corrente."""
+        return await formati_o_503().elenco(sessione)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/shift-import-mappings",
+        response_model=turni_formati.Formato,
+        status_code=status.HTTP_201_CREATED,
+        tags=["turni"],
+        operation_id="formati_excel_crea",
+        responses=ERRORI_FORMATI,
+    )
+    async def formati_excel_crea(
+        dati: turni_formati.NuovoFormato,
+        response: Response,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> turni_formati.Formato:
+        """Nuovo formato (versione 1): struttura `righe` o `calendario` con le lettere delle colonne. Nome gia
+        usato: 409 `formato_esistente`."""
+        creato = await formati_o_503().crea(sessione, dati)
+        con_etag_numero(response, creato.revision)
+        return creato
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/shift-import-mappings/{mapping_id}",
+        response_model=turni_formati.Formato,
+        tags=["turni"],
+        operation_id="formati_excel_modifica",
+        responses=ERRORI_FORMATI,
+    )
+    async def formati_excel_modifica(
+        mapping_id: uuid.UUID,
+        dati: turni_formati.ModificaFormato,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> turni_formati.Formato:
+        """Nome, attivo e/o definizione; una definizione diversa crea una nuova versione (le precedenti
+        restano per i lotti gia importati). If-Match = `revision` (cresce a ogni modifica, anche del nome)."""
+        revisione = account.versione_da_if_match(if_match)
+        modificato = await formati_o_503().modifica(sessione, mapping_id, revisione, dati)
+        con_etag_numero(response, modificato.revision)
+        return modificato
 
     # --- Sede principale e trasferimenti (W-STA-002; HCM-08 API-008 `site-assignments`, DEC-72). Rotte `S`:
     # guardia di sede, PER-029 sulla sede del percorso (e su entrambe le sedi per il trasferimento diretto),

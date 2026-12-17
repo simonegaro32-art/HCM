@@ -1546,6 +1546,52 @@ export interface paths {
         patch: operations["prestazioni_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/shift-import-mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Formati Excel Elenco
+         * @description Formati Excel propri dell'azienda (attivi e disattivati), con la definizione corrente.
+         */
+        get: operations["formati_excel_elenco"];
+        put?: never;
+        /**
+         * Formati Excel Crea
+         * @description Nuovo formato (versione 1): struttura `righe` o `calendario` con le lettere delle colonne. Nome gia
+         *     usato: 409 `formato_esistente`.
+         */
+        post: operations["formati_excel_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/shift-import-mappings/{mapping_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Formati Excel Modifica
+         * @description Nome, attivo e/o definizione; una definizione diversa crea una nuova versione (le precedenti
+         *     restano per i lotti gia importati). If-Match = `revision` (cresce a ogni modifica, anche del nome).
+         */
+        patch: operations["formati_excel_modifica"];
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites": {
         parameters: {
             query?: never;
@@ -1825,7 +1871,10 @@ export interface paths {
          *     periodo `[coverage_start, coverage_end]` (date locali, al piu 62 giorni, da oggi): anteprima con
          *     errori bloccanti e variazioni. Il file non si conserva. Rifiuti del file: 422 con campo `file`
          *     (`file_non_xlsx`, `file_danneggiato`, `file_con_macro`, `file_troppo_grande`, `troppe_righe`,
-         *     `intestazione_mancante`, `file_vuoto`).
+         *     `intestazione_mancante`, `file_vuoto`). `mapping_id` con `mapping_version` (entrambi o nessuno):
+         *     formato proprio attivo dell'azienda alla versione vista dall'utente (W-CFG-008, HCM-08:134;
+         *     inesistente o disattivato: 422 `formato_non_disponibile`; versione non piu corrente: 409
+         *     `formato_cambiato`), altrimenti il modello standard.
          */
         post: operations["turni_import_anteprima"];
         delete?: never;
@@ -2982,6 +3031,11 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** ElencoFormati */
+        ElencoFormati: {
+            /** Items */
+            items: components["schemas"]["Formato"][];
+        };
         /** ElencoIndisponibilita */
         ElencoIndisponibilita: {
             /** Items */
@@ -3115,8 +3169,13 @@ export interface components {
             /** Code */
             code: string;
             /**
+             * Column
+             * @description Colonna del foglio (formato a calendario)
+             */
+            column?: string | null;
+            /**
              * Row
-             * @description Numero di riga del foglio (1 = intestazione)
+             * @description Numero di riga del foglio (1 = prima riga)
              */
             row: number;
         };
@@ -3483,6 +3542,95 @@ export interface components {
             /** Ends At */
             ends_at?: string | null;
         };
+        /** Formato */
+        Formato: {
+            /** Active */
+            active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Definition */
+            definition: components["schemas"]["FormatoRighe"] | components["schemas"]["FormatoCalendario"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Layout
+             * @enum {string}
+             */
+            layout: "righe" | "calendario";
+            /** Name */
+            name: string;
+            /**
+             * Revision
+             * @description Conta ogni modifica del formato: e l'ETag e il valore di If-Match
+             */
+            revision: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Version
+             * @description Versione della definizione (cresce quando cambia la struttura)
+             */
+            version: number;
+        };
+        /**
+         * FormatoCalendario
+         * @description Una riga per operatore, una colonna per giorno.
+         */
+        FormatoCalendario: {
+            /** Date Row */
+            date_row: number;
+            /** Empty Values */
+            empty_values?: string[];
+            /** First Data Row */
+            first_data_row: number;
+            /** First Day Column */
+            first_day_column: string;
+            /** Last Day Column */
+            last_day_column: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            layout: "calendario";
+            /** Operator Code */
+            operator_code: string;
+        };
+        /**
+         * FormatoRighe
+         * @description Una riga per segmento (lettere delle colonne).
+         */
+        FormatoRighe: {
+            /** Break Values */
+            break_values?: string[];
+            /** Date */
+            date: string;
+            /** End */
+            end: string;
+            /** First Data Row */
+            first_data_row: number;
+            /** Kind */
+            kind?: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            layout: "righe";
+            /** Operator Code */
+            operator_code: string;
+            /** Start */
+            start: string;
+            /** Work Values */
+            work_values?: string[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3556,6 +3704,13 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Mapping Id
+             * @description Formato proprio usato (null = modello standard)
+             */
+            mapping_id: string | null;
+            /** Mapping Version */
+            mapping_version: number | null;
             /** New Count */
             new_count: number;
             /** Removed Count */
@@ -3674,6 +3829,18 @@ export interface components {
             display_name?: string | null;
             /** Site Ids */
             site_ids?: string[] | null;
+        };
+        /**
+         * ModificaFormato
+         * @description Almeno un campo. Una definizione diversa crea una nuova versione.
+         */
+        ModificaFormato: {
+            /** Active */
+            active?: boolean | null;
+            /** Definition */
+            definition?: (components["schemas"]["FormatoRighe"] | components["schemas"]["FormatoCalendario"]) | null;
+            /** Name */
+            name?: string | null;
         };
         /**
          * ModificaNome
@@ -3858,6 +4025,13 @@ export interface components {
              * @enum {string}
              */
             reason_code: "contenzioso" | "richiesta_autorita" | "indagine_interna" | "conservazione_contrattuale";
+        };
+        /** NuovoFormato */
+        NuovoFormato: {
+            /** Definition */
+            definition: components["schemas"]["FormatoRighe"] | components["schemas"]["FormatoCalendario"];
+            /** Name */
+            name: string;
         };
         /**
          * NuovoRientro
@@ -12057,6 +12231,268 @@ export interface operations {
             };
         };
     };
+    formati_excel_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoFormati"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    formati_excel_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NuovoFormato"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Formato"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    formati_excel_modifica: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                mapping_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModificaFormato"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Formato"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     sedi_elenco: {
         parameters: {
             query?: never;
@@ -13618,6 +14054,8 @@ export interface operations {
             query: {
                 coverage_start: string;
                 coverage_end: string;
+                mapping_id?: string | null;
+                mapping_version?: number | null;
             };
             header?: {
                 authorization?: string | null;

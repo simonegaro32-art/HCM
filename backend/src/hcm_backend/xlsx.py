@@ -127,7 +127,8 @@ def _xml(dati: bytes) -> ET.Element:
         raise XlsxNonValido(E_DANNEGGIATO) from exc
 
 
-def _colonna(lettere: str) -> int:
+def indice_colonna(lettere: str) -> int:
+    """`A` -> 0, `Z` -> 25, `AA` -> 26."""
     n = 0
     for c in lettere:
         n = n * 26 + (ord(c) - 64)
@@ -209,7 +210,7 @@ def leggi(dati: bytes, max_righe: int) -> Foglio:
                 m = _RIF.match(rif)
                 if m is None or int(m.group(2)) != numero:
                     raise XlsxNonValido(E_DANNEGGIATO)
-                indice = _colonna(m.group(1))
+                indice = indice_colonna(m.group(1))
             else:
                 indice = prossima
             prossima = indice + 1
@@ -258,7 +259,8 @@ def _esc(s: str) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
 
-def _nome_colonna(i: int) -> str:
+def nome_colonna(i: int) -> str:
+    """0 -> `A`, 26 -> `AA`."""
     s = ""
     i += 1
     while i:
@@ -272,7 +274,7 @@ def scrivi(nome_foglio: str, righe: Sequence[Sequence[str]]) -> bytes:
     xml_righe = []
     for n, riga in enumerate(righe, start=1):
         celle = "".join(
-            f'<c r="{_nome_colonna(i)}{n}" t="inlineStr"><is><t>{_esc(v)}</t></is></c>'
+            f'<c r="{nome_colonna(i)}{n}" t="inlineStr"><is><t>{_esc(v)}</t></is></c>'
             for i, v in enumerate(riga)
         )
         xml_righe.append(f'<row r="{n}">{celle}</row>')
