@@ -31,7 +31,13 @@ async function entra(opz: Partial<OpzioniGestione> = {}) {
 async function apriDettaglio(nome: string) {
   fireEvent.click(await screen.findByRole("button", { name: `Apri ${nome}` }));
   await screen.findByRole("heading", { name: `Dettaglio account: ${nome}` });
-  return screen.findByRole("region", { name: "Sessioni e dispositivi" });
+  const regione = await screen.findByRole("region", { name: "Sessioni e dispositivi" });
+  await caricato();
+  return regione;
+}
+/** La regione compare prima dei dati: si aspetta che le letture finiscano (issue dei test instabili sotto carico). */
+async function caricato() {
+  await waitFor(() => expect(screen.queryByText(/^Lettura (delle sessioni|dei dispositivi)…$/)).toBeNull());
 }
 const tabella = (regione: HTMLElement, titolo: RegExp) => within(regione).getByRole("table", { name: titolo });
 

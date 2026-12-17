@@ -34,6 +34,8 @@ async function entra(opz: Partial<OpzioniGestione> = {}, pagina: "Account" | "Pe
 async function apriDettaglio(nome: string) {
   fireEvent.click(await screen.findByRole("button", { name: `Apri ${nome}` }));
   await screen.findByRole("heading", { name: `Dettaglio account: ${nome}` });
+  // Le sessioni del dettaglio arrivano dopo il titolo: si aspetta la fine delle letture (test stabili sotto carico).
+  await waitFor(() => expect(screen.queryByText(/^Lettura (delle sessioni|dei dispositivi)…$/)).toBeNull());
 }
 function nessunSegreto(...segreti: string[]) {
   const tutto = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
@@ -274,7 +276,7 @@ test("sospensione: conferma con le conseguenze, motivo obbligatorio, poi riattiv
   fireEvent.change(conferma.getByLabelText("Motivo"), { target: { value: "verifica_sicurezza" } });
   fireEvent.change(conferma.getByLabelText("Nota"), { target: { value: "Controllo in corso" } });
   fireEvent.click(conferma.getByRole("button", { name: "Conferma: sospendi account" }));
-  expect((await screen.findByRole("status")).textContent).toContain("Fatto: account sospeso.");
+  await screen.findByText(/Fatto: account sospeso\./);
   const c = s.chiamateA("POST", `/${idAccount(1)}/suspend`)[0]!;
   expect(c.ifMatch).toBe('"3"');
   expect(c.corpo).toEqual({ reason_code: "verifica_sicurezza", reason_note: "Controllo in corso" });
