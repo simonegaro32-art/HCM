@@ -626,18 +626,20 @@ class ServizioImportTurni:
         ]
 
     async def modello(self, sede: sedi.SedeAttiva) -> bytes:
+        sessione = sede.sessione
         async with (
-            account.registra_negazioni(self.registro, sede.sessione, A_MODELLO, TIPO_LOTTO),
-            contesto.transazione_async(self.engine, sede.sessione) as conn,
+            account.registra_negazioni(self.registro, sessione, A_MODELLO, TIPO_LOTTO),
+            contesto.transazione_async(self.engine, sessione) as conn,
         ):
             attore = await sedi.verifica_in(conn, sede, self.orologio())
             self.turni._consentito(attore, sede.site_id)
         return modello()
 
     async def leggi(self, sede: sedi.SedeAttiva, lotto_id: uuid.UUID) -> Importazione:
+        sessione = sede.sessione
         async with (
-            account.registra_negazioni(self.registro, sede.sessione, A_LETTURA, TIPO_LOTTO),
-            contesto.transazione_async(self.engine, sede.sessione) as conn,
+            account.registra_negazioni(self.registro, sessione, A_LETTURA, TIPO_LOTTO),
+            contesto.transazione_async(self.engine, sessione) as conn,
         ):
             attore = await sedi.verifica_in(conn, sede, self.orologio())
             self.turni._consentito(attore, sede.site_id)
