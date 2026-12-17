@@ -17,7 +17,7 @@ verification_state: NOT_RUN         # fino al ci-ok delle due PR; CA completi so
 changed_files: [backend/src/hcm_backend/fattibilita.py, backend/src/hcm_backend/sforamenti.py, backend/src/hcm_backend/idoneita.py, backend/src/hcm_backend/migrations/versions/0040_sforamenti.py, backend/src/hcm_backend/main.py, backend/openapi.json, packages/api-types/schema.d.ts, frontend/src/operatori/Sforamenti.tsx, frontend/src/operatori/Dettaglio.tsx, frontend/src/operatori/api.ts, frontend/test/unit/, backend/tests/, docs/DECISIONI.md, docs/m05/, HANDOFF.md]
 last_verified_commit: null          # ci-ok non ancora verde su nessun commit dell'ondata
 checks:
-  executed: ["W-STA-006: revisione DEC-26 (1 bloccante, 3 maggiori, 8 minori: tutti corretti o dichiarati in DEC-81)", "locale con PostgreSQL 16: test_fattibilita 7, test_turni_import_api -k concorrente 2, test_migrazione_0040 4, test_sforamenti_api 6, test_idoneita* 21, migrazioni 0038/0039, inventario isolamento, openapi, tenant_ast PASS", "harness 118, Vitest 288, tsc, build, Playwright 12 PASS (HCM_CHROMIUM=/opt/pw-browsers/chromium)"]
+  executed: ["W-STA-006: revisione DEC-26 (1 bloccante, 3 maggiori, 8 minori: tutti corretti o dichiarati in DEC-81)", "locale con PostgreSQL 16: test_fattibilita 7, test_turni_import_api -k concorrente 2, migrazione 0040 (4 test), test_sforamenti_api 6, test_idoneita* 21, migrazioni 0038/0039, inventario isolamento, openapi, tenant_ast PASS", "harness 118, Vitest 288, tsc, build, Playwright 12 PASS (HCM_CHROMIUM=/opt/pw-browsers/chromium)"]
   not_run: [ci-ok delle due PR, suite backend completa in locale (solo in CI), Android]
   failed: ["compose-integration della PR #130 al primo giro: avvio dei container fallito (esterno), rilanciato"]
 blocking_tbd: []
