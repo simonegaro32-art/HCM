@@ -8,3 +8,6 @@ f9b0ff944421e0424349df29827388bbd55bc819:backend/src/hcm_backend/account.py:gene
 # Password SBAGLIATA di prova (sintetica) in un test di W-SEC-005, non un segreto; dal commit successivo è
 # costruita da `PWD` e non viene più segnalata.
 74c6c4109082b5ada1664d9ea232fc5bc4cf2f60:backend/tests/test_recupero_api.py:generic-api-key:343
+# Elenco di nomi di test con conteggi in HANDOFF.md (fine ondata 4 di M05), non un segreto; dal commit
+# successivo la riga è riformulata e non viene più segnalata.
+35d319a9cd81e67df5c37e1a9308f18d1e184639:HANDOFF.md:generic-api-key:20

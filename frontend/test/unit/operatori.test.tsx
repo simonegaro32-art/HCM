@@ -509,3 +509,32 @@ test("hub: se il server nega il permesso sulla sede la voce «Operatori» sparis
   clic("Torna al lavoro");
   expect(screen.queryByRole("button", { name: "Operatori" })).toBeNull();
 });
+
+// --- Sforamenti reali (W-STA-006, DEC-81) ---
+
+test("sforamento: ora reale nel fuso della sede, motivo dall'elenco, esito con i minuti solo dopo la risposta, stesso id se si ripete", async () => {
+  const s = monta();
+  await aperto(/^Apri Bianchi Giulia/);
+  expect(await screen.findByText("Nessuno sforamento registrato in questa sede.")).toBeTruthy();
+  scrivi("Giorno del turno", "2026-12-11");
+  scrivi("Ora reale di fine lavoro", "2026-12-11T10:15");
+  clic("Registra sforamento");
+  expect(await screen.findByText(/era ancora nel turno: non è uno sforamento/)).toBeTruthy();
+  const primo = ultimaChiamata(s, "POST").corpo!;
+  expect(primo["ended_at"]).toBe("2026-12-11T10:15:00+01:00");
+  expect(primo["reason"]).toBe("prestazione_prolungata");
+  scrivi("Ora reale di fine lavoro", "2026-12-11T14:40");
+  scrivi("Motivo dello sforamento", "traffico");
+  clic("Registra sforamento");
+  expect(await screen.findByText(/Fatto: sforamento registrato, 30 minuti oltre la fine prevista/)).toBeTruthy();
+  const secondo = ultimaChiamata(s, "POST").corpo!;
+  expect(secondo["client_event_id"]).toBe(primo["client_event_id"]); // dopo un rifiuto l'invio non era registrato: stesso id
+  expect(secondo).toMatchObject({ service_date: "2026-12-11", reason: "traffico" });
+  const g = await riga("11/12/2026");
+  expect(g.getByText("30 min")).toBeTruthy();
+  expect(g.getByText("Traffico o viaggio più lungo")).toBeTruthy();
+  // il prossimo invio è un fatto nuovo
+  scrivi("Ora reale di fine lavoro", "2026-12-11T15:00");
+  clic("Registra sforamento");
+  await waitFor(() => expect(ultimaChiamata(s, "POST").corpo!["client_event_id"]).not.toBe(primo["client_event_id"]));
+});

@@ -56,6 +56,7 @@ export function creaServitoreOperatori(opz: OpzioniOperatori = {}) {
   const chiamate: { metodo: string; percorso: string; ifMatch: string | null; corpo?: Record<string, unknown>; query: string }[] = [];
   const stato = { versioneCambiata: false };
   const eventi = new Map<string, unknown[]>();
+  const sforamenti = new Map<string, Record<string, unknown>[]>();
   const mancanti = (o: Op) => RICHIESTE.filter((id) => !o.equipment.some((x) => x.equipment_type_id === id)).map((id) => {
     const t = DOTAZIONI.find((x) => x.id === id)!;
     return { equipment_type_id: t.id, code: t.code, label: t.label, type_active: t.active };
@@ -113,6 +114,20 @@ export function creaServitoreOperatori(opz: OpzioniOperatori = {}) {
       operatori.push(nuovo);
       const conto = c.new_account && { id: nuovo.account_id, username: c.new_account.username, display_name: c.new_account.display_name ?? `${c.first_name} ${c.last_name}`, role_code: "operatore", status: "in_attesa", site_ids: [sedeA.id], version: 1, created_at: T0, updated_at: T0 };
       return json(201, { operator: pubblico(nuovo), homonym_operator_ids: omonimi, account: conto ?? null, password_temporanea: conto ? "Temp-Op-Una-Volta-7" : null, temp_expires_at: conto ? "2026-12-15T09:00:00Z" : null });
+    }
+    // Sforamenti (W-STA-006): fine alle 10 = dentro il turno (422); altrimenti 30 minuti oltre la fine prevista.
+    const so = /\/operators\/([^/]+)\/overruns$/.exec(percorso);
+    if (so) {
+      const lista = sforamenti.get(so[1]!) ?? [];
+      if (r.method === "GET") return json(200, { items: [...lista].reverse() });
+      const c = corpo as { service_date: string; ended_at: string; reason: string; client_event_id: string };
+      const gia = lista.find((x) => x["client_event_id"] === c.client_event_id);
+      if (gia) return json(201, gia);
+      if (c.ended_at.includes("T10:")) return campo422("ended_at", "entro_il_turno");
+      const fine = new Date(c.ended_at);
+      const voce = { id: `f0000000-0000-4000-8000-00000000000${lista.length + 1}`, operator_id: so[1], site_id: sedeA.id, service_date: c.service_date, ended_at: fine.toISOString(), reported_at: "2026-12-12T09:30:00Z", source: "hub", recorded_by: "22222222-2222-4222-8222-222222222222", reason: c.reason, client_event_id: c.client_event_id, shift_id: "f1000000-0000-4000-8000-000000000001", planned_end: new Date(fine.getTime() - 30 * 60_000).toISOString(), overrun_minutes: 30, conflict: "oltre_turno" };
+      sforamenti.set(so[1]!, [...lista, voce]);
+      return json(201, voce);
     }
     const m = /^\/operators\/([^/]+)(\/qualifications|\/equipment|\/account)?$/.exec(percorso.slice(base.length - "/operators".length));
     const o = m ? operatori.find((x) => x.id === m[1]) : undefined;

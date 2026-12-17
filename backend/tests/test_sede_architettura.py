@@ -35,6 +35,7 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/qualifications",  # PUT
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/equipment",  # PUT (W-VEH-006)
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/account",  # POST
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/overruns",  # GET e POST (W-STA-006)
     # W-STA-002: trasferimenti
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/site-assignments",  # GET e POST
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/site-assignments/{assignment_id}/end",
@@ -144,6 +145,8 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/operators/{{operator_id}}/qualifications", "PUT"),
         (f"{base}/operators/{{operator_id}}/equipment", "PUT"),
         (f"{base}/operators/{{operator_id}}/account", "POST"),
+        (f"{base}/operators/{{operator_id}}/overruns", "GET"),  # W-STA-006
+        (f"{base}/operators/{{operator_id}}/overruns", "POST"),
         (f"{base}/operators/{{operator_id}}/site-assignments", "GET"),  # W-STA-002
         (f"{base}/operators/{{operator_id}}/site-assignments", "POST"),
         (f"{base}/operators/{{operator_id}}/site-assignments/{{assignment_id}}/end", "POST"),

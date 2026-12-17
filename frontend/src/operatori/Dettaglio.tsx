@@ -1,5 +1,6 @@
 // Dettaglio di un operatore (UI-RES-02): dati, qualifiche multiple, account, sede e trasferimenti (W-STA-002; dalla sede
-// di destinazione e in sola lettura). Ogni modifica usa If-Match con la versione
+// di destinazione in sola lettura), sforamenti reali del turno (W-STA-006, anche dalla sede di destinazione: la sede
+// effettiva la decide il server). Ogni modifica usa If-Match con la versione
 // letta e mostra l'esito solo dopo la risposta del server; dopo 412/428/409 si ricaricano i dati. Nessuna prestazione
 // o classifica: solo anagrafica, qualifiche e collegamento all'account.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -12,6 +13,7 @@ import {
 } from "./api";
 import type { ContestoOperatori } from "./contesto";
 import SedeTrasferimenti from "../trasferimenti/SedeTrasferimenti";
+import Sforamenti from "./Sforamenti";
 import { AIUTO_USERNAME_OPERATORE, MOTIVI, testoMotivo, testoStato, TESTO_RETE } from "./testi";
 
 const data = (iso: string) => iso.split("-").reverse().join("/");
@@ -84,6 +86,7 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
         </>
       )}
       <SedeTrasferimenti ctx={ctx} op={op} soloLettura={soloLettura} ricarica={async () => { await carica(); suCambiato(); }} />
+      <Sforamenti ctx={ctx} operatoreId={op.id} />
       {!soloLettura && (
         <section className="sezione" aria-labelledby={`${uid}-cron`}>
           <h4 id={`${uid}-cron`}>Cronologia</h4>

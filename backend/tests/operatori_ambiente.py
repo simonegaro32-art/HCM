@@ -29,6 +29,11 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
         trasferimenti = bool(conn.execute("SELECT to_regclass('operator_site_assignment')").fetchone()[0])  # type: ignore[index]
         turni = bool(conn.execute("SELECT to_regclass('shift_revision')").fetchone()[0])  # type: ignore[index]
         importazioni = bool(conn.execute("SELECT to_regclass('shift_import_batch')").fetchone()[0])  # type: ignore[index]
+        sforamenti = bool(conn.execute("SELECT to_regclass('operator_operational_event')").fetchone()[0])  # type: ignore[index]
+        if sforamenti:  # W-STA-006 (0040): registro di sola aggiunta
+            conn.execute(
+                "ALTER TABLE operator_operational_event DISABLE TRIGGER operator_operational_event_invarianti"
+            )
         if turni:  # W-STA-005 (0036): revisioni e segmenti senza DELETE
             conn.execute("ALTER TABLE shift_segment DISABLE TRIGGER shift_segment_no_change")
             conn.execute("ALTER TABLE shift_revision DISABLE TRIGGER shift_revision_no_delete")
@@ -44,6 +49,8 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
             conn.execute("ALTER TABLE shift_import_batch DISABLE TRIGGER shift_import_batch_no_delete")
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            if sforamenti:
+                conn.execute("DELETE FROM operator_operational_event")
             if turni:
                 conn.execute("DELETE FROM shift_segment")
                 conn.execute("DELETE FROM shift_revision")
@@ -64,6 +71,10 @@ def svuota_operatori_di_prova(owner_dsn: str) -> None:
             conn.execute("DELETE FROM operator_qualification")
             conn.execute("DELETE FROM operator")
         conn.execute("ALTER TABLE account ENABLE TRIGGER account_operator_invarianti")
+        if sforamenti:
+            conn.execute(
+                "ALTER TABLE operator_operational_event ENABLE TRIGGER operator_operational_event_invarianti"
+            )
         if turni:
             conn.execute("ALTER TABLE shift_segment ENABLE TRIGGER shift_segment_no_change")
             conn.execute("ALTER TABLE shift_revision ENABLE TRIGGER shift_revision_no_delete")

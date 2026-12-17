@@ -119,3 +119,24 @@ export const collegaAccount = (
       body: corpo,
     }),
   );
+
+// Sforamenti reali (W-STA-006, DEC-81): registrati dall'Amministrativo dall'hub; il tempo effettivo non si altera mai.
+export type Sforamento = components["schemas"]["Sforamento"];
+export type NuovoSforamento = components["schemas"]["NuovoSforamento"];
+export type MotivoSforamento = NuovoSforamento["reason"];
+
+export const leggiSforamenti = (client: Client, tenantId: string, siteId: string, id: string, segnale?: AbortSignal) =>
+  prova<components["schemas"]["ElencoSforamenti"]>(() =>
+    client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/overruns", {
+      params: { path: { ...sede(tenantId, siteId), operator_id: id } },
+      ...(segnale ? { signal: segnale } : {}),
+    }),
+  );
+
+export const registraSforamento = (client: Client, tenantId: string, siteId: string, id: string, corpo: NuovoSforamento) =>
+  prova<Sforamento>(() =>
+    client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/overruns", {
+      params: { path: { ...sede(tenantId, siteId), operator_id: id } },
+      body: corpo,
+    }),
+  );
