@@ -195,7 +195,7 @@ def test_upgrade_rifiutato_se_il_ruolo_ha_attributi_speciali_ruoli_di_gruppo_o_m
         migrate.run(schema, "upgrade", "head")  # positivo: col ruolo a posto la migrazione passa
         assert versione(schema) == "0043"
     finally:
-        if versione(schema) != "0041":
+        if versione(schema) != "0043":
             migrate.run(schema, "upgrade", "head")
 
 

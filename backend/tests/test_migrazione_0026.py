@@ -541,7 +541,7 @@ def test_le_aziende_gia_disattivate_partono_dalla_revisione_2(schema: str) -> No
         assert stato(schema, attiva.id) == ("attivo", 1)
         assert stato(schema, uuid.UUID(SEGNAPOSTO)) == ("disattivato", 1)  # la segnaposto non conta
     finally:
-        if versione(schema) != "0041":
+        if versione(schema) != "0043":
             migrate.run(schema, "upgrade", "head")
         with psycopg.connect(schema) as c:
             c.execute("UPDATE tenant SET status = 'attivo' WHERE id = %s", (spenta.id,))
@@ -669,5 +669,5 @@ def test_upgrade_rifiutato_se_il_ruolo_della_piattaforma_ha_ruoli_di_gruppo(sche
         migrate.run(schema, "upgrade", "head")  # positivo: a posto il ruolo, la migrazione passa
         assert versione(schema) == "0043"
     finally:
-        if versione(schema) != "0041":
+        if versione(schema) != "0043":
             migrate.run(schema, "upgrade", "head")
