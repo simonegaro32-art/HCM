@@ -169,8 +169,14 @@ def test_una_corrente_chiusura_una_volta_storico_e_segmenti_di_sola_lettura(
             c, az, operatore, attore, segmenti=(("08:00", "10:00", "lavoro"), ("10:00", "10:30", "pausa"))
         )
         c.commit()
-        with pytest.raises(psycopg.errors.UniqueViolation):  # seconda corrente per operatore, giorno e sede
+        with pytest.raises(psycopg.errors.CheckViolation):  # sostituisce una revisione non chiusa
             turno(c, az, operatore, attore, numero=2, precedente=r1)
+        c.rollback()
+        with psycopg.connect(schema) as p:  # seconda corrente (anche senza trigger): indice unico parziale
+            p.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            p.execute("ALTER TABLE shift_revision DISABLE TRIGGER shift_revision_invarianti")
+            with pytest.raises(psycopg.errors.UniqueViolation):
+                p.execute(REVISIONE, (az.id, az.s1, operatore, GIORNO, 2, r1, attore))
         c.rollback()
         with pytest.raises(psycopg.errors.CheckViolation):  # catena: revisione 1 senza precedente
             turno(c, az, operatore, attore, numero=2)
@@ -220,6 +226,28 @@ def test_una_corrente_chiusura_una_volta_storico_e_segmenti_di_sola_lettura(
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
         with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             c.execute("DELETE FROM shift_revision WHERE id = %s", (r2,))
+
+
+def test_catena_delle_revisioni_garantita_dal_database(schema: str, app_dsn: str) -> None:
+    az, attore, operatore = base(schema, app_dsn)
+    altro = inserisci_operatore(app_dsn, az.id, az.s1, "M9X")
+    with come(app_dsn, az.id) as c:
+        r1 = turno(c, az, operatore, attore)
+        c.commit()
+        with pytest.raises(psycopg.errors.CheckViolation):  # precedente non chiusa nella transazione
+            turno(c, az, altro, attore, numero=2, precedente=r1)
+        c.rollback()
+        c.execute("UPDATE shift_revision SET superseded_at = now() WHERE id = %s", (r1,))
+        with pytest.raises(psycopg.errors.CheckViolation):  # numero non consecutivo
+            turno(c, az, operatore, attore, numero=3, precedente=r1)
+        c.rollback()
+        c.execute("UPDATE shift_revision SET superseded_at = now() WHERE id = %s", (r1,))
+        with pytest.raises(psycopg.errors.CheckViolation):  # chiusa senza successore: rifiuto al commit
+            c.commit()
+        c.rollback()
+        c.execute("UPDATE shift_revision SET superseded_at = now() WHERE id = %s", (r1,))
+        turno(c, az, operatore, attore, numero=2, precedente=r1)
+        c.commit()
 
 
 def test_segmenti_non_sovrapposti_e_periodo_semiaperto(schema: str, app_dsn: str) -> None:

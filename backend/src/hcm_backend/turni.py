@@ -276,6 +276,9 @@ class ElencoTurni(BaseModel):
 
 # --- Accesso ai dati ---------------------------------------------------------------------------------
 
+_VINCOLI_CONCORRENZA = frozenset(
+    {"shift_revision_corrente_key", "shift_revision_numero_key", "shift_revision_supersedes_key"}
+)
 _BLOCCA = text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))")
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
 _OPERATORE = text("SELECT main_site_id, status FROM operator WHERE tenant_id = :t AND id = :o FOR SHARE")
@@ -359,9 +362,16 @@ def _turno(riga: Any, segmenti: list[Segmento], fuso: zoneinfo.ZoneInfo) -> Turn
     )
 
 
+def _inizio_giorno(giorno: date, fuso: zoneinfo.ZoneInfo) -> datetime:
+    # Senza controllo di esistenza: nei fusi che cambiano ora a mezzanotte (la mezzanotte non esiste) `fold=0`
+    # usa lo scarto di prima del cambio, cioe proprio l'istante del cambio = il primo istante del giorno.
+    return datetime.combine(giorno, time.min).replace(tzinfo=fuso, fold=0).astimezone(UTC)
+
+
 def confini_giorno(giorno: date, fuso: zoneinfo.ZoneInfo) -> tuple[datetime, datetime]:
-    """Mezzanotte locale del giorno e del giorno dopo, in UTC (giorni di 23 o 25 ore compresi)."""
-    return istante_locale(giorno, "00:00", fuso), istante_locale(giorno, "24:00", fuso)
+    """Primo istante locale del giorno e del giorno dopo, in UTC (giorni di 23 o 25 ore compresi, anche
+    nei fusi in cui la mezzanotte non esiste)."""
+    return _inizio_giorno(giorno, fuso), _inizio_giorno(giorno + timedelta(days=1), fuso)
 
 
 # --- Servizio ----------------------------------------------------------------------------------------
@@ -483,14 +493,19 @@ class ServizioTurni:
         operatore: uuid.UUID,
         giorno: date,
         ingresso: list[SegmentoIngresso],
+        svuota: bool = False,
     ) -> tuple[zoneinfo.ZoneInfo, list[Segmento]]:
         """Lock di sede, giorno ammesso, operatore della sede nel giorno, segmenti normalizzati e tutti nella
-        sede effettiva. Nessuna scrittura."""
+        sede effettiva. Nessuna scrittura. `svuota` (PATCH di una revisione esistente verso «nessun turno»):
+        salta i controlli dell'operatore e della sede effettiva, cosi un turno rimasto in una sede dove
+        l'operatore non lavora piu (trasferimento o disattivazione arrivati dopo) si puo sempre togliere."""
         await conn.execute(_BLOCCA, {"chiave": f"trasferimenti:{attore.tenant_id}:{sede}"})
         fuso = await self._fuso(conn, attore, sede)
         oggi = self.orologio().astimezone(fuso).date()
         if not oggi <= giorno <= oggi + timedelta(days=GIORNI_AVANTI):
             raise account.RichiestaNonValida(M_GIORNO, None, {sede}, CH_TURNI, "service_date")
+        if svuota:
+            return fuso, []
         op = (await conn.execute(_OPERATORE, {"t": attore.tenant_id, "o": operatore})).one_or_none()
         confini = confini_giorno(giorno, fuso)
         effettivi: list[tuple[datetime, datetime]] = []
@@ -561,7 +576,12 @@ class ServizioTurni:
                         _SEGMENTO,
                         {"t": attore.tenant_id, "r": nuova, "da": s.inizio, "a": s.fine, "tipo": s.tipo},
                     )
-        except IntegrityError as exc:  # revisione concorrente o vincolo violato nel frattempo: mai un 500
+        except IntegrityError as exc:
+            # solo i vincoli di una revisione concorrente diventano 409; gli altri (segmenti, trigger) sono un
+            # difetto e devono emergere
+            vincolo = str(getattr(getattr(exc.orig, "diag", None), "constraint_name", None) or "")
+            if getattr(exc.orig, "sqlstate", None) != "23505" or vincolo not in _VINCOLI_CONCORRENZA:
+                raise
             if precedente is None:
                 raise TurnoEsistente(M_TURNO_ESISTENTE, operatore, {sede}, CH_TURNI) from exc
             raise RevisioneSuperata(M_REVISIONE_SUPERATA, operatore, {sede}, CH_TURNI) from exc
@@ -603,7 +623,9 @@ class ServizioTurni:
         ).one_or_none()
         if attuale is None:  # inesistente, di un'altra sede o di un'altra azienda: la stessa risposta
             raise account.NonTrovato(M_TURNO_NON_TROVATO, None, {sede}, CH_TURNI)
-        fuso, segmenti = await self._prepara(conn, attore, sede, attuale[1], attuale[3], dati.segments)
+        fuso, segmenti = await self._prepara(
+            conn, attore, sede, attuale[1], attuale[3], dati.segments, svuota=not dati.segments
+        )
         attuale = (
             await conn.execute(_PER_ID_BLOCCO, {"t": attore.tenant_id, "s": sede, "i": revisione})
         ).one()  # riletta sotto lock

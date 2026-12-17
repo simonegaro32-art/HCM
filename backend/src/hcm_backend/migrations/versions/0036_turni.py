@@ -14,8 +14,13 @@ Tutte le tabelle sono tenant-scoped: RLS ENABLE + FORCE e UNA policy con USING e
   (indice unico parziale). `source_kind` = `manuale` in W-STA-005; `import` e `import_batch_id` arrivano con
   W-STA-003 (la FK verso il lotto si aggiunge con la sua migrazione). Una revisione SENZA segmenti e un giorno
   esplicitamente senza turno. Nessun DELETE: lo storico resta (nessuna cancellazione di una revisione usata da
-  un impegno, HCM-07:131). Invarianti per trigger: all'INSERT la riga nasce corrente; poi l'unico UPDATE
-  ammesso imposta `superseded_at` (una volta sola, lo fissa il database con `now()`).
+  un impegno, HCM-07:131). Invarianti per trigger: all'INSERT la riga nasce corrente e, se sostituisce una
+  revisione, la precedente e dello stesso operatore, giorno e sede, ha numero `revision_no - 1` ed e stata
+  chiusa NELLA STESSA transazione; l'unico UPDATE ammesso imposta `superseded_at` (una volta sola, lo fissa il
+  database con `now()`), e un trigger di vincolo DIFFERITO rifiuta al commit una chiusura senza revisione
+  successiva (un giorno non resta mai senza revisione corrente dopo averne avuta una). `activated_at` di
+  DAT-010 coincide con `created_at` per le revisioni manuali; per l'import confermato (W-STA-003) si
+  rivaluta.
 - `shift_segment`: segmenti `lavoro` o `pausa` di una revisione, NORMALIZZATI (le pause sono gia tolte dal
   lavoro dall'applicazione) e NON SOVRAPPOSTI nella stessa revisione (EXCLUDE). Si inseriscono SOLO nella
   transazione che ha creato la revisione (stesso `now()`) e mai su una revisione superata; poi sono di sola
@@ -120,6 +125,17 @@ def upgrade() -> None:
                     RAISE EXCEPTION 'shift_revision: una nuova revisione nasce corrente'
                         USING ERRCODE = '23514';
                 END IF;
+                IF NEW.supersedes_id IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM public.shift_revision p
+                    WHERE p.tenant_id = NEW.tenant_id AND p.id = NEW.supersedes_id
+                      AND p.operator_id = NEW.operator_id AND p.service_date = NEW.service_date
+                      AND p.site_id = NEW.site_id AND p.revision_no = NEW.revision_no - 1
+                      AND p.superseded_at = now()
+                ) THEN
+                    RAISE EXCEPTION 'shift_revision: la revisione sostituita deve essere la precedente dello '
+                        'stesso operatore, giorno e sede, chiusa nella stessa transazione'
+                        USING ERRCODE = '23514';
+                END IF;
                 RETURN NEW;
             END IF;
             IF OLD.superseded_at IS NOT NULL THEN
@@ -144,6 +160,28 @@ def upgrade() -> None:
     op.execute(
         "CREATE TRIGGER shift_revision_invarianti BEFORE INSERT OR UPDATE ON shift_revision "
         "FOR EACH ROW EXECUTE FUNCTION shift_revision_invarianti()"
+    )
+    op.execute(
+        """
+        CREATE FUNCTION shift_revision_successore() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = pg_catalog, pg_temp AS $$
+        BEGIN
+            IF NEW.superseded_at IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM public.shift_revision s
+                WHERE s.tenant_id = NEW.tenant_id AND s.supersedes_id = NEW.id
+            ) THEN
+                RAISE EXCEPTION 'shift_revision: una revisione si chiude solo con la revisione che la '
+                    'sostituisce'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NULL;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE CONSTRAINT TRIGGER shift_revision_successore AFTER UPDATE ON shift_revision "
+        "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shift_revision_successore()"
     )
     op.execute(
         """
@@ -269,4 +307,5 @@ def downgrade() -> None:
         op.execute(f"DROP TABLE {tabella}")
     op.execute("DROP FUNCTION shift_segment_invarianti()")
     op.execute("DROP FUNCTION shift_sola_lettura()")
+    op.execute("DROP FUNCTION shift_revision_successore()")
     op.execute("DROP FUNCTION shift_revision_invarianti()")

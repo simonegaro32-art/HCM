@@ -53,6 +53,21 @@ def test_cambi_d_ora_legale_giorni_di_23_e_25_ore() -> None:
     assert segmenti[0].fine - segmenti[0].inizio == timedelta(hours=7)
 
 
+def test_fuso_con_mezzanotte_inesistente_confini_senza_errore() -> None:
+    santiago = zoneinfo.ZoneInfo("America/Santiago")  # in Cile l'ora legale inizia a mezzanotte
+    giorni = [date(2030, 1, 1) + timedelta(days=i) for i in range(366)]
+    senza_mezzanotte = []
+    for g in giorni:
+        try:
+            istante_locale(g, "00:00", santiago)
+        except ValueError:
+            senza_mezzanotte.append(g)
+    assert senza_mezzanotte  # il caso esiste davvero nel fuso
+    a, b = confini_giorno(senza_mezzanotte[0], santiago)
+    assert b - a == timedelta(hours=23)
+    assert a.astimezone(santiago).hour == 1  # il giorno comincia all'01:00 locale
+
+
 def test_tv_sta_005_due_intervalli_con_pausa_normalizzati() -> None:
     segmenti = normalizza(
         [

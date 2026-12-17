@@ -2196,9 +2196,7 @@ def create_app(
         operation_id="turni_crea",
         responses=ERRORI_TURNI,
     )
-    async def turni_crea(
-        dati: turni.NuovoTurno, response: Response, sede: sedi.SedeAttiva = guardia_sede
-    ) -> turni.Turno:
+    async def turni_crea(dati: turni.NuovoTurno, sede: sedi.SedeAttiva = guardia_sede) -> turni.Turno:
         """Prima revisione (manuale) del turno di un operatore in un giorno: segmenti `lavoro` e `pausa` in
         ore locali della sede. Turno gia presente: 409 `turno_esistente` (si modifica con PATCH)."""
         servizio = turni_o_503()
@@ -2206,11 +2204,7 @@ def create_app(
             attore = await sedi.verifica_in(
                 conn, sede, orologio()
             )  # TOCTOU: nella transazione della scrittura
-            creato = await servizio.crea(conn, attore, sede.site_id, dati)
-        response.headers["Location"] = (
-            f"/api/v1/tenants/{sede.sessione.tenant_id}/sites/{sede.site_id}/shifts/{creato.id}"
-        )
-        return creato
+            return await servizio.crea(conn, attore, sede.site_id, dati)
 
     @app.patch(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts/{shift_id}",

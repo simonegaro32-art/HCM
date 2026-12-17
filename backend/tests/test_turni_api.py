@@ -136,7 +136,6 @@ def test_tv_sta_005_due_intervalli_con_pausa_visita_esclusa_e_pausa_manuale(amb:
     )
     assert r.status_code == 201, r.text
     t1 = r.json()
-    assert r.headers["Location"].endswith(f"/shifts/{t1['id']}")
     assert (t1["revision_no"], t1["source_kind"], t1["current"], t1["work_minutes"]) == (
         1,
         "manuale",
@@ -249,6 +248,22 @@ def test_sede_effettiva_con_trasferimento_a_meta_giornata(amb: Amb, az: Azienda)
         r.status_code == 404 and r.json()["code"] != "sede_non_effettiva"
     )  # mai della destinazione quel giorno
     assert [x["service_date"] for x in elenco(amb, az, hd, az.s2).json()["items"]] == ["2030-01-08"]
+    # turno nato prima di un trasferimento che copre tutto il giorno: non si modifica, ma si puo togliere
+    amb.sede(hd, az.s1)
+    rimasto = crea(amb, az, hd, az.s1, op, seg("lavoro", "08:00", "12:00"), giorno=date(2030, 1, 20)).json()
+    r = amb.client.post(
+        amb.s(az, az.s1, "operators", op, "site-assignments"),
+        headers=hd,
+        json={
+            "destination_site_id": str(az.s2),
+            "starts_at": h("00:00", date(2030, 1, 19)).isoformat(),
+            "ends_at": h("00:00", date(2030, 1, 22)).isoformat(),
+        },
+    )
+    assert r.status_code == 201, r.text
+    assert modifica(amb, az, hd, az.s1, rimasto["id"], seg("lavoro", "09:00", "12:00")).status_code == 404
+    r = modifica(amb, az, hd, az.s1, rimasto["id"])
+    assert r.status_code == 200 and r.json()["segments"] == [] and r.json()["revision_no"] == 2
 
 
 def test_int_16_altra_sede_altra_azienda_ruoli_e_audit_senza_nomi(amb: Amb, az: Azienda) -> None:
@@ -259,6 +274,7 @@ def test_int_16_altra_sede_altra_azienda_ruoli_e_audit_senza_nomi(amb: Amb, az: 
     amb.sede(hd, az.s2)
     assert modifica(amb, az, hd, az.s2, t["id"], seg("lavoro", "08:00", "11:00")).status_code == 404
     assert crea(amb, az, hd, az.s2, op, seg("lavoro", "08:00", "11:00")).status_code == 404
+    assert modifica(amb, az, hd, az.s2, str(uuid.uuid4()), seg("lavoro", "08:00", "11:00")).status_code == 404
     assert elenco(amb, az, hd, az.s2).json()["items"] == []
     # altra azienda
     altra = azienda_nuova(amb.owner)
