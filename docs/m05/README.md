@@ -9,7 +9,7 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | Milestone | M05 — Risorse (HCM-15 §M05, r.149-159; tabella r.413-437) |
 | Prerequisiti | G-M04 firmato il 2026-12-12 |
 | Avvio | 2026-12-12, DoR |
-| Decisioni del titolare | D0-D6 (DoR §4.1): consigliate applicate, scheda senza risposta; D3 sostituita da DEC-72 (richiesta e risposta); regole di dettaglio dei trasferimenti DEC-73; D7 = DEC-74 (targa facoltativa), D8 = DEC-75 (rientro: casella dell'Operatore, agenda solo come stima) |
+| Decisioni del titolare | D0-D6 (DoR §4.1): consigliate applicate, scheda senza risposta; D3 sostituita da DEC-72 (richiesta e risposta); regole di dettaglio dei trasferimenti DEC-73; D7 = DEC-74 (targa facoltativa), D8 = DEC-75 (rientro: casella dell'Operatore, agenda solo come stima); D9-D13 = DEC-78/79; D14 = DEC-80 (codici di non fattibilità) |
 | Gate | G-M05 (ondata 6) |
 | Revisione baseline | 1.1 |
 
@@ -29,8 +29,8 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | 3 | W-STA-003 Turni da Excel (+ issue #102) | IMPLEMENTED (server e hub, DEC-77, DEC-78; [pacchetto](pacchetti/W-STA-003.md)) | NOT_RUN fino a `ci-ok` |
 | 3 | W-CFG-008 Importazione Excel configurabile | IMPLEMENTED (server e hub, DEC-79; [pacchetto](pacchetti/W-CFG-008.md)) | NOT_RUN fino a `ci-ok` |
 | 3 | W-STA-015 Prevalenza dell'ultimo Excel | IMPLEMENTED (con W-STA-003: prove CA-STA-015-01 nel [pacchetto](pacchetti/W-STA-003.md)) | NOT_RUN fino a `ci-ok` |
-| 4 | W-STA-014 Nuova importazione autorevole | NOT_STARTED | NOT_RUN |
-| 4 | W-STA-016 Fattibilità entro il turno | NOT_STARTED | NOT_RUN |
+| 4 | W-STA-014 Nuova importazione autorevole | IMPLEMENTED (regole pure e prova dell'import concorrente, DEC-80; [pacchetto](pacchetti/W-STA-014.md)) | NOT_RUN fino a `ci-ok`; CA-STA-014-01 parziale (visite in M06) |
+| 4 | W-STA-016 Fattibilità entro il turno | IMPLEMENTED (validatore puro, DEC-80; [pacchetto](pacchetti/W-STA-014.md)) | NOT_RUN fino a `ci-ok`; CA-STA-016-01 parziale (visite in M06) |
 | 4 | W-STA-006 Straordinari e sforamenti | NOT_STARTED | NOT_RUN |
 | 4 | W-STA-011 Idoneità per qualifica | NOT_STARTED | NOT_RUN |
 | 5 | W-VEH-001 Assegnazione automatica dei veicoli | NOT_STARTED | NOT_RUN |

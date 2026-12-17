@@ -8,13 +8,16 @@ Excel sullo stesso periodo: prevale, storico delle revisioni, turno fuori ambito
 invariato); chi perde turni (avviso e `accept_removals`); errori bloccanti per riga; anteprima superata da una
 modifica manuale o da un'anteprima piu nuova; anteprima scaduta; file rifiutati (non xlsx, macro, troppo
 grande); periodo non valido; conferma ripetuta; INT-16 (altra sede e altra azienda 404, deny e Operatore 403)
-e audit senza nomi ne contenuto del file. Dati sintetici."""
+e audit senza nomi ne contenuto del file; import concorrente (W-STA-014, HCM-15:159): due conferme
+simultanee e conferma contro modifica manuale. Dati sintetici."""
 # ruff: noqa: E501 (righe lunghe di dati e commenti nei test)
 
 from __future__ import annotations
 
+import threading
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any
 
@@ -464,3 +467,63 @@ def test_int_16_altra_sede_altra_azienda_ruoli_e_audit_senza_nomi(amb: Amb, az: 
         amb.righe(az, "SELECT * FROM shift_import_row")
     )
     assert NOME not in testo and COGNOME not in testo and "W001" not in testo
+
+
+# --- import concorrente (W-STA-014, HCM-15:159, DAT-020) ------------------------------------------------
+
+
+def in_parallelo(*chiamate: Callable[[], Any]) -> list[Any]:
+    """Richieste HTTP vere lanciate insieme da thread diversi (stesso server, connessioni distinte)."""
+    barriera = threading.Barrier(len(chiamate))
+
+    def avvia(f: Callable[[], Any]) -> Any:
+        barriera.wait(10)
+        return f()
+
+    with ThreadPoolExecutor(len(chiamate)) as ex:
+        return list(ex.map(avvia, chiamate))
+
+
+def test_import_concorrente_stessa_conferma_due_volte_una_sola_scrittura(amb: Amb, az: Azienda) -> None:
+    """Due conferme simultanee della stessa anteprima: il lock di sede le serializza, la seconda vede il lotto
+    confermato e risponde lo stesso esito; nessuna revisione doppia."""
+    _, hd = direzione(amb, az, az.s1)
+    o1 = operatore(amb, az, hd, az.s1, "C001")
+    ma = LUN + timedelta(1)
+    imp = carica(
+        amb, az, hd, az.s1, file(["C001", g(ma), "08:00", "12:00", ""]), LUN, LUN + timedelta(6)
+    ).json()
+    esiti = in_parallelo(lambda: conferma(amb, az, hd, az.s1, imp), lambda: conferma(amb, az, hd, az.s1, imp))
+    assert [r.status_code for r in esiti] == [200, 200], [r.text for r in esiti]
+    assert {r.json()["status"] for r in esiti} == {"confermato"}
+    storico = turni(amb, az, hd, az.s1, ma, ma, storico=True)
+    assert [(x["operator_id"], x["revision_no"], x["current"]) for x in storico] == [(o1, 1, True)]
+
+
+def test_import_concorrente_con_modifica_manuale_vince_uno_solo(amb: Amb, az: Azienda) -> None:
+    """Conferma dell'import e modifica manuale dello stesso turno nello stesso istante: vince chi prende per
+    primo il lock di sede; l'altra scrittura e rifiutata con 409 (anteprima superata o revisione superata),
+    mai due revisioni sullo stesso turno ne un import su un perimetro cambiato (HCM-08:129)."""
+    _, hd = direzione(amb, az, az.s1)
+    o1 = operatore(amb, az, hd, az.s1, "C101")
+    ma = LUN + timedelta(1)
+    primo = carica(amb, az, hd, az.s1, file(["C101", g(ma), "08:00", "12:00", ""]), LUN, LUN + timedelta(6))
+    assert conferma(amb, az, hd, az.s1, primo.json()).status_code == 200
+    corrente = turni(amb, az, hd, az.s1, ma, ma)[0]
+    imp = carica(
+        amb, az, hd, az.s1, file(["C101", g(ma), "13:00", "18:00", ""]), LUN, LUN + timedelta(6)
+    ).json()
+    manuale = {"segments": [{"kind": "lavoro", "start": "09:00", "end": "11:00"}]}
+    r_imp, r_man = in_parallelo(
+        lambda: conferma(amb, az, hd, az.s1, imp),
+        lambda: amb.client.patch(amb.s(az, az.s1, "shifts", corrente["id"]), headers=hd, json=manuale),
+    )
+    codici = (r_imp.status_code, r_man.status_code)
+    assert codici in {(200, 409), (409, 200)}, (r_imp.text, r_man.text)
+    perdente = r_man if r_imp.status_code == 200 else r_imp
+    assert perdente.json()["code"] in {"anteprima_superata", "revisione_superata"}
+    atteso = ("13:00", "18:00") if r_imp.status_code == 200 else ("09:00", "11:00")
+    storico = turni(amb, az, hd, az.s1, ma, ma, storico=True)
+    assert [(x["revision_no"], x["current"]) for x in storico] == [(1, False), (2, True)]
+    seg = storico[-1]["segments"]
+    assert [(s["local_start"], s["local_end"]) for s in seg] == [atteso] and storico[-1]["operator_id"] == o1
