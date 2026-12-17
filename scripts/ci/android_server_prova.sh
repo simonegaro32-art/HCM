@@ -2,6 +2,8 @@
 # Server di prova per la prova su emulatore (W-APP-011, scelta del titolare 2026-12-07: l'emulatore fa
 # l'accesso vero e riprova coda cifrata e riavvio). Avvia db, broker e API con lo stack compose e crea
 # un'azienda, una sede e un operatore SINTETICI con password casuale usa e getta (mai stampata).
+# W-REQ-005 e residuo n.7 di G-M04: l'azienda ha nome mostrato e logo PNG sintetici e la sede una checklist con
+# un tipo di dotazione («Borsa di prova»), per provare sull'emulatore intestazione e spunta.
 # Uso: scripts/ci/android_server_prova.sh <file-credenziali>
 # Il file contiene HCM_PROVA_AZIENDA, HCM_PROVA_UTENTE, HCM_PROVA_PASSWORD (permessi 600).
 # L'API ascolta su 127.0.0.1:18000; l'emulatore la raggiunge con `adb reverse tcp:18000 tcp:18000`.
@@ -42,6 +44,10 @@ PASSWORD="$(rnd)"
 TENANT="$(cat /proc/sys/kernel/random/uuid)"
 SEDE="$(cat /proc/sys/kernel/random/uuid)"
 ACCOUNT="$(cat /proc/sys/kernel/random/uuid)"
+OPERATORE="$(cat /proc/sys/kernel/random/uuid)"
+TIPO="$(cat /proc/sys/kernel/random/uuid)"
+# Logo sintetico: PNG 32x32 a tinta unita (nessun marchio reale).
+LOGO='iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mOQj/GlKWIYtWDUglELRi0YtWDUglELRi0YtWDUglELhooFAHBOIC6/zRDVAAAAAElFTkSuQmCC'
 # Hash calcolato dal codice dell'API (stessi parametri Argon2id della produzione); la password passa da stdin.
 HASH="$(printf '%s' "$PASSWORD" | dc exec -T api python -c 'import sys; from hcm_backend import password; print(password.calcola_hash(sys.stdin.read()))')"
 dc exec -T db psql -v ON_ERROR_STOP=1 -q -U postgres -d hcm <<SQL
@@ -49,12 +55,20 @@ BEGIN;
 SELECT set_config('hcm.tenant_id', '${TENANT}', true);
 INSERT INTO tenant (id, code, name) VALUES ('${TENANT}', '${AZIENDA}', 'Azienda sintetica della CI');
 INSERT INTO site (id, tenant_id, code, name) VALUES ('${SEDE}', '${TENANT}', 'S1', 'Sede sintetica');
-INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code, status)
-  VALUES ('${ACCOUNT}', '${TENANT}', '${UTENTE}', 'Operatore sintetico', 'operatore', 'attivo');
+INSERT INTO operator (id, tenant_id, code, first_name, last_name, main_site_id)
+  VALUES ('${OPERATORE}', '${TENANT}', 'OPCI', 'Operatore', 'Sintetico', '${SEDE}');
+INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code, status, operator_id)
+  VALUES ('${ACCOUNT}', '${TENANT}', '${UTENTE}', 'Operatore sintetico', 'operatore', 'attivo', '${OPERATORE}');
 INSERT INTO account_site_scope (tenant_id, account_id, site_id, granted_by)
   VALUES ('${TENANT}', '${ACCOUNT}', '${SEDE}', '${ACCOUNT}');
 INSERT INTO credential (tenant_id, account_id, password_hash, algorithm_params, must_change, changed_at)
   VALUES ('${TENANT}', '${ACCOUNT}', '${HASH}', 'argon2id', false, now());
+INSERT INTO tenant_branding (tenant_id, display_name, logo_png, logo_sha256, updated_by)
+  VALUES ('${TENANT}', 'Cooperativa di prova CI', decode('${LOGO}', 'base64'), sha256(decode('${LOGO}', 'base64')),
+          '${ACCOUNT}');
+INSERT INTO equipment_type (id, tenant_id, code, label) VALUES ('${TIPO}', '${TENANT}', 'BORSA', 'Borsa di prova');
+INSERT INTO site_checklist_standard (tenant_id, site_id, equipment_type_id, valid_from, created_by)
+  VALUES ('${TENANT}', '${SEDE}', '${TIPO}', current_date - 1, '${ACCOUNT}');
 COMMIT;
 SQL
 

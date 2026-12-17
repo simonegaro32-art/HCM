@@ -721,6 +721,145 @@
         "title": "Candidato",
         "type": "object"
       },
+      "ChecklistDelGiorno": {
+        "properties": {
+          "checklists": {
+            "items": {
+              "$ref": "#/components/schemas/ChecklistMia"
+            },
+            "title": "Checklists",
+            "type": "array"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_date",
+          "checklists"
+        ],
+        "title": "ChecklistDelGiorno",
+        "type": "object"
+      },
+      "ChecklistMia": {
+        "properties": {
+          "checklist_id": {
+            "format": "uuid",
+            "title": "Checklist Id",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VoceMia"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          },
+          "site_name": {
+            "title": "Site Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checklist_id",
+          "site_id",
+          "site_name",
+          "service_date",
+          "items"
+        ],
+        "title": "ChecklistMia",
+        "type": "object"
+      },
+      "ChecklistOperatore": {
+        "properties": {
+          "checklist_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checklist Id"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VoceChecklist"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "last_name": {
+            "title": "Last Name",
+            "type": "string"
+          },
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "shortages": {
+            "description": "Voci dichiarate non disponibili",
+            "title": "Shortages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operator_id",
+          "code",
+          "first_name",
+          "last_name",
+          "checklist_id",
+          "items",
+          "shortages"
+        ],
+        "title": "ChecklistOperatore",
+        "type": "object"
+      },
+      "ChecklistStandard": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VoceStandard"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_id",
+          "items"
+        ],
+        "title": "ChecklistStandard",
+        "type": "object"
+      },
       "CollegaAccount": {
         "additionalProperties": false,
         "description": "Corpo di `POST S/operators/{id}/account`: ESATTAMENTE uno fra `account_id` (collega un account\nOperatore esistente) e `new_account` (lo crea con password temporanea).",
@@ -2116,6 +2255,39 @@
         "title": "ErroreRiga",
         "type": "object"
       },
+      "EsitiSede": {
+        "properties": {
+          "operators": {
+            "items": {
+              "$ref": "#/components/schemas/ChecklistOperatore"
+            },
+            "title": "Operators",
+            "type": "array"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          },
+          "shortages": {
+            "title": "Shortages",
+            "type": "integer"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_id",
+          "service_date",
+          "operators",
+          "shortages"
+        ],
+        "title": "EsitiSede",
+        "type": "object"
+      },
       "EsitoAccessoPubblico": {
         "description": "Esito di un passo di accesso: un ticket (accesso completo) o una sfida da completare. Mai segreti.",
         "properties": {
@@ -2380,6 +2552,30 @@
           "applied"
         ],
         "title": "EsitoPrivacyAccount",
+        "type": "object"
+      },
+      "EsitoSpunta": {
+        "properties": {
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "item": {
+            "$ref": "#/components/schemas/VoceMia"
+          },
+          "shortage": {
+            "description": "Vero se la voce e ora non disponibile (segnalata all'Amministrativo)",
+            "title": "Shortage",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "item",
+          "event_id",
+          "shortage"
+        ],
+        "title": "EsitoSpunta",
         "type": "object"
       },
       "EsitoStato": {
@@ -3022,6 +3218,56 @@
           "created_at"
         ],
         "title": "EventoVeicolo",
+        "type": "object"
+      },
+      "Extra": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "equipment_type_id": {
+            "format": "uuid",
+            "title": "Equipment Type Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "site_id",
+          "operator_id",
+          "service_date",
+          "equipment_type_id",
+          "created_by",
+          "created_at"
+        ],
+        "title": "Extra",
         "type": "object"
       },
       "FineIndisponibilita": {
@@ -4176,6 +4422,45 @@
         "title": "NuovaRichiesta",
         "type": "object"
       },
+      "NuovaSpunta": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST M/checklists/{id}/events`.",
+        "properties": {
+          "client_event_id": {
+            "description": "Id generato dal telefono: rende l'invio idempotente",
+            "format": "uuid",
+            "title": "Client Event Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_revision": {
+            "description": "`revision` della voce vista dal telefono",
+            "minimum": 1.0,
+            "title": "Item Revision",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "disponibile",
+              "non_disponibile"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "status",
+          "item_revision",
+          "client_event_id"
+        ],
+        "title": "NuovaSpunta",
+        "type": "object"
+      },
       "NuovoAccountOperatore": {
         "additionalProperties": false,
         "description": "Account Operatore da creare nella stessa operazione: ambito = la sede principale dell'operatore.",
@@ -4239,6 +4524,35 @@
           "reason_code"
         ],
         "title": "NuovoBloccoLegale",
+        "type": "object"
+      },
+      "NuovoExtra": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST S/checklists/extras`.",
+        "properties": {
+          "equipment_type_id": {
+            "format": "uuid",
+            "title": "Equipment Type Id",
+            "type": "string"
+          },
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "service_date": {
+            "description": "Giorno di servizio (data locale della sede)",
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator_id",
+          "service_date",
+          "equipment_type_id"
+        ],
+        "title": "NuovoExtra",
         "type": "object"
       },
       "NuovoFormato": {
@@ -4413,7 +4727,10 @@
               "azienda",
               "sedi",
               "qualifiche",
+              "operatori",
+              "veicoli",
               "prestazioni",
+              "turni",
               "parametri",
               "verifica"
             ],
@@ -6590,7 +6907,10 @@
               "azienda",
               "sedi",
               "qualifiche",
+              "operatori",
+              "veicoli",
               "prestazioni",
+              "turni",
               "parametri",
               "verifica"
             ],
@@ -7168,6 +7488,26 @@
           "qualification_ids"
         ],
         "title": "SostituisciQualifiche",
+        "type": "object"
+      },
+      "SostituisciStandard": {
+        "additionalProperties": false,
+        "description": "Corpo di `PUT S/checklists/standard`: l'insieme dei tipi (anche vuoto, senza doppioni).",
+        "properties": {
+          "equipment_type_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Equipment Type Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "equipment_type_ids"
+        ],
+        "title": "SostituisciStandard",
         "type": "object"
       },
       "StatoAccettato": {
@@ -7826,6 +8166,100 @@
         "title": "VoceCatalogo",
         "type": "object"
       },
+      "VoceChecklist": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "equipment_type_id": {
+            "format": "uuid",
+            "title": "Equipment Type Id",
+            "type": "string"
+          },
+          "extra_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Extra manuale attivo di questo tipo, se c'e",
+            "title": "Extra Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Voce materializzata (assente finche l'app non la apre)",
+            "title": "Item Id"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "origins": {
+            "description": "Perche la voce c'e: dotazione propria, checklist della sede, extra",
+            "items": {
+              "enum": [
+                "standard_operatore",
+                "standard_sede",
+                "manuale"
+              ],
+              "type": "string"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "non_controllato",
+              "disponibile",
+              "non_disponibile"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "equipment_type_id",
+          "code",
+          "label",
+          "origins",
+          "status",
+          "last_checked_at",
+          "item_id",
+          "revision",
+          "extra_id"
+        ],
+        "title": "VoceChecklist",
+        "type": "object"
+      },
       "VoceDelega": {
         "additionalProperties": false,
         "properties": {
@@ -7940,6 +8374,108 @@
           "effect"
         ],
         "title": "VoceEccezione",
+        "type": "object"
+      },
+      "VoceMia": {
+        "properties": {
+          "equipment_type_id": {
+            "format": "uuid",
+            "title": "Equipment Type Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "origins": {
+            "items": {
+              "enum": [
+                "standard_operatore",
+                "standard_sede",
+                "manuale"
+              ],
+              "type": "string"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "non_controllato",
+              "disponibile",
+              "non_disponibile"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "equipment_type_id",
+          "label",
+          "origins",
+          "status",
+          "last_checked_at",
+          "revision"
+        ],
+        "title": "VoceMia",
+        "type": "object"
+      },
+      "VoceStandard": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "equipment_type_id": {
+            "format": "uuid",
+            "title": "Equipment Type Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "since": {
+            "description": "Giorno della sede da cui la voce fa parte della checklist della sede",
+            "format": "date",
+            "title": "Since",
+            "type": "string"
+          },
+          "type_active": {
+            "title": "Type Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "equipment_type_id",
+          "code",
+          "label",
+          "type_active",
+          "since"
+        ],
+        "title": "VoceStandard",
         "type": "object"
       }
     }
@@ -8757,6 +9293,223 @@
         "summary": "Me Profilo",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/me/checklists/daily": {
+      "get": {
+        "description": "La checklist propria del giorno (predefinito: oggi; da ieri a 7 giorni avanti) per la sede in cui\nl'Operatore lavora: dotazione propria, checklist della sede ed extra, una voce per tipo.",
+        "operationId": "me_checklist_giorno",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "service_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Service Date"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChecklistDelGiorno"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Me Checklist Giorno",
+        "tags": [
+          "checklist"
+        ]
+      }
+    },
+    "/api/v1/me/checklists/{checklist_id}/events": {
+      "post": {
+        "description": "Spunta di una voce: disponibile o non disponibile (la mancanza e segnalata all'Amministrativo\nnegli esiti della sede). Idempotente per `client_event_id`; `item_revision` diversa: 409\n`voce_cambiata`; voce non piu pertinente: 409 `voce_non_pertinente`.",
+        "operationId": "me_checklist_spunta",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "checklist_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Checklist Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NuovaSpunta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsitoSpunta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Me Checklist Spunta",
+        "tags": [
+          "checklist"
         ]
       }
     },
@@ -19393,6 +20146,644 @@
         "summary": "Sede Modifica",
         "tags": [
           "sedi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists": {
+      "get": {
+        "description": "Esiti del giorno (predefinito: oggi) per ogni operatore che lavora per la sede: voci con origini e\nstato, e le mancanze dichiarate (`non_disponibile`). Nessun annullamento automatico.",
+        "operationId": "checklist_esiti",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "service_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Service Date"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsitiSede"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Checklist Esiti",
+        "tags": [
+          "checklist"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists/extras": {
+      "post": {
+        "description": "Aggiunge a un operatore un extra per un giorno (oggi o fino a 60 giorni avanti). L'operatore deve\nlavorare per la sede quel giorno (404 uniforme). Lo stesso extra gia attivo: 409\n`extra_gia_presente`.",
+        "operationId": "checklist_extra_aggiungi",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NuovoExtra"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Extra"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Checklist Extra Aggiungi",
+        "tags": [
+          "checklist"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists/extras/{extra_id}": {
+      "delete": {
+        "description": "Rimuove un extra attivo (la riga resta nello storico con l'istante di rimozione).",
+        "operationId": "checklist_extra_rimuovi",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extra_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Extra Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Checklist Extra Rimuovi",
+        "tags": [
+          "checklist"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists/standard": {
+      "get": {
+        "description": "La checklist della sede: i tipi di dotazione che tutto il personale della sede controlla ogni\ngiorno.",
+        "operationId": "checklist_standard_leggi",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChecklistStandard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Checklist Standard Leggi",
+        "tags": [
+          "checklist"
+        ]
+      },
+      "put": {
+        "description": "Sostituisce l'insieme dei tipi della checklist della sede (anche vuoto): i tolti si chiudono da\noggi, i nuovi valgono da oggi, lo storico resta. Un tipo disattivato, inesistente o di un'altra\nazienda: 422 `dotazione_non_disponibile`.",
+        "operationId": "checklist_standard_sostituisci",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SostituisciStandard"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChecklistStandard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Checklist Standard Sostituisci",
+        "tags": [
+          "checklist"
         ]
       }
     },

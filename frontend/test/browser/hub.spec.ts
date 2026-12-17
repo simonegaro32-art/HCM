@@ -298,7 +298,8 @@ test("configurazione iniziale: si apre al primo accesso, riprende dal passo salv
   await expect(page.getByRole("heading", { name: "Configurazione iniziale" })).toBeVisible();
   const passi = page.getByRole("navigation", { name: "Passi della configurazione iniziale" });
   await expect(passi.getByRole("button", { name: "Parametri (da fare)" })).toBeVisible();
-  await expect(passi.getByText("Operatori (in arrivo)")).toBeVisible();
+  await expect(passi.getByRole("button", { name: "Operatori (fatto)" })).toBeVisible();
+  await expect(passi.getByText(/in arrivo/)).toHaveCount(0);
 
   // Interrompere: si salva il passo e si ricarica la pagina; si riprende da li.
   await passi.getByRole("button", { name: /Parametri/ }).click();

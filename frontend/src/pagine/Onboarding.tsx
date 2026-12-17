@@ -7,7 +7,7 @@ import type { Client } from "../api/client";
 import { completaOnboarding, confermaParametri, leggiOnboarding, salvaPasso, type Esito, type Onboarding, type PassoSalvabile } from "../onboarding/api";
 import { IN_ARRIVO, MANCANTI, SPIEGAZIONI, statoPasso, testoErrore, TITOLI } from "../onboarding/testi";
 
-export type Destinazione = "marchio" | "cataloghi" | "parametri";
+export type Destinazione = "marchio" | "cataloghi" | "parametri" | "operatori" | "veicoli" | "turni";
 
 interface Props {
   client: Client;
@@ -24,6 +24,9 @@ type Stato = { tipo: "carico" } | { tipo: "ok"; o: Onboarding } | { tipo: "error
 const PAGINA: Partial<Record<string, { d: Destinazione; testo: string }>> = {
   azienda: { d: "marchio", testo: "Apri Logo e nome" },
   qualifiche: { d: "cataloghi", testo: "Apri Cataloghi" },
+  operatori: { d: "operatori", testo: "Apri Operatori" },
+  veicoli: { d: "veicoli", testo: "Apri Veicoli" },
+  turni: { d: "turni", testo: "Apri Turni" },
   prestazioni: { d: "cataloghi", testo: "Apri Cataloghi" },
   parametri: { d: "parametri", testo: "Apri Parametri" },
 };
@@ -140,7 +143,7 @@ export default function OnboardingPagina({ client, profilo, vai, suCompletato, s
                 </li>
               ))}
             </ol>
-            <p className="aiuto">{IN_ARRIVO}</p>
+            {stato.o.steps.some((p) => !p.available) && <p className="aiuto">{IN_ARRIVO}</p>}
           </nav>
           {dettaglio(stato.o)}
         </div>

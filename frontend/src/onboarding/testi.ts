@@ -19,6 +19,9 @@ export const SPIEGAZIONI: Record<string, string> = {
   azienda: "Scegli il nome da mostrare e carica il logo dell'azienda. È facoltativo: puoi farlo anche dopo.",
   sedi: "Le sedi operative dell'azienda. La prima sede è stata creata all'attivazione dell'azienda.",
   qualifiche: "Le qualifiche degli operatori (per esempio infermiere, fisioterapista). Serve almeno una qualifica attiva.",
+  operatori: "Gli operatori della sede scelta, con le loro qualifiche. Serve almeno un operatore attivo con una qualifica.",
+  veicoli: "I veicoli della sede scelta. Serve almeno un veicolo attivo.",
+  turni: "I turni degli operatori, a mano o da Excel. È facoltativo: puoi caricarli anche dopo.",
   prestazioni: "Le prestazioni che l'azienda offre, con durata e qualifiche richieste. Serve almeno una prestazione attiva.",
   parametri: "I parametri dell'azienda (margini di viaggio, orari dei controlli e simili). Controlla i valori e confermali: potrai cambiarli quando vuoi.",
   verifica: "Il server controlla che ci sia il minimo per lavorare. Quando è tutto pronto puoi completare: questa procedura guidata sparisce e resta l'hub normale.",
@@ -30,6 +33,8 @@ export const IN_ARRIVO = "In arrivo: si configureranno con una prossima versione
 export const MANCANTI: Record<string, string> = {
   sedi_mancanti: "Manca una sede. Rivolgiti al gestore della piattaforma.",
   qualifica_mancante: "Manca almeno una qualifica attiva: aggiungila in Cataloghi.",
+  operatore_mancante: "Manca almeno un operatore attivo con una qualifica: aggiungilo in Operatori.",
+  veicolo_mancante: "Manca almeno un veicolo attivo: aggiungilo in Veicoli.",
   prestazione_mancante: "Manca almeno una prestazione attiva: aggiungila in Cataloghi.",
   parametri_non_confermati: "I parametri non sono ancora confermati dalla Direzione.",
 };

@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -27,11 +28,20 @@ from tests.account_ambiente import Azienda, azienda_nuova
 from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, Banco
 from tests.cataloghi_ambiente import svuota_cataloghi_di_prova
 from tests.onboarding_ambiente import svuota_onboarding_di_prova
+from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
 from tests.parametri_ambiente import A, Amb, D, O, svuota_parametri_di_prova
+from tests.veicoli_ambiente import inserisci_veicolo, svuota_veicoli_di_prova
 
 pytestmark = pytest.mark.db
 CONTRATTO = Path(__file__).resolve().parents[1] / "openapi.json"
-TUTTI = ["sedi_mancanti", "qualifica_mancante", "prestazione_mancante", "parametri_non_confermati"]
+TUTTI = [
+    "sedi_mancanti",
+    "qualifica_mancante",
+    "operatore_mancante",
+    "veicolo_mancante",
+    "prestazione_mancante",
+    "parametri_non_confermati",
+]
 
 
 @pytest.fixture
@@ -49,6 +59,8 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
     with TestClient(app) as client:
         yield Amb(banco, client)
     svuota_onboarding_di_prova(owner_dsn)
+    svuota_veicoli_di_prova(owner_dsn)
+    svuota_operatori_di_prova(owner_dsn)
     svuota_cataloghi_di_prova(owner_dsn)
     svuota_parametri_di_prova(owner_dsn)
     migrate.run(owner_dsn, "downgrade", "base")
@@ -103,6 +115,21 @@ def prestazione(amb: Amb, az: Azienda, h: dict[str, str], q: str, codice: str = 
     return dict(r.json())
 
 
+def risorse(amb: Amb, az: Azienda, q: str, autore: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
+    """Minimi delle risorse (D19, DEC-86): un operatore attivo con la qualifica `q` e un veicolo attivo,
+    inseriti dal proprietario (le rotte di operatori e veicoli hanno le loro prove)."""
+    op = inserisci_operatore(amb.owner, az.id, az.s1, "ONB1")
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute(
+            "INSERT INTO operator_qualification "
+            "(tenant_id, operator_id, qualification_id, valid_from, created_by) "
+            "VALUES (%s, %s, %s, current_date, %s)",
+            (az.id, op, q, autore),
+        )
+    return op, inserisci_veicolo(amb.owner, az.id, az.s1, "ONBV1", "ON001ON")
+
+
 def righe(amb: Amb, az: Azienda) -> list[tuple[Any, ...]]:
     return amb.righe(
         az,
@@ -127,10 +154,10 @@ def test_tv_cfg_010_interrompere_riprendere_avvio_impedito_completare(amb: Amb, 
         ("azienda", True, False),
         ("sedi", True, True),
         ("qualifiche", True, True),
-        ("operatori", False, False),
-        ("veicoli", False, False),
+        ("operatori", True, True),
+        ("veicoli", True, True),
         ("prestazioni", True, True),
-        ("turni", False, False),
+        ("turni", True, False),
         ("parametri", True, True),
         ("verifica", True, False),
     ]
@@ -156,6 +183,8 @@ def test_tv_cfg_010_interrompere_riprendere_avvio_impedito_completare(amb: Amb, 
     assert stato["current_step"] == "qualifiche" and stato["version"] == 1
 
     q = qualifica(amb, az, h)
+    assert leggi(amb, az, h).json()["missing"] == TUTTI[2:]
+    risorse(amb, az, q, d)
     assert leggi(amb, az, h).json()["missing"] == ["prestazione_mancante", "parametri_non_confermati"]
     prestazione(amb, az, h, q)
     assert leggi(amb, az, h).json()["missing"] == ["parametri_non_confermati"]
@@ -201,8 +230,9 @@ def test_tv_cfg_010_interrompere_riprendere_avvio_impedito_completare(amb: Amb, 
 def test_i_minimi_si_ricalcolano_una_prestazione_o_qualifica_disattivata_torna_a_mancare(
     amb: Amb, az: Azienda
 ) -> None:
-    _, h = amb.utente(az, D, [az.s1, az.s2])
+    d, h = amb.utente(az, D, [az.s1, az.s2])
     q = qualifica(amb, az, h)
+    op, veicolo = risorse(amb, az, q, d)
     p = prestazione(amb, az, h, q)
     assert conferma(amb, az, h, 0).status_code == 200
     assert leggi(amb, az, h).json()["can_complete"] is True
@@ -214,7 +244,16 @@ def test_i_minimi_si_ricalcolano_una_prestazione_o_qualifica_disattivata_torna_a
     assert completa(amb, az, h, 1).status_code == 409
     r = amb.client.patch(amb.t(az, "qualifications", q), headers={**h, **se(1)}, json={"active": False})
     assert r.status_code == 200, r.text
+    # la qualifica disattivata resta associata all'operatore (lo storico non cambia): manca solo il catalogo
     assert leggi(amb, az, h).json()["missing"] == ["qualifica_mancante", "prestazione_mancante"]
+    # D19: un operatore non attivo o un veicolo non attivo non contano piu
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute(
+            "UPDATE operator SET status = 'non_attivo', status_reason_code = 'altro' WHERE id = %s", (op,)
+        )
+        c.execute("UPDATE vehicle SET status = 'non_attivo' WHERE id = %s", (veicolo,))
+    assert leggi(amb, az, h).json()["missing"] == TUTTI[1:5]
     assert righe(amb, az)[0][2] is None  # mai completato
 
 
@@ -257,6 +296,7 @@ def test_amministrativo_delegato_ovunque_salva_e_completa_ma_non_conferma_i_para
     assert stato["can_confirm_parameters"] is False
     assert passo(amb, az, ha, "prestazioni", 0).status_code == 200
     q = qualifica(amb, az, ha)  # DEC-67: l'A delegato ovunque scrive i cataloghi
+    risorse(amb, az, q, d)
     prestazione(amb, az, ha, q)
     assert conferma(amb, az, ha, 1).status_code == 403
     assert completa(amb, az, ha, 1).status_code == 409  # parametri non confermati
@@ -292,7 +332,6 @@ def test_if_match_obbligatorio_e_corpo_rigido(amb: Amb, az: Azienda) -> None:
     assert amb.client.post(amb.t(az, "onboarding", "parameters", "confirm"), headers=h).status_code == 428
     assert amb.client.post(amb.t(az, "onboarding", "complete"), headers=h).status_code == 428
     for corpo in (
-        {"current_step": "operatori"},  # passo di M05: non disponibile
         {"current_step": "inesistente"},
         {"current_step": "sedi", "completed": True},
         {},
@@ -309,6 +348,7 @@ def test_int_16_due_aziende_onboarding_indipendenti_e_isolati(amb: Amb, az: Azie
     da, ha = amb.utente(az, D, [az.s1, az.s2])
     _, hb = amb.utente(altra, D, [altra.s1, altra.s2])
     q = qualifica(amb, az, ha)
+    risorse(amb, az, q, da)
     prestazione(amb, az, ha, q)
     assert conferma(amb, az, ha, 0).status_code == 200
     assert completa(amb, az, ha, 1).status_code == 200
@@ -336,9 +376,10 @@ def test_int_16_due_aziende_onboarding_indipendenti_e_isolati(amb: Amb, az: Azie
 
 
 def test_due_completamenti_in_parallelo_uno_solo_scrive(amb: Amb, az: Azienda) -> None:
-    _, h1 = amb.utente(az, D, [az.s1, az.s2])
+    d1, h1 = amb.utente(az, D, [az.s1, az.s2])
     _, h2 = amb.utente(az, D, [az.s1, az.s2])
     q = qualifica(amb, az, h1)
+    risorse(amb, az, q, d1)
     prestazione(amb, az, h1, q)
     assert conferma(amb, az, h1, 0).status_code == 200
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -372,7 +413,7 @@ def test_contratto_openapi_dichiara_rotte_if_match_etag_ed_errori() -> None:
         for codice in ("401", "403", "404", "409", "412", "422", "428"):
             assert codice in op["responses"], codice
     passi = spec["components"]["schemas"]["SalvaPasso"]["properties"]["current_step"]["enum"]
-    assert passi == list(onboarding.PASSI_M04)
+    assert passi == list(onboarding.ORDINE)  # da M05 tutti i passi sono disponibili (DEC-86)
 
 
 def _attore(ruolo: str, sedi: set[uuid.UUID], azienda: set[uuid.UUID], deleghe: bool = False) -> Any:
@@ -418,5 +459,5 @@ def test_regola_di_accesso_e_di_conferma_senza_database() -> None:
 
 def test_ordine_dei_passi_e_minimi_coerenti() -> None:
     assert set(onboarding.PASSI_M04) | set(onboarding.PASSI_M05) == set(onboarding.ORDINE)
-    assert set(onboarding._REQUISITO_DI_PASSO) <= set(onboarding.PASSI_M04)
+    assert set(onboarding._REQUISITO_DI_PASSO) <= set(onboarding.ORDINE)
     assert sorted(onboarding._REQUISITO_DI_PASSO.values()) == sorted(TUTTI)

@@ -63,7 +63,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
   // Onboarding (W-CFG-010): minimi ricalcolati dallo stato simulato, If-Match = version, 409 dopo il completamento.
   const ob = { passo: "azienda", confermati: false, completato: false, version: 0 };
   const ORDINE_OB = ["azienda", "sedi", "qualifiche", "operatori", "veicoli", "prestazioni", "turni", "parametri", "verifica"];
-  const REQ_OB: Record<string, string> = { sedi: "sedi_mancanti", qualifiche: "qualifica_mancante", prestazioni: "prestazione_mancante", parametri: "parametri_non_confermati" };
+  const REQ_OB: Record<string, string> = { sedi: "sedi_mancanti", qualifiche: "qualifica_mancante", operatori: "operatore_mancante", veicoli: "veicolo_mancante", prestazioni: "prestazione_mancante", parametri: "parametri_non_confermati" };
   const mancantiOb = () => [
     ...(qualifiche.some((q) => q.active) ? [] : ["qualifica_mancante"]),
     ...(opz.onboarding?.prestazione ? [] : ["prestazione_mancante"]),
@@ -72,7 +72,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
   const verOb = () => {
     const m = mancantiOb();
     return {
-      steps: ORDINE_OB.map((k) => ({ key: k, available: !["operatori", "veicoli", "turni"].includes(k), required: k in REQ_OB, ready: !m.includes(REQ_OB[k] ?? "") })),
+      steps: ORDINE_OB.map((k) => ({ key: k, available: true, required: k in REQ_OB, ready: !m.includes(REQ_OB[k] ?? "") })),
       current_step: ob.passo, parameters_confirmed: ob.confermati, parameters_confirmed_at: ob.confermati ? ISO : null, completed: ob.completato,
       completed_at: ob.completato ? ISO : null, missing: ob.completato ? [] : m, can_complete: !ob.completato && m.length === 0,
       can_confirm_parameters: !ob.completato && !ob.confermati && (opz.ruolo ?? "direzione") === "direzione", version: ob.version,

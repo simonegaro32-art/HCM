@@ -215,6 +215,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/checklists/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Checklist Giorno
+         * @description La checklist propria del giorno (predefinito: oggi; da ieri a 7 giorni avanti) per la sede in cui
+         *     l'Operatore lavora: dotazione propria, checklist della sede ed extra, una voce per tipo.
+         */
+        get: operations["me_checklist_giorno"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/checklists/{checklist_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Checklist Spunta
+         * @description Spunta di una voce: disponibile o non disponibile (la mancanza e segnalata all'Amministrativo
+         *     negli esiti della sede). Idempotente per `client_event_id`; `item_revision` diversa: 409
+         *     `voce_cambiata`; voce non piu pertinente: 409 `voce_non_pertinente`.
+         */
+        post: operations["me_checklist_spunta"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/context": {
         parameters: {
             query?: never;
@@ -1643,6 +1686,96 @@ export interface paths {
         patch: operations["sede_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Checklist Esiti
+         * @description Esiti del giorno (predefinito: oggi) per ogni operatore che lavora per la sede: voci con origini e
+         *     stato, e le mancanze dichiarate (`non_disponibile`). Nessun annullamento automatico.
+         */
+        get: operations["checklist_esiti"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists/extras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Checklist Extra Aggiungi
+         * @description Aggiunge a un operatore un extra per un giorno (oggi o fino a 60 giorni avanti). L'operatore deve
+         *     lavorare per la sede quel giorno (404 uniforme). Lo stesso extra gia attivo: 409
+         *     `extra_gia_presente`.
+         */
+        post: operations["checklist_extra_aggiungi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists/extras/{extra_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Checklist Extra Rimuovi
+         * @description Rimuove un extra attivo (la riga resta nello storico con l'istante di rimozione).
+         */
+        delete: operations["checklist_extra_rimuovi"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists/standard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Checklist Standard Leggi
+         * @description La checklist della sede: i tipi di dotazione che tutto il personale della sede controlla ogni
+         *     giorno.
+         */
+        get: operations["checklist_standard_leggi"];
+        /**
+         * Checklist Standard Sostituisci
+         * @description Sostituisce l'insieme dei tipi della checklist della sede (anche vuoto): i tolti si chiudono da
+         *     oggi, i nuovi valgono da oggi, lo storico resta. Un tipo disattivato, inesistente o di un'altra
+         *     azienda: 422 `dotazione_non_disponibile`.
+         */
+        put: operations["checklist_standard_sostituisci"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators": {
         parameters: {
             query?: never;
@@ -2646,6 +2779,71 @@ export interface components {
             /** Qualifications */
             qualifications: components["schemas"]["QualificaCandidato"][];
         };
+        /** ChecklistDelGiorno */
+        ChecklistDelGiorno: {
+            /** Checklists */
+            checklists: components["schemas"]["ChecklistMia"][];
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+        };
+        /** ChecklistMia */
+        ChecklistMia: {
+            /**
+             * Checklist Id
+             * Format: uuid
+             */
+            checklist_id: string;
+            /** Items */
+            items: components["schemas"]["VoceMia"][];
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Site Name */
+            site_name: string;
+        };
+        /** ChecklistOperatore */
+        ChecklistOperatore: {
+            /** Checklist Id */
+            checklist_id: string | null;
+            /** Code */
+            code: string;
+            /** First Name */
+            first_name: string;
+            /** Items */
+            items: components["schemas"]["VoceChecklist"][];
+            /** Last Name */
+            last_name: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /**
+             * Shortages
+             * @description Voci dichiarate non disponibili
+             */
+            shortages: number;
+        };
+        /** ChecklistStandard */
+        ChecklistStandard: {
+            /** Items */
+            items: components["schemas"]["VoceStandard"][];
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+        };
         /**
          * CollegaAccount
          * @description Corpo di `POST S/operators/{id}/account`: ESATTAMENTE uno fra `account_id` (collega un account
@@ -3212,6 +3410,23 @@ export interface components {
              */
             row: number;
         };
+        /** EsitiSede */
+        EsitiSede: {
+            /** Operators */
+            operators: components["schemas"]["ChecklistOperatore"][];
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /** Shortages */
+            shortages: number;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+        };
         /**
          * EsitoAccessoPubblico
          * @description Esito di un passo di accesso: un ticket (accesso completo) o una sfida da completare. Mai segreti.
@@ -3316,6 +3531,20 @@ export interface components {
             status: "in_attesa" | "attivo" | "sospeso" | "disattivato";
             /** Version */
             version: number;
+        };
+        /** EsitoSpunta */
+        EsitoSpunta: {
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            item: components["schemas"]["VoceMia"];
+            /**
+             * Shortage
+             * @description Vero se la voce e ora non disponibile (segnalata all'Amministrativo)
+             */
+            shortage: boolean;
         };
         /** EsitoStato */
         EsitoStato: {
@@ -3566,6 +3795,44 @@ export interface components {
             status_after?: ("attivo" | "non_attivo") | null;
             /** Unavailability Id */
             unavailability_id?: string | null;
+        };
+        /** Extra */
+        Extra: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /**
+             * Equipment Type Id
+             * Format: uuid
+             */
+            equipment_type_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
         };
         /**
          * FineIndisponibilita
@@ -4029,6 +4296,33 @@ export interface components {
             starts_at: string;
         };
         /**
+         * NuovaSpunta
+         * @description Corpo di `POST M/checklists/{id}/events`.
+         */
+        NuovaSpunta: {
+            /**
+             * Client Event Id
+             * Format: uuid
+             * @description Id generato dal telefono: rende l'invio idempotente
+             */
+            client_event_id: string;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /**
+             * Item Revision
+             * @description `revision` della voce vista dal telefono
+             */
+            item_revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "disponibile" | "non_disponibile";
+        };
+        /**
          * NuovoAccountOperatore
          * @description Account Operatore da creare nella stessa operazione: ambito = la sede principale dell'operatore.
          */
@@ -4058,6 +4352,28 @@ export interface components {
              * @enum {string}
              */
             reason_code: "contenzioso" | "richiesta_autorita" | "indagine_interna" | "conservazione_contrattuale";
+        };
+        /**
+         * NuovoExtra
+         * @description Corpo di `POST S/checklists/extras`.
+         */
+        NuovoExtra: {
+            /**
+             * Equipment Type Id
+             * Format: uuid
+             */
+            equipment_type_id: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /**
+             * Service Date
+             * Format: date
+             * @description Giorno di servizio (data locale della sede)
+             */
+            service_date: string;
         };
         /** NuovoFormato */
         NuovoFormato: {
@@ -4138,7 +4454,7 @@ export interface components {
              * Current Step
              * @enum {string}
              */
-            current_step: "azienda" | "sedi" | "qualifiche" | "prestazioni" | "parametri" | "verifica";
+            current_step: "azienda" | "sedi" | "qualifiche" | "operatori" | "veicoli" | "prestazioni" | "turni" | "parametri" | "verifica";
             /** Missing */
             missing: string[];
             /** Parameters Confirmed */
@@ -5031,7 +5347,7 @@ export interface components {
              * Current Step
              * @enum {string}
              */
-            current_step: "azienda" | "sedi" | "qualifiche" | "prestazioni" | "parametri" | "verifica";
+            current_step: "azienda" | "sedi" | "qualifiche" | "operatori" | "veicoli" | "prestazioni" | "turni" | "parametri" | "verifica";
         };
         /** SedeAttivata */
         SedeAttivata: {
@@ -5335,6 +5651,14 @@ export interface components {
             /** Qualification Ids */
             qualification_ids: string[];
         };
+        /**
+         * SostituisciStandard
+         * @description Corpo di `PUT S/checklists/standard`: l'insieme dei tipi (anche vuoto, senza doppioni).
+         */
+        SostituisciStandard: {
+            /** Equipment Type Ids */
+            equipment_type_ids: string[];
+        };
         /** StatoAccettato */
         StatoAccettato: {
             /**
@@ -5625,6 +5949,42 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** VoceChecklist */
+        VoceChecklist: {
+            /** Code */
+            code: string;
+            /**
+             * Equipment Type Id
+             * Format: uuid
+             */
+            equipment_type_id: string;
+            /**
+             * Extra Id
+             * @description Extra manuale attivo di questo tipo, se c'e
+             */
+            extra_id: string | null;
+            /**
+             * Item Id
+             * @description Voce materializzata (assente finche l'app non la apre)
+             */
+            item_id: string | null;
+            /** Label */
+            label: string;
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /**
+             * Origins
+             * @description Perche la voce c'e: dotazione propria, checklist della sede, extra
+             */
+            origins: ("standard_operatore" | "standard_sede" | "manuale")[];
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "non_controllato" | "disponibile" | "non_disponibile";
+        };
         /** VoceDelega */
         VoceDelega: {
             /**
@@ -5674,6 +6034,52 @@ export interface components {
             permission_key: string;
             /** Site Id */
             site_id?: string | null;
+        };
+        /** VoceMia */
+        VoceMia: {
+            /**
+             * Equipment Type Id
+             * Format: uuid
+             */
+            equipment_type_id: string;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /** Label */
+            label: string;
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /** Origins */
+            origins: ("standard_operatore" | "standard_sede" | "manuale")[];
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "non_controllato" | "disponibile" | "non_disponibile";
+        };
+        /** VoceStandard */
+        VoceStandard: {
+            /** Code */
+            code: string;
+            /**
+             * Equipment Type Id
+             * Format: uuid
+             */
+            equipment_type_id: string;
+            /** Label */
+            label: string;
+            /**
+             * Since
+             * Format: date
+             * @description Giorno della sede da cui la voce fa parte della checklist della sede
+             */
+            since: string;
+            /** Type Active */
+            type_active: boolean;
         };
     };
     responses: never;
@@ -6277,6 +6683,148 @@ export interface operations {
                 };
             };
             /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_checklist_giorno: {
+        parameters: {
+            query?: {
+                service_date?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChecklistDelGiorno"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_checklist_spunta: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                checklist_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NuovaSpunta"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsitoSpunta"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -12938,6 +13486,410 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    checklist_esiti: {
+        parameters: {
+            query?: {
+                service_date?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsitiSede"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    checklist_extra_aggiungi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NuovoExtra"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Extra"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    checklist_extra_rimuovi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                extra_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    checklist_standard_leggi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChecklistStandard"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    checklist_standard_sostituisci: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SostituisciStandard"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChecklistStandard"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

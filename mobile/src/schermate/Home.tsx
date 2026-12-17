@@ -120,6 +120,7 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
           await aggiorna();
         }}
       />
+      <Button title="Checklist di oggi" onPress={() => navigation.navigate("Checklist")} />
       <Button title="Vedi la coda" onPress={() => navigation.navigate("Coda")} />
       {biometriaDisponibile && (
         <Button
