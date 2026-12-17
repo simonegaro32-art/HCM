@@ -59,6 +59,14 @@ def test_regola_una_voce_per_tipo_con_tutte_le_origini_e_spunta_preservata() -> 
     )  # spunta preservata
     assert (voci[1].stato, voci[1].item_id, voci[1].revisione) == ("non_controllato", None, 1)
     assert componi(Fonti({}), stati) == []
+    # storico (esiti in sede): la voce gia spuntata resta, senza origini; quella mai controllata no
+    storiche = componi(
+        Fonti({}), stati | {t2: StatoVoce(uuid.UUID(int=52), "non_controllato", None, 1)}, storico=True
+    )
+    assert [(v.tipo, v.origini, v.stato) for v in storiche] == [
+        (t1, (), "non_disponibile"),
+        (vecchio, (), "disponibile"),
+    ]
 
 
 # --- API ------------------------------------------------------------------------------------------------
@@ -238,7 +246,12 @@ def test_ca_req_005_sede_ed_extra_destinatari_spunta_in_app_e_mancanza_segnalata
     assert amb.client.delete(amb.s(az, az.s1, "checklists", "extras", ex), headers=h).status_code == 204
     assert amb.client.delete(amb.s(az, az.s1, "checklists", "extras", ex), headers=h).status_code == 404
     assert t_bombola not in voci_mie(amb, h_uno)
-    assert esiti(amb, az, h, az.s1)["shortages"] == 0
+    # in sede la mancanza gia dichiarata resta visibile, senza origini (BR-EQP-003)
+    e = esiti(amb, az, h, az.s1)
+    rimasta = [v for o in e["operators"] for v in o["items"] if v["equipment_type_id"] == t_bombola]
+    assert e["shortages"] == 1 and [(v["status"], v["origins"], v["extra_id"]) for v in rimasta] == [
+        ("non_disponibile", [], None)
+    ]
     assert extra(amb, az, h, az.s1, uno, t_bombola, g).status_code == 201
     mie = voci_mie(amb, h_uno)
     assert (mie[t_bombola]["status"], mie[t_bombola]["revision"]) == ("non_disponibile", 2)
@@ -333,6 +346,19 @@ def test_extra_e_standard_negativi(amb: Amb, az: Azienda) -> None:
     assert extra(amb, az, h, az.s1, op, t_ok, g + timedelta(60)).status_code == 201
     r = extra(amb, az, h, az.s1, op, t_ok, g + timedelta(60))
     assert r.status_code == 409 and r.json()["code"] == "extra_gia_presente"
+    # un extra di un giorno passato non si toglie piu (422): il passato resta come e stato
+    d, _ = direzione(amb, az)
+    with psycopg.connect(amb.banco.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        passato: Any = c.execute(
+            "INSERT INTO checklist_extra (tenant_id, site_id, operator_id, service_date, equipment_type_id, "
+            "created_by) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+            (az.id, az.s1, op, g - timedelta(1), t_ok, d),
+        ).fetchone()
+    r = amb.client.delete(amb.s(az, az.s1, "checklists", "extras", passato[0]), headers=h)
+    assert r.status_code == 422 and r.json()["field_errors"] == [
+        {"field": "extra_id", "code": "giorno_non_ammesso"}
+    ]
     # l'extra di un'altra sede non si rimuove da qui
     e2 = extra(amb, az, h2, az.s2, altro, t_ok, g)
     assert e2.status_code == 201, e2.text

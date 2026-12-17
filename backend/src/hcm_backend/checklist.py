@@ -164,14 +164,20 @@ def fonti_da(
     return Fonti({t: frozenset(o) for t, o in origini.items()}, per_tipo)
 
 
-def componi(fonti: Fonti, stati: Mapping[uuid.UUID, StatoVoce]) -> list[VoceComposta]:
+def componi(
+    fonti: Fonti, stati: Mapping[uuid.UUID, StatoVoce], *, storico: bool = False
+) -> list[VoceComposta]:
     """Una voce per tipo pertinente (almeno un'origine), con lo stato gia registrato per quel tipo (spunta
-    preservata) o `non_controllato`. Tipi con uno stato ma senza origini non compaiono (storico). Ordine
-    stabile per id del tipo."""
+    preservata) o `non_controllato`. Tipi con uno stato ma senza origini non compaiono, salvo `storico`:
+    allora compaiono, senza origini, le voci gia spuntate, perche una mancanza dichiarata resti visibile in
+    sede anche dopo il cambio delle fonti (BR-EQP-003). Ordine stabile per id del tipo."""
     esito: list[VoceComposta] = []
-    for tipo in sorted(fonti.origini, key=str):
-        origini = tuple(o for o in ORDINE_ORIGINI if o in fonti.origini[tipo])
-        if not origini:
+    tipi = set(fonti.origini)
+    if storico:
+        tipi |= {t for t, s in stati.items() if s.stato != "non_controllato"}
+    for tipo in sorted(tipi, key=str):
+        origini = tuple(o for o in ORDINE_ORIGINI if o in fonti.origini.get(tipo, frozenset()))
+        if not origini and not storico:
             continue
         s = stati.get(tipo)
         esito.append(
@@ -648,11 +654,14 @@ class ServizioChecklist:
         self, conn: AsyncConnection, attore: identita.Attore, sede: uuid.UUID, extra: uuid.UUID
     ) -> None:
         self._consentito(attore, sede)
+        await conn.execute(_BLOCCA, _blocco_sede(attore, sede))
         riga = (
             await conn.execute(_EXTRA_PER_ID, {"t": attore.tenant_id, "s": sede, "i": extra})
         ).one_or_none()
         if riga is None or riga[7] is not None:  # inesistente, altra sede o azienda, gia rimosso: 404
             raise account.NonTrovato(M_EXTRA, None, {sede}, CH_RISORSE)
+        if riga[3] < await self._oggi(conn, attore, sede):  # i giorni passati restano come sono
+            raise account.RichiestaNonValida(M_GIORNO, None, {sede}, CH_RISORSE, "extra_id")
         await conn.execute(_EXTRA_RIMUOVI, {"t": attore.tenant_id, "i": extra, "a": attore.account_id})
         await self._audit(conn, attore, A_EXTRA_RIMOSSO, extra, sede, CH_RISORSE)
 
@@ -680,7 +689,8 @@ class ServizioChecklist:
             for r in await conn.execute(_VOCI, {"t": t, "ids": list(checklist.values())}):
                 if r[0] in stati:
                     stati[r[0]][r[1]] = StatoVoce(r[2], r[3], r[4], int(r[5]))
-        tipi = await self._tipi(conn, attore, (tp for f in fonti.values() for tp in f.origini))
+        composte = {o: componi(fonti[o], stati[o], storico=True) for o in ids}
+        tipi = await self._tipi(conn, attore, (v.tipo for vs in composte.values() for v in vs))
         elenco: list[ChecklistOperatore] = []
         for r in operatori:
             voci = [
@@ -695,7 +705,7 @@ class ServizioChecklist:
                     revision=v.revisione,
                     extra_id=fonti[r[0]].extra.get(v.tipo),
                 )
-                for v in componi(fonti[r[0]], stati[r[0]])
+                for v in composte[r[0]]
             ]
             elenco.append(
                 ChecklistOperatore(
@@ -714,8 +724,10 @@ class ServizioChecklist:
 
     # --- app dell'Operatore ---
 
-    async def _operatore_m(self, conn: AsyncConnection, sessione: Sessione) -> tuple[identita.Attore, Any]:
-        attore = await identita.carica_attore(conn, sessione, self.orologio())
+    async def _operatore_m(
+        self, conn: AsyncConnection, sessione: Sessione, gia: identita.Attore | None = None
+    ) -> tuple[identita.Attore, Any]:
+        attore = gia or await identita.carica_attore(conn, sessione, self.orologio())
         if attore is None:
             raise account.NonAutenticato("sessione_non_valida")
         if attore.ruolo != identita.OPERATORE:
@@ -768,8 +780,12 @@ class ServizioChecklist:
             if attore is None:
                 raise account.NonAutenticato("sessione_non_valida")
             if attore.ruolo != identita.OPERATORE:  # D e A non hanno una checklist personale: elenco vuoto
-                return ChecklistDelGiorno(service_date=giorno or self.orologio().date(), checklists=[])
-            attore, op = await self._operatore_m(conn, sessione)
+                prima = sorted(attore.site_ids, key=str)[:1]
+                g_vuoto = giorno or (
+                    await self._oggi(conn, attore, prima[0]) if prima else self.orologio().date()
+                )
+                return ChecklistDelGiorno(service_date=g_vuoto, checklists=[])
+            attore, op = await self._operatore_m(conn, sessione, attore)
             sedi = sorted(
                 (s for s in attore.site_ids if permessi.consentito(attore, CH_CHECKLIST, s)), key=str
             )

@@ -342,12 +342,28 @@ def _invarianti() -> None:
                     RAISE EXCEPTION 'daily_checklist_item: solo una spunta con revisione successiva e ammessa'
                         USING ERRCODE = '23514';
                 END IF;
+                -- L'istante del controllo lo fissa il database, mai il chiamante.
+                NEW.last_checked_at := clock_timestamp();
                 RETURN NEW;
             END IF;
             -- checklist_item_origin
             IF TG_OP = 'INSERT' THEN
                 IF NEW.removed_at IS NOT NULL THEN
                     RAISE EXCEPTION 'checklist_item_origin: un''origine nasce attiva' USING ERRCODE = '23514';
+                END IF;
+                -- Un'origine manuale punta solo all'extra attivo della stessa sede, operatore, giorno e tipo.
+                IF NEW.origin_kind = 'manuale' THEN
+                    SELECT true INTO v_ok
+                    FROM public.daily_checklist_item i
+                    JOIN public.daily_checklist c ON c.tenant_id = i.tenant_id AND c.id = i.checklist_id
+                    JOIN public.checklist_extra e ON e.tenant_id = i.tenant_id AND e.id = NEW.manual_reference
+                    WHERE i.tenant_id = NEW.tenant_id AND i.id = NEW.checklist_item_id
+                      AND e.removed_at IS NULL AND e.site_id = c.site_id AND e.operator_id = c.operator_id
+                      AND e.service_date = c.service_date AND e.equipment_type_id = i.equipment_type_id;
+                    IF v_ok IS NOT TRUE THEN
+                        RAISE EXCEPTION 'checklist_item_origin: extra non coerente con la voce'
+                            USING ERRCODE = '23514';
+                    END IF;
                 END IF;
                 RETURN NEW;
             END IF;
