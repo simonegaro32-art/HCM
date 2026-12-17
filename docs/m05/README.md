@@ -25,7 +25,7 @@ Questo file è l'**indice** di M05: piani, evidenze, prove, revisioni e residui 
 | 2 | W-VEH-008 Indisponibilità manuale veicolo | IMPLEMENTED (regole pure; [pacchetto](pacchetti/W-VEH-008.md)) | NOT_RUN fino a `ci-ok` |
 | 2 | W-VEH-007 Riutilizzo del mezzo al rientro | IMPLEMENTED ([pacchetto](pacchetti/W-VEH-007.md)) | NOT_RUN fino a `ci-ok` |
 | 2 | W-VEH-006 Attrezzature per operatore | IMPLEMENTED (server e hub; [pacchetto](pacchetti/W-VEH-006.md)) | NOT_RUN fino a `ci-ok`; CA-VEH-006-01 parziale (assegnazione in M06) |
-| 3 | W-STA-005 Turni spezzati e pause | IMPLEMENTED (server; [pacchetto](pacchetti/W-STA-005.md)) | NOT_RUN fino a `ci-ok` |
+| 3 | W-STA-005 Turni spezzati e pause | IMPLEMENTED (server e hub, PR #127; [pacchetto](pacchetti/W-STA-005.md)) | NOT_RUN fino a `ci-ok` |
 | 3 | W-STA-003 Turni da Excel (+ issue #102) | NOT_STARTED | NOT_RUN |
 | 3 | W-CFG-008 Importazione Excel configurabile | NOT_STARTED | NOT_RUN |
 | 3 | W-STA-015 Prevalenza dell'ultimo Excel | NOT_STARTED | NOT_RUN |

@@ -62,3 +62,14 @@ Implementazione: IMPLEMENTED (server). Verifica: NOT_RUN fino a `ci-ok`.
 - Turni a cavallo della mezzanotte (notti): fuori da M05, da decidere se serviranno.
 - `M/shifts` (lettura dall'app dell'Operatore): M08.
 - Impatti delle modifiche sugli impegni e controllo della sede effettiva nell'oracolo: W-STA-016, M06.
+
+## W-STA-005 — pagina hub (UI-RES-04)
+
+Pagina «Turni» (`frontend/src/turni/`, `frontend/src/pagine/Turni.tsx`, voce di menu in `App.tsx`): calendario settimanale della sede (una riga per operatore attivo, più le righe di chi ha turni ma non è più in elenco, così nessun dato resta nascosto), intervalli e pause nel fuso della sede, «—» per i giorni senza turno, inserimento e modifica (righe di lavoro e pausa, fine 00:00 = mezzanotte), «Togli il turno di questo giorno», «Ricarica». Esiti solo dopo la risposta del server; 403 chiude la pagina e nasconde la voce.
+
+| Prova | Esito |
+|---|---|
+| `frontend/test/unit/turni.test.tsx` (6 prove, orologio finto) | PASS (locale) |
+| Vitest completo, `tsc`, build | PASS (locale) |
+| Revisione del codice (`code-reviewer`) | Eseguita: 5 importanti e 3 minori, tutti corretti (turni di operatori fuori elenco mostrati e removibili, avviso oltre 500 operatori, errori dell'editor tramite `fallimento`, mezzanotte mostrata come 00:00, pulsante «Ricarica», pause contigue ricostruite, settimana bloccata durante il salvataggio, esito azzerato al cambio settimana, focus sul titolo alla chiusura) |
+| CI (`ci-ok`) | NOT_RUN fino alla PR |
