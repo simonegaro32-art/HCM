@@ -95,6 +95,7 @@ AzioneEvento = Literal[
     "indisponibilita_registrata",
     "indisponibilita_terminata",
     "indisponibilita_annullata",
+    "rientro_registrato",  # W-VEH-007 (0034): con il blocco di preparazione, se c'e
 ]
 
 
@@ -200,7 +201,7 @@ class Indisponibilita(BaseModel):
     id: uuid.UUID
     vehicle_id: uuid.UUID
     reason_code: Motivo
-    source: Literal["manuale"]
+    source: Literal["manuale", "rientro"]  # `rientro`: preparazione nata col rientro (W-VEH-007)
     starts_at: datetime
     ends_at: datetime | None
     state: StatoIndisponibilita

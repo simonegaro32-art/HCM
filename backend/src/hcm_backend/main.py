@@ -71,6 +71,7 @@ from hcm_backend import (
     totp,
     trasferimenti,
     veicoli,
+    veicoli_rientri,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
 from hcm_backend.config import Settings
@@ -159,6 +160,8 @@ AZIONI_AUDIT = {
     "veicoli_indisponibilita_elenco": veicoli.A_INDISPONIBILITA_ELENCO,
     "veicoli_indisponibilita_crea": veicoli.A_INDISPONIBILITA_CREA,
     "veicoli_indisponibilita_termina": veicoli.A_INDISPONIBILITA_TERMINA,
+    "veicoli_rientro_elenco": veicoli_rientri.A_RIENTRO_ELENCO,
+    "veicoli_rientro_registra": veicoli_rientri.A_RIENTRO_REGISTRA,
 }
 ERRORI_ACCOUNT: dict[int | str, dict[str, Any]] = {
     401: {"model": errori.Problema, "description": "Non autenticato"},
@@ -297,6 +300,9 @@ def create_app(
         trasferimenti.ServizioTrasferimenti(engine, registro, orologio) if engine is not None else None
     )
     servizio_veicoli = veicoli.ServizioVeicoli(engine, registro, orologio) if engine is not None else None
+    servizio_rientri = (
+        veicoli_rientri.ServizioRientri(engine, registro, orologio) if engine is not None else None
+    )
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
     )
@@ -2065,6 +2071,54 @@ def create_app(
                 vehicle_id,
                 unavailability_id,
                 dati or veicoli.FineIndisponibilita(),
+            )
+
+    # --- Rientro del mezzo in sede (W-VEH-007, DEC-75): l'Amministrativo lo registra dall'hub. ---
+
+    def rientri_o_503() -> veicoli_rientri.ServizioRientri:
+        if servizio_rientri is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_rientri
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/returns",
+        response_model=veicoli_rientri.ElencoRientri,
+        tags=["veicoli"],
+        operation_id="veicoli_rientro_elenco",
+        responses={k: v for k, v in ERRORI_VEICOLI.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def veicoli_rientro_elenco(
+        vehicle_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> veicoli_rientri.ElencoRientri:
+        """Ultimi rientri registrati del veicolo (al piu 50), dal piu recente, con la preparazione nata."""
+        servizio = rientri_o_503()
+        async with servizio.scrittura(sede.sessione, veicoli_rientri.A_RIENTRO_ELENCO) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())
+            return await servizio.elenco_rientri(conn, attore, sede.site_id, vehicle_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/returns",
+        response_model=veicoli_rientri.Rientro,
+        status_code=status.HTTP_201_CREATED,
+        tags=["veicoli"],
+        operation_id="veicoli_rientro_registra",
+        responses={k: v for k, v in ERRORI_VEICOLI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def veicoli_rientro_registra(
+        vehicle_id: uuid.UUID,
+        dati: veicoli_rientri.NuovoRientro | None = None,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> veicoli_rientri.Rientro:
+        """Registra il rientro reale del mezzo in sede (adesso o fino a 24 ore fa). Preparazione assente = il
+        parametro della sede (DEC-63): se finisce dopo adesso il mezzo resta indisponibile fino alla sua fine.
+        Nessun If-Match: il fatto reale non aspetta."""
+        servizio = rientri_o_503()
+        async with servizio.scrittura(sede.sessione, veicoli_rientri.A_RIENTRO_REGISTRA) as conn:
+            attore = await sedi.verifica_in(
+                conn, sede, orologio()
+            )  # TOCTOU: nella transazione della scrittura
+            return await servizio.registra_rientro(
+                conn, attore, sede.site_id, vehicle_id, dati or veicoli_rientri.NuovoRientro()
             )
 
     # --- Sede principale e trasferimenti (W-STA-002; HCM-08 API-008 `site-assignments`, DEC-72). Rotte `S`:

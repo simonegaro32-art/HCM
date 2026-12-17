@@ -22,13 +22,24 @@ def svuota_veicoli_di_prova(owner_dsn: str) -> None:
     with psycopg.connect(owner_dsn) as conn:
         if not conn.execute("SELECT to_regclass('vehicle_event')").fetchone()[0]:  # type: ignore[index]
             return
+        rientri = bool(conn.execute("SELECT to_regclass('vehicle_operational_event')").fetchone()[0])  # type: ignore[index]
         conn.execute("ALTER TABLE vehicle_event DISABLE TRIGGER vehicle_event_no_change")
+        if rientri:  # 0034 (W-VEH-007)
+            conn.execute(
+                "ALTER TABLE vehicle_operational_event DISABLE TRIGGER vehicle_operational_event_invarianti"
+            )
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            if rientri:
+                conn.execute("DELETE FROM vehicle_operational_event")
             conn.execute("DELETE FROM vehicle_event")
             conn.execute("DELETE FROM vehicle_unavailability")
             conn.execute("DELETE FROM vehicle")
         conn.execute("ALTER TABLE vehicle_event ENABLE TRIGGER vehicle_event_no_change")
+        if rientri:
+            conn.execute(
+                "ALTER TABLE vehicle_operational_event ENABLE TRIGGER vehicle_operational_event_invarianti"
+            )
 
 
 def inserisci_veicolo(

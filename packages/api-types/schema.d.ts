@@ -1951,6 +1951,32 @@ export interface paths {
         patch: operations["veicoli_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Veicoli Rientro Elenco
+         * @description Ultimi rientri registrati del veicolo (al piu 50), dal piu recente, con la preparazione nata.
+         */
+        get: operations["veicoli_rientro_elenco"];
+        put?: never;
+        /**
+         * Veicoli Rientro Registra
+         * @description Registra il rientro reale del mezzo in sede (adesso o fino a 24 ore fa). Preparazione assente = il
+         *     parametro della sede (DEC-63): se finisce dopo adesso il mezzo resta indisponibile fino alla sua fine.
+         *     Nessun If-Match: il fatto reale non aspetta.
+         */
+        post: operations["veicoli_rientro_registra"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability": {
         parameters: {
             query?: never;
@@ -2806,6 +2832,11 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** ElencoRientri */
+        ElencoRientri: {
+            /** Items */
+            items: components["schemas"]["Rientro"][];
+        };
         /** ElencoSedi */
         ElencoSedi: {
             /** Items */
@@ -3187,7 +3218,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "creato" | "targa_modificata" | "stato_cambiato" | "indisponibilita_registrata" | "indisponibilita_terminata" | "indisponibilita_annullata";
+            action: "creato" | "targa_modificata" | "stato_cambiato" | "indisponibilita_registrata" | "indisponibilita_terminata" | "indisponibilita_annullata" | "rientro_registrato";
             /**
              * Actor Account Id
              * Format: uuid
@@ -3283,9 +3314,9 @@ export interface components {
             reason_code: "manutenzione" | "guasto" | "preparazione" | "altro";
             /**
              * Source
-             * @constant
+             * @enum {string}
              */
-            source: "manuale";
+            source: "manuale" | "rientro";
             /**
              * Starts At
              * Format: date-time
@@ -3507,6 +3538,16 @@ export interface components {
              * @enum {string}
              */
             reason_code: "contenzioso" | "richiesta_autorita" | "indagine_interna" | "conservazione_contrattuale";
+        };
+        /**
+         * NuovoRientro
+         * @description Corpo (facoltativo) di `POST S/vehicles/{id}/returns`.
+         */
+        NuovoRientro: {
+            /** Preparation Minutes */
+            preparation_minutes?: number | null;
+            /** Returned At */
+            returned_at?: string | null;
         };
         /**
          * Onboarding
@@ -4322,6 +4363,42 @@ export interface components {
              * @constant
              */
             unsynced_risk_acknowledged: true;
+        };
+        /** Rientro */
+        Rientro: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            preparation?: components["schemas"]["Indisponibilita"] | null;
+            /** Preparation Minutes */
+            preparation_minutes: number;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /**
+             * Recorded By
+             * Format: uuid
+             */
+            recorded_by: string;
+            /**
+             * Returned At
+             * Format: date-time
+             */
+            returned_at: string;
+            /**
+             * Source
+             * @constant
+             */
+            source: "hub";
+            /**
+             * Vehicle Id
+             * Format: uuid
+             */
+            vehicle_id: string;
         };
         /**
          * RilascioBloccoLegale
@@ -13868,6 +13945,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    veicoli_rientro_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                vehicle_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoRientri"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    veicoli_rientro_registra: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                vehicle_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["NuovoRientro"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rientro"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

@@ -361,6 +361,12 @@ async def _correnti(conn: AsyncConnection, tenant: uuid.UUID) -> Correnti:
     return {(r.chiave, r.sede): r for r in righe if r.chiave in DEFINIZIONI}
 
 
+async def valore_di_sede(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, chiave: str) -> Valore:
+    """Valore EFFICACE di un parametro per una sede (override di sede, altrimenti aziendale, altrimenti
+    iniziale DEC-63), letto nella transazione del chiamante (W-VEH-007: preparazione del mezzo)."""
+    return valore_efficace(await _correnti(conn, tenant), DEFINIZIONI[chiave], sede)[0]
+
+
 async def _storico(
     conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID | None
 ) -> dict[str, list[RevisionePubblica]]:
