@@ -36,16 +36,16 @@ export const modificaTurno = (client: Client, tenantId: string, siteId: string, 
     }),
   );
 
-/** Operatori attivi della sede (tutte le pagine, al piu 500): sono le righe del calendario. */
-export async function operatoriSede(client: Client, tenantId: string, siteId: string, segnale?: AbortSignal): Promise<Esito<Operatore[]>> {
+/** Operatori attivi della sede (al piu 10 pagine da 50): sono le righe del calendario. `troncato` = ce ne sono altri. */
+export async function operatoriSede(client: Client, tenantId: string, siteId: string, segnale?: AbortSignal): Promise<Esito<{ items: Operatore[]; troncato: boolean }>> {
   const tutti: Operatore[] = [];
   let cursore: string | undefined;
   for (let i = 0; i < 10; i += 1) {
     const e = await elencoOperatori(client, tenantId, siteId, { stato: "attivo", cursore }, segnale);
     if (e.tipo !== "ok") return e;
     tutti.push(...e.dati.items);
-    if (!e.dati.next) break;
+    if (!e.dati.next) return { tipo: "ok", dati: { items: tutti, troncato: false } };
     cursore = e.dati.next;
   }
-  return { tipo: "ok", dati: tutti };
+  return { tipo: "ok", dati: { items: tutti, troncato: true } };
 }

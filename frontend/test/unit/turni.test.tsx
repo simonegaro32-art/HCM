@@ -112,13 +112,14 @@ test("inserire un turno spezzato e poi aggiungere una pausa manuale: nuova revis
   const s = monta();
   await screen.findByRole("rowheader", { name: /OP-001/ });
   clic(/Inserisci turno di Giulia Bianchi \(OP-001\) del mer/);
-  expect(screen.getByRole("heading", { name: /Turno di Giulia Bianchi.*2026-12-16/ })).toBe(document.activeElement);
+  expect(screen.getByRole("heading", { name: /Turno di Giulia Bianchi.*16\/12/ })).toBe(document.activeElement);
   clic("Aggiungi lavoro");
   scrivi("Fine della riga 1", "12:00");
   scrivi("Inizio della riga 2", "15:00");
   scrivi("Fine della riga 2", "00:00");
   clic("Salva turno");
-  await screen.findByText(/Fatto: turno di Giulia Bianchi \(OP-001\) del 2026-12-16 salvato \(revisione 1\)/);
+  await screen.findByText(/Fatto: turno di Giulia Bianchi \(OP-001\) del mer 16\/12 salvato \(revisione 1\)/);
+  expect(screen.getByRole("heading", { name: "Calendario dei turni" })).toBe(document.activeElement);
   expect(ultima(s, "POST").corpo).toEqual({ operator_id: OP, service_date: "2026-12-16", segments: [{ kind: "lavoro", start: "08:00", end: "12:00" }, { kind: "lavoro", start: "15:00", end: "24:00" }] });
   await screen.findByText(/08:00–12:00, 15:00–24:00/);
   clic(/Modifica turno di Giulia Bianchi \(OP-001\) del mer/);
@@ -162,6 +163,32 @@ test("errori del server: riga indicata, modifica concorrente, 403 chiude la pagi
   expect(screen.getByText(/non consente di gestire i turni/)).toBeTruthy();
 });
 
-test("righeDaTurno: pause rimesse dentro l'intervallo da cui erano state tolte", () => {
+const s2 = (kind: "lavoro" | "pausa", local_start: string, local_end: string) => ({ kind, local_start, local_end, starts_at: "", ends_at: "" });
+const turnoDi = (...segments: ReturnType<typeof s2>[]) => ({ segments }) as unknown as Parameters<typeof righeDaTurno>[0];
+
+test("righeDaTurno: pause (anche contigue) rimesse dentro il loro intervallo, mezzanotte mostrata come 00:00", () => {
   expect(righeDaTurno(undefined)).toEqual([{ kind: "lavoro", start: "08:00", end: "14:00" }]);
+  expect(righeDaTurno(turnoDi(s2("lavoro", "08:00", "10:00"), s2("pausa", "10:00", "10:30"), s2("pausa", "10:30", "11:00"), s2("lavoro", "11:00", "14:00"), s2("lavoro", "20:00", "24:00")))).toEqual([
+    { kind: "lavoro", start: "08:00", end: "14:00" },
+    { kind: "lavoro", start: "20:00", end: "00:00" },
+    { kind: "pausa", start: "10:00", end: "10:30" },
+    { kind: "pausa", start: "10:30", end: "11:00" },
+  ]);
+  expect(righeDaTurno(turnoDi(s2("lavoro", "08:00", "12:00"), s2("lavoro", "15:00", "19:00")))).toEqual([
+    { kind: "lavoro", start: "08:00", end: "12:00" },
+    { kind: "lavoro", start: "15:00", end: "19:00" },
+  ]);
+});
+
+test("turno di un operatore non più in elenco: mostrato e si può togliere", async () => {
+  const s = monta();
+  s.turni.push({ ...s.turni[0]!, id: "t-x", operator_id: "d0000000-0000-4000-8000-000000000009", service_date: "2026-12-17" });
+  fireEvent.click(await screen.findByRole("button", { name: "Ricarica" }));
+  const riga = within((await screen.findByRole("rowheader", { name: "Operatore non più in elenco 1" })).closest("tr") as HTMLElement);
+  expect(riga.getByText(/08:00–10:00/)).toBeTruthy();
+  expect(riga.getAllByRole("button")).toHaveLength(1);
+  clic(/Modifica turno di Operatore non più in elenco 1/);
+  clic("Togli il turno di questo giorno");
+  await screen.findByText(/salvato \(revisione 2\)/);
+  expect(ultima(s, "PATCH").percorso).toMatch(/\/shifts\/t-x$/);
 });

@@ -11,7 +11,10 @@ import Editor from "./Editor";
 import { TESTO_RETE } from "./testi";
 
 type Caricamento = "carico" | "ok" | "errore";
-interface Selezionato { operatore: Operatore; giorno: string; turno: Turno | undefined }
+/** Riga del calendario: un operatore attivo dell'elenco o, per non nascondere dati, chi ha turni ma non è più in elenco
+ * (trasferito qui solo in un giorno futuro, diventato non attivo, oltre il limite dell'elenco). */
+interface Riga { id: string; nome: string }
+interface Selezionato { riga: Riga; giorno: string; turno: Turno | undefined }
 
 export function testoTurno(t: Turno | undefined): string {
   if (!t) return "—";
@@ -25,6 +28,9 @@ export default function Calendario({ ctx }: { ctx: ContestoTurni }) {
   const oggi = oggiSede(Date.now(), fuso);
   const [primo, setPrimo] = useState(() => lunedi(oggi));
   const [operatori, setOperatori] = useState<Operatore[]>([]);
+  const [troncato, setTroncato] = useState(false);
+  const [salvataggio, setSalvataggio] = useState(false);
+  const titolo = useRef<HTMLHeadingElement>(null);
   const [turni, setTurni] = useState<Turno[]>([]);
   const [caricamento, setCaricamento] = useState<Caricamento>("carico");
   const [errore, setErrore] = useState<string | undefined>();
@@ -48,7 +54,8 @@ export default function Calendario({ ctx }: { ctx: ContestoTurni }) {
       ]);
       if (c.signal.aborted) return;
       if (o.tipo === "ok" && t.tipo === "ok") {
-        setOperatori(o.dati);
+        setOperatori(o.dati.items);
+        setTroncato(o.dati.troncato);
         setTurni(t.dati.items);
         setCaricamento("ok");
         return;
@@ -65,25 +72,36 @@ export default function Calendario({ ctx }: { ctx: ContestoTurni }) {
   const turno = useCallback((op: string, g: string) => turni.find((t) => t.operator_id === op && t.service_date === g), [turni]);
   const titoloSettimana = `${nomeGiorno(giorni[0]!)} – ${nomeGiorno(giorni[6]!)}`;
   const nome = (o: Operatore) => `${o.first_name} ${o.last_name} (${o.code})`;
+  const righe = useMemo<Riga[]>(() => {
+    const note = operatori.map((o) => ({ id: o.id, nome: nome(o) }));
+    const altri = [...new Set(turni.map((t) => t.operator_id))].filter((op) => !operatori.some((o) => o.id === op));
+    return [...note, ...altri.map((op, i) => ({ id: op, nome: `Operatore non più in elenco ${i + 1}` }))];
+  }, [operatori, turni]);
+  const chiudi = () => { setScelto(undefined); titolo.current?.focus(); };
+  const settimanaDa = (p: (x: string) => string) => { setScelto(undefined); setEsito(undefined); setPrimo(p); };
 
   return (
     <section aria-labelledby={`${id}-titolo`}>
-      <h3 id={`${id}-titolo`}>Calendario dei turni</h3>
+      <h3 id={`${id}-titolo`} ref={titolo} tabIndex={-1}>Calendario dei turni</h3>
       <div className="filtri" role="group" aria-label="Settimana">
         <span>Settimana: {titoloSettimana}</span>
         <div className="azioni">
-          <button type="button" onClick={() => { setScelto(undefined); setPrimo((p) => piuGiorni(p, -7)); }}>Settimana precedente</button>
-          <button type="button" onClick={() => { setScelto(undefined); setPrimo(lunedi(oggi)); }}>Questa settimana</button>
-          <button type="button" onClick={() => { setScelto(undefined); setPrimo((p) => piuGiorni(p, 7)); }}>Settimana successiva</button>
+          <button type="button" disabled={salvataggio} onClick={() => settimanaDa((p) => piuGiorni(p, -7))}>Settimana precedente</button>
+          <button type="button" disabled={salvataggio} onClick={() => settimanaDa(() => lunedi(oggi))}>Questa settimana</button>
+          <button type="button" disabled={salvataggio} onClick={() => settimanaDa((p) => piuGiorni(p, 7))}>Settimana successiva</button>
+          <button type="button" disabled={salvataggio} onClick={() => { setScelto(undefined); setEsito(undefined); setGiro((n) => n + 1); }}>Ricarica</button>
         </div>
       </div>
       <Messaggio testo={errore} />
       <Messaggio testo={esito} tipo="ok" />
       {caricamento === "carico" && <p role="status">Caricamento dei turni…</p>}
-      {caricamento === "ok" && operatori.length === 0 && (
+      {caricamento === "ok" && troncato && (
+        <Messaggio testo="Attenzione: la sede ha più di 500 operatori attivi e il calendario ne mostra solo una parte." />
+      )}
+      {caricamento === "ok" && righe.length === 0 && (
         <p role="status">In questa sede non c'è ancora nessun operatore attivo. Aggiungili dalla pagina «Operatori».</p>
       )}
-      {caricamento === "ok" && operatori.length > 0 && (
+      {caricamento === "ok" && righe.length > 0 && (
         <table>
           <caption>Turni della settimana {titoloSettimana}. Orari nel fuso della sede; «—» = nessun turno inserito.</caption>
           <thead><tr>
@@ -91,21 +109,22 @@ export default function Calendario({ ctx }: { ctx: ContestoTurni }) {
             {giorni.map((g) => <th scope="col" key={g}>{nomeGiorno(g)}</th>)}
           </tr></thead>
           <tbody>
-            {operatori.map((o) => (
+            {righe.map((o) => (
               <tr key={o.id}>
-                <th scope="row">{nome(o)}</th>
+                <th scope="row">{o.nome}</th>
                 {giorni.map((g) => {
                   const t = turno(o.id, g);
+                  const fuori = !operatori.some((x) => x.id === o.id);
                   return (
                     <td key={g}>
                       {testoTurno(t)}
-                      {g >= oggi && (
+                      {g >= oggi && (!fuori || (t && t.segments.length > 0)) && (
                         <>
                           <br />
                           <button
                             type="button"
-                            aria-label={`${t ? "Modifica" : "Inserisci"} turno di ${nome(o)} del ${nomeGiorno(g)}`}
-                            onClick={() => { setEsito(undefined); setScelto({ operatore: o, giorno: g, turno: t }); }}
+                            aria-label={`${t ? "Modifica" : "Inserisci"} turno di ${o.nome} del ${nomeGiorno(g)}`}
+                            onClick={() => { setEsito(undefined); setScelto({ riga: o, giorno: g, turno: t }); }}
                           >
                             {t ? "Modifica" : "Inserisci"}
                           </button>
@@ -121,16 +140,18 @@ export default function Calendario({ ctx }: { ctx: ContestoTurni }) {
       )}
       {scelto && (
         <Editor
-          key={`${scelto.operatore.id}-${scelto.giorno}-${scelto.turno?.id ?? "nuovo"}`}
+          key={`${scelto.riga.id}-${scelto.giorno}-${scelto.turno?.id ?? "nuovo"}`}
           ctx={ctx}
-          operatore={scelto.operatore.id}
-          nome={nome(scelto.operatore)}
+          operatore={scelto.riga.id}
+          nome={scelto.riga.nome}
           giorno={scelto.giorno}
+          etichettaGiorno={nomeGiorno(scelto.giorno)}
           turno={scelto.turno}
-          suAnnulla={() => setScelto(undefined)}
+          suInvio={setSalvataggio}
+          suAnnulla={chiudi}
           suFatto={(t) => {
-            setScelto(undefined);
-            setEsito(`Fatto: turno di ${nome(scelto.operatore)} del ${scelto.giorno} salvato (revisione ${t.revision_no}).`);
+            chiudi();
+            setEsito(`Fatto: turno di ${scelto.riga.nome} del ${nomeGiorno(scelto.giorno)} salvato (revisione ${t.revision_no}).`);
             setGiro((n) => n + 1);
           }}
         />
