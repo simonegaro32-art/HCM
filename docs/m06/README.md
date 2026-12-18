@@ -9,7 +9,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | Milestone | M06 — Richieste e pianificazione ordinaria (HCM-15 §M06, r.163-171; tabella r.439-482) |
 | Prerequisiti | G-M05 firmato il 2026-12-17 |
 | Avvio | 2026-12-17, DoR |
-| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D25 = DEC-91/92 (ondata 2, più DEC-93); D26-D34 nei thread delle ondate |
+| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D25 = DEC-91/92 (ondata 2, più DEC-93); D26-D28 e D34 = DEC-94…97 (ondata 3, più DEC-98); D29-D33 nei thread delle ondate |
 | Gate | G-M06 (ondata 7) |
 | Revisione baseline | 1.1 |
 

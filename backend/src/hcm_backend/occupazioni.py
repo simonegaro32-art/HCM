@@ -7,6 +7,11 @@ delle visite. Lavora nella transazione del chiamante, che ha gia impostato il co
 sostituite e inserisce le nuove; se una sola fallisce, nulla cambia e nessuno stato intermedio e visibile
 (HCM-07:186).
 
+Prima di scrivere prende i lock consultivi degli ambiti (azienda, sede, giorno locale) toccati da nuove e
+sostituite, in ordine stabile (`ambito.blocca_intervalli`, issue #141): due conferme sugli stessi giorni si
+mettono in fila invece di attendersi a vicenda sul vincolo di esclusione (40P01). I lock durano fino alla
+fine della transazione del chiamante.
+
 Verifiche, nell'ordine:
 - occupazioni da sostituire: devono essere attive e dell'azienda, altrimenti `OccupazioneNonAttiva` (una
   conferma vecchia non sovrascrive quella di un altro, SC-03-11);
@@ -35,8 +40,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from hcm_backend import ambito
+
 Risorsa = Literal["operatore", "veicolo"]
 CodiceNonConfermabile = Literal["veicolo_indisponibile", "sovrapposizione"]
+_RISORSE: tuple[Risorsa, ...] = ("operatore", "veicolo")
 _TABELLA: dict[Risorsa, str] = {"operatore": "operator_commitment", "veicolo": "vehicle_commitment"}
 _COLONNA: dict[Risorsa, str] = {"operatore": "operator_id", "veicolo": "vehicle_id"}
 
@@ -84,6 +92,13 @@ def _disattiva(risorsa: Risorsa) -> str:
     )
 
 
+def _intervalli(risorsa: Risorsa) -> str:
+    return (
+        f"SELECT site_id, lower(occupied_range), upper(occupied_range) FROM {_TABELLA[risorsa]} "  # noqa: S608
+        "WHERE tenant_id = :t AND id = ANY(:ids)"
+    )
+
+
 def _inserisci(risorsa: Risorsa) -> str:
     return (
         f"INSERT INTO {_TABELLA[risorsa]} (tenant_id, site_id, {_COLONNA[risorsa]}, occupied_range, "  # noqa: S608
@@ -101,6 +116,13 @@ async def conferma(
 ) -> list[uuid.UUID]:
     """Disattiva `sostituisce` e inserisce `nuove` atomicamente; restituisce gli id nuovi nell'ordine dato."""
     ids: list[uuid.UUID] = []
+    intervalli = [(n.sede, n.inizio, n.fine) for n in nuove]
+    for risorsa in _RISORSE:
+        da_sostituire = [x.id for x in sostituisce if x.risorsa == risorsa]
+        if da_sostituire:
+            righe = await conn.execute(text(_intervalli(risorsa)), {"t": tenant, "ids": da_sostituire})
+            intervalli.extend((r[0], r[1], r[2]) for r in righe.all())
+    await ambito.blocca_intervalli(conn, tenant, intervalli)
     try:
         async with conn.begin_nested():
             for s in sostituisce:
