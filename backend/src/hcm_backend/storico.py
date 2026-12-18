@@ -69,9 +69,12 @@ from hcm_backend.sicurezza import (
 
 CH_STORICO = "operativo.calendario.consultare"  # PER-028
 CH_RETTIFICA = "operativo.visita.rettificare"  # PER-027
+CH_RICHIESTE = "operativo.richieste.creare"  # PER-022 (eventi `richiesta`, DEC-93)
 A_CONSULTAZIONE = "storico.consultazione"
 A_RETTIFICA = "storico.rettifica"
-TipoAggregato = Literal["account_permessi", "visita", "paziente"]  # elenco chiuso, come il CHECK (0014, 0044)
+TipoAggregato = Literal[
+    "account_permessi", "visita", "paziente", "richiesta"
+]  # come il CHECK (0014, 0044, 0046)
 TIPI_AGGREGATO: tuple[str, ...] = get_args(TipoAggregato)
 TIPO_RETTIFICA = "rettifica"
 AGGREGATI_RETTIFICABILI = ("visita",)
@@ -385,6 +388,10 @@ class ServizioStorico:
                 "limite": limite + 1,
             }
             clausole = ["tenant_id = :t", "occurred_at >= :da", "occurred_at < :a", "site_id = ANY(:sedi)"]
+            # gli eventi di una richiesta, oltre a PER-028, richiedono PER-022 sulla stessa sede (DEC-93 p.4)
+            con_richieste = (s for s in sedi if permessi.consentito(attore, CH_RICHIESTE, s))
+            parametri["sedi_richieste"] = sorted(con_richieste)
+            clausole.append("(aggregate_type <> 'richiesta' OR site_id = ANY(:sedi_richieste))")
             for nome, colonna, valore in (
                 ("sede", "site_id", sede),
                 ("tipo", "aggregate_type", tipo_aggregato),

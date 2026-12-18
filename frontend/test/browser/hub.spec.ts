@@ -141,8 +141,8 @@ test("tastiera: Tab raggiunge i controlli principali e il focus e visibile", asy
 
   const nomi: string[] = [];
   const contorni: string[] = [];
-  // Limite di sicurezza del giro: cresce con le voci del menu (Turni, W-STA-005).
-  for (let i = 0; i < 16; i++) {
+  // Limite di sicurezza del giro: cresce con le voci del menu (Turni, W-STA-005; Richieste, W-REQ-003).
+  for (let i = 0; i < 18; i++) {
     await page.keyboard.press("Tab");
     const info = await page.evaluate(() => {
       const e = document.activeElement as HTMLElement;
@@ -396,6 +396,78 @@ test("pazienti: la Direzione crea un paziente, lo trova con la ricerca e lo modi
   expect(page.url()).not.toMatch(/bianchi/i);
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
+});
+
+test("richieste: la Direzione crea una bozza con ricorrenza, controlla i duplicati, la invia alla pianificazione e la filtra; nessun dato nell'indirizzo", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, prestazioni: true });
+  await api.pronto;
+  api.pazienti.push({ id: "c0000000-0000-4000-8000-000000000101", first_name: "Giulia", last_name: "Bianchi", phone: "3331112222", version: 1 });
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  await page.getByRole("button", { name: "Richieste", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Richieste", exact: true })).toBeVisible();
+  await expect(page.getByText(/Non c'è ancora nessuna richiesta in questa sede/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Nuova richiesta" }).click();
+  await expect(page.getByRole("heading", { name: "Nuova richiesta" })).toBeFocused();
+  await page.getByRole("button", { name: "Scegli Bianchi Giulia" }).click();
+  await page.getByLabel("Prestazione", { exact: true }).selectOption({ label: "Medicazione" });
+  await page.getByRole("button", { name: "Salva la bozza" }).click();
+  await expect(page.getByText("Errore: Scrivi la data della prestazione.")).toBeVisible();
+  await page.getByLabel("Si ripete").check();
+  await page.getByLabel("lunedì").check();
+  await page.getByLabel("mercoledì").check();
+  await page.getByLabel("Prima data possibile").fill("2026-12-21");
+  await page.getByLabel("Dopo un numero di occorrenze").check();
+  await page.getByLabel("Numero di occorrenze", { exact: true }).fill("3");
+  await page.getByLabel("Priorità", { exact: true }).selectOption("urgente");
+  await page.getByRole("button", { name: "Salva la bozza" }).click();
+  await expect(page.getByText(/Fatto: bozza salvata/)).toBeVisible();
+  const post = api.chiamate.find((c) => c.metodo === "POST" && c.percorso.endsWith("/requests"));
+  expect(post?.chiave).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(JSON.stringify(post?.corpo)).not.toContain("site_id");
+  expect(post?.corpo).toMatchObject({ priority: "urgente", lines: [{ recurrence: { weekdays: [1, 3], start_date: "2026-12-21", occurrence_count: 3, end_date: null } }] });
+
+  await page.getByRole("button", { name: "Controlla e prepara l'invio" }).click();
+  await expect(page.getByRole("group", { name: "Conferma dell'invio per la pianificazione" })).toBeVisible();
+  await page.getByRole("button", { name: "Invia per la pianificazione" }).click();
+  await expect(page.getByText(/Fatto: richiesta inviata per la pianificazione/)).toBeVisible();
+  expect(api.chiamate.find((c) => c.metodo === "PATCH" && c.percorso.includes("/requests/"))?.ifMatch).toBe('"1"');
+  await expect(page.getByRole("table", { name: /Occorrenze della richiesta/ }).getByRole("row")).toHaveCount(4);
+
+  await page.getByRole("button", { name: "Torna all'elenco" }).click();
+  await page.getByLabel("Stato", { exact: true }).selectOption("bozza");
+  await expect(page.getByText(/Nessuna richiesta corrisponde ai filtri/)).toBeVisible();
+  await page.getByLabel("Stato", { exact: true }).selectOption("da_pianificare");
+  await expect(page.getByRole("row", { name: /Giulia Bianchi Da pianificare Urgente/ })).toBeVisible();
+  expect(new URL(page.url()).search).toBe("");
+  expect(page.url()).not.toMatch(/bianchi|giulia/i);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("richieste: finestra inesistente per l'ora legale con le date; la tastiera raggiunge il modulo", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, prestazioni: true });
+  await api.pronto;
+  api.pazienti.push({ id: "c0000000-0000-4000-8000-000000000101", first_name: "Giulia", last_name: "Bianchi", phone: "3331112222", version: 1 });
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  const voce = page.getByRole("button", { name: "Richieste", exact: true });
+  await voce.focus();
+  await expect(voce).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Nuova richiesta" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Nuova richiesta" })).toBeFocused();
+  await page.getByRole("button", { name: "Scegli Bianchi Giulia" }).click();
+  await page.getByLabel("Prestazione", { exact: true }).selectOption({ label: "Medicazione" });
+  await page.getByLabel("Data", { exact: true }).fill("2026-03-29");
+  await page.getByLabel("Dalle (HH:MM)", { exact: true }).fill("03:00");
+  await page.getByLabel("Alle (HH:MM)", { exact: true }).fill("05:00");
+  await page.getByRole("button", { name: "Salva la bozza" }).click();
+  await expect(page.getByText(/L'orario scelto non esiste.*Date coinvolte: 29\/03\/2026\./)).toBeVisible();
+  await expect(page.getByText(/Fatto:/)).toHaveCount(0);
+  expect(api.richiesteServizio).toHaveLength(0);
 });
 
 async function scegliSedeAlfa(page: Page) {

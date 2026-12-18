@@ -77,3 +77,8 @@ button.pericolo { border-color: var(--colore-errore); color: var(--colore-errore
 .passi button { width: 100%; text-align: left; }
 .passi button[aria-current="step"] { border-color: var(--colore-accento); border-width: 2px; font-weight: var(--peso-forte); }
 .passo-non-disponibile, .stato-passo { color: var(--colore-testo-secondario); }
+
+/* Richieste (W-REQ-003): moduli lunghi, numeri a destra, giorni della ripetizione */
+.modulo-largo { max-width: 60rem; }
+th.numero, td.numero { text-align: right; font-variant-numeric: tabular-nums; }
+.giorno { display: inline-block; margin-right: var(--spazio-4); }

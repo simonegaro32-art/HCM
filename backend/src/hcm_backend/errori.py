@@ -82,6 +82,7 @@ class ErroreCampo(BaseModel):
 
 class ProblemaValidazione(Problema):
     field_errors: list[ErroreCampo]
+    dates: list[str] | None = None  # solo per le richieste: date ISO delle occorrenze con finestra non valida
 
 
 def correlation_id(request: Request) -> str:
