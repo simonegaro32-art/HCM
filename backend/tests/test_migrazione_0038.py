@@ -20,6 +20,7 @@ import pytest
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 TABELLE = ("shift_import_batch", "shift_import_row")
@@ -85,7 +86,7 @@ def lotto(
 
 
 def test_schema_rls_force_policy_unica_e_privilegi_minimi(schema: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         for tabella in TABELLE:
             assert c.execute(
@@ -249,7 +250,7 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
         c.commit()
     with pytest.raises(Exception, match="downgrade 0038 rifiutato"):
         migrate.run(schema, "downgrade", "0037")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     svuota_operatori_di_prova(schema)
     migrate.run(schema, "downgrade", "0037")
     assert versione(schema) == "0037"
@@ -264,4 +265,4 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
             "SELECT count(*) FROM pg_constraint WHERE conname = 'shift_revision_import_batch_fk'"
         ).fetchone() == (0,)
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA

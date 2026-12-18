@@ -15,6 +15,7 @@ import pytest
 from hcm_backend import migrate
 from tests.account_ambiente import azienda_nuova, inserisci
 from tests.onboarding_ambiente import svuota_onboarding_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 
@@ -50,7 +51,7 @@ def crea(dsn: str, tenant: uuid.UUID, attore: uuid.UUID, passo: str) -> None:
 
 
 def test_passi_risorse_ammessi_e_downgrade_fail_closed(schema: str, app_dsn: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     for passo in ("operatori", "veicoli", "turni"):
         az = azienda_nuova(schema)
         crea(app_dsn, az.id, inserisci(schema, az, "direzione", []), passo)
@@ -60,7 +61,7 @@ def test_passi_risorse_ammessi_e_downgrade_fail_closed(schema: str, app_dsn: str
         crea(app_dsn, az.id, attore, "inesistente")
     with pytest.raises(Exception, match="downgrade 0043 rifiutato"):
         migrate.run(schema, "downgrade", "0042")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     svuota_onboarding_di_prova(schema)
     crea(app_dsn, az.id, attore, "sedi")  # un passo di M04 non blocca il ritorno
     migrate.run(schema, "downgrade", "0042")
@@ -69,4 +70,4 @@ def test_passi_risorse_ammessi_e_downgrade_fail_closed(schema: str, app_dsn: str
         nuova = azienda_nuova(schema)
         crea(app_dsn, nuova.id, inserisci(schema, nuova, "direzione", []), "veicoli")
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA

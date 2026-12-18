@@ -18,6 +18,7 @@ import pytest
 
 from hcm_backend import migrate
 from tests.account_ambiente import T0, azienda_nuova, inserisci
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 SEGNAPOSTO = uuid.UUID("00000000-0000-0000-0000-00000000fa11")
@@ -453,7 +454,7 @@ def test_downgrade_e_risalita_con_righe(schema: str, app_dsn: str) -> None:
         c.execute(INS_THR, (a.id, "recovery_key", digest_nuovo(), T0, T0))
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0043",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == (VERSIONE_TESTA,)
         assert c.execute("SELECT verified_email FROM account WHERE id = %s", (u,)).fetchone() == (None,), (
             "il rollback perde le email verificate: gli utenti le verificano di nuovo"
         )

@@ -21,6 +21,7 @@ from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.cataloghi_ambiente import inserisci_voce, svuota_cataloghi_di_prova
 from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 TABELLA = "operator_equipment"
@@ -71,7 +72,7 @@ def associa(dsn: str, az: Azienda, operatore: uuid.UUID, tipo: uuid.UUID, attore
 
 
 def test_schema_rls_force_una_policy_con_using_e_with_check_e_forma(schema: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         assert c.execute(
             "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = %s::regclass",
@@ -308,7 +309,7 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
     associa(app_dsn, a, operatore, tipo, d)
     with pytest.raises(Exception, match="downgrade 0035 rifiutato"):
         migrate.run(schema, "downgrade", "0034")
-    assert versione(schema) == "0043"  # nessuna modifica
+    assert versione(schema) == VERSIONE_TESTA  # nessuna modifica
     with psycopg.connect(schema) as c:
         assert c.execute("SELECT to_regclass('operator_equipment')").fetchone() != (None,)
     _svuota(schema)
@@ -324,7 +325,7 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
         c.commit()
     with pytest.raises(Exception, match="downgrade 0035 rifiutato"):
         migrate.run(schema, "downgrade", "0034")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     _svuota(schema)
     migrate.run(schema, "downgrade", "0034")
     assert versione(schema) == "0034"
@@ -348,6 +349,6 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
         ).fetchone()
         assert definizione is not None and "dotazioni_aggiornate" not in definizione[0]
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with come(app_dsn, a.id) as c:
         assert c.execute("SELECT count(*) FROM operator_equipment").fetchone() == (0,)

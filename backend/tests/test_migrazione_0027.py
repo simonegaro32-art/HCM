@@ -20,6 +20,7 @@ import pytest
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.parametri_ambiente import svuota_parametri_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 INSERISCI = (
@@ -73,7 +74,7 @@ def scrivi(
 
 
 def test_schema_dopo_la_0027(schema: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         colonne = {
             r[0]: (r[1], r[2])
@@ -249,7 +250,7 @@ def test_downgrade_rifiutato_con_revisioni_poi_pulito_e_nuovo_upgrade(schema: st
     scrivi(app_dsn, az, d)
     with pytest.raises(Exception, match="downgrade 0027 rifiutato"):
         migrate.run(schema, "downgrade", "0026")
-    assert versione(schema) == "0043"  # nessuna modifica
+    assert versione(schema) == VERSIONE_TESTA  # nessuna modifica
     with come(app_dsn, az.id) as c:
         assert c.execute("SELECT count(*) FROM parameter_revision").fetchone() == (1,)
     svuota_parametri_di_prova(schema)
@@ -269,7 +270,7 @@ def test_downgrade_rifiutato_con_revisioni_poi_pulito_e_nuovo_upgrade(schema: st
             0,
         )
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         assert c.execute("SELECT to_regclass('parameter_revision')").fetchone() != (None,)
     with come(app_dsn, az.id) as c:  # le sedi esistenti ripartono dalla versione 1
