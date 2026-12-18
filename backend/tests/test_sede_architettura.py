@@ -60,6 +60,11 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients/{patient_id}",  # GET e PATCH
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients/{patient_id}/addresses",  # GET
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/addresses/geocode",  # POST (geocodifica finta, DEC-88)
+    # W-REQ-006, W-REQ-003: richieste e occorrenze da pianificare
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests",  # GET e POST
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}",  # GET e PATCH
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/occurrences",  # GET
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/duplicate-check",  # POST (avviso)
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts",  # GET e POST (W-STA-005)
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts/{shift_id}",  # PATCH
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports",  # POST (W-STA-003)
@@ -186,6 +191,12 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/patients/{{patient_id}}", "PATCH"),
         (f"{base}/patients/{{patient_id}}/addresses", "GET"),
         (f"{base}/addresses/geocode", "POST"),
+        (f"{base}/requests", "GET"),  # W-REQ-003
+        (f"{base}/requests", "POST"),
+        (f"{base}/requests/{{request_id}}", "GET"),
+        (f"{base}/requests/{{request_id}}", "PATCH"),
+        (f"{base}/requests/{{request_id}}/occurrences", "GET"),
+        (f"{base}/requests/{{request_id}}/duplicate-check", "POST"),
         (f"{base}/shifts", "GET"),  # W-STA-005
         (f"{base}/shifts", "POST"),
         (f"{base}/shifts/{{shift_id}}", "PATCH"),

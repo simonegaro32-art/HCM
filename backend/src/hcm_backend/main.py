@@ -67,6 +67,7 @@ from hcm_backend import (
     privacy_export,
     realtime,
     recupero,
+    richieste,
     sedi,
     sessioni,
     sessioni_altrui,
@@ -172,6 +173,12 @@ AZIONI_AUDIT = {
     "pazienti_modifica": pazienti.A_MODIFICA,
     "pazienti_indirizzi": pazienti.A_INDIRIZZI,
     "pazienti_geocodifica": pazienti.A_GEOCODIFICA,
+    "richieste_elenco": richieste.A_ELENCO,
+    "richieste_crea": richieste.A_CREA,
+    "richieste_dettaglio": richieste.A_DETTAGLIO,
+    "richieste_modifica": richieste.A_MODIFICA,
+    "richieste_occorrenze": richieste.A_OCCORRENZE,
+    "richieste_controllo_duplicati": richieste.A_DUPLICATI,
     "veicoli_elenco": veicoli.A_ELENCO,
     "veicoli_crea": veicoli.A_CREA,
     "veicoli_dettaglio": veicoli.A_DETTAGLIO,
@@ -330,6 +337,7 @@ def create_app(
     )
     servizio_veicoli = veicoli.ServizioVeicoli(engine, registro, orologio) if engine is not None else None
     servizio_pazienti = pazienti.ServizioPazienti(engine, registro, orologio) if engine is not None else None
+    servizio_richieste = richieste.ServizioRichieste(engine, registro, orologio) if engine is not None else None
     servizio_rientri = (
         veicoli_rientri.ServizioRientri(engine, registro, orologio) if engine is not None else None
     )
@@ -521,6 +529,24 @@ def create_app(
                                     }
                                 }
                             )
+            elif "/requests" in percorso:  # W-REQ-003: If-Match sul PATCH, Idempotency-Key sul POST di creazione
+                for metodo, op in operazioni.items():
+                    for p in op.get("parameters", []):
+                        if p["in"] == "header" and p["name"] in ("if-match", "idempotency-key"):
+                            p["required"] = True
+                    con_versione = percorso.endswith("}") and metodo in ("get", "patch")
+                    for codice in ("200", "201"):
+                        if codice in op["responses"] and (
+                            con_versione or (metodo == "post" and percorso.endswith("/requests"))
+                        ):
+                            op["responses"][codice].setdefault("headers", {}).update(
+                                {
+                                    "ETag": {
+                                        "description": "Versione della richiesta",
+                                        "schema": {"type": "string"},
+                                    }
+                                }
+                            )
             elif "/patients" in percorso:  # W-REQ-001: If-Match obbligatorio sul PATCH, ETag = versione
                 for metodo, op in operazioni.items():
                     for p in op.get("parameters", []):
@@ -603,6 +629,8 @@ def create_app(
             if isinstance(exc, account.RichiestaNonValida)
             else None
         )  # nome e codice fissi, mai il valore ricevuto
+        if extra is not None and isinstance(exc, richieste.RichiestaConDate):
+            extra["dates"] = exc.date_interessate  # solo date ISO delle occorrenze interessate
         return errori.risposta(request, exc.status, exc.voce, extra=extra)
 
     limitate_viste: dict[str, float] = {}  # sessione -> ultimo audit (monotonic): al piu uno al minuto
@@ -2252,6 +2280,160 @@ def create_app(
         async with servizio.scrittura(sede.sessione, pazienti.A_GEOCODIFICA) as conn:
             attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
             return servizio.geocodifica(attore, sede.site_id, dati)
+
+    # --- Richieste di prestazione e occorrenze (W-REQ-006, W-REQ-003, W-REQ-008, W-REQ-004, W-REQ-002,
+    # W-HUB-033, W-HUB-025, W-HUB-026; API-011; DEC-91..93). Rotte `S`: guardia di sede (Operatore 403 prima di
+    # leggere), PER-022 sulla sede anche in lettura, `verifica_in` nella propria transazione. Nessuna rotta
+    # `/me/` o di azienda crea richieste (BR-REQ-001). ---
+
+    def richieste_o_503() -> richieste.ServizioRichieste:
+        if servizio_richieste is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_richieste
+
+    ERRORI_RICHIESTE: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 412, 422, 428, 503)
+    }
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests",
+        response_model=richieste.ElencoRichieste,
+        tags=["richieste"],
+        operation_id="richieste_elenco",
+        responses={k: v for k, v in ERRORI_RICHIESTE.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def richieste_elenco(
+        state: richieste.StatoRichiesta | None = None,
+        priority: richieste.Priorita | None = None,
+        patient_id: uuid.UUID | None = None,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=richieste.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> richieste.ElencoRichieste:
+        """Richieste della SEDE CORRENTE, dalla piu recente (pagina al piu 100, cursore = id)."""
+        servizio = richieste_o_503()
+        async with servizio.scrittura(sede.sessione, richieste.A_ELENCO) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            return await servizio.elenco(
+                conn,
+                attore,
+                sede.site_id,
+                stato=state,
+                priorita=priority,
+                paziente=patient_id,
+                cursore=cursor,
+                limite=limit,
+            )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests",
+        response_model=richieste.RichiestaDettaglio,
+        status_code=status.HTTP_201_CREATED,
+        tags=["richieste"],
+        operation_id="richieste_crea",
+        responses={k: v for k, v in ERRORI_RICHIESTE.items() if k in (401, 403, 404, 409, 422, 428, 503)},
+    )
+    async def richieste_crea(
+        dati: richieste.CreaRichiesta,
+        response: Response,
+        idempotency_key: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> richieste.RichiestaDettaglio:
+        """Crea una richiesta in `bozza` nella sede del percorso (la sede non e nel corpo). `Idempotency-Key`
+        (UUID) obbligatoria: stessa chiave e stesso corpo = la stessa richiesta; corpo diverso = 409
+        `chiave_riutilizzata`. L'origine e amministrativa: nessuna rotta dell'app crea richieste."""
+        chiave = richieste.chiave_idempotenza(idempotency_key)
+        servizio = richieste_o_503()
+        async with servizio.scrittura(sede.sessione, richieste.A_CREA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            creata, replica = await servizio.crea(conn, attore, sede.site_id, dati, chiave)
+        con_etag_numero(response, creata.version)
+        response.headers["Location"] = (
+            f"/api/v1/tenants/{sede.sessione.tenant_id}/sites/{sede.site_id}/requests/{creata.id}"
+        )
+        if replica:
+            response.headers["Idempotent-Replayed"] = "true"
+        return creata
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}",
+        response_model=richieste.RichiestaDettaglio,
+        tags=["richieste"],
+        operation_id="richieste_dettaglio",
+        responses={k: v for k, v in ERRORI_RICHIESTE.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def richieste_dettaglio(
+        request_id: uuid.UUID, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> richieste.RichiestaDettaglio:
+        """Dettaglio con `version` (ETag), righe, ricorrenze ed extra. Altra sede o azienda: 404 uniforme."""
+        servizio = richieste_o_503()
+        async with servizio.scrittura(sede.sessione, richieste.A_DETTAGLIO) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            dettaglio = await servizio.dettaglio(conn, attore, sede.site_id, request_id)
+        con_etag_numero(response, dettaglio.version)
+        return dettaglio
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}",
+        response_model=richieste.RichiestaDettaglio,
+        tags=["richieste"],
+        operation_id="richieste_modifica",
+        responses=ERRORI_RICHIESTE,
+    )
+    async def richieste_modifica(
+        request_id: uuid.UUID,
+        dati: richieste.ModificaRichiesta,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> richieste.RichiestaDettaglio:
+        """Priorita, scadenza e passaggio `bozza` -> `da_pianificare` (genera le occorrenze, nessuna confermata).
+        If-Match = versione della richiesta."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = richieste_o_503()
+        async with servizio.scrittura(sede.sessione, richieste.A_MODIFICA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            esito = await servizio.modifica(conn, attore, sede.site_id, request_id, dati, versione)
+        con_etag_numero(response, esito.version)
+        return esito
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/occurrences",
+        response_model=richieste.ElencoOccorrenze,
+        tags=["richieste"],
+        operation_id="richieste_occorrenze",
+        responses={k: v for k, v in ERRORI_RICHIESTE.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def richieste_occorrenze(
+        request_id: uuid.UUID,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=richieste.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> richieste.ElencoOccorrenze:
+        """Occorrenze della richiesta (da pianificare) con posti e dotazioni, per data."""
+        servizio = richieste_o_503()
+        async with servizio.scrittura(sede.sessione, richieste.A_OCCORRENZE) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            return await servizio.occorrenze(
+                conn, attore, sede.site_id, request_id, cursore=cursor, limite=limit
+            )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/duplicate-check",
+        response_model=richieste.EsitoDuplicati,
+        tags=["richieste"],
+        operation_id="richieste_controllo_duplicati",
+        responses={k: v for k, v in ERRORI_RICHIESTE.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def richieste_controllo_duplicati(
+        request_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> richieste.EsitoDuplicati:
+        """AVVISO non bloccante di duplicato funzionale (stesso paziente, prestazione e data nella sede): solo
+        id e date, al piu 50. Non scrive e non vincola la scelta."""
+        servizio = richieste_o_503()
+        async with servizio.scrittura(sede.sessione, richieste.A_DUPLICATI) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            return await servizio.controllo_duplicati(conn, attore, sede.site_id, request_id)
 
     # --- Veicoli: anagrafica e calendario (W-VEH-002; HCM-08 r.122-124). Rotte `S`: guardia di sede,
     # permesso `operativo.risorse.gestire` (PER-031) sulla sede, scritture con `verifica_in` nella propria
