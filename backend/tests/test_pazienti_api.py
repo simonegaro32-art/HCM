@@ -19,6 +19,7 @@ import json
 import logging
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import psycopg
@@ -179,15 +180,29 @@ def test_omonimi_della_stessa_sede_sono_un_avviso_mai_un_rifiuto_ne_un_unione(am
     assert amb.righe(az, "SELECT count(*) FROM patient") == [(2,)]
 
 
+def test_un_omonimo_di_un_altra_sede_non_compare_nell_avviso(amb: Amb, az: Azienda) -> None:
+    _, h1 = direzione(amb, az, az.s1)
+    _, h2 = direzione(amb, az, az.s2)
+    in_s2 = paziente(amb, az, h2, az.s2)
+    in_s1 = paziente(amb, az, h1, az.s1)
+    assert in_s1["homonym_ids"] == [], "l'omonimo della sede 2 non si rivela alla sede 1"
+    assert in_s2["id"] not in amb.client.get(amb.s(az, az.s1, "patients", in_s1["id"]), headers=h1).text
+    # controllo positivo: nella stessa sede l'omonimo compare
+    altro_s1 = paziente(amb, az, h1, az.s1, phone="055 0100777")
+    assert altro_s1["homonym_ids"] == [in_s1["id"]]
+
+
 def test_ricerca_solo_nella_sede_corrente_paginata_e_senza_caratteri_speciali(amb: Amb, az: Azienda) -> None:
     _, h1 = direzione(amb, az, az.s1)
     _, h2 = direzione(amb, az, az.s2)
     nomi = [("Ada", "Alfieri"), ("Bea", "Bianchi"), ("Cleo", "Bianchi")]
     creati = [paziente(amb, az, h1, az.s1, first_name=n, last_name=c) for n, c in nomi]
     in_s2 = paziente(amb, az, h2, az.s2, first_name="Dino", last_name="Bianchi")
+    # si ordina PRIMA di tutti i pazienti della sede 1: un cursore che lo usasse ripartirebbe dall'inizio
+    prima_in_s2 = paziente(amb, az, h2, az.s2, first_name="Aaron", last_name="Abate")
     # DEC-89: la sede 2 non vede i pazienti della sede 1 e viceversa, anche se la stessa Direzione ha entrambe
     assert ids(elenco(amb, az, h1, az.s1)) == [c["id"] for c in creati]  # ordinati per cognome e nome
-    assert ids(elenco(amb, az, h2, az.s2)) == [in_s2["id"]]
+    assert ids(elenco(amb, az, h2, az.s2)) == [prima_in_s2["id"], in_s2["id"]]
     assert ids(elenco(amb, az, h1, az.s1, q="bianchi")) == [creati[1]["id"], creati[2]["id"]]
     assert ids(elenco(amb, az, h1, az.s1, q="bea bianchi")) == [creati[1]["id"]]  # ogni parola deve comparire
     assert (
@@ -208,6 +223,11 @@ def test_ricerca_solo_nella_sede_corrente_paginata_e_senza_caratteri_speciali(am
     assert [x["id"] for x in p2["items"]] == [creati[2]["id"]] and p2["next_cursor"] is None
     # un cursore che non e un paziente visibile non rivela nulla: pagina vuota
     assert ids(elenco(amb, az, h1, az.s1, cursor=in_s2["id"])) == []
+    assert ids(elenco(amb, az, h1, az.s1, cursor=prima_in_s2["id"])) == [], (
+        "nessuna posizione da un'altra sede"
+    )
+    # controllo positivo: lo stesso cursore vale nella sua sede
+    assert ids(elenco(amb, az, h2, az.s2, cursor=prima_in_s2["id"])) == [in_s2["id"]]
     for cattivo in ({"q": " "}, {"q": "a b c d e f"}, {"limit": 0}, {"cursor": "x"}):
         assert elenco(amb, az, h1, az.s1, **cattivo).status_code == 422, cattivo
 
@@ -291,6 +311,36 @@ def test_tv_req_007_domicilio_con_coordinate_e_istruzioni_nuova_versione_senza_r
         amb.s(az, az.s1, "patients", q["id"]), headers={**h, **se(1)}, json={"address": domicilio()}
     )
     assert r.status_code == 200 and r.json()["address"]["current"] is True
+
+
+def test_due_domicili_in_parallelo_un_solo_corrente_412_e_mai_500(amb: Amb, az: Azienda) -> None:
+    _, h = direzione(amb, az, az.s1)
+    for iniziale in (None, domicilio()):  # primo domicilio (nessun corrente) e sostituzione di uno esistente
+        p = paziente(amb, az, h, az.s1, **({"address": iniziale} if iniziale else {}))
+        url = amb.s(az, az.s1, "patients", p["id"])
+        corpi = [
+            domicilio(street="Via Prima Inventata", coordinates={"east": 100.1, "north": 10.1}),
+            domicilio(street="Via Seconda Inventata", coordinates={"east": 100.2, "north": 10.2}),
+        ]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            esiti = list(
+                pool.map(
+                    lambda c, u=url: amb.client.patch(u, headers={**h, **se(1)}, json={"address": c}), corpi
+                )
+            )
+        assert sorted(r.status_code for r in esiti) == [200, 412], [r.text for r in esiti]
+        vincente = next(r for r in esiti if r.status_code == 200).json()["address"]["street"]
+        righe = amb.righe(
+            az,
+            "SELECT street FROM patient_address WHERE patient_id = %s AND superseded_at IS NULL",
+            p["id"],
+        )
+        assert righe == [(vincente,)], "un solo domicilio corrente, quello del vincitore"
+        totale = amb.righe(az, "SELECT count(*) FROM patient_address WHERE patient_id = %s", p["id"])
+        assert totale == [(2 if iniziale else 1,)]
+        # controllo positivo: con la versione nuova il secondo domicilio passa
+        r = amb.client.patch(url, headers={**h, **se(2)}, json={"address": corpi[1]})
+        assert r.status_code == 200 and r.json()["address"]["street"] == "Via Seconda Inventata"
 
 
 def test_domicilio_non_valido_coordinate_qualita_e_note_lunghe(amb: Amb, az: Azienda) -> None:
@@ -586,9 +636,6 @@ def test_nome_telefono_e_indirizzo_assenti_da_log_audit_eventi_storico_outbox_ed
     assert "api.richiesta" in tracce and "patients" in tracce  # controllo positivo: il log di accesso c'e
     for s in (*SENTINELLE, "via seconda inventata"):
         assert s.lower() not in tracce, s
-    assert (
-        "api.richiesta" in tracce or "richiesta" in tracce or tracce == "" or True
-    )  # il log di accesso esiste, ma senza query
     # controllo positivo: i dati ci sono, nelle tabelle dei pazienti
     assert amb.righe(az, "SELECT first_name, last_name, phone FROM patient") == [(NOME, COGNOME, TELEFONO)]
     assert {e[0] for e in amb.eventi(az, "pazienti.") if e[1] == "consentito"} >= {

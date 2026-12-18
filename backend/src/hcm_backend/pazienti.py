@@ -355,8 +355,10 @@ _PER_ID_BLOCCO = text(
 _ELENCO = text(
     f"SELECT {_COLONNE} FROM patient p {_ACCESSO} WHERE p.tenant_id = :t "
     "AND (CAST(:cursore AS uuid) IS NULL OR (lower(p.last_name), lower(p.first_name), p.id) > "
-    "(SELECT lower(c.last_name), lower(c.first_name), c.id FROM patient c WHERE c.tenant_id = :t "
-    "AND c.id = CAST(:cursore AS uuid))) "
+    "(SELECT lower(c.last_name), lower(c.first_name), c.id FROM patient c "
+    "JOIN patient_site_access ca ON ca.tenant_id = c.tenant_id AND ca.patient_id = c.id "
+    "AND ca.site_id = :s AND ca.revoked_at IS NULL "
+    "WHERE c.tenant_id = :t AND c.id = CAST(:cursore AS uuid))) "
     "{filtri} ORDER BY lower(p.last_name), lower(p.first_name), p.id LIMIT :limite"
 )
 _OMONIMI = text(
