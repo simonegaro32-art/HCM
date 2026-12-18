@@ -854,7 +854,7 @@ def upgrade() -> None:
             updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
             CONSTRAINT planning_proposal_tenant_id_id_key UNIQUE (tenant_id, id),
             CONSTRAINT planning_proposal_tenant_site_id_key UNIQUE (tenant_id, site_id, id),
-            CONSTRAINT planning_proposal_posizione_key UNIQUE (tenant_id, run_id, rank),
+            CONSTRAINT planning_proposal_ordine_key UNIQUE (tenant_id, run_id, rank),
             CONSTRAINT planning_proposal_run_fk FOREIGN KEY (tenant_id, site_id, run_id)
                 REFERENCES optimization_run (tenant_id, site_id, id)
         )

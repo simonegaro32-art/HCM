@@ -49,21 +49,13 @@ def svuota_pianificazione_di_prova(owner_dsn: str) -> None:
             return
         for tabella in TABELLE_IN_ORDINE:
             conn.execute(f"ALTER TABLE {tabella} DISABLE TRIGGER USER")
-        conn.execute("ALTER TABLE occurrence DISABLE TRIGGER USER")
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
             for tabella in TABELLE_IN_ORDINE:
                 conn.execute(f"DELETE FROM {tabella}")
-            conn.execute(
-                "UPDATE occurrence SET planning_state = 'da_pianificare' WHERE planning_state <> 'da_pianificare'"
-            )
-            conn.execute(
-                "UPDATE service_request SET state = 'da_pianificare' WHERE state IN ('parzialmente_pianificata', 'pianificata')"
-            )
         conn.commit()  # gli eventi dei vincoli differiti si esauriscono prima di riattivare i trigger
         for tabella in TABELLE_IN_ORDINE:
             conn.execute(f"ALTER TABLE {tabella} ENABLE TRIGGER USER")
-        conn.execute("ALTER TABLE occurrence ENABLE TRIGGER USER")
 
 
 def _targa() -> str:

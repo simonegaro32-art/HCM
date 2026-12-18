@@ -1,6 +1,5 @@
 """Matrice finta dei viaggi (W-HUB-006; DEC-88, DEC-98 p.2-3). Regole pure: nessun DB, nessuna rete."""
 
-
 from __future__ import annotations
 
 import asyncio

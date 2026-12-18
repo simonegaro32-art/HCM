@@ -15,7 +15,7 @@ delle occupazioni diventano riferimenti veri verso `schedule_revision` e `route_
   non e verificato sulle righe esistenti: le occupazioni di M05 senza origine si DISATTIVANO ancora (la
   disattivazione porta `active` a falso, quindi il CHECK e soddisfatto). Il CHECK non e mai `VALIDATE`.
 
-Privilegi: invariati. Se esistono righe con un'origine o un blocco che non esistono, l'upgrade fallisce (fail closed).
+Privilegi: invariati. Le FK si validano con FORCE RLS sospeso nella transazione (come 0006). Se esistono righe con un'origine o un blocco che non esistono, l'upgrade fallisce (fail closed).
 
 Rollback: `downgrade` toglie SOLO i vincoli aggiunti qui (`IF EXISTS`: ripetibile); nessun dato, nessuna colonna.
 
@@ -48,6 +48,11 @@ TABELLE = {
 
 
 def upgrade() -> None:
+    # Con FORCE RLS anche il proprietario vede solo l'azienda del contesto: la validazione delle FK sulle righe
+    # esistenti non vedrebbe nulla e passerebbe in silenzio (stessa cautela di 0006). Per la sola durata di questa
+    # transazione (DDL transazionale, lock esclusivo) si toglie FORCE e lo si ripristina prima del commit.
+    for tabella in TABELLE:
+        op.execute(f"ALTER TABLE {tabella} NO FORCE ROW LEVEL SECURITY")
     for tabella, (_risorsa, fk_risorsa) in TABELLE.items():
         op.execute(
             f"ALTER TABLE {tabella} ADD CONSTRAINT {tabella}_origine_fk "
@@ -63,6 +68,8 @@ def upgrade() -> None:
             f"ALTER TABLE {tabella} ADD CONSTRAINT {tabella}_origine_obbligatoria "
             "CHECK (NOT active OR (source_schedule_revision_id IS NOT NULL AND route_block_id IS NOT NULL)) NOT VALID"
         )
+    for tabella in TABELLE:
+        op.execute(f"ALTER TABLE {tabella} FORCE ROW LEVEL SECURITY")
 
 
 def downgrade() -> None:
