@@ -242,7 +242,7 @@ export default function Dettaglio({ ctx, id, esordio, suTorna }: { ctx: Contesto
           <Selezione id={`${uid}-pri`} etichetta="Priorità" valore={priorita} suCambio={(v) => setPriorita(v === "urgente" ? "urgente" : "ordinaria")} opzioni={PRIORITA.map((p) => ({ valore: p.valore, testo: p.testo }))} aiuto="Un'urgenza non sposta mai visite già confermate." />
           <CampoR id={`${uid}-scad`} etichetta="Scadenza" tipo="datetime-local" facoltativo valore={scadenza} suCambio={setScadenza} errore={errScad} aiuto="Data e ora della sede, nel futuro. Vuoto = nessuna scadenza." />
         </fieldset>
-        <div className="azioni"><button type="submit" disabled={invio}>{invio ? "Salvataggio in corso…" : "Salva priorità e scadenza"}</button></div>
+        <div className="azioni"><button type="submit" disabled={invio}>Salva priorità e scadenza</button></div>
       </form>
 
       {r.state === "bozza" && (

@@ -33,6 +33,7 @@ export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste
   const [errore, setErrore] = useState<string | undefined>();
   const [errori, setErrori] = useState<Errori>({});
   const viva = useRef(true);
+  const genPaz = useRef(0);
   const titolo = useRef<HTMLHeadingElement>(null);
   const chiavi = useRef(creaGestoreChiave()).current;
   const prossimaRiga = useRef(2);
@@ -66,18 +67,22 @@ export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste
   }, [client, tenantId]);
 
   async function cercaPazienti(q: string) {
+    const g = ++genPaz.current; // una risposta piu vecchia (anche il caricamento iniziale) non sovrascrive la ricerca
     setCercando(true);
     setErrPaz(undefined);
     const e = await elencoPazienti(client, tenantId, siteId, q);
-    if (!viva.current) return;
+    if (!viva.current || g !== genPaz.current) return;
     setCercando(false);
     if (e.tipo === "ok") setPazienti(e.dati.items);
     else setErrPaz(e.tipo === "rete" ? TESTO_RETE("La ricerca") : fallimento(e, "La ricerca del paziente"));
   }
   useEffect(() => {
     const c = new AbortController();
+    const g = ++genPaz.current;
+    setCercando(true);
     void elencoPazienti(client, tenantId, siteId, "", undefined, c.signal).then((e) => {
-      if (c.signal.aborted) return;
+      if (c.signal.aborted || g !== genPaz.current) return;
+      setCercando(false);
       if (e.tipo === "ok") setPazienti(e.dati.items);
       else setErrPaz(e.tipo === "rete" ? TESTO_RETE("Il caricamento dei pazienti") : fallimentoRef.current(e, "Il caricamento dei pazienti"));
     }, () => undefined);
@@ -129,6 +134,7 @@ export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste
               <div className="azioni"><button type="button" disabled={cercando} onClick={() => void cercaPazienti(testoRicerca.trim())}>Cerca paziente</button></div>
             </div>
             <Messaggio testo={errPaz} />
+            {cercando && <p role="status">Caricamento dei pazienti…</p>}
             {pazienti.length === 0 && !errPaz && !cercando && <p role="status">Nessun paziente trovato in questa sede. Crealo prima dalla pagina Pazienti.</p>}
             {pazienti.length > 0 && (
               <table>

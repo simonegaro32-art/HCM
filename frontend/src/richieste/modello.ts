@@ -83,6 +83,8 @@ export function costruisciCorpo(b: BozzaRichiesta, fuso: string): Esito {
       if (!p.qualifica || n === null || n < 1 || n > MAX_EXTRA) { e("posti", `Ogni posto in più ha una qualifica e un numero da 1 a ${MAX_EXTRA}.`); return []; }
       return [{ qualification_id: p.qualifica, count: n }];
     });
+    // il server rifiuta una qualifica ripetuta negli extra: si aumenta il numero di posti
+    if (new Set(posti.map((x) => x.qualification_id)).size !== posti.length) e("posti", "Ogni qualifica una sola volta: aumenta il numero di posti.");
     let ricorrenza: NuovaRiga["recurrence"] = null;
     let data: string | null = null;
     if (r.tipo === "singola") {
@@ -109,8 +111,9 @@ export function costruisciCorpo(b: BozzaRichiesta, fuso: string): Esito {
       const riga: NuovaRiga = {
         service_id: r.servizio,
         window: { start: r.da, end: r.a, mode: r.modo },
-        extra_roles: posti,
-        extra_equipment: r.attrezzature.map((id) => ({ equipment_type_id: id })),
+        // ordinati per id come fa il server per l'impronta: togliere e rimettere una voce non cambia la chiave idempotente
+        extra_roles: posti.slice().sort((x, y) => (x.qualification_id < y.qualification_id ? -1 : x.qualification_id > y.qualification_id ? 1 : 0)),
+        extra_equipment: r.attrezzature.slice().sort().map((id) => ({ equipment_type_id: id })),
         ...(r.tipo === "singola" ? { requested_date: data } : { recurrence: ricorrenza }),
         ...(r.durata.trim() !== r.durataCatalogo && durata !== null ? { authorized_duration_s: durata * 60 } : {}),
       };

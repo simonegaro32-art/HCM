@@ -140,6 +140,21 @@ describe("modello", () => {
       expect(JSON.stringify(o.corpo)).not.toMatch(/site_id/);
     }
   });
+  test("corpo: qualifica ripetuta negli extra segnalata; extra ordinati come l'impronta del server", () => {
+    const b = bozzaVuota();
+    b.paziente = P1;
+    Object.assign(b.righe[0]!, { servizio: CAT.med, durata: "30", durataCatalogo: "30", data: "2026-12-21", posti: [{ k: 1, qualifica: "q-b", quanti: "1" }, { k: 2, qualifica: "q-b", quanti: "2" }] });
+    const ko = costruisciCorpo(b, "Europe/Rome");
+    expect(ko.ok).toBe(false);
+    if (!ko.ok) expect(Object.values(ko.errori).join(" ")).toMatch(/Ogni qualifica una sola volta/);
+    Object.assign(b.righe[0]!, { posti: [{ k: 1, qualifica: "q-b", quanti: "1" }, { k: 2, qualifica: "q-a", quanti: "2" }], attrezzature: ["e-b", "e-a"] });
+    const ok = costruisciCorpo(b, "Europe/Rome");
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.corpo.lines[0]!.extra_roles!.map((x) => x.qualification_id)).toEqual(["q-a", "q-b"]);
+      expect(ok.corpo.lines[0]!.extra_equipment!.map((x) => x.equipment_type_id)).toEqual(["e-a", "e-b"]);
+    }
+  });
 });
 
 // --- elenco ---
@@ -254,20 +269,24 @@ test("nuova richiesta singola: bozza creata con Idempotency-Key UUID, durata del
   for (const sp of spie) expect(sp).not.toHaveBeenCalled();
 });
 
-/** La prossima chiamata fallisce per la rete: ne restituisce la Idempotency-Key (la chiamata non arriva al server finto). */
-function perdiProssimoInvio(s: ReturnType<typeof creaServitoreRichieste>): (string | null)[] {
+/** La prossima chiamata fallisce per la rete e ne restituisce la Idempotency-Key. Con `arriva` la chiamata raggiunge
+ * il server finto (che crea la bozza) e si perde solo la risposta; senza, si perde prima di arrivare. */
+function perdiProssimoInvio(s: ReturnType<typeof creaServitoreRichieste>, arriva = false): (string | null)[] {
   const chiavi: (string | null)[] = [];
+  const vera = s.fetchFinto.getMockImplementation();
   s.fetchFinto.mockImplementationOnce(async (input: RequestInfo | URL, init?: RequestInit) => {
-    chiavi.push((input instanceof Request ? input : new Request(input, init)).headers.get("idempotency-key"));
+    const r = input instanceof Request ? input : new Request(input, init);
+    chiavi.push(r.headers.get("idempotency-key"));
+    if (arriva && vera) await vera(r.clone());
     throw new TypeError("rete");
   });
   return chiavi;
 }
-async function compilaSemplice(s: ReturnType<typeof creaServitoreRichieste>) {
+async function compilaSemplice(s: ReturnType<typeof creaServitoreRichieste>, arriva = false) {
   scegliPaziente();
   scrivi("Prestazione", CAT.med);
   scrivi("Data", "2026-12-21");
-  const persa = perdiProssimoInvio(s);
+  const persa = perdiProssimoInvio(s, arriva);
   clic("Salva la bozza");
   await screen.findByText(/Non sappiamo se la bozza è stata salvata/);
   expect(screen.queryByText(/Fatto:/)).toBeNull();
@@ -276,12 +295,16 @@ async function compilaSemplice(s: ReturnType<typeof creaServitoreRichieste>) {
 
 test("retry con lo stesso corpo: stessa chiave, una sola richiesta creata", async () => {
   const s = await apriNuova({ vuoto: true });
-  const k1 = await compilaSemplice(s);
+  // il server crea la bozza ma la risposta si perde: il retry deve restituire la stessa richiesta
+  const k1 = await compilaSemplice(s, true);
   expect(k1).toMatch(UUID);
+  expect(s.richieste).toHaveLength(1);
+  const id = s.richieste[0]!.id;
   clic("Salva la bozza");
   await screen.findByText(/Fatto: bozza salvata/);
   expect(ultima(s, "POST").chiave).toBe(k1);
   expect(s.richieste).toHaveLength(1);
+  expect(s.richieste[0]!.id).toBe(id);
 });
 
 test("retry dopo aver cambiato il corpo: chiave nuova", async () => {

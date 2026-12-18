@@ -80,3 +80,7 @@ Limite dichiarato della prova di concorrenza: `test_generazione_concorrente_...`
 Issue **#141**: deadlock del database in `test_occupazioni.py::test_sc_03_11_conferme_concorrenti_dello_stesso_mezzo_vince_una` (M05, `vehicle_commitment`), preesistente e non legato a questo lavoro; tracciato li, non corretto qui.
 
 Residuo aggiunto: le letture dello storico per `aggregate_type = paziente` non richiedono PER-021 (solo PER-028): decisione da prendere col titolare; fuori da W-REQ-003.
+
+### Revisione dell'hub (code-reviewer, 2026-12-18)
+
+Nessun rilievo alto. Corretti: qualifica ripetuta negli extra segnalata nel modulo (il server la rifiuta con un 422 generico); extra ordinati per id nel corpo come nell'impronta del server, così togliere e rimettere una voce non cambia la chiave idempotente; stato di caricamento dei pazienti e risposte vecchie scartate con un contatore; il test del retry ora fa arrivare il primo invio al server finto (risposta persa) e verifica la stessa richiesta; etichetta del pulsante di priorità non più legata agli altri invii. Esiti dopo le correzioni: Vitest 348, Playwright 15, `npm run build` verdi.
