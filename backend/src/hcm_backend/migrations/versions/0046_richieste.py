@@ -52,6 +52,7 @@ Revision ID: 0046
 Revises: 0045
 """
 
+# ruff: noqa: E501 (SQL e testo della migrazione)
 from __future__ import annotations
 
 from alembic import op
@@ -454,7 +455,9 @@ def upgrade() -> None:
         )
         """
     )
-    op.execute("CREATE INDEX occurrence_richiesta_idx ON occurrence (tenant_id, request_id, intended_date, id)")
+    op.execute(
+        "CREATE INDEX occurrence_richiesta_idx ON occurrence (tenant_id, request_id, intended_date, id)"
+    )
     op.execute(
         """
         CREATE FUNCTION occurrence_invarianti() RETURNS trigger LANGUAGE plpgsql
@@ -597,7 +600,9 @@ def upgrade() -> None:
         )
         """
     )
-    op.execute("CREATE INDEX request_event_richiesta_idx ON request_event (tenant_id, request_id, created_at)")
+    op.execute(
+        "CREATE INDEX request_event_richiesta_idx ON request_event (tenant_id, request_id, created_at)"
+    )
 
     for tabella in SOLA_AGGIUNTA:
         op.execute(

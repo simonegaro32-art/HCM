@@ -37,7 +37,9 @@ def test_date_per_conteggio_esatto() -> None:
         ([1], None, 0, "conteggio_non_valido"),
     ],
 )
-def test_regole_mal_formate_rifiutate(giorni: list[int], fine: date | None, n: int | None, codice: str) -> None:
+def test_regole_mal_formate_rifiutate(
+    giorni: list[int], fine: date | None, n: int | None, codice: str
+) -> None:
     with pytest.raises(r.RicorrenzaRifiutata) as e:
         r.genera_date(giorni, date(2026, 6, 1), fine, n)
     assert e.value.codice == codice
@@ -72,10 +74,25 @@ def test_tetto_di_200_occorrenze_con_rifiuto_e_controllo_positivo() -> None:
 def test_chiave_stabile() -> None:
     assert r.chiave_singola(date(2026, 6, 1)) == "s:2026-06-01"
     assert r.chiave_ricorrente(1, date(2026, 6, 1)) == "r1:2026-06-01"
-    a = r.occorrenze([date(2026, 6, 1)], revisione=1, fuso=ROMA, inizio_min=480, fine_min=720, durata_s=3600, modo="inizio")
-    b = r.occorrenze([date(2026, 6, 1)], revisione=1, fuso=ROMA, inizio_min=480, fine_min=720, durata_s=3600, modo="inizio")
+    a = r.occorrenze(
+        [date(2026, 6, 1)], revisione=1, fuso=ROMA, inizio_min=480, fine_min=720, durata_s=3600, modo="inizio"
+    )
+    b = r.occorrenze(
+        [date(2026, 6, 1)], revisione=1, fuso=ROMA, inizio_min=480, fine_min=720, durata_s=3600, modo="inizio"
+    )
     assert a == b and a[0].chiave == "r1:2026-06-01"
-    assert r.occorrenze([date(2026, 6, 1)], revisione=None, fuso=ROMA, inizio_min=480, fine_min=720, durata_s=1, modo="inizio")[0].chiave == "s:2026-06-01"
+    assert (
+        r.occorrenze(
+            [date(2026, 6, 1)],
+            revisione=None,
+            fuso=ROMA,
+            inizio_min=480,
+            fine_min=720,
+            durata_s=1,
+            modo="inizio",
+        )[0].chiave
+        == "s:2026-06-01"
+    )
 
 
 def test_finestra_assoluta_ora_solare_e_legale() -> None:
@@ -140,9 +157,13 @@ def test_finestra_fuori_griglia_o_incoerente_non_ammessa() -> None:
 def test_occorrenze_rifiuta_tutte_le_date_interessate_insieme() -> None:
     previste = [date(2026, 3, 22), date(2026, 3, 29), date(2026, 4, 5)]
     with pytest.raises(r.FinestraRifiutata) as e:
-        r.occorrenze(previste, revisione=1, fuso=ROMA, inizio_min=120, fine_min=240, durata_s=1800, modo="inizio")
+        r.occorrenze(
+            previste, revisione=1, fuso=ROMA, inizio_min=120, fine_min=240, durata_s=1800, modo="inizio"
+        )
     assert e.value.date == (date(2026, 3, 29),)  # nessun troncamento: l'errore indica la data
-    ok = r.occorrenze(previste, revisione=1, fuso=ROMA, inizio_min=180, fine_min=240, durata_s=1800, modo="inizio")
+    ok = r.occorrenze(
+        previste, revisione=1, fuso=ROMA, inizio_min=180, fine_min=240, durata_s=1800, modo="inizio"
+    )
     assert [o.data for o in ok] == previste
 
 

@@ -337,7 +337,9 @@ def create_app(
     )
     servizio_veicoli = veicoli.ServizioVeicoli(engine, registro, orologio) if engine is not None else None
     servizio_pazienti = pazienti.ServizioPazienti(engine, registro, orologio) if engine is not None else None
-    servizio_richieste = richieste.ServizioRichieste(engine, registro, orologio) if engine is not None else None
+    servizio_richieste = (
+        richieste.ServizioRichieste(engine, registro, orologio) if engine is not None else None
+    )
     servizio_rientri = (
         veicoli_rientri.ServizioRientri(engine, registro, orologio) if engine is not None else None
     )
@@ -529,7 +531,9 @@ def create_app(
                                     }
                                 }
                             )
-            elif "/requests" in percorso:  # W-REQ-003: If-Match sul PATCH, Idempotency-Key sul POST di creazione
+            elif (
+                "/requests" in percorso
+            ):  # W-REQ-003: If-Match sul PATCH, Idempotency-Key sul POST di creazione
                 for metodo, op in operazioni.items():
                     for p in op.get("parameters", []):
                         if p["in"] == "header" and p["name"] in ("if-match", "idempotency-key"):
@@ -624,7 +628,7 @@ def create_app(
 
     @app.exception_handler(account.ErroreAccount)
     async def errore_account(request: Request, exc: account.ErroreAccount) -> Response:
-        extra = (
+        extra: dict[str, Any] | None = (
             {"field_errors": [{"field": exc.campo, "code": exc.motivo}]}
             if isinstance(exc, account.RichiestaNonValida)
             else None
@@ -2282,8 +2286,8 @@ def create_app(
             return servizio.geocodifica(attore, sede.site_id, dati)
 
     # --- Richieste di prestazione e occorrenze (W-REQ-006, W-REQ-003, W-REQ-008, W-REQ-004, W-REQ-002,
-    # W-HUB-033, W-HUB-025, W-HUB-026; API-011; DEC-91..93). Rotte `S`: guardia di sede (Operatore 403 prima di
-    # leggere), PER-022 sulla sede anche in lettura, `verifica_in` nella propria transazione. Nessuna rotta
+    # W-HUB-033, W-HUB-025, W-HUB-026; API-011; DEC-91..93). Rotte `S`: guardia di sede (Operatore 403 prima
+    # di leggere), PER-022 sulla sede anche in lettura, `verifica_in` nella propria transazione. Nessuna rotta
     # `/me/` o di azienda crea richieste (BR-REQ-001). ---
 
     def richieste_o_503() -> richieste.ServizioRichieste:
@@ -2387,8 +2391,8 @@ def create_app(
         if_match: str | None = Header(default=None),
         sede: sedi.SedeAttiva = guardia_sede,
     ) -> richieste.RichiestaDettaglio:
-        """Priorita, scadenza e passaggio `bozza` -> `da_pianificare` (genera le occorrenze, nessuna confermata).
-        If-Match = versione della richiesta."""
+        """Priorita, scadenza e passaggio `bozza` -> `da_pianificare` (genera le occorrenze, nessuna
+        confermata). If-Match = versione della richiesta."""
         versione = account.versione_da_if_match(if_match)
         servizio = richieste_o_503()
         async with servizio.scrittura(sede.sessione, richieste.A_MODIFICA) as conn:

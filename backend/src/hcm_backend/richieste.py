@@ -32,7 +32,7 @@ Dati personali: il paziente e un id. Audit con codici fissi e UUID, `request_eve
 codici e UUID (`aggregate_type = richiesta`), messaggi d'errore con soli codici fissi.
 """
 
-# ruff: noqa: S608 (SQL composto solo da frammenti costanti; ogni valore e un parametro)
+# ruff: noqa: S608, E501 (SQL composto solo da frammenti costanti; ogni valore e un parametro; testo lungo)
 from __future__ import annotations
 
 import hashlib
@@ -411,9 +411,7 @@ _SERVIZI = text(
     "LEFT JOIN service_revision r ON r.tenant_id = s.tenant_id AND r.id = s.current_revision_id "
     "WHERE s.tenant_id = :t AND s.id = ANY(:ids)"
 )
-_QUALIFICHE_ATTIVE = text(
-    "SELECT id FROM qualification WHERE tenant_id = :t AND id = ANY(:ids) AND active"
-)
+_QUALIFICHE_ATTIVE = text("SELECT id FROM qualification WHERE tenant_id = :t AND id = ANY(:ids) AND active")
 _DOTAZIONI_ATTIVE = text("SELECT id FROM equipment_type WHERE tenant_id = :t AND id = ANY(:ids) AND active")
 _RUOLI_CATALOGO = text(
     "SELECT rr.id, rr.qualification_id, rr.count FROM service_role_requirement rr "
@@ -852,8 +850,7 @@ class ServizioRichieste:
 
         servizi_ids = sorted({x.service_id for x in dati.lines}, key=str)
         trovati = {
-            s[0]: s
-            for s in (await conn.execute(_SERVIZI, {"t": attore.tenant_id, "ids": servizi_ids})).all()
+            s[0]: s for s in (await conn.execute(_SERVIZI, {"t": attore.tenant_id, "ids": servizi_ids})).all()
         }
         for sid in servizi_ids:
             s = trovati.get(sid)
@@ -895,7 +892,8 @@ class ServizioRichieste:
                 giorni = ricorrenze.genera_date(r.weekdays, r.start_date, r.end_date, r.occurrence_count)
                 revisione: int | None = 1
             else:
-                assert riga.requested_date is not None
+                if riga.requested_date is None:  # irraggiungibile: il modello impone data o ricorrenza
+                    raise account.RichiestaNonValida("data_mancante", None, {sede}, CH_RICHIESTE, "lines")
                 giorni, revisione = [riga.requested_date], None
             ricorrenze.occorrenze(
                 giorni,
@@ -960,9 +958,7 @@ class ServizioRichieste:
         else:
             raise account.TransizioneNonValida(M_STATO, None, {sede}, CH_RICHIESTE)
         if (
-            await conn.execute(
-                _PAZIENTE_VISIBILE, {"t": attore.tenant_id, "p": dati.patient_id, "s": sede}
-            )
+            await conn.execute(_PAZIENTE_VISIBILE, {"t": attore.tenant_id, "p": dati.patient_id, "s": sede})
         ).one_or_none() is None:
             raise account.NonTrovato(M_PAZIENTE, None, {sede}, CH_RICHIESTE)
         if dati.deadline is not None and dati.deadline <= self.orologio():
@@ -1086,7 +1082,7 @@ class ServizioRichieste:
                 [(e[1], e[3]) for e in extra if e[0] == "posto"],
             )
             # una dotazione di catalogo legata a un ruolo va sul PRIMO posto di quella qualifica
-            primo_posto = {}
+            primo_posto: dict[uuid.UUID, int] = {}
             for p in posti:
                 if p.origine == ricorrenze.ORIGINE_CATALOGO:
                     primo_posto.setdefault(p.qualifica, p.numero)
@@ -1166,7 +1162,9 @@ class ServizioRichieste:
         if not (cambia_priorita or cambia_scadenza or passa):
             return await self._dettaglio(conn, attore, sede, richiesta)
         if cambia_scadenza and scadenza is not None and scadenza <= self.orologio():
-            raise account.RichiestaNonValida("scadenza_non_valida", richiesta, {sede}, CH_RICHIESTE, "deadline")
+            raise account.RichiestaNonValida(
+                "scadenza_non_valida", richiesta, {sede}, CH_RICHIESTE, "deadline"
+            )
         try:
             async with conn.begin_nested():
                 await conn.execute(
@@ -1206,4 +1204,3 @@ class ServizioRichieste:
             raise account.TransizioneNonValida(M_STATO, richiesta, {sede}, CH_RICHIESTE) from exc
         await self._audit(conn, attore, A_MODIFICA, richiesta, sede)
         return await self._dettaglio(conn, attore, sede, richiesta)
-

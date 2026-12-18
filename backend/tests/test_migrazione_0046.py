@@ -83,7 +83,9 @@ class Mondo:
         self.paz = inserisci_paziente(app, self.az.id, self.az.s1, self.ua)
         self.qual = inserisci_voce(dsn, self.az.id, "qualification", "Q1")
         self.tipo = inserisci_voce(dsn, self.az.id, "equipment_type", "E1")
-        self.svc, self.rev = inserisci_prestazione(dsn, self.az.id, self.ua, "P1", ruoli=((self.qual, 1),), durata=1800)
+        self.svc, self.rev = inserisci_prestazione(
+            dsn, self.az.id, self.ua, "P1", ruoli=((self.qual, 1),), durata=1800
+        )
 
     def richiesta(self, c: psycopg.Connection[Any], stato: str = "bozza", **campi: Any) -> uuid.UUID:
         valori: dict[str, Any] = {"priority": "ordinaria"}
@@ -114,7 +116,9 @@ class Mondo:
         ).fetchone()
         return uuid.UUID(str(r[0]))
 
-    def occorrenza(self, c: psycopg.Connection[Any], rid: uuid.UUID, riga: uuid.UUID, chiave: str = "s:2030-06-03") -> uuid.UUID:
+    def occorrenza(
+        self, c: psycopg.Connection[Any], rid: uuid.UUID, riga: uuid.UUID, chiave: str = "s:2030-06-03"
+    ) -> uuid.UUID:
         r: Any = c.execute(
             "INSERT INTO occurrence (tenant_id, site_id, request_id, request_line_id, occurrence_key, intended_date, window_start, window_end) "
             "VALUES (%s, %s, %s, %s, %s, '2030-06-03', '2030-06-03T06:00Z', '2030-06-03T10:00Z') RETURNING id",
@@ -132,25 +136,79 @@ def test_schema_nomi_ammessi_rls_force_privilegi_minimi_e_fk_composte(schema: st
     assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         nomi = [t for t in TABELLE]
-        nomi += [r[0] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_name = ANY(%s)", (list(TABELLE),))]
-        nomi += [r[0] for r in c.execute("SELECT conname FROM pg_constraint WHERE conrelid = ANY(%s::regclass[])", (list(TABELLE),))]
-        nomi += [r[0] for r in c.execute("SELECT indexname FROM pg_indexes WHERE tablename = ANY(%s)", (list(TABELLE),))]
-        nomi += [r[0] for r in c.execute("SELECT tgname FROM pg_trigger WHERE tgrelid = ANY(%s::regclass[]) AND NOT tgisinternal", (list(TABELLE),))]
+        nomi += [
+            r[0]
+            for r in c.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = ANY(%s)",
+                (list(TABELLE),),
+            )
+        ]
+        nomi += [
+            r[0]
+            for r in c.execute(
+                "SELECT conname FROM pg_constraint WHERE conrelid = ANY(%s::regclass[])", (list(TABELLE),)
+            )
+        ]
+        nomi += [
+            r[0]
+            for r in c.execute("SELECT indexname FROM pg_indexes WHERE tablename = ANY(%s)", (list(TABELLE),))
+        ]
+        nomi += [
+            r[0]
+            for r in c.execute(
+                "SELECT tgname FROM pg_trigger WHERE tgrelid = ANY(%s::regclass[]) AND NOT tgisinternal",
+                (list(TABELLE),),
+            )
+        ]
         assert len(nomi) > 100  # controllo positivo: il filtro guarda tutto
-        assert vietati(nomi) == []  # TV-CFG-006: niente plan, piano, module, feature, flag, enabled, latitude...
+        assert (
+            vietati(nomi) == []
+        )  # TV-CFG-006: niente plan, piano, module, feature, flag, enabled, latitude...
         assert vietati(["plan_revision", "enabled", "latitude"]) == ["enabled", "latitude", "plan_revision"]
-        colonne_richiesta = {r[0] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'service_request'")}
-        assert colonne_richiesta == {"id", "tenant_id", "site_id", "patient_id", "priority", "intake_at", "deadline", "state", "version", "created_by", "created_at", "updated_at"}
+        colonne_richiesta = {
+            r[0]
+            for r in c.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = 'service_request'"
+            )
+        }
+        assert colonne_richiesta == {
+            "id",
+            "tenant_id",
+            "site_id",
+            "patient_id",
+            "priority",
+            "intake_at",
+            "deadline",
+            "state",
+            "version",
+            "created_by",
+            "created_at",
+            "updated_at",
+        }
         for tabella in TABELLE:
-            assert c.execute("SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = %s", (tabella,)).fetchone() == (True, True)
+            assert c.execute(
+                "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = %s", (tabella,)
+            ).fetchone() == (True, True)
             assert c.execute(
                 "SELECT polcmd, pg_get_expr(polqual, polrelid) IS NOT NULL, pg_get_expr(polwithcheck, polrelid) IS NOT NULL FROM pg_policy WHERE polrelid = %s::regclass",
                 (tabella,),
             ).fetchall() == [("*", True, True)]
             for ruolo in ALTRI_RUOLI:
                 if c.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (ruolo,)).fetchone():
-                    assert c.execute("SELECT privilege_type FROM information_schema.role_table_grants WHERE grantee = %s AND table_name = %s", (ruolo, tabella)).fetchall() == []
-            assert {r[0] for r in c.execute("SELECT privilege_type FROM information_schema.role_table_grants WHERE grantee = 'hcm_runtime' AND table_name = %s", (tabella,))} == {"SELECT"}
+                    assert (
+                        c.execute(
+                            "SELECT privilege_type FROM information_schema.role_table_grants WHERE grantee = %s AND table_name = %s",
+                            (ruolo, tabella),
+                        ).fetchall()
+                        == []
+                    )
+            assert {
+                r[0]
+                for r in c.execute(
+                    "SELECT privilege_type FROM information_schema.role_table_grants WHERE grantee = 'hcm_runtime' AND table_name = %s",
+                    (tabella,),
+                )
+            } == {"SELECT"}
         per_colonna: dict[str, dict[str, set[str]]] = {}
         for tabella, priv, col in c.execute(
             "SELECT table_name, privilege_type, column_name FROM information_schema.column_privileges WHERE grantee = 'hcm_runtime' AND table_name = ANY(%s) AND privilege_type IN ('INSERT', 'UPDATE')",
@@ -160,7 +218,9 @@ def test_schema_nomi_ammessi_rls_force_privilegi_minimi_e_fk_composte(schema: st
         assert per_colonna["service_request"]["UPDATE"] == {"priority", "deadline", "state"}
         assert per_colonna["recurrence_rule"]["UPDATE"] == {"current_revision_id"}
         assert {t for t, v in per_colonna.items() if "UPDATE" in v} == {"service_request", "recurrence_rule"}
-        assert {"intake_at", "version", "created_at", "updated_at"}.isdisjoint(per_colonna["service_request"]["INSERT"])
+        assert {"intake_at", "version", "created_at", "updated_at"}.isdisjoint(
+            per_colonna["service_request"]["INSERT"]
+        )
         assert "created_xact" not in per_colonna["recurrence_revision"]["INSERT"]
         for riga in c.execute(
             "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE contype = 'f' AND conrelid = ANY(%s::regclass[]) AND conname NOT LIKE '%%tenant_id_fkey'",
@@ -168,7 +228,10 @@ def test_schema_nomi_ammessi_rls_force_privilegi_minimi_e_fk_composte(schema: st
         ):
             assert riga[1].startswith("FOREIGN KEY (tenant_id,"), riga
         # nessuna FK verso le occupazioni: l'urgenza (e ogni richiesta) non puo toccarle (DEC-92)
-        assert c.execute("SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND conrelid = ANY(%s::regclass[]) AND confrelid::regclass::text IN ('operator_commitment', 'vehicle_commitment')", (list(TABELLE),)).fetchone() == (0,)
+        assert c.execute(
+            "SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND conrelid = ANY(%s::regclass[]) AND confrelid::regclass::text IN ('operator_commitment', 'vehicle_commitment')",
+            (list(TABELLE),),
+        ).fetchone() == (0,)
 
 
 def test_isolamento_fra_aziende_con_il_ruolo_applicativo(schema: str, app_dsn: str, m: Mondo) -> None:
@@ -191,7 +254,11 @@ def test_isolamento_fra_aziende_con_il_ruolo_applicativo(schema: str, app_dsn: s
             "INSERT INTO service_request (tenant_id, site_id, patient_id, priority, created_by) VALUES (%s, %s, %s, 'ordinaria', %s)",
             (b.az.id, b.az.s1, b.paz, b.ua),
         )
-    for sede, paz, autore in ((b.az.s1, m.paz, m.ua), (m.az.s1, b.paz, m.ua), (m.az.s1, m.paz, b.ua)):  # FK composte
+    for sede, paz, autore in (
+        (b.az.s1, m.paz, m.ua),
+        (m.az.s1, b.paz, m.ua),
+        (m.az.s1, m.paz, b.ua),
+    ):  # FK composte
         with come(app_dsn, m.az.id) as c, pytest.raises(psycopg.errors.ForeignKeyViolation):
             c.execute(
                 "INSERT INTO service_request (tenant_id, site_id, patient_id, priority, created_by) VALUES (%s, %s, %s, 'ordinaria', %s)",
@@ -210,7 +277,9 @@ def test_isolamento_fra_aziende_con_il_ruolo_applicativo(schema: str, app_dsn: s
         )
 
 
-def test_richiesta_stato_a_senso_unico_versione_dal_trigger_e_campi_immutabili(schema: str, app_dsn: str, m: Mondo) -> None:
+def test_richiesta_stato_a_senso_unico_versione_dal_trigger_e_campi_immutabili(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
     with come(app_dsn, m.az.id) as c:
         with pytest.raises(psycopg.errors.CheckViolation):  # nasce in bozza
             c.execute(
@@ -229,9 +298,14 @@ def test_richiesta_stato_a_senso_unico_versione_dal_trigger_e_campi_immutabili(s
         rid = m.richiesta(c)
         assert c.execute("SELECT version FROM service_request WHERE id = %s", (rid,)).fetchone() == (1,)
         c.execute("UPDATE service_request SET priority = 'urgente' WHERE id = %s", (rid,))
-        assert c.execute("SELECT version, priority FROM service_request WHERE id = %s", (rid,)).fetchone() == (2, "urgente")
+        assert c.execute(
+            "SELECT version, priority FROM service_request WHERE id = %s", (rid,)
+        ).fetchone() == (2, "urgente")
         c.execute("UPDATE service_request SET state = 'da_pianificare' WHERE id = %s", (rid,))
-        assert c.execute("SELECT state, version FROM service_request WHERE id = %s", (rid,)).fetchone() == ("da_pianificare", 3)
+        assert c.execute("SELECT state, version FROM service_request WHERE id = %s", (rid,)).fetchone() == (
+            "da_pianificare",
+            3,
+        )
         c.commit()
         for sql in (
             "UPDATE service_request SET state = 'bozza' WHERE id = %s",  # mai indietro
@@ -244,7 +318,9 @@ def test_richiesta_stato_a_senso_unico_versione_dal_trigger_e_campi_immutabili(s
             c.rollback()
             c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
         for colonna in ("site_id", "patient_id", "tenant_id", "created_by", "intake_at", "id", "version"):
-            with pytest.raises(psycopg.errors.InsufficientPrivilege):  # nessun privilegio sulle colonne immutabili
+            with pytest.raises(
+                psycopg.errors.InsufficientPrivilege
+            ):  # nessun privilegio sulle colonne immutabili
                 c.execute(f"UPDATE service_request SET {colonna} = {colonna} WHERE id = %s", (rid,))
             c.rollback()
             c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
@@ -266,8 +342,14 @@ def test_registri_di_sola_aggiunta_anche_per_il_proprietario(schema: str, app_ds
     with come(app_dsn, m.az.id) as c:
         rid = m.richiesta(c)
         riga = m.riga(c, rid)
-        c.execute("INSERT INTO request_event (tenant_id, request_id, site_id, action, actor_account_id) VALUES (%s, %s, %s, 'creata', %s)", (m.az.id, rid, m.az.s1, m.ua))
-        c.execute("INSERT INTO request_line_extra (tenant_id, request_line_id, extra_kind, qualification_id, count) VALUES (%s, %s, 'posto', %s, 2)", (m.az.id, riga, m.qual))
+        c.execute(
+            "INSERT INTO request_event (tenant_id, request_id, site_id, action, actor_account_id) VALUES (%s, %s, %s, 'creata', %s)",
+            (m.az.id, rid, m.az.s1, m.ua),
+        )
+        c.execute(
+            "INSERT INTO request_line_extra (tenant_id, request_line_id, extra_kind, qualification_id, count) VALUES (%s, %s, 'posto', %s, 2)",
+            (m.az.id, riga, m.qual),
+        )
         c.commit()
     with come(schema, m.az.id) as c:
         for tabella in ("request_line", "request_event", "request_line_extra"):
@@ -287,9 +369,17 @@ def test_registri_di_sola_aggiunta_anche_per_il_proprietario(schema: str, app_ds
                 c.execute(f"UPDATE {tabella} SET tenant_id = tenant_id")
             c.rollback()
             c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
-        assert c.execute("SELECT count(*) FROM request_event").fetchone() == (1,)  # controllo positivo: la riga c'e
-    with come(app_dsn, m.az.id) as c, pytest.raises(psycopg.errors.CheckViolation):  # azione fuori dall'elenco chiuso
-        c.execute("INSERT INTO request_event (tenant_id, request_id, site_id, action, actor_account_id) VALUES (%s, %s, %s, 'confermata', %s)", (m.az.id, rid, m.az.s1, m.ua))
+        assert c.execute("SELECT count(*) FROM request_event").fetchone() == (
+            1,
+        )  # controllo positivo: la riga c'e
+    with (
+        come(app_dsn, m.az.id) as c,
+        pytest.raises(psycopg.errors.CheckViolation),
+    ):  # azione fuori dall'elenco chiuso
+        c.execute(
+            "INSERT INTO request_event (tenant_id, request_id, site_id, action, actor_account_id) VALUES (%s, %s, %s, 'confermata', %s)",
+            (m.az.id, rid, m.az.s1, m.ua),
+        )
 
 
 def test_riga_finestra_durata_data_coerente_e_solo_su_richiesta_in_bozza(app_dsn: str, m: Mondo) -> None:
@@ -305,29 +395,62 @@ def test_riga_finestra_durata_data_coerente_e_solo_su_richiesta_in_bozza(app_dsn
         {"kind": "singola", "requested_date": None},  # la singola vuole una data
         {"kind": "ricorrente", "requested_date": "2030-06-03"},  # la ricorrente no
         {"window_mode": "tutto"},
-        {"window_mode": "servizio", "authorized_duration_s": 1800, "window_start_min": 480, "window_end_min": 495},  # 15 min < 30
+        {
+            "window_mode": "servizio",
+            "authorized_duration_s": 1800,
+            "window_start_min": 480,
+            "window_end_min": 495,
+        },  # 15 min < 30
     ]
     for caso in casi:
         with come(app_dsn, m.az.id) as c, pytest.raises(psycopg.errors.IntegrityError):
             m.riga(c, m.richiesta(c), **caso)
-    with come(app_dsn, m.az.id) as c:  # positivi ai limiti: griglia, 24:00, 86400 s, servizio che ci sta giusto
+    with come(
+        app_dsn, m.az.id
+    ) as c:  # positivi ai limiti: griglia, 24:00, 86400 s, servizio che ci sta giusto
         r = m.richiesta(c)
         m.riga(c, r, 1, window_start_min=1425, window_end_min=1440)
-        m.riga(c, r, 2, authorized_duration_s=86400, window_start_min=0, window_end_min=1440, window_mode="servizio")
-        m.riga(c, r, 3, authorized_duration_s=1800, window_start_min=480, window_end_min=510, window_mode="servizio")
+        m.riga(
+            c,
+            r,
+            2,
+            authorized_duration_s=86400,
+            window_start_min=0,
+            window_end_min=1440,
+            window_mode="servizio",
+        )
+        m.riga(
+            c,
+            r,
+            3,
+            authorized_duration_s=1800,
+            window_start_min=480,
+            window_end_min=510,
+            window_mode="servizio",
+        )
         m.riga(c, r, 4, kind="ricorrente", requested_date=None)
         c.commit()
     with come(app_dsn, m.az.id) as c:  # numero di riga unico per richiesta
         with pytest.raises(psycopg.errors.UniqueViolation):
             m.riga(c, r, 1)
-    with come(app_dsn, m.az.id) as c, pytest.raises(psycopg.errors.CheckViolation):  # richiesta non piu in bozza
+    with (
+        come(app_dsn, m.az.id) as c,
+        pytest.raises(psycopg.errors.CheckViolation),
+    ):  # richiesta non piu in bozza
         r2 = m.richiesta(c, stato="da_pianificare")
         m.riga(c, r2)
 
 
-def test_ricorrenza_una_e_una_sola_tra_fine_e_conteggio_tetti_e_revisione_corrente(app_dsn: str, m: Mondo) -> None:
+def test_ricorrenza_una_e_una_sola_tra_fine_e_conteggio_tetti_e_revisione_corrente(
+    app_dsn: str, m: Mondo
+) -> None:
     def revisione(c: psycopg.Connection[Any], regola: uuid.UUID, n: int = 1, **campi: Any) -> uuid.UUID:
-        v: dict[str, Any] = {"weekdays": [1, 3], "start_date": "2030-06-03", "end_date": "2030-06-30", "occurrence_count": None}
+        v: dict[str, Any] = {
+            "weekdays": [1, 3],
+            "start_date": "2030-06-03",
+            "end_date": "2030-06-30",
+            "occurrence_count": None,
+        }
         v.update(campi)
         r: Any = c.execute(
             "INSERT INTO recurrence_revision (tenant_id, rule_id, revision_no, weekdays, start_date, end_date, occurrence_count) VALUES (%s, %s, %s, %s::smallint[], %s, %s, %s) RETURNING id",
@@ -340,15 +463,23 @@ def test_ricorrenza_una_e_una_sola_tra_fine_e_conteggio_tetti_e_revisione_corren
         singola = m.riga(c, rid, 1)
         ricorrente = m.riga(c, rid, 2, kind="ricorrente", requested_date=None)
         with pytest.raises(psycopg.errors.CheckViolation):  # la regola e solo di una riga ricorrente
-            c.execute("INSERT INTO recurrence_rule (tenant_id, request_line_id) VALUES (%s, %s)", (m.az.id, singola))
+            c.execute(
+                "INSERT INTO recurrence_rule (tenant_id, request_line_id) VALUES (%s, %s)", (m.az.id, singola)
+            )
         c.rollback()
     with come(app_dsn, m.az.id) as c:
         rid = m.richiesta(c)
         ricorrente = m.riga(c, rid, 1, kind="ricorrente", requested_date=None)
-        regola: Any = c.execute("INSERT INTO recurrence_rule (tenant_id, request_line_id) VALUES (%s, %s) RETURNING id", (m.az.id, ricorrente)).fetchone()[0]
+        regola: Any = c.execute(
+            "INSERT INTO recurrence_rule (tenant_id, request_line_id) VALUES (%s, %s) RETURNING id",
+            (m.az.id, ricorrente),
+        ).fetchone()[0]  # type: ignore[index]
         c.commit()
         with pytest.raises(psycopg.errors.UniqueViolation):  # al piu una regola per riga
-            c.execute("INSERT INTO recurrence_rule (tenant_id, request_line_id) VALUES (%s, %s)", (m.az.id, ricorrente))
+            c.execute(
+                "INSERT INTO recurrence_rule (tenant_id, request_line_id) VALUES (%s, %s)",
+                (m.az.id, ricorrente),
+            )
         c.rollback()
         c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
         cattivi: list[dict[str, Any]] = [
@@ -374,17 +505,24 @@ def test_ricorrenza_una_e_una_sola_tra_fine_e_conteggio_tetti_e_revisione_corren
         c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
         # positivi ai limiti: 366 giorni esatti, 200 occorrenze, tutti i giorni
         v1 = revisione(c, regola, 1, weekdays=[1, 2, 3, 4, 5, 6, 7], end_date="2031-06-03")
-        c.execute("UPDATE recurrence_rule SET current_revision_id = %s WHERE id = %s", (v1, regola))  # stessa transazione: ok
+        c.execute(
+            "UPDATE recurrence_rule SET current_revision_id = %s WHERE id = %s", (v1, regola)
+        )  # stessa transazione: ok
         assert c.execute("SELECT version FROM recurrence_rule WHERE id = %s", (regola,)).fetchone() == (2,)
         c.commit()
-        with pytest.raises(psycopg.errors.CheckViolation):  # una revisione di una transazione precedente non diventa corrente
+        with pytest.raises(
+            psycopg.errors.CheckViolation
+        ):  # una revisione di una transazione precedente non diventa corrente
             c.execute("UPDATE recurrence_rule SET current_revision_id = %s WHERE id = %s", (v1, regola))
             c.execute("UPDATE recurrence_rule SET current_revision_id = NULL WHERE id = %s", (regola,))
             c.execute("UPDATE recurrence_rule SET current_revision_id = %s WHERE id = %s", (v1, regola))
     with come(app_dsn, m.az.id) as c:
         rid = m.richiesta(c)
         r2 = m.riga(c, rid, 1, kind="ricorrente", requested_date=None)
-        regola2: Any = c.execute("INSERT INTO recurrence_rule (tenant_id, request_line_id) VALUES (%s, %s) RETURNING id", (m.az.id, r2)).fetchone()[0]
+        regola2: Any = c.execute(
+            "INSERT INTO recurrence_rule (tenant_id, request_line_id) VALUES (%s, %s) RETURNING id",
+            (m.az.id, r2),
+        ).fetchone()[0]  # type: ignore[index]
         v200 = revisione(c, regola2, 1, end_date=None, occurrence_count=200)
         with pytest.raises(psycopg.errors.IntegrityError):  # la revisione corrente e della stessa regola
             c.execute("UPDATE recurrence_rule SET current_revision_id = %s WHERE id = %s", (v1, regola2))
@@ -392,7 +530,9 @@ def test_ricorrenza_una_e_una_sola_tra_fine_e_conteggio_tetti_e_revisione_corren
         assert v200 is not None
 
 
-def test_occorrenza_chiave_stabile_unique_solo_per_richieste_da_pianificare_e_posti(schema: str, app_dsn: str, m: Mondo) -> None:
+def test_occorrenza_chiave_stabile_unique_solo_per_richieste_da_pianificare_e_posti(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
     with come(app_dsn, m.az.id) as c:
         rid = m.richiesta(c)
         riga = m.riga(c, rid)
@@ -429,14 +569,35 @@ def test_occorrenza_chiave_stabile_unique_solo_per_richieste_da_pianificare_e_po
         c.rollback()
         c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
         # posti e dotazioni
-        s1: Any = c.execute("INSERT INTO occurrence_role_slot (tenant_id, occurrence_id, slot_no, qualification_id, origin) VALUES (%s, %s, 1, %s, 'catalogo') RETURNING id", (m.az.id, occ, m.qual)).fetchone()[0]
-        c.execute("INSERT INTO occurrence_equipment_requirement (tenant_id, occurrence_id, equipment_type_id, role_slot_id, origin) VALUES (%s, %s, %s, %s, 'aggiuntivo')", (m.az.id, occ, m.tipo, s1))
-        c.execute("INSERT INTO occurrence_equipment_requirement (tenant_id, occurrence_id, equipment_type_id, role_slot_id, origin) VALUES (%s, %s, %s, NULL, 'catalogo')", (m.az.id, occ, m.tipo))
+        s1: Any = c.execute(
+            "INSERT INTO occurrence_role_slot (tenant_id, occurrence_id, slot_no, qualification_id, origin) VALUES (%s, %s, 1, %s, 'catalogo') RETURNING id",
+            (m.az.id, occ, m.qual),
+        ).fetchone()[0]  # type: ignore[index]
+        c.execute(
+            "INSERT INTO occurrence_equipment_requirement (tenant_id, occurrence_id, equipment_type_id, role_slot_id, origin) VALUES (%s, %s, %s, %s, 'aggiuntivo')",
+            (m.az.id, occ, m.tipo, s1),
+        )
+        c.execute(
+            "INSERT INTO occurrence_equipment_requirement (tenant_id, occurrence_id, equipment_type_id, role_slot_id, origin) VALUES (%s, %s, %s, NULL, 'catalogo')",
+            (m.az.id, occ, m.tipo),
+        )
         c.commit()
         for sql, args, errore in (
-            ("INSERT INTO occurrence_role_slot (tenant_id, occurrence_id, slot_no, qualification_id, origin) VALUES (%s, %s, 1, %s, 'catalogo')", (m.az.id, occ, m.qual), psycopg.errors.UniqueViolation),
-            ("INSERT INTO occurrence_role_slot (tenant_id, occurrence_id, slot_no, qualification_id, origin) VALUES (%s, %s, 2, %s, 'extra')", (m.az.id, occ, m.qual), psycopg.errors.CheckViolation),
-            ("INSERT INTO occurrence_equipment_requirement (tenant_id, occurrence_id, equipment_type_id, role_slot_id, origin) VALUES (%s, %s, %s, NULL, 'catalogo')", (m.az.id, occ, m.tipo), psycopg.errors.UniqueViolation),
+            (
+                "INSERT INTO occurrence_role_slot (tenant_id, occurrence_id, slot_no, qualification_id, origin) VALUES (%s, %s, 1, %s, 'catalogo')",
+                (m.az.id, occ, m.qual),
+                psycopg.errors.UniqueViolation,
+            ),
+            (
+                "INSERT INTO occurrence_role_slot (tenant_id, occurrence_id, slot_no, qualification_id, origin) VALUES (%s, %s, 2, %s, 'extra')",
+                (m.az.id, occ, m.qual),
+                psycopg.errors.CheckViolation,
+            ),
+            (
+                "INSERT INTO occurrence_equipment_requirement (tenant_id, occurrence_id, equipment_type_id, role_slot_id, origin) VALUES (%s, %s, %s, NULL, 'catalogo')",
+                (m.az.id, occ, m.tipo),
+                psycopg.errors.UniqueViolation,
+            ),
         ):
             with pytest.raises(errore):
                 c.execute(sql, args)
@@ -445,19 +606,29 @@ def test_occorrenza_chiave_stabile_unique_solo_per_richieste_da_pianificare_e_po
         # un posto di un'altra occorrenza non si lega a questa (FK composta con l'occorrenza)
         altra = m.occorrenza(c, rid, riga, "s:2030-07-03")
         with pytest.raises(psycopg.errors.ForeignKeyViolation):
-            c.execute("INSERT INTO occurrence_equipment_requirement (tenant_id, occurrence_id, equipment_type_id, role_slot_id, origin) VALUES (%s, %s, %s, %s, 'aggiuntivo')", (m.az.id, altra, m.tipo, s1))
+            c.execute(
+                "INSERT INTO occurrence_equipment_requirement (tenant_id, occurrence_id, equipment_type_id, role_slot_id, origin) VALUES (%s, %s, %s, %s, 'aggiuntivo')",
+                (m.az.id, altra, m.tipo, s1),
+            )
         c.rollback()
         c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
-        with pytest.raises(psycopg.errors.InsufficientPrivilege):  # l'occorrenza non si modifica (nessuna conferma qui)
+        with pytest.raises(
+            psycopg.errors.InsufficientPrivilege
+        ):  # l'occorrenza non si modifica (nessuna conferma qui)
             c.execute("UPDATE occurrence SET planning_state = 'da_pianificare' WHERE id = %s", (occ,))
         c.rollback()
         c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
     with come(schema, m.az.id) as c:  # il proprietario: solo `da_pianificare` fino alla conferma
         with pytest.raises(psycopg.errors.CheckViolation):
-            c.execute("INSERT INTO occurrence (tenant_id, site_id, request_id, request_line_id, occurrence_key, intended_date, window_start, window_end, planning_state) VALUES (%s, %s, %s, %s, 's:2030-07-04', '2030-07-04', '2030-07-04T06:00Z', '2030-07-04T10:00Z', 'confermata')", (m.az.id, m.az.s1, rid, riga))
+            c.execute(
+                "INSERT INTO occurrence (tenant_id, site_id, request_id, request_line_id, occurrence_key, intended_date, window_start, window_end, planning_state) VALUES (%s, %s, %s, %s, 's:2030-07-04', '2030-07-04', '2030-07-04T06:00Z', '2030-07-04T10:00Z', 'confermata')",
+                (m.az.id, m.az.s1, rid, riga),
+            )
 
 
-def test_ricevuta_idempotente_chiave_unica_fk_differita_e_forma_dell_impronta(schema: str, app_dsn: str, m: Mondo) -> None:
+def test_ricevuta_idempotente_chiave_unica_fk_differita_e_forma_dell_impronta(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
     k = uuid.uuid4()
     h = "a" * 64
     with come(app_dsn, m.az.id) as c:
@@ -513,7 +684,10 @@ def test_ricevuta_idempotente_chiave_unica_fk_differita_e_forma_dell_impronta(sc
             (nuovo, m.az.id, m.az.s1, m.paz, m.ua),
         )
         c.commit()
-    with come(app_dsn, m.az.id) as c, pytest.raises(psycopg.errors.ForeignKeyViolation):  # la sede della ricevuta e quella della richiesta
+    with (
+        come(app_dsn, m.az.id) as c,
+        pytest.raises(psycopg.errors.ForeignKeyViolation),
+    ):  # la sede della ricevuta e quella della richiesta
         rid = m.richiesta(c)
         c.execute(
             "INSERT INTO request_command_receipt (tenant_id, account_id, operation, idempotency_key, body_hash, site_id, request_id) VALUES (%s, %s, 'richiesta_crea', %s, %s, %s, %s)",
@@ -534,7 +708,9 @@ def test_storico_operativo_ammette_richiesta_e_resta_un_elenco_chiuso(app_dsn: s
         c.execute(sql, (m.az.id, m.az.s1, "ordine", uuid.uuid4(), m.ua))
 
 
-def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: str, app_dsn: str, m: Mondo) -> None:
+def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
     with come(app_dsn, m.az.id) as c:
         rid = m.richiesta(c)
         c.commit()
@@ -565,7 +741,11 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
             "request_senza_cancellazione",
         ):  # fmt: skip
             assert c.execute("SELECT 1 FROM pg_proc WHERE proname = %s", (funzione,)).fetchone() is None
-        definizione = c.execute("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'operational_history_event_aggregate_type_check'").fetchone()
-        assert definizione is not None and "'richiesta'" not in definizione[0] and "'paziente'" in definizione[0]  # elenco ripristinato
+        definizione = c.execute(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'operational_history_event_aggregate_type_check'"
+        ).fetchone()
+        assert (
+            definizione is not None and "'richiesta'" not in definizione[0] and "'paziente'" in definizione[0]
+        )  # elenco ripristinato
     migrate.run(schema, "upgrade", "head")
     assert versione(schema) == VERSIONE_TESTA

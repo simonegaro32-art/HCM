@@ -17,6 +17,7 @@ Nessun accesso a database, rete o orologio: funzioni deterministiche, provate co
   non si tocca.
 """
 
+# ruff: noqa: E501 (testo lungo)
 from __future__ import annotations
 
 import uuid
@@ -79,7 +80,8 @@ def genera_date(
             raise RicorrenzaRifiutata("arco_troppo_lungo")
         limite = fine
     else:
-        assert conteggio is not None
+        if conteggio is None:  # irraggiungibile: `(fine is None) != (conteggio is None)` sopra
+            raise RicorrenzaRifiutata("fine_o_conteggio")
         if conteggio < 1:
             raise RicorrenzaRifiutata("conteggio_non_valido")
         if conteggio > MAX_OCCORRENZE:

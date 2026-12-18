@@ -116,18 +116,45 @@ def mondo(amb: Amb, az: Azienda, sede: uuid.UUID | None = None) -> SimpleNamespa
     kit = inserisci_voce(amb.owner, az.id, "equipment_type", "KIT")
     lett = inserisci_voce(amb.owner, az.id, "equipment_type", "LET")
     svc, rev = inserisci_prestazione(
-        amb.owner, az.id, d, "P1", ruoli=((inf, 2), (oss, 1)), dotazioni=((kit, None), (lett, inf)), durata=1800
+        amb.owner,
+        az.id,
+        d,
+        "P1",
+        ruoli=((inf, 2), (oss, 1)),
+        dotazioni=((kit, None), (lett, inf)),
+        durata=1800,
     )
     svc2, _ = inserisci_prestazione(amb.owner, az.id, d, "P2", ruoli=((oss, 1),), durata=3600)
     paz = inserisci_paziente(amb.owner, az.id, sede, d, "Ada", "Fittizi")
     return SimpleNamespace(
-        az=az, sede=sede, d=d, h=h, inf=inf, oss=oss, med=med, kit=kit, lett=lett, svc=svc, rev=rev, svc2=svc2, paz=paz
+        az=az,
+        sede=sede,
+        d=d,
+        h=h,
+        inf=inf,
+        oss=oss,
+        med=med,
+        kit=kit,
+        lett=lett,
+        svc=svc,
+        rev=rev,
+        svc2=svc2,
+        paz=paz,
     )
 
 
-def invia(amb: Amb, m: SimpleNamespace, *righe: dict[str, Any], key: dict[str, str] | None = None, h: dict[str, str] | None = None, **extra: Any) -> Any:
+def invia(
+    amb: Amb,
+    m: SimpleNamespace,
+    *righe: dict[str, Any],
+    key: dict[str, str] | None = None,
+    h: dict[str, str] | None = None,
+    **extra: Any,
+) -> Any:
     return amb.client.post(
-        amb.s(m.az, m.sede, "requests"), headers={**(h or m.h), **(key or chiave())}, json=corpo(m.paz, *righe, **extra)
+        amb.s(m.az, m.sede, "requests"),
+        headers={**(h or m.h), **(key or chiave())},
+        json=corpo(m.paz, *righe, **extra),
     )
 
 
@@ -158,7 +185,14 @@ def hash_tabelle(amb: Amb, az: Azienda, *tabelle: str) -> list[Any]:
     ]
 
 
-CATALOGO = ("service_catalog", "service_revision", "service_role_requirement", "service_equipment_requirement", "qualification", "equipment_type")
+CATALOGO = (
+    "service_catalog",
+    "service_revision",
+    "service_role_requirement",
+    "service_equipment_requirement",
+    "qualification",
+    "equipment_type",
+)
 
 
 def utc(testo: str) -> datetime:
@@ -180,7 +214,9 @@ def test_tv_req_006_la_sede_e_solo_quella_del_percorso(amb: Amb, az: Azienda, ap
     )
     assert r.status_code == 422
     r = amb.client.post(
-        amb.s(az, az.s1, "requests") + f"?site_id={az.s2}", headers={**m.h, **chiave()}, json=corpo(m.paz, riga(m.svc))
+        amb.s(az, az.s1, "requests") + f"?site_id={az.s2}",
+        headers={**m.h, **chiave()},
+        json=corpo(m.paz, riga(m.svc)),
     )
     assert r.status_code == 201
     assert {x[0] for x in amb.righe(az, "SELECT site_id FROM service_request")} == {az.s1}
@@ -190,7 +226,9 @@ def test_tv_req_006_la_sede_e_solo_quella_del_percorso(amb: Amb, az: Azienda, ap
     )
     assert r.status_code == 422
     # nessuna rotta senza sede, nessun inserimento senza sede nel database (NOT NULL e FK composta)
-    assert amb.client.post(amb.t(az, "requests"), headers={**m.h, **chiave()}, json=corpo(m.paz, riga(m.svc))).status_code in (404, 405)
+    assert amb.client.post(
+        amb.t(az, "requests"), headers={**m.h, **chiave()}, json=corpo(m.paz, riga(m.svc))
+    ).status_code in (404, 405)
     with psycopg.connect(app_dsn) as c:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
         with pytest.raises(psycopg.errors.NotNullViolation):
@@ -199,7 +237,9 @@ def test_tv_req_006_la_sede_e_solo_quella_del_percorso(amb: Amb, az: Azienda, ap
                 (az.id, m.paz, m.d),
             )
     # una sede non nel contesto della sessione: 409; fuori ambito: 404 (guardia di sede)
-    r = amb.client.post(amb.s(az, az.s2, "requests"), headers={**m.h, **chiave()}, json=corpo(m.paz, riga(m.svc)))
+    r = amb.client.post(
+        amb.s(az, az.s2, "requests"), headers={**m.h, **chiave()}, json=corpo(m.paz, riga(m.svc))
+    )
     assert r.status_code == 409
     assert {x[0] for x in amb.righe(az, "SELECT site_id FROM service_request")} == {az.s1}
 
@@ -207,7 +247,9 @@ def test_tv_req_006_la_sede_e_solo_quella_del_percorso(amb: Amb, az: Azienda, ap
 # --- TV-REQ-003: singola e ricorrente, nessuna occorrenza confermata ------------------------------------
 
 
-def test_tv_req_003_singola_e_ricorrente_occorrenze_solo_dopo_il_passaggio_e_nessuna_confermata(amb: Amb, az: Azienda) -> None:
+def test_tv_req_003_singola_e_ricorrente_occorrenze_solo_dopo_il_passaggio_e_nessuna_confermata(
+    amb: Amb, az: Azienda
+) -> None:
     m = mondo(amb, az)
     singola = richiesta(amb, m, riga(m.svc))
     ricorrente = richiesta(
@@ -220,14 +262,25 @@ def test_tv_req_003_singola_e_ricorrente_occorrenze_solo_dopo_il_passaggio_e_nes
         ),
     )
     assert singola["state"] == ricorrente["state"] == "bozza"
-    assert occorrenze(amb, m, singola["id"]) == [] and occorrenze(amb, m, ricorrente["id"]) == []  # la bozza non genera
+    assert (
+        occorrenze(amb, m, singola["id"]) == [] and occorrenze(amb, m, ricorrente["id"]) == []
+    )  # la bozza non genera
     assert amb.righe(az, "SELECT count(*) FROM occurrence") == [(0,)]
     p1 = pianifica(amb, m, singola)
     p2 = pianifica(amb, m, ricorrente)
-    assert p1.status_code == p2.status_code == 200 and p1.json()["state"] == "da_pianificare" and p1.json()["version"] == 2
+    assert (
+        p1.status_code == p2.status_code == 200
+        and p1.json()["state"] == "da_pianificare"
+        and p1.json()["version"] == 2
+    )
     o1, o2 = occorrenze(amb, m, singola["id"]), occorrenze(amb, m, ricorrente["id"])
     assert [o["occurrence_key"] for o in o1] == ["s:2030-06-03"]
-    assert [o["occurrence_key"] for o in o2] == ["r1:2030-06-03", "r1:2030-06-05", "r1:2030-06-10", "r1:2030-06-12"]
+    assert [o["occurrence_key"] for o in o2] == [
+        "r1:2030-06-03",
+        "r1:2030-06-05",
+        "r1:2030-06-10",
+        "r1:2030-06-12",
+    ]
     assert {o["planning_state"] for o in o1 + o2} == {"da_pianificare"}  # nessuna confermata
     assert utc(o1[0]["window_start"]) == datetime(2030, 6, 3, 6, tzinfo=UTC)  # 08:00 CEST
     assert utc(o1[0]["window_end"]) == datetime(2030, 6, 3, 10, tzinfo=UTC)
@@ -244,45 +297,101 @@ def test_ricorrenza_per_conteggio_e_ora_legale_fine_marzo_e_ottobre(amb: Amb, az
     m = mondo(amb, az)
     # domeniche 24 e 31 marzo e 7 aprile 2030: il 31 marzo si passa all'ora legale (UTC cambia, l'ora locale no)
     rich = richiesta(
-        amb, m, riga(m.svc, requested_date=None, recurrence={"weekdays": [7], "start_date": "2030-03-24", "occurrence_count": 3})
+        amb,
+        m,
+        riga(
+            m.svc,
+            requested_date=None,
+            recurrence={"weekdays": [7], "start_date": "2030-03-24", "occurrence_count": 3},
+        ),
     )
     assert pianifica(amb, m, rich).status_code == 200
     inizi = [utc(o["window_start"]).hour for o in occorrenze(amb, m, rich["id"])]
     assert inizi == [7, 6, 6]  # 08:00 locale = 07:00 UTC (CET) poi 06:00 UTC (CEST)
     # fine ottobre: domeniche 20, 27 ottobre e 3 novembre
     rich = richiesta(
-        amb, m, riga(m.svc, requested_date=None, recurrence={"weekdays": [7], "start_date": "2030-10-20", "occurrence_count": 3})
+        amb,
+        m,
+        riga(
+            m.svc,
+            requested_date=None,
+            recurrence={"weekdays": [7], "start_date": "2030-10-20", "occurrence_count": 3},
+        ),
     )
     assert pianifica(amb, m, rich).status_code == 200
     assert [utc(o["window_start"]).hour for o in occorrenze(amb, m, rich["id"])] == [6, 7, 7]
     # 02:30 del 27 ottobre e ambiguo (due volte): la prima (CEST), una sola occorrenza
-    amb_ = richiesta(amb, m, riga(m.svc, requested_date="2030-10-27", window={"start": "02:30", "end": "03:30", "mode": "inizio"}))
+    amb_ = richiesta(
+        amb,
+        m,
+        riga(m.svc, requested_date="2030-10-27", window={"start": "02:30", "end": "03:30", "mode": "inizio"}),
+    )
     assert pianifica(amb, m, amb_).status_code == 200
     assert utc(occorrenze(amb, m, amb_["id"])[0]["window_start"]) == datetime(2030, 10, 27, 0, 30, tzinfo=UTC)
     # mezzanotte: 18:00-24:00 finisce alla mezzanotte locale del giorno dopo
-    sera = richiesta(amb, m, riga(m.svc, requested_date="2030-06-03", window={"start": "18:00", "end": "24:00", "mode": "servizio"}))
+    sera = richiesta(
+        amb,
+        m,
+        riga(
+            m.svc, requested_date="2030-06-03", window={"start": "18:00", "end": "24:00", "mode": "servizio"}
+        ),
+    )
     assert pianifica(amb, m, sera).status_code == 200
     assert utc(occorrenze(amb, m, sera["id"])[0]["window_end"]) == datetime(2030, 6, 3, 22, tzinfo=UTC)
 
 
-def test_finestra_inesistente_per_l_ora_legale_rifiutata_con_le_date_e_nulla_e_scritto(amb: Amb, az: Azienda) -> None:
+def test_finestra_inesistente_per_l_ora_legale_rifiutata_con_le_date_e_nulla_e_scritto(
+    amb: Amb, az: Azienda
+) -> None:
     m = mondo(amb, az)
-    r = invia(amb, m, riga(m.svc, requested_date="2030-03-31", window={"start": "02:00", "end": "04:00", "mode": "inizio"}))
+    r = invia(
+        amb,
+        m,
+        riga(m.svc, requested_date="2030-03-31", window={"start": "02:00", "end": "04:00", "mode": "inizio"}),
+    )
     assert r.status_code == 422, r.text
-    assert r.json()["field_errors"][0]["code"] == "finestra_inesistente" and r.json()["dates"] == ["2030-03-31"]
+    assert r.json()["field_errors"][0]["code"] == "finestra_inesistente" and r.json()["dates"] == [
+        "2030-03-31"
+    ]
     # giornata di 23 ore: la prestazione di 2 ore con finestra `servizio` 01:00-04:00 (nominali 3, reali 2) ci sta, di 3 no
-    r = invia(amb, m, riga(m.svc, requested_date="2030-03-31", authorized_duration_s=3 * 3600, window={"start": "01:00", "end": "04:00", "mode": "servizio"}))
-    assert r.status_code == 422 and r.json()["field_errors"][0]["code"] == "finestra_troppo_corta" and r.json()["dates"] == ["2030-03-31"]
+    r = invia(
+        amb,
+        m,
+        riga(
+            m.svc,
+            requested_date="2030-03-31",
+            authorized_duration_s=3 * 3600,
+            window={"start": "01:00", "end": "04:00", "mode": "servizio"},
+        ),
+    )
+    assert (
+        r.status_code == 422
+        and r.json()["field_errors"][0]["code"] == "finestra_troppo_corta"
+        and r.json()["dates"] == ["2030-03-31"]
+    )
     assert amb.righe(az, "SELECT count(*) FROM service_request") == [(0,)]
     # controllo positivo: il giorno prima la stessa finestra e valida
-    ok = invia(amb, m, riga(m.svc, requested_date="2030-03-30", authorized_duration_s=3 * 3600, window={"start": "01:00", "end": "04:00", "mode": "servizio"}))
+    ok = invia(
+        amb,
+        m,
+        riga(
+            m.svc,
+            requested_date="2030-03-30",
+            authorized_duration_s=3 * 3600,
+            window={"start": "01:00", "end": "04:00", "mode": "servizio"},
+        ),
+    )
     assert ok.status_code == 201
     # una ricorrenza con UNA data impossibile e rifiutata intera, con la data
     r = invia(
         amb,
         m,
-        riga(m.svc, requested_date=None, recurrence={"weekdays": [7], "start_date": "2030-03-24", "occurrence_count": 3},
-             window={"start": "02:00", "end": "04:00", "mode": "inizio"}),
+        riga(
+            m.svc,
+            requested_date=None,
+            recurrence={"weekdays": [7], "start_date": "2030-03-24", "occurrence_count": 3},
+            window={"start": "02:00", "end": "04:00", "mode": "inizio"},
+        ),
     )
     assert r.status_code == 422 and r.json()["dates"] == ["2030-03-31"]
 
@@ -294,10 +403,19 @@ def test_tetti_366_giorni_e_200_occorrenze_con_rifiuto_mai_troncamento(amb: Amb,
         return invia(amb, m, riga(m.svc, requested_date=None, recurrence=campi))
 
     tutti = [1, 2, 3, 4, 5, 6, 7]
-    casi = [
-        ({"weekdays": [1], "start_date": "2030-01-01", "end_date": "2031-01-02"}, "arco_troppo_lungo"),  # 367 giorni
-        ({"weekdays": tutti, "start_date": "2030-01-01", "end_date": "2030-12-31"}, "troppe_occorrenze"),  # 365 date
-        ({"weekdays": [1], "start_date": "2030-01-01", "occurrence_count": 100}, "arco_troppo_lungo"),  # 700 giorni
+    casi: list[tuple[dict[str, Any], str]] = [
+        (
+            {"weekdays": [1], "start_date": "2030-01-01", "end_date": "2031-01-02"},
+            "arco_troppo_lungo",
+        ),  # 367 giorni
+        (
+            {"weekdays": tutti, "start_date": "2030-01-01", "end_date": "2030-12-31"},
+            "troppe_occorrenze",
+        ),  # 365 date
+        (
+            {"weekdays": [1], "start_date": "2030-01-01", "occurrence_count": 100},
+            "arco_troppo_lungo",
+        ),  # 700 giorni
         ({"weekdays": [1], "start_date": "2030-06-03", "end_date": "2030-06-01"}, "fine_prima_dell_inizio"),
         ({"weekdays": [2], "start_date": "2030-06-03", "end_date": "2030-06-03"}, "nessuna_occorrenza"),
     ]
@@ -308,7 +426,12 @@ def test_tetti_366_giorni_e_200_occorrenze_con_rifiuto_mai_troncamento(amb: Amb,
     for cattivo in (
         {"weekdays": tutti, "start_date": "2030-01-01", "occurrence_count": 201},  # oltre 200 (contratto)
         {"weekdays": [1], "start_date": "2030-06-03"},  # ne fine ne conteggio
-        {"weekdays": [1], "start_date": "2030-06-03", "end_date": "2030-07-01", "occurrence_count": 3},  # entrambi
+        {
+            "weekdays": [1],
+            "start_date": "2030-06-03",
+            "end_date": "2030-07-01",
+            "occurrence_count": 3,
+        },  # entrambi
         {"weekdays": [0], "start_date": "2030-06-03", "occurrence_count": 3},
         {"weekdays": [1, 1], "start_date": "2030-06-03", "occurrence_count": 3},
         {"weekdays": [], "start_date": "2030-06-03", "occurrence_count": 3},
@@ -324,19 +447,43 @@ def test_tetti_366_giorni_e_200_occorrenze_con_rifiuto_mai_troncamento(amb: Amb,
     assert r366.status_code == 201
 
 
-def test_generazione_concorrente_un_solo_vincitore_e_nessuna_occorrenza_duplicata(amb: Amb, az: Azienda, app_dsn: str) -> None:
+def test_generazione_concorrente_un_solo_vincitore_e_nessuna_occorrenza_duplicata(
+    amb: Amb, az: Azienda, app_dsn: str
+) -> None:
     m = mondo(amb, az)
-    rich = richiesta(amb, m, riga(m.svc, requested_date=None, recurrence={"weekdays": [1, 2, 3, 4, 5], "start_date": "2030-06-03", "occurrence_count": 20}))
+    rich = richiesta(
+        amb,
+        m,
+        riga(
+            m.svc,
+            requested_date=None,
+            recurrence={"weekdays": [1, 2, 3, 4, 5], "start_date": "2030-06-03", "occurrence_count": 20},
+        ),
+    )
     url = amb.s(az, az.s1, "requests", rich["id"])
     with ThreadPoolExecutor(max_workers=4) as pool:
-        esiti = list(pool.map(lambda _: amb.client.patch(url, headers={**m.h, **se(1)}, json={"state": "da_pianificare"}), range(4)))
+        esiti = list(
+            pool.map(
+                lambda _: amb.client.patch(url, headers={**m.h, **se(1)}, json={"state": "da_pianificare"}),
+                range(4),
+            )
+        )
     assert sorted(r.status_code for r in esiti) == [200, 412, 412, 412], [r.text for r in esiti]
     assert amb.righe(az, "SELECT count(*), count(DISTINCT occurrence_key) FROM occurrence") == [(20, 20)]
     # seconda barriera: la chiave stabile e UNIQUE per riga, anche col ruolo applicativo
     with psycopg.connect(app_dsn) as c:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
         riga_id = c.execute("SELECT id FROM request_line").fetchone()[0]  # type: ignore[index]
-        base = (az.id, az.s1, rich["id"], riga_id, "r1:2030-06-03", "2030-06-03", "2030-06-03T06:00Z", "2030-06-03T10:00Z")
+        base = (
+            az.id,
+            az.s1,
+            rich["id"],
+            riga_id,
+            "r1:2030-06-03",
+            "2030-06-03",
+            "2030-06-03T06:00Z",
+            "2030-06-03T10:00Z",
+        )
         with pytest.raises(psycopg.errors.UniqueViolation):
             c.execute(
                 "INSERT INTO occurrence (tenant_id, site_id, request_id, request_line_id, occurrence_key, intended_date, window_start, window_end) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
@@ -349,10 +496,20 @@ def test_patch_if_match_428_412_nessun_effetto_se_uguale_e_scadenza(amb: Amb, az
     rich = richiesta(amb, m, riga(m.svc))
     url = amb.s(az, az.s1, "requests", rich["id"])
     assert amb.client.patch(url, headers=m.h, json={"priority": "urgente"}).status_code == 428
-    assert amb.client.patch(url, headers={**m.h, "If-Match": "abc"}, json={"priority": "urgente"}).status_code == 428
+    assert (
+        amb.client.patch(url, headers={**m.h, "If-Match": "abc"}, json={"priority": "urgente"}).status_code
+        == 428
+    )
     assert amb.client.patch(url, headers={**m.h, **se(7)}, json={"priority": "urgente"}).status_code == 412
     assert amb.client.get(url, headers=m.h).json()["priority"] == "ordinaria"  # nulla e cambiato
-    for vuoto in ({}, {"priority": None}, {"state": None}, {"state": "bozza"}, {"state": "annullata"}, {"site_id": str(az.s2)}):
+    for vuoto in (
+        {},
+        {"priority": None},
+        {"state": None},
+        {"state": "bozza"},
+        {"state": "annullata"},
+        {"site_id": str(az.s2)},
+    ):
         assert amb.client.patch(url, headers={**m.h, **se(1)}, json=vuoto).status_code == 422, vuoto
     # un PATCH senza modifiche effettive non scrive: nessuna versione nuova, nessun evento
     prima = amb.righe(az, "SELECT count(*) FROM request_event")
@@ -363,7 +520,11 @@ def test_patch_if_match_428_412_nessun_effetto_se_uguale_e_scadenza(amb: Amb, az
     for cattiva in ("2029-01-01T00:00:00Z", "2031-01-01T00:00:00"):
         assert amb.client.patch(url, headers={**m.h, **se(1)}, json={"deadline": cattiva}).status_code == 422
     r = amb.client.patch(url, headers={**m.h, **se(1)}, json={"deadline": "2030-07-01T10:00:00+02:00"})
-    assert r.status_code == 200 and r.json()["version"] == 2 and utc(r.json()["deadline"]) == datetime(2030, 7, 1, 8, tzinfo=UTC)
+    assert (
+        r.status_code == 200
+        and r.json()["version"] == 2
+        and utc(r.json()["deadline"]) == datetime(2030, 7, 1, 8, tzinfo=UTC)
+    )
     r = amb.client.patch(url, headers={**m.h, **se(2)}, json={"deadline": None})
     assert r.status_code == 200 and r.json()["deadline"] is None and r.json()["version"] == 3
     # `da_pianificare` e a senso unico: ripetere il passaggio non rigenera nulla e non cambia la versione
@@ -380,14 +541,24 @@ def test_patch_if_match_428_412_nessun_effetto_se_uguale_e_scadenza(amb: Amb, az
 # --- TV/GX-REQ-008: richiesta multiprestazione (parte dati) ---------------------------------------------
 
 
-def test_tv_gx_req_008_due_prestazioni_a_frequenza_diversa_in_una_sola_richiesta(amb: Amb, az: Azienda) -> None:
+def test_tv_gx_req_008_due_prestazioni_a_frequenza_diversa_in_una_sola_richiesta(
+    amb: Amb, az: Azienda
+) -> None:
     m = mondo(amb, az)
     rich = richiesta(
         amb,
         m,
-        riga(m.svc, requested_date=None, recurrence={"weekdays": [1], "start_date": "2030-06-03", "end_date": "2030-06-30"}),  # 4 lunedi
-        riga(m.svc2, requested_date=None, recurrence={"weekdays": [2, 4], "start_date": "2030-06-03", "end_date": "2030-06-16"},
-             window={"start": "14:00", "end": "17:00", "mode": "servizio"}),  # 4 date
+        riga(
+            m.svc,
+            requested_date=None,
+            recurrence={"weekdays": [1], "start_date": "2030-06-03", "end_date": "2030-06-30"},
+        ),  # 4 lunedi
+        riga(
+            m.svc2,
+            requested_date=None,
+            recurrence={"weekdays": [2, 4], "start_date": "2030-06-03", "end_date": "2030-06-16"},
+            window={"start": "14:00", "end": "17:00", "mode": "servizio"},
+        ),  # 4 date
         riga(m.svc2, requested_date="2030-06-20"),  # una singola
     )
     assert rich["lines_count"] == 3 and [x["line_no"] for x in rich["lines"]] == [1, 2, 3]
@@ -400,8 +571,8 @@ def test_tv_gx_req_008_due_prestazioni_a_frequenza_diversa_in_una_sola_richiesta
     d = amb.client.get(amb.s(az, az.s1, "requests", rich["id"]), headers=m.h).json()
     assert [x["authorized_duration_s"] for x in d["lines"]] == [1800, 3600, 3600]
     assert d["lines"][1]["window"] == {"start": "14:00", "end": "17:00", "mode": "servizio"}
-    assert [len(o["role_slots"]) for o in occ if o["line_no"] == 1][0] == 3
-    assert [len(o["role_slots"]) for o in occ if o["line_no"] == 2][0] == 1
+    assert next(len(o["role_slots"]) for o in occ if o["line_no"] == 1) == 3
+    assert next(len(o["role_slots"]) for o in occ if o["line_no"] == 2) == 1
     # il contratto non ha stato di fattibilita aggregato: nessuna dimensione per la richiesta intera
     assert "feasibility_state" not in d and "confirmation_state" not in d
     # nessun legame fra le righe: le occorrenze di una riga non hanno la regola dell'altra
@@ -414,7 +585,9 @@ def test_tv_gx_req_008_due_prestazioni_a_frequenza_diversa_in_una_sola_richiesta
 # --- TV/GX-REQ-004: priorita ----------------------------------------------------------------------------
 
 
-def test_tv_gx_req_004_due_priorita_la_terza_e_rifiutata_anche_dal_database(amb: Amb, az: Azienda, app_dsn: str) -> None:
+def test_tv_gx_req_004_due_priorita_la_terza_e_rifiutata_anche_dal_database(
+    amb: Amb, az: Azienda, app_dsn: str
+) -> None:
     m = mondo(amb, az)
     ordinaria = richiesta(amb, m, riga(m.svc))
     urgente = richiesta(amb, m, riga(m.svc), priority="urgente")
@@ -438,7 +611,9 @@ def test_tv_gx_req_004_due_priorita_la_terza_e_rifiutata_anche_dal_database(amb:
 def test_gx_req_004_un_urgenza_non_tocca_le_occupazioni_confermate(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az)
     op = inserisci_operatore(amb.owner, az.id, az.s1, "URG01")
-    with psycopg.connect(amb.owner) as c:  # un'occupazione confermata (M05) nello stesso giorno della richiesta
+    with psycopg.connect(
+        amb.owner
+    ) as c:  # un'occupazione confermata (M05) nello stesso giorno della richiesta
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
         c.execute(
             "INSERT INTO operator_commitment (tenant_id, site_id, operator_id, occupied_range, created_by) "
@@ -449,7 +624,9 @@ def test_gx_req_004_un_urgenza_non_tocca_le_occupazioni_confermate(amb: Amb, az:
     assert prima[0] != ""  # controllo positivo: c'e un'occupazione da proteggere
     urgente = richiesta(amb, m, riga(m.svc), priority="urgente")
     assert pianifica(amb, m, urgente).status_code == 200
-    r = amb.client.patch(amb.s(az, az.s1, "requests", urgente["id"]), headers={**m.h, **se(2)}, json={"priority": "ordinaria"})
+    r = amb.client.patch(
+        amb.s(az, az.s1, "requests", urgente["id"]), headers={**m.h, **se(2)}, json={"priority": "ordinaria"}
+    )
     assert r.status_code == 200
     assert hash_tabelle(amb, az, "operator_commitment", "vehicle_commitment") == prima
     # nessuna scrittura del modulo sulle occupazioni: il ruolo applicativo non puo nemmeno modificarle
@@ -459,7 +636,9 @@ def test_gx_req_004_un_urgenza_non_tocca_le_occupazioni_confermate(amb: Amb, az:
 # --- TV-REQ-002 (parziale): extra per la singola visita, catalogo invariato -----------------------------
 
 
-def test_tv_req_002_extra_della_singola_visita_catalogo_e_altre_richieste_invariati(amb: Amb, az: Azienda) -> None:
+def test_tv_req_002_extra_della_singola_visita_catalogo_e_altre_richieste_invariati(
+    amb: Amb, az: Azienda
+) -> None:
     m = mondo(amb, az)
     altra_richiesta = richiesta(amb, m, riga(m.svc, requested_date="2030-06-04"))
     assert pianifica(amb, m, altra_richiesta).status_code == 200
@@ -468,14 +647,25 @@ def test_tv_req_002_extra_della_singola_visita_catalogo_e_altre_richieste_invari
     ex = richiesta(
         amb,
         m,
-        riga(m.svc, extra_roles=[{"qualification_id": str(m.med), "count": 1}], extra_equipment=[{"equipment_type_id": str(m.kit)}]),
+        riga(
+            m.svc,
+            extra_roles=[{"qualification_id": str(m.med), "count": 1}],
+            extra_equipment=[{"equipment_type_id": str(m.kit)}],
+        ),
     )
     assert pianifica(amb, m, ex).status_code == 200
     (o,) = occorrenze(amb, m, ex["id"])
-    assert [(p["slot_no"], p["origin"]) for p in o["role_slots"]] == [(1, "catalogo"), (2, "catalogo"), (3, "catalogo"), (4, "aggiuntivo")]
+    assert [(p["slot_no"], p["origin"]) for p in o["role_slots"]] == [
+        (1, "catalogo"),
+        (2, "catalogo"),
+        (3, "catalogo"),
+        (4, "aggiuntivo"),
+    ]
     assert o["role_slots"][3]["qualification_id"] == str(m.med)
     equip = sorted((e["equipment_type_id"], e["slot_no"], e["origin"]) for e in o["equipment"])
-    assert equip == sorted([(str(m.kit), None, "catalogo"), (str(m.lett), 1, "catalogo"), (str(m.kit), None, "aggiuntivo")])
+    assert equip == sorted(
+        [(str(m.kit), None, "catalogo"), (str(m.lett), 1, "catalogo"), (str(m.kit), None, "aggiuntivo")]
+    )
     # catalogo e altre richieste invariati (confronto con hash): l'extra e solo di questa visita
     assert hash_tabelle(amb, az, *CATALOGO) == catalogo_prima
     assert occorrenze(amb, m, altra_richiesta["id"]) == occ_altra_prima
@@ -507,7 +697,9 @@ def test_extra_con_qualifica_disattivata_o_prestazione_disattivata_rifiutati(amb
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
         c.execute("UPDATE qualification SET active = false WHERE id = %s", (m.med,))
     assert invia(amb, m, riga(m.svc, extra_roles=[{"qualification_id": str(m.med)}])).status_code == 422
-    assert invia(amb, m, riga(m.svc, extra_roles=[{"qualification_id": str(m.inf)}])).status_code == 201  # positivo
+    assert (
+        invia(amb, m, riga(m.svc, extra_roles=[{"qualification_id": str(m.inf)}])).status_code == 201
+    )  # positivo
     with psycopg.connect(amb.owner) as c:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
         c.execute("UPDATE service_catalog SET active = false WHERE id = %s", (m.svc2,))
@@ -517,14 +709,16 @@ def test_extra_con_qualifica_disattivata_o_prestazione_disattivata_rifiutati(amb
 # --- TV/GX-HUB-033: origine amministrativa --------------------------------------------------------------
 
 
-def test_tv_gx_hub_033_nessuna_rotta_dell_app_o_di_azienda_crea_richieste_e_l_operatore_e_403(amb: Amb, az: Azienda) -> None:
+def test_tv_gx_hub_033_nessuna_rotta_dell_app_o_di_azienda_crea_richieste_e_l_operatore_e_403(
+    amb: Amb, az: Azienda
+) -> None:
     m = mondo(amb, az)
-    app = amb.client.app
+    app: Any = amb.client.app
     percorsi = {
-        (r.path, metodo)  # type: ignore[attr-defined]
+        (r.path, metodo)
         for r in app.routes
-        if "request" in getattr(r, "path", "") and "transfer" not in r.path  # type: ignore[attr-defined]
-        for metodo in (r.methods or ())  # type: ignore[attr-defined]
+        if "request" in getattr(r, "path", "") and "transfer" not in r.path
+        for metodo in (r.methods or ())
     }
     base = "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests"
     assert percorsi == {
@@ -536,10 +730,16 @@ def test_tv_gx_hub_033_nessuna_rotta_dell_app_o_di_azienda_crea_richieste_e_l_op
         (base + "/{request_id}/duplicate-check", "POST"),
     }
     # nessuna rotta `/me/` (app, sessione) o di azienda che parli di richieste
-    assert not [r.path for r in app.routes if "/me" in getattr(r, "path", "") and "request" in r.path]  # type: ignore[attr-defined]
-    for tentativo in ("/api/v1/me/requests", "/api/v1/me/visits/requests", f"/api/v1/tenants/{az.id}/requests"):
+    assert not [r.path for r in app.routes if "/me" in getattr(r, "path", "") and "request" in r.path]
+    for tentativo in (
+        "/api/v1/me/requests",
+        "/api/v1/me/visits/requests",
+        f"/api/v1/tenants/{az.id}/requests",
+    ):
         for metodo in ("post", "put", "patch"):
-            r = getattr(amb.client, metodo)(tentativo, headers={**m.h, **chiave()}, json=corpo(m.paz, riga(m.svc)))
+            r = getattr(amb.client, metodo)(
+                tentativo, headers={**m.h, **chiave()}, json=corpo(m.paz, riga(m.svc))
+            )
             assert r.status_code in (404, 405), (tentativo, r.status_code)
     assert amb.righe(az, "SELECT count(*) FROM service_request") == [(0,)]
     # l'Operatore e negato (403) su tutte le rotte, con corpo valido e non valido, prima di ogni lettura
@@ -559,7 +759,11 @@ def test_tv_gx_hub_033_nessuna_rotta_dell_app_o_di_azienda_crea_richieste_e_l_op
         amb.client.post(f"{url}/{rid}/duplicate-check", headers=ho),
     ):
         assert r.status_code == 403, r.text
-    guardia = [e for e in amb.eventi(az, sedi.A_PREFISSO_GUARDIA + "richieste_")[prima:] if e[2] == "ruolo_non_consentito"]
+    guardia = [
+        e
+        for e in amb.eventi(az, sedi.A_PREFISSO_GUARDIA + "richieste_")[prima:]
+        if e[2] == "ruolo_non_consentito"
+    ]
     assert len(guardia) == 9 and {e[1] for e in guardia} == {"negato"}
     # controllo positivo: la Direzione dell'hub crea dopo la comunicazione (origine amministrativa)
     r = invia(amb, m, riga(m.svc))
@@ -570,19 +774,26 @@ def test_tv_gx_hub_033_nessuna_rotta_dell_app_o_di_azienda_crea_richieste_e_l_op
 # --- TV/GX-HUB-025: avviso duplicati e idempotenza tecnica -----------------------------------------------
 
 
-def test_tv_hub_025_due_prestazioni_identiche_avviso_non_bloccante_solo_id_e_date(amb: Amb, az: Azienda) -> None:
+def test_tv_hub_025_due_prestazioni_identiche_avviso_non_bloccante_solo_id_e_date(
+    amb: Amb, az: Azienda
+) -> None:
     m = mondo(amb, az)
     prima = richiesta(amb, m, riga(m.svc))
     seconda = richiesta(amb, m, riga(m.svc))  # NON bloccata: stessa prestazione, paziente e data
     assert amb.righe(az, "SELECT count(*) FROM service_request") == [(2,)]
     r = amb.client.post(amb.s(az, az.s1, "requests", seconda["id"], "duplicate-check"), headers=m.h)
     assert r.status_code == 200, r.text
-    assert r.json() == {"duplicates": [{"request_id": prima["id"], "line_no": 1, "date": "2030-06-03"}], "truncated": False}
+    assert r.json() == {
+        "duplicates": [{"request_id": prima["id"], "line_no": 1, "date": "2030-06-03"}],
+        "truncated": False,
+    }
     # altra data, altra prestazione, altro paziente: nessun avviso
     altra_data = richiesta(amb, m, riga(m.svc, requested_date="2030-06-04"))
     altra_prest = richiesta(amb, m, riga(m.svc2))
     p2 = inserisci_paziente(amb.owner, az.id, az.s1, m.d, "Bea", "Altrui")
-    altro_paz = amb.client.post(amb.s(az, az.s1, "requests"), headers={**m.h, **chiave()}, json=corpo(p2, riga(m.svc))).json()
+    altro_paz = amb.client.post(
+        amb.s(az, az.s1, "requests"), headers={**m.h, **chiave()}, json=corpo(p2, riga(m.svc))
+    ).json()
     for x in (altra_data, altra_prest, altro_paz):
         r = amb.client.post(amb.s(az, az.s1, "requests", x["id"], "duplicate-check"), headers=m.h)
         assert r.status_code == 200 and r.json() == {"duplicates": [], "truncated": False}
@@ -592,8 +803,13 @@ def test_tv_hub_025_due_prestazioni_identiche_avviso_non_bloccante_solo_id_e_dat
     d2, h2 = direzione(amb, az, az.s2)
     with psycopg.connect(amb.owner) as c:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
-        c.execute("INSERT INTO patient_site_access (tenant_id, patient_id, site_id, access_basis, granted_by) VALUES (%s, %s, %s, 'richiesta', %s)", (az.id, m.paz, az.s2, d2))
-    r = amb.client.post(amb.s(az, az.s2, "requests"), headers={**h2, **chiave()}, json=corpo(m.paz, riga(m.svc)))
+        c.execute(
+            "INSERT INTO patient_site_access (tenant_id, patient_id, site_id, access_basis, granted_by) VALUES (%s, %s, %s, 'richiesta', %s)",
+            (az.id, m.paz, az.s2, d2),
+        )
+    r = amb.client.post(
+        amb.s(az, az.s2, "requests"), headers={**h2, **chiave()}, json=corpo(m.paz, riga(m.svc))
+    )
     assert r.status_code == 201
     r = amb.client.post(amb.s(az, az.s2, "requests", r.json()["id"], "duplicate-check"), headers=h2)
     assert r.json()["duplicates"] == []  # le due richieste della sede 1 non compaiono
@@ -611,14 +827,26 @@ def test_duplicate_check_ricorrenze_tetto_di_50_risultati(amb: Amb, az: Azienda)
     # una singola contro una serie: una sola data in comune
     s = richiesta(amb, m, riga(m.svc, requested_date="2030-06-10"))
     r = amb.client.post(amb.s(az, az.s1, "requests", s["id"], "duplicate-check"), headers=m.h)
-    assert {(d["date"], d["request_id"]) for d in r.json()["duplicates"]} == {("2030-06-10", a["id"]), ("2030-06-10", b["id"])}
+    assert {(d["date"], d["request_id"]) for d in r.json()["duplicates"]} == {
+        ("2030-06-10", a["id"]),
+        ("2030-06-10", b["id"]),
+    }
     assert set(r.json()["duplicates"][0]) == {"request_id", "line_no", "date"}  # solo id e date
 
 
-def test_tv_hub_025_retry_con_la_stessa_chiave_nessuna_seconda_richiesta_ne_occorrenza(amb: Amb, az: Azienda) -> None:
+def test_tv_hub_025_retry_con_la_stessa_chiave_nessuna_seconda_richiesta_ne_occorrenza(
+    amb: Amb, az: Azienda
+) -> None:
     m = mondo(amb, az)
     k = chiave()
-    corpo_r = corpo(m.paz, riga(m.svc, requested_date=None, recurrence={"weekdays": [1], "start_date": "2030-06-03", "occurrence_count": 3}))
+    corpo_r = corpo(
+        m.paz,
+        riga(
+            m.svc,
+            requested_date=None,
+            recurrence={"weekdays": [1], "start_date": "2030-06-03", "occurrence_count": 3},
+        ),
+    )
     url = amb.s(az, az.s1, "requests")
     r1 = amb.client.post(url, headers={**m.h, **k}, json=corpo_r)
     r2 = amb.client.post(url, headers={**m.h, **k}, json=corpo_r)
@@ -630,7 +858,11 @@ def test_tv_hub_025_retry_con_la_stessa_chiave_nessuna_seconda_richiesta_ne_occo
     # il retry dopo il passaggio a da_pianificare restituisce comunque la stessa richiesta, mai un'altra occorrenza
     assert pianifica(amb, m, r1.json()).status_code == 200
     r3 = amb.client.post(url, headers={**m.h, **k}, json=corpo_r)
-    assert r3.status_code == 201 and r3.json()["id"] == r1.json()["id"] and r3.json()["state"] == "da_pianificare"
+    assert (
+        r3.status_code == 201
+        and r3.json()["id"] == r1.json()["id"]
+        and r3.json()["state"] == "da_pianificare"
+    )
     assert amb.righe(az, "SELECT count(*) FROM occurrence") == [(3,)]
     # stessa chiave e corpo diverso: 409 `chiave_riutilizzata`, nulla di nuovo
     diverso = corpo(m.paz, riga(m.svc, requested_date="2030-06-09"))
@@ -638,17 +870,38 @@ def test_tv_hub_025_retry_con_la_stessa_chiave_nessuna_seconda_richiesta_ne_occo
     assert r4.status_code == 409 and r4.json()["code"] == "chiave_riutilizzata"
     assert amb.righe(az, "SELECT count(*) FROM service_request") == [(1,)]
     # chiave mancante o non UUID: 428
-    for h in ({}, {"Idempotency-Key": "non-un-uuid"}, {"Idempotency-Key": ""}, {"Idempotency-Key": "{" + str(uuid.uuid4()) + "}"}):
+    for h in (
+        {},
+        {"Idempotency-Key": "non-un-uuid"},
+        {"Idempotency-Key": ""},
+        {"Idempotency-Key": "{" + str(uuid.uuid4()) + "}"},
+    ):
         r = amb.client.post(url, headers={**m.h, **h}, json=diverso)
         assert r.status_code == 428, h
     assert amb.righe(az, "SELECT count(*) FROM service_request") == [(1,)]
     # impronta canonica: ordine dei campi e degli extra non cambia l'esito (stesso corpo semantico)
     k2 = chiave()
-    a = {"patient_id": str(m.paz), "lines": [{"window": {"mode": "inizio", "end": "12:00", "start": "08:00"}, "requested_date": "2030-06-11", "service_id": str(m.svc),
-                                              "extra_roles": [{"qualification_id": str(m.med)}, {"qualification_id": str(m.oss), "count": 1}]}]}
+    a = {
+        "patient_id": str(m.paz),
+        "lines": [
+            {
+                "window": {"mode": "inizio", "end": "12:00", "start": "08:00"},
+                "requested_date": "2030-06-11",
+                "service_id": str(m.svc),
+                "extra_roles": [
+                    {"qualification_id": str(m.med)},
+                    {"qualification_id": str(m.oss), "count": 1},
+                ],
+            }
+        ],
+    }
     b = json.loads(json.dumps(a))
     b["lines"][0]["extra_roles"].reverse()
-    b = {"lines": b["lines"], "priority": "ordinaria", "patient_id": b["patient_id"]}  # priorita esplicita = default
+    b = {
+        "lines": b["lines"],
+        "priority": "ordinaria",
+        "patient_id": b["patient_id"],
+    }  # priorita esplicita = default
     ra = amb.client.post(url, headers={**m.h, **k2}, json=a)
     rb = amb.client.post(url, headers={**m.h, **k2}, json=b)
     assert ra.status_code == rb.status_code == 201 and ra.json()["id"] == rb.json()["id"]
@@ -656,7 +909,9 @@ def test_tv_hub_025_retry_con_la_stessa_chiave_nessuna_seconda_richiesta_ne_occo
     k3 = chiave()
     r = amb.client.post(url, headers={**m.h, **k3}, json=corpo(uuid.uuid4(), riga(m.svc)))
     assert r.status_code == 404
-    assert amb.righe(az, "SELECT count(*) FROM request_command_receipt WHERE idempotency_key = %s", k3["Idempotency-Key"]) == [(0,)]
+    assert amb.righe(
+        az, "SELECT count(*) FROM request_command_receipt WHERE idempotency_key = %s", k3["Idempotency-Key"]
+    ) == [(0,)]
     assert amb.client.post(url, headers={**m.h, **k3}, json=corpo(m.paz, riga(m.svc))).status_code == 201
 
 
@@ -668,7 +923,7 @@ def test_la_chiave_e_per_account_e_per_sede(amb: Amb, az: Azienda) -> None:
     r1 = amb.client.post(url, headers={**m.h, **k}, json=corpo_r)
     assert r1.status_code == 201
     # un altro account con la stessa chiave NON vede la ricevuta di altri: crea una propria richiesta
-    a, ha = amb.utente(az, A, [az.s1])
+    _, ha = amb.utente(az, A, [az.s1])
     amb.sede(ha, az.s1)
     r2 = amb.client.post(url, headers={**ha, **k}, json=corpo_r)
     assert r2.status_code == 201 and r2.json()["id"] != r1.json()["id"]
@@ -684,7 +939,14 @@ def test_tv_hub_025_stessa_chiave_in_parallelo_una_sola_richiesta_mai_500(amb: A
     m = mondo(amb, az)
     k = chiave()
     url = amb.s(az, az.s1, "requests")
-    corpo_r = corpo(m.paz, riga(m.svc, requested_date=None, recurrence={"weekdays": [1], "start_date": "2030-06-03", "occurrence_count": 2}))
+    corpo_r = corpo(
+        m.paz,
+        riga(
+            m.svc,
+            requested_date=None,
+            recurrence={"weekdays": [1], "start_date": "2030-06-03", "occurrence_count": 2},
+        ),
+    )
     with ThreadPoolExecutor(max_workers=5) as pool:
         esiti = list(pool.map(lambda _: amb.client.post(url, headers={**m.h, **k}, json=corpo_r), range(5)))
     assert {r.status_code for r in esiti} == {201}, [r.text for r in esiti]
@@ -693,7 +955,9 @@ def test_tv_hub_025_stessa_chiave_in_parallelo_una_sola_richiesta_mai_500(amb: A
     assert amb.righe(az, "SELECT count(*) FROM request_command_receipt") == [(1,)]
     # chiavi diverse in parallelo: richieste diverse, nessun errore
     with ThreadPoolExecutor(max_workers=3) as pool:
-        esiti = list(pool.map(lambda _: amb.client.post(url, headers={**m.h, **chiave()}, json=corpo_r), range(3)))
+        esiti = list(
+            pool.map(lambda _: amb.client.post(url, headers={**m.h, **chiave()}, json=corpo_r), range(3))
+        )
     assert {r.status_code for r in esiti} == {201} and len({r.json()["id"] for r in esiti}) == 3
     # stessa chiave, corpi diversi in parallelo: un solo vincitore, gli altri 409
     k2 = chiave()
@@ -706,11 +970,15 @@ def test_tv_hub_025_stessa_chiave_in_parallelo_una_sola_richiesta_mai_500(amb: A
 # --- TV/GX-HUB-026 (parte dati): finestra della disponibilita del paziente -----------------------------
 
 
-def test_tv_gx_hub_026_finestra_modalita_obbligatoria_griglia_e_nessun_calendario_del_paziente(amb: Amb, az: Azienda, app_dsn: str) -> None:
+def test_tv_gx_hub_026_finestra_modalita_obbligatoria_griglia_e_nessun_calendario_del_paziente(
+    amb: Amb, az: Azienda, app_dsn: str
+) -> None:
     m = mondo(amb, az)
     r = richiesta(amb, m, riga(m.svc, window={"start": "09:15", "end": "11:45", "mode": "servizio"}))
     assert r["lines"][0]["window"] == {"start": "09:15", "end": "11:45", "mode": "servizio"}
-    assert amb.righe(az, "SELECT window_start_min, window_end_min, window_mode FROM request_line") == [(555, 705, "servizio")]
+    assert amb.righe(az, "SELECT window_start_min, window_end_min, window_mode FROM request_line") == [
+        (555, 705, "servizio")
+    ]
     for cattiva in (
         {"start": "09:10", "end": "11:45", "mode": "inizio"},  # fuori dalla griglia di 15 minuti
         {"start": "09:15", "end": "11:50", "mode": "inizio"},
@@ -725,24 +993,54 @@ def test_tv_gx_hub_026_finestra_modalita_obbligatoria_griglia_e_nessun_calendari
         assert invia(amb, m, riga(m.svc, window=cattiva)).status_code == 422, cattiva
     assert invia(amb, m, riga(m.svc, window=None)).status_code == 422
     # `servizio`: la prestazione (30 minuti) deve stare nella finestra
-    assert invia(amb, m, riga(m.svc, window={"start": "08:00", "end": "08:15", "mode": "servizio"})).status_code == 422
-    assert invia(amb, m, riga(m.svc, window={"start": "08:00", "end": "08:15", "mode": "inizio"})).status_code == 201
-    assert invia(amb, m, riga(m.svc, window={"start": "08:00", "end": "08:30", "mode": "servizio"})).status_code == 201
+    assert (
+        invia(amb, m, riga(m.svc, window={"start": "08:00", "end": "08:15", "mode": "servizio"})).status_code
+        == 422
+    )
+    assert (
+        invia(amb, m, riga(m.svc, window={"start": "08:00", "end": "08:15", "mode": "inizio"})).status_code
+        == 201
+    )
+    assert (
+        invia(amb, m, riga(m.svc, window={"start": "08:00", "end": "08:30", "mode": "servizio"})).status_code
+        == 201
+    )
     # il database ripete le regole (anche col ruolo applicativo)
     with psycopg.connect(app_dsn) as c:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
-        rid = c.execute("SELECT request_id, service_id, service_revision_id FROM request_line LIMIT 1").fetchone()
+        rid = c.execute(
+            "SELECT request_id, service_id, service_revision_id FROM request_line LIMIT 1"
+        ).fetchone()
         assert rid is not None
-        with pytest.raises(psycopg.errors.IntegrityError):  # riga aggiunta a una richiesta non in bozza o fuori griglia
+        with pytest.raises(
+            psycopg.errors.IntegrityError
+        ):  # riga aggiunta a una richiesta non in bozza o fuori griglia
             c.execute(
                 "INSERT INTO request_line (tenant_id, request_id, line_no, kind, requested_date, service_id, service_revision_id, authorized_duration_s, window_start_min, window_end_min, window_mode) VALUES (%s, %s, 9, 'singola', '2030-06-03', %s, %s, 600, 7, 60, 'inizio')",
                 (az.id, rid[0], rid[1], rid[2]),
             )
     # nessun calendario del paziente: nessuna tabella o rotta di disponibilita
-    tabelle = {t[0] for t in amb.righe(az, "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")}
-    assert not {t for t in tabelle if t.startswith(("patient", "request")) and any(x in t for x in ("availab", "calendar", "disponib"))}
-    assert {"vehicle_unavailability"} <= tabelle  # controllo positivo: il filtro vede le tabelle di disponibilita delle risorse
-    colonne = {c[0] for c in amb.righe(az, "SELECT column_name FROM information_schema.columns WHERE table_name IN ('patient', 'patient_address', 'service_request', 'request_line')")}
+    tabelle = {
+        t[0]
+        for t in amb.righe(
+            az, "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"
+        )
+    }
+    assert not {
+        t
+        for t in tabelle
+        if t.startswith(("patient", "request")) and any(x in t for x in ("availab", "calendar", "disponib"))
+    }
+    assert {
+        "vehicle_unavailability"
+    } <= tabelle  # controllo positivo: il filtro vede le tabelle di disponibilita delle risorse
+    colonne = {
+        c[0]
+        for c in amb.righe(
+            az,
+            "SELECT column_name FROM information_schema.columns WHERE table_name IN ('patient', 'patient_address', 'service_request', 'request_line')",
+        )
+    }
     assert not {c for c in colonne if "availab" in c or "calendar" in c}
 
 
@@ -751,7 +1049,12 @@ def test_tv_gx_hub_026_finestra_modalita_obbligatoria_griglia_e_nessun_calendari
 
 def test_elenco_paginato_cursore_filtri_e_patient_display_solo_con_per_021(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az)
-    creati = [richiesta(amb, m, riga(m.svc, requested_date=f"2030-06-0{i}"), priority="urgente" if i == 4 else "ordinaria")["id"] for i in range(3, 7)]
+    creati = [
+        richiesta(
+            amb, m, riga(m.svc, requested_date=f"2030-06-0{i}"), priority="urgente" if i == 4 else "ordinaria"
+        )["id"]
+        for i in range(3, 7)
+    ]
     url = amb.s(az, az.s1, "requests")
     r = amb.client.get(url, headers=m.h)
     assert r.status_code == 200
@@ -761,7 +1064,10 @@ def test_elenco_paginato_cursore_filtri_e_patient_display_solo_con_per_021(amb: 
     assert len(p1["items"]) == 3 and p1["next_cursor"] == p1["items"][-1]["id"]
     p2 = amb.client.get(url, headers=m.h, params={"limit": 3, "cursor": p1["next_cursor"]}).json()
     assert [x["id"] for x in p1["items"] + p2["items"]] == creati[::-1] and p2["next_cursor"] is None
-    assert [x["priority"] for x in amb.client.get(url, headers=m.h, params={"priority": "urgente"}).json()["items"]] == ["urgente"]
+    assert [
+        x["priority"]
+        for x in amb.client.get(url, headers=m.h, params={"priority": "urgente"}).json()["items"]
+    ] == ["urgente"]
     assert len(amb.client.get(url, headers=m.h, params={"state": "bozza"}).json()["items"]) == 4
     assert amb.client.get(url, headers=m.h, params={"state": "da_pianificare"}).json()["items"] == []
     assert amb.client.get(url, headers=m.h, params={"limit": 101}).status_code == 422
@@ -771,7 +1077,9 @@ def test_elenco_paginato_cursore_filtri_e_patient_display_solo_con_per_021(amb: 
     # il nome compare solo con PER-021: un Amministrativo con deny su PER-021 vede la richiesta senza nome
     a, ha = amb.utente(az, A, [az.s1])
     amb.sede(ha, az.s1)
-    assert amb.client.get(url, headers=ha).json()["items"][0]["patient_display"] == "Fittizi Ada"  # controllo positivo
+    assert (
+        amb.client.get(url, headers=ha).json()["items"][0]["patient_display"] == "Fittizi Ada"
+    )  # controllo positivo
     amb.nega(az, a, m.d, PERMESSO_PAZIENTE, az.s1)
     cieco = amb.client.get(url, headers=ha)
     assert cieco.status_code == 200 and all(x["patient_display"] is None for x in cieco.json()["items"])
@@ -794,7 +1102,15 @@ def test_un_accesso_revocato_toglie_il_nome_del_paziente_dalla_richiesta(amb: Am
 
 def test_occorrenze_paginate_con_posti_e_dotazioni(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az)
-    rich = richiesta(amb, m, riga(m.svc, requested_date=None, recurrence={"weekdays": [1, 2, 3, 4, 5, 6, 7], "start_date": "2030-06-03", "occurrence_count": 7}))
+    rich = richiesta(
+        amb,
+        m,
+        riga(
+            m.svc,
+            requested_date=None,
+            recurrence={"weekdays": [1, 2, 3, 4, 5, 6, 7], "start_date": "2030-06-03", "occurrence_count": 7},
+        ),
+    )
     pianifica(amb, m, rich)
     url = amb.s(az, az.s1, "requests", rich["id"], "occurrences")
     p1 = amb.client.get(url, headers=m.h, params={"limit": 3}).json()
@@ -809,22 +1125,28 @@ def test_occorrenze_paginate_con_posti_e_dotazioni(amb: Amb, az: Azienda) -> Non
 # --- INT-16: due aziende, due sedi -----------------------------------------------------------------------
 
 
-def test_int_16_due_aziende_due_sedi_amministrativo_deny_operatore_404_uniforme(amb: Amb, az: Azienda, altra: Azienda) -> None:
+def test_int_16_due_aziende_due_sedi_amministrativo_deny_operatore_404_uniforme(
+    amb: Amb, az: Azienda, altra: Azienda
+) -> None:
     m = mondo(amb, az)
     m_altra = mondo(amb, altra)
     d2, hd2 = direzione(amb, az, az.s2)
     p2 = inserisci_paziente(amb.owner, az.id, az.s2, d2, "Dino", "Seconda")
     r_s1 = richiesta(amb, m, riga(m.svc))
-    r_s2 = amb.client.post(amb.s(az, az.s2, "requests"), headers={**hd2, **chiave()}, json=corpo(p2, riga(m.svc))).json()
+    r_s2 = amb.client.post(
+        amb.s(az, az.s2, "requests"), headers={**hd2, **chiave()}, json=corpo(p2, riga(m.svc))
+    ).json()
     r_altra = richiesta(amb, m_altra, riga(m_altra.svc))
-    a, ha = amb.utente(az, A, [az.s1])
+    _, ha = amb.utente(az, A, [az.s1])
     amb.sede(ha, az.s1)
     a_deny, ha_deny = amb.utente(az, A, [az.s1])
     amb.nega(az, a_deny, m.d, PERMESSO_RICHIESTE, az.s1)
     amb.sede(ha_deny, az.s1)
     _, ho = amb.utente(az, O, [az.s1])
     url = amb.s(az, az.s1, "requests")
-    assert [x["id"] for x in amb.client.get(url, headers=ha).json()["items"]] == [r_s1["id"]]  # solo la propria sede
+    assert [x["id"] for x in amb.client.get(url, headers=ha).json()["items"]] == [
+        r_s1["id"]
+    ]  # solo la propria sede
     # richiesta di un'altra sede o di un'altra azienda dal percorso della propria sede: 404 uniforme
     esiti = set()
     for estraneo in (r_s2["id"], r_altra["id"], str(uuid.uuid4())):
@@ -838,9 +1160,17 @@ def test_int_16_due_aziende_due_sedi_amministrativo_deny_operatore_404_uniforme(
             esiti.add((r.status_code, r.json()["code"]))
     assert esiti == {(404, "risorsa_non_disponibile")}
     # l'altra azienda non vede nulla della prima, nemmeno col percorso giusto della propria sede
-    assert amb.client.get(amb.s(altra, altra.s1, "requests", r_s1["id"]), headers=m_altra.h).status_code == 404
-    assert amb.client.get(amb.s(az, az.s1, "requests", r_s1["id"]), headers=m_altra.h).status_code in (401, 403, 404)
-    assert [x["id"] for x in amb.client.get(amb.s(altra, altra.s1, "requests"), headers=m_altra.h).json()["items"]] == [r_altra["id"]]
+    assert (
+        amb.client.get(amb.s(altra, altra.s1, "requests", r_s1["id"]), headers=m_altra.h).status_code == 404
+    )
+    assert amb.client.get(amb.s(az, az.s1, "requests", r_s1["id"]), headers=m_altra.h).status_code in (
+        401,
+        403,
+        404,
+    )
+    assert [
+        x["id"] for x in amb.client.get(amb.s(altra, altra.s1, "requests"), headers=m_altra.h).json()["items"]
+    ] == [r_altra["id"]]
     # controllo positivo: la Direzione della sede 2 legge la propria richiesta
     assert amb.client.get(amb.s(az, az.s2, "requests", r_s2["id"]), headers=hd2).status_code == 200
     # un paziente di un'altra sede o azienda: 404 uniforme alla creazione, nulla scritto
@@ -872,7 +1202,12 @@ def test_int_16_due_aziende_due_sedi_amministrativo_deny_operatore_404_uniforme(
     assert amb.righe(az, "SELECT count(*) FROM service_request") == [(2,)]  # nulla e cambiato
     assert amb.client.get(f"{url}/{r_s1['id']}", headers=m.h).json()["priority"] == "ordinaria"
     # controllo positivo dell'Amministrativo autorizzato
-    assert amb.client.patch(f"{url}/{r_s1['id']}", headers={**ha, **se(1)}, json={"priority": "urgente"}).json()["priority"] == "urgente"
+    assert (
+        amb.client.patch(f"{url}/{r_s1['id']}", headers={**ha, **se(1)}, json={"priority": "urgente"}).json()[
+            "priority"
+        ]
+        == "urgente"
+    )
 
 
 # --- Eventi, storico operativo e L12 -----------------------------------------------------------------
@@ -882,16 +1217,35 @@ def test_eventi_e_storico_operativo_solo_con_codici_e_uuid(amb: Amb, az: Azienda
     m = mondo(amb, az)
     rich = richiesta(amb, m, riga(m.svc))
     url = amb.s(az, az.s1, "requests", rich["id"])
-    assert amb.client.patch(url, headers={**m.h, **se(1)}, json={"priority": "urgente", "deadline": "2030-08-01T10:00:00Z"}).status_code == 200
-    assert amb.client.patch(url, headers={**m.h, **se(2)}, json={"state": "da_pianificare"}).status_code == 200
-    eventi = amb.righe(az, "SELECT action, site_id, actor_account_id FROM request_event ORDER BY created_at, id")
-    assert [e[0] for e in eventi] == ["creata", "priorita_modificata", "scadenza_modificata", "da_pianificare"]
+    assert (
+        amb.client.patch(
+            url, headers={**m.h, **se(1)}, json={"priority": "urgente", "deadline": "2030-08-01T10:00:00Z"}
+        ).status_code
+        == 200
+    )
+    assert (
+        amb.client.patch(url, headers={**m.h, **se(2)}, json={"state": "da_pianificare"}).status_code == 200
+    )
+    eventi = amb.righe(
+        az, "SELECT action, site_id, actor_account_id FROM request_event ORDER BY created_at, id"
+    )
+    assert [e[0] for e in eventi] == [
+        "creata",
+        "priorita_modificata",
+        "scadenza_modificata",
+        "da_pianificare",
+    ]
     assert all(e[1:] == (az.s1, m.d) for e in eventi)
     storico = amb.righe(
         az,
         "SELECT aggregate_type, aggregate_id, event_type, before_after_minimal, site_id FROM operational_history_event WHERE aggregate_type = 'richiesta' ORDER BY occurred_at, id",
     )
-    assert [s[2] for s in storico] == ["richiesta.creata", "richiesta.priorita_modificata", "richiesta.scadenza_modificata", "richiesta.da_pianificare"]
+    assert [s[2] for s in storico] == [
+        "richiesta.creata",
+        "richiesta.priorita_modificata",
+        "richiesta.scadenza_modificata",
+        "richiesta.da_pianificare",
+    ]
     assert all(str(s[1]) == rich["id"] and s[4] == az.s1 and s[0] == "richiesta" for s in storico)
     assert storico[1][3] == {"before": {"priority": "ordinaria"}, "after": {"priority": "urgente"}}
     assert storico[3][3] == {"before": {"state": "bozza"}, "after": {"state": "da_pianificare"}}
@@ -909,29 +1263,62 @@ def test_l12_nome_telefono_e_indirizzo_assenti_da_log_audit_eventi_storico_ricev
     assert r.status_code == 201
     paz = uuid.UUID(r.json()["id"])
     m.paz = paz
-    rich = richiesta(amb, m, riga(m.svc, requested_date=None, recurrence={"weekdays": [1], "start_date": "2030-06-03", "occurrence_count": 2}))
-    assert COGNOME in amb.client.get(amb.s(az, az.s1, "requests", rich["id"]), headers=m.h).text  # solo nella risposta della rotta
+    rich = richiesta(
+        amb,
+        m,
+        riga(
+            m.svc,
+            requested_date=None,
+            recurrence={"weekdays": [1], "start_date": "2030-06-03", "occurrence_count": 2},
+        ),
+    )
+    assert (
+        COGNOME in amb.client.get(amb.s(az, az.s1, "requests", rich["id"]), headers=m.h).text
+    )  # solo nella risposta della rotta
     url = amb.s(az, az.s1, "requests")
     k = chiave()
     risposte = [
         invia(amb, m, riga(m.svc, window={"start": "08:07", "end": "12:00", "mode": "inizio"})),  # 422
-        invia(amb, m, riga(m.svc), first_name=NOME, phone=TELEFONO),  # 422 campi non previsti (dati del paziente)
+        invia(
+            amb, m, riga(m.svc), first_name=NOME, phone=TELEFONO
+        ),  # 422 campi non previsti (dati del paziente)
         invia(amb, m, riga(m.svc), priority=COGNOME),  # 422
         amb.client.post(url, headers={**m.h, **k}, json=corpo(paz, riga(m.svc))),  # 201
-        amb.client.post(url, headers={**m.h, **k}, json=corpo(paz, riga(m.svc, requested_date="2030-06-04"))),  # 409
+        amb.client.post(
+            url, headers={**m.h, **k}, json=corpo(paz, riga(m.svc, requested_date="2030-06-04"))
+        ),  # 409
         amb.client.post(url, headers=m.h, json=corpo(paz, riga(m.svc))),  # 428
-        amb.client.patch(f"{url}/{rich['id']}", headers={**m.h, **se(9)}, json={"priority": "urgente"}),  # 412
+        amb.client.patch(
+            f"{url}/{rich['id']}", headers={**m.h, **se(9)}, json={"priority": "urgente"}
+        ),  # 412
         amb.client.get(f"{url}/{uuid.uuid4()}", headers=m.h),  # 404
-        invia(amb, m, riga(m.svc, requested_date="2030-03-31", window={"start": "02:00", "end": "04:00", "mode": "inizio"})),  # 422 con le date
+        invia(
+            amb,
+            m,
+            riga(
+                m.svc,
+                requested_date="2030-03-31",
+                window={"start": "02:00", "end": "04:00", "mode": "inizio"},
+            ),
+        ),  # 422 con le date
         amb.client.get(url, headers=m.h, params={"patient_id": str(paz)}),  # 200
         amb.client.post(f"{url}/{rich['id']}/duplicate-check", headers=m.h),  # 200
     ]
     assert [x.status_code for x in risposte] == [422, 422, 422, 201, 409, 428, 412, 404, 422, 200, 200]
-    for x in (*risposte[:3], *risposte[4:9]):  # gli errori non riportano i valori ricevuti ne dati del paziente
+    for x in (
+        *risposte[:3],
+        *risposte[4:9],
+    ):  # gli errori non riportano i valori ricevuti ne dati del paziente
         for s in SENTINELLE:
             assert s.lower() not in x.text.lower(), (s, x.text)
     assert pianifica(amb, m, rich).status_code == 200
-    for tabella in ("security_audit_event", "request_event", "operational_history_event", "security_alert", "request_command_receipt"):
+    for tabella in (
+        "security_audit_event",
+        "request_event",
+        "operational_history_event",
+        "security_alert",
+        "request_command_receipt",
+    ):
         tutto = json.dumps(amb.righe(az, f"SELECT row_to_json(t)::text FROM {tabella} t"))  # noqa: S608
         for s in (*SENTINELLE, "Fittizi"):
             assert s.lower() not in tutto.lower(), (tabella, s)
@@ -947,6 +1334,11 @@ def test_l12_nome_telefono_e_indirizzo_assenti_da_log_audit_eventi_storico_ricev
     for s in (*SENTINELLE, "fittizi", k["Idempotency-Key"]):
         assert s.lower() not in tracce, s
     # controllo positivo: i dati personali ci sono, nelle tabelle dei pazienti e nelle risposte autorizzate
-    assert amb.righe(az, "SELECT first_name, last_name, phone FROM patient WHERE id = %s", paz) == [(NOME, COGNOME, TELEFONO)]
+    assert amb.righe(az, "SELECT first_name, last_name, phone FROM patient WHERE id = %s", paz) == [
+        (NOME, COGNOME, TELEFONO)
+    ]
     assert VIA in json.dumps(amb.righe(az, "SELECT street FROM patient_address"))
-    assert {e[0] for e in amb.eventi(az, "richieste.") if e[1] == "consentito"} >= {"richieste.crea", "richieste.modifica"}
+    assert {e[0] for e in amb.eventi(az, "richieste.") if e[1] == "consentito"} >= {
+        "richieste.crea",
+        "richieste.modifica",
+    }

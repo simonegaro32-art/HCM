@@ -6,6 +6,7 @@ storico operativo e immutabile e il `downgrade` della 0046 rifiuta (prova) se es
 e toglie le righe sintetiche, azienda per azienda. Va chiamata PRIMA di pazienti e cataloghi (le richieste li
 citano). Nessuna persona o luogo reale: qualifiche, prestazioni e date inventate."""
 
+# ruff: noqa: E501 (righe lunghe di SQL e commenti nei test)
 from __future__ import annotations
 
 import uuid
@@ -34,7 +35,9 @@ def svuota_richieste_di_prova(owner_dsn: str) -> None:
             return
         for tabella in (*TABELLE_IN_ORDINE, "operational_history_event"):
             if tabella == "operational_history_event":
-                conn.execute("ALTER TABLE operational_history_event DISABLE TRIGGER operational_history_event_no_delete")
+                conn.execute(
+                    "ALTER TABLE operational_history_event DISABLE TRIGGER operational_history_event_no_delete"
+                )
             else:
                 conn.execute(f"ALTER TABLE {tabella} DISABLE TRIGGER USER")
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
@@ -46,7 +49,9 @@ def svuota_richieste_di_prova(owner_dsn: str) -> None:
         conn.commit()  # gli eventi dei vincoli differiti si esauriscono prima di riattivare i trigger
         for tabella in (*TABELLE_IN_ORDINE, "operational_history_event"):
             if tabella == "operational_history_event":
-                conn.execute("ALTER TABLE operational_history_event ENABLE TRIGGER operational_history_event_no_delete")
+                conn.execute(
+                    "ALTER TABLE operational_history_event ENABLE TRIGGER operational_history_event_no_delete"
+                )
             else:
                 conn.execute(f"ALTER TABLE {tabella} ENABLE TRIGGER USER")
 
