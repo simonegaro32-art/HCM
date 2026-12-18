@@ -699,8 +699,12 @@ def test_fermata_di_una_sede_non_cita_la_revisione_di_una_visita_di_un_altra_sed
             "VALUES (%s, %s, %s, 1, 'visita', %s, %s)",
             (m.az.id, m.az.s2, blocco_s2, v.rev_visita, INIZIO),
         )
-        _rifiuta_al_commit(c, "route_stop_visit_revision_fk")  # revisione di visita della sede 1, fermata della 2
-    with come(app_dsn, m.az.id) as c:  # controllo positivo: stessa sede, ma blocco di un'ALTRA revisione di calendario
+        _rifiuta_al_commit(
+            c, "route_stop_visit_revision_fk"
+        )  # revisione di visita della sede 1, fermata della 2
+    with come(
+        app_dsn, m.az.id
+    ) as c:  # controllo positivo: stessa sede, ma blocco di un'ALTRA revisione di calendario
         rev_altra, blocco_altro = origine_di_prova(
             c, m.az.id, m.az.s1, m.ua, INIZIO, INIZIO + timedelta(hours=1), veicolo=m.veicolo
         )
@@ -837,7 +841,9 @@ def test_ogni_membro_del_blocco_ha_un_occupazione_attiva(
     c.close()
     with come(app_dsn, m.az.id) as c:
         assert c.execute("SELECT count(*) FROM visit").fetchone() == (0,)
-    assert m.conferma(occ, slots, rid, extra_membro=ruolo).visita  # controllo positivo: con l'occupazione passa
+    assert m.conferma(
+        occ, slots, rid, extra_membro=ruolo
+    ).visita  # controllo positivo: con l'occupazione passa
 
 
 @pytest.mark.parametrize("risorsa", ["veicolo", "operatore"])
@@ -882,7 +888,11 @@ def test_proposta_ed_assegnazioni_di_proposta_coerenti_con_sede_occorrenza_e_pos
         sql = "INSERT INTO proposal_change_assignment (tenant_id, change_id, occurrence_id, occurrence_role_slot_id, operator_id, member_role) VALUES (%s, %s, %s, %s, %s, 'conducente')"
         for occorrenza, posto, vincolo in (
             (occ1, slots2[0], "proposal_change_assignment_slot_fk"),  # posto di un'altra occorrenza
-            (occ2, slots2[0], "proposal_change_assignment_change_fk"),  # occorrenza diversa da quella del cambio
+            (
+                occ2,
+                slots2[0],
+                "proposal_change_assignment_change_fk",
+            ),  # occorrenza diversa da quella del cambio
         ):
             with pytest.raises(psycopg.errors.ForeignKeyViolation) as e:
                 c.execute("SAVEPOINT a")
@@ -993,6 +1003,14 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(
             "SELECT pg_get_functiondef('public.occurrence_invarianti()'::regprocedure)"
         ).fetchone()
         assert "pg_trigger_depth" not in corpo[0]  # funzione ripristinata com'era in 0046
+        corpo_richiesta: Any = c.execute(
+            "SELECT pg_get_functiondef('public.service_request_invarianti()'::regprocedure)"
+        ).fetchone()
+        assert "pg_trigger_depth" not in corpo_richiesta[0]  # anche quella della richiesta
+        assert "parzialmente_pianificata" not in corpo_richiesta[0]
+        assert c.execute(  # il trigger dei posti e la sua funzione sono tolti
+            "SELECT count(*) FROM pg_proc WHERE proname = 'occurrence_role_slot_stato'"
+        ).fetchone() == (0,)
     migrate.run(schema, "upgrade", "head")
     assert versione(schema) == VERSIONE_TESTA
     m3 = Mondo(schema, app_dsn)  # dopo il nuovo upgrade tutto funziona ancora

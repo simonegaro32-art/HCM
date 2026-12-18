@@ -216,11 +216,15 @@ def test_sede_del_veicolo_e_sede_operativa_dell_operatore(schema: str, app_dsn: 
     az, attore = _base(schema)
     op = inserisci_operatore(schema, az.id, az.s1, "OCC02")
     mezzo = inserisci_veicolo(schema, az.id, az.s1, "MZ02", "ZZ222AA")
-    with pytest.raises(psycopg.errors.ForeignKeyViolation) as e:  # mezzo della sede 1 su un blocco della sede 2
+    with pytest.raises(
+        psycopg.errors.ForeignKeyViolation
+    ) as e:  # mezzo della sede 1 su un blocco della sede 2
         occupa(app_dsn, az, "vehicle_commitment", mezzo, az.s2, h(0), h(1), attore)
     assert e.value.diag.constraint_name == "vehicle_commitment_risorsa_fk"
     with pytest.raises(psycopg.errors.CheckViolation, match="la sede non e la sede operativa dell'operatore"):
-        occupa(app_dsn, az, "operator_commitment", op, az.s2, h(0), h(1), attore)  # sede principale 1, nessun trasferimento
+        occupa(
+            app_dsn, az, "operator_commitment", op, az.s2, h(0), h(1), attore
+        )  # sede principale 1, nessun trasferimento
     with come(schema, az.id) as c:
         c.execute(
             "INSERT INTO operator_site_assignment (tenant_id, operator_id, origin_site_id, destination_site_id, period, approved_by) "
@@ -236,7 +240,8 @@ def test_sede_del_veicolo_e_sede_operativa_dell_operatore(schema: str, app_dsn: 
         (az.s2, h(50), h(51)),  # dopo il ritorno
     ):
         with pytest.raises(
-            psycopg.errors.CheckViolation, match="operator_commitment: (sede non operativa|la sede non e la sede operativa)"
+            psycopg.errors.CheckViolation,
+            match=r"operator_commitment: (sede non operativa|la sede non e la sede operativa)",
         ):
             occupa(app_dsn, az, "operator_commitment", op, sede, da, a, attore)
     occupa(app_dsn, az, "operator_commitment", op, az.s1, h(50), h(51), attore)
@@ -289,8 +294,12 @@ def test_risorse_non_attive_intervalli_e_altra_azienda(schema: str, app_dsn: str
     # riga di un'altra azienda col contesto di questa: rifiutata (il trigger, che gira prima del WITH CHECK
     # della policy, non vede l'operatore attraverso la RLS)
     with pytest.raises((psycopg.errors.InsufficientPrivilege, psycopg.errors.CheckViolation)) as e2:
-        occupa(app_dsn, az, "operator_commitment", op2, altra.s1, h(0), h(1), attore2, tenant=altra.id, m05=True)
-    assert "operatore non attivo" in str(e2.value) or isinstance(e2.value, psycopg.errors.InsufficientPrivilege)
+        occupa(
+            app_dsn, az, "operator_commitment", op2, altra.s1, h(0), h(1), attore2, tenant=altra.id, m05=True
+        )
+    assert "operatore non attivo" in str(e2.value) or isinstance(
+        e2.value, psycopg.errors.InsufficientPrivilege
+    )
 
 
 def test_rls_sola_disattivazione_e_nessuna_cancellazione(schema: str, app_dsn: str) -> None:

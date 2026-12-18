@@ -85,5 +85,11 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     for tabella in TABELLE:
-        for vincolo in ("origine_obbligatoria", "blocco_risorsa_fk", "origine_blocco_fk", "blocco_fk", "origine_fk"):
+        for vincolo in (
+            "origine_obbligatoria",
+            "blocco_risorsa_fk",
+            "origine_blocco_fk",
+            "blocco_fk",
+            "origine_fk",
+        ):
             op.execute(f"ALTER TABLE {tabella} DROP CONSTRAINT IF EXISTS {tabella}_{vincolo}")

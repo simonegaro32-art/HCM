@@ -121,7 +121,7 @@ def scollega_e_svuota_origini(owner_dsn: str) -> None:
     blocco e membri, lasciando le occupazioni (che altrimenti farebbero rifiutare prima il rollback di 0047)."""
     with psycopg.connect(owner_dsn) as conn:
         for t in ("operator_commitment", "vehicle_commitment"):
-            for v in ("origine_fk", "blocco_fk", "blocco_risorsa_fk"):
+            for v in ("origine_fk", "blocco_fk", "origine_blocco_fk", "blocco_risorsa_fk"):
                 conn.execute(f"ALTER TABLE {t} DROP CONSTRAINT {t}_{v}")
         tabelle = ("route_block_member", "route_block", "schedule_revision")
         for t in tabelle:

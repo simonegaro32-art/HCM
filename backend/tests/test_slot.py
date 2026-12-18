@@ -411,6 +411,39 @@ def test_serie_le_scelte_occupano_le_risorse_per_le_successive_e_le_scoperte_res
     assert b.partenza >= a.rientro or b.rientro <= a.partenza  # stesso operatore e stesso mezzo: mai insieme
 
 
+def test_il_tetto_e_una_scadenza_condivisa_dalla_serie() -> None:
+    giorni = [GIORNO + timedelta(days=k) for k in range(3)]
+    ops = (operatore(1, segmenti=tuple(x for g in giorni for x in turno(g, 8, 18))),)
+    r = risorse(ops, (mezzo(50, "A"),))
+    occ = [occorrenza(k + 1, giorno=g, da=(9, 0), a=(12, 0)) for k, g in enumerate(giorni)]
+    # controllo positivo: senza ritardo tutte le occorrenze sono coperte
+    assert [x.classe for x in slot.serie(occ, r, ADESSO, OrologioFinto(0.0))] == ["FEASIBLE"] * 3
+    # ogni lettura vale 1 s e la scadenza e a 5 s DALL'AVVIO DELLA SERIE: la prima occorrenza consuma il tetto,
+    # le altre non hanno piu tempo (con 5 s per ogni chiamata ne avrebbero avuto altri 5 ciascuna)
+    orologio = OrologioFinto(1.0)
+    scelte = slot.serie(occ, r, ADESSO, orologio)
+    assert [x.classe for x in scelte] == [
+        "TIME_LIMIT_FEASIBLE",
+        "TIME_LIMIT_NO_SOLUTION",
+        "TIME_LIMIT_NO_SOLUTION",
+    ]
+    assert scelte[0].slot is not None and scelte[1].slot is None and scelte[2].slot is None
+    assert orologio.letture <= 9  # nessuna ricerca prosegue oltre la scadenza
+
+
+def test_il_tetto_e_una_scadenza_condivisa_dalle_date_alternative() -> None:
+    o = occorrenza(da=(9, 0), a=(12, 0))
+
+    def del_giorno(g: date) -> slot.Risorse:
+        return risorse((operatore(1, segmenti=turno(g, 8, 18)),), (mezzo(50, "A"),))
+
+    libere = slot.date_alternative(o, (540, 720), FUSO, (), del_giorno, ADESSO, OrologioFinto(0.0))
+    assert len(libere) == 7 and all(a.esito.classe == "FEASIBLE" for a in libere)  # controllo positivo
+    lente = slot.date_alternative(o, (540, 720), FUSO, (), del_giorno, ADESSO, OrologioFinto(1.0))
+    assert [a.giorno for a in lente] == [GIORNO + timedelta(days=1)]  # solo la prima data entra nei 5 s
+    assert lente[0].esito.classe == "TIME_LIMIT_FEASIBLE"
+
+
 def test_serie_non_modifica_le_risorse_in_ingresso() -> None:
     r = risorse((operatore(1),), (mezzo(50, "A"),))
     prima = (r.operatori[0].occupazioni, r.mezzi[0].dati.occupazioni)

@@ -56,7 +56,9 @@ class Mondo:
         self.az: Azienda = azienda_nuova(owner)
         self.ua = inserisci(owner, self.az, "amministrativo", [self.az.s1, self.az.s2])
         self.paz = inserisci_paziente(app, self.az.id, self.az.s1, self.ua)
-        with come(app, self.az.id) as c:  # domicilio corrente del paziente (origine dello snapshot dell'accordo)
+        with come(
+            app, self.az.id
+        ) as c:  # domicilio corrente del paziente (origine dello snapshot dell'accordo)
             ind: Any = c.execute(
                 "INSERT INTO patient_address (tenant_id, patient_id, street, civic, city, created_by) "
                 "VALUES (%s, %s, 'Via Prova', '1', 'Cittaprova', %s) RETURNING id",
@@ -206,7 +208,12 @@ class Mondo:
             )
             c.execute(
                 "INSERT INTO visit_address_snapshot (id, tenant_id, site_id, source_address_id, street, civic, city) VALUES (%s, %s, %s, %s, 'Via Prova', '1', 'Cittaprova')",
-                (ids["snapshot"], az.id, sede_snapshot or az.s1, None if snapshot_senza_origine else (indirizzo or self.indirizzo)),
+                (
+                    ids["snapshot"],
+                    az.id,
+                    sede_snapshot or az.s1,
+                    None if snapshot_senza_origine else (indirizzo or self.indirizzo),
+                ),
             )
             c.execute(
                 "INSERT INTO appointment_change_verification (id, tenant_id, site_id, visit_id, channel, outcome, declared_at, patient_contact_verified_by) "

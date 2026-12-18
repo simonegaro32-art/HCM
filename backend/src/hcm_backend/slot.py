@@ -22,7 +22,8 @@ Semplice e deterministico: non e un ottimizzatore (OR-Tools e di M07) e non dich
    veicolo, operatori). Si CONSERVANO al piu 50 slot; se ne mostrano 5 per volta con un cursore (`pagina`).
 6. Date alternative: da d+1 a d+7 (PROVVISORIO), saltando le date che hanno gia un'altra occorrenza della stessa
    riga e quelle con finestra inesistente.
-7. Tetto di 5 secondi (PROVVISORIO) controllato FRA un orario e l'altro con l'orologio iniettato: oltre il tetto
+7. Tetto di 5 secondi (PROVVISORIO) controllato FRA un orario e l'altro con l'orologio iniettato; per la serie e
+   per le date alternative e UNA scadenza condivisa da tutte le ricerche, non 5 s per ciascuna: oltre il tetto
    si chiude con `TIME_LIMIT_FEASIBLE` (qualche slot) o `TIME_LIMIT_NO_SOLUTION`. Un esame completo senza slot e
    `SEARCH_EXHAUSTED_SUBDOMAIN` con i CODICI di scarto e i loro conteggi. Coordinate di sede o domicilio assenti:
    `DATA_UNAVAILABLE`, mai un viaggio a zero.
@@ -349,12 +350,17 @@ def cerca(
     adesso: datetime,
     orologio: Callable[[], float],
     tetto_s: float = TETTO_SECONDI,
+    scadenza: float | None = None,
 ) -> Esito:
-    """Slot dell'occorrenza (singola). `adesso` e `orologio` sono iniettati; il tetto si controlla fra orari."""
+    """Slot dell'occorrenza (singola). `adesso` e `orologio` sono iniettati; il tetto si controlla fra orari.
+    `scadenza` e un istante ASSOLUTO dell'orologio iniettato: chi chiama piu ricerche (serie, date alternative) ne
+    calcola una sola e la passa a tutte, cosi il tetto vale per l'insieme e non per ogni chiamata. Senza
+    `scadenza` vale `orologio() + tetto_s` dall'avvio di questa ricerca."""
     sede = risorse.sede
     if sede.coordinate is None or occ.domicilio is None:
         return Esito("DATA_UNAVAILABLE", (), {"dati_non_disponibili": 1}, 0)
-    inizio = orologio()
+    if scadenza is None:
+        scadenza = orologio() + tetto_s
     scarti: Counter[str] = Counter()
     trovati: list[Slot] = []
     esaminati = 0
@@ -362,7 +368,7 @@ def cerca(
     for t in orari_griglia(occ.inizio_finestra, occ.fine_finestra, occ.durata_s, occ.modalita, sede.fuso):
         if t < adesso:
             continue
-        if orologio() - inizio > tetto_s:
+        if orologio() > scadenza:
             tempo_scaduto = True
             break
         esaminati += 1
@@ -395,12 +401,18 @@ def date_alternative(
     adesso: datetime,
     orologio: Callable[[], float],
     giorni: int = GIORNI_ALTERNATIVI,
+    tetto_s: float = TETTO_SECONDI,
 ) -> list[DataAlternativa]:
     """Per d+1 ... d+`giorni` la ricerca sulla STESSA finestra locale e durata; solo le date con almeno uno slot,
     senza le date che hanno gia un'altra occorrenza della stessa riga e senza quelle con finestra inesistente."""
     occupate = set(date_con_altre_occorrenze)
     esito: list[DataAlternativa] = []
+    scadenza = (
+        orologio() + tetto_s
+    )  # UNA scadenza per tutte le date: il tetto e dell'insieme, non di ogni data
     for k in range(1, giorni + 1):
+        if orologio() > scadenza:
+            break
         g = occ.giorno + timedelta(days=k)
         if g in occupate:
             continue
@@ -411,7 +423,7 @@ def date_alternative(
         except FinestraRifiutata:
             continue
         altra = dataclasses.replace(occ, giorno=g, inizio_finestra=ws, fine_finestra=we)
-        e = cerca(altra, risorse_del_giorno(g), adesso, orologio)
+        e = cerca(altra, risorse_del_giorno(g), adesso, orologio, scadenza=scadenza)
         if e.slot:
             esito.append(DataAlternativa(g, e))
     return esito
@@ -430,13 +442,15 @@ def serie(
     risorse: Risorse,
     adesso: datetime,
     orologio: Callable[[], float],
+    tetto_s: float = TETTO_SECONDI,
 ) -> list[SceltaSerie]:
     """Modalita serie: il miglior slot per ogni occorrenza in ordine di data; ogni scelta occupa operatori e mezzo
     per le successive. Le scoperte restano nell'elenco con i codici di scarto."""
     corrente = risorse
     esito: list[SceltaSerie] = []
+    scadenza = orologio() + tetto_s  # UNA scadenza per tutta la serie; oltre, le occorrenze restano scoperte
     for occ in sorted(occorrenze, key=lambda o: (o.giorno, o.inizio_finestra, o.id)):
-        e = cerca(occ, corrente, adesso, orologio)
+        e = cerca(occ, corrente, adesso, orologio, scadenza=scadenza)
         if not e.slot:
             esito.append(SceltaSerie(occ.id, None, e.scarti, e.classe))
             continue
