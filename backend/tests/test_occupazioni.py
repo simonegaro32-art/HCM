@@ -461,3 +461,23 @@ def test_insert_diretto_su_veicolo_in_fermo_rifiutato_dal_database(schema: str, 
                 (az.id, az.s1, v1, h(5), h(6), attore),
             )
         assert e.value.diag.constraint_name == "vehicle_commitment_disponibile"
+
+
+def test_origine_e_blocco_obbligatori_nelle_nuove_occupazioni(schema: str, app_dsn: str) -> None:
+    """0048: il servizio scrive `source_schedule_revision_id` e `route_block_id`; senza, il database rifiuta (errore
+    di database che si propaga, non un esito di dominio). Con entrambi (via il wrapper di questo modulo) passa."""
+    az, attore = _base(schema)
+    v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ30", "ZZ300AA")
+
+    async def senza_origine(conn: Any) -> list[uuid.UUID]:
+        return await conferma_reale(conn, az.id, attore, [mezzo(v1, az.s1, 0, 1)])
+
+    with pytest.raises(Exception, match="origine_obbligatoria"):
+        esegui(app_dsn, az.id, senza_origine)
+    assert attive(schema, az, "vehicle_commitment") == []
+    assert len(confermati(app_dsn, az, attore, [mezzo(v1, az.s1, 0, 1)])) == 1  # controllo positivo
+    with psycopg.connect(schema) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
+        assert c.execute(
+            "SELECT source_schedule_revision_id IS NOT NULL, route_block_id IS NOT NULL FROM vehicle_commitment"
+        ).fetchone() == (True, True)
