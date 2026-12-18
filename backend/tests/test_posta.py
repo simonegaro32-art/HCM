@@ -163,3 +163,23 @@ def test_recupero_configurato_solo_con_url_e_adattatore_finto() -> None:
     assert Settings(
         database_url=None, environment="test", url_pubblico="https://h.prova", email_adattatore="finto"
     ).recupero_configurato()
+
+
+def test_il_log_non_resta_legato_a_uno_stdout_chiuso(capsys: pytest.CaptureFixture[str]) -> None:
+    """Regressione DEC-87: configura() sotto capsys non deve rompere i log dei test successivi."""
+    import io
+    import sys
+
+    from hcm_backend import osservabilita
+
+    vecchio = sys.stdout
+    temporaneo = io.StringIO()
+    sys.stdout = temporaneo
+    try:
+        osservabilita.configura("prova")
+    finally:
+        sys.stdout = vecchio
+    temporaneo.close()
+    # positivo: dopo la chiusura dello stream di allora il log va sullo stdout corrente
+    osservabilita.log().info("evento_di_prova")
+    assert "evento_di_prova" in capsys.readouterr().out
