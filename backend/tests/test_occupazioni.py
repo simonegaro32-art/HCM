@@ -7,14 +7,15 @@ riga attiva), fermo del veicolo e veicolo non attivo o d'altra sede rifiutati, s
 di errore restano le occupazioni originali), occupazione gia sostituita da un altro rifiutata, operatore in
 una sede non operativa rifiutato. Dati sintetici."""
 
+# ruff: noqa: E501 (righe lunghe di SQL e commenti nei test)
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import secrets
 import threading
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-import dataclasses
-import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -79,7 +80,10 @@ async def conferma(
     sede_rev = nuove[0].sede
     if veicoli:  # la revisione sta nella sede REALE del primo mezzo (un mezzo d'altra sede fallisce poi sulla FK del servizio)
         sede_rev = (
-            await conn.execute(text("SELECT site_id FROM vehicle WHERE tenant_id = :t AND id = :v"), {"t": tenant, "v": veicoli[0]})
+            await conn.execute(
+                text("SELECT site_id FROM vehicle WHERE tenant_id = :t AND id = :v"),
+                {"t": tenant, "v": veicoli[0]},
+            )
         ).scalar_one()
     rev = (
         await conn.execute(
@@ -99,14 +103,21 @@ async def conferma(
                         "INSERT INTO vehicle (tenant_id, site_id, code, plate_normalized) "
                         "VALUES (:t, :s, :c, :p) RETURNING id"
                     ),
-                    {"t": tenant, "s": sede_rev, "c": "ZB" + secrets.token_hex(3).upper(), "p": "ZP" + secrets.token_hex(4).upper()},
+                    {
+                        "t": tenant,
+                        "s": sede_rev,
+                        "c": "ZB" + secrets.token_hex(3).upper(),
+                        "p": "ZP" + secrets.token_hex(4).upper(),
+                    },
                 )
             ).scalar_one()
         ]
     for v in veicoli:
         # il blocco sta nella sede REALE del mezzo: un mezzo d'altra sede fallisce poi sulla FK del servizio
         sede_v = (
-            await conn.execute(text("SELECT site_id FROM vehicle WHERE tenant_id = :t AND id = :v"), {"t": tenant, "v": v})
+            await conn.execute(
+                text("SELECT site_id FROM vehicle WHERE tenant_id = :t AND id = :v"), {"t": tenant, "v": v}
+            )
         ).scalar_one()
         blocchi[v] = (
             await conn.execute(
@@ -121,7 +132,10 @@ async def conferma(
         ).scalar_one()
     primo = blocchi[veicoli[0]]
     sede_primo = (
-        await conn.execute(text("SELECT site_id FROM route_block WHERE tenant_id = :t AND id = :b"), {"t": tenant, "b": primo})
+        await conn.execute(
+            text("SELECT site_id FROM route_block WHERE tenant_id = :t AND id = :b"),
+            {"t": tenant, "b": primo},
+        )
     ).scalar_one()
     for i, o in enumerate(operatori):
         await conn.execute(

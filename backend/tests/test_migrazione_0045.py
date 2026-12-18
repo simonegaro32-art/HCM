@@ -81,7 +81,9 @@ def crea_origine(
         if tabella == "vehicle_commitment":
             esito = origine_di_prova(c, az.id, az.s1, attore, da, da + timedelta(hours=1), veicolo=risorsa)
         else:
-            esito = origine_di_prova(c, az.id, az.s1, attore, da, da + timedelta(hours=1), operatori=[risorsa])
+            esito = origine_di_prova(
+                c, az.id, az.s1, attore, da, da + timedelta(hours=1), operatori=[risorsa]
+            )
         c.commit()
     return esito
 
@@ -103,7 +105,9 @@ def occupa(
         "VALUES (%s, %s, %s, tstzrange(%s, %s, '[)'), %s, %s, %s) RETURNING id"
     )
     args = (az.id, az.s1, risorsa, da, da + timedelta(hours=1), attore, origine, blocco)
-    if origine is None:  # riga come in M05 (senza origine): il proprietario sospende un istante il CHECK NOT VALID
+    if (
+        origine is None
+    ):  # riga come in M05 (senza origine): il proprietario sospende un istante il CHECK NOT VALID
         assert owner is not None
         with senza_obbligo_di_origine(owner), come(dsn, az.id) as c:
             riga: Any = c.execute(sql, args).fetchone()
@@ -142,7 +146,9 @@ def test_origine_immutabile_anche_alla_disattivazione_e_righe_m05_valide(
     schema: str, app_dsn: str, tabella: str
 ) -> None:
     az, attore, risorse = _base(schema)
-    senza = occupa(app_dsn, az, tabella, risorse[tabella], attore, 0, None, owner=schema)  # riga come in M05: valida
+    senza = occupa(
+        app_dsn, az, tabella, risorse[tabella], attore, 0, None, owner=schema
+    )  # riga come in M05: valida
     origine, blocco = crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 2)
     con = occupa(app_dsn, az, tabella, risorse[tabella], attore, 2, origine, blocco)
     with come(app_dsn, az.id) as c:
@@ -184,16 +190,50 @@ def test_origine_immutabile_anche_alla_disattivazione_e_righe_m05_valide(
 def test_esclusione_invariata_con_l_origine(schema: str, app_dsn: str) -> None:
     az, attore, risorse = _base(schema)
     for tabella in TABELLE:
-        occupa(app_dsn, az, tabella, risorse[tabella], attore, 0, *crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 0))
+        occupa(
+            app_dsn,
+            az,
+            tabella,
+            risorse[tabella],
+            attore,
+            0,
+            *crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 0),
+        )
         with pytest.raises(psycopg.errors.ExclusionViolation):  # la doppia occupazione resta impossibile
-            occupa(app_dsn, az, tabella, risorse[tabella], attore, 0, *crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 0))
-        occupa(app_dsn, az, tabella, risorse[tabella], attore, 1, *crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 1))  # contigua: ammessa
+            occupa(
+                app_dsn,
+                az,
+                tabella,
+                risorse[tabella],
+                attore,
+                0,
+                *crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 0),
+            )
+        occupa(
+            app_dsn,
+            az,
+            tabella,
+            risorse[tabella],
+            attore,
+            1,
+            *crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 1),
+        )  # contigua: ammessa
 
 
 def test_downgrade_fail_closed_con_origine_pulito_senza_e_nuovo_upgrade(schema: str, app_dsn: str) -> None:
     az, attore, risorse = _base(schema)
-    senza = occupa(app_dsn, az, "operator_commitment", risorse["operator_commitment"], attore, 0, None, owner=schema)
-    occupa(app_dsn, az, "vehicle_commitment", risorse["vehicle_commitment"], attore, 0, *crea_origine(app_dsn, az, "vehicle_commitment", risorse["vehicle_commitment"], attore, 0))
+    senza = occupa(
+        app_dsn, az, "operator_commitment", risorse["operator_commitment"], attore, 0, None, owner=schema
+    )
+    occupa(
+        app_dsn,
+        az,
+        "vehicle_commitment",
+        risorse["vehicle_commitment"],
+        attore,
+        0,
+        *crea_origine(app_dsn, az, "vehicle_commitment", risorse["vehicle_commitment"], attore, 0),
+    )
     scollega_e_svuota_origini(schema)  # il rollback di 0047 non deve rifiutare prima di quello di 0045
     with pytest.raises(Exception, match="downgrade 0045 rifiutato"):
         migrate.run(schema, "downgrade", "0044")

@@ -34,7 +34,6 @@ from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, Banco
 from tests.cataloghi_ambiente import inserisci_voce, svuota_cataloghi_di_prova
 from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
 from tests.parametri_ambiente import A, Amb, D, O, svuota_parametri_di_prova
-from tests.pianificazione_ambiente import origine_di_prova
 from tests.pazienti_ambiente import (
     COGNOME,
     NOME,
@@ -47,6 +46,7 @@ from tests.pazienti_ambiente import (
     inserisci_paziente,
     svuota_pazienti_di_prova,
 )
+from tests.pianificazione_ambiente import origine_di_prova
 from tests.richieste_ambiente import (
     PERMESSO_RICHIESTE,
     corpo,
@@ -620,7 +620,13 @@ def test_gx_req_004_un_urgenza_non_tocca_le_occupazioni_confermate(amb: Amb, az:
     ) as c:  # un'occupazione confermata (M05) nello stesso giorno della richiesta
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
         rev, blocco = origine_di_prova(  # dopo 0048 l'occupazione cita revisione e blocco
-            c, az.id, az.s1, m.d, datetime(2030, 6, 3, 6, tzinfo=UTC), datetime(2030, 6, 3, 7, tzinfo=UTC), operatori=[op]
+            c,
+            az.id,
+            az.s1,
+            m.d,
+            datetime(2030, 6, 3, 6, tzinfo=UTC),
+            datetime(2030, 6, 3, 7, tzinfo=UTC),
+            operatori=[op],
         )
         c.execute(
             "INSERT INTO operator_commitment (tenant_id, site_id, operator_id, occupied_range, created_by, source_schedule_revision_id, route_block_id) "

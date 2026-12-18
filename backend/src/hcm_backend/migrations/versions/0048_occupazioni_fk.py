@@ -23,6 +23,7 @@ Revision ID: 0048
 Revises: 0047
 """
 
+# ruff: noqa: E501 (testo lungo)
 from __future__ import annotations
 
 from alembic import op

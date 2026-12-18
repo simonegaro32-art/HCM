@@ -105,8 +105,14 @@ def occupa(
 
 
 def _origine(
-    c: psycopg.Connection[Any], az: Azienda, tabella: str, risorsa: uuid.UUID, sede: uuid.UUID,
-    da: datetime, a: datetime, attore: uuid.UUID,
+    c: psycopg.Connection[Any],
+    az: Azienda,
+    tabella: str,
+    risorsa: uuid.UUID,
+    sede: uuid.UUID,
+    da: datetime,
+    a: datetime,
+    attore: uuid.UUID,
 ) -> tuple[uuid.UUID | None, uuid.UUID | None]:
     """Dopo 0048 un'occupazione attiva cita revisione e blocco: li crea (come fara la conferma). Se la risorsa non e
     dell'azienda o la sede non corrisponde (casi negativi della prova) la creazione puo fallire: la riga si inserisce
@@ -116,7 +122,9 @@ def _origine(
         if tabella == "vehicle_commitment":
             reale: Any = c.execute("SELECT site_id FROM vehicle WHERE id = %s", (risorsa,)).fetchone()
             # blocco nella sede REALE del mezzo: un mezzo d'altra sede e rifiutato dalla FK della 0041, che scatta prima
-            risultato = origine_di_prova(c, az.id, reale[0] if reale else sede, attore, da, a, veicolo=risorsa)
+            risultato = origine_di_prova(
+                c, az.id, reale[0] if reale else sede, attore, da, a, veicolo=risorsa
+            )
         else:
             risultato = origine_di_prova(c, az.id, sede, attore, da, a, operatori=[risorsa])
         c.execute("RELEASE SAVEPOINT origine")

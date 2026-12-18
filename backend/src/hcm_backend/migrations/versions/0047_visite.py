@@ -258,7 +258,9 @@ def upgrade() -> None:
     )
 
     # --- ampliamenti di 0046 ------------------------------------------------------------------------
-    op.execute("ALTER TABLE occurrence ADD CONSTRAINT occurrence_tenant_site_id_key UNIQUE (tenant_id, site_id, id)")
+    op.execute(
+        "ALTER TABLE occurrence ADD CONSTRAINT occurrence_tenant_site_id_key UNIQUE (tenant_id, site_id, id)"
+    )
     op.execute("ALTER TABLE occurrence DROP CONSTRAINT occurrence_planning_state_check")
     op.execute(
         "ALTER TABLE occurrence ADD CONSTRAINT occurrence_planning_state_check "
@@ -798,8 +800,12 @@ def upgrade() -> None:
         )
         """
     )
-    op.execute("CREATE INDEX visit_role_assignment_blocco_idx ON visit_role_assignment (tenant_id, route_block_id)")
-    op.execute("CREATE INDEX visit_role_assignment_operatore_idx ON visit_role_assignment (tenant_id, operator_id)")
+    op.execute(
+        "CREATE INDEX visit_role_assignment_blocco_idx ON visit_role_assignment (tenant_id, route_block_id)"
+    )
+    op.execute(
+        "CREATE INDEX visit_role_assignment_operatore_idx ON visit_role_assignment (tenant_id, operator_id)"
+    )
 
     # --- proposte ----------------------------------------------------------------------------------
     op.execute(
@@ -1140,8 +1146,16 @@ def upgrade() -> None:
         ("visit", "INSERT OR UPDATE", ""),
         ("visit_schedule_revision", "INSERT OR UPDATE", ""),
         ("visit_role_assignment", "INSERT", ""),
-        ("operator_commitment", "UPDATE OF active", "WHEN (NEW.route_block_id IS NOT NULL AND NOT NEW.active) "),
-        ("vehicle_commitment", "UPDATE OF active", "WHEN (NEW.route_block_id IS NOT NULL AND NOT NEW.active) "),
+        (
+            "operator_commitment",
+            "UPDATE OF active",
+            "WHEN (NEW.route_block_id IS NOT NULL AND NOT NEW.active) ",
+        ),
+        (
+            "vehicle_commitment",
+            "UPDATE OF active",
+            "WHEN (NEW.route_block_id IS NOT NULL AND NOT NEW.active) ",
+        ),
     ):
         op.execute(
             f"CREATE CONSTRAINT TRIGGER {tabella}_visita_completa AFTER {eventi} ON {tabella} "
