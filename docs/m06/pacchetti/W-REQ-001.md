@@ -51,7 +51,7 @@ Residui:
 - **Lettura audit**: come per i veicoli, l'audit registra le scritture e le negazioni; le letture consentite dell'anagrafica non generano evento. Se il titolare vuole la traccia delle consultazioni dei pazienti, è una scelta da registrare.
 - Valori provvisori: note d'accesso 500 caratteri (DEC-90), omonimi al massimo 20, ricerca al massimo 5 parole, pagina 100.
 - Revisione indipendente DEC-26 (`domain-architect`, 2026-12-18): 0 bloccanti, 2 maggiori, 6 minori. Corretti: cursore di ricerca limitato alla sede corrente (prima un UUID di un'altra sede dava la sua posizione alfabetica), prova di concorrenza su due domicili in parallelo (primo e sostituzione: 200 e 412, un solo corrente), prova dell'omonimo di un'altra sede assente dall'avviso, asserzione sempre vera tolta. Verificato: le chiavi generiche aggiunte ai log vietati (`q`, `query`, `search`, `floor`, `address`, `east`, `north`) non sono usate da altri log. Dichiarati: DELETE e TRUNCATE di `patient_address` e `patient_site_access` non bloccati da trigger (solo privilegi del runtime) perché la cancellazione lecita arriva con l'esecutore di conservazione dell'ondata 7, che deciderà la barriera; `source_schedule_revision_id` senza FK fino all'ondata 3 (nessun codice la scrive); audit delle letture consentite da decidere (sopra). Pagina Pazienti dell'hub, Vitest e Playwright: `frontend-mobile`. OpenAPI: `backend/openapi.json` rigenerato, `--check` invariato.
-- Stato: implementazione **IMPLEMENTED** (backend); verifica **NOT_RUN** finché la CI della PR non è verde.
+- Stato: implementazione **IMPLEMENTED** (backend); verifica **PASS**: ci-ok verde della PR #138 su 1141370 (2026-12-18), unita in 641d321.
 
 ## W-REQ-001 — hub: pagina Pazienti (UI-REQ-01)
 
@@ -63,15 +63,15 @@ Data 2026-12-18, `frontend-mobile`. Contratto: `backend/openapi.json` (tipi rige
 - **Prove** (esiti reali): `npx tsc --noEmit -p .` OK; `npx vitest run` 313 PASS, 1 skipped (progetto di integrazione, richiede il backend vivo = NOT_RUN), eseguito tre volte senza instabilità; 19 prove nuove in `test/unit/pazienti.test.tsx` con `servitorePazienti.ts`; `npm run build` OK; Playwright locale (`HCM_CHROMIUM=/opt/pw-browsers/chromium`, `--trace off`) 13 PASS, di cui 1 nuovo (`pazienti: …`), con API simulata. Lint: nessuno script nel package (NOT_RUN). Le funzioni native Android non rientrano.
 - **Checklist `hcm-design` §7**: lista §2 nessun elemento (solo classi esistenti, testi italiani, niente emoji); token: nessun colore o misura nuovi, solo classi di `hub.css`; contrasto AA: stesse classi dei messaggi esistenti, nessuna verifica nuova (NOT_RUN, audit UX-TBD-12); tastiera: etichette su ogni campo, focus sul titolo all'apertura di creazione e dettaglio, errori collegati con `aria-describedby` e `aria-invalid` (focus visibile ereditato, nessuna prova manuale: NOT_RUN); Android non applicabile; stati vuoto, caricamento, errore, rete provati in Vitest; nessun dato non autorizzato in conteggi o errori.
 - **Limiti noti**: nessuna Idempotency-Key (non richiesta dal contratto); l'avviso degli omonimi non elenca gli altri pazienti (il contratto dà solo gli id e mostrare nomi altrui è fuori da UI-REQ-01); la ricerca parte con «Cerca», non a ogni tasto; dopo un 412 le modifiche non salvate si perdono (come per i veicoli); il campo «qualità» resta modificabile a mano dopo una stima; l'export dei pazienti non esiste (vedi residui sopra).
-- Stato: hub **IMPLEMENTED**; verifica **NOT_RUN** finché la CI della PR non è verde.
+- Stato: hub **IMPLEMENTED**; verifica **PASS**: ci-ok verde della PR #138 (Vitest, Playwright).
 
 ## W-REQ-007 — scheda
 
-Domicilio e accesso (REQ-REQ-007, CA-REQ-007-01, TV-REQ-007, GX-REQ-007). Implementato in `0044_pazienti` (`patient_address`) e `pazienti.py` (versione del domicilio, storico, geocodifica finta). Evidenze e residui: sezione di W-REQ-001. Stato: IMPLEMENTED (backend, senza la parte dell'operatore assegnato) / NOT_RUN.
+Domicilio e accesso (REQ-REQ-007, CA-REQ-007-01, TV-REQ-007, GX-REQ-007). Implementato in `0044_pazienti` (`patient_address`) e `pazienti.py` (versione del domicilio, storico, geocodifica finta). Evidenze e residui: sezione di W-REQ-001. Stato: IMPLEMENTED (backend e hub, senza la parte dell'operatore assegnato) / PASS (PR #138); CA-REQ-007-01 parziale fino all'ondata 3.
 
 ## W-HUB-029 — scheda
 
-Nessun archivio pazienti attivi/inattivi (REQ-HUB-029, CA-HUB-029-01, TV-HUB-029, GX-HUB-029). Nessuno stato sul paziente nello schema, nelle risposte e nel contratto; categoria di conservazione `paziente` senza regole (si conserva). Evidenze e residui: sezione di W-REQ-001; la cancellazione dei pazienti con visite è dell'ondata 7. Stato: IMPLEMENTED (backend) / NOT_RUN.
+Nessun archivio pazienti attivi/inattivi (REQ-HUB-029, CA-HUB-029-01, TV-HUB-029, GX-HUB-029). Nessuno stato sul paziente nello schema, nelle risposte e nel contratto; categoria di conservazione `paziente` senza regole (si conserva). Evidenze e residui: sezione di W-REQ-001; la cancellazione dei pazienti con visite è dell'ondata 7. Stato: IMPLEMENTED (backend e hub) / PASS (PR #138); CA-HUB-029-01 parziale fino all'ondata 7 (esecutore di conservazione).
 
 ### Hub — revisione (code-reviewer, 2026-12-18)
 
