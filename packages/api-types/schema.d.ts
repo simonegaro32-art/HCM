@@ -1686,6 +1686,27 @@ export interface paths {
         patch: operations["sede_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/addresses/geocode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pazienti Geocodifica
+         * @description Candidati SINTETICI e deterministici (DEC-88): provider `finto`, coordinate artificiali, qualita
+         *     dichiarata. Nessuna rete e nessuna scrittura.
+         */
+        post: operations["pazienti_geocodifica"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists": {
         parameters: {
             query?: never;
@@ -2012,6 +2033,79 @@ export interface paths {
          * @description Reset: la sede torna al valore ereditato (lo storico resta); If-Match = revisione di sede.
          */
         delete: operations["parametri_sede_reset"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pazienti Elenco
+         * @description Pazienti visibili nella SEDE CORRENTE (mai le altre sedi), per cognome e nome. `q`: ogni parola
+         *     deve comparire nel nome, nel cognome o nel telefono. Il log non registra la query string.
+         */
+        get: operations["pazienti_elenco"];
+        put?: never;
+        /**
+         * Pazienti Crea
+         * @description Crea un paziente con accesso alla sede del percorso: nome, cognome, telefono ed eventuale
+         *     domicilio. Nessun dato clinico. Gli omonimi visibili nella sede sono un avviso (`homonym_ids`).
+         */
+        post: operations["pazienti_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients/{patient_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pazienti Dettaglio
+         * @description Dettaglio con `version` (ETag), domicilio corrente e avviso omonimi. Paziente di un'altra sede o di
+         *     un'altra azienda: 404 uniforme.
+         */
+        get: operations["pazienti_dettaglio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Pazienti Modifica
+         * @description Nome, cognome, telefono e/o un domicilio NUOVO (una nuova versione: la vecchia resta nello
+         *     storico). If-Match = versione del paziente.
+         */
+        patch: operations["pazienti_modifica"];
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients/{patient_id}/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pazienti Indirizzi
+         * @description Storico dei domicili, dal piu recente: il corrente (`current`) e il primo; i precedenti non si
+         *     riscrivono mai.
+         */
+        get: operations["pazienti_indirizzi"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2725,7 +2819,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "storico_operativo" | "audit_sicurezza";
+            category: "storico_operativo" | "audit_sicurezza" | "paziente";
             /**
              * Id
              * Format: uuid
@@ -2778,6 +2872,23 @@ export interface components {
             last_name: string;
             /** Qualifications */
             qualifications: components["schemas"]["QualificaCandidato"][];
+        };
+        /** CandidatoGeocodifica */
+        CandidatoGeocodifica: {
+            /** City */
+            city: string;
+            /** Civic */
+            civic: string;
+            coordinates: components["schemas"]["Coordinate"];
+            /**
+             * Geocode Quality
+             * @enum {string}
+             */
+            geocode_quality: "manuale" | "alta" | "media" | "bassa";
+            /** Postal Code */
+            postal_code: string | null;
+            /** Street */
+            street: string;
         };
         /** ChecklistDelGiorno */
         ChecklistDelGiorno: {
@@ -2882,6 +2993,16 @@ export interface components {
              */
             site_id: string;
         };
+        /**
+         * Coordinate
+         * @description Gradi decimali: `east` (-180..180) e `north` (-90..90).
+         */
+        Coordinate: {
+            /** East */
+            east: number;
+            /** North */
+            north: number;
+        };
         /** CreaAccount */
         CreaAccount: {
             /** Display Name */
@@ -2916,6 +3037,19 @@ export interface components {
             /** Last Name */
             last_name: string;
             new_account?: components["schemas"]["NuovoAccountOperatore"] | null;
+        };
+        /**
+         * CreaPaziente
+         * @description Anagrafica minima (REQ-REQ-001): nessun dato clinico, codice fiscale, data di nascita o email.
+         */
+        CreaPaziente: {
+            address?: components["schemas"]["Domicilio"] | null;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+            /** Phone */
+            phone: string;
         };
         /**
          * CreaPrestazione
@@ -3130,6 +3264,40 @@ export interface components {
             revoked_reason: ("user" | "admin" | "account") | null;
             wipe: components["schemas"]["StatoWipe"];
         };
+        /**
+         * Domicilio
+         * @description Domicilio operativo (HCM-07:105). Le note d'accesso NON devono contenere dati clinici (DEC-90).
+         */
+        Domicilio: {
+            /**
+             * Access Notes
+             * @description Note d'accesso brevi (al piu 500 caratteri). Niente dati clinici.
+             */
+            access_notes?: string | null;
+            /** City */
+            city: string;
+            /** Civic */
+            civic: string;
+            /** Contact Name */
+            contact_name?: string | null;
+            /** Contact Phone */
+            contact_phone?: string | null;
+            coordinates?: components["schemas"]["Coordinate"] | null;
+            /** Floor */
+            floor?: string | null;
+            /** Geocode Quality */
+            geocode_quality?: ("manuale" | "alta" | "media" | "bassa") | null;
+            /** Intercom */
+            intercom?: string | null;
+            /** Lift */
+            lift?: boolean | null;
+            /** Parking */
+            parking?: string | null;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** Street */
+            street: string;
+        };
         /** DotazioneAssegnata */
         DotazioneAssegnata: {
             /** Code */
@@ -3262,6 +3430,11 @@ export interface components {
             /** Items */
             items: components["schemas"]["Formato"][];
         };
+        /** ElencoIndirizzi */
+        ElencoIndirizzi: {
+            /** Items */
+            items: components["schemas"]["Indirizzo"][];
+        };
         /** ElencoIndisponibilita */
         ElencoIndisponibilita: {
             /** Items */
@@ -3298,6 +3471,18 @@ export interface components {
         ElencoParametriSede: {
             /** Items */
             items: components["schemas"]["ParametroSede"][];
+        };
+        /** ElencoPazienti */
+        ElencoPazienti: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["PazienteRiga"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /** ElencoPrestazioni */
         ElencoPrestazioni: {
@@ -3479,6 +3664,26 @@ export interface components {
              * @constant
              */
             status: "confermato";
+        };
+        /**
+         * EsitoGeocodifica
+         * @description Candidati SINTETICI (DEC-88): `provider` e sempre `finto`, `synthetic` sempre vero.
+         */
+        EsitoGeocodifica: {
+            /** Candidates */
+            candidates: components["schemas"]["CandidatoGeocodifica"][];
+            /**
+             * Provider
+             * @default finto
+             * @constant
+             */
+            provider: "finto";
+            /**
+             * Synthetic
+             * @default true
+             * @constant
+             */
+            synthetic: true;
         };
         /** EsitoHandshake */
         EsitoHandshake: {
@@ -3745,7 +3950,7 @@ export interface components {
              * Aggregate Type
              * @enum {string}
              */
-            aggregate_type: "account_permessi" | "visita";
+            aggregate_type: "account_permessi" | "visita" | "paziente";
             before_after_minimal: components["schemas"]["BeforeAfterMinimo"];
             /** Corrects Event Id */
             corrects_event_id: string | null;
@@ -4052,6 +4257,53 @@ export interface components {
             /** Value */
             value: boolean | number | string;
         };
+        /** Indirizzo */
+        Indirizzo: {
+            /** Access Notes */
+            access_notes: string | null;
+            /** City */
+            city: string;
+            /** Civic */
+            civic: string;
+            /** Contact Name */
+            contact_name: string | null;
+            /** Contact Phone */
+            contact_phone: string | null;
+            coordinates: components["schemas"]["Coordinate"] | null;
+            /**
+             * Created By
+             * Format: uuid
+             */
+            created_by: string;
+            /** Current */
+            current: boolean;
+            /**
+             * Effective From
+             * Format: date-time
+             */
+            effective_from: string;
+            /** Floor */
+            floor: string | null;
+            /** Geocode Quality */
+            geocode_quality: ("manuale" | "alta" | "media" | "bassa") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Intercom */
+            intercom: string | null;
+            /** Lift */
+            lift: boolean | null;
+            /** Parking */
+            parking: string | null;
+            /** Postal Code */
+            postal_code: string | null;
+            /** Street */
+            street: string;
+            /** Superseded At */
+            superseded_at: string | null;
+        };
         /** Indisponibilita */
         Indisponibilita: {
             /**
@@ -4166,6 +4418,19 @@ export interface components {
             reason_code?: ("cessazione_rapporto" | "sospensione_temporanea" | "errore_inserimento" | "altro") | null;
             /** Status */
             status?: ("attivo" | "non_attivo") | null;
+        };
+        /**
+         * ModificaPaziente
+         * @description `PATCH`: nome, cognome, telefono e/o un domicilio NUOVO (una nuova versione, la vecchia resta).
+         */
+        ModificaPaziente: {
+            address?: components["schemas"]["Domicilio"] | null;
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            /** Phone */
+            phone?: string | null;
         };
         /**
          * ModificaPrestazione
@@ -4346,7 +4611,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "storico_operativo" | "audit_sicurezza";
+            category: "storico_operativo" | "audit_sicurezza" | "paziente";
             /**
              * Reason Code
              * @enum {string}
@@ -4698,6 +4963,46 @@ export interface components {
              */
             status: "password_changed";
         };
+        /** PazienteDettaglio */
+        PazienteDettaglio: {
+            address: components["schemas"]["Indirizzo"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** First Name */
+            first_name: string;
+            /** Homonym Ids */
+            homonym_ids: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Name */
+            last_name: string;
+            /** Phone */
+            phone: string;
+            /** Version */
+            version: number;
+        };
+        /** PazienteRiga */
+        PazienteRiga: {
+            /** First Name */
+            first_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Name */
+            last_name: string;
+            /** Phone */
+            phone: string;
+            /** Version */
+            version: number;
+        };
         /** Prestazione */
         Prestazione: {
             /** Active */
@@ -5011,6 +5316,17 @@ export interface components {
              * @enum {string}
              */
             purpose_code: "richiesta_interessato" | "obbligo_legale" | "fine_rapporto" | "decisione_titolare";
+        };
+        /** RichiestaGeocodifica */
+        RichiestaGeocodifica: {
+            /** City */
+            city: string;
+            /** Civic */
+            civic: string;
+            /** Postal Code */
+            postal_code?: string | null;
+            /** Street */
+            street: string;
         };
         /**
          * RichiestaHandshake
@@ -11167,7 +11483,7 @@ export interface operations {
                 from: string;
                 to: string;
                 site_id?: string | null;
-                aggregate_type?: ("account_permessi" | "visita") | null;
+                aggregate_type?: ("account_permessi" | "visita" | "paziente") | null;
                 aggregate_id?: string | null;
                 event_type?: string | null;
                 actor_ref?: string | null;
@@ -12117,7 +12433,7 @@ export interface operations {
         parameters: {
             query?: {
                 state?: ("attivo" | "rilasciato") | null;
-                category?: ("storico_operativo" | "audit_sicurezza") | null;
+                category?: ("storico_operativo" | "audit_sicurezza" | "paziente") | null;
                 cursor?: string | null;
                 limit?: number;
             };
@@ -13486,6 +13802,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pazienti_geocodifica: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RichiestaGeocodifica"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EsitoGeocodifica"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */
@@ -15285,6 +15684,441 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pazienti_elenco: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoPazienti"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pazienti_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreaPaziente"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    /** @description Versione del paziente */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PazienteDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pazienti_dettaglio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                patient_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione del paziente */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PazienteDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pazienti_modifica: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                patient_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModificaPaziente"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    /** @description Versione del paziente */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PazienteDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pazienti_indirizzi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                patient_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ElencoIndirizzi"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

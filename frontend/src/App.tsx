@@ -21,6 +21,7 @@ const Permessi = lazy(() => import("./gestione/Permessi"));
 const Cataloghi = lazy(() => import("./pagine/Cataloghi"));
 const OperatoriPagina = lazy(() => import("./pagine/Operatori"));
 const VeicoliPagina = lazy(() => import("./pagine/Veicoli"));
+const PazientiPagina = lazy(() => import("./pagine/Pazienti"));
 const ChecklistPagina = lazy(() => import("./pagine/Checklist"));
 const TurniPagina = lazy(() => import("./pagine/Turni"));
 const SediPagina = lazy(() => import("./pagine/Sedi"));
@@ -28,7 +29,7 @@ const MarchioPagina = lazy(() => import("./pagine/Marchio"));
 const FormatiPagina = lazy(() => import("./pagine/Formati"));
 const OnboardingPagina = lazy(() => import("./pagine/Onboarding"));
 
-type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
+type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -59,6 +60,8 @@ export default function App({ client: dato }: { client?: Client }) {
   const [senzaOperatori, setSenzaOperatori] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.risorse.gestire` (403 sull'elenco dei veicoli): la voce si nasconde.
   const [senzaVeicoli, setSenzaVeicoli] = useState<string | undefined>();
+  // Sede per cui il server ha negato la lettura dei pazienti (403): la voce si nasconde.
+  const [senzaPazienti, setSenzaPazienti] = useState<string | undefined>();
   const [senzaChecklist, setSenzaChecklist] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.turni.importare` (403 sui turni): la voce si nasconde.
   const [senzaTurni, setSenzaTurni] = useState<string | undefined>();
@@ -85,6 +88,7 @@ export default function App({ client: dato }: { client?: Client }) {
       setPaginaLavoro(undefined);
       setSenzaOperatori(undefined);
       setSenzaVeicoli(undefined);
+      setSenzaPazienti(undefined);
       setSenzaTurni(undefined);
       setAvviso(messaggio);
       setFase("accesso");
@@ -307,6 +311,9 @@ export default function App({ client: dato }: { client?: Client }) {
         {gestore && attiva && (senzaVeicoli !== attiva.id || vista === "veicoli") && (
           <button type="button" aria-current={vista === "veicoli" ? "page" : undefined} onClick={() => setVista("veicoli")}>Veicoli</button>
         )}
+        {gestore && attiva && (senzaPazienti !== attiva.id || vista === "pazienti") && (
+          <button type="button" aria-current={vista === "pazienti" ? "page" : undefined} onClick={() => setVista("pazienti")}>Pazienti</button>
+        )}
         {gestore && attiva && (senzaChecklist !== attiva.id || vista === "checklist") && (
           <button type="button" aria-current={vista === "checklist" ? "page" : undefined} onClick={() => setVista("checklist")}>Checklist</button>
         )}
@@ -373,6 +380,16 @@ export default function App({ client: dato }: { client?: Client }) {
             </ProviderSede>
           ) : (
             <p>Per gestire i veicoli scegli prima la sede di lavoro.</p>
+          )
+        ) : vista === "pazienti" ? (
+          contesto ? (
+            <ProviderSede value={contesto}>
+              <Suspense fallback={<p>Caricamento pagina…</p>}>
+                <PazientiPagina key={contesto.sede.id} client={client} suNegato={() => setSenzaPazienti(contesto.sede.id)} />
+              </Suspense>
+            </ProviderSede>
+          ) : (
+            <p>Per gestire i pazienti scegli prima la sede di lavoro.</p>
           )
         ) : vista === "checklist" ? (
           contesto ? (

@@ -17,9 +17,9 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 
 | Ondata | W | Stato implementazione | Stato verifica |
 |---|---|---|---|
-| 1 | W-REQ-001 Anagrafica minima del paziente | IMPLEMENTED (solo backend) | NOT_RUN |
-| 1 | W-REQ-007 Domicilio e accesso | IMPLEMENTED (solo backend) | NOT_RUN |
-| 1 | W-HUB-029 Nessun archivio pazienti attivi/inattivi | IMPLEMENTED (solo backend) | NOT_RUN |
+| 1 | W-REQ-001 Anagrafica minima del paziente | IMPLEMENTED (backend e hub) | NOT_RUN |
+| 1 | W-REQ-007 Domicilio e accesso | IMPLEMENTED (backend e hub; operatore assegnato con l'ondata 3) | NOT_RUN |
+| 1 | W-HUB-029 Nessun archivio pazienti attivi/inattivi | IMPLEMENTED (backend e hub) | NOT_RUN |
 | 2 | W-REQ-006, W-REQ-003, W-REQ-008, W-REQ-004, W-REQ-002, W-HUB-033, W-HUB-025, W-HUB-026 | NOT_STARTED | NOT_RUN |
 | 3 | W-HUB-006, W-HUB-028, W-HUB-027, W-LIF-002, W-HUB-011, W-VIS-003, W-LIF-001 | NOT_STARTED | NOT_RUN |
 | 4 | W-VIS-001, W-VIS-002, W-LIF-003, W-LIF-004, W-LIF-005 | NOT_STARTED | NOT_RUN |
