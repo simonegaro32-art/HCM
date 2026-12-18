@@ -46,6 +46,7 @@ from tests.pazienti_ambiente import (
     inserisci_paziente,
     svuota_pazienti_di_prova,
 )
+from tests.pianificazione_ambiente import origine_di_prova
 from tests.richieste_ambiente import (
     PERMESSO_RICHIESTE,
     corpo,
@@ -618,10 +619,19 @@ def test_gx_req_004_un_urgenza_non_tocca_le_occupazioni_confermate(amb: Amb, az:
         amb.owner
     ) as c:  # un'occupazione confermata (M05) nello stesso giorno della richiesta
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        rev, blocco = origine_di_prova(  # dopo 0048 l'occupazione cita revisione e blocco
+            c,
+            az.id,
+            az.s1,
+            m.d,
+            datetime(2030, 6, 3, 6, tzinfo=UTC),
+            datetime(2030, 6, 3, 7, tzinfo=UTC),
+            operatori=[op],
+        )
         c.execute(
-            "INSERT INTO operator_commitment (tenant_id, site_id, operator_id, occupied_range, created_by) "
-            "VALUES (%s, %s, %s, tstzrange('2030-06-03T06:00Z', '2030-06-03T07:00Z', '[)'), %s)",
-            (az.id, az.s1, op, m.d),
+            "INSERT INTO operator_commitment (tenant_id, site_id, operator_id, occupied_range, created_by, source_schedule_revision_id, route_block_id) "
+            "VALUES (%s, %s, %s, tstzrange('2030-06-03T06:00Z', '2030-06-03T07:00Z', '[)'), %s, %s, %s)",
+            (az.id, az.s1, op, m.d, rev, blocco),
         )
     prima = hash_tabelle(amb, az, "operator_commitment", "vehicle_commitment")
     assert prima[0] != ""  # controllo positivo: c'e un'occupazione da proteggere

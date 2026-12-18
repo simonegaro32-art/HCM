@@ -1,0 +1,476 @@
+"""Generatore di slot (W-HUB-006, W-HUB-027; REQ-HUB-006, CA-HUB-006; TV-STA-016, TV-VEH-003, TV-STA-008; HCM-06
+MAT-017; DEC-63, DEC-93 p.5, DEC-94 (D26), DEC-98; DoR M06 §7.3).
+
+Regole PURE, senza database, orologio ne rete: ricevono dati gia letti, l'istante `adesso` e un `orologio`
+monotono INIETTATI (la prova usa un orologio finto). Nessuna scrittura, nessun nome di persona (solo UUID).
+Semplice e deterministico: non e un ottimizzatore (OR-Tools e di M07) e non dichiara mai `OPTIMAL` ne
+`INFEASIBLE_PROVEN`.
+
+1. Griglia di 15 minuti nell'ORA LOCALE della sede dentro la finestra assoluta dell'occorrenza. Modo `inizio`:
+   l'arrivo `t` cade in `[ws, we)`; modo `servizio`: `t >= ws` e `t + durata <= we`. Un'ora locale inesistente
+   (salto dell'ora legale) e saltata; una ambigua vale una volta sola (fold=0, la prima). Mai nel passato.
+2. Prefiltri: operatori attivi della sede con almeno una qualifica richiesta; veicoli della sede attivi.
+3. UN blocco per visita, sede -> domicilio -> sede (DEC-98 p.1): partenza = `t` - (andata + margine) -
+   preparazione del mezzo; rientro = `t + durata` + (ritorno + margine) (DEC-63; margine = `fattibilita.Margine`).
+   Ogni membro deve stare entro il turno con la stessa regola di W-STA-016 (`verifica_entro_turno`, la
+   preparazione conta come viaggio di andata) e libero; almeno un conducente (`puo_guidare`), altrimenti
+   `guida_mancante`; veicolo scelto con `assegnazione_veicoli.libero` in ordine di codice.
+4. Equipaggio: `idoneita.copertura` completa (un operatore un posto). Spareggio per CONTINUITA (operatori
+   preferiti, `continuita.continuita`), poi per id: si coprono prima i posti con i preferiti, il resto con gli
+   altri; se la copertura per preferiti non e completa vale la copertura massima generale.
+5. Costo = minuti interi di viaggio nominali (andata + ritorno, senza margine); ordine (costo, orario, -continuita,
+   veicolo, operatori). Si CONSERVANO al piu 50 slot; se ne mostrano 5 per volta con un cursore (`pagina`).
+6. Date alternative: da d+1 a d+7 (PROVVISORIO), saltando le date che hanno gia un'altra occorrenza della stessa
+   riga e quelle con finestra inesistente.
+7. Tetto di 5 secondi (PROVVISORIO) controllato FRA un orario e l'altro con l'orologio iniettato; per la serie e
+   per le date alternative e UNA scadenza condivisa da tutte le ricerche, non 5 s per ciascuna: oltre il tetto
+   si chiude con `TIME_LIMIT_FEASIBLE` (qualche slot) o `TIME_LIMIT_NO_SOLUTION`. Un esame completo senza slot e
+   `SEARCH_EXHAUSTED_SUBDOMAIN` con i CODICI di scarto e i loro conteggi. Coordinate di sede o domicilio assenti:
+   `DATA_UNAVAILABLE`, mai un viaggio a zero.
+8. Serie: per ogni occorrenza in ordine di data il miglior slot; la scelta occupa operatori e mezzo per le
+   successive; le scoperte restano con i loro codici (mai un'occorrenza saltata in silenzio).
+9. Dotazioni della visita (DEC-93 p.5, condivise dall'equipaggio): un tipo e coperto se ALMENO UN membro lo
+   possiede al giorno; i mancanti sono un AVVISO sullo slot (`dotazioni_mancanti`), mai un'esclusione (fino a
+   W-VEH-006 bloccante, ondata 5).
+
+Codici di scarto: quelli di `fattibilita.CODICI` piu `guida_mancante` e `dati_non_disponibili` (DEC-98 p.9).
+"""
+
+# ruff: noqa: E501 (testo lungo)
+from __future__ import annotations
+
+import dataclasses
+import uuid
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+from hcm_backend import viaggi
+from hcm_backend.assegnazione_veicoli import Uso, VeicoloCandidato, libero
+from hcm_backend.continuita import continuita
+from hcm_backend.fattibilita import CODICI, SENZA_MARGINE, Margine, Visita, verifica_entro_turno
+from hcm_backend.idoneita import (
+    DotazioneOperatore,
+    Posto,
+    ProfiloOperatore,
+    RuoloRichiesto,
+    copertura,
+    dotazioni_mancanti,
+    posti,
+    puo_guidare,
+    ruoli_coperti,
+)
+from hcm_backend.ricorrenze import FinestraRifiutata, finestra_assoluta
+from hcm_backend.turni import Segmento
+
+GRIGLIA_MINUTI = 15
+VISIBILI = 5
+CONSERVATI = 50  # PROVVISORIO (DEC-98 p.10)
+TETTO_SECONDI = 5.0  # PROVVISORIO (DEC-94)
+GIORNI_ALTERNATIVI = 7  # PROVVISORIO
+Intervallo = tuple[datetime, datetime]
+ClasseRisultato = Literal[
+    "FEASIBLE",
+    "TIME_LIMIT_FEASIBLE",
+    "TIME_LIMIT_NO_SOLUTION",
+    "SEARCH_EXHAUSTED_SUBDOMAIN",
+    "DATA_UNAVAILABLE",
+]
+CODICI_SCARTO: tuple[str, ...] = (*CODICI, "guida_mancante", "dati_non_disponibili")
+
+
+@dataclass(frozen=True)
+class SedeDati:
+    id: uuid.UUID
+    fuso: str
+    coordinate: viaggi.Punto | None = None
+    preparazione_min: int = 0  # parametro `vehicle_prep_minutes` (DEC-63)
+    margine: Margine = SENZA_MARGINE
+
+
+@dataclass(frozen=True)
+class OperatoreDati:
+    """Un operatore con quanto serve al giudizio: profilo, turno (segmenti assoluti), occupazioni attive."""
+
+    profilo: ProfiloOperatore
+    autorizzato_guida: bool = True
+    nella_sede: bool = True  # sede operativa per il giorno (trasferimenti), deciso da chi legge i dati
+    segmenti: tuple[Segmento, ...] = ()
+    occupazioni: tuple[Intervallo, ...] = ()
+    dotazioni: tuple[DotazioneOperatore, ...] = ()
+
+    @property
+    def id(self) -> uuid.UUID:
+        return self.profilo.operator_id
+
+
+@dataclass(frozen=True)
+class MezzoDati:
+    id: uuid.UUID
+    dati: VeicoloCandidato
+
+
+@dataclass(frozen=True)
+class Risorse:
+    sede: SedeDati
+    operatori: tuple[OperatoreDati, ...] = ()
+    mezzi: tuple[MezzoDati, ...] = ()
+
+
+@dataclass(frozen=True)
+class Occorrenza:
+    """Un'occorrenza da pianificare: finestra assoluta, durata MAI arrotondata, posti e dotazioni della visita."""
+
+    id: uuid.UUID
+    giorno: date
+    inizio_finestra: datetime
+    fine_finestra: datetime
+    modalita: Literal["inizio", "servizio"]
+    durata_s: int
+    requisiti: tuple[RuoloRichiesto, ...]
+    dotazioni: tuple[uuid.UUID, ...] = ()
+    domicilio: viaggi.Punto | None = None
+    preferiti: frozenset[uuid.UUID] = frozenset()  # operatori di riferimento (continuita)
+
+    def __post_init__(self) -> None:
+        if not self.inizio_finestra < self.fine_finestra or self.durata_s < 1:
+            raise ValueError("finestra o durata non valide")
+        if self.inizio_finestra.tzinfo is None or self.fine_finestra.tzinfo is None:
+            raise ValueError("istanti senza fuso")
+
+
+@dataclass(frozen=True)
+class Slot:
+    occorrenza: uuid.UUID
+    inizio: datetime
+    fine: datetime
+    costo: int
+    veicolo: uuid.UUID
+    assegnati: tuple[tuple[Posto, uuid.UUID], ...]
+    conducente: uuid.UUID
+    partenza: datetime
+    rientro: datetime
+    andata_min: int
+    ritorno_min: int
+    margine_andata_min: int
+    margine_ritorno_min: int
+    continuita: int = 0
+    dotazioni_mancanti: tuple[uuid.UUID, ...] = ()
+
+    @property
+    def operatori(self) -> frozenset[uuid.UUID]:
+        return frozenset(o for _, o in self.assegnati)
+
+
+@dataclass(frozen=True)
+class Esito:
+    classe: ClasseRisultato
+    slot: tuple[Slot, ...] = ()
+    scarti: Mapping[str, int] = field(default_factory=dict)
+    esaminati: int = 0
+
+
+def pagina(esito: Esito, cursore: int = 0, dimensione: int = VISIBILI) -> tuple[tuple[Slot, ...], int | None]:
+    """I prossimi `dimensione` slot dal `cursore`; il cursore successivo e None quando finiscono."""
+    if cursore < 0 or dimensione < 1:
+        raise ValueError("cursore o dimensione non validi")
+    fine = cursore + dimensione
+    return esito.slot[cursore:fine], (fine if fine < len(esito.slot) else None)
+
+
+def orari_griglia(
+    inizio_finestra: datetime, fine_finestra: datetime, durata_s: int, modalita: str, fuso: str
+) -> list[datetime]:
+    """Istanti UTC della griglia di 15 minuti locali ammessi dalla finestra, in ordine crescente."""
+    z = ZoneInfo(fuso)
+    primo = inizio_finestra.astimezone(z).date()
+    ultimo = (fine_finestra - timedelta(microseconds=1)).astimezone(z).date()
+    durata = timedelta(seconds=durata_s)
+    esito: list[datetime] = []
+    for k in range((ultimo - primo).days + 1):
+        g = primo + timedelta(days=k)
+        base = datetime(g.year, g.month, g.day)
+        for m in range(0, 1440, GRIGLIA_MINUTI):
+            locale = base + timedelta(minutes=m)
+            utc = locale.replace(tzinfo=z, fold=0).astimezone(UTC)
+            if utc.astimezone(z).replace(tzinfo=None) != locale:  # ora inesistente: saltata
+                continue
+            if modalita == "inizio":
+                ok = inizio_finestra <= utc < fine_finestra
+            else:
+                ok = utc >= inizio_finestra and utc + durata <= fine_finestra
+            if ok:
+                esito.append(utc)
+    return sorted(set(esito))
+
+
+def _ceil_div(a: int, b: int) -> int:
+    return -(-a // b)
+
+
+def _requisiti_da(rimasti: Iterable[Posto]) -> tuple[RuoloRichiesto, ...]:
+    conteggi = Counter(p.qualification_id for p in rimasti)
+    return tuple(RuoloRichiesto(q, n) for q, n in sorted(conteggi.items(), key=lambda kv: kv[0].int))
+
+
+def _rimappa(rimasti: Sequence[Posto], assegnati: Mapping[Posto, uuid.UUID]) -> dict[Posto, uuid.UUID]:
+    """I posti ridotti `Posto(q, k)` tornano ai k-esimi posti `rimasti` della stessa qualifica (ordine stabile)."""
+    per_q: dict[uuid.UUID, list[Posto]] = {}
+    for p in sorted(rimasti, key=lambda p: (p.qualification_id.int, p.indice)):
+        per_q.setdefault(p.qualification_id, []).append(p)
+    return {per_q[p.qualification_id][p.indice]: o for p, o in assegnati.items()}
+
+
+def _equipaggio(
+    requisiti: Sequence[RuoloRichiesto],
+    fattibili: Sequence[OperatoreDati],
+    giorno: date,
+    preferiti: frozenset[uuid.UUID],
+) -> tuple[dict[Posto, uuid.UUID], uuid.UUID] | Literal["qualifica_mancante", "guida_mancante"]:
+    """Equipaggio con copertura completa e almeno un conducente; spareggio per continuita, poi per id."""
+    per_id = {o.id: o for o in fattibili}
+    profili = [o.profilo for o in fattibili]
+    tutti_posti = posti(requisiti)
+    if not tutti_posti:
+        return "qualifica_mancante"
+
+    def guida(u: uuid.UUID) -> bool:
+        return puo_guidare(per_id[u].profilo, per_id[u].autorizzato_guida)
+
+    scelta: dict[Posto, uuid.UUID] | None = None
+    pref = [o.profilo for o in fattibili if o.id in preferiti]
+    if pref:
+        e1 = copertura(requisiti, pref, giorno)
+        if e1.completa:
+            scelta = dict(e1.assegnati)
+        else:
+            usati = set(e1.assegnati.values())
+            e2 = copertura(
+                _requisiti_da(e1.scoperti), [p for p in profili if p.operator_id not in usati], giorno
+            )
+            if e2.completa:
+                scelta = {**e1.assegnati, **_rimappa(e1.scoperti, e2.assegnati)}
+    if scelta is None:
+        e = copertura(requisiti, profili, giorno)
+        if not e.completa:
+            return "qualifica_mancante"
+        scelta = dict(e.assegnati)
+    if any(guida(o) for o in scelta.values()):
+        return scelta, min(
+            (o for o in scelta.values() if guida(o)), key=lambda u: (u not in preferiti, u.int)
+        )
+    # nessun conducente fra gli scelti: si forza un operatore che guida e copre un posto, il resto coperto da altri
+    candidati = sorted((u for u in per_id if guida(u)), key=lambda u: (u not in preferiti, u.int))
+    for d in candidati:
+        for q in sorted(ruoli_coperti(per_id[d].profilo, requisiti, giorno), key=lambda u: u.int):
+            posto_d = Posto(q, 0)
+            rimasti = [p for p in tutti_posti if p != posto_d]
+            altri = [p for p in profili if p.operator_id != d]
+            e = copertura(_requisiti_da(rimasti), altri, giorno)
+            if e.completa:
+                return {posto_d: d, **_rimappa(rimasti, e.assegnati)}, d
+    return "guida_mancante"
+
+
+def _punta(codici: Counter[str]) -> str:
+    """Il codice di scarto dominante (pari merito: ordine di `CODICI_SCARTO`)."""
+    return min(codici, key=lambda c: (-codici[c], CODICI_SCARTO.index(c)))
+
+
+def _valuta(occ: Occorrenza, r: Risorse, t: datetime) -> Slot | str:
+    sede = r.sede
+    fine = t + timedelta(seconds=occ.durata_s)
+    andata = viaggi.minuti(sede.coordinate, occ.domicilio, t, sede.fuso)
+    ritorno = viaggi.minuti(occ.domicilio, sede.coordinate, fine, sede.fuso)
+    marg_a, marg_r = sede.margine.minuti(andata), sede.margine.minuti(ritorno)
+    # la preparazione del mezzo e un'attesa in piu prima della partenza: sta nell'occupazione e nel turno
+    visita = Visita(t, fine, andata + marg_a + sede.preparazione_min, ritorno + marg_r)
+    partenza = t - timedelta(minutes=visita.viaggio_andata)
+    rientro = fine + timedelta(minutes=visita.viaggio_ritorno)
+    scarti: Counter[str] = Counter()
+    fattibili: list[OperatoreDati] = []
+    for o in r.operatori:
+        if (
+            not o.nella_sede
+            or not o.profilo.attivo
+            or not ruoli_coperti(o.profilo, occ.requisiti, occ.giorno)
+        ):
+            continue
+        codice = verifica_entro_turno(o.segmenti, visita, SENZA_MARGINE, o.occupazioni)
+        if codice is None:
+            fattibili.append(o)
+        else:
+            scarti[codice] += 1
+    if not fattibili:
+        return _punta(scarti) if scarti else "qualifica_mancante"
+    crew = _equipaggio(occ.requisiti, fattibili, occ.giorno, occ.preferiti)
+    if isinstance(crew, str):
+        return crew
+    assegnati, conducente = crew
+    uso = Uso(occ.id, sede.id, partenza, rientro)
+    veicolo = next(
+        (m for m in sorted(r.mezzi, key=lambda m: (m.dati.codice.lower(), m.id)) if libero(m.dati, uso)), None
+    )
+    if veicolo is None:
+        return "veicolo_indisponibile"
+    per_id = {o.id: o for o in fattibili}
+    membri = set(assegnati.values())
+    possedute = [d for u in sorted(membri, key=lambda u: u.int) for d in per_id[u].dotazioni]
+    mancanti = dotazioni_mancanti(occ.dotazioni, possedute, occ.giorno)
+    cont = continuita({u: u for u in membri}, {u: u for u in occ.preferiti})
+    return Slot(
+        occorrenza=occ.id,
+        inizio=t,
+        fine=fine,
+        costo=andata + ritorno,
+        veicolo=veicolo.id,
+        assegnati=tuple(sorted(assegnati.items(), key=lambda kv: (kv[0].qualification_id.int, kv[0].indice))),
+        conducente=conducente,
+        partenza=partenza,
+        rientro=rientro,
+        andata_min=andata,
+        ritorno_min=ritorno,
+        margine_andata_min=marg_a,
+        margine_ritorno_min=marg_r,
+        continuita=cont,
+        dotazioni_mancanti=mancanti,
+    )
+
+
+def _chiave(s: Slot) -> tuple[int, datetime, int, uuid.UUID, tuple[int, ...]]:
+    return (s.costo, s.inizio, -s.continuita, s.veicolo, tuple(sorted(o.int for o in s.operatori)))
+
+
+def cerca(
+    occ: Occorrenza,
+    risorse: Risorse,
+    adesso: datetime,
+    orologio: Callable[[], float],
+    tetto_s: float = TETTO_SECONDI,
+    scadenza: float | None = None,
+) -> Esito:
+    """Slot dell'occorrenza (singola). `adesso` e `orologio` sono iniettati; il tetto si controlla fra orari.
+    `scadenza` e un istante ASSOLUTO dell'orologio iniettato: chi chiama piu ricerche (serie, date alternative) ne
+    calcola una sola e la passa a tutte, cosi il tetto vale per l'insieme e non per ogni chiamata. Senza
+    `scadenza` vale `orologio() + tetto_s` dall'avvio di questa ricerca."""
+    sede = risorse.sede
+    if sede.coordinate is None or occ.domicilio is None:
+        return Esito("DATA_UNAVAILABLE", (), {"dati_non_disponibili": 1}, 0)
+    if scadenza is None:
+        scadenza = orologio() + tetto_s
+    scarti: Counter[str] = Counter()
+    trovati: list[Slot] = []
+    esaminati = 0
+    tempo_scaduto = False
+    for t in orari_griglia(occ.inizio_finestra, occ.fine_finestra, occ.durata_s, occ.modalita, sede.fuso):
+        if t < adesso:
+            continue
+        if orologio() > scadenza:
+            tempo_scaduto = True
+            break
+        esaminati += 1
+        esito = _valuta(occ, risorse, t)
+        if isinstance(esito, str):
+            scarti[esito] += 1
+        else:
+            trovati.append(esito)
+    trovati.sort(key=_chiave)
+    conservati = tuple(trovati[:CONSERVATI])
+    if tempo_scaduto:
+        classe: ClasseRisultato = "TIME_LIMIT_FEASIBLE" if conservati else "TIME_LIMIT_NO_SOLUTION"
+    else:
+        classe = "FEASIBLE" if conservati else "SEARCH_EXHAUSTED_SUBDOMAIN"
+    return Esito(classe, conservati, dict(scarti), esaminati)
+
+
+@dataclass(frozen=True)
+class DataAlternativa:
+    giorno: date
+    esito: Esito
+
+
+def date_alternative(
+    occ: Occorrenza,
+    finestra_locale: tuple[int, int],
+    fuso: str,
+    date_con_altre_occorrenze: Iterable[date],
+    risorse_del_giorno: Callable[[date], Risorse],
+    adesso: datetime,
+    orologio: Callable[[], float],
+    giorni: int = GIORNI_ALTERNATIVI,
+    tetto_s: float = TETTO_SECONDI,
+) -> list[DataAlternativa]:
+    """Per d+1 ... d+`giorni` la ricerca sulla STESSA finestra locale e durata; solo le date con almeno uno slot,
+    senza le date che hanno gia un'altra occorrenza della stessa riga e senza quelle con finestra inesistente."""
+    occupate = set(date_con_altre_occorrenze)
+    esito: list[DataAlternativa] = []
+    scadenza = (
+        orologio() + tetto_s
+    )  # UNA scadenza per tutte le date: il tetto e dell'insieme, non di ogni data
+    for k in range(1, giorni + 1):
+        if orologio() > scadenza:
+            break
+        g = occ.giorno + timedelta(days=k)
+        if g in occupate:
+            continue
+        try:
+            ws, we = finestra_assoluta(
+                g, fuso, finestra_locale[0], finestra_locale[1], occ.durata_s, occ.modalita
+            )
+        except FinestraRifiutata:
+            continue
+        altra = dataclasses.replace(occ, giorno=g, inizio_finestra=ws, fine_finestra=we)
+        e = cerca(altra, risorse_del_giorno(g), adesso, orologio, scadenza=scadenza)
+        if e.slot:
+            esito.append(DataAlternativa(g, e))
+    return esito
+
+
+@dataclass(frozen=True)
+class SceltaSerie:
+    occorrenza: uuid.UUID
+    slot: Slot | None
+    codici: Mapping[str, int] = field(default_factory=dict)
+    classe: ClasseRisultato = "FEASIBLE"
+
+
+def serie(
+    occorrenze: Iterable[Occorrenza],
+    risorse: Risorse,
+    adesso: datetime,
+    orologio: Callable[[], float],
+    tetto_s: float = TETTO_SECONDI,
+) -> list[SceltaSerie]:
+    """Modalita serie: il miglior slot per ogni occorrenza in ordine di data; ogni scelta occupa operatori e mezzo
+    per le successive. Le scoperte restano nell'elenco con i codici di scarto."""
+    corrente = risorse
+    esito: list[SceltaSerie] = []
+    scadenza = orologio() + tetto_s  # UNA scadenza per tutta la serie; oltre, le occorrenze restano scoperte
+    for occ in sorted(occorrenze, key=lambda o: (o.giorno, o.inizio_finestra, o.id)):
+        e = cerca(occ, corrente, adesso, orologio, scadenza=scadenza)
+        if not e.slot:
+            esito.append(SceltaSerie(occ.id, None, e.scarti, e.classe))
+            continue
+        scelto = e.slot[0]
+        esito.append(SceltaSerie(occ.id, scelto, {}, e.classe))
+        corrente = occupa(corrente, scelto)
+    return esito
+
+
+def occupa(risorse: Risorse, s: Slot) -> Risorse:
+    """Le risorse dopo aver scelto lo slot: gli operatori e il mezzo hanno l'intervallo del blocco occupato."""
+    blocco = (s.partenza, s.rientro)
+    operatori = tuple(
+        dataclasses.replace(o, occupazioni=(*o.occupazioni, blocco)) if o.id in s.operatori else o
+        for o in risorse.operatori
+    )
+    mezzi = tuple(
+        MezzoDati(m.id, dataclasses.replace(m.dati, occupazioni=(*m.dati.occupazioni, blocco)))
+        if m.id == s.veicolo
+        else m
+        for m in risorse.mezzi
+    )
+    return dataclasses.replace(risorse, operatori=operatori, mezzi=mezzi)

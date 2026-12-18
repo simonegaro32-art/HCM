@@ -1,0 +1,135 @@
+"""Ambiente di prova per la pianificazione (W-HUB-006, migrazioni 0047-0048): pulizia e origini SINTETICHE.
+
+Dopo 0048 ogni occupazione attiva cita una revisione di calendario e un blocco di percorso della propria sede
+(`CHECK ... NOT VALID` + FK composte): le prove di M05 che scrivono occupazioni creano prima quei due oggetti con
+le funzioni di questo modulo, senza cambiare le asserzioni. `svuota_pianificazione_di_prova` serve solo ai test:
+le tabelle di 0047 sono di sola aggiunta e il `downgrade` rifiuta se esiste una riga; prima del `downgrade base` il
+proprietario sospende i soli trigger utente e toglie le righe sintetiche, azienda per azienda. Va chiamata PRIMA
+di veicoli, operatori, richieste, pazienti e cataloghi (li citano). Nessuna persona o luogo reale."""
+
+# ruff: noqa: E501, S608 (righe lunghe di SQL; nomi di tabella fissi)
+from __future__ import annotations
+
+import secrets
+import uuid
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Any
+
+import psycopg
+
+TABELLE_IN_ORDINE = (
+    "proposal_acceptance",
+    "operator_commitment",
+    "vehicle_commitment",
+    "visit_role_assignment",
+    "route_leg",
+    "route_stop",
+    "route_block_member",
+    "route_block",
+    "visit_schedule_revision",
+    "visit",
+    "visit_agreement_revision",
+    "appointment_change_verification",
+    "visit_address_snapshot",
+    "schedule_revision",
+    "proposal_scope",
+    "proposal_change_assignment",
+    "proposal_change",
+    "planning_proposal",
+    "optimization_run",
+    "planning_scope_revision",
+)
+
+
+def svuota_pianificazione_di_prova(owner_dsn: str) -> None:
+    with psycopg.connect(owner_dsn) as conn:
+        if not conn.execute("SELECT to_regclass('schedule_revision')").fetchone()[0]:  # type: ignore[index]
+            return
+        for tabella in TABELLE_IN_ORDINE:
+            conn.execute(f"ALTER TABLE {tabella} DISABLE TRIGGER USER")
+        for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
+            conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            for tabella in TABELLE_IN_ORDINE:
+                conn.execute(f"DELETE FROM {tabella}")
+        conn.commit()  # gli eventi dei vincoli differiti si esauriscono prima di riattivare i trigger
+        for tabella in TABELLE_IN_ORDINE:
+            conn.execute(f"ALTER TABLE {tabella} ENABLE TRIGGER USER")
+
+
+def _targa() -> str:
+    return "ZP" + secrets.token_hex(4).upper()
+
+
+def origine_di_prova(
+    c: psycopg.Connection[Any],
+    tenant: uuid.UUID,
+    sede: uuid.UUID,
+    attore: uuid.UUID,
+    inizio: datetime,
+    fine: datetime,
+    *,
+    veicolo: uuid.UUID | None = None,
+    operatori: Sequence[uuid.UUID] = (),
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """Revisione di calendario e blocco (con i membri) nella transazione `c`, contesto dell'azienda gia
+    impostato. Senza `veicolo` ne crea uno di appoggio nella sede. Ritorna (revisione, blocco)."""
+    rev: Any = c.execute(
+        "INSERT INTO schedule_revision (tenant_id, site_id, cause, approved_by) VALUES (%s, %s, 'conferma', %s) RETURNING id",
+        (tenant, sede, attore),
+    ).fetchone()
+    if veicolo is None:
+        v: Any = c.execute(
+            "INSERT INTO vehicle (tenant_id, site_id, code, plate_normalized) VALUES (%s, %s, %s, %s) RETURNING id",
+            (tenant, sede, "ZB" + secrets.token_hex(3).upper(), _targa()),
+        ).fetchone()
+        veicolo = v[0]
+    blocco: Any = c.execute(
+        "INSERT INTO route_block (tenant_id, site_id, schedule_revision_id, vehicle_id, planned_departure, planned_return, start_anchor_kind, end_anchor_kind) "
+        "VALUES (%s, %s, %s, %s, %s, %s, 'sede', 'sede') RETURNING id",
+        (tenant, sede, rev[0], veicolo, inizio, fine),
+    ).fetchone()
+    for i, operatore in enumerate(dict.fromkeys(operatori)):
+        c.execute(
+            "INSERT INTO route_block_member (tenant_id, site_id, route_block_id, operator_id, member_role) VALUES (%s, %s, %s, %s, %s)",
+            (tenant, sede, blocco[0], operatore, "conducente" if i == 0 else "passeggero"),
+        )
+    return uuid.UUID(str(rev[0])), uuid.UUID(str(blocco[0]))
+
+
+@contextmanager
+def senza_obbligo_di_origine(owner_dsn: str) -> Iterator[None]:
+    """Simula i dati di M05 (occupazioni attive senza origine): il proprietario toglie per un istante il CHECK
+    `NOT VALID` e lo ripristina identico (mai validato). Solo per le fixture delle prove di migrazione."""
+    for t in ("operator_commitment", "vehicle_commitment"):
+        with psycopg.connect(owner_dsn) as c:
+            c.execute(f"ALTER TABLE {t} DROP CONSTRAINT {t}_origine_obbligatoria")
+    try:
+        yield
+    finally:
+        for t in ("operator_commitment", "vehicle_commitment"):
+            with psycopg.connect(owner_dsn) as c:
+                c.execute(
+                    f"ALTER TABLE {t} ADD CONSTRAINT {t}_origine_obbligatoria "
+                    "CHECK (NOT active OR (source_schedule_revision_id IS NOT NULL AND route_block_id IS NOT NULL)) NOT VALID"
+                )
+
+
+def scollega_e_svuota_origini(owner_dsn: str) -> None:
+    """Solo per le prove di rollback delle migrazioni PRECEDENTI a 0047: toglie le FK di 0048 e le righe di revisione,
+    blocco e membri, lasciando le occupazioni (che altrimenti farebbero rifiutare prima il rollback di 0047)."""
+    with psycopg.connect(owner_dsn) as conn:
+        for t in ("operator_commitment", "vehicle_commitment"):
+            for v in ("origine_fk", "blocco_fk", "origine_blocco_fk", "blocco_risorsa_fk"):
+                conn.execute(f"ALTER TABLE {t} DROP CONSTRAINT {t}_{v}")
+        tabelle = ("route_block_member", "route_block", "schedule_revision")
+        for t in tabelle:
+            conn.execute(f"ALTER TABLE {t} DISABLE TRIGGER USER")
+        for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
+            conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            for t in tabelle:
+                conn.execute(f"DELETE FROM {t}")
+        conn.commit()
+        for t in tabelle:
+            conn.execute(f"ALTER TABLE {t} ENABLE TRIGGER USER")

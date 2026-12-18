@@ -25,6 +25,10 @@ Verifiche, nell'ordine:
   l'intervallo (trigger della 0041, riga dell'operatore letta `FOR SHARE`): `RisorsaNonValida`. Ogni altro
   errore del database si propaga com'e.
 
+Ogni nuova occupazione porta `source_schedule_revision_id` e `route_block_id` (0048: CHECK `NOT active OR ...`
+e FK composte verso revisione, blocco e suoi membri); un'origine mancante o incoerente e un errore di database
+che si propaga com'e (non e un esito di dominio).
+
 Nessun nome di persona, codice o targa nelle eccezioni: solo il codice dell'esito.
 """
 
@@ -73,6 +77,8 @@ class NuovaOccupazione:
     inizio: datetime
     fine: datetime
     route_block_id: uuid.UUID | None = None
+    # revisione di calendario di origine (0047/0048): obbligatoria per ogni nuova occupazione attiva
+    source_schedule_revision_id: uuid.UUID | None = None
 
     def __post_init__(self) -> None:
         if not self.inizio < self.fine:
@@ -102,8 +108,8 @@ def _intervalli(risorsa: Risorsa) -> str:
 def _inserisci(risorsa: Risorsa) -> str:
     return (
         f"INSERT INTO {_TABELLA[risorsa]} (tenant_id, site_id, {_COLONNA[risorsa]}, occupied_range, "  # noqa: S608
-        "route_block_id, created_by) VALUES (:t, :s, :r, "
-        "tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz), '[)'), :b, :by) RETURNING id"
+        "route_block_id, source_schedule_revision_id, created_by) VALUES (:t, :s, :r, "
+        "tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz), '[)'), :b, :o, :by) RETURNING id"
     )
 
 
@@ -142,6 +148,7 @@ async def conferma(
                             "da": n.inizio,
                             "a": n.fine,
                             "b": n.route_block_id,
+                            "o": n.source_schedule_revision_id,
                             "by": account_id,
                         },
                     )

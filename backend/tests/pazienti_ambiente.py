@@ -13,6 +13,8 @@ from typing import Any
 
 import psycopg
 
+from tests.pianificazione_ambiente import svuota_pianificazione_di_prova
+
 PERMESSO_PAZIENTE = "operativo.paziente.anagrafica"
 # Sentinelle: non devono comparire in audit, eventi, storico, log, outbox o messaggi d'errore.
 NOME = "Zefirina"
@@ -55,6 +57,7 @@ def domicilio(**extra: Any) -> dict[str, Any]:
 
 
 def svuota_pazienti_di_prova(owner_dsn: str) -> None:
+    svuota_pianificazione_di_prova(owner_dsn)  # 0047: le tabelle di pianificazione citano queste
     with psycopg.connect(owner_dsn) as conn:
         if not conn.execute("SELECT to_regclass('patient_event')").fetchone()[0]:  # type: ignore[index]
             return
