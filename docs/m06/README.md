@@ -9,7 +9,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | Milestone | M06 — Richieste e pianificazione ordinaria (HCM-15 §M06, r.163-171; tabella r.439-482) |
 | Prerequisiti | G-M05 firmato il 2026-12-17 |
 | Avvio | 2026-12-17, DoR |
-| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D34 nei thread delle ondate |
+| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D25 = DEC-91/92 (ondata 2, più DEC-93); D26-D34 nei thread delle ondate |
 | Gate | G-M06 (ondata 7) |
 | Revisione baseline | 1.1 |
 
@@ -20,7 +20,14 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | 1 | W-REQ-001 Anagrafica minima del paziente | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #138) |
 | 1 | W-REQ-007 Domicilio e accesso | IMPLEMENTED (backend e hub; operatore assegnato con l'ondata 3) | PASS (ci-ok PR #138); CA parziale fino all'ondata 3 |
 | 1 | W-HUB-029 Nessun archivio pazienti attivi/inattivi | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #138); CA parziale fino all'ondata 7 |
-| 2 | W-REQ-006, W-REQ-003, W-REQ-008, W-REQ-004, W-REQ-002, W-HUB-033, W-HUB-025, W-HUB-026 | NOT_STARTED | NOT_RUN |
+| 2 | W-REQ-006 Scelta della sede | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); CA parziale fino all'ondata 3 |
+| 2 | W-REQ-003 Prestazioni singole e ricorrenti (record dell'ondata: [W-REQ-003.md](pacchetti/W-REQ-003.md)) | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140) |
+| 2 | W-REQ-008 Richiesta multiprestazione | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); esiti distinti della conferma nell'ondata 3 |
+| 2 | W-REQ-004 Priorità operativa | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); invarianza delle visite nell'ondata 3 |
+| 2 | W-REQ-002 Catalogo prestazioni (extra della singola richiesta) | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); rivalutazione della fattibilità nell'ondata 3 |
+| 2 | W-HUB-033 Origine amministrativa | IMPLEMENTED (backend) | PASS (ci-ok PR #140) |
+| 2 | W-HUB-025 Avviso duplicati e Idempotency-Key | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140) |
+| 2 | W-HUB-026 Disponibilità paziente | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); verifica col paziente nell'ondata 3 |
 | 3 | W-HUB-006, W-HUB-028, W-HUB-027, W-LIF-002, W-HUB-011, W-VIS-003, W-LIF-001 | NOT_STARTED | NOT_RUN |
 | 4 | W-VIS-001, W-VIS-002, W-LIF-003, W-LIF-004, W-LIF-005 | NOT_STARTED | NOT_RUN |
 | 5 | W-HUB-009, W-HUB-003, W-REQ-009, W-HUB-005, W-HUB-030 | NOT_STARTED | NOT_RUN |
