@@ -72,3 +72,7 @@ Domicilio e accesso (REQ-REQ-007, CA-REQ-007-01, TV-REQ-007, GX-REQ-007). Implem
 ## W-HUB-029 — scheda
 
 Nessun archivio pazienti attivi/inattivi (REQ-HUB-029, CA-HUB-029-01, TV-HUB-029, GX-HUB-029). Nessuno stato sul paziente nello schema, nelle risposte e nel contratto; categoria di conservazione `paziente` senza regole (si conserva). Evidenze e residui: sezione di W-REQ-001; la cancellazione dei pazienti con visite è dell'ondata 7. Stato: IMPLEMENTED (backend) / NOT_RUN.
+
+### Hub — revisione (code-reviewer, 2026-12-18)
+
+2 rilievi alti, 3 medi, 4 bassi. Corretti: dopo un salvataggio la versione viene subito dalla risposta del server e i pulsanti restano disattivati fino alla rilettura dello storico (prima un secondo salvataggio poteva partire con la versione vecchia e ricevere 412); salvare un modulo non cancella più le modifiche non salvate dell'altro; errori separati per anagrafica e domicilio; messaggio del 412 chiarito e 428 senza ricarica; errori di qualità e note collegati al campo (`aria-describedby`, `aria-invalid`); 403 su «Mostra altri pazienti» tratta la voce come negata; tolta un'asserzione sempre vera; nuovo test anagrafica → domicilio con lo storico tenuto in attesa. Dichiarato: la geocodifica di prova non si annulla se si esce dalla scheda durante la ricerca (rischio basso, una sola ricerca alla volta). Vitest 314 PASS (1 file di integrazione SKIPPED = NOT_RUN), Playwright 13 PASS, `tsc` e build OK.

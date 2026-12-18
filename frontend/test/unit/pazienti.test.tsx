@@ -8,7 +8,7 @@ import { creaClient } from "../../src/api/client";
 import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
 import Pazienti from "../../src/pagine/Pazienti";
 import { creaServitore, json, problema, PWD, sedeA, TENANT } from "./servitore";
-import { creaServitorePazienti, P1, P2, type OpzioniPazienti } from "./servitorePazienti";
+import { creaServitorePazienti, type OpzioniPazienti } from "./servitorePazienti";
 
 const consoleSpia = () => (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => undefined));
 let spie: ReturnType<typeof consoleSpia> = [];
@@ -179,14 +179,46 @@ test("modifica dell'anagrafica: If-Match con la versione letta e messaggio solo 
   expect(ultima(s, "PATCH").ifMatch).toBe('"3"');
 });
 
-test("412: «qualcuno ha modificato il paziente: ricarica» e i dati si ricaricano", async () => {
+test("anagrafica poi domicilio: la versione viene dalla risposta, anche con lo storico ancora in lettura, e il domicilio non salvato resta", async () => {
+  const s = monta();
+  await apri(s, "Bianchi", "Giulia");
+  const originale = s.fetchFinto.getMockImplementation()!;
+  let sblocca: () => void = () => undefined;
+  const attesa = new Promise<void>((r) => { sblocca = r; });
+  s.fetchFinto.mockImplementation(async (url: RequestInfo | URL, init?: RequestInit) => {
+    const richiesta = url instanceof Request ? url : null;
+    const indirizzo = richiesta ? richiesta.url : String(url);
+    const metodo = richiesta ? richiesta.method : (init?.method ?? "GET");
+    if (new URL(indirizzo).pathname.endsWith("/addresses") && metodo === "GET") await attesa;
+    return originale(url, init);
+  });
+  scrivi(/^Via/, "Via Non Salvata");
+  scrivi("Telefono", "3335556666");
+  clic("Salva anagrafica");
+  await screen.findByText("Fatto: anagrafica salvata.");
+  // lo storico non e ancora arrivato: i pulsanti restano disattivati, nessun invio con una versione vecchia
+  const inCorso = screen.getAllByRole("button", { name: "Salvataggio in corso…" }) as HTMLButtonElement[];
+  expect(inCorso).toHaveLength(2);
+  expect(inCorso.every((b) => b.disabled)).toBe(true);
+  expect((screen.getByLabelText(/^Via/) as HTMLInputElement).value).toBe("Via Non Salvata");
+  sblocca();
+  await waitFor(() => expect((screen.getByRole("button", { name: "Salva domicilio" }) as HTMLButtonElement).disabled).toBe(false));
+  expect((screen.getByLabelText(/^Via/) as HTMLInputElement).value).toBe("Via Non Salvata");
+  clic("Salva domicilio");
+  await screen.findByText(/Fatto: domicilio salvato/);
+  const ultimaPatch = ultima(s, "PATCH");
+  expect(ultimaPatch.ifMatch).toBe('"3"');
+  expect((ultimaPatch.corpo?.["address"] as Record<string, unknown>)["street"]).toBe("Via Non Salvata");
+});
+
+test("412: «qualcuno ha modificato il paziente nel frattempo» e i dati si ricaricano", async () => {
   const s = monta();
   await apri(s, "Bianchi", "Giulia");
   s.pazienti[0]!.version = 5; // un'altra persona ha salvato nel frattempo
   s.pazienti[0]!.phone = "3330000000";
   scrivi("Telefono", "3335556666");
   clic("Salva anagrafica");
-  expect((await screen.findByRole("alert")).textContent).toContain("qualcuno ha modificato il paziente: ricarica");
+  expect((await screen.findByRole("alert")).textContent).toContain("qualcuno ha modificato il paziente nel frattempo");
   await waitFor(() => expect((screen.getByLabelText("Telefono") as HTMLInputElement).value).toBe("3330000000"));
   expect(screen.queryByText(/Fatto:/)).toBeNull();
   clic("Salva anagrafica");
@@ -301,7 +333,7 @@ test("404 uniforme: «paziente non trovato», senza nome o dati nel messaggio", 
   expect(msg.textContent).toBe("Errore: paziente non trovato. Torna all'elenco e controlla.");
   clic("Torna all'elenco");
   expect(s.suNegato).not.toHaveBeenCalled();
-  expect(P1).not.toBe(P2);
+  expect(screen.queryByText(/Bianchi|Giulia/, { selector: "[role=alert], .messaggio" })).toBeNull();
 });
 
 test("server non raggiungibile: nessun «salvato» e messaggio generico senza dati personali", async () => {

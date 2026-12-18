@@ -127,10 +127,10 @@ export default function CampiDomicilio({ ctx, valore, suCambio, errori, disabili
         <CampoP id={`${uid}-nord`} etichetta="Coordinata nord" numerico valore={valore.north} suCambio={coord("north")} errore={errori["north"]} />
         <div className="campo">
           <label htmlFor={`${uid}-qualita`}>Qualità delle coordinate</label>
-          <select id={`${uid}-qualita`} value={valore.quality} onChange={(e) => suCambio({ ...valore, quality: e.target.value as Qualita })} disabled={!valore.east.trim() && !valore.north.trim()}>
+          <select id={`${uid}-qualita`} value={valore.quality} {...(errori["geocode_quality"] ? { "aria-invalid": true, "aria-describedby": `${uid}-qualita-errore` } : {})} onChange={(e) => suCambio({ ...valore, quality: e.target.value as Qualita })} disabled={!valore.east.trim() && !valore.north.trim()}>
             {QUALITA.map((q) => <option key={q.valore} value={q.valore}>{q.testo}</option>)}
           </select>
-          {errori["geocode_quality"] && <p className="messaggio errore">Errore: {errori["geocode_quality"]}</p>}
+          {errori["geocode_quality"] && <p id={`${uid}-qualita-errore`} className="messaggio errore">Errore: {errori["geocode_quality"]}</p>}
         </div>
         <div className="azioni">
           <button type="button" disabled={cerco} onClick={() => void cerca()}>{cerco ? "Ricerca in corso…" : "Cerca le coordinate (prova)"}</button>
@@ -165,9 +165,9 @@ export default function CampiDomicilio({ ctx, valore, suCambio, errori, disabili
       <CampoP id={`${uid}-citofono`} etichetta="Citofono" valore={valore.intercom} suCambio={imposta("intercom")} errore={errori["intercom"]} max={50} />
       <div className="campo">
         <label htmlFor={`${uid}-note`}>Note d'accesso (facoltative)</label>
-        <textarea id={`${uid}-note`} rows={3} maxLength={500} value={valore.access_notes} aria-describedby={`${uid}-note-aiuto`} {...(errori["access_notes"] ? { "aria-invalid": true } : {})} onChange={(e) => imposta("access_notes")(e.target.value)} />
+        <textarea id={`${uid}-note`} rows={3} maxLength={500} value={valore.access_notes} aria-describedby={errori["access_notes"] ? `${uid}-note-aiuto ${uid}-note-errore` : `${uid}-note-aiuto`} {...(errori["access_notes"] ? { "aria-invalid": true } : {})} onChange={(e) => imposta("access_notes")(e.target.value)} />
         <p id={`${uid}-note-aiuto`} className="aiuto"><strong>Attenzione:</strong> {AVVISO_NOTE} ({valore.access_notes.length}/500)</p>
-        {errori["access_notes"] && <p className="messaggio errore">Errore: {errori["access_notes"]}</p>}
+        {errori["access_notes"] && <p id={`${uid}-note-errore`} className="messaggio errore">Errore: {errori["access_notes"]}</p>}
       </div>
     </fieldset>
   );

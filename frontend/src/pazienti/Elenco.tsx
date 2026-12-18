@@ -78,7 +78,10 @@ export default function Elenco({ ctx, suApri, suNuovo }: { ctx: ContestoPazienti
     if (e.tipo === "ok") {
       setRighe((r) => [...r, ...e.dati.items.filter((n) => !r.some((x) => x.id === n.id))]);
       setSeguente(e.dati.next);
-    } else setErrore(e.tipo === "rete" ? TESTO_RETE("Il caricamento") : fallimento(e, "Il caricamento"));
+    } else {
+      if (e.tipo === "problema" && e.problema.stato === 403) suNegatoRef.current();
+      setErrore(e.tipo === "rete" ? TESTO_RETE("Il caricamento") : fallimento(e, "Il caricamento"));
+    }
   }
 
   const ora = quando ? new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(quando)) : undefined;

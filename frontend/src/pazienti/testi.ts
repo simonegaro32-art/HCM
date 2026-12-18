@@ -40,7 +40,7 @@ export const testoCampo = (campo: string) => PER_CAMPO[campoDi(campo)];
 
 export function testoProblema(p: Problema, azione: string): string {
   if (p.stato === 403) return "Errore: il tuo accesso non consente questa operazione su questa sede.";
-  if (p.stato === 412 || p.stato === 428) return "Errore: qualcuno ha modificato il paziente: ricarica. Abbiamo ricaricato i dati: controlla e riprova.";
+  if (p.stato === 412) return "Errore: qualcuno ha modificato il paziente nel frattempo. Abbiamo ricaricato i dati: controlla e riprova.";
   if (p.stato === 404 && p.code === "paziente_non_disponibile") return "Errore: paziente non trovato. Torna all'elenco e controlla.";
   if (p.stato === 422) {
     const t = p.campi.map((c) => testoCampo(c.campo)).find(Boolean);
