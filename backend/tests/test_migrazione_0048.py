@@ -20,11 +20,7 @@ from hcm_backend import migrate
 from tests.cataloghi_ambiente import svuota_cataloghi_di_prova
 from tests.operatori_ambiente import svuota_operatori_di_prova
 from tests.pazienti_ambiente import svuota_pazienti_di_prova
-from tests.pianificazione_ambiente import (
-    origine_di_prova,
-    senza_obbligo_di_origine,
-    svuota_pianificazione_di_prova,
-)
+from tests.pianificazione_ambiente import origine_di_prova, svuota_pianificazione_di_prova
 from tests.richieste_ambiente import svuota_richieste_di_prova
 from tests.veicoli_ambiente import inserisci_veicolo, svuota_veicoli_di_prova
 from tests.versione_testa import VERSIONE_TESTA
@@ -32,7 +28,7 @@ from tests.visite_ambiente import INIZIO, Mondo, come
 
 pytestmark = pytest.mark.db
 TABELLE = {"operator_commitment": "operator_id", "vehicle_commitment": "vehicle_id"}
-VINCOLI = ("origine_fk", "blocco_fk", "blocco_risorsa_fk", "origine_obbligatoria")
+VINCOLI = ("origine_fk", "blocco_fk", "origine_blocco_fk", "blocco_risorsa_fk", "origine_obbligatoria")
 
 
 def _pulisci(dsn: str) -> None:
@@ -164,12 +160,27 @@ def test_insert_senza_origine_o_senza_blocco_rifiutato_con_entrambi_accettato(
 
 
 @pytest.mark.parametrize("tabella", list(TABELLE))
-def test_riga_m05_attiva_senza_origine_si_disattiva_ancora(
+def test_righe_m05_a_revisione_0047_restano_valide_dopo_l_upgrade_e_si_disattivano(
     schema: str, app_dsn: str, m: Mondo, tabella: str
 ) -> None:
-    with senza_obbligo_di_origine(schema):
-        vecchia = occupa(app_dsn, m, tabella, risorsa_di(m, tabella), None, None, ora=5)
+    """Dati come in M05: attivi e senza origine, scritti quando la testa e 0047 (nessun obbligo ancora). L'upgrade li
+    lascia, il CHECK NOT VALID non li tocca, la disattivazione resta possibile; nei test nessun DDL sui vincoli."""
+    migrate.run(schema, "downgrade", "0047")
+    vecchia = occupa(app_dsn, m, tabella, risorsa_di(m, tabella), None, None, ora=5)
+    migrate.run(schema, "upgrade", "head")
+    assert versione(schema) == VERSIONE_TESTA
+    with psycopg.connect(schema) as c:
+        assert c.execute(
+            "SELECT convalidated FROM pg_constraint WHERE conname = %s", (f"{tabella}_origine_obbligatoria",)
+        ).fetchone() == (False,)
+        assert c.execute(  # FORCE RLS mai toccato dalla migrazione
+            "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = %s", (tabella,)
+        ).fetchone() == (True, True)
     with come(app_dsn, m.az.id) as c:
+        assert c.execute(
+            f"SELECT active, source_schedule_revision_id, route_block_id FROM {tabella} WHERE id = %s",
+            (vecchia,),
+        ).fetchone() == (True, None, None)
         c.execute(f"UPDATE {tabella} SET active = false, deactivated_by = %s WHERE id = %s", (m.ua, vecchia))
         assert c.execute(
             f"SELECT active, source_schedule_revision_id, route_block_id FROM {tabella} WHERE id = %s",
@@ -177,8 +188,21 @@ def test_riga_m05_attiva_senza_origine_si_disattiva_ancora(
         ).fetchone() == (False, None, None)
         c.commit()
     # la riga disattivata non e piu attiva: il vincolo continua a valere per le nuove
-    with pytest.raises(psycopg.errors.CheckViolation):
+    with pytest.raises(psycopg.errors.CheckViolation) as e:
         occupa(app_dsn, m, tabella, risorsa_di(m, tabella), None, None, ora=5)
+    assert e.value.diag.constraint_name == f"{tabella}_origine_obbligatoria"
+
+
+@pytest.mark.parametrize("tabella", list(TABELLE))
+def test_origine_e_blocco_devono_coincidere(schema: str, app_dsn: str, m: Mondo, tabella: str) -> None:
+    r = risorsa_di(m, tabella)
+    rev1, blocco1 = origine(app_dsn, m, tabella, r, ora=0)
+    rev2, blocco2 = origine(app_dsn, m, tabella, r, ora=4)
+    with pytest.raises(psycopg.errors.ForeignKeyViolation) as e:  # revisione di un blocco, blocco di un'altra
+        occupa(app_dsn, m, tabella, r, rev2, blocco1, ora=0)
+    assert e.value.diag.constraint_name == f"{tabella}_origine_blocco_fk"
+    assert occupa(app_dsn, m, tabella, r, rev1, blocco1, ora=0)  # controllo positivo: coppia coerente
+    assert occupa(app_dsn, m, tabella, r, rev2, blocco2, ora=4)
 
 
 def test_fk_blocco_di_un_altro_mezzo_operatore_non_membro_revisione_di_un_altra_sede(

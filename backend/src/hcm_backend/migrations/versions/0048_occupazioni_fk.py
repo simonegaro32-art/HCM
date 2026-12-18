@@ -6,6 +6,8 @@ delle occupazioni diventano riferimenti veri verso `schedule_revision` e `route_
 - FK composte `(tenant_id, site_id, source_schedule_revision_id)` verso `schedule_revision (tenant_id, site_id, id)`
   e `(tenant_id, site_id, route_block_id)` verso `route_block (tenant_id, site_id, id)`: un'occupazione cita una
   revisione e un blocco della SUA sede;
+- `(tenant_id, route_block_id, source_schedule_revision_id)` verso `route_block (tenant_id, id, schedule_revision_id)`:
+  la revisione d'origine dell'occupazione e quella del blocco;
 - per il veicolo `(tenant_id, route_block_id, vehicle_id)` verso `route_block (tenant_id, id, vehicle_id)`: il
   mezzo occupato e quello del blocco; per l'operatore `(tenant_id, route_block_id, operator_id)` verso
   `route_block_member (tenant_id, route_block_id, operator_id)`: l'operatore e membro del blocco.
@@ -15,7 +17,9 @@ delle occupazioni diventano riferimenti veri verso `schedule_revision` e `route_
   non e verificato sulle righe esistenti: le occupazioni di M05 senza origine si DISATTIVANO ancora (la
   disattivazione porta `active` a falso, quindi il CHECK e soddisfatto). Il CHECK non e mai `VALIDATE`.
 
-Privilegi: invariati. Le FK si validano con FORCE RLS sospeso nella transazione (come 0006). Se esistono righe con un'origine o un blocco che non esistono, l'upgrade fallisce (fail closed).
+Privilegi: invariati. FORCE RLS e sospeso solo per la durata della transazione di upgrade e ripristinato prima del
+commit: la validazione iniziale delle FK sulle righe esistenti lo subirebbe e non vedrebbe nulla (vedi `upgrade`).
+Se esistono righe con un'origine o un blocco che non esistono, l'upgrade fallisce (fail closed).
 
 Rollback: `downgrade` toglie SOLO i vincoli aggiunti qui (`IF EXISTS`: ripetibile); nessun dato, nessuna colonna.
 
@@ -48,9 +52,11 @@ TABELLE = {
 
 
 def upgrade() -> None:
-    # Con FORCE RLS anche il proprietario vede solo l'azienda del contesto: la validazione delle FK sulle righe
-    # esistenti non vedrebbe nulla e passerebbe in silenzio (stessa cautela di 0006). Per la sola durata di questa
-    # transazione (DDL transazionale, lock esclusivo) si toglie FORCE e lo si ripristina prima del commit.
+    # Il controllo a runtime delle FK (trigger RI) ignora la RLS, ma la VALIDAZIONE iniziale di una FK appena
+    # aggiunta sulle righe esistenti (RI_Initial_Check) e una query del proprietario e subisce FORCE RLS: senza
+    # contesto non vede nessuna riga e passa in silenzio, anche con righe orfane (provato: senza questa sospensione
+    # il test di upgrade con un'origine inesistente non fallisce). Per la sola durata di questa transazione (DDL
+    # transazionale, lock esclusivo) si toglie FORCE e lo si ripristina prima del commit (come 0006).
     for tabella in TABELLE:
         op.execute(f"ALTER TABLE {tabella} NO FORCE ROW LEVEL SECURITY")
     for tabella, (_risorsa, fk_risorsa) in TABELLE.items():
@@ -63,6 +69,11 @@ def upgrade() -> None:
             f"ALTER TABLE {tabella} ADD CONSTRAINT {tabella}_blocco_fk "
             "FOREIGN KEY (tenant_id, site_id, route_block_id) REFERENCES route_block (tenant_id, site_id, id)"
         )
+        op.execute(
+            f"ALTER TABLE {tabella} ADD CONSTRAINT {tabella}_origine_blocco_fk "
+            "FOREIGN KEY (tenant_id, route_block_id, source_schedule_revision_id) "
+            "REFERENCES route_block (tenant_id, id, schedule_revision_id)"
+        )
         op.execute(f"ALTER TABLE {tabella} ADD CONSTRAINT {tabella}_blocco_risorsa_fk {fk_risorsa}")
         op.execute(
             f"ALTER TABLE {tabella} ADD CONSTRAINT {tabella}_origine_obbligatoria "
@@ -74,5 +85,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     for tabella in TABELLE:
-        for vincolo in ("origine_obbligatoria", "blocco_risorsa_fk", "blocco_fk", "origine_fk"):
+        for vincolo in ("origine_obbligatoria", "blocco_risorsa_fk", "origine_blocco_fk", "blocco_fk", "origine_fk"):
             op.execute(f"ALTER TABLE {tabella} DROP CONSTRAINT IF EXISTS {tabella}_{vincolo}")

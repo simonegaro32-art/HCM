@@ -29,8 +29,13 @@ Tabelle (18, in ordine di creazione):
 
 Vincolo differito «visita completa» (CA-HUB-006): al commit un'occorrenza `confermata` ha UNA visita confermata
 con accordo e revisione corrente, ogni posto assegnato una volta, blocchi della stessa revisione con un
-conducente e un'occupazione attiva del veicolo, occupazione attiva di ogni assegnato; e viceversa una visita
-confermata richiede l'occorrenza confermata. Scatta anche se si disattiva un'occupazione di un blocco.
+conducente; ogni membro del blocco (conducente incluso) e il veicolo hanno un'occupazione attiva di quella
+revisione e di quel blocco il cui intervallo contiene [partenza, rientro); le fermate della revisione stanno in
+blocchi della stessa revisione di calendario; l'accordo cita la prestazione dell'occorrenza e uno snapshot di un
+indirizzo del paziente della richiesta; e viceversa una visita confermata richiede l'occorrenza confermata.
+Scatta anche se si disattiva un'occupazione di un blocco o si aggiunge un accordo o una fermata. Se il contesto
+`hcm.tenant_id` al commit non e quello dell'azienda verificata il commit e rifiutato (la verifica gira sotto RLS e
+non vedrebbe righe). Un posto si aggiunge solo a un'occorrenza `da_pianificare` (trigger BEFORE INSERT).
 
 Ampliamenti per espansione (nessuna riga toccata): `occurrence.planning_state` + `non_pianificabile`, `confermata`
 (UNIQUE `(tenant_id, site_id, id)` per la FK della visita; cambia di stato solo dentro la funzione della visita,
@@ -112,7 +117,7 @@ INSERT = {
     "planning_scope_revision": "tenant_id, site_id, service_date",
     "visit": "id, tenant_id, site_id, occurrence_id, current_agreement_id, current_schedule_revision_id",
     "visit_address_snapshot": (
-        "id, tenant_id, source_address_id, street, civic, city, postal_code, coordinates, geocode_quality, "
+        "id, tenant_id, site_id, source_address_id, street, civic, city, postal_code, coordinates, geocode_quality, "
         "contact_name, contact_phone, floor, lift, parking, intercom, access_notes"
     ),
     "appointment_change_verification": (
@@ -154,7 +159,7 @@ INSERT = {
         "id, tenant_id, site_id, proposal_id, occurrence_id, proposed_start, duration_s, vehicle_id, "
         "planned_departure, planned_return, schema_version"
     ),
-    "proposal_change_assignment": "tenant_id, change_id, occurrence_role_slot_id, operator_id, member_role",
+    "proposal_change_assignment": "tenant_id, change_id, occurrence_id, occurrence_role_slot_id, operator_id, member_role",
     "proposal_scope": "tenant_id, site_id, proposal_id, service_date, observed_change_counter",
     "proposal_acceptance": (
         "tenant_id, site_id, proposal_id, approver, account_id, idempotency_key, body_hash, "
@@ -278,6 +283,30 @@ def upgrade() -> None:
     )
     for funzione, coppie in SOSTITUZIONI.items():
         _sostituisci(funzione, coppie)
+    # un posto si aggiunge solo a un'occorrenza ancora da pianificare: una gia confermata (o non pianificabile) ha
+    # i suoi posti fissati (CA-HUB-006: «ogni posto assegnato una volta»). La generazione delle occorrenze
+    # (richieste.py) inserisce i posti nella stessa transazione dell'occorrenza, ancora da_pianificare.
+    op.execute(
+        """
+        CREATE FUNCTION occurrence_role_slot_stato() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = pg_catalog, pg_temp AS $$
+        DECLARE v_stato text;
+        BEGIN
+            SELECT o.planning_state INTO v_stato FROM public.occurrence o
+            WHERE o.tenant_id = NEW.tenant_id AND o.id = NEW.occurrence_id;
+            IF v_stato IS DISTINCT FROM 'da_pianificare' THEN
+                RAISE EXCEPTION 'occurrence_role_slot: i posti si aggiungono solo a un''occorrenza da_pianificare'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER occurrence_role_slot_stato BEFORE INSERT ON occurrence_role_slot "
+        "FOR EACH ROW EXECUTE FUNCTION occurrence_role_slot_stato()"
+    )
     op.execute("ALTER TABLE site ADD COLUMN coordinates point, ADD COLUMN coordinates_quality text")
     op.execute(
         f"""
@@ -472,6 +501,7 @@ def upgrade() -> None:
         CREATE TABLE visit_address_snapshot (
             id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
             tenant_id uuid NOT NULL REFERENCES tenant (id),
+            site_id uuid NOT NULL,
             source_address_id uuid,
             street text NOT NULL CHECK (char_length(btrim(street)) BETWEEN 1 AND 120),
             civic text NOT NULL CHECK (char_length(btrim(civic)) BETWEEN 1 AND 20),
@@ -493,6 +523,8 @@ def upgrade() -> None:
                 CHECK (coordinates IS NULL OR (coordinates[0] BETWEEN -180 AND 180
                                                AND coordinates[1] BETWEEN -90 AND 90)),
             CONSTRAINT visit_address_snapshot_tenant_id_id_key UNIQUE (tenant_id, id),
+            CONSTRAINT visit_address_snapshot_tenant_site_id_key UNIQUE (tenant_id, site_id, id),
+            CONSTRAINT visit_address_snapshot_site_fk FOREIGN KEY (tenant_id, site_id) REFERENCES site (tenant_id, id),
             CONSTRAINT visit_address_snapshot_source_fk FOREIGN KEY (tenant_id, source_address_id)
                 REFERENCES patient_address (tenant_id, id)
         )
@@ -576,8 +608,9 @@ def upgrade() -> None:
                 REFERENCES visit (tenant_id, site_id, id) DEFERRABLE INITIALLY DEFERRED,
             CONSTRAINT visit_agreement_revision_service_fk FOREIGN KEY (tenant_id, service_revision_id)
                 REFERENCES service_revision (tenant_id, id),
-            CONSTRAINT visit_agreement_revision_snapshot_fk FOREIGN KEY (tenant_id, address_snapshot_id)
-                REFERENCES visit_address_snapshot (tenant_id, id),
+            CONSTRAINT visit_agreement_revision_snapshot_key UNIQUE (tenant_id, address_snapshot_id),
+            CONSTRAINT visit_agreement_revision_snapshot_fk FOREIGN KEY (tenant_id, site_id, address_snapshot_id)
+                REFERENCES visit_address_snapshot (tenant_id, site_id, id),
             CONSTRAINT visit_agreement_revision_verification_fk FOREIGN KEY (tenant_id, visit_id, patient_verification_id)
                 REFERENCES appointment_change_verification (tenant_id, visit_id, id),
             CONSTRAINT visit_agreement_revision_confirmed_by_fk FOREIGN KEY (tenant_id, confirmed_by)
@@ -630,6 +663,7 @@ def upgrade() -> None:
             CONSTRAINT route_block_tenant_id_id_key UNIQUE (tenant_id, id),
             CONSTRAINT route_block_tenant_site_id_key UNIQUE (tenant_id, site_id, id),
             CONSTRAINT route_block_tenant_vehicle_key UNIQUE (tenant_id, id, vehicle_id),
+            CONSTRAINT route_block_tenant_revision_key UNIQUE (tenant_id, id, schedule_revision_id),
             CONSTRAINT route_block_revision_fk FOREIGN KEY (tenant_id, site_id, schedule_revision_id)
                 REFERENCES schedule_revision (tenant_id, site_id, id),
             CONSTRAINT route_block_vehicle_fk FOREIGN KEY (tenant_id, site_id, vehicle_id)
@@ -675,6 +709,7 @@ def upgrade() -> None:
             created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
             CONSTRAINT visit_schedule_revision_tenant_id_id_key UNIQUE (tenant_id, id),
             CONSTRAINT visit_schedule_revision_visit_key UNIQUE (tenant_id, visit_id, id),
+            CONSTRAINT visit_schedule_revision_tenant_site_id_key UNIQUE (tenant_id, site_id, id),
             CONSTRAINT visit_schedule_revision_visit_fk FOREIGN KEY (tenant_id, site_id, visit_id)
                 REFERENCES visit (tenant_id, site_id, id),
             CONSTRAINT visit_schedule_revision_revision_fk FOREIGN KEY (tenant_id, site_id, schedule_revision_id)
@@ -742,8 +777,8 @@ def upgrade() -> None:
             CONSTRAINT route_stop_ordine_key UNIQUE (tenant_id, route_block_id, stop_order),
             CONSTRAINT route_stop_block_fk FOREIGN KEY (tenant_id, site_id, route_block_id)
                 REFERENCES route_block (tenant_id, site_id, id),
-            CONSTRAINT route_stop_visit_revision_fk FOREIGN KEY (tenant_id, visit_schedule_revision_id)
-                REFERENCES visit_schedule_revision (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+            CONSTRAINT route_stop_visit_revision_fk FOREIGN KEY (tenant_id, site_id, visit_schedule_revision_id)
+                REFERENCES visit_schedule_revision (tenant_id, site_id, id) DEFERRABLE INITIALLY DEFERRED
         )
         """
     )
@@ -798,7 +833,11 @@ def upgrade() -> None:
                 REFERENCES occurrence_role_slot (tenant_id, occurrence_id, id),
             CONSTRAINT visit_role_assignment_member_fk FOREIGN KEY (tenant_id, route_block_id, operator_id)
                 REFERENCES route_block_member (tenant_id, route_block_id, operator_id),
-            CONSTRAINT visit_role_assignment_site_fk FOREIGN KEY (tenant_id, site_id) REFERENCES site (tenant_id, id)
+            CONSTRAINT visit_role_assignment_site_fk FOREIGN KEY (tenant_id, site_id) REFERENCES site (tenant_id, id),
+            CONSTRAINT visit_role_assignment_visit_site_fk FOREIGN KEY (tenant_id, site_id, visit_id)
+                REFERENCES visit (tenant_id, site_id, id) DEFERRABLE INITIALLY DEFERRED,
+            CONSTRAINT visit_role_assignment_block_site_fk FOREIGN KEY (tenant_id, site_id, route_block_id)
+                REFERENCES route_block (tenant_id, site_id, id)
         )
         """
     )
@@ -892,7 +931,7 @@ def upgrade() -> None:
     )
     op.execute(
         "ALTER TABLE schedule_revision ADD CONSTRAINT schedule_revision_proposal_fk "
-        "FOREIGN KEY (tenant_id, source_proposal_id) REFERENCES planning_proposal (tenant_id, id)"
+        "FOREIGN KEY (tenant_id, site_id, source_proposal_id) REFERENCES planning_proposal (tenant_id, site_id, id)"
     )
     op.execute(
         """
@@ -911,6 +950,7 @@ def upgrade() -> None:
             CONSTRAINT proposal_change_periodo CHECK (planned_departure < proposed_start AND proposed_start < planned_return),
             CONSTRAINT proposal_change_tenant_id_id_key UNIQUE (tenant_id, id),
             CONSTRAINT proposal_change_occorrenza_key UNIQUE (tenant_id, proposal_id, occurrence_id),
+            CONSTRAINT proposal_change_tenant_occurrence_key UNIQUE (tenant_id, id, occurrence_id),
             CONSTRAINT proposal_change_proposal_fk FOREIGN KEY (tenant_id, site_id, proposal_id)
                 REFERENCES planning_proposal (tenant_id, site_id, id),
             CONSTRAINT proposal_change_occurrence_fk FOREIGN KEY (tenant_id, site_id, occurrence_id)
@@ -926,16 +966,17 @@ def upgrade() -> None:
             id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
             tenant_id uuid NOT NULL REFERENCES tenant (id),
             change_id uuid NOT NULL,
+            occurrence_id uuid NOT NULL,
             occurrence_role_slot_id uuid NOT NULL,
             operator_id uuid NOT NULL,
             member_role text NOT NULL CHECK (member_role IN ('conducente', 'passeggero')),
             CONSTRAINT proposal_change_assignment_tenant_id_id_key UNIQUE (tenant_id, id),
             CONSTRAINT proposal_change_assignment_posto_key UNIQUE (tenant_id, change_id, occurrence_role_slot_id),
             CONSTRAINT proposal_change_assignment_operatore_key UNIQUE (tenant_id, change_id, operator_id),
-            CONSTRAINT proposal_change_assignment_change_fk FOREIGN KEY (tenant_id, change_id)
-                REFERENCES proposal_change (tenant_id, id),
-            CONSTRAINT proposal_change_assignment_slot_fk FOREIGN KEY (tenant_id, occurrence_role_slot_id)
-                REFERENCES occurrence_role_slot (tenant_id, id),
+            CONSTRAINT proposal_change_assignment_change_fk FOREIGN KEY (tenant_id, change_id, occurrence_id)
+                REFERENCES proposal_change (tenant_id, id, occurrence_id),
+            CONSTRAINT proposal_change_assignment_slot_fk FOREIGN KEY (tenant_id, occurrence_id, occurrence_role_slot_id)
+                REFERENCES occurrence_role_slot (tenant_id, occurrence_id, id),
             CONSTRAINT proposal_change_assignment_operator_fk FOREIGN KEY (tenant_id, operator_id)
                 REFERENCES operator (tenant_id, id)
         )
@@ -1055,6 +1096,12 @@ def upgrade() -> None:
         DECLARE
             v_stato text; v_n integer; v_visit uuid; v_agr uuid; v_rev uuid; v_sr uuid; v_slots integer; v_ass integer;
         BEGIN
+            -- La verifica gira come invoker sotto RLS: con un contesto diverso o vuoto non vedrebbe nessuna riga e
+            -- passerebbe in silenzio. Il contesto al commit deve essere quello dell'azienda verificata.
+            IF p_occ IS NULL OR NULLIF(current_setting('hcm.tenant_id', true), '')::uuid IS DISTINCT FROM p_tenant THEN
+                RAISE EXCEPTION 'visita incompleta: contesto dell''azienda assente o cambiato prima del commit'
+                    USING ERRCODE = '23514', CONSTRAINT = 'visita_completa';
+            END IF;
             SELECT o.planning_state INTO v_stato FROM public.occurrence o WHERE o.tenant_id = p_tenant AND o.id = p_occ;
             SELECT count(*) INTO v_n FROM public.visit v
             WHERE v.tenant_id = p_tenant AND v.occurrence_id = p_occ AND v.lifecycle_state = 'confermata';
@@ -1089,6 +1136,44 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'visita incompleta: ogni posto va assegnato una volta (posti %, assegnazioni %)', v_slots, v_ass
                     USING ERRCODE = '23514', CONSTRAINT = 'visita_completa';
             END IF;
+            -- accordo: prestazione dell'occorrenza e domicilio del paziente della richiesta
+            IF EXISTS (
+                SELECT 1 FROM public.visit_agreement_revision g
+                JOIN public.occurrence o ON o.tenant_id = g.tenant_id AND o.id = p_occ
+                JOIN public.request_line l ON l.tenant_id = o.tenant_id AND l.request_id = o.request_id AND l.id = o.request_line_id
+                WHERE g.tenant_id = p_tenant AND g.visit_id = v_visit AND g.service_revision_id IS DISTINCT FROM l.service_revision_id
+            ) THEN
+                RAISE EXCEPTION 'visita incompleta: l''accordo cita una prestazione diversa da quella dell''occorrenza'
+                    USING ERRCODE = '23514', CONSTRAINT = 'visita_completa';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM public.visit_agreement_revision g
+                JOIN public.visit_address_snapshot sn ON sn.tenant_id = g.tenant_id AND sn.id = g.address_snapshot_id
+                JOIN public.occurrence o ON o.tenant_id = g.tenant_id AND o.id = p_occ
+                JOIN public.service_request r ON r.tenant_id = o.tenant_id AND r.id = o.request_id
+                LEFT JOIN public.patient_address pa ON pa.tenant_id = sn.tenant_id AND pa.id = sn.source_address_id
+                WHERE g.tenant_id = p_tenant AND g.visit_id = v_visit AND pa.patient_id IS DISTINCT FROM r.patient_id
+            ) THEN
+                RAISE EXCEPTION 'visita incompleta: lo snapshot del domicilio non deriva da un indirizzo del paziente della richiesta'
+                    USING ERRCODE = '23514', CONSTRAINT = 'visita_completa';
+            END IF;
+            -- fermate: ogni fermata della revisione corrente sta in un blocco della stessa revisione di calendario
+            -- e ogni blocco degli assegnati ha la fermata della visita
+            IF EXISTS (
+                SELECT 1 FROM public.route_stop st
+                JOIN public.route_block b ON b.tenant_id = st.tenant_id AND b.id = st.route_block_id
+                WHERE st.tenant_id = p_tenant AND st.visit_schedule_revision_id = v_rev AND b.schedule_revision_id <> v_sr
+            ) OR EXISTS (
+                SELECT 1 FROM public.visit_role_assignment a
+                WHERE a.tenant_id = p_tenant AND a.visit_schedule_revision_id = v_rev
+                  AND NOT EXISTS (SELECT 1 FROM public.route_stop st WHERE st.tenant_id = a.tenant_id
+                                  AND st.route_block_id = a.route_block_id AND st.visit_schedule_revision_id = v_rev)
+            ) THEN
+                RAISE EXCEPTION 'visita incompleta: fermata mancante o in un blocco di un''altra revisione di calendario'
+                    USING ERRCODE = '23514', CONSTRAINT = 'visita_completa';
+            END IF;
+            -- blocchi: della stessa revisione, un conducente; ogni membro e il veicolo hanno un'occupazione attiva
+            -- di quella revisione e di quel blocco, il cui intervallo contiene [partenza, rientro)
             IF EXISTS (
                 SELECT 1 FROM public.visit_role_assignment a
                 JOIN public.route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id
@@ -1098,19 +1183,23 @@ def upgrade() -> None:
                                       AND m.route_block_id = b.id AND m.member_role = 'conducente')
                        OR NOT EXISTS (SELECT 1 FROM public.vehicle_commitment c WHERE c.tenant_id = b.tenant_id
                                       AND c.route_block_id = b.id AND c.vehicle_id = b.vehicle_id AND c.active
-                                      AND c.source_schedule_revision_id = v_sr))
+                                      AND c.source_schedule_revision_id = b.schedule_revision_id
+                                      AND c.occupied_range @> tstzrange(b.planned_departure, b.planned_return, '[)')))
             ) THEN
-                RAISE EXCEPTION 'visita incompleta: blocco senza conducente, senza veicolo occupato o di un''altra revisione'
+                RAISE EXCEPTION 'visita incompleta: blocco senza conducente, senza veicolo occupato per tutto il percorso o di un''altra revisione'
                     USING ERRCODE = '23514', CONSTRAINT = 'visita_completa';
             END IF;
             IF EXISTS (
                 SELECT 1 FROM public.visit_role_assignment a
+                JOIN public.route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id
+                JOIN public.route_block_member m ON m.tenant_id = b.tenant_id AND m.route_block_id = b.id
                 WHERE a.tenant_id = p_tenant AND a.visit_schedule_revision_id = v_rev
-                  AND NOT EXISTS (SELECT 1 FROM public.operator_commitment c WHERE c.tenant_id = a.tenant_id
-                                  AND c.route_block_id = a.route_block_id AND c.operator_id = a.operator_id
-                                  AND c.active AND c.source_schedule_revision_id = v_sr)
+                  AND NOT EXISTS (SELECT 1 FROM public.operator_commitment c WHERE c.tenant_id = m.tenant_id
+                                  AND c.route_block_id = m.route_block_id AND c.operator_id = m.operator_id
+                                  AND c.active AND c.source_schedule_revision_id = b.schedule_revision_id
+                                  AND c.occupied_range @> tstzrange(b.planned_departure, b.planned_return, '[)'))
             ) THEN
-                RAISE EXCEPTION 'visita incompleta: un assegnato senza occupazione attiva'
+                RAISE EXCEPTION 'visita incompleta: un membro del blocco (conducente incluso) senza occupazione attiva per tutto il percorso'
                     USING ERRCODE = '23514', CONSTRAINT = 'visita_completa';
             END IF;
         END
@@ -1123,21 +1212,35 @@ def upgrade() -> None:
         SET search_path = pg_catalog, pg_temp AS $$
         DECLARE v_occ uuid;
         BEGIN
+            -- contesto dell'azienda cambiato o svuotato prima del commit: sotto RLS nessuna riga sarebbe visibile
+            IF NULLIF(current_setting('hcm.tenant_id', true), '')::uuid IS DISTINCT FROM NEW.tenant_id THEN
+                RAISE EXCEPTION 'visita incompleta: contesto dell''azienda assente o cambiato prima del commit'
+                    USING ERRCODE = '23514', CONSTRAINT = 'visita_completa';
+            END IF;
             IF TG_TABLE_NAME = 'occurrence' THEN
-                PERFORM public.visita_completa_verifica(NEW.tenant_id, NEW.id);
+                v_occ := NEW.id;
             ELSIF TG_TABLE_NAME = 'visit' THEN
-                PERFORM public.visita_completa_verifica(NEW.tenant_id, NEW.occurrence_id);
-            ELSIF TG_TABLE_NAME = 'visit_schedule_revision' THEN
+                v_occ := NEW.occurrence_id;
+            ELSIF TG_TABLE_NAME IN ('visit_schedule_revision', 'visit_agreement_revision') THEN
                 SELECT v.occurrence_id INTO v_occ FROM public.visit v WHERE v.tenant_id = NEW.tenant_id AND v.id = NEW.visit_id;
-                PERFORM public.visita_completa_verifica(NEW.tenant_id, v_occ);
+            ELSIF TG_TABLE_NAME = 'route_stop' THEN
+                SELECT v.occurrence_id INTO v_occ FROM public.visit_schedule_revision r
+                JOIN public.visit v ON v.tenant_id = r.tenant_id AND v.id = r.visit_id
+                WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.visit_schedule_revision_id;
             ELSIF TG_TABLE_NAME = 'visit_role_assignment' THEN
-                PERFORM public.visita_completa_verifica(NEW.tenant_id, NEW.occurrence_id);
+                v_occ := NEW.occurrence_id;
             ELSE  -- occupazioni di un blocco disattivate
                 FOR v_occ IN SELECT DISTINCT a.occurrence_id FROM public.visit_role_assignment a
                              WHERE a.tenant_id = NEW.tenant_id AND a.route_block_id = NEW.route_block_id LOOP
                     PERFORM public.visita_completa_verifica(NEW.tenant_id, v_occ);
                 END LOOP;
+                RETURN NULL;
             END IF;
+            IF v_occ IS NULL THEN  -- riga non risolvibile: mai un via libera silenzioso
+                RAISE EXCEPTION 'visita incompleta: occorrenza della visita non trovata'
+                    USING ERRCODE = '23514', CONSTRAINT = 'visita_completa';
+            END IF;
+            PERFORM public.visita_completa_verifica(NEW.tenant_id, v_occ);
             RETURN NULL;
         END
         $$
@@ -1147,6 +1250,8 @@ def upgrade() -> None:
         ("occurrence", "UPDATE OF planning_state", ""),
         ("visit", "INSERT OR UPDATE", ""),
         ("visit_schedule_revision", "INSERT OR UPDATE", ""),
+        ("visit_agreement_revision", "INSERT", ""),
+        ("route_stop", "INSERT", "WHEN (NEW.visit_schedule_revision_id IS NOT NULL) "),
         ("visit_role_assignment", "INSERT", ""),
         (
             "operator_commitment",
@@ -1199,11 +1304,15 @@ def downgrade() -> None:
         "occurrence",
         "visit",
         "visit_schedule_revision",
+        "visit_agreement_revision",
+        "route_stop",
         "visit_role_assignment",
         "operator_commitment",
         "vehicle_commitment",
     ):
         op.execute(f"DROP TRIGGER {tabella}_visita_completa ON {tabella}")
+    op.execute("DROP TRIGGER occurrence_role_slot_stato ON occurrence_role_slot")
+    op.execute("DROP FUNCTION occurrence_role_slot_stato()")
     op.execute("DROP FUNCTION visita_completa_trigger()")
     op.execute("DROP FUNCTION visita_completa_verifica(uuid, uuid)")
     # legami circolari e verso le tabelle che si tolgono
