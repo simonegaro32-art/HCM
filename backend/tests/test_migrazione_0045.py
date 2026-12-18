@@ -4,7 +4,8 @@ Ruoli reali. Dopo 0048 la FK verso `schedule_revision` esiste (fixture con revis
 INSERT dell'origine consentito al ruolo applicativo e UPDATE no, origine immutabile anche alla disattivazione
 (la sola modifica ammessa resta la disattivazione, con controllo positivo), esclusione invariata, downgrade
 fail closed con un'origine valorizzata, pulito altrimenti (funzione di trigger ripristinata, disattivazione
-ancora ammessa) e nuovo upgrade. Nessuna FK ora (arriva con `schedule_revision`). Dati sintetici."""
+ancora ammessa) e nuovo upgrade. La colonna nasce senza FK (0045); la FK arriva con 0048 e qui se ne verifica la
+presenza al head. Dati sintetici."""
 # ruff: noqa: E501, S608 (righe lunghe di SQL e commenti; SQL con soli letterali costanti del test)
 
 from __future__ import annotations
@@ -119,7 +120,7 @@ def occupa(
     return uuid.UUID(str(riga[0]))
 
 
-def test_colonna_nullable_senza_fk_e_grant_di_solo_insert(schema: str) -> None:
+def test_colonna_nullable_con_fk_di_0048_e_grant_di_solo_insert(schema: str) -> None:
     assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         for tabella in TABELLE:

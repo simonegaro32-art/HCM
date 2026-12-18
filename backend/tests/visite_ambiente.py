@@ -152,7 +152,19 @@ class Mondo:
         inizio: datetime = INIZIO,
         commit: bool = True,
         conn: psycopg.Connection[Any] | None = None,
+        *,
+        indirizzo: uuid.UUID | None = None,
+        sede_snapshot: uuid.UUID | None = None,
+        revisione_prestazione: uuid.UUID | None = None,
+        extra_membro: str | None = None,
+        stretta: str | None = None,
+        snapshot_senza_origine: bool = False,
     ) -> Visita:
+        """Varianti per le prove negative: `indirizzo` (origine dello snapshot, di default il domicilio del paziente),
+        `sede_snapshot`, `revisione_prestazione` (dell'accordo), `extra_membro` ('conducente' o 'passeggero': un
+        membro in piu del blocco, senza assegnazione; ha l'occupazione salvo `omit` = 'occupazione_extra') e `stretta`
+        ('veicolo' o 'operatore': l'occupazione finisce un minuto prima del rientro),
+        `snapshot_senza_origine` (nessun legame con un indirizzo del paziente)."""
         az = self.az
         ids = {k: uuid.uuid4() for k in ("visita", "accordo", "snapshot", "verifica", "rev_visita")}
         partenza, rientro = inizio - timedelta(minutes=10), inizio + timedelta(minutes=40)
@@ -168,11 +180,18 @@ class Mondo:
                 (az.id, az.s1, rev[0], self.veicolo, partenza, rientro),
             ).fetchone()
             usati = self.ops[: len(slots)]
+            extra = self.ops[len(slots)] if extra_membro else None
             for i, o in enumerate(usati):
-                ruolo = "passeggero" if (i > 0 or "conducente" in omit) else "conducente"
+                guida = i == 0 and "conducente" not in omit and extra_membro != "conducente"
+                ruolo = "conducente" if guida else "passeggero"
                 c.execute(
                     "INSERT INTO route_block_member (tenant_id, site_id, route_block_id, operator_id, member_role) VALUES (%s, %s, %s, %s, %s)",
                     (az.id, az.s1, blocco[0], o, ruolo),
+                )
+            if extra is not None:
+                c.execute(
+                    "INSERT INTO route_block_member (tenant_id, site_id, route_block_id, operator_id, member_role) VALUES (%s, %s, %s, %s, %s)",
+                    (az.id, az.s1, blocco[0], extra, extra_membro),
                 )
             c.execute(
                 "INSERT INTO visit (id, tenant_id, site_id, occurrence_id, current_agreement_id, current_schedule_revision_id) VALUES (%s, %s, %s, %s, %s, %s)",
@@ -187,7 +206,7 @@ class Mondo:
             )
             c.execute(
                 "INSERT INTO visit_address_snapshot (id, tenant_id, site_id, source_address_id, street, civic, city) VALUES (%s, %s, %s, %s, 'Via Prova', '1', 'Cittaprova')",
-                (ids["snapshot"], az.id, az.s1, self.indirizzo),
+                (ids["snapshot"], az.id, sede_snapshot or az.s1, None if snapshot_senza_origine else (indirizzo or self.indirizzo)),
             )
             c.execute(
                 "INSERT INTO appointment_change_verification (id, tenant_id, site_id, visit_id, channel, outcome, declared_at, patient_contact_verified_by) "
@@ -204,7 +223,7 @@ class Mondo:
                         az.s1,
                         ids["visita"],
                         inizio,
-                        self.rev_svc,
+                        revisione_prestazione or self.rev_svc,
                         ids["snapshot"],
                         ids["verifica"],
                         self.ua,
@@ -244,19 +263,29 @@ class Mondo:
                     ).fetchone()
                     assegnazioni.append(asg[0])
             occ_op = occ_v = None
+            fine_occ = rientro - timedelta(minutes=1) if stretta == "operatore" else rientro
+            fine_veic = rientro - timedelta(minutes=1) if stretta == "veicolo" else rientro
             if "occupazione_operatore" not in omit:
                 for o in usati:
                     x: Any = c.execute(
                         "INSERT INTO operator_commitment (tenant_id, site_id, operator_id, occupied_range, created_by, source_schedule_revision_id, route_block_id) "
                         "VALUES (%s, %s, %s, tstzrange(%s, %s, '[)'), %s, %s, %s) RETURNING id",
-                        (az.id, az.s1, o, partenza, rientro, self.ua, rev[0], blocco[0]),
+                        (az.id, az.s1, o, partenza, fine_occ, self.ua, rev[0], blocco[0]),
                     ).fetchone()
                     occ_op = x[0]
+            if extra is not None and "occupazione_extra" in omit:
+                pass
+            elif extra is not None:
+                c.execute(
+                    "INSERT INTO operator_commitment (tenant_id, site_id, operator_id, occupied_range, created_by, source_schedule_revision_id, route_block_id) "
+                    "VALUES (%s, %s, %s, tstzrange(%s, %s, '[)'), %s, %s, %s)",
+                    (az.id, az.s1, extra, partenza, rientro, self.ua, rev[0], blocco[0]),
+                )
             if "occupazione_veicolo" not in omit:
                 y: Any = c.execute(
                     "INSERT INTO vehicle_commitment (tenant_id, site_id, vehicle_id, occupied_range, created_by, source_schedule_revision_id, route_block_id) "
                     "VALUES (%s, %s, %s, tstzrange(%s, %s, '[)'), %s, %s, %s) RETURNING id",
-                    (az.id, az.s1, self.veicolo, partenza, rientro, self.ua, rev[0], blocco[0]),
+                    (az.id, az.s1, self.veicolo, partenza, fine_veic, self.ua, rev[0], blocco[0]),
                 ).fetchone()
                 occ_v = y[0]
             if commit:

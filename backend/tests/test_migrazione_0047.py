@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from datetime import timedelta
 from typing import Any
 
 import psycopg
@@ -20,11 +21,11 @@ import pytest
 from hcm_backend import migrate
 from tests.cataloghi_ambiente import svuota_cataloghi_di_prova
 from tests.operatori_ambiente import svuota_operatori_di_prova
-from tests.pazienti_ambiente import svuota_pazienti_di_prova
-from tests.pianificazione_ambiente import svuota_pianificazione_di_prova
-from tests.richieste_ambiente import svuota_richieste_di_prova
+from tests.pazienti_ambiente import inserisci_paziente, svuota_pazienti_di_prova
+from tests.pianificazione_ambiente import origine_di_prova, svuota_pianificazione_di_prova
+from tests.richieste_ambiente import inserisci_prestazione, svuota_richieste_di_prova
 from tests.test_prodotto_unico import vietati
-from tests.veicoli_ambiente import svuota_veicoli_di_prova
+from tests.veicoli_ambiente import inserisci_veicolo, svuota_veicoli_di_prova
 from tests.versione_testa import VERSIONE_TESTA
 from tests.visite_ambiente import INIZIO, Mondo, come
 
@@ -671,6 +672,263 @@ def test_coordinate_della_sede_facoltative_coerenti_e_valide(schema: str, app_ds
             "SELECT coordinates[0], coordinates[1], coordinates_quality FROM site WHERE id = %s", (m.az.s1,)
         ).fetchone() == (12.0, 42.0, "manuale")
         c.rollback()
+
+
+# --- correzioni di revisione (DEC-26): sede nelle FK, snapshot, contesto, posti, occupazioni ---------------------
+
+
+def _rifiuta_al_commit(c: psycopg.Connection[Any], vincolo: str = "visita_completa") -> None:
+    """Il commit e rifiutato dal vincolo differito indicato (non da altro): nulla resta scritto."""
+    with pytest.raises(psycopg.errors.IntegrityError) as e:
+        c.commit()
+    assert e.value.diag.constraint_name == vincolo, e.value
+    c.rollback()
+
+
+def test_fermata_di_una_sede_non_cita_la_revisione_di_una_visita_di_un_altra_sede(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
+    v = conferma_ok(m)
+    altro_mezzo = inserisci_veicolo(schema, m.az.id, m.az.s2, "MZS2", "ZS222AA")
+    with come(app_dsn, m.az.id) as c:
+        _rev, blocco_s2 = origine_di_prova(
+            c, m.az.id, m.az.s2, m.ua, INIZIO, INIZIO + timedelta(hours=1), veicolo=altro_mezzo
+        )
+        c.execute(
+            "INSERT INTO route_stop (tenant_id, site_id, route_block_id, stop_order, kind, visit_schedule_revision_id, planned_arrival) "
+            "VALUES (%s, %s, %s, 1, 'visita', %s, %s)",
+            (m.az.id, m.az.s2, blocco_s2, v.rev_visita, INIZIO),
+        )
+        _rifiuta_al_commit(c, "route_stop_visit_revision_fk")  # revisione di visita della sede 1, fermata della 2
+    with come(app_dsn, m.az.id) as c:  # controllo positivo: stessa sede, ma blocco di un'ALTRA revisione di calendario
+        rev_altra, blocco_altro = origine_di_prova(
+            c, m.az.id, m.az.s1, m.ua, INIZIO, INIZIO + timedelta(hours=1), veicolo=m.veicolo
+        )
+        c.execute(
+            "INSERT INTO route_stop (tenant_id, site_id, route_block_id, stop_order, kind, visit_schedule_revision_id, planned_arrival) "
+            "VALUES (%s, %s, %s, 1, 'visita', %s, %s)",
+            (m.az.id, m.az.s1, blocco_altro, v.rev_visita, INIZIO),
+        )
+        assert rev_altra != v.revisione
+        _rifiuta_al_commit(c)  # la revisione di calendario del blocco non e quella della visita
+    with come(app_dsn, m.az.id) as c:  # e nulla e rimasto: la visita completa e intatta
+        assert c.execute("SELECT count(*) FROM route_stop").fetchone() == (3,)
+
+
+def test_assegnazione_con_sede_diversa_da_quella_della_visita_rifiutata(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
+    occ, rid, slots = m.occorrenza()
+    mezzo_s2 = inserisci_veicolo(schema, m.az.id, m.az.s2, "MZS2B", "ZS333AA")
+    c = come(app_dsn, m.az.id)
+    v = m.conferma(occ, slots, rid, omit={"assegnazione"}, commit=False, conn=c)
+    _rev, blocco_s2 = origine_di_prova(
+        c, m.az.id, m.az.s2, m.ua, INIZIO, INIZIO + timedelta(hours=1), veicolo=mezzo_s2, operatori=[m.ops[0]]
+    )
+    c.execute(
+        "INSERT INTO visit_role_assignment (tenant_id, site_id, visit_id, visit_schedule_revision_id, occurrence_id, occurrence_role_slot_id, operator_id, route_block_id) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        (m.az.id, m.az.s2, v.visita, v.rev_visita, occ, slots[0], m.ops[0], blocco_s2),
+    )
+    with pytest.raises(psycopg.errors.ForeignKeyViolation) as e:  # visita della sede 1, assegnazione della 2
+        c.execute("SET CONSTRAINTS visit_role_assignment_visit_site_fk IMMEDIATE")
+    assert e.value.diag.constraint_name == "visit_role_assignment_visit_site_fk"
+    c.rollback()
+    c.close()
+    conferma_ok(m, "2031-06-04")  # controllo positivo: stessa sede, tutto coerente
+
+
+def test_snapshot_del_domicilio_con_sede_paziente_e_prestazione_coerenti(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
+    altro_paziente = inserisci_paziente(app_dsn, m.az.id, m.az.s1, m.ua, nome="Bruno")
+    with come(app_dsn, m.az.id) as c:
+        estraneo: Any = c.execute(
+            "INSERT INTO patient_address (tenant_id, patient_id, street, civic, city, created_by) VALUES (%s, %s, 'Via Altra', '2', 'Cittaprova', %s) RETURNING id",
+            (m.az.id, altro_paziente, m.ua),
+        ).fetchone()
+        c.commit()
+    _svc2, rev2 = inserisci_prestazione(schema, m.az.id, m.ua, "P2", ruoli=((m.qual, 1),), durata=1800)
+    occ, rid, slots = m.occorrenza()
+    # (a) snapshot di un indirizzo di un ALTRO paziente: commit rifiutato dal vincolo differito
+    c = come(app_dsn, m.az.id)
+    m.conferma(occ, slots, rid, commit=False, conn=c, indirizzo=uuid.UUID(str(estraneo[0])))
+    _rifiuta_al_commit(c)
+    c.close()
+    # (b) snapshot senza origine (nessun legame col paziente): rifiutato
+    c = come(app_dsn, m.az.id)
+    m.conferma(occ, slots, rid, commit=False, conn=c, snapshot_senza_origine=True)
+    _rifiuta_al_commit(c)
+    c.close()
+    # (c) accordo e snapshot di sedi diverse: FK composta con la sede
+    with pytest.raises(psycopg.errors.ForeignKeyViolation) as e:
+        m.conferma(occ, slots, rid, sede_snapshot=m.az.s2)
+    assert e.value.diag.constraint_name == "visit_agreement_revision_snapshot_fk"
+    # (d) l'accordo cita una prestazione diversa da quella dell'occorrenza: commit rifiutato
+    c = come(app_dsn, m.az.id)
+    m.conferma(occ, slots, rid, commit=False, conn=c, revisione_prestazione=rev2)
+    _rifiuta_al_commit(c)
+    c.close()
+    with come(app_dsn, m.az.id) as c:  # nulla e rimasto
+        assert c.execute("SELECT count(*) FROM visit_address_snapshot").fetchone() == (0,)
+    assert m.conferma(occ, slots, rid).visita  # controllo positivo: tutto coerente
+
+
+def test_uno_snapshot_serve_un_solo_accordo(schema: str, app_dsn: str, m: Mondo) -> None:
+    v = conferma_ok(m)
+    with come(app_dsn, m.az.id) as c, pytest.raises(psycopg.errors.UniqueViolation) as e:
+        c.execute(
+            "INSERT INTO visit_agreement_revision (tenant_id, site_id, visit_id, revision_no, agreed_start, duration_s, service_revision_id, address_snapshot_id, patient_verification_id, confirmed_by) "
+            "VALUES (%s, %s, %s, 2, %s, 1800, %s, %s, %s, %s)",
+            (m.az.id, m.az.s1, v.visita, INIZIO, m.rev_svc, v.snapshot, v.verifica, m.ua),
+        )
+    assert e.value.diag.constraint_name == "visit_agreement_revision_snapshot_key"
+
+
+def test_contesto_cambiato_o_vuoto_prima_del_commit_rifiuta_la_visita_incompleta(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
+    altra = Mondo(schema, app_dsn)
+    occ, rid, slots = m.occorrenza()
+    for contesto in (str(altra.az.id), ""):
+        c = come(app_dsn, m.az.id)
+        m.conferma(occ, slots, rid, omit={"assegnazione"}, commit=False, conn=c)  # visita INCOMPLETA
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (contesto,))  # altra azienda, o nessuna
+        _rifiuta_al_commit(c)  # senza la guardia la verifica non vedrebbe righe e passerebbe
+        c.close()
+        with come(app_dsn, m.az.id) as c:
+            assert c.execute("SELECT count(*) FROM visit").fetchone() == (0,)
+    # anche una visita COMPLETA non si conferma con un contesto diverso (fail closed); col suo contesto si
+    c = come(app_dsn, m.az.id)
+    m.conferma(occ, slots, rid, commit=False, conn=c)
+    c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(altra.az.id),))
+    _rifiuta_al_commit(c)
+    c.close()
+    assert m.conferma(occ, slots, rid).visita
+
+
+def test_un_posto_non_si_aggiunge_a_un_occorrenza_confermata(schema: str, app_dsn: str, m: Mondo) -> None:
+    occ_libera, _, _ = m.occorrenza("2031-06-04")
+    sql = "INSERT INTO occurrence_role_slot (tenant_id, occurrence_id, slot_no, qualification_id, origin) VALUES (%s, %s, 2, %s, 'aggiuntivo')"
+    with come(app_dsn, m.az.id) as c:  # controllo positivo: un'occorrenza da pianificare accetta il posto
+        c.execute(sql, (m.az.id, occ_libera, m.qual))
+        c.rollback()
+    v = conferma_ok(m)
+    with come(app_dsn, m.az.id) as c:
+        with pytest.raises(psycopg.errors.CheckViolation, match="solo a un'occorrenza da_pianificare"):
+            c.execute(sql, (m.az.id, v.occorrenza, m.qual))
+        c.rollback()
+    with come(schema, m.az.id) as c, pytest.raises(psycopg.errors.CheckViolation, match="da_pianificare"):
+        c.execute(sql, (m.az.id, v.occorrenza, m.qual))  # nemmeno il proprietario
+    with come(app_dsn, m.az.id) as c:
+        assert c.execute(
+            "SELECT count(*) FROM occurrence_role_slot WHERE occurrence_id = %s", (v.occorrenza,)
+        ).fetchone() == (1,)
+
+
+@pytest.mark.parametrize("ruolo", ["conducente", "passeggero"])
+def test_ogni_membro_del_blocco_ha_un_occupazione_attiva(
+    schema: str, app_dsn: str, m: Mondo, ruolo: str
+) -> None:
+    occ, rid, slots = m.occorrenza()
+    c = come(app_dsn, m.az.id)  # un membro in piu (anche il conducente) senza assegnazione ne occupazione
+    m.conferma(occ, slots, rid, commit=False, conn=c, extra_membro=ruolo, omit={"occupazione_extra"})
+    _rifiuta_al_commit(c)
+    c.close()
+    with come(app_dsn, m.az.id) as c:
+        assert c.execute("SELECT count(*) FROM visit").fetchone() == (0,)
+    assert m.conferma(occ, slots, rid, extra_membro=ruolo).visita  # controllo positivo: con l'occupazione passa
+
+
+@pytest.mark.parametrize("risorsa", ["veicolo", "operatore"])
+def test_l_occupazione_copre_tutto_il_percorso(schema: str, app_dsn: str, m: Mondo, risorsa: str) -> None:
+    occ, rid, slots = m.occorrenza()
+    c = come(app_dsn, m.az.id)  # finisce un minuto prima del rientro del blocco
+    m.conferma(occ, slots, rid, commit=False, conn=c, stretta=risorsa)
+    _rifiuta_al_commit(c)
+    c.close()
+    assert m.conferma(occ, slots, rid).visita  # controllo positivo: copertura piena
+
+
+def test_proposta_ed_assegnazioni_di_proposta_coerenti_con_sede_occorrenza_e_posto(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
+    occ1, _, slots1 = m.occorrenza("2031-06-03")
+    occ2, _, slots2 = m.occorrenza("2031-06-04")
+    with come(app_dsn, m.az.id) as c:
+        _run, prop = _proposta(c, m)
+        # la revisione di una SEDE non cita una proposta di un'altra sede (FK con la sede)
+        with pytest.raises(psycopg.errors.ForeignKeyViolation) as e:
+            c.execute(
+                "INSERT INTO schedule_revision (tenant_id, site_id, cause, source_proposal_id, approved_by) VALUES (%s, %s, 'conferma', %s, %s)",
+                (m.az.id, m.az.s2, prop, m.ua),
+            )
+        assert e.value.diag.constraint_name == "schedule_revision_proposal_fk"
+        c.rollback()
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
+        _run, prop = _proposta(c, m)
+        c.execute(  # controllo positivo: stessa sede
+            "INSERT INTO schedule_revision (tenant_id, site_id, cause, source_proposal_id, approved_by) VALUES (%s, %s, 'conferma', %s, %s)",
+            (m.az.id, m.az.s1, prop, m.ua),
+        )
+        cambio: Any = c.execute(
+            "INSERT INTO proposal_change (tenant_id, site_id, proposal_id, occurrence_id, proposed_start, duration_s, vehicle_id, planned_departure, planned_return) "
+            "VALUES (%s, %s, %s, %s, %s, 1800, %s, %s, %s) RETURNING id",
+            (
+                m.az.id, m.az.s1, prop, occ1, INIZIO, m.veicolo,
+                INIZIO - timedelta(minutes=10), INIZIO + timedelta(minutes=40),
+            ),
+        ).fetchone()  # fmt: skip
+        sql = "INSERT INTO proposal_change_assignment (tenant_id, change_id, occurrence_id, occurrence_role_slot_id, operator_id, member_role) VALUES (%s, %s, %s, %s, %s, 'conducente')"
+        for occorrenza, posto, vincolo in (
+            (occ1, slots2[0], "proposal_change_assignment_slot_fk"),  # posto di un'altra occorrenza
+            (occ2, slots2[0], "proposal_change_assignment_change_fk"),  # occorrenza diversa da quella del cambio
+        ):
+            with pytest.raises(psycopg.errors.ForeignKeyViolation) as e:
+                c.execute("SAVEPOINT a")
+                c.execute(sql, (m.az.id, cambio[0], occorrenza, posto, m.ops[0]))
+            assert e.value.diag.constraint_name == vincolo
+            c.execute("ROLLBACK TO SAVEPOINT a")
+        c.execute(sql, (m.az.id, cambio[0], occ1, slots1[0], m.ops[0]))  # controllo positivo
+        c.commit()
+
+
+def test_visita_completa_e_trigger_su_tutti_i_pezzi(schema: str) -> None:
+    with psycopg.connect(schema) as c:
+        nomi = {
+            r[0]
+            for r in c.execute(
+                "SELECT tgname FROM pg_trigger WHERE tgname LIKE '%%\\_visita\\_completa' AND NOT tgisinternal"
+            )
+        }
+    assert nomi == {
+        f"{t}_visita_completa"
+        for t in (
+            "occurrence", "visit", "visit_schedule_revision", "visit_agreement_revision", "route_stop",
+            "visit_role_assignment", "operator_commitment", "vehicle_commitment",
+        )
+    }  # fmt: skip
+
+
+def test_la_funzione_definer_della_visita_non_e_eseguibile_dal_runtime(schema: str) -> None:
+    with psycopg.connect(schema) as c:
+        riga: Any = c.execute(
+            "SELECT p.prosecdef, p.proconfig, p.oid FROM pg_proc p WHERE p.proname = 'visit_porta_occorrenza'"
+        ).fetchone()
+        assert riga[0] is True  # SECURITY DEFINER
+        assert any(x.startswith("search_path=") and "pg_temp" in x for x in riga[1])
+        for ruolo in ("hcm_runtime", "hcm_maintenance"):
+            assert c.execute(
+                "SELECT has_function_privilege(%s, %s, 'EXECUTE')", (ruolo, riga[2])
+            ).fetchone() == (False,), ruolo
+        assert c.execute(  # PUBLIC: nessuna voce di ACL per il ruolo 0
+            "SELECT count(*) FROM pg_proc p, aclexplode(p.proacl) a WHERE p.oid = %s AND a.grantee = 0",
+            (riga[2],),
+        ).fetchone() == (0,)
+        # controllo positivo del metodo: una funzione di sola invoker resta eseguibile da PUBLIC
+        assert c.execute(
+            "SELECT has_function_privilege('hcm_runtime', 'public.visita_completa_verifica(uuid, uuid)'::regprocedure, 'EXECUTE')"
+        ).fetchone() == (True,)
 
 
 # --- downgrade ----------------------------------------------------------------------------------------------
