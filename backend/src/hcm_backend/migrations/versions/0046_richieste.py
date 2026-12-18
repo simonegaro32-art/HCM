@@ -23,6 +23,9 @@ restano `da_pianificare`.
   HCM-07:107 NON si crea (riferimento circolare, HCM-07:516): la regola punta alla riga.
 - `request_line_extra` (sola aggiunta): posti e dotazioni AGGIUNTIVI di una riga (CA-REQ-002-01: operatore o
   attrezzatura in piu per la singola visita senza toccare il catalogo). Tabella dell'agente, non in HCM-07.
+  Come regola e revisione di ricorrenza, si aggiunge solo a una riga di una richiesta in `bozza`
+  (`request_line_in_bozza`, con `FOR SHARE` sulla richiesta: il passaggio di stato attende l'inserimento).
+  `occurrence_role_slot.slot_no` va da 1 a 100 (tetto provvisorio, DEC-93).
 - `recurrence_rule` (0:1 per riga, `current_revision_id` con FK composta come in 0028) e `recurrence_revision`
   (sola aggiunta; `weekdays` 1-7 ISO senza ripetizioni, `start_date`, UNA e una sola tra `end_date` e
   `occurrence_count`, arco <= 366 giorni, <= 200 occorrenze; DEC-91). Il nome `frequency_spec` di HCM-07
@@ -253,12 +256,29 @@ def upgrade() -> None:
     op.execute("CREATE INDEX request_line_prestazione_idx ON request_line (tenant_id, service_id)")
     op.execute(
         """
+        CREATE FUNCTION request_line_in_bozza(p_tenant uuid, p_line uuid) RETURNS boolean LANGUAGE plpgsql
+        SET search_path = pg_catalog, pg_temp AS $$
+        DECLARE v_ok boolean;
+        BEGIN
+            -- FOR SHARE: la richiesta non lascia `bozza` finche la transazione dell'inserimento non finisce
+            SELECT true INTO v_ok FROM public.request_line l
+            JOIN public.service_request r ON r.tenant_id = l.tenant_id AND r.id = l.request_id
+            WHERE l.tenant_id = p_tenant AND l.id = p_line AND r.state = 'bozza'
+            FOR SHARE OF r;
+            RETURN v_ok IS TRUE;
+        END
+        $$
+        """
+    )
+    op.execute(
+        """
         CREATE FUNCTION request_line_ammessa() RETURNS trigger LANGUAGE plpgsql
         SET search_path = pg_catalog, pg_temp AS $$
         DECLARE v_ok boolean;
         BEGIN
             SELECT true INTO v_ok FROM public.service_request r
-            WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.request_id AND r.state = 'bozza';
+            WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.request_id AND r.state = 'bozza'
+            FOR SHARE OF r;
             IF v_ok IS NOT TRUE THEN
                 RAISE EXCEPTION 'request_line: le righe si aggiungono solo a una richiesta in bozza'
                     USING ERRCODE = '23514';
@@ -302,6 +322,25 @@ def upgrade() -> None:
                 REFERENCES equipment_type (tenant_id, id)
         )
         """
+    )
+
+    op.execute(
+        """
+        CREATE FUNCTION request_line_extra_ammessa() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = pg_catalog, pg_temp AS $$
+        BEGIN
+            IF NOT public.request_line_in_bozza(NEW.tenant_id, NEW.request_line_id) THEN
+                RAISE EXCEPTION 'request_line_extra: gli extra si aggiungono solo a una riga di una richiesta '
+                    'in bozza' USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER request_line_extra_ammessa BEFORE INSERT ON request_line_extra "
+        "FOR EACH ROW EXECUTE FUNCTION request_line_extra_ammessa()"
     )
 
     # --- recurrence_rule / recurrence_revision -----------------------------------------------------
@@ -369,6 +408,10 @@ def upgrade() -> None:
                     RAISE EXCEPTION 'recurrence_rule: la regola vale solo per una riga ricorrente'
                         USING ERRCODE = '23514';
                 END IF;
+                IF NOT public.request_line_in_bozza(NEW.tenant_id, NEW.request_line_id) THEN
+                    RAISE EXCEPTION 'recurrence_rule: la regola si crea solo per una richiesta in bozza'
+                        USING ERRCODE = '23514';
+                END IF;
                 IF NEW.current_revision_id IS NOT NULL THEN
                     RAISE EXCEPTION 'recurrence_rule: la revisione corrente si imposta dopo averla creata'
                         USING ERRCODE = '23514';
@@ -382,6 +425,10 @@ def upgrade() -> None:
                     'immutabili' USING ERRCODE = '23514';
             END IF;
             IF NEW.current_revision_id IS DISTINCT FROM OLD.current_revision_id THEN
+                IF NOT public.request_line_in_bozza(NEW.tenant_id, NEW.request_line_id) THEN
+                    RAISE EXCEPTION 'recurrence_rule: la revisione corrente cambia solo per una richiesta in '
+                        'bozza' USING ERRCODE = '23514';
+                END IF;
                 SELECT true INTO v_ok FROM public.recurrence_revision r
                 WHERE r.tenant_id = NEW.tenant_id AND r.rule_id = NEW.id AND r.id = NEW.current_revision_id
                   AND r.created_xact = pg_current_xact_id();
@@ -404,8 +451,14 @@ def upgrade() -> None:
         """
         CREATE FUNCTION recurrence_revision_valida() RETURNS trigger LANGUAGE plpgsql
         SET search_path = pg_catalog, pg_temp AS $$
-        DECLARE v_prec integer;
+        DECLARE v_prec integer; v_riga uuid;
         BEGIN
+            SELECT u.request_line_id INTO v_riga FROM public.recurrence_rule u
+            WHERE u.tenant_id = NEW.tenant_id AND u.id = NEW.rule_id;
+            IF v_riga IS NULL OR NOT public.request_line_in_bozza(NEW.tenant_id, v_riga) THEN
+                RAISE EXCEPTION 'recurrence_revision: le revisioni si aggiungono solo per una richiesta in '
+                    'bozza' USING ERRCODE = '23514';
+            END IF;
             IF (SELECT count(DISTINCT g) FROM unnest(NEW.weekdays) AS g) <> cardinality(NEW.weekdays) THEN
                 RAISE EXCEPTION 'recurrence_revision: giorni della settimana ripetuti' USING ERRCODE = '23514';
             END IF;
@@ -514,7 +567,7 @@ def upgrade() -> None:
             id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
             tenant_id uuid NOT NULL REFERENCES tenant (id),
             occurrence_id uuid NOT NULL,
-            slot_no smallint NOT NULL CHECK (slot_no >= 1),
+            slot_no smallint NOT NULL CHECK (slot_no BETWEEN 1 AND 100),
             qualification_id uuid NOT NULL,
             origin text NOT NULL CHECK (origin IN ('catalogo', 'aggiuntivo')),
             CONSTRAINT occurrence_role_slot_tenant_id_id_key UNIQUE (tenant_id, id),
@@ -699,9 +752,11 @@ def downgrade() -> None:
         "occurrence_invarianti",
         "recurrence_revision_valida",
         "recurrence_rule_invarianti",
+        "request_line_extra_ammessa",
         "request_line_ammessa",
         "service_request_invarianti",
         "request_senza_cancellazione",
         "request_sola_aggiunta",
     ):
         op.execute(f"DROP FUNCTION {funzione}()")
+    op.execute("DROP FUNCTION request_line_in_bozza(uuid, uuid)")

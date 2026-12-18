@@ -3647,6 +3647,30 @@ export interface components {
             /** Items */
             items: components["schemas"]["Prestazione"][];
         };
+        /** ElencoRichieste */
+        ElencoRichieste: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["RichiestaPubblica"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** ElencoRichiesteServizio */
+        ElencoRichiesteServizio: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["RichiestaRiga"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** ElencoRientri */
         ElencoRientri: {
             /** Items */
@@ -6830,30 +6854,6 @@ export interface components {
             since: string;
             /** Type Active */
             type_active: boolean;
-        };
-        /** ElencoRichieste */
-        hcm_backend__richieste__ElencoRichieste: {
-            /**
-             * As Of
-             * Format: date-time
-             */
-            as_of: string;
-            /** Items */
-            items: components["schemas"]["RichiestaRiga"][];
-            /** Next Cursor */
-            next_cursor: string | null;
-        };
-        /** ElencoRichieste */
-        hcm_backend__trasferimenti__ElencoRichieste: {
-            /**
-             * As Of
-             * Format: date-time
-             */
-            as_of: string;
-            /** Items */
-            items: components["schemas"]["RichiestaPubblica"][];
-            /** Next Cursor */
-            next_cursor: string | null;
         };
     };
     responses: never;
@@ -16616,7 +16616,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["hcm_backend__richieste__ElencoRichieste"];
+                    "application/json": components["schemas"]["ElencoRichiesteServizio"];
                 };
             };
             /** @description Non autenticato */
@@ -17820,7 +17820,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["hcm_backend__trasferimenti__ElencoRichieste"];
+                    "application/json": components["schemas"]["ElencoRichieste"];
                 };
             };
             /** @description Non autenticato */

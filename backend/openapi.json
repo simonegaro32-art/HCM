@@ -2466,6 +2466,76 @@
         "title": "ElencoPrestazioni",
         "type": "object"
       },
+      "ElencoRichieste": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RichiestaPubblica"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "as_of"
+        ],
+        "title": "ElencoRichieste",
+        "type": "object"
+      },
+      "ElencoRichiesteServizio": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RichiestaRiga"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "as_of"
+        ],
+        "title": "ElencoRichiesteServizio",
+        "type": "object"
+      },
       "ElencoRientri": {
         "properties": {
           "items": {
@@ -10009,76 +10079,6 @@
           "since"
         ],
         "title": "VoceStandard",
-        "type": "object"
-      },
-      "hcm_backend__richieste__ElencoRichieste": {
-        "properties": {
-          "as_of": {
-            "format": "date-time",
-            "title": "As Of",
-            "type": "string"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/RichiestaRiga"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "as_of"
-        ],
-        "title": "ElencoRichieste",
-        "type": "object"
-      },
-      "hcm_backend__trasferimenti__ElencoRichieste": {
-        "properties": {
-          "as_of": {
-            "format": "date-time",
-            "title": "As Of",
-            "type": "string"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/RichiestaPubblica"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor",
-          "as_of"
-        ],
-        "title": "ElencoRichieste",
         "type": "object"
       }
     }
@@ -25871,7 +25871,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/hcm_backend__richieste__ElencoRichieste"
+                  "$ref": "#/components/schemas/ElencoRichiesteServizio"
                 }
               }
             },
@@ -28031,7 +28031,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/hcm_backend__trasferimenti__ElencoRichieste"
+                  "$ref": "#/components/schemas/ElencoRichieste"
                 }
               }
             },

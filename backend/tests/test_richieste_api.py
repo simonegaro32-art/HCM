@@ -17,7 +17,7 @@ import logging
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -25,7 +25,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from hcm_backend import migrate, sedi
+from hcm_backend import migrate, richieste, sedi
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 from tests import conservazione_ambiente as cons
@@ -450,6 +450,9 @@ def test_tetti_366_giorni_e_200_occorrenze_con_rifiuto_mai_troncamento(amb: Amb,
 def test_generazione_concorrente_un_solo_vincitore_e_nessuna_occorrenza_duplicata(
     amb: Amb, az: Azienda, app_dsn: str
 ) -> None:
+    # NB: questa prova esercita la SERIALIZZAZIONE col `FOR UPDATE` della richiesta (un vincitore, gli altri 412), NON il
+    # ramo `ON CONFLICT DO NOTHING` della generazione, che con il blocco non e raggiungibile da due richieste HTTP: la
+    # seconda barriera (UNIQUE sulla chiave stabile) e provata sotto con un inserimento diretto.
     m = mondo(amb, az)
     rich = richiesta(
         amb,
@@ -1342,3 +1345,155 @@ def test_l12_nome_telefono_e_indirizzo_assenti_da_log_audit_eventi_storico_ricev
         "richieste.crea",
         "richieste.modifica",
     }
+
+
+# --- Revisione indipendente (DEC-26): tetti, replica, storico, scadenza --------------------------------
+
+
+def test_tetto_complessivo_di_occorrenze_e_posti_per_richiesta_422_a_secco_e_generazione_in_blocco(
+    amb: Amb, az: Azienda
+) -> None:
+    m = mondo(amb, az)
+    tutti = [1, 2, 3, 4, 5, 6, 7]
+
+    def serie(n: int, **extra: Any) -> dict[str, Any]:
+        return riga(
+            m.svc,
+            requested_date=None,
+            recurrence={"weekdays": tutti, "start_date": "2030-06-03", "occurrence_count": n},
+            **extra,
+        )
+
+    def codice(r: Any) -> str:
+        return str(r.json()["field_errors"][0]["code"])
+
+    # occorrenze: 200 + 201 sarebbero 401 > 400 (la singola serie ne ammette al piu 200: due righe da 200 + 1)
+    r = invia(amb, m, serie(200), serie(200), riga(m.svc))
+    assert r.status_code == 422 and codice(r) == "richiesta_oltre_limite", r.text
+    assert amb.righe(az, "SELECT count(*) FROM service_request") == [(0,)]  # a secco: nulla e scritto
+    assert amb.righe(az, "SELECT count(*) FROM request_command_receipt") == [(0,)]
+    # controllo positivo: esattamente 400 occorrenze, col catalogo a 3 posti = 1200 posti, passa e si genera
+    ok = invia(amb, m, serie(200), serie(200))
+    assert ok.status_code == 201, ok.text
+    assert pianifica(amb, m, ok.json()).status_code == 200
+    assert amb.righe(az, "SELECT count(*) FROM occurrence") == [(400,)]
+    assert amb.righe(az, "SELECT count(*) FROM occurrence_role_slot") == [(1200,)]
+    # posti: 200 occorrenze x (3 del catalogo + 8 extra) = 2200 > 2000 -> 422; con 7 extra = 2000 esatto -> 201
+    extra8 = [{"qualification_id": str(m.med), "count": 8}]
+    r = invia(amb, m, serie(200, extra_roles=extra8))
+    assert r.status_code == 422 and codice(r) == "richiesta_oltre_limite", r.text
+    extra7 = [{"qualification_id": str(m.med), "count": 7}]
+    r7 = invia(amb, m, serie(200, extra_roles=extra7))
+    assert r7.status_code == 201, r7.text
+    assert pianifica(amb, m, r7.json()).status_code == 200
+    assert amb.righe(
+        az,
+        "SELECT count(*) FROM occurrence_role_slot s JOIN occurrence o ON o.id = s.occurrence_id WHERE o.request_id = %s",
+        r7.json()["id"],
+    ) == [(2000,)]
+    assert amb.righe(az, "SELECT max(slot_no) FROM occurrence_role_slot") == [(10,)]
+
+
+def test_duplicate_check_troncato_se_la_lettura_delle_righe_altrui_raggiunge_il_tetto(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az)
+    giorni = ["2030-06-03", "2030-06-04", "2030-06-05"]
+    altre = [richiesta(amb, m, riga(m.svc, requested_date=g)) for g in giorni]
+    mia = richiesta(amb, m, riga(m.svc, requested_date=giorni[0]))
+    url = amb.s(az, az.s1, "requests", mia["id"], "duplicate-check")
+    r = amb.client.post(url, headers=m.h)
+    assert r.json() == {
+        "duplicates": [{"request_id": altre[0]["id"], "line_no": 1, "date": giorni[0]}],
+        "truncated": False,
+    }  # sotto il tetto: esito completo
+    monkeypatch.setattr(richieste, "LIMITE_ALTRE_RIGHE", 3)  # tre righe altrui lette = tetto raggiunto
+    assert amb.client.post(url, headers=m.h).json()["truncated"] is True
+    monkeypatch.setattr(richieste, "LIMITE_ALTRE_RIGHE", 4)  # una in piu del necessario: di nuovo completo
+    assert amb.client.post(url, headers=m.h).json()["truncated"] is False
+
+
+def test_replica_idempotente_dopo_revoca_di_per_022_e_con_paziente_non_piu_visibile(
+    amb: Amb, az: Azienda
+) -> None:
+    m = mondo(amb, az)
+    url = amb.s(az, az.s1, "requests")
+    a, ha = amb.utente(az, A, [az.s1])
+    amb.sede(ha, az.s1)
+    k = chiave()
+    corpo_r = corpo(m.paz, riga(m.svc))
+    r1 = amb.client.post(url, headers={**ha, **k}, json=corpo_r)
+    assert r1.status_code == 201
+    r2 = amb.client.post(url, headers={**ha, **k}, json=corpo_r)  # controllo positivo: la replica e ammessa
+    assert r2.status_code == 201 and r2.headers["Idempotent-Replayed"] == "true"
+    # il paziente non e piu visibile nella sede: la replica risponde come una creazione nuova (404 uniforme)
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute(
+            "UPDATE patient_site_access SET revoked_at = clock_timestamp(), revoked_by = %s WHERE patient_id = %s",
+            (m.d, m.paz),
+        )
+    nuova = amb.client.post(url, headers={**ha, **chiave()}, json=corpo_r)
+    replica = amb.client.post(url, headers={**ha, **k}, json=corpo_r)
+    assert (nuova.status_code, nuova.json()["code"]) == (404, "risorsa_non_disponibile")
+
+    def senza_id(r: Any) -> dict[str, Any]:
+        return {k: v for k, v in r.json().items() if k != "correlation_id"}
+
+    assert (replica.status_code, senza_id(replica)) == (nuova.status_code, senza_id(nuova))
+    assert amb.righe(az, "SELECT count(*) FROM service_request") == [(1,)]
+    # PER-022 revocata (deny) a chi aveva creato: la replica e 403, non la richiesta di prima
+    amb.nega(az, a, m.d, PERMESSO_RICHIESTE, az.s1)
+    r3 = amb.client.post(url, headers={**ha, **k}, json=corpo_r)
+    assert r3.status_code == 403, r3.text
+    assert amb.righe(az, "SELECT count(*) FROM service_request") == [(1,)]
+
+
+def test_scadenza_non_successiva_alla_ricezione_e_422_non_409(amb: Amb, az: Azienda) -> None:
+    """Se l'orologio dell'applicazione e indietro rispetto a quello del database, il CHECK `deadline > intake_at`
+    scatta al posto del controllo applicativo: resta un rifiuto del corpo (422), mai `stato_cambiato`."""
+    m = mondo(amb, az)
+    url = amb.s(az, az.s1, "requests")
+    prima = richiesta(amb, m, riga(m.svc))
+    amb.banco.orologio.ora = datetime(2020, 1, 1, tzinfo=UTC)  # indietro rispetto al database (adesso reale)
+    _, h2 = direzione(
+        amb, az, az.s1
+    )  # le sessioni del 2030 non valgono con l'orologio al 2020: nuovo accesso
+    scadenza = "2021-01-01T00:00:00Z"  # nel futuro per il server, nel passato per il database
+    r = amb.client.post(url, headers={**h2, **chiave()}, json=corpo(m.paz, riga(m.svc), deadline=scadenza))
+    assert r.status_code == 422 and r.json()["field_errors"][0]["code"] == "scadenza_non_valida", r.text
+    r = amb.client.patch(f"{url}/{prima['id']}", headers={**h2, **se(1)}, json={"deadline": scadenza})
+    assert r.status_code == 422 and r.json()["field_errors"][0]["code"] == "scadenza_non_valida", r.text
+    assert amb.righe(az, "SELECT count(*) FROM service_request WHERE deadline IS NOT NULL") == [(0,)]
+    # controllo positivo: una scadenza dopo la ricezione del database passa
+    ok = amb.client.patch(
+        f"{url}/{prima['id']}", headers={**h2, **se(1)}, json={"deadline": "2040-01-01T00:00:00Z"}
+    )
+    assert ok.status_code == 200
+
+
+def test_storico_degli_eventi_di_richiesta_solo_con_per_022_sulla_sede(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    rich = richiesta(amb, m, riga(m.svc))
+    adesso = datetime.now(UTC)
+    periodo = {
+        "from": (adesso - timedelta(hours=1)).isoformat(),
+        "to": (adesso + timedelta(hours=1)).isoformat(),
+    }
+    url = f"/api/v1/tenants/{az.id}/operational-history"
+
+    def tipi(h: dict[str, str]) -> list[str]:
+        r = amb.client.get(url, headers=h, params=periodo)
+        assert r.status_code == 200, r.text
+        return [e["aggregate_type"] for e in r.json()["items"]]
+
+    # chi ha PER-028 e PER-022 vede l'evento della richiesta
+    assert tipi(m.h) == ["richiesta"]
+    # PER-022 negata su quella sede: l'evento sparisce, la consultazione dello storico resta consentita (200)
+    a, ha = amb.utente(az, A, [az.s1])
+    assert tipi(ha) == ["richiesta"]  # controllo positivo dell'Amministrativo
+    amb.nega(az, a, m.d, PERMESSO_RICHIESTE, az.s1)
+    assert tipi(ha) == []
+    r = amb.client.get(url, headers=ha, params={**periodo, "aggregate_type": "richiesta"})
+    assert r.status_code == 200 and r.json()["items"] == []
+    assert rich["id"] not in json.dumps(r.json())

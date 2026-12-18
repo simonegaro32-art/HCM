@@ -32,7 +32,7 @@ Dati personali: il paziente e un id. Audit con codici fissi e UUID, `request_eve
 codici e UUID (`aggregate_type = richiesta`), messaggi d'errore con soli codici fissi.
 """
 
-# ruff: noqa: S608, E501 (SQL composto solo da frammenti costanti; ogni valore e un parametro; testo lungo)
+# ruff: noqa: E501 (testo lungo: docstring e SQL su righe intere)
 from __future__ import annotations
 
 import hashlib
@@ -72,7 +72,12 @@ M_CHIAVE = "chiave_riutilizzata"
 LIMITE_PAGINA = 100  # PROVVISORIO (DEC-93)
 LIMITE_DUPLICATI = 50  # PROVVISORIO (DEC-93)
 LIMITE_RIGHE = 20
+LIMITE_ALTRE_RIGHE = 500  # PROVVISORIO (DEC-93): righe altrui lette dal controllo duplicati
 LIMITE_DURATA_S = 86400  # PROVVISORIO (DEC-93)
+LIMITE_OCCORRENZE_RICHIESTA = 400  # PROVVISORIO (DEC-93): occorrenze totali di una richiesta
+LIMITE_POSTI_RICHIESTA = 2000  # PROVVISORIO (DEC-93): occorrenze x posti totali di una richiesta
+LIMITE_POSTI_OCCORRENZA = 100  # = CHECK su `occurrence_role_slot.slot_no`
+M_OLTRE_LIMITE = "richiesta_oltre_limite"
 Priorita = Literal["ordinaria", "urgente"]
 StatoRichiesta = Literal["bozza", "da_pianificare"]
 Modo = Literal["inizio", "servizio"]
@@ -299,7 +304,7 @@ class RichiestaDettaglio(RichiestaRiga):
     lines: list[RigaUscita]
 
 
-class ElencoRichieste(BaseModel):
+class ElencoRichiesteServizio(BaseModel):
     items: list[RichiestaRiga]
     next_cursor: uuid.UUID | None
     as_of: datetime
@@ -369,15 +374,15 @@ _NOME_PAZIENTE = (
 )
 _N_RIGHE = "(SELECT count(*) FROM request_line l WHERE l.tenant_id = r.tenant_id AND l.request_id = r.id)"
 _PER_ID = text(
-    f"SELECT {_COLONNE}, {_NOME_PAZIENTE}, {_N_RIGHE} FROM service_request r "
+    f"SELECT {_COLONNE}, {_NOME_PAZIENTE}, {_N_RIGHE} FROM service_request r "  # noqa: S608
     "WHERE r.tenant_id = :t AND r.site_id = :s AND r.id = :i"
 )
 _PER_ID_BLOCCO = text(
-    f"SELECT {_COLONNE}, NULL, 0 FROM service_request r "
+    f"SELECT {_COLONNE}, NULL, 0 FROM service_request r "  # noqa: S608
     "WHERE r.tenant_id = :t AND r.site_id = :s AND r.id = :i FOR UPDATE OF r"
 )
 _ELENCO = (
-    f"SELECT {_COLONNE}, {_NOME_PAZIENTE}, {_N_RIGHE} FROM service_request r "
+    f"SELECT {_COLONNE}, {_NOME_PAZIENTE}, {_N_RIGHE} FROM service_request r "  # noqa: S608
     "WHERE r.tenant_id = :t AND r.site_id = :s "
     "AND (CAST(:cursore AS uuid) IS NULL OR (r.intake_at, r.id) < (SELECT c.intake_at, c.id "
     "FROM service_request c WHERE c.tenant_id = :t AND c.site_id = :s AND c.id = CAST(:cursore AS uuid))) "
@@ -404,7 +409,7 @@ _EXTRA = text(
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
 _PAZIENTE_VISIBILE = text(
     "SELECT 1 FROM patient_site_access a WHERE a.tenant_id = :t AND a.patient_id = :p AND a.site_id = :s "
-    "AND a.revoked_at IS NULL"
+    "AND a.revoked_at IS NULL FOR SHARE OF a"
 )
 _SERVIZI = text(
     "SELECT s.id, s.name, s.active, s.current_revision_id, r.duration_s FROM service_catalog s "
@@ -470,19 +475,23 @@ _EXTRA_RIGA = text(
     "SELECT extra_kind, qualification_id, equipment_type_id, count FROM request_line_extra "
     "WHERE tenant_id = :t AND request_line_id = :l ORDER BY qualification_id, equipment_type_id"
 )
-_INSERISCI_OCCORRENZA = text(
+_INSERISCI_OCCORRENZE = text(
     "INSERT INTO occurrence (tenant_id, site_id, request_id, request_line_id, recurrence_revision_id, "
     "occurrence_key, intended_date, window_start, window_end) "
-    "VALUES (:t, :s, :r, :l, :v, :k, :d, :a, :b) "
-    "ON CONFLICT (tenant_id, request_line_id, occurrence_key) DO NOTHING RETURNING id"
+    "SELECT :t, :s, :r, :l, :v, k, d, a, b FROM unnest(CAST(:chiavi AS text[]), CAST(:date AS date[]), "
+    "CAST(:inizi AS timestamptz[]), CAST(:fini AS timestamptz[])) AS u(k, d, a, b) "
+    "ON CONFLICT (tenant_id, request_line_id, occurrence_key) DO NOTHING RETURNING id, occurrence_key"
 )
-_INSERISCI_POSTO = text(
+_INSERISCI_POSTI = text(
     "INSERT INTO occurrence_role_slot (tenant_id, occurrence_id, slot_no, qualification_id, origin) "
-    "VALUES (:t, :o, :n, :q, :origine) RETURNING id"
+    "SELECT :t, o, n, q, g FROM unnest(CAST(:occorrenze AS uuid[]), CAST(:numeri AS integer[]), "
+    "CAST(:qualifiche AS uuid[]), CAST(:origini AS text[])) AS u(o, n, q, g) "
+    "RETURNING id, occurrence_id, slot_no"
 )
-_INSERISCI_DOTAZIONE = text(
+_INSERISCI_DOTAZIONI = text(
     "INSERT INTO occurrence_equipment_requirement (tenant_id, occurrence_id, equipment_type_id, role_slot_id, "
-    "origin) VALUES (:t, :o, :e, :p, :origine)"
+    "origin) SELECT :t, o, e, p, g FROM unnest(CAST(:occorrenze AS uuid[]), CAST(:tipi AS uuid[]), "
+    "CAST(:posti AS uuid[]), CAST(:origini AS text[])) AS u(o, e, p, g)"
 )
 _EVENTO = text(
     "INSERT INTO request_event (tenant_id, request_id, site_id, action, actor_account_id) "
@@ -515,7 +524,7 @@ _ALTRE_RIGHE = text(
     "LEFT JOIN recurrence_rule u ON u.tenant_id = l.tenant_id AND u.request_line_id = l.id "
     "LEFT JOIN recurrence_revision v ON v.tenant_id = u.tenant_id AND v.id = u.current_revision_id "
     "WHERE l.tenant_id = :t AND q.site_id = :s AND q.patient_id = :p AND q.id <> :r "
-    "AND l.service_id = ANY(:servizi) ORDER BY q.intake_at, l.request_id, l.line_no LIMIT 500"
+    "AND l.service_id = ANY(:servizi) ORDER BY q.intake_at, l.request_id, l.line_no LIMIT :limite"
 )
 
 
@@ -536,6 +545,13 @@ def _date_tolleranti(
         return ricorrenze.genera_date(list(giorni), inizio, fine, n)
     except ricorrenze.RicorrenzaRifiutata:
         return []
+
+
+def _vincolo_scadenza(exc: IntegrityError) -> bool:
+    """Violazione del CHECK `deadline > intake_at` (23514): e un rifiuto del corpo (422), non un conflitto di
+    stato (409). Il nome del vincolo si legge dall'errore del driver."""
+    diag = getattr(exc.orig, "diag", None)  # psycopg: diagnostica del server
+    return getattr(diag, "constraint_name", None) == "service_request_scadenza_dopo_ricezione"
 
 
 # --- Servizio ----------------------------------------------------------------------------------------
@@ -696,7 +712,7 @@ class ServizioRichieste:
         paziente: uuid.UUID | None,
         cursore: uuid.UUID | None,
         limite: int,
-    ) -> ElencoRichieste:
+    ) -> ElencoRichiesteServizio:
         """`GET S/requests`: richieste della SEDE CORRENTE, dalla piu recente. Cursore = id di una richiesta."""
         self._consentito(attore, sede)
         limite = max(1, min(limite, LIMITE_PAGINA))
@@ -716,7 +732,7 @@ class ServizioRichieste:
             )
         ).all()
         pagina = righe[:limite]
-        return ElencoRichieste(
+        return ElencoRichiesteServizio(
             items=[self._riga_uscita(r) for r in pagina],
             next_cursor=pagina[-1][0] if len(righe) > limite else None,
             as_of=self.orologio(),
@@ -817,6 +833,7 @@ class ServizioRichieste:
                     "p": r[1],
                     "r": richiesta,
                     "servizi": sorted(set(per_riga.values()), key=str),
+                    "limite": LIMITE_ALTRE_RIGHE,
                 },
             )
         ).all()
@@ -834,7 +851,8 @@ class ServizioRichieste:
                 DuplicatoTrovato(request_id=uuid.UUID(rid), line_no=numero, date=giorno)
                 for giorno, rid, _, numero in ordinati[:LIMITE_DUPLICATI]
             ],
-            truncated=len(ordinati) > LIMITE_DUPLICATI,
+            # troncato anche se la lettura delle righe altrui ha raggiunto il suo tetto: l'esito puo essere parziale
+            truncated=len(ordinati) > LIMITE_DUPLICATI or len(altre) >= LIMITE_ALTRE_RIGHE,
         )
 
     # -- scritture (nella transazione del chiamante, dopo `sedi.verifica_in`) ----------------------
@@ -880,9 +898,9 @@ class ServizioRichieste:
         riga: NuovaRiga,
         durata: int,
         fuso: str,
-    ) -> None:
+    ) -> int:
         """Prova a secco la generazione: i rifiuti di ricorrenza e di finestra escono come 422 alla creazione,
-        non al passaggio a `da_pianificare`."""
+        non al passaggio a `da_pianificare`. Restituisce il numero di occorrenze della riga."""
         da, a = _minuti(riga.window.start, fine=False), _minuti(riga.window.end, fine=True)
         if riga.window.mode == "servizio" and (a - da) * 60 < durata:
             raise account.RichiestaNonValida("finestra_troppo_corta", None, {sede}, CH_RICHIESTE, "lines")
@@ -895,19 +913,48 @@ class ServizioRichieste:
                 if riga.requested_date is None:  # irraggiungibile: il modello impone data o ricorrenza
                     raise account.RichiestaNonValida("data_mancante", None, {sede}, CH_RICHIESTE, "lines")
                 giorni, revisione = [riga.requested_date], None
-            ricorrenze.occorrenze(
-                giorni,
-                revisione=revisione,
-                fuso=fuso,
-                inizio_min=da,
-                fine_min=a,
-                durata_s=durata,
-                modo=riga.window.mode,
+            return len(
+                ricorrenze.occorrenze(
+                    giorni,
+                    revisione=revisione,
+                    fuso=fuso,
+                    inizio_min=da,
+                    fine_min=a,
+                    durata_s=durata,
+                    modo=riga.window.mode,
+                )
             )
         except ricorrenze.RicorrenzaRifiutata as exc:
             raise account.RichiestaNonValida(exc.codice, None, {sede}, CH_RICHIESTE, "lines") from exc
         except ricorrenze.FinestraRifiutata as exc:
             raise RichiestaConDate(exc.codice, {sede}, exc.date) from exc
+
+    async def _verifica_tetti(
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        sede: uuid.UUID,
+        dati: CreaRichiesta,
+        servizi: dict[uuid.UUID, Any],
+        occorrenze_righe: Sequence[int],
+    ) -> None:
+        """Tetti PROVVISORI per richiesta (DEC-93), a secco: al piu 400 occorrenze, 100 posti per occorrenza e
+        2000 posti totali (occorrenze x posti). Rifiuto 422 `richiesta_oltre_limite`, mai i numeri ricevuti."""
+        if sum(occorrenze_righe) > LIMITE_OCCORRENZE_RICHIESTA:
+            raise account.RichiestaNonValida(M_OLTRE_LIMITE, None, {sede}, CH_RICHIESTE, "lines")
+        del_catalogo: dict[Any, int] = {}
+        totale = 0
+        for riga, n in zip(dati.lines, occorrenze_righe, strict=True):
+            revisione = servizi[riga.service_id][3]
+            if revisione not in del_catalogo:
+                ruoli = (await conn.execute(_RUOLI_CATALOGO, {"t": attore.tenant_id, "v": revisione})).all()
+                del_catalogo[revisione] = sum(int(r[2]) for r in ruoli)
+            per_occorrenza = del_catalogo[revisione] + sum(p.count for p in riga.extra_roles)
+            if per_occorrenza > LIMITE_POSTI_OCCORRENZA:
+                raise account.RichiestaNonValida(M_OLTRE_LIMITE, None, {sede}, CH_RICHIESTE, "lines")
+            totale += n * per_occorrenza
+        if totale > LIMITE_POSTI_RICHIESTA:
+            raise account.RichiestaNonValida(M_OLTRE_LIMITE, None, {sede}, CH_RICHIESTE, "lines")
 
     async def _replica(
         self, conn: AsyncConnection, attore: identita.Attore, sede: uuid.UUID, chiave: uuid.UUID, h: str
@@ -924,6 +971,16 @@ class ServizioRichieste:
         if esistente[0] != h:
             raise ChiaveRiutilizzata(M_CHIAVE, None, {sede}, CH_RICHIESTE)
         return uuid.UUID(str(esistente[1]))
+
+    @staticmethod
+    async def _paziente_visibile(
+        conn: AsyncConnection, attore: identita.Attore, sede: uuid.UUID, paziente: uuid.UUID
+    ) -> None:
+        """Il paziente deve essere visibile nella sede (DEC-89): altrimenti 404 uniforme, come alla prima
+        creazione. `FOR SHARE`: la revoca dell'accesso non passa nel mezzo della creazione."""
+        visibile = await conn.execute(_PAZIENTE_VISIBILE, {"t": attore.tenant_id, "p": paziente, "s": sede})
+        if visibile.one_or_none() is None:
+            raise account.NonTrovato(M_PAZIENTE, None, {sede}, CH_RICHIESTE)
 
     async def crea(
         self,
@@ -953,20 +1010,23 @@ class ServizioRichieste:
                 break  # prima volta: si procede
             esistente = await self._replica(conn, attore, sede, chiave, h)
             if esistente is not None:  # stessa chiave e stesso corpo: la richiesta originale, mai una seconda
+                await self._paziente_visibile(
+                    conn, attore, sede, dati.patient_id
+                )  # DEC-93 p.2: si ricontrolla
                 return await self._dettaglio(conn, attore, sede, esistente), True
             # la ricevuta e sparita (il primo invio e stato annullato nel frattempo): si riprova a scriverla
         else:
             raise account.TransizioneNonValida(M_STATO, None, {sede}, CH_RICHIESTE)
-        if (
-            await conn.execute(_PAZIENTE_VISIBILE, {"t": attore.tenant_id, "p": dati.patient_id, "s": sede})
-        ).one_or_none() is None:
-            raise account.NonTrovato(M_PAZIENTE, None, {sede}, CH_RICHIESTE)
+        await self._paziente_visibile(conn, attore, sede, dati.patient_id)
         if dati.deadline is not None and dati.deadline <= self.orologio():
             raise account.RichiestaNonValida("scadenza_non_valida", None, {sede}, CH_RICHIESTE, "deadline")
         servizi, fuso = await self._risolvi(conn, attore, sede, dati)
         durate = [x.authorized_duration_s or servizi[x.service_id][4] for x in dati.lines]
-        for riga, durata in zip(dati.lines, durate, strict=True):
+        occorrenze_righe = [
             self._verifica_regole(sede, riga, durata, fuso)
+            for riga, durata in zip(dati.lines, durate, strict=True)
+        ]
+        await self._verifica_tetti(conn, attore, sede, dati, servizi, occorrenze_righe)
         try:
             async with conn.begin_nested():  # un vincolo violato non lascia la transazione in errore
                 await conn.execute(
@@ -985,6 +1045,10 @@ class ServizioRichieste:
                     await self._inserisci_riga(conn, attore, nuova, numero, riga, durata, servizi)
                 await self._evento(conn, attore, sede, nuova, "creata")
         except IntegrityError as exc:
+            if _vincolo_scadenza(exc):  # scadenza non successiva a `intake_at` (orologio del database)
+                raise account.RichiestaNonValida(
+                    "scadenza_non_valida", None, {sede}, CH_RICHIESTE, "deadline"
+                ) from exc
             raise account.TransizioneNonValida(M_STATO, None, {sede}, CH_RICHIESTE) from exc
         await self._audit(conn, attore, A_CREA, nuova, sede)
         return await self._dettaglio(conn, attore, sede, nuova), False
@@ -1087,57 +1151,72 @@ class ServizioRichieste:
                 if p.origine == ricorrenze.ORIGINE_CATALOGO:
                     primo_posto.setdefault(p.qualifica, p.numero)
             qualifica_di_ruolo = {r[0]: r[1] for r in ruoli}
-            for o in previste:
-                nuova = (
+            # inserimento IN BLOCCO (unnest): una istruzione per tabella e per riga, non una per occorrenza
+            create = {
+                str(k): i
+                for i, k in (
                     await conn.execute(
-                        _INSERISCI_OCCORRENZA,
+                        _INSERISCI_OCCORRENZE,
                         {
                             "t": t,
                             "s": sede,
                             "r": richiesta,
                             "l": x[0],
                             "v": id_rev,
-                            "k": o.chiave,
-                            "d": o.data,
-                            "a": o.inizio,
-                            "b": o.fine,
+                            "chiavi": [o.chiave for o in previste],
+                            "date": [o.data for o in previste],
+                            "inizi": [o.inizio for o in previste],
+                            "fini": [o.fine for o in previste],
                         },
                     )
-                ).scalar_one_or_none()
-                if nuova is None:  # gia generata (chiave stabile): nulla da duplicare
-                    continue
-                id_posto: dict[int, uuid.UUID] = {}
-                for p in posti:
-                    id_posto[p.numero] = (
-                        await conn.execute(
-                            _INSERISCI_POSTO,
-                            {"t": t, "o": nuova, "n": p.numero, "q": p.qualifica, "origine": p.origine},
-                        )
-                    ).scalar_one()
-                for tipo, ruolo in dotazioni:
-                    numero = None if ruolo is None else primo_posto.get(qualifica_di_ruolo[ruolo])
+                ).all()
+            }  # chiave -> id; le gia generate (chiave stabile) non tornano: nulla da duplicare
+            nuove = [i for i in (create.get(o.chiave) for o in previste) if i is not None]
+            if not nuove:
+                continue
+            id_posto: dict[tuple[uuid.UUID, int], uuid.UUID] = {}
+            if posti:
+                for pid, oid, numero in (
                     await conn.execute(
-                        _INSERISCI_DOTAZIONE,
+                        _INSERISCI_POSTI,
                         {
                             "t": t,
-                            "o": nuova,
-                            "e": tipo,
-                            "p": None if numero is None else id_posto[numero],
-                            "origine": ricorrenze.ORIGINE_CATALOGO,
+                            "occorrenze": [i for i in nuove for _ in posti],
+                            "numeri": [p.numero for _ in nuove for p in posti],
+                            "qualifiche": [p.qualifica for _ in nuove for p in posti],
+                            "origini": [p.origine for _ in nuove for p in posti],
                         },
                     )
+                ).all():
+                    id_posto[(oid, numero)] = pid
+            dot_occ: list[uuid.UUID] = []
+            dot_tipo: list[uuid.UUID] = []
+            dot_posto: list[uuid.UUID | None] = []
+            dot_origine: list[str] = []
+            for oid in nuove:
+                for tipo, ruolo in dotazioni:
+                    numero = None if ruolo is None else primo_posto.get(qualifica_di_ruolo[ruolo])
+                    dot_occ.append(oid)
+                    dot_tipo.append(tipo)
+                    dot_posto.append(None if numero is None else id_posto[(oid, numero)])
+                    dot_origine.append(ricorrenze.ORIGINE_CATALOGO)
                 for e in extra:
                     if e[0] == "dotazione":
-                        await conn.execute(
-                            _INSERISCI_DOTAZIONE,
-                            {
-                                "t": t,
-                                "o": nuova,
-                                "e": e[2],
-                                "p": None,
-                                "origine": ricorrenze.ORIGINE_AGGIUNTIVO,
-                            },
-                        )
+                        dot_occ.append(oid)
+                        dot_tipo.append(e[2])
+                        dot_posto.append(None)
+                        dot_origine.append(ricorrenze.ORIGINE_AGGIUNTIVO)
+            if dot_occ:
+                await conn.execute(
+                    _INSERISCI_DOTAZIONI,
+                    {
+                        "t": t,
+                        "occorrenze": dot_occ,
+                        "tipi": dot_tipo,
+                        "posti": dot_posto,
+                        "origini": dot_origine,
+                    },
+                )
 
     async def modifica(
         self,
@@ -1201,6 +1280,10 @@ class ServizioRichieste:
                     )
                     await self._genera(conn, attore, sede, richiesta)
         except IntegrityError as exc:
+            if _vincolo_scadenza(exc):
+                raise account.RichiestaNonValida(
+                    "scadenza_non_valida", richiesta, {sede}, CH_RICHIESTE, "deadline"
+                ) from exc
             raise account.TransizioneNonValida(M_STATO, richiesta, {sede}, CH_RICHIESTE) from exc
         await self._audit(conn, attore, A_MODIFICA, richiesta, sede)
         return await self._dettaglio(conn, attore, sede, richiesta)

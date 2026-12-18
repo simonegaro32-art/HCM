@@ -2301,7 +2301,7 @@ def create_app(
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests",
-        response_model=richieste.ElencoRichieste,
+        response_model=richieste.ElencoRichiesteServizio,
         tags=["richieste"],
         operation_id="richieste_elenco",
         responses={k: v for k, v in ERRORI_RICHIESTE.items() if k in (401, 403, 404, 409, 422, 503)},
@@ -2313,7 +2313,7 @@ def create_app(
         cursor: uuid.UUID | None = None,
         limit: int = Query(default=50, ge=1, le=richieste.LIMITE_PAGINA),
         sede: sedi.SedeAttiva = guardia_sede,
-    ) -> richieste.ElencoRichieste:
+    ) -> richieste.ElencoRichiesteServizio:
         """Richieste della SEDE CORRENTE, dalla piu recente (pagina al piu 100, cursore = id)."""
         servizio = richieste_o_503()
         async with servizio.scrittura(sede.sessione, richieste.A_ELENCO) as conn:

@@ -736,8 +736,8 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(
         for tabella in TABELLE:
             assert c.execute("SELECT to_regclass(%s)", (tabella,)).fetchone() == (None,)
         for funzione in (
-            "service_request_invarianti", "request_line_ammessa", "recurrence_rule_invarianti",
-            "recurrence_revision_valida", "occurrence_invarianti", "request_sola_aggiunta",
+            "service_request_invarianti", "request_line_ammessa", "request_line_extra_ammessa",
+            "request_line_in_bozza", "recurrence_rule_invarianti", "recurrence_revision_valida", "occurrence_invarianti", "request_sola_aggiunta",
             "request_senza_cancellazione",
         ):  # fmt: skip
             assert c.execute("SELECT 1 FROM pg_proc WHERE proname = %s", (funzione,)).fetchone() is None
@@ -749,3 +749,111 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(
         )  # elenco ripristinato
     migrate.run(schema, "upgrade", "head")
     assert versione(schema) == VERSIONE_TESTA
+
+
+def test_policy_espressione_esatta_su_tenant_id_con_using_e_with_check_uguali(schema: str) -> None:
+    """Non basta che la policy esista: l'espressione e `tenant_id = contesto` (fail closed: contesto assente = NULL)."""
+    atteso = "(tenant_id = (NULLIF(current_setting('hcm.tenant_id'::text, true), ''::text))::uuid)"
+    with psycopg.connect(schema) as c:
+        for tabella in TABELLE:
+            usando, con_check = c.execute(
+                "SELECT pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid) FROM pg_policy WHERE polrelid = %s::regclass",
+                (tabella,),
+            ).fetchone()  # type: ignore[misc]
+            assert usando == atteso and con_check == atteso, (tabella, usando, con_check)
+
+
+def test_slot_no_entro_100(app_dsn: str, m: Mondo) -> None:
+    with come(app_dsn, m.az.id) as c:
+        rid = m.richiesta(c)
+        riga = m.riga(c, rid)
+        c.execute("UPDATE service_request SET state = 'da_pianificare' WHERE id = %s", (rid,))
+        occ = m.occorrenza(c, rid, riga)
+        sql = "INSERT INTO occurrence_role_slot (tenant_id, occurrence_id, slot_no, qualification_id, origin) VALUES (%s, %s, %s, %s, 'catalogo')"
+        c.execute(sql, (m.az.id, occ, 100, m.qual))  # positivo: il limite esatto
+        for n in (101, 0, -1):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                c.execute(sql, (m.az.id, occ, n, m.qual))
+            c.rollback()
+            c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
+
+
+def test_extra_regole_e_revisioni_solo_su_richiesta_in_bozza(app_dsn: str, m: Mondo) -> None:
+    def extra(c: psycopg.Connection[Any], riga: uuid.UUID) -> None:
+        c.execute(
+            "INSERT INTO request_line_extra (tenant_id, request_line_id, extra_kind, qualification_id, count) VALUES (%s, %s, 'posto', %s, 2)",
+            (m.az.id, riga, m.qual),
+        )
+
+    def regola(c: psycopg.Connection[Any], riga: uuid.UUID) -> uuid.UUID:
+        r: Any = c.execute(
+            "INSERT INTO recurrence_rule (tenant_id, request_line_id) VALUES (%s, %s) RETURNING id",
+            (m.az.id, riga),
+        ).fetchone()
+        return uuid.UUID(str(r[0]))
+
+    def revisione(c: psycopg.Connection[Any], reg: uuid.UUID) -> uuid.UUID:
+        r: Any = c.execute(
+            "INSERT INTO recurrence_revision (tenant_id, rule_id, revision_no, weekdays, start_date, occurrence_count) VALUES (%s, %s, 1, '{1}'::smallint[], '2030-06-03', 3) RETURNING id",
+            (m.az.id, reg),
+        ).fetchone()
+        return uuid.UUID(str(r[0]))
+
+    def ricarica(c: psycopg.Connection[Any]) -> None:
+        c.rollback()
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
+
+    # positivo: in bozza tutto passa, anche la revisione corrente
+    with come(app_dsn, m.az.id) as c:
+        rid = m.richiesta(c)
+        r1 = m.riga(c, rid, 1)
+        extra(c, r1)
+        r2 = m.riga(c, rid, 2, kind="ricorrente", requested_date=None)
+        reg = regola(c, r2)
+        rev = revisione(c, reg)
+        c.execute("UPDATE recurrence_rule SET current_revision_id = %s WHERE id = %s", (rev, reg))
+        c.commit()
+    # negativo: richiesta preparata in bozza, poi portata a da_pianificare
+    with come(app_dsn, m.az.id) as c:
+        rid = m.richiesta(c)
+        r1 = m.riga(c, rid, 1)
+        r2 = m.riga(c, rid, 2, kind="ricorrente", requested_date=None)
+        r3 = m.riga(c, rid, 3, kind="ricorrente", requested_date=None)
+        reg2 = regola(c, r3)
+        c.commit()
+        c.execute("UPDATE service_request SET state = 'da_pianificare' WHERE id = %s", (rid,))
+        c.commit()
+        with pytest.raises(psycopg.errors.CheckViolation, match="in bozza"):
+            extra(c, r1)
+        ricarica(c)
+        with pytest.raises(psycopg.errors.CheckViolation, match="in bozza"):
+            regola(c, r2)
+        ricarica(c)
+        with pytest.raises(psycopg.errors.CheckViolation, match="in bozza"):
+            revisione(c, reg2)
+    # la revisione corrente non cambia dopo il passaggio (stessa transazione della revisione: il solo controllo
+    # di bozza la ferma, non quello sulla transazione di creazione)
+    with come(app_dsn, m.az.id) as c:
+        rid = m.richiesta(c)
+        r2 = m.riga(c, rid, 1, kind="ricorrente", requested_date=None)
+        reg = regola(c, r2)
+        rev = revisione(c, reg)
+        c.execute("UPDATE service_request SET state = 'da_pianificare' WHERE id = %s", (rid,))
+        with pytest.raises(psycopg.errors.CheckViolation, match="solo per una richiesta in bozza"):
+            c.execute("UPDATE recurrence_rule SET current_revision_id = %s WHERE id = %s", (rev, reg))
+
+
+def test_inserire_una_riga_trattiene_la_richiesta_in_bozza_for_share(app_dsn: str, m: Mondo) -> None:
+    with come(app_dsn, m.az.id) as c:
+        rid = m.richiesta(c)
+        c.commit()
+    with come(app_dsn, m.az.id) as a, come(app_dsn, m.az.id) as b:
+        m.riga(a, rid)  # transazione aperta: il trigger ha preso FOR SHARE sulla richiesta
+        b.execute("SET lock_timeout = '500ms'")
+        with pytest.raises(psycopg.errors.LockNotAvailable):  # il passaggio di stato aspetta, non scavalca
+            b.execute("UPDATE service_request SET state = 'da_pianificare' WHERE id = %s", (rid,))
+        b.rollback()
+        a.commit()
+        b.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
+        b.execute("UPDATE service_request SET state = 'da_pianificare' WHERE id = %s", (rid,))  # poi passa
+        b.commit()
