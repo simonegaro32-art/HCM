@@ -156,10 +156,17 @@ jobs:
   # G1/G2 e contratto (HCM-10 INF-020, HCM-05 ARCH-VAL-025). Filtro dichiarato: senza
   # backend/pyproject.toml (prima di W-ARC-002) il job lo dice e termina verde.
   backend:
-    name: backend-checks
+    name: backend-checks (${{ matrix.parte }}/2)
     runs-on: ubuntu-24.04
-    # 25 minuti (DEC-71): la suite con PostgreSQL superava i 15 minuti; nessun controllo tolto.
+    # 25 minuti per job (DEC-71). DEC-87: la suite pytest si divide in 2 job paralleli, ciascuno col
+    # proprio PostgreSQL e RabbitMQ; ripartizione deterministica per file (scripts/ci/ripartisci_test_backend.py),
+    # ogni file in esattamente una parte; i controlli statici girano nella parte 1. Nessun controllo tolto:
+    # ci-ok richiede entrambe le parti verdi.
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2]
     # PostgreSQL reale per i test `db` del backend (W-ARC-017): migrazioni upgrade/downgrade/upgrade,
     # vincoli, versione ottimistica, outbox, RLS con ruolo non superutente creato dai test.
     services:
@@ -202,18 +209,24 @@ jobs:
           python -m pip install --disable-pip-version-check --require-hashes --no-deps -r backend/requirements-dev.lock
           python -m pip install --disable-pip-version-check --no-deps --no-build-isolation -e backend
       - name: Lint e formato (Ruff)
-        if: steps.present.outputs.backend == 'true'
+        if: steps.present.outputs.backend == 'true' && matrix.parte == 1
         run: ruff check backend && ruff format --check backend
       - name: Tipi (mypy)
-        if: steps.present.outputs.backend == 'true'
+        if: steps.present.outputs.backend == 'true' && matrix.parte == 1
         working-directory: backend
         run: mypy
-      - name: Test unitari e di integrazione con PostgreSQL (Pytest)
+      - name: Test unitari e di integrazione con PostgreSQL (Pytest, parte ${{ matrix.parte }} di 2)
         if: steps.present.outputs.backend == 'true'
         working-directory: backend
-        run: python -m pytest -q -rs
+        env:
+          PARTE: ${{ matrix.parte }}
+        run: |
+          mapfile -t FILES < <(python ../scripts/ci/ripartisci_test_backend.py "$PARTE" 2)
+          [ "${#FILES[@]}" -gt 0 ] || { echo "Nessun file di test nella parte $PARTE"; exit 1; }
+          echo "Parte $PARTE: ${#FILES[@]} file di test"
+          python -m pytest -q -rs "${FILES[@]}"
       - name: Contratto OpenAPI (un cambio non registrato fa fallire)
-        if: steps.present.outputs.backend == 'true'
+        if: steps.present.outputs.backend == 'true' && matrix.parte == 1
         working-directory: backend
         run: python -m hcm_backend.openapi --check openapi.json
 

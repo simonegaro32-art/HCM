@@ -79,6 +79,10 @@ def minimizza(_: Any, __: str, evento: MutableMapping[str, Any]) -> MutableMappi
     return evento
 
 
+def _logger_su_stdout(*_: Any) -> structlog.PrintLogger:
+    return structlog.PrintLogger(sys.stdout)
+
+
 def configura(servizio: str, livello: int = logging.INFO) -> None:
     """Configura structlog per il processo (api, worker, metriche). Idempotente."""
     structlog.configure(
@@ -91,7 +95,9 @@ def configura(servizio: str, livello: int = logging.INFO) -> None:
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(livello),
-        logger_factory=structlog.PrintLoggerFactory(sys.stdout),
+        # sys.stdout letto a ogni logger, non fissato alla configurazione: se lo stream di
+        # allora viene chiuso (capsys nei test, redirezioni), i log successivi non falliscono.
+        logger_factory=_logger_su_stdout,
         cache_logger_on_first_use=False,
     )
     structlog.contextvars.bind_contextvars(servizio=servizio)
