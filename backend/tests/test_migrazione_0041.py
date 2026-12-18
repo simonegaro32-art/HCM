@@ -23,6 +23,7 @@ from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
 from tests.veicoli_ambiente import inserisci_veicolo, svuota_veicoli_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 TABELLE = ("operator_commitment", "vehicle_commitment")
@@ -101,7 +102,7 @@ def occupa(
 
 
 def test_schema_rls_force_esclusione_e_privilegi_minimi(schema: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         for tabella, colonna in zip(TABELLE, ("operator_id", "vehicle_id"), strict=True):
             assert c.execute(
@@ -145,7 +146,8 @@ def test_schema_rls_force_esclusione_e_privilegi_minimi(schema: str) -> None:
             ):
                 per_colonna.setdefault(priv, set()).add(col)
             assert per_colonna == {
-                "INSERT": COMUNI | {colonna},
+                "INSERT": COMUNI
+                | {colonna, "source_schedule_revision_id"},  # la colonna di origine e della 0045
                 "UPDATE": {"active", "deactivated_at", "deactivated_by"},
             }
 
@@ -298,7 +300,7 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
     occupa(app_dsn, az, "vehicle_commitment", mezzo, az.s1, h(0), h(1), attore)
     with pytest.raises(Exception, match="downgrade 0041 rifiutato"):
         migrate.run(schema, "downgrade", "0040")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     svuota_veicoli_di_prova(schema)
     migrate.run(schema, "downgrade", "0040")
     assert versione(schema) == "0040"
@@ -310,4 +312,4 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
             is None
         )
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA

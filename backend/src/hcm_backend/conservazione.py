@@ -44,9 +44,12 @@ from sqlalchemy import Engine, create_engine, text
 from hcm_backend import contesto, osservabilita
 from hcm_backend.db import sync_url
 
-# Elenco chiuso (DAT-018), allineato al CHECK di `retention_rule_revision.category` (0021): un test li
-# confronta.
-Categoria = Literal["storico_operativo", "audit_sicurezza"]
+# Elenco chiuso (DAT-018), allineato al CHECK di `retention_rule_revision.category` (0021, esteso dalla 0044
+# con `paziente`): un test li confronta. `paziente` (W-HUB-029) NON ha regole: senza regola efficace si
+# conserva sempre; la cancellazione dei pazienti con visite si progetta con la conservazione dell'ondata 7
+# (finche non esiste un esecutore, `_esegui_lotto` non tocca nulla per questa categoria, nemmeno con una
+# regola).
+Categoria = Literal["storico_operativo", "audit_sicurezza", "paziente"]
 CATEGORIE: tuple[str, ...] = get_args(Categoria)
 Azione = Literal["cancella", "anonimizza"]
 Decisione = Literal["cancella", "conserva", "anonimizza"]
@@ -152,6 +155,7 @@ _BLOCCHI = text(
     "SELECT tenant_id, category, aggregate_ref, imposed_at, lifted_at FROM legal_hold WHERE category = :c"
 )
 _AZIENDA = text("SELECT count(*) FROM tenant WHERE id = :t")
+CATEGORIA_PAZIENTE = "paziente"
 CATEGORIA_PRIVACY = "privacy_account"  # solo nell'`object_code` dell'audit del passo
 # Il passo non legge mai l'email ne le note (minimizzazione): scorre gli account anonimizzati per id e
 # azzera; l'email e scelta con `email_verified_at` (CHECK di 0013: NULL se e solo se lo e l'email) e le note
@@ -354,6 +358,8 @@ def _esegui_lotto(
         regole = _leggi_regole(conn, tenant_id, categoria)
         regola = regola_efficace(categoria, regole, adesso)
         if regola is None:  # senza regola efficace non si tocca nulla
+            return _Lotto()
+        if categoria == CATEGORIA_PAZIENTE:  # nessun esecutore ancora (ondata 7, W-HUB-029): si conserva
             return _Lotto()
         blocchi = _leggi_blocchi(conn, tenant_id, categoria)
         funzione = _lotto_storico if categoria == "storico_operativo" else _lotto_audit

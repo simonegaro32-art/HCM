@@ -64,6 +64,10 @@ ATTESE = {
     "daily_checklist_item",
     "checklist_item_origin",
     "checklist_event",
+    "patient",  # W-REQ-001, W-REQ-007 (0044)
+    "patient_site_access",
+    "patient_address",
+    "patient_event",
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",

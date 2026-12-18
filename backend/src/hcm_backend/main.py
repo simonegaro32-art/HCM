@@ -48,6 +48,7 @@ from hcm_backend import (
     cancellazione_account,
     cataloghi,
     checklist,
+    conservazione,
     contesto,
     db,
     dispositivi_altrui,
@@ -59,6 +60,7 @@ from hcm_backend import (
     operatori,
     osservabilita,
     parametri,
+    pazienti,
     permessi,
     permessi_servizio,
     piattaforma,
@@ -164,6 +166,12 @@ AZIONI_AUDIT = {
     "trasferimenti_richiesta_rifiuta": trasferimenti.A_RICHIESTA_RIFIUTA,
     "trasferimenti_richiesta_ritira": trasferimenti.A_RICHIESTA_RITIRA,
     "trasferimenti_candidati_elenco": trasferimenti.A_CANDIDATI_ELENCO,
+    "pazienti_elenco": pazienti.A_ELENCO,
+    "pazienti_crea": pazienti.A_CREA,
+    "pazienti_dettaglio": pazienti.A_DETTAGLIO,
+    "pazienti_modifica": pazienti.A_MODIFICA,
+    "pazienti_indirizzi": pazienti.A_INDIRIZZI,
+    "pazienti_geocodifica": pazienti.A_GEOCODIFICA,
     "veicoli_elenco": veicoli.A_ELENCO,
     "veicoli_crea": veicoli.A_CREA,
     "veicoli_dettaglio": veicoli.A_DETTAGLIO,
@@ -321,6 +329,7 @@ def create_app(
         trasferimenti.ServizioTrasferimenti(engine, registro, orologio) if engine is not None else None
     )
     servizio_veicoli = veicoli.ServizioVeicoli(engine, registro, orologio) if engine is not None else None
+    servizio_pazienti = pazienti.ServizioPazienti(engine, registro, orologio) if engine is not None else None
     servizio_rientri = (
         veicoli_rientri.ServizioRientri(engine, registro, orologio) if engine is not None else None
     )
@@ -508,6 +517,24 @@ def create_app(
                                 {
                                     "ETag": {
                                         "description": "Versione della richiesta o dell'assegnazione",
+                                        "schema": {"type": "string"},
+                                    }
+                                }
+                            )
+            elif "/patients" in percorso:  # W-REQ-001: If-Match obbligatorio sul PATCH, ETag = versione
+                for metodo, op in operazioni.items():
+                    for p in op.get("parameters", []):
+                        if p["in"] == "header" and p["name"] == "if-match":
+                            p["required"] = True
+                    con_versione = percorso.endswith("}") and metodo in ("get", "patch")
+                    for codice in ("200", "201"):
+                        if codice in op["responses"] and (
+                            con_versione or (metodo == "post" and percorso.endswith("/patients"))
+                        ):
+                            op["responses"][codice].setdefault("headers", {}).update(
+                                {
+                                    "ETag": {
+                                        "description": "Versione del paziente",
                                         "schema": {"type": "string"},
                                     }
                                 }
@@ -2102,6 +2129,130 @@ def create_app(
             await servizio.rimuovi_extra(conn, attore, sede.site_id, extra_id)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
+    # --- Pazienti: anagrafica minima e domicilio (W-REQ-001, W-REQ-007, W-HUB-029; API-010; DEC-88..90).
+    # Rotte `S`: guardia di sede (Operatore 403 prima di leggere), permesso PER-021 sulla sede, visibilita per
+    # sede con `patient_site_access`, scritture con `verifica_in` nella propria transazione. ---
+
+    def pazienti_o_503() -> pazienti.ServizioPazienti:
+        if servizio_pazienti is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_pazienti
+
+    ERRORI_PAZIENTI: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 412, 422, 428, 503)
+    }
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients",
+        response_model=pazienti.ElencoPazienti,
+        tags=["pazienti"],
+        operation_id="pazienti_elenco",
+        responses={k: v for k, v in ERRORI_PAZIENTI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def pazienti_elenco(
+        q: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=pazienti.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> pazienti.ElencoPazienti:
+        """Pazienti visibili nella SEDE CORRENTE (mai le altre sedi), per cognome e nome. `q`: ogni parola
+        deve comparire nel nome, nel cognome o nel telefono. Il log non registra la query string."""
+        return await pazienti_o_503().elenco(sede, q=q, cursore=cursor, limite=limit)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients",
+        response_model=pazienti.PazienteDettaglio,
+        status_code=status.HTTP_201_CREATED,
+        tags=["pazienti"],
+        operation_id="pazienti_crea",
+        responses={k: v for k, v in ERRORI_PAZIENTI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def pazienti_crea(
+        dati: pazienti.CreaPaziente, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> pazienti.PazienteDettaglio:
+        """Crea un paziente con accesso alla sede del percorso: nome, cognome, telefono ed eventuale
+        domicilio. Nessun dato clinico. Gli omonimi visibili nella sede sono un avviso (`homonym_ids`)."""
+        servizio = pazienti_o_503()
+        async with servizio.scrittura(sede.sessione, pazienti.A_CREA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            creato = await servizio.crea(conn, attore, sede.site_id, dati)
+        con_etag_numero(response, creato.version)
+        response.headers["Location"] = (
+            f"/api/v1/tenants/{sede.sessione.tenant_id}/sites/{sede.site_id}/patients/{creato.id}"
+        )
+        return creato
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients/{patient_id}",
+        response_model=pazienti.PazienteDettaglio,
+        tags=["pazienti"],
+        operation_id="pazienti_dettaglio",
+        responses={k: v for k, v in ERRORI_PAZIENTI.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def pazienti_dettaglio(
+        patient_id: uuid.UUID, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> pazienti.PazienteDettaglio:
+        """Dettaglio con `version` (ETag), domicilio corrente e avviso omonimi. Paziente di un'altra sede o di
+        un'altra azienda: 404 uniforme."""
+        dettaglio = await pazienti_o_503().dettaglio(sede, patient_id)
+        con_etag_numero(response, dettaglio.version)
+        return dettaglio
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients/{patient_id}",
+        response_model=pazienti.PazienteDettaglio,
+        tags=["pazienti"],
+        operation_id="pazienti_modifica",
+        responses=ERRORI_PAZIENTI,
+    )
+    async def pazienti_modifica(
+        patient_id: uuid.UUID,
+        dati: pazienti.ModificaPaziente,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> pazienti.PazienteDettaglio:
+        """Nome, cognome, telefono e/o un domicilio NUOVO (una nuova versione: la vecchia resta nello
+        storico). If-Match = versione del paziente."""
+        versione = account.versione_da_if_match(if_match)
+        servizio = pazienti_o_503()
+        async with servizio.scrittura(sede.sessione, pazienti.A_MODIFICA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            esito = await servizio.modifica(conn, attore, sede.site_id, patient_id, dati, versione)
+        con_etag_numero(response, esito.version)
+        return esito
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients/{patient_id}/addresses",
+        response_model=pazienti.ElencoIndirizzi,
+        tags=["pazienti"],
+        operation_id="pazienti_indirizzi",
+        responses={k: v for k, v in ERRORI_PAZIENTI.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def pazienti_indirizzi(
+        patient_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> pazienti.ElencoIndirizzi:
+        """Storico dei domicili, dal piu recente: il corrente (`current`) e il primo; i precedenti non si
+        riscrivono mai."""
+        return await pazienti_o_503().indirizzi(sede, patient_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/addresses/geocode",
+        response_model=pazienti.EsitoGeocodifica,
+        tags=["pazienti"],
+        operation_id="pazienti_geocodifica",
+        responses={k: v for k, v in ERRORI_PAZIENTI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def pazienti_geocodifica(
+        dati: pazienti.RichiestaGeocodifica, sede: sedi.SedeAttiva = guardia_sede
+    ) -> pazienti.EsitoGeocodifica:
+        """Candidati SINTETICI e deterministici (DEC-88): provider `finto`, coordinate artificiali, qualita
+        dichiarata. Nessuna rete e nessuna scrittura."""
+        servizio = pazienti_o_503()
+        async with servizio.scrittura(sede.sessione, pazienti.A_GEOCODIFICA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            return servizio.geocodifica(attore, sede.site_id, dati)
+
     # --- Veicoli: anagrafica e calendario (W-VEH-002; HCM-08 r.122-124). Rotte `S`: guardia di sede,
     # permesso `operativo.risorse.gestire` (PER-031) sulla sede, scritture con `verifica_in` nella propria
     # transazione. ---
@@ -3415,7 +3566,7 @@ def create_app(
     )
     async def blocco_legale_elenco(
         state: Literal["attivo", "rilasciato"] | None = None,
-        category: Literal["storico_operativo", "audit_sicurezza"] | None = None,
+        category: conservazione.Categoria | None = None,
         cursor: Annotated[str | None, Query(pattern=sicurezza.CURSORE)] = None,
         limit: int = Query(default=50, ge=1, le=blocco_legale.LIMITE_PAGINA),
         sessione: realtime.Sessione = identita_tenant,

@@ -48,6 +48,28 @@ CHIAVI_VIETATE = frozenset(
         "lon",
         "coordinate",
         "posizione",
+        # Dati personali del paziente (DoR M06 §1.2 punto 4, DEC-90): chiavi inglesi del modello
+        "first_name",
+        "last_name",
+        "phone",
+        "street",
+        "civic",
+        "city",
+        "postal_code",
+        "contact_name",
+        "contact_phone",
+        "access_notes",
+        "intercom",
+        "floor",
+        "parking",
+        "coordinates",
+        "geocode_quality",
+        "address",
+        "q",
+        "query",
+        "search",
+        "east",
+        "north",
     }
 )
 
