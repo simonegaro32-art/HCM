@@ -142,6 +142,77 @@ def test_sc_03_11_conferme_concorrenti_dello_stesso_mezzo_vince_una(schema: str,
     assert len(attive(schema, az, "vehicle_commitment")) == 1
 
 
+def test_issue_141_conferme_concorrenti_ripetute_mai_stallo(schema: str, app_dsn: str) -> None:
+    """Issue #141: le conferme concorrenti dello stesso mezzo, ripetute 10 volte, finiscono sempre con una
+    conferma e una `sovrapposizione`, mai con uno stallo (40P01): i lock di ambito le mettono in fila."""
+    az, attore = _base(schema)
+    v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ19", "ZZ190AA")
+    for giro in range(10):
+        barriera = threading.Barrier(2)
+        esiti: list[str] = []
+        base = giro * 24.0
+
+        def prova(
+            da: float, a: float, barriera: threading.Barrier = barriera, esiti: list[str] = esiti
+        ) -> None:
+            async def azione(conn: Any) -> None:
+                await asyncio.to_thread(barriera.wait, 10)
+                await conferma(conn, az.id, attore, [mezzo(v1, az.s1, da, a)])
+
+            try:
+                esegui(app_dsn, az.id, azione)
+                esiti.append("ok")
+            except NonConfermabile as exc:
+                esiti.append(exc.codice)
+            except Exception as exc:  # lo stallo o altro: registrato per l'asserzione
+                esiti.append(type(exc).__name__)
+
+        fili = [
+            threading.Thread(target=prova, args=(base, base + 2)),
+            threading.Thread(target=prova, args=(base + 1, base + 3)),
+        ]
+        for f in fili:
+            f.start()
+        for f in fili:
+            f.join(30)
+        assert sorted(esiti) == ["ok", "sovrapposizione"], (giro, esiti)
+    assert len(attive(schema, az, "vehicle_commitment")) == 10
+
+
+def test_ambiti_presi_in_ordine_stabile_giorni_incrociati(schema: str, app_dsn: str) -> None:
+    """Due conferme che toccano gli stessi due giorni con intervalli dati in ordine opposto (e un mezzo e un
+    operatore in comune): i lock sono presi nello stesso ordine, una attende l'altra, nessuno stallo."""
+    az, attore = _base(schema)
+    v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ20", "ZZ200AA")
+    v2 = inserisci_veicolo(schema, az.id, az.s1, "MZ21", "ZZ210AA")
+    barriera = threading.Barrier(2)
+    esiti: list[str] = []
+    giorno1 = [mezzo(v1, az.s1, 0, 1), mezzo(v2, az.s1, 24, 25)]
+    giorno2 = [mezzo(v2, az.s1, 24.5, 25.5), mezzo(v1, az.s1, 0.5, 1.5)]
+
+    def prova(nuove: list[NuovaOccupazione]) -> None:
+        async def azione(conn: Any) -> None:
+            await asyncio.to_thread(barriera.wait, 10)
+            await conferma(conn, az.id, attore, nuove)
+            await asyncio.sleep(0.2)
+
+        try:
+            esegui(app_dsn, az.id, azione)
+            esiti.append("ok")
+        except NonConfermabile as exc:
+            esiti.append(exc.codice)
+        except Exception as exc:
+            esiti.append(type(exc).__name__)
+
+    fili = [threading.Thread(target=prova, args=(giorno1,)), threading.Thread(target=prova, args=(giorno2,))]
+    for f in fili:
+        f.start()
+    for f in fili:
+        f.join(30)
+    assert sorted(esiti) == ["ok", "sovrapposizione"]
+    assert len(attive(schema, az, "vehicle_commitment")) == 2
+
+
 def test_fermo_stato_e_sede_del_veicolo(schema: str, app_dsn: str) -> None:
     az, attore = _base(schema)
     v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ12", "ZZ120AA")

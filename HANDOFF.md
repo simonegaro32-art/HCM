@@ -2,7 +2,7 @@
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
 Ultimo aggiornamento: 2026-12-18 (Roma), fine dell'ondata 2 di M06 (richieste e occorrenze).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…93). Record di M06: `docs/m06/README.md`; DoR e ondate: `docs/m06/01_DoR_M06.md`.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…98). Record di M06: `docs/m06/README.md`; DoR e ondate: `docs/m06/01_DoR_M06.md`.
 
 ```yaml
 work_key: M06-ondata-2   # W-REQ-006 -> W-REQ-003 -> W-REQ-008 -> W-REQ-004 -> W-REQ-002 -> W-HUB-033 -> W-HUB-025 -> W-HUB-026, CHIUSA

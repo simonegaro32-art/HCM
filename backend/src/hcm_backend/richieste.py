@@ -485,8 +485,7 @@ _INSERISCI_OCCORRENZE = text(
 _INSERISCI_POSTI = text(
     "INSERT INTO occurrence_role_slot (tenant_id, occurrence_id, slot_no, qualification_id, origin) "
     "SELECT :t, o, n, q, g FROM unnest(CAST(:occorrenze AS uuid[]), CAST(:numeri AS integer[]), "
-    "CAST(:qualifiche AS uuid[]), CAST(:origini AS text[])) AS u(o, n, q, g) "
-    "RETURNING id, occurrence_id, slot_no"
+    "CAST(:qualifiche AS uuid[]), CAST(:origini AS text[])) AS u(o, n, q, g)"
 )
 _INSERISCI_DOTAZIONI = text(
     "INSERT INTO occurrence_equipment_requirement (tenant_id, occurrence_id, equipment_type_id, role_slot_id, "
@@ -1145,12 +1144,6 @@ class ServizioRichieste:
                 [(r[1], r[2]) for r in ruoli],
                 [(e[1], e[3]) for e in extra if e[0] == "posto"],
             )
-            # una dotazione di catalogo legata a un ruolo va sul PRIMO posto di quella qualifica
-            primo_posto: dict[uuid.UUID, int] = {}
-            for p in posti:
-                if p.origine == ricorrenze.ORIGINE_CATALOGO:
-                    primo_posto.setdefault(p.qualifica, p.numero)
-            qualifica_di_ruolo = {r[0]: r[1] for r in ruoli}
             # inserimento IN BLOCCO (unnest): una istruzione per tabella e per riga, non una per occorrenza
             create = {
                 str(k): i
@@ -1174,31 +1167,29 @@ class ServizioRichieste:
             nuove = [i for i in (create.get(o.chiave) for o in previste) if i is not None]
             if not nuove:
                 continue
-            id_posto: dict[tuple[uuid.UUID, int], uuid.UUID] = {}
             if posti:
-                for pid, oid, numero in (
-                    await conn.execute(
-                        _INSERISCI_POSTI,
-                        {
-                            "t": t,
-                            "occorrenze": [i for i in nuove for _ in posti],
-                            "numeri": [p.numero for _ in nuove for p in posti],
-                            "qualifiche": [p.qualifica for _ in nuove for p in posti],
-                            "origini": [p.origine for _ in nuove for p in posti],
-                        },
-                    )
-                ).all():
-                    id_posto[(oid, numero)] = pid
+                await conn.execute(
+                    _INSERISCI_POSTI,
+                    {
+                        "t": t,
+                        "occorrenze": [i for i in nuove for _ in posti],
+                        "numeri": [p.numero for _ in nuove for p in posti],
+                        "qualifiche": [p.qualifica for _ in nuove for p in posti],
+                        "origini": [p.origine for _ in nuove for p in posti],
+                    },
+                )
             dot_occ: list[uuid.UUID] = []
             dot_tipo: list[uuid.UUID] = []
             dot_posto: list[uuid.UUID | None] = []
             dot_origine: list[str] = []
             for oid in nuove:
-                for tipo, ruolo in dotazioni:
-                    numero = None if ruolo is None else primo_posto.get(qualifica_di_ruolo[ruolo])
+                # DEC-93 p.5 (decisione del titolare del 2026-12-18): la dotazione di catalogo e
+                # dell'intera visita, condivisa dall'equipaggio, anche se il catalogo la lega a una
+                # qualifica: nessun posto (role_slot_id NULL) e una sola riga per tipo
+                for tipo in dict.fromkeys(d[0] for d in dotazioni):
                     dot_occ.append(oid)
                     dot_tipo.append(tipo)
-                    dot_posto.append(None if numero is None else id_posto[(oid, numero)])
+                    dot_posto.append(None)
                     dot_origine.append(ricorrenze.ORIGINE_CATALOGO)
                 for e in extra:
                     if e[0] == "dotazione":

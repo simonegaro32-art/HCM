@@ -667,12 +667,34 @@ def test_tv_req_002_extra_della_singola_visita_catalogo_e_altre_richieste_invari
     assert o["role_slots"][3]["qualification_id"] == str(m.med)
     equip = sorted((e["equipment_type_id"], e["slot_no"], e["origin"]) for e in o["equipment"])
     assert equip == sorted(
-        [(str(m.kit), None, "catalogo"), (str(m.lett), 1, "catalogo"), (str(m.kit), None, "aggiuntivo")]
+        [(str(m.kit), None, "catalogo"), (str(m.lett), None, "catalogo"), (str(m.kit), None, "aggiuntivo")]
     )
     # catalogo e altre richieste invariati (confronto con hash): l'extra e solo di questa visita
     assert hash_tabelle(amb, az, *CATALOGO) == catalogo_prima
     assert occorrenze(amb, m, altra_richiesta["id"]) == occ_altra_prima
     assert [len(x["role_slots"]) for x in occ_altra_prima] == [3]
+
+
+def test_dec_93_dotazione_di_catalogo_condivisa_dalla_visita(amb: Amb, az: Azienda) -> None:
+    """DEC-93 p.5 (titolare, 2026-12-18): una dotazione legata a una qualifica con piu posti e della visita,
+    senza posto; lo stesso tipo legato a due qualifiche (o anche senza) diventa UNA sola riga."""
+    m = mondo(amb, az)
+    svc, _ = inserisci_prestazione(
+        amb.owner,
+        az.id,
+        m.d,
+        "P3",
+        ruoli=((m.inf, 2), (m.oss, 1)),
+        dotazioni=((m.lett, m.inf), (m.lett, m.oss), (m.lett, None)),
+        durata=1800,
+    )
+    r = richiesta(amb, m, riga(svc, requested_date="2030-06-05"))
+    assert pianifica(amb, m, r).status_code == 200
+    (o,) = occorrenze(amb, m, r["id"])
+    assert len(o["role_slots"]) == 3
+    assert [(e["equipment_type_id"], e["slot_no"], e["origin"]) for e in o["equipment"]] == [
+        (str(m.lett), None, "catalogo")
+    ]
     # una nuova richiesta senza extra ha solo i posti del catalogo
     pulita = richiesta(amb, m, riga(m.svc, requested_date="2030-06-05"))
     assert pianifica(amb, m, pulita).status_code == 200
