@@ -459,6 +459,8 @@ def upgrade() -> None:
         $$
         """
     )
+    # funzione DEFINER: nessun EXECUTE a PUBLIC (come 0009); serve solo come trigger, che non lo richiede
+    op.execute("REVOKE ALL ON FUNCTION visit_porta_occorrenza() FROM PUBLIC")
     op.execute(
         "CREATE TRIGGER visit_porta_occorrenza AFTER INSERT ON visit "
         "FOR EACH ROW EXECUTE FUNCTION visit_porta_occorrenza()"
