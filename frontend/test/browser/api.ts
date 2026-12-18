@@ -15,7 +15,7 @@ const ISO = "2026-12-10T09:00:00Z";
 export const PNG_ROSSO = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4IScHAAK2AQU0pnWqAAAAAElFTkSuQmCC", "base64");
 export const PNG_BLU = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQszkBAAGeASMRId8XAAAAAElFTkSuQmCC", "base64");
 
-interface Chiamata { metodo: string; percorso: string; corpo?: unknown; ifMatch?: string | null }
+interface Chiamata { metodo: string; percorso: string; corpo?: unknown; ifMatch?: string | null; chiave?: string | null }
 export interface Opzioni {
   sedi: (typeof sedeA)[];
   /** Sessione gia aperta (ricarica della pagina): GET /me risponde 200 senza accesso. */
@@ -28,6 +28,8 @@ export interface Opzioni {
   marchio?: { nome?: string; logo?: Buffer; registro?: string } | undefined;
   /** Onboarding non completato (W-CFG-010); assente = 404 come prima (nessun wizard). */
   onboarding?: { prestazione?: boolean } | undefined;
+  /** Il catalogo ha la prestazione «Medicazione» (serve alle richieste, W-REQ-003); assente = catalogo delle prestazioni vuoto. */
+  prestazioni?: boolean;
 }
 
 const json = (route: Route, stato: number, corpo: unknown) =>
@@ -81,6 +83,8 @@ export function simulaApi(page: Page, opz: Opzioni) {
 
   // Operatori (W-STA-001): elenco, creazione, dettaglio e sostituzione delle qualifiche; If-Match = version.
   const pazienti: { id: string; first_name: string; last_name: string; phone: string; version: number }[] = [];
+  const richiesteServizio: { id: string; patient_id: string; patient_display: string; priority: string; deadline: string | null; state: string; version: number; lines: { line_no: number; requested_date: string | null; service_name: string; recurrence: unknown }[] }[] = [];
+  const ricevuteRq = new Map<string, { impronta: string; id: string }>();
   const operatori: { id: string; code: string; first_name: string; last_name: string; main_site_id: string; status: string; status_reason_code: null; driving_eligible: boolean; account_id: null; qualifications: { qualification_id: string; code: string; label: string; valid_from: string }[]; equipment: never[]; missing_equipment: never[]; version: number }[] = [];
 
   // Trasferimenti tra sedi (W-STA-002): richieste e candidati; If-Match = version, 412 se superata, 409 se gia decisa.
@@ -104,7 +108,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
     const percorso = new URL(r.url()).pathname;
     const metodo = r.method();
     const corpo = metodo === "GET" || metodo === "DELETE" || percorso.endsWith("/branding/logo") ? undefined : (r.postDataJSON() as Record<string, unknown> | null) ?? undefined;
-    chiamate.push({ metodo, percorso, ...(corpo ? { corpo } : {}), ifMatch: r.headers()["if-match"] ?? null });
+    chiamate.push({ metodo, percorso, ...(corpo ? { corpo } : {}), ifMatch: r.headers()["if-match"] ?? null, chiave: r.headers()["idempotency-key"] ?? null });
     const chiave = `${metodo} ${percorso}`;
     const radice = `/api/v1/tenants/${TENANT}`;
 
@@ -152,6 +156,9 @@ export function simulaApi(page: Page, opz: Opzioni) {
       return json(route, 200, parametroSede());
     }
     if (chiave === `GET ${radice}/qualifications`) return json(route, 200, { items: qualifiche.map(voceCat) });
+    if (chiave === `GET ${radice}/services` && opz.prestazioni) {
+      return json(route, 200, { items: [{ ...medicazione, version: 1, current_revision: { id: "d0000000-0000-4000-8000-000000000001", revision_no: 1, duration_s: 1800, effective_at: ISO, actor_account_id: conti[0]!.id, roles: [{ qualification_id: qualifiche[0]!.id, code: "INF", label: "Infermiere", count: 1 }], equipment: [] } }] });
+    }
     if (chiave === `GET ${radice}/equipment-types` || chiave === `GET ${radice}/services`) return json(route, 200, { items: [] });
     if (chiave === `POST ${radice}/qualifications`) {
       if (opz.ruolo === "amministrativo") return problema(route, 403, "permesso_negato"); // senza delega su tutte le sedi
@@ -220,6 +227,52 @@ export function simulaApi(page: Page, opz: Opzioni) {
         Object.assign(pz, corpo as object);
         pz.version += 1;
         return json(route, 200, { ...pz, created_at: ISO, address: null, homonym_ids: [] });
+      }
+    }
+    // Richieste di servizio (W-REQ-003): Idempotency-Key obbligatoria con ricevuta, If-Match = version, duplicate-check, occorrenze.
+    const baseRq = `${radice}/sites/${stato.contesto}/requests`;
+    if (percorso === baseRq || percorso.startsWith(`${baseRq}/`)) {
+      const vista = (q: (typeof richiesteServizio)[number]) => ({ id: q.id, patient_id: q.patient_id, patient_display: q.patient_display, priority: q.priority, intake_at: ISO, deadline: q.deadline, state: q.state, version: q.version, lines_count: q.lines.length });
+      const dett = (q: (typeof richiesteServizio)[number]) => ({ ...vista(q), created_at: ISO, lines: q.lines });
+      if (chiave === `GET ${baseRq}`) {
+        const q = new URL(r.url()).searchParams;
+        return json(route, 200, { items: richiesteServizio.filter((x) => (!q.get("state") || x.state === q.get("state")) && (!q.get("priority") || x.priority === q.get("priority"))).map(vista), next_cursor: null, as_of: ISO });
+      }
+      if (chiave === `POST ${baseRq}`) {
+        const k = r.headers()["idempotency-key"];
+        if (!k) return problema(route, 428, "precondizione_richiesta");
+        const c = corpo as { patient_id: string; priority?: string; lines: { service_id: string; requested_date?: string | null; recurrence?: { weekdays: number[]; start_date: string; end_date?: string | null; occurrence_count?: number | null } | null; window: { start: string; end: string; mode: string } }[] };
+        const prec = ricevuteRq.get(k);
+        if (prec) return prec.impronta === JSON.stringify(corpo) ? json(route, 201, dett(richiesteServizio.find((x) => x.id === prec.id)!)) : problema(route, 409, "chiave_riutilizzata");
+        const pz = pazienti.find((x) => x.id === c.patient_id);
+        if (!pz) return problema(route, 404, "risorsa_non_disponibile");
+        if (c.lines.some((l) => l.requested_date === "2026-03-29" && l.window.start === "03:00")) return json(route, 422, { type: "x", title: "x", status: 422, code: "richiesta_non_valida", correlation_id: "c", field_errors: [{ field: "lines", code: "finestra_inesistente" }], dates: ["2026-03-29"] });
+        const nuova = {
+          id: `e0000000-0000-4000-8000-00000000010${richiesteServizio.length}`, patient_id: pz.id, patient_display: `${pz.first_name} ${pz.last_name}`, priority: c.priority ?? "ordinaria", deadline: null as string | null, state: "bozza", version: 1,
+          lines: c.lines.map((l, i) => ({
+            line_no: i + 1, kind: l.recurrence ? "ricorrente" : "singola", requested_date: l.requested_date ?? null, service_id: l.service_id, service_revision_id: "d0000000-0000-4000-8000-000000000001", service_name: "Medicazione", authorized_duration_s: 1800,
+            window: l.window, recurrence: l.recurrence ? { end_date: null, occurrence_count: null, ...l.recurrence } : null, extra_roles: [], extra_equipment: [], occurrences: l.recurrence ? (l.recurrence.occurrence_count ?? 3) : 1,
+          })),
+        };
+        richiesteServizio.push(nuova);
+        ricevuteRq.set(k, { impronta: JSON.stringify(corpo), id: nuova.id });
+        return json(route, 201, dett(nuova));
+      }
+      const rq = richiesteServizio.find((x) => percorso === `${baseRq}/${x.id}` || percorso.startsWith(`${baseRq}/${x.id}/`));
+      if (!rq) return problema(route, 404, "risorsa_non_disponibile");
+      if (percorso.endsWith("/duplicate-check")) return json(route, 200, { duplicates: opz.prestazioni && richiesteServizio.length > 1 ? [{ request_id: richiesteServizio[0]!.id, line_no: 1, date: "2026-12-21" }] : [], truncated: false });
+      if (percorso.endsWith("/occurrences")) {
+        const d = rq.lines.flatMap((l) => (l.requested_date ? [l.requested_date] : ["2026-12-21", "2026-12-23", "2026-12-28"]).map((x) => ({ l, x })));
+        return json(route, 200, { items: rq.state === "da_pianificare" ? d.map(({ l, x }, i) => ({ id: `f0000000-0000-4000-8000-00000000000${i}`, line_no: l.line_no, occurrence_key: `s:${x}`, intended_date: x, window_start: `${x}T07:00:00Z`, window_end: `${x}T11:00:00Z`, planning_state: "da_pianificare", role_slots: [], equipment: [] })) : [], next_cursor: null });
+      }
+      if (metodo === "GET") return json(route, 200, dett(rq));
+      if (metodo === "PATCH") {
+        if (r.headers()["if-match"] !== `"${rq.version}"`) return problema(route, 412, "versione_diversa");
+        const c = corpo as { priority?: string; state?: string };
+        if (c.priority) rq.priority = c.priority;
+        if (c.state) rq.state = c.state;
+        rq.version += 1;
+        return json(route, 200, dett(rq));
       }
     }
     const baseOp = `${radice}/sites/${stato.contesto}/operators`;
@@ -296,5 +349,5 @@ export function simulaApi(page: Page, opz: Opzioni) {
       return route.continue();
     });
   })();
-  return { chiamate, esterne, stato, ob, operatori, pazienti, qualifiche, richieste, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
+  return { chiamate, esterne, stato, ob, operatori, pazienti, richiesteServizio, qualifiche, richieste, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
 }

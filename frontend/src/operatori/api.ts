@@ -14,7 +14,7 @@ export type ModificaOperatore = components["schemas"]["ModificaOperatore"];
 export type MotivoNonAttivo = NonNullable<ModificaOperatore["reason_code"]>;
 
 /** Una risposta del server che non e un successo: stato HTTP, codice del problema e campi non validi (mai valori). */
-export interface Problema { stato: number; code: string; campi: { campo: string; codice: string }[] }
+export interface Problema { stato: number; code: string; campi: { campo: string; codice: string }[]; /** Date ISO coinvolte (solo i 422 delle richieste: finestre inesistenti con l'ora legale). */ date?: string[] }
 
 export type Esito<T> =
   | { tipo: "ok"; dati: T }
@@ -35,13 +35,15 @@ export async function prova<T>(chiamata: () => Promise<Risposta>): Promise<Esito
   const s = r.response.status;
   if (r.response.ok && r.data !== undefined) return { tipo: "ok", dati: r.data as T };
   if (s === 401) return { tipo: "scaduta" };
-  const corpo = (r.error ?? {}) as { code?: unknown; field_errors?: { field?: unknown; code?: unknown }[] };
+  const corpo = (r.error ?? {}) as { code?: unknown; field_errors?: { field?: unknown; code?: unknown }[]; dates?: unknown };
+  const date = Array.isArray(corpo.dates) ? corpo.dates.filter((d): d is string => typeof d === "string") : [];
   return {
     tipo: "problema",
     problema: {
       stato: s,
       code: typeof corpo.code === "string" ? corpo.code : "",
       campi: (corpo.field_errors ?? []).map((c) => ({ campo: String(c.field ?? ""), codice: String(c.code ?? "") })),
+      ...(date.length ? { date } : {}),
     },
   };
 }
