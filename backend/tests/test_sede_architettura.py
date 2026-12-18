@@ -55,6 +55,11 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability",  # GET e POST
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability/{unavailability_id}/end",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/returns",  # GET e POST (W-VEH-007)
+    # W-REQ-001, W-REQ-007: pazienti e domicilio
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients",  # GET e POST
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients/{patient_id}",  # GET e PATCH
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/patients/{patient_id}/addresses",  # GET
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/addresses/geocode",  # POST (geocodifica finta, DEC-88)
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts",  # GET e POST (W-STA-005)
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shifts/{shift_id}",  # PATCH
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports",  # POST (W-STA-003)
@@ -175,6 +180,12 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/vehicles/{{vehicle_id}}/unavailability/{{unavailability_id}}/end", "POST"),
         (f"{base}/vehicles/{{vehicle_id}}/returns", "GET"),  # W-VEH-007
         (f"{base}/vehicles/{{vehicle_id}}/returns", "POST"),
+        (f"{base}/patients", "GET"),  # W-REQ-001
+        (f"{base}/patients", "POST"),
+        (f"{base}/patients/{{patient_id}}", "GET"),
+        (f"{base}/patients/{{patient_id}}", "PATCH"),
+        (f"{base}/patients/{{patient_id}}/addresses", "GET"),
+        (f"{base}/addresses/geocode", "POST"),
         (f"{base}/shifts", "GET"),  # W-STA-005
         (f"{base}/shifts", "POST"),
         (f"{base}/shifts/{{shift_id}}", "PATCH"),

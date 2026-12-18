@@ -17,6 +17,7 @@ import pytest
 
 from hcm_backend import migrate
 from tests.account_ambiente import azienda_nuova, inserisci
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 SEGNAPOSTO = uuid.UUID("00000000-0000-0000-0000-00000000fa11")
@@ -414,5 +415,5 @@ def test_downgrade_e_risalita_con_righe(schema: str, app_dsn: str) -> None:
         assert c.execute("SELECT count(*) FROM security_audit_event").fetchone() == (0,), (
             "il rollback perde il registro: solo su ambienti di prova o dopo un'esportazione"
         )
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0043",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == (VERSIONE_TESTA,)
     evento(app_dsn, a.id, ua)  # dopo la risalita il registro funziona di nuovo

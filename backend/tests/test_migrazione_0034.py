@@ -21,6 +21,7 @@ import pytest
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.veicoli_ambiente import inserisci_veicolo, svuota_veicoli_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 TABELLA = "vehicle_operational_event"
@@ -106,7 +107,7 @@ def rientro(
 
 
 def test_schema_rls_force_e_privilegi_minimi(schema: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         assert c.execute(
             "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = %s", (TABELLA,)
@@ -213,7 +214,7 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
     preparazione(schema, az, veicolo, attore)  # sola indisponibilita con origine `rientro`: basta a rifiutare
     with pytest.raises(Exception, match="downgrade 0034 rifiutato"):
         migrate.run(schema, "downgrade", "0033")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     svuota_veicoli_di_prova(schema)
     migrate.run(schema, "downgrade", "0033")
     assert versione(schema) == "0033"
@@ -227,4 +228,4 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
         ).fetchone()
         assert definizione is not None and "rientro_registrato" not in definizione[0]
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA

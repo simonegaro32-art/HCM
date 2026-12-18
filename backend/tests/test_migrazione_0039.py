@@ -19,6 +19,7 @@ import pytest
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.operatori_ambiente import svuota_operatori_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 TABELLE = ("shift_import_mapping", "shift_import_mapping_version")
@@ -73,7 +74,7 @@ def formato(c: psycopg.Connection[Any], az: Azienda, attore: uuid.UUID, nome: st
 
 
 def test_schema_rls_e_privilegi(schema: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         for tabella in TABELLE:
             assert c.execute(
@@ -182,7 +183,7 @@ def test_downgrade_rifiutato_con_formati_poi_pulito(schema: str) -> None:
         c.commit()
     with pytest.raises(Exception, match="downgrade 0039 rifiutato"):
         migrate.run(schema, "downgrade", "0038")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     svuota_operatori_di_prova(schema)
     migrate.run(schema, "downgrade", "0038")
     with psycopg.connect(schema) as c:
@@ -192,4 +193,4 @@ def test_downgrade_rifiutato_con_formati_poi_pulito(schema: str) -> None:
             "SELECT count(*) FROM information_schema.columns WHERE table_name = 'shift_import_batch' AND column_name = 'mapping_id'"
         ).fetchone() == (0,)
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA

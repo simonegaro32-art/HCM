@@ -80,6 +80,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
   };
 
   // Operatori (W-STA-001): elenco, creazione, dettaglio e sostituzione delle qualifiche; If-Match = version.
+  const pazienti: { id: string; first_name: string; last_name: string; phone: string; version: number }[] = [];
   const operatori: { id: string; code: string; first_name: string; last_name: string; main_site_id: string; status: string; status_reason_code: null; driving_eligible: boolean; account_id: null; qualifications: { qualification_id: string; code: string; label: string; valid_from: string }[]; equipment: never[]; missing_equipment: never[]; version: number }[] = [];
 
   // Trasferimenti tra sedi (W-STA-002): richieste e candidati; If-Match = version, 412 se superata, 409 se gia decisa.
@@ -201,6 +202,26 @@ export function simulaApi(page: Page, opz: Opzioni) {
       ob.version += 1;
       return json(route, 200, verOb());
     }
+    const basePz = `${radice}/sites/${stato.contesto}/patients`;
+    if (percorso === basePz || percorso.startsWith(`${basePz}/`) || percorso.endsWith("/addresses/geocode")) {
+      if (chiave === `GET ${basePz}`) return json(route, 200, { items: pazienti.map(({ id, first_name, last_name, phone, version }) => ({ id, first_name, last_name, phone, version })), next_cursor: null, as_of: ISO });
+      if (chiave === `POST ${basePz}`) {
+        const c = corpo as { first_name: string; last_name: string; phone: string };
+        const nuovo = { id: `c0000000-0000-4000-8000-00000000010${pazienti.length}`, first_name: c.first_name, last_name: c.last_name, phone: c.phone, version: 1 };
+        pazienti.push(nuovo);
+        return json(route, 201, { ...nuovo, created_at: ISO, address: null, homonym_ids: [] });
+      }
+      const pz = pazienti.find((x) => percorso === `${basePz}/${x.id}` || percorso === `${basePz}/${x.id}/addresses`);
+      if (!pz) return problema(route, 404, "paziente_non_disponibile");
+      if (percorso.endsWith("/addresses")) return json(route, 200, { items: [] });
+      if (metodo === "GET") return json(route, 200, { ...pz, created_at: ISO, address: null, homonym_ids: [] });
+      if (metodo === "PATCH") {
+        if (r.headers()["if-match"] !== `"${pz.version}"`) return problema(route, 412, "versione_diversa");
+        Object.assign(pz, corpo as object);
+        pz.version += 1;
+        return json(route, 200, { ...pz, created_at: ISO, address: null, homonym_ids: [] });
+      }
+    }
     const baseOp = `${radice}/sites/${stato.contesto}/operators`;
     if (chiave === `GET ${baseOp}`) return json(route, 200, { items: operatori, next_cursor: null, as_of: ISO });
     if (chiave === `POST ${baseOp}`) {
@@ -275,5 +296,5 @@ export function simulaApi(page: Page, opz: Opzioni) {
       return route.continue();
     });
   })();
-  return { chiamate, esterne, stato, ob, operatori, qualifiche, richieste, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
+  return { chiamate, esterne, stato, ob, operatori, pazienti, qualifiche, richieste, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
 }

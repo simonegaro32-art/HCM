@@ -16,6 +16,7 @@ from hcm_backend import migrate
 from tests.account_ambiente import azienda_nuova, inserisci
 from tests.test_migrazione_0013 import CID
 from tests.test_migrazione_0017 import come
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 INS_EVENTO = (
@@ -109,7 +110,7 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str) -> None:
     _avviso(app_dsn, a.id, "secondo_fattore_reimpostato", ev)  # positivo: le regole di 0013 restano
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0043",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == (VERSIONE_TESTA,)
         assert c.execute(CHECK).fetchone() == (True,)
         assert c.execute(PRIVILEGI).fetchone() == privilegi
         assert c.execute(

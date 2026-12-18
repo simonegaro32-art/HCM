@@ -23,6 +23,7 @@ from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.cataloghi_ambiente import inserisci_voce, svuota_cataloghi_di_prova
 from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 TABELLE = ("operator", "operator_qualification", "operator_event")
@@ -74,7 +75,7 @@ def associa(dsn: str, az: Azienda, operatore: uuid.UUID, qualifica: uuid.UUID, a
 
 
 def test_schema_dopo_la_0031_rls_force_e_una_policy_con_using_e_with_check(schema: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         for tabella in TABELLE:
             assert c.execute(
@@ -502,11 +503,11 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
     with pytest.raises(Exception, match="downgrade 0031 rifiutato"):
         # 1) solo l'operatore
         migrate.run(schema, "downgrade", "0030")
-    assert versione(schema) == "0043"  # nessuna modifica
+    assert versione(schema) == VERSIONE_TESTA  # nessuna modifica
     associa(app_dsn, a, operatore, q, d)
     with pytest.raises(Exception, match="downgrade 0031 rifiutato"):  # 2) anche l'associazione
         migrate.run(schema, "downgrade", "0030")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         assert c.execute("SELECT to_regclass('operator')").fetchone() != (None,)
         assert c.execute(
@@ -522,7 +523,7 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
         c.commit()
     with pytest.raises(Exception, match="downgrade 0031 rifiutato"):
         migrate.run(schema, "downgrade", "0030")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     _svuota(schema)
     migrate.run(schema, "downgrade", "0030")
     assert versione(schema) == "0030"
@@ -545,6 +546,6 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
         assert c.execute("SELECT to_regclass('qualification')").fetchone() != (None,)  # la 0028 resta
         assert c.execute("SELECT to_regclass('onboarding_progress')").fetchone() != (None,)  # la 0030 resta
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with come(app_dsn, a.id) as c:
         assert c.execute("SELECT count(*) FROM operator").fetchone() == (0,)

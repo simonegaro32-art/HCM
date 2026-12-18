@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from hcm_backend import db, integrity, migrate
 from tests.conftest import nuovo_tenant
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 T0 = datetime(2030, 1, 7, 8, 0, tzinfo=UTC)
@@ -60,7 +61,7 @@ def test_migrations_upgrade_downgrade_upgrade(owner_dsn: str, app_dsn: str) -> N
     migrate.run(owner_dsn, "upgrade", "head")
     with psycopg.connect(app_dsn) as conn:
         row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-    assert row == ("0043",)  # ultima migrazione
+    assert row == (VERSIONE_TESTA,)  # ultima migrazione
 
 
 def test_concurrent_confirmations_at_most_one_valid(migrated: str) -> None:

@@ -17,6 +17,7 @@ import pytest
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.test_migrazione_0017 import T0, come, dispositivo
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 COLONNE = (
@@ -259,7 +260,7 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str, mondo: dict[str, Any]) 
         c.execute("UPDATE device SET revoked_reason = 'user' WHERE id = %s", (d,))
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0043",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == (VERSIONE_TESTA,)
         assert c.execute("SELECT revoked_reason FROM device WHERE id = %s", (d,)).fetchone() == ("admin",)
         assert c.execute(f"SELECT {', '.join(COLONNE)} FROM device WHERE id = %s", (d,)).fetchone() == (  # noqa: S608
             (None,) * 6

@@ -361,6 +361,43 @@ test("operatori: la Direzione crea un operatore con due qualifiche e lo ritrova 
   expect(api.esterne).toEqual([]);
 });
 
+test("pazienti: la Direzione crea un paziente, lo trova con la ricerca e lo modifica; nessun nome nell'indirizzo della pagina", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true });
+  await api.pronto;
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  await page.getByRole("button", { name: "Pazienti", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Pazienti", exact: true })).toBeVisible();
+  await expect(page.getByText(/Non c'è ancora nessun paziente in questa sede/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Nuovo paziente" }).click();
+  await expect(page.getByRole("heading", { name: "Nuovo paziente" })).toBeFocused();
+  await page.getByRole("button", { name: "Crea paziente" }).click();
+  await expect(page.getByText("Errore: Scrivi il nome.")).toBeVisible();
+  await page.getByLabel("Nome", { exact: true }).fill("Giulia");
+  await page.getByLabel("Cognome").fill("Bianchi");
+  await page.getByLabel("Telefono", { exact: true }).fill("3331112222");
+  await page.getByRole("button", { name: "Crea paziente" }).click();
+  await expect(page.getByText("Fatto: paziente creato.")).toBeVisible();
+  const post = api.chiamate.find((c) => c.metodo === "POST" && c.percorso.endsWith("/patients"));
+  expect(post?.corpo).toEqual({ first_name: "Giulia", last_name: "Bianchi", phone: "3331112222" });
+
+  await page.getByLabel("Telefono", { exact: true }).fill("3335556666");
+  await page.getByRole("button", { name: "Salva anagrafica" }).click();
+  await expect(page.getByText("Fatto: anagrafica salvata.")).toBeVisible();
+  const patch = api.chiamate.find((c) => c.metodo === "PATCH" && c.percorso.includes("/patients/"));
+  expect(patch?.ifMatch).toBe('"1"');
+
+  await page.getByRole("button", { name: "Torna all'elenco" }).click();
+  await page.getByLabel(/Cerca per nome/).fill("bianchi");
+  await page.getByRole("button", { name: "Cerca", exact: true }).click();
+  await expect(page.getByRole("row", { name: /Bianchi Giulia 3335556666/ })).toBeVisible();
+  expect(new URL(page.url()).search).toBe("");
+  expect(page.url()).not.toMatch(/bianchi/i);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
 async function scegliSedeAlfa(page: Page) {
   await expect(page.getByRole("heading", { name: "Scegli la sede" })).toBeVisible();
   await page.getByLabel("Sede Alfa (SA)").check();

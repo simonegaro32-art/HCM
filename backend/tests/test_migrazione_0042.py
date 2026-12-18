@@ -22,6 +22,7 @@ from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.cataloghi_ambiente import inserisci_voce, svuota_cataloghi_di_prova
 from tests.operatori_ambiente import CHECKLIST, inserisci_operatore, svuota_operatori_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 ALTRI_RUOLI = ("hcm_maintenance", "hcm_retention", "hcm_platform")
@@ -120,7 +121,7 @@ def _checklist(dsn: str, az: Azienda, op: uuid.UUID, tipo: uuid.UUID) -> tuple[u
 
 
 def test_schema_rls_force_e_privilegi_minimi(schema: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         for tabella in CHECKLIST:
             assert c.execute(
@@ -265,7 +266,7 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
     _checklist(app_dsn, az, op, tipo)
     with pytest.raises(Exception, match="downgrade 0042 rifiutato"):
         migrate.run(schema, "downgrade", "0041")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     _svuota(schema)
     migrate.run(schema, "downgrade", "0041")
     assert versione(schema) == "0041"
@@ -274,4 +275,4 @@ def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: st
             assert c.execute("SELECT to_regclass(%s)", (tabella,)).fetchone() == (None,)
         assert c.execute("SELECT 1 FROM pg_proc WHERE proname = 'checklist_invarianti'").fetchone() is None
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA

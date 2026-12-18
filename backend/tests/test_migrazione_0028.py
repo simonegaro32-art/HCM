@@ -23,6 +23,7 @@ import pytest
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.cataloghi_ambiente import SOLA_AGGIUNTA, inserisci_voce, svuota_cataloghi_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 TABELLE = (
@@ -113,7 +114,7 @@ def prestazione(
 
 
 def test_schema_dopo_la_0028_rls_force_e_una_policy_con_using_e_with_check(schema: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         for tabella in TABELLE:
             assert c.execute(
@@ -597,7 +598,7 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
     q = inserisci_voce(app_dsn, az.id, "qualification", "Q1")
     with pytest.raises(Exception, match="downgrade 0028 rifiutato"):
         migrate.run(schema, "downgrade", "0027")
-    assert versione(schema) == "0043"  # nessuna modifica
+    assert versione(schema) == VERSIONE_TESTA  # nessuna modifica
     with come(app_dsn, az.id) as c:
         assert c.execute("SELECT count(*) FROM qualification").fetchone() == (1,)
     # anche le sole righe di storico bastano a fermarlo
@@ -622,6 +623,6 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(schema: str, a
             )
         assert c.execute("SELECT to_regclass('parameter_revision')").fetchone() != (None,)  # la 0027 resta
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with come(app_dsn, az.id) as c:
         assert c.execute("SELECT count(*) FROM qualification").fetchone() == (0,)

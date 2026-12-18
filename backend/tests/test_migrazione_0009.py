@@ -22,6 +22,7 @@ import pytest
 
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 T0 = datetime(2030, 1, 7, 8, 0, tzinfo=UTC)
@@ -132,7 +133,7 @@ def test_upgrade_downgrade_e_risalita_con_dati(owner_dsn: str, app_dsn: str) -> 
             "il rollback perde il TOTP"
         )
         assert c.execute("SELECT count(*) FROM credential").fetchone() == (1,)
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0043",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == (VERSIONE_TESTA,)
 
 
 # --- Privilegi ------------------------------------------------------------------------------------------

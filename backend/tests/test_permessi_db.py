@@ -19,6 +19,7 @@ import pytest
 
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 D, A, O = "direzione", "amministrativo", "operatore"  # noqa: E741
@@ -274,7 +275,7 @@ def test_migrazione_0008_su_giu_e_risalita_con_dati(owner_dsn: str, app_dsn: str
     with psycopg.connect(owner_dsn) as c:
         c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(m.az.id),))
         assert c.execute("SELECT count(*) FROM permission_exception").fetchone() == (0,)
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0043",)  # head
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == (VERSIONE_TESTA,)  # head
 
 
 def test_trigger_revoca_solo_da_d_attivo_o_da_a_per_le_riduzioni_e_mai_nel_futuro(

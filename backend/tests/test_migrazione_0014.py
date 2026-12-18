@@ -17,6 +17,7 @@ import pytest
 
 from hcm_backend import migrate
 from tests.account_ambiente import azienda_nuova, inserisci
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 TABELLA = "operational_history_event"
@@ -216,5 +217,5 @@ def test_downgrade_e_risalita_con_righe(schema: str, app_dsn: str) -> None:
         assert c.execute(f"SELECT count(*) FROM {TABELLA}").fetchone() == (0,), (  # noqa: S608
             "il rollback perde lo storico: solo su ambienti di prova o dopo un'esportazione"
         )
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0043",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == (VERSIONE_TESTA,)
     inserisci_evento(app_dsn, a.id, a.s1, ua)  # dopo la risalita lo storico funziona di nuovo

@@ -89,9 +89,17 @@ _SEDI_AUDIT = (
 )
 
 
+# Paziente (0044): le sedi con un accesso ATTIVO (DEC-89); un paziente senza accesso non ha sedi.
+_SEDI_PAZIENTE = (
+    "SELECT a.site_id FROM patient_site_access a WHERE a.tenant_id = {t} AND a.patient_id = {r} "
+    "AND a.revoked_at IS NULL"
+)
+
+
 def _sedi(t: str, r: str, categoria: str) -> str:
     return (
         f"CASE WHEN {categoria} = 'audit_sicurezza' THEN ARRAY({_SEDI_AUDIT.format(t=t, r=r)}) "
+        f"WHEN {categoria} = 'paziente' THEN ARRAY({_SEDI_PAZIENTE.format(t=t, r=r)}) "
         f"ELSE ARRAY({_SEDI_STORICO.format(t=t, r=r)}) END"
     )
 

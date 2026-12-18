@@ -22,6 +22,7 @@ import pytest
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.marchio_ambiente import png, svuota_marchio_di_prova
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 TABELLE = ("tenant_branding", "tenant_branding_event")
@@ -84,7 +85,7 @@ def evento(
 
 
 def test_schema_dopo_la_0029_rls_force_e_una_policy_con_using_e_with_check(schema: str) -> None:
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         for tabella in TABELLE:
             assert c.execute(
@@ -349,7 +350,7 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(
         evento(app_dsn, az, d, "logo_tolto")
     with pytest.raises(Exception, match="downgrade 0029 rifiutato"):
         migrate.run(schema, "downgrade", "0028")
-    assert versione(schema) == "0043"  # nessuna modifica
+    assert versione(schema) == VERSIONE_TESTA  # nessuna modifica
     with come(schema, az.id) as c:
         assert c.execute("SELECT count(*) FROM tenant_branding").fetchone() == (
             (1,) if con == "marchio" else (0,)
@@ -366,6 +367,6 @@ def test_downgrade_rifiutato_con_righe_poi_pulito_e_nuovo_upgrade(
             )
         assert c.execute("SELECT to_regclass('qualification')").fetchone() != (None,)  # la 0028 resta
     migrate.run(schema, "upgrade", "head")
-    assert versione(schema) == "0043"
+    assert versione(schema) == VERSIONE_TESTA
     with come(app_dsn, az.id) as c:
         assert c.execute("SELECT count(*) FROM tenant_branding").fetchone() == (0,)

@@ -18,6 +18,7 @@ import pytest
 
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 T0 = datetime(2030, 1, 7, 8, 0, tzinfo=UTC)
@@ -415,7 +416,7 @@ def test_downgrade_e_risalita(schema: str, app_dsn: str, mondo: dict[str, Any]) 
         )  # le tabelle precedenti restano
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0043",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == (VERSIONE_TESTA,)
         for t in TABELLE:
             assert c.execute(
                 "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = %s", (t,)

@@ -99,8 +99,11 @@ def test_decidi_non_ha_effetti_collaterali() -> None:
 def test_le_categorie_del_codice_coincidono_con_il_check_della_migrazione() -> None:
     mig = importlib.import_module("hcm_backend.migrations.versions.0021_conservazione")
     dal_check = tuple(sorted(p.strip().strip("'") for p in mig.CATEGORIE.strip("()").split(",")))
-    assert dal_check == tuple(sorted(conservazione.CATEGORIE))
-    assert set(conservazione.CATEGORIE) == {"storico_operativo", "audit_sicurezza"}
+    # la 0044 aggiunge `paziente` (W-HUB-029): il codice = elenco della 0021 piu quella categoria (il CHECK
+    # reale dopo la 0044 lo prova `test_migrazione_0044`)
+    assert set(dal_check) | {"paziente"} == set(conservazione.CATEGORIE)
+    assert set(dal_check) == {"storico_operativo", "audit_sicurezza"}
+    assert len(conservazione.CATEGORIE) == 3
 
 
 def test_un_istante_senza_fuso_e_rifiutato() -> None:

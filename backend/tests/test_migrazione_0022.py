@@ -17,6 +17,7 @@ from hcm_backend import migrate
 from tests import conservazione_ambiente as amb
 from tests.account_ambiente import azienda_nuova, inserisci, svuota_rettifiche_di_prova
 from tests.test_migrazione_0017 import come
+from tests.versione_testa import VERSIONE_TESTA
 
 pytestmark = pytest.mark.db
 COLONNE_INSERT = {"tenant_id", "category", "aggregate_ref", "basis_ref", "authorized_by"}
@@ -171,6 +172,6 @@ def test_downgrade_toglie_privilegi_e_indice_senza_perdere_blocchi_e_la_risalita
         assert c.execute("SELECT count(*) FROM legal_hold WHERE lifted_at IS NULL").fetchone() == (1,)
     migrate.run(schema, "upgrade", "head")
     with come(schema, a.id) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == ("0043",)
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone() == (VERSIONE_TESTA,)
         assert _colonne(c, "hcm_runtime", "INSERT") == COLONNE_INSERT
     amb.svuota_conservazione_di_prova(schema)
