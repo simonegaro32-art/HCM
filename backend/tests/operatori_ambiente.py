@@ -14,6 +14,8 @@ from typing import Any
 
 import psycopg
 
+from tests.pianificazione_ambiente import svuota_pianificazione_di_prova
+
 PERMESSO_OPERATORI = "operativo.operatori.gestire"
 NOME = "Zxqvbrunhild"  # nomi sentinella: non devono comparire in audit, eventi, log, outbox o errori
 COGNOME = "Qwertzmann"
@@ -28,6 +30,7 @@ CHECKLIST = (  # W-REQ-005 (0042), nell'ordine delle FK
 
 
 def svuota_operatori_di_prova(owner_dsn: str) -> None:
+    svuota_pianificazione_di_prova(owner_dsn)  # 0047: le tabelle di pianificazione citano queste
     with psycopg.connect(owner_dsn) as conn:
         if not conn.execute("SELECT to_regclass('operator_event')").fetchone()[0]:  # type: ignore[index]
             return

@@ -17,7 +17,7 @@ delle occupazioni diventano riferimenti veri verso `schedule_revision` e `route_
 
 Privilegi: invariati. Se esistono righe con un'origine o un blocco che non esistono, l'upgrade fallisce (fail closed).
 
-Rollback: `downgrade` toglie SOLO i vincoli aggiunti qui; nessun dato, nessuna colonna.
+Rollback: `downgrade` toglie SOLO i vincoli aggiunti qui (`IF EXISTS`: ripetibile); nessun dato, nessuna colonna.
 
 Revision ID: 0048
 Revises: 0047
@@ -67,4 +67,4 @@ def upgrade() -> None:
 def downgrade() -> None:
     for tabella in TABELLE:
         for vincolo in ("origine_obbligatoria", "blocco_risorsa_fk", "blocco_fk", "origine_fk"):
-            op.execute(f"ALTER TABLE {tabella} DROP CONSTRAINT {tabella}_{vincolo}")
+            op.execute(f"ALTER TABLE {tabella} DROP CONSTRAINT IF EXISTS {tabella}_{vincolo}")

@@ -1,6 +1,6 @@
 """Migrazione 0045: colonna di origine delle occupazioni (DoR M06 §1.2 punto 2; HCM-07:167; DAT-003).
 
-Ruoli reali. Provati: colonna nullable su entrambe le tabelle, righe senza origine ancora valide (dati M05),
+Ruoli reali. Dopo 0048 la FK verso `schedule_revision` esiste (fixture con revisione e blocco veri). Provati: colonna nullable su entrambe le tabelle, righe senza origine ancora valide (dati M05),
 INSERT dell'origine consentito al ruolo applicativo e UPDATE no, origine immutabile anche alla disattivazione
 (la sola modifica ammessa resta la disattivazione, con controllo positivo), esclusione invariata, downgrade
 fail closed con un'origine valorizzata, pulito altrimenti (funzione di trigger ripristinata, disattivazione
@@ -20,6 +20,11 @@ import pytest
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
+from tests.pianificazione_ambiente import (
+    origine_di_prova,
+    scollega_e_svuota_origini,
+    senza_obbligo_di_origine,
+)
 from tests.veicoli_ambiente import inserisci_veicolo, svuota_veicoli_di_prova
 from tests.versione_testa import VERSIONE_TESTA
 
@@ -67,6 +72,20 @@ def _base(dsn: str) -> tuple[Azienda, uuid.UUID, dict[str, uuid.UUID]]:
     return az, attore, risorse
 
 
+def crea_origine(
+    app: str, az: Azienda, tabella: str, risorsa: uuid.UUID, attore: uuid.UUID, ora: int
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """Dopo 0048 l'origine e una revisione vera e un blocco vero della sede (fixture, stesse asserzioni)."""
+    da = T0 + timedelta(hours=ora)
+    with come(app, az.id) as c:
+        if tabella == "vehicle_commitment":
+            esito = origine_di_prova(c, az.id, az.s1, attore, da, da + timedelta(hours=1), veicolo=risorsa)
+        else:
+            esito = origine_di_prova(c, az.id, az.s1, attore, da, da + timedelta(hours=1), operatori=[risorsa])
+        c.commit()
+    return esito
+
+
 def occupa(
     dsn: str,
     az: Azienda,
@@ -75,15 +94,24 @@ def occupa(
     attore: uuid.UUID,
     ora: int,
     origine: uuid.UUID | None,
+    blocco: uuid.UUID | None = None,
+    owner: str | None = None,
 ) -> uuid.UUID:
     da = T0 + timedelta(hours=ora)
-    with come(dsn, az.id) as c:
-        riga: Any = c.execute(
-            f"INSERT INTO {tabella} (tenant_id, site_id, {TABELLE[tabella]}, occupied_range, created_by, source_schedule_revision_id) "
-            "VALUES (%s, %s, %s, tstzrange(%s, %s, '[)'), %s, %s) RETURNING id",
-            (az.id, az.s1, risorsa, da, da + timedelta(hours=1), attore, origine),
-        ).fetchone()
-        c.commit()
+    sql = (
+        f"INSERT INTO {tabella} (tenant_id, site_id, {TABELLE[tabella]}, occupied_range, created_by, source_schedule_revision_id, route_block_id) "
+        "VALUES (%s, %s, %s, tstzrange(%s, %s, '[)'), %s, %s, %s) RETURNING id"
+    )
+    args = (az.id, az.s1, risorsa, da, da + timedelta(hours=1), attore, origine, blocco)
+    if origine is None:  # riga come in M05 (senza origine): il proprietario sospende un istante il CHECK NOT VALID
+        assert owner is not None
+        with senza_obbligo_di_origine(owner), come(dsn, az.id) as c:
+            riga: Any = c.execute(sql, args).fetchone()
+            c.commit()
+    else:
+        with come(dsn, az.id) as c:
+            riga = c.execute(sql, args).fetchone()
+            c.commit()
     return uuid.UUID(str(riga[0]))
 
 
@@ -95,10 +123,10 @@ def test_colonna_nullable_senza_fk_e_grant_di_solo_insert(schema: str) -> None:
                 "SELECT is_nullable, data_type FROM information_schema.columns WHERE table_name = %s AND column_name = 'source_schedule_revision_id'",
                 (tabella,),
             ).fetchone() == ("YES", "uuid")
-            assert not c.execute(
+            assert c.execute(
                 "SELECT 1 FROM pg_constraint WHERE conrelid = %s::regclass AND contype = 'f' AND pg_get_constraintdef(oid) LIKE '%%source_schedule_revision_id%%'",
                 (tabella,),
-            ).fetchone()  # nessuna FK ora
+            ).fetchone()  # dopo 0048 la FK verso la revisione di calendario esiste
             privilegi = {
                 r[0]
                 for r in c.execute(
@@ -114,9 +142,9 @@ def test_origine_immutabile_anche_alla_disattivazione_e_righe_m05_valide(
     schema: str, app_dsn: str, tabella: str
 ) -> None:
     az, attore, risorse = _base(schema)
-    senza = occupa(app_dsn, az, tabella, risorse[tabella], attore, 0, None)  # riga come in M05: valida
-    origine = uuid.uuid4()
-    con = occupa(app_dsn, az, tabella, risorse[tabella], attore, 2, origine)
+    senza = occupa(app_dsn, az, tabella, risorse[tabella], attore, 0, None, owner=schema)  # riga come in M05: valida
+    origine, blocco = crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 2)
+    con = occupa(app_dsn, az, tabella, risorse[tabella], attore, 2, origine, blocco)
     with come(app_dsn, az.id) as c:
         assert c.execute(
             f"SELECT source_schedule_revision_id FROM {tabella} WHERE id = %s", (con,)
@@ -156,16 +184,17 @@ def test_origine_immutabile_anche_alla_disattivazione_e_righe_m05_valide(
 def test_esclusione_invariata_con_l_origine(schema: str, app_dsn: str) -> None:
     az, attore, risorse = _base(schema)
     for tabella in TABELLE:
-        occupa(app_dsn, az, tabella, risorse[tabella], attore, 0, uuid.uuid4())
+        occupa(app_dsn, az, tabella, risorse[tabella], attore, 0, *crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 0))
         with pytest.raises(psycopg.errors.ExclusionViolation):  # la doppia occupazione resta impossibile
-            occupa(app_dsn, az, tabella, risorse[tabella], attore, 0, uuid.uuid4())
-        occupa(app_dsn, az, tabella, risorse[tabella], attore, 1, uuid.uuid4())  # contigua: ammessa
+            occupa(app_dsn, az, tabella, risorse[tabella], attore, 0, *crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 0))
+        occupa(app_dsn, az, tabella, risorse[tabella], attore, 1, *crea_origine(app_dsn, az, tabella, risorse[tabella], attore, 1))  # contigua: ammessa
 
 
 def test_downgrade_fail_closed_con_origine_pulito_senza_e_nuovo_upgrade(schema: str, app_dsn: str) -> None:
     az, attore, risorse = _base(schema)
-    senza = occupa(app_dsn, az, "operator_commitment", risorse["operator_commitment"], attore, 0, None)
-    occupa(app_dsn, az, "vehicle_commitment", risorse["vehicle_commitment"], attore, 0, uuid.uuid4())
+    senza = occupa(app_dsn, az, "operator_commitment", risorse["operator_commitment"], attore, 0, None, owner=schema)
+    occupa(app_dsn, az, "vehicle_commitment", risorse["vehicle_commitment"], attore, 0, *crea_origine(app_dsn, az, "vehicle_commitment", risorse["vehicle_commitment"], attore, 0))
+    scollega_e_svuota_origini(schema)  # il rollback di 0047 non deve rifiutare prima di quello di 0045
     with pytest.raises(Exception, match="downgrade 0045 rifiutato"):
         migrate.run(schema, "downgrade", "0044")
     assert versione(schema) == VERSIONE_TESTA

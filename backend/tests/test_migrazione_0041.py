@@ -22,6 +22,7 @@ import pytest
 from hcm_backend import migrate
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
+from tests.pianificazione_ambiente import origine_di_prova, senza_obbligo_di_origine
 from tests.veicoli_ambiente import inserisci_veicolo, svuota_veicoli_di_prova
 from tests.versione_testa import VERSIONE_TESTA
 
@@ -89,16 +90,40 @@ def occupa(
     attore: uuid.UUID,
     *,
     tenant: uuid.UUID | None = None,
+    m05: bool = False,
 ) -> uuid.UUID:
     colonna = "operator_id" if tabella == "operator_commitment" else "vehicle_id"
     with come(dsn, az.id) as c:
+        rev, blocco = (None, None) if m05 else _origine(c, az, tabella, risorsa, sede, da, a, attore)
         riga: Any = c.execute(
-            f"INSERT INTO {tabella} (tenant_id, site_id, {colonna}, occupied_range, created_by) "
-            "VALUES (%s, %s, %s, tstzrange(%s, %s, '[)'), %s) RETURNING id",
-            (tenant or az.id, sede, risorsa, da, a, attore),
+            f"INSERT INTO {tabella} (tenant_id, site_id, {colonna}, occupied_range, created_by, source_schedule_revision_id, route_block_id) "
+            "VALUES (%s, %s, %s, tstzrange(%s, %s, '[)'), %s, %s, %s) RETURNING id",
+            (tenant or az.id, sede, risorsa, da, a, attore, rev, blocco),
         ).fetchone()
         c.commit()
     return uuid.UUID(str(riga[0]))
+
+
+def _origine(
+    c: psycopg.Connection[Any], az: Azienda, tabella: str, risorsa: uuid.UUID, sede: uuid.UUID,
+    da: datetime, a: datetime, attore: uuid.UUID,
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """Dopo 0048 un'occupazione attiva cita revisione e blocco: li crea (come fara la conferma). Se la risorsa non e
+    dell'azienda o la sede non corrisponde (casi negativi della prova) la creazione puo fallire: la riga si inserisce
+    allora senza origine e il rifiuto atteso arriva dal trigger, che gira per primo."""
+    try:
+        c.execute("SAVEPOINT origine")
+        if tabella == "vehicle_commitment":
+            reale: Any = c.execute("SELECT site_id FROM vehicle WHERE id = %s", (risorsa,)).fetchone()
+            # blocco nella sede REALE del mezzo: un mezzo d'altra sede e rifiutato dalla FK della 0041, che scatta prima
+            risultato = origine_di_prova(c, az.id, reale[0] if reale else sede, attore, da, a, veicolo=risorsa)
+        else:
+            risultato = origine_di_prova(c, az.id, sede, attore, da, a, operatori=[risorsa])
+        c.execute("RELEASE SAVEPOINT origine")
+        return risultato
+    except psycopg.errors.IntegrityError:
+        c.execute("ROLLBACK TO SAVEPOINT origine")
+        return None, None
 
 
 def test_schema_rls_force_esclusione_e_privilegi_minimi(schema: str) -> None:
@@ -297,7 +322,8 @@ def test_rls_sola_disattivazione_e_nessuna_cancellazione(schema: str, app_dsn: s
 def test_downgrade_fail_closed_con_righe_pulito_senza_e_nuovo_upgrade(schema: str, app_dsn: str) -> None:
     az, attore = _base(schema)
     mezzo = inserisci_veicolo(schema, az.id, az.s1, "MZ07", "ZZ777AA")
-    occupa(app_dsn, az, "vehicle_commitment", mezzo, az.s1, h(0), h(1), attore)
+    with senza_obbligo_di_origine(schema):  # dati come in M05: nessuna origine
+        occupa(app_dsn, az, "vehicle_commitment", mezzo, az.s1, h(0), h(1), attore, m05=True)
     with pytest.raises(Exception, match="downgrade 0041 rifiutato"):
         migrate.run(schema, "downgrade", "0040")
     assert versione(schema) == VERSIONE_TESTA
