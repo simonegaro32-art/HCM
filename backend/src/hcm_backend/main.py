@@ -48,6 +48,7 @@ from hcm_backend import (
     cancellazione_account,
     cataloghi,
     checklist,
+    conferma,
     conservazione,
     contesto,
     db,
@@ -63,6 +64,7 @@ from hcm_backend import (
     pazienti,
     permessi,
     permessi_servizio,
+    pianificazione,
     piattaforma,
     privacy_export,
     realtime,
@@ -82,6 +84,7 @@ from hcm_backend import (
     turni_import,
     veicoli,
     veicoli_rientri,
+    visite,
     xlsx,
 )
 from hcm_backend.allegati import Allegati, LinkNonValido, NonDisponibile
@@ -179,6 +182,13 @@ AZIONI_AUDIT = {
     "richieste_modifica": richieste.A_MODIFICA,
     "richieste_occorrenze": richieste.A_OCCORRENZE,
     "richieste_controllo_duplicati": richieste.A_DUPLICATI,
+    "pianificazione_ricerca_crea": pianificazione.A_RICERCA,
+    "pianificazione_ricerca_leggi": pianificazione.A_RICERCA_LEGGI,
+    "pianificazione_proposte_elenco": pianificazione.A_PROPOSTE,
+    "pianificazione_proposta_dettaglio": pianificazione.A_PROPOSTA,
+    "pianificazione_proposta_conferma": conferma.A_CONFERMA,
+    "visite_elenco": visite.A_ELENCO,
+    "visite_dettaglio": visite.A_DETTAGLIO,
     "veicoli_elenco": veicoli.A_ELENCO,
     "veicoli_crea": veicoli.A_CREA,
     "veicoli_dettaglio": veicoli.A_DETTAGLIO,
@@ -340,6 +350,13 @@ def create_app(
     servizio_richieste = (
         richieste.ServizioRichieste(engine, registro, orologio) if engine is not None else None
     )
+    servizio_pianificazione = (
+        pianificazione.ServizioPianificazione(engine, registro, orologio) if engine is not None else None
+    )
+    servizio_conferma = (
+        conferma.ServizioConferma(servizio_pianificazione) if servizio_pianificazione is not None else None
+    )
+    servizio_visite = visite.ServizioVisite(engine, registro, orologio) if engine is not None else None
     servizio_rientri = (
         veicoli_rientri.ServizioRientri(engine, registro, orologio) if engine is not None else None
     )
@@ -635,6 +652,9 @@ def create_app(
         )  # nome e codice fissi, mai il valore ricevuto
         if extra is not None and isinstance(exc, richieste.RichiestaConDate):
             extra["dates"] = exc.date_interessate  # solo date ISO delle occorrenze interessate
+        esteso = getattr(exc, "extra_risposta", None)  # solo UUID e codici (violazioni della conferma)
+        if esteso:
+            extra = {**(extra or {}), **esteso}
         return errori.risposta(request, exc.status, exc.voce, extra=extra)
 
     limitate_viste: dict[str, float] = {}  # sessione -> ultimo audit (monotonic): al piu uno al minuto
@@ -1167,6 +1187,7 @@ def create_app(
     @app.post(
         "/api/v1/tenants/{tenant_id}/sites",
         response_model=sedi.SedeDettaglio,
+        response_model_exclude_unset=True,
         status_code=status.HTTP_201_CREATED,
         tags=["sedi"],
         operation_id="sedi_crea",
@@ -1188,6 +1209,7 @@ def create_app(
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}",
         response_model=sedi.SedeDettaglio,
+        response_model_exclude_unset=True,
         tags=["sedi"],
         operation_id="sede_dettaglio",
         responses={k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 503)},
@@ -1202,6 +1224,7 @@ def create_app(
     @app.patch(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}",
         response_model=sedi.SedeDettaglio,
+        response_model_exclude_unset=True,
         tags=["sedi"],
         operation_id="sede_modifica",
         responses=ERRORI_ACCOUNT,
@@ -2438,6 +2461,159 @@ def create_app(
         async with servizio.scrittura(sede.sessione, richieste.A_DUPLICATI) as conn:
             attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
             return await servizio.controllo_duplicati(conn, attore, sede.site_id, request_id)
+
+    # --- Pianificazione: ricerca di slot, proposte, conferma atomica (W-HUB-006, W-HUB-011, W-LIF-002,
+    # W-HUB-028, W-VIS-003, W-LIF-001; PER-023, PER-024; API-011; DEC-94..98). Rotte `S`: guardia di sede
+    # (Operatore 403 prima di leggere), 404 uniforme fra sedi e aziende, nessun costo esposto. ---
+
+    def pianificazione_o_503() -> pianificazione.ServizioPianificazione:
+        if servizio_pianificazione is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_pianificazione
+
+    def conferma_o_503() -> conferma.ServizioConferma:
+        if servizio_conferma is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_conferma
+
+    def visite_o_503() -> visite.ServizioVisite:
+        if servizio_visite is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_visite
+
+    ERRORI_PIANIFICAZIONE: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 412, 422, 428, 503)
+    }
+    ERRORI_PIANIFICAZIONE[409] = {"model": conferma.ConfProblema, "description": "Conflitto"}
+
+    def erroripian(*codici: int) -> dict[int | str, dict[str, Any]]:
+        return {k: v for k, v in ERRORI_PIANIFICAZIONE.items() if k in codici}
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches",
+        response_model=pianificazione.PianRicerca,
+        tags=["pianificazione"],
+        operation_id="pianificazione_ricerca_crea",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def pianificazione_ricerca_crea(
+        dati: pianificazione.RicercaSlotIn, sede: sedi.SedeAttiva = guardia_sede
+    ) -> pianificazione.PianRicerca:
+        """Ricerca SINCRONA di slot per un'occorrenza (cinque visibili piu
+        continuazione) o di una serie per una
+        richiesta. Non cambia lo stato delle occorrenze e non occupa risorse: le proposte sono proiezioni."""
+        return await pianificazione_o_503().cerca(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches/{search_id}",
+        response_model=pianificazione.PianRicerca,
+        tags=["pianificazione"],
+        operation_id="pianificazione_ricerca_leggi",
+        responses=erroripian(401, 403, 404, 409, 503),
+    )
+    async def pianificazione_ricerca_leggi(
+        search_id: uuid.UUID,
+        cursor: int = Query(default=0, ge=0, le=1000),
+        limit: int = Query(default=5, ge=1, le=pianificazione.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> pianificazione.PianRicerca:
+        """Una ricerca gia fatta: esito e proposte da `cursor` (continuazione legata allo snapshot)."""
+        return await pianificazione_o_503().leggi_ricerca(sede, search_id, cursor, limit)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals",
+        response_model=pianificazione.PianElencoProposte,
+        tags=["pianificazione"],
+        operation_id="pianificazione_proposte_elenco",
+        responses=erroripian(401, 403, 404, 409, 503),
+    )
+    async def pianificazione_proposte_elenco(
+        occurrence_id: uuid.UUID | None = None,
+        request_id: uuid.UUID | None = None,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=pianificazione.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> pianificazione.PianElencoProposte:
+        """Proposte della SEDE CORRENTE, dalla piu recente (stato derivato, nessun costo)."""
+        return await pianificazione_o_503().elenco_proposte(
+            sede, occorrenza=occurrence_id, richiesta=request_id, cursore=cursor, limite=limit
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}",
+        response_model=pianificazione.PianProposta,
+        tags=["pianificazione"],
+        operation_id="pianificazione_proposta_dettaglio",
+        responses=erroripian(401, 403, 404, 409, 503),
+    )
+    async def pianificazione_proposta_dettaglio(
+        proposal_id: uuid.UUID, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> pianificazione.PianProposta:
+        """Dettaglio con ETag = digest (l'`If-Match` della conferma). Altra sede o azienda: 404 uniforme."""
+        p = await pianificazione_o_503().proposta(sede, proposal_id)
+        response.headers["ETag"] = f'"{p.digest}"'
+        return p
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}/confirm",
+        response_model=conferma.ConfEsito,
+        tags=["pianificazione"],
+        operation_id="pianificazione_proposta_conferma",
+        responses=ERRORI_PIANIFICAZIONE,
+    )
+    async def pianificazione_proposta_conferma(
+        proposal_id: uuid.UUID,
+        dati: conferma.ConfRichiesta,
+        response: Response,
+        idempotency_key: str | None = Header(default=None),
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> conferma.ConfEsito:
+        """Conferma ATOMICA (tutto o niente sulla selezione). `Idempotency-Key` (UUID) e `If-Match` = digest
+        sono obbligatori (428); verifica col paziente per OGNI occorrenza (422). Stessa chiave e corpo: stato
+        corrente con `Idempotent-Replayed`; corpo diverso: 409 `chiave_riutilizzata`."""
+        chiave = richieste.chiave_idempotenza(idempotency_key)
+        digest = conferma.digest_da_if_match(if_match)
+        esito, replica = await conferma_o_503().conferma(
+            sede, proposal_id, digest, chiave, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        if replica:
+            response.headers["Idempotent-Replayed"] = "true"
+        return esito
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",
+        response_model=visite.VisElenco,
+        tags=["visite"],
+        operation_id="visite_elenco",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def visite_elenco(
+        da: Annotated[date, Query(alias="from")],
+        a: Annotated[date, Query(alias="to")],
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=100, ge=1, le=visite.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> visite.VisElenco:
+        """Visite confermate della SEDE CORRENTE con inizio concordato nei giorni locali `[from, to]`."""
+        return await visite_o_503().elenco(sede, da=da, a=a, cursore=cursor, limite=limit)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}",
+        response_model=visite.VisDettaglio,
+        tags=["visite"],
+        operation_id="visite_dettaglio",
+        responses=erroripian(401, 403, 404, 409, 503),
+    )
+    async def visite_dettaglio(
+        visit_id: uuid.UUID, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> visite.VisDettaglio:
+        """Dettaglio (accordo, verifica, blocco, assegnazioni, revisioni); ETag = versione."""
+        d = await visite_o_503().dettaglio(sede, visit_id)
+        con_etag_numero(response, d.version)
+        return d
 
     # --- Veicoli: anagrafica e calendario (W-VEH-002; HCM-08 r.122-124). Rotte `S`: guardia di sede,
     # permesso `operativo.risorse.gestire` (PER-031) sulla sede, scritture con `verifica_in` nella propria
@@ -4369,6 +4545,25 @@ def create_app(
         """La checklist propria del giorno (predefinito: oggi; da ieri a 7 giorni avanti) per la sede in cui
         l'Operatore lavora: dotazione propria, checklist della sede ed extra, una voce per tipo."""
         return await checklist_o_503().mia_del_giorno(sessione, service_date)
+
+    @app.get(
+        "/api/v1/me/visits/{visit_id}",
+        response_model=visite.VisMiaDettaglio,
+        tags=["visite"],
+        operation_id="me_visita_dettaglio",
+        responses={
+            401: ERRORI_ME[401],
+            403: {"model": errori.Problema, "description": "Solo il ruolo Operatore"},
+            404: {"model": errori.Problema, "description": "Visita non disponibile (anche se altrui)"},
+            503: ERRORI_ME[503],
+        },
+    )
+    async def me_visita_dettaglio(
+        visit_id: uuid.UUID, sessione: realtime.Sessione = identita_me
+    ) -> visite.VisMiaDettaglio:
+        """Dettaglio operativo della visita per l'Operatore ASSEGNATO nella revisione corrente (PER-033); ogni
+        altro caso e un 404 uniforme. Nessuna nota interna, nessun nome di paziente, nessun margine."""
+        return await visite_o_503().mia(sessione, visit_id)
 
     @app.post(
         "/api/v1/me/checklists/{checklist_id}/events",

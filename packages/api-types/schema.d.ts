@@ -506,6 +506,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/visits/{visit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Visita Dettaglio
+         * @description Dettaglio operativo della visita per l'Operatore ASSEGNATO nella revisione corrente (PER-033); ogni
+         *     altro caso e un 404 uniforme. Nessuna nota interna, nessun nome di paziente, nessun margine.
+         */
+        get: operations["me_visita_dettaglio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/platform/auth/login": {
         parameters: {
             query?: never;
@@ -2111,6 +2132,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pianificazione Proposte Elenco
+         * @description Proposte della SEDE CORRENTE, dalla piu recente (stato derivato, nessun costo).
+         */
+        get: operations["pianificazione_proposte_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pianificazione Proposta Dettaglio
+         * @description Dettaglio con ETag = digest (l'`If-Match` della conferma). Altra sede o azienda: 404 uniforme.
+         */
+        get: operations["pianificazione_proposta_dettaglio"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pianificazione Proposta Conferma
+         * @description Conferma ATOMICA (tutto o niente sulla selezione). `Idempotency-Key` (UUID) e `If-Match` = digest
+         *     sono obbligatori (428); verifica col paziente per OGNI occorrenza (422). Stessa chiave e corpo: stato
+         *     corrente con `Idempotent-Replayed`; corpo diverso: 409 `chiave_riutilizzata`.
+         */
+        post: operations["pianificazione_proposta_conferma"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pianificazione Ricerca Crea
+         * @description Ricerca SINCRONA di slot per un'occorrenza (cinque visibili piu
+         *     continuazione) o di una serie per una
+         *     richiesta. Non cambia lo stato delle occorrenze e non occupa risorse: le proposte sono proiezioni.
+         */
+        post: operations["pianificazione_ricerca_crea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches/{search_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pianificazione Ricerca Leggi
+         * @description Una ricerca gia fatta: esito e proposte da `cursor` (continuazione legata allo snapshot).
+         */
+        get: operations["pianificazione_ricerca_leggi"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests": {
         parameters: {
             query?: never;
@@ -2574,6 +2699,46 @@ export interface paths {
          *     alla fine indicata (futura, prima della fine attuale). Concluso, annullato o gia terminato: 409.
          */
         post: operations["veicoli_indisponibilita_termina"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Visite Elenco
+         * @description Visite confermate della SEDE CORRENTE con inizio concordato nei giorni locali `[from, to]`.
+         */
+        get: operations["visite_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Visite Dettaglio
+         * @description Dettaglio (accordo, verifica, blocco, assegnazioni, revisioni); ETag = versione.
+         */
+        get: operations["visite_dettaglio"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3056,6 +3221,101 @@ export interface components {
             /** Account Id */
             account_id?: string | null;
             new_account?: components["schemas"]["NuovoAccountOperatore"] | null;
+        };
+        /** ConfEsito */
+        ConfEsito: {
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            /** Revalidated */
+            revalidated: boolean;
+            /** Revision No */
+            revision_no: number;
+            /**
+             * Schedule Revision Id
+             * Format: uuid
+             */
+            schedule_revision_id: string;
+            /** Visits */
+            visits: components["schemas"]["ConfVisita"][];
+        };
+        /**
+         * ConfProblema
+         * @description Corpo dei 409 della conferma: `violations` solo per `proposta_non_valida`.
+         */
+        ConfProblema: {
+            /** Code */
+            code: string;
+            /** Correlation Id */
+            correlation_id: string;
+            /** Revalidated */
+            revalidated?: boolean | null;
+            /** Status */
+            status: number;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+            /** Violations */
+            violations?: components["schemas"]["ConfViolazione"][] | null;
+        };
+        /** ConfRichiesta */
+        ConfRichiesta: {
+            /** Patient Verifications */
+            patient_verifications: components["schemas"]["ConfVerifica"][];
+            /** Selected Occurrence Ids */
+            selected_occurrence_ids: string[];
+        };
+        /**
+         * ConfVerifica
+         * @description Verifica col paziente per UNA occorrenza (D27, DEC-95): canale, esito e istante dichiarato; niente testo.
+         */
+        ConfVerifica: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "telefono" | "di_persona" | "altro";
+            /**
+             * Declared At
+             * Format: date-time
+             */
+            declared_at: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "accettato" | "rifiutato" | "non_raggiunto";
+        };
+        /** ConfViolazione */
+        ConfViolazione: {
+            /** Code */
+            code: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+        };
+        /** ConfVisita */
+        ConfVisita: {
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
         };
         /** ConfermaImport */
         ConfermaImport: {
@@ -4659,6 +4919,7 @@ export interface components {
         ModificaSede: {
             /** Address */
             address?: string | null;
+            coordinates?: components["schemas"]["SedeCoordinate"] | null;
             /** Name */
             name?: string | null;
             /** Timezone */
@@ -5270,6 +5531,219 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** PianAssegnazione */
+        PianAssegnazione: {
+            /**
+             * Member Role
+             * @enum {string}
+             */
+            member_role: "conducente" | "passeggero";
+            /**
+             * Occurrence Role Slot Id
+             * Format: uuid
+             */
+            occurrence_role_slot_id: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+        };
+        /** PianCambio */
+        PianCambio: {
+            /** Assignments */
+            assignments: components["schemas"]["PianAssegnazione"][];
+            /** Duration S */
+            duration_s: number;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /**
+             * Planned Departure
+             * Format: date-time
+             */
+            planned_departure: string;
+            /**
+             * Planned Return
+             * Format: date-time
+             */
+            planned_return: string;
+            /**
+             * Proposed End
+             * Format: date-time
+             */
+            proposed_end: string;
+            /**
+             * Proposed Start
+             * Format: date-time
+             */
+            proposed_start: string;
+            /**
+             * Vehicle Id
+             * Format: uuid
+             */
+            vehicle_id: string;
+        };
+        /** PianDataAlternativa */
+        PianDataAlternativa: {
+            /**
+             * First Start
+             * Format: date-time
+             */
+            first_start: string;
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /** Slots Count */
+            slots_count: number;
+        };
+        /** PianElencoProposte */
+        PianElencoProposte: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["PianPropostaRiga"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /**
+         * PianProposta
+         * @description Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma.
+         */
+        PianProposta: {
+            /** Changes */
+            changes: components["schemas"]["PianCambio"][];
+            /** Digest */
+            digest: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Feasibility Result
+             * @constant
+             */
+            feasibility_result: "fattibile";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "slot" | "serie";
+            /** Rank */
+            rank: number;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "disponibile" | "confermata" | "superata";
+        };
+        /** PianPropostaRiga */
+        PianPropostaRiga: {
+            /** Digest */
+            digest: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "slot" | "serie";
+            /** Occurrence Ids */
+            occurrence_ids: string[];
+            /** Rank */
+            rank: number;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "disponibile" | "confermata" | "superata";
+        };
+        /** PianRicerca */
+        PianRicerca: {
+            /** Alternative Dates */
+            alternative_dates: components["schemas"]["PianDataAlternativa"][];
+            /** Diagnostic Codes */
+            diagnostic_codes: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "slot" | "serie";
+            /** Next Cursor */
+            next_cursor: number | null;
+            /** Proposals */
+            proposals: components["schemas"]["PianProposta"][];
+            /**
+             * Reference At
+             * Format: date-time
+             */
+            reference_at: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Result Class
+             * @enum {string}
+             */
+            result_class: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE";
+            /** Uncovered */
+            uncovered: components["schemas"]["PianScoperta"][];
+        };
+        /** PianScoperta */
+        PianScoperta: {
+            /** Codes */
+            codes: {
+                [key: string]: number;
+            };
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /**
+             * Result Class
+             * @enum {string}
+             */
+            result_class: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE";
+        };
         /** PostoAggiuntivo */
         PostoAggiuntivo: {
             /**
@@ -5505,6 +5979,22 @@ export interface components {
         Revocate: {
             /** Revoked */
             revoked: number;
+        };
+        /**
+         * RicercaSlotIn
+         * @description Corpo di `POST slot-searches`: UNA occorrenza (slot) oppure UNA richiesta (serie). La sede e quella del
+         *     percorso (nessun `site_id`).
+         */
+        RicercaSlotIn: {
+            /**
+             * Include Alternative Dates
+             * @default false
+             */
+            include_alternative_dates: boolean;
+            /** Occurrence Id */
+            occurrence_id?: string | null;
+            /** Request Id */
+            request_id?: string | null;
         };
         /**
          * RichiestaAnteprima
@@ -6137,12 +6627,29 @@ export interface components {
             /** Timezone */
             timezone: string;
         };
+        /**
+         * SedeCoordinate
+         * @description Coordinate facoltative della sede e loro qualita (DEC-98 p.2): `x` gradi est, `y` gradi nord. Senza
+         *     coordinate di sede o domicilio la ricerca di slot chiude con DATA_UNAVAILABLE, mai con viaggi a zero.
+         */
+        SedeCoordinate: {
+            /**
+             * Quality
+             * @enum {string}
+             */
+            quality: "manuale" | "alta" | "media" | "bassa";
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
         /** SedeDettaglio */
         SedeDettaglio: {
             /** Address */
             address: string | null;
             /** Code */
             code: string;
+            coordinates?: components["schemas"]["SedeCoordinate"] | null;
             /**
              * Id
              * Format: uuid
@@ -6658,6 +7165,307 @@ export interface components {
             unavailability: components["schemas"]["Indisponibilita"][];
             /** Version */
             version: number;
+        };
+        /** VisAssegnazione */
+        VisAssegnazione: {
+            /**
+             * Member Role
+             * @enum {string}
+             */
+            member_role: "conducente" | "passeggero";
+            /**
+             * Occurrence Role Slot Id
+             * Format: uuid
+             */
+            occurrence_role_slot_id: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+        };
+        /** VisBlocco */
+        VisBlocco: {
+            /**
+             * Planned Departure
+             * Format: date-time
+             */
+            planned_departure: string;
+            /**
+             * Planned Return
+             * Format: date-time
+             */
+            planned_return: string;
+            /**
+             * Vehicle Id
+             * Format: uuid
+             */
+            vehicle_id: string;
+        };
+        /** VisDettaglio */
+        VisDettaglio: {
+            address: components["schemas"]["VisIndirizzo"] | null;
+            /**
+             * Agreed Start
+             * Format: date-time
+             */
+            agreed_start: string;
+            /** Agreement Revision No */
+            agreement_revision_no: number;
+            /**
+             * Assignment Execution State
+             * @constant
+             */
+            assignment_execution_state: "non_applicabile";
+            /** Assignments */
+            assignments: components["schemas"]["VisAssegnazione"][];
+            /**
+             * Confirmation State
+             * @enum {string}
+             */
+            confirmation_state: "confermata" | "annullata";
+            /**
+             * Confirmed At
+             * Format: date-time
+             */
+            confirmed_at: string;
+            /**
+             * Delivery State
+             * @constant
+             */
+            delivery_state: "non_applicabile";
+            /** Duration S */
+            duration_s: number;
+            /**
+             * Execution State
+             * @constant
+             */
+            execution_state: "non_applicabile";
+            /**
+             * Feasibility State
+             * @enum {string}
+             */
+            feasibility_state: "fattibile" | "non_fattibile" | "da_verificare";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /** Operator Ids */
+            operator_ids: string[];
+            /**
+             * Patient Id
+             * Format: uuid
+             */
+            patient_id: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Revisions */
+            revisions: components["schemas"]["VisRevisione"][];
+            route_block: components["schemas"]["VisBlocco"];
+            /**
+             * Service Revision Id
+             * Format: uuid
+             */
+            service_revision_id: string;
+            verification: components["schemas"]["VisVerifica"];
+            /** Version */
+            version: number;
+        };
+        /** VisElenco */
+        VisElenco: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["VisRiga"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** VisIndirizzo */
+        VisIndirizzo: {
+            /** Access Notes */
+            access_notes: string | null;
+            /** City */
+            city: string;
+            /** Civic */
+            civic: string;
+            /** Contact Name */
+            contact_name: string | null;
+            /** Contact Phone */
+            contact_phone: string | null;
+            /** Floor */
+            floor: string | null;
+            /** Intercom */
+            intercom: string | null;
+            /** Lift */
+            lift: boolean | null;
+            /** Parking */
+            parking: string | null;
+            /** Postal Code */
+            postal_code: string | null;
+            /** Street */
+            street: string;
+        };
+        /**
+         * VisMiaDettaglio
+         * @description Proiezione dell'Operatore assegnato: nessuna nota interna, nessun nome di paziente, nessun margine.
+         */
+        VisMiaDettaglio: {
+            address: components["schemas"]["VisIndirizzo"];
+            /**
+             * Agreed Start
+             * Format: date-time
+             */
+            agreed_start: string;
+            /**
+             * Assignment Execution State
+             * @constant
+             */
+            assignment_execution_state: "non_applicabile";
+            /**
+             * Confirmation State
+             * @enum {string}
+             */
+            confirmation_state: "confermata" | "annullata";
+            /**
+             * Delivery State
+             * @constant
+             */
+            delivery_state: "non_applicabile";
+            /** Duration S */
+            duration_s: number;
+            /**
+             * Execution State
+             * @constant
+             */
+            execution_state: "non_applicabile";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Team */
+            team: components["schemas"]["VisAssegnazione"][];
+            /**
+             * Vehicle Id
+             * Format: uuid
+             */
+            vehicle_id: string;
+            /** Version */
+            version: number;
+        };
+        /** VisRevisione */
+        VisRevisione: {
+            /** Revision No */
+            revision_no: number;
+            /**
+             * Schedule Revision Id
+             * Format: uuid
+             */
+            schedule_revision_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "corrente" | "superata";
+        };
+        /** VisRiga */
+        VisRiga: {
+            /**
+             * Agreed Start
+             * Format: date-time
+             */
+            agreed_start: string;
+            /**
+             * Assignment Execution State
+             * @constant
+             */
+            assignment_execution_state: "non_applicabile";
+            /**
+             * Confirmation State
+             * @enum {string}
+             */
+            confirmation_state: "confermata" | "annullata";
+            /**
+             * Delivery State
+             * @constant
+             */
+            delivery_state: "non_applicabile";
+            /** Duration S */
+            duration_s: number;
+            /**
+             * Execution State
+             * @constant
+             */
+            execution_state: "non_applicabile";
+            /**
+             * Feasibility State
+             * @enum {string}
+             */
+            feasibility_state: "fattibile" | "non_fattibile" | "da_verificare";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /** Operator Ids */
+            operator_ids: string[];
+            /**
+             * Patient Id
+             * Format: uuid
+             */
+            patient_id: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Version */
+            version: number;
+        };
+        /** VisVerifica */
+        VisVerifica: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "telefono" | "di_persona" | "altro";
+            /**
+             * Declared At
+             * Format: date-time
+             */
+            declared_at: string;
+            /**
+             * Outcome
+             * @constant
+             */
+            outcome: "accettato";
+            /**
+             * Verified By
+             * Format: uuid
+             */
+            verified_by: string;
         };
         /**
          * VistaPermessi
@@ -8460,6 +9268,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_visita_dettaglio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                visit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisMiaDettaglio"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Visita non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Autenticazione non configurata */
@@ -16590,6 +17467,440 @@ export interface operations {
             };
         };
     };
+    pianificazione_proposte_elenco: {
+        parameters: {
+            query?: {
+                occurrence_id?: string | null;
+                request_id?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PianElencoProposte"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfProblema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pianificazione_proposta_dettaglio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                proposal_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PianProposta"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfProblema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pianificazione_proposta_conferma: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+                "if-match"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                proposal_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfRichiesta"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfProblema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pianificazione_ricerca_crea: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RicercaSlotIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PianRicerca"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfProblema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pianificazione_ricerca_leggi: {
+        parameters: {
+            query?: {
+                cursor?: number;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                search_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PianRicerca"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfProblema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     richieste_elenco: {
         parameters: {
             query?: {
@@ -19032,6 +20343,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    visite_elenco: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisElenco"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfProblema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    visite_dettaglio: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                visit_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisDettaglio"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfProblema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

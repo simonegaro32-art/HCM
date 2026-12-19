@@ -1,0 +1,736 @@
+"""Conferma atomica di una proposta di pianificazione (W-HUB-006, W-HUB-011, W-HUB-028, W-LIF-002, W-VIS-003,
+W-LIF-001; REQ-HUB-006/011/028; CA-HUB-006; PER-024; MAT-027, MAT-028; SC-03-08, SC-03-11; DEC-95, DEC-96, DEC-98;
+DoR M06 §7.4; issue #141).
+
+`POST S/planning/proposals/{id}/confirm`. FUORI dalla transazione: Operatore 403 (guardia di sede), PER-024 sulla sede,
+`Idempotency-Key` (428), `If-Match` = digest della proposta (428, 412), forma del corpo e della verifica col paziente
+per OGNI occorrenza selezionata (mancante: 422 `verifica_paziente_mancante`; esito diverso da `accettato`: 422
+`verifica_paziente_negativa`; istante oltre 5 minuti nel futuro o 72 ore nel passato: 422
+`verifica_paziente_fuori_finestra`, controllato sull'ora del DATABASE, la stessa del trigger).
+
+Poi, con `ambito.ripeti_su_stallo` (5 tentativi su 40P01) e UNA transazione per tentativo, `lock_timeout` 5 s:
+1. ricevuta (`proposal_acceptance`, per azienda, account e chiave): stessa impronta = stato corrente con
+   `Idempotent-Replayed`; impronta diversa = 409 `chiave_riutilizzata`;
+2. proposta `FOR UPDATE` (404 uniforme fra sedi e aziende; digest diverso 412; `confermata` 409
+   `proposta_gia_confermata`; scaduta (15 minuti) o superata 409 `proposta_superata`); la ricevuta si ricontrolla
+   dopo il lock (due invii con la stessa chiave si serializzano qui);
+3. lock consultivi di ambito (azienda, sede, giorno locale) dei giorni toccati dai blocchi e dei giorni osservati,
+   in ordine stabile e UNA sola serie (`ambito.chiavi_ambito`): lo stesso helper di `occupazioni.conferma`. La
+   revisione di calendario si crea DOPO questi lock (il suo lock per sede segue sempre quelli di ambito);
+4. contatori di ambito: se uno e cambiato dalla ricerca, `revalidated: true`. La rivalidazione COMPLETA col
+   validatore indipendente (`validatore.verifica`: ricalcola griglia, viaggi, turni, squadra, conducente, mezzo e
+   blocchi) gira SEMPRE sotto lock, sui dati riletti: una violazione rifiuta TUTTO (409 `proposta_non_valida` con
+   `{occurrence_id, code}`), nessuna conferma parziale per violazione;
+5. scritture complete, nell'ordine di `tests/visite_ambiente.py::Mondo.conferma`: revisione di calendario,
+   blocco e membri, visita (il trigger porta occorrenza e richiesta allo stato derivato: qui non si scrive), snapshot
+   del domicilio (copia lato database, `source_address_id` sempre valorizzato), verifica col paziente, accordo,
+   revisione della visita, fermate, tratte, assegnazioni, occupazioni (`occupazioni.conferma`, con origine e blocco),
+   contatori di ambito (+1), proposta `confermata`, ricevuta, storico (visita, richiesta), audit e outbox.
+
+Esiti d'errore: mai 500. 23505 sull'indice di `visit` = 409 `occorrenza_gia_confermata`; 40P01 esaurito o 55P03
+(`lock_timeout`) = 409 `conflitto_concorrente`; ogni altro errore del database = 409 `conflitto_concorrente` (si
+registra solo classe e nome del vincolo, MAI `message_detail`, che potrebbe contenere valori).
+
+Conferma parziale (DEC-98 p.5): tutto o niente SULLA SELEZIONE, con i codici per occorrenza; le occorrenze non
+selezionate restano da pianificare (SC-03-08) e la proposta, usata, non si riusa: serve una nuova ricerca. La
+proposta confermata non e una conferma finche non e scritta nella stessa transazione (W-LIF-001).
+
+Dati personali: l'indirizzo passa dal database allo snapshot senza transitare dal Python; storico, audit, outbox,
+errori e log contengono soli codici e UUID.
+"""
+
+# ruff: noqa: E501, S608 (testo lungo; SQL con frammenti costanti)
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import Date, bindparam, text
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from hcm_backend import (
+    account,
+    ambito,
+    caricamento,
+    contesto,
+    identita,
+    occupazioni,
+    osservabilita,
+    permessi,
+    pianificazione,
+    richieste,
+    sedi,
+    storico,
+    validatore,
+    viaggi,
+)
+
+CH_CONFERMA = "operativo.piano.confermare"  # PER-024 (D `A*`, A `C`, O `-`)
+A_CONFERMA = "pianificazione.conferma"
+M_PROPOSTA = pianificazione.M_PROPOSTA
+LOCK_TIMEOUT = "5s"
+_DIGEST = re.compile(r'^(?:W/)?"?([0-9a-f]{64})"?$')
+_IDS = ARRAY(PGUUID(as_uuid=True))
+
+
+def digest_da_if_match(valore: str | None) -> str:
+    """`If-Match: "<digest>"` (SHA-256 in esadecimale). Assente o illeggibile: 428; `*` non ammesso."""
+    m = _DIGEST.fullmatch((valore or "").strip())
+    if not m:
+        raise account.PrecondizioneRichiesta
+    return m.group(1)
+
+
+# --- Errori ----------------------------------------------------------------------------------------------------------
+
+
+class _Conflitto(account.ErroreAccount):
+    status = 409
+
+
+class PropostaGiaConfermata(_Conflitto):
+    voce = ("proposta_gia_confermata", "La proposta e gia stata confermata")
+
+
+class PropostaSuperata(_Conflitto):
+    voce = ("proposta_superata", "La proposta e scaduta o superata")
+
+
+class OccorrenzaGiaConfermata(_Conflitto):
+    voce = ("occorrenza_gia_confermata", "Un'occorrenza selezionata e gia confermata")
+
+
+class ConflittoConcorrente(_Conflitto):
+    voce = ("conflitto_concorrente", "Conflitto con una conferma concorrente: riprovare")
+
+
+class PropostaNonValida(_Conflitto):
+    """409: la rivalidazione sotto lock ha trovato violazioni. `violazioni` = [{occurrence_id, code}]."""
+
+    voce = ("proposta_non_valida", "La proposta non e piu valida")
+
+    def __init__(
+        self,
+        violazioni: list[validatore.Violazione],
+        sedi_: set[uuid.UUID],
+        revalidated: bool,
+    ) -> None:
+        super().__init__("proposta_non_valida", None, sedi_, CH_CONFERMA)
+        self.extra_risposta: dict[str, Any] = {
+            "violations": [{"occurrence_id": str(v.occorrenza), "code": v.codice} for v in violazioni][:100],
+            "revalidated": revalidated,
+        }
+
+
+class ServizioNonDisponibile(account.ErroreAccount):
+    """503: database o infrastruttura non raggiungibili (stesso schema `servizio_non_disponibile` delle altre rotte)."""
+
+    status = 503
+
+
+class _Verifica422(account.RichiestaNonValida):
+    def __init__(self, sede: uuid.UUID, campo: str = "patient_verifications") -> None:
+        super().__init__(self.voce[0] if self.voce else "", None, {sede}, CH_CONFERMA, campo)
+
+
+class VerificaPazienteMancante(_Verifica422):
+    voce = ("verifica_paziente_mancante", "Manca la verifica col paziente per un'occorrenza")
+
+
+class VerificaPazienteNegativa(_Verifica422):
+    voce = ("verifica_paziente_negativa", "La verifica col paziente non e stata accettata")
+
+
+class VerificaPazienteFuoriFinestra(_Verifica422):
+    voce = ("verifica_paziente_fuori_finestra", "L'istante dichiarato e fuori dalla finestra ammessa")
+
+
+class OccorrenzaNonPianificabile(_Conflitto):
+    voce = ("occorrenza_non_pianificabile", "Un'occorrenza selezionata non e pianificabile")
+
+
+class SelezioneNonValida(_Verifica422):
+    voce = ("selezione_non_valida", "La selezione non corrisponde alla proposta")
+
+
+# --- Modelli (nomi unici nel contratto) ------------------------------------------------------------------------
+
+
+class ConfVerifica(BaseModel):
+    """Verifica col paziente per UNA occorrenza (D27, DEC-95): canale, esito e istante dichiarato; niente testo."""
+
+    model_config = ConfigDict(extra="forbid")
+    occurrence_id: uuid.UUID
+    channel: Literal["telefono", "di_persona", "altro"]
+    outcome: Literal["accettato", "rifiutato", "non_raggiunto"]
+    declared_at: datetime
+
+
+class ConfRichiesta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    selected_occurrence_ids: list[uuid.UUID] = Field(min_length=1, max_length=400)
+    patient_verifications: list[ConfVerifica] = Field(max_length=400)
+
+
+class ConfVisita(BaseModel):
+    occurrence_id: uuid.UUID
+    visit_id: uuid.UUID
+
+
+class ConfEsito(BaseModel):
+    proposal_id: uuid.UUID
+    schedule_revision_id: uuid.UUID
+    revision_no: int
+    revalidated: bool
+    visits: list[ConfVisita]
+
+
+class ConfViolazione(BaseModel):
+    occurrence_id: uuid.UUID
+    code: str
+
+
+class ConfProblema(BaseModel):
+    """Corpo dei 409 della conferma: `violations` solo per `proposta_non_valida`."""
+
+    type: str
+    title: str
+    status: int
+    code: str
+    correlation_id: str
+    violations: list[ConfViolazione] | None = None
+    revalidated: bool | None = None
+
+
+# --- SQL ---------------------------------------------------------------------------------------------------------
+
+_ORA_DB = text("SELECT clock_timestamp()")
+_RICEVUTA = text(
+    "SELECT body_hash, proposal_id, committed_schedule_revision_id, revalidated FROM proposal_acceptance "
+    "WHERE tenant_id = :t AND account_id = :a AND idempotency_key = :k"
+)
+_STATO_PROPOSTA = text(
+    f"SELECT {pianificazione._STATO} FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i"
+)
+_PROPOSTA = text(
+    "SELECT id, digest, state, expires_at FROM planning_proposal WHERE tenant_id = :t AND site_id = :s AND id = :i "
+    "FOR UPDATE"
+)
+_CAMBI = text(
+    "SELECT c.id, c.occurrence_id, c.proposed_start, c.duration_s, c.vehicle_id, c.planned_departure, c.planned_return "
+    "FROM proposal_change c WHERE c.tenant_id = :t AND c.site_id = :s AND c.proposal_id = :p ORDER BY c.occurrence_id"
+)
+_ASSEGNAZIONI = text(
+    "SELECT change_id, occurrence_role_slot_id, operator_id, member_role FROM proposal_change_assignment "
+    "WHERE tenant_id = :t AND change_id = ANY(:ids) ORDER BY change_id, occurrence_role_slot_id"
+).bindparams(bindparam("ids", type_=_IDS))
+_OSSERVATI = text(
+    "SELECT service_date, observed_change_counter FROM proposal_scope WHERE tenant_id = :t AND site_id = :s "
+    "AND proposal_id = :p"
+)
+_FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
+_SCOPE_RIGA = text(
+    "INSERT INTO planning_scope_revision (tenant_id, site_id, service_date) VALUES (:t, :s, :g) "
+    "ON CONFLICT (tenant_id, site_id, service_date) DO NOTHING"
+)
+_CONTATORI = text(
+    "SELECT service_date, change_counter FROM planning_scope_revision WHERE tenant_id = :t AND site_id = :s "
+    "AND service_date = ANY(:g)"
+).bindparams(bindparam("g", type_=ARRAY(Date())))
+_INCREMENTA = text(
+    "UPDATE planning_scope_revision SET change_counter = change_counter + 1 WHERE tenant_id = :t AND site_id = :s "
+    "AND service_date = ANY(:g)"
+).bindparams(bindparam("g", type_=ARRAY(Date())))
+_REVISIONE = text(
+    "INSERT INTO schedule_revision (tenant_id, site_id, cause, source_proposal_id, approved_by) "
+    "VALUES (:t, :s, 'conferma', :p, :by) RETURNING id, revision_no"
+)
+_BLOCCO = text(
+    "INSERT INTO route_block (id, tenant_id, site_id, schedule_revision_id, vehicle_id, planned_departure, "
+    "planned_return, start_anchor_kind, end_anchor_kind) VALUES (:id, :t, :s, :rev, :v, :pd, :pr, 'sede', 'sede')"
+)
+_MEMBRO = text(
+    "INSERT INTO route_block_member (tenant_id, site_id, route_block_id, operator_id, member_role) "
+    "VALUES (:t, :s, :b, :o, :r)"
+)
+_VISITA = text(
+    "INSERT INTO visit (id, tenant_id, site_id, occurrence_id, current_agreement_id, current_schedule_revision_id) "
+    "VALUES (:id, :t, :s, :o, :ag, :rv)"
+)
+_SNAPSHOT = text(
+    "INSERT INTO visit_address_snapshot (id, tenant_id, site_id, source_address_id, street, civic, city, postal_code, "
+    "coordinates, geocode_quality, contact_name, contact_phone, floor, lift, parking, intercom, access_notes) "
+    "SELECT :id, a.tenant_id, :s, a.id, a.street, a.civic, a.city, a.postal_code, a.coordinates, a.geocode_quality, "
+    "a.contact_name, a.contact_phone, a.floor, a.lift, a.parking, a.intercom, a.access_notes FROM patient_address a "
+    "WHERE a.tenant_id = :t AND a.id = :ind"
+)
+_VERIFICA_DB = text(
+    "INSERT INTO appointment_change_verification (id, tenant_id, site_id, visit_id, channel, outcome, declared_at, "
+    "patient_contact_verified_by) VALUES (:id, :t, :s, :v, :ch, 'accettato', :dc, :by)"
+)
+_ACCORDO = text(
+    "INSERT INTO visit_agreement_revision (id, tenant_id, site_id, visit_id, revision_no, agreed_start, duration_s, "
+    "service_revision_id, address_snapshot_id, patient_verification_id, confirmed_by) "
+    "VALUES (:id, :t, :s, :v, 1, :st, :d, :sr, :sn, :ver, :by)"
+)
+_REV_VISITA = text(
+    "INSERT INTO visit_schedule_revision (id, tenant_id, site_id, visit_id, schedule_revision_id, "
+    "agreement_revision_id, state, feasibility_at_commit) VALUES (:id, :t, :s, :v, :rev, :ag, 'corrente', 'fattibile')"
+)
+_FERMATA = text(
+    "INSERT INTO route_stop (id, tenant_id, site_id, route_block_id, stop_order, kind, visit_schedule_revision_id, "
+    "planned_arrival, planned_start, planned_departure) VALUES (:id, :t, :s, :b, :n, :k, :vr, :ar, :st, :dp)"
+)
+_TRATTA = text(
+    "INSERT INTO route_leg (tenant_id, site_id, route_block_id, from_stop_id, to_stop_id, planned_departure, "
+    "planned_arrival, nominal_travel_s, buffer_s, travel_source) "
+    "VALUES (:t, :s, :b, :da, :a, :pd, :pa, :nom, :buf, 'matrice_finta')"
+)
+_ASSEGNA = text(
+    "INSERT INTO visit_role_assignment (tenant_id, site_id, visit_id, visit_schedule_revision_id, occurrence_id, "
+    "occurrence_role_slot_id, operator_id, route_block_id) VALUES (:t, :s, :v, :vr, :o, :slot, :op, :b)"
+)
+_PROPOSTA_CONFERMATA = text(
+    "UPDATE planning_proposal SET state = 'confermata' WHERE tenant_id = :t AND site_id = :s AND id = :i"
+)
+_RICEVUTA_SCRIVI = text(
+    "INSERT INTO proposal_acceptance (tenant_id, site_id, proposal_id, approver, account_id, idempotency_key, "
+    "body_hash, committed_schedule_revision_id, revalidated) VALUES (:t, :s, :p, :by, :by, :k, :h, :rev, :rv)"
+)
+_VISITE_DI_REVISIONE = text(
+    "SELECT v.occurrence_id, v.id FROM visit v JOIN visit_schedule_revision r ON r.tenant_id = v.tenant_id "
+    "AND r.visit_id = v.id WHERE v.tenant_id = :t AND v.site_id = :s AND r.schedule_revision_id = :rev "
+    "ORDER BY v.occurrence_id"
+)
+_NUMERO_REV = text(
+    "SELECT revision_no FROM schedule_revision WHERE tenant_id = :t AND site_id = :s AND id = :i"
+)
+_STATO_RICHIESTA = text("SELECT state FROM service_request WHERE tenant_id = :t AND id = :i")
+_OUTBOX = text(
+    "INSERT INTO tec_outbox (tenant_id, tipo, aggregato_id, payload, ambito) "
+    "VALUES (:t, 'visite_confermate', :agg, CAST(:payload AS jsonb), :ambito)"
+)
+
+
+def impronta_corpo(sede: uuid.UUID, proposta: uuid.UUID, digest: str, dati: ConfRichiesta) -> str:
+    """SHA-256 canonico di sede, proposta, digest atteso, selezione e verifiche (ordinate)."""
+    corpo = {
+        "s": str(sede),
+        "p": str(proposta),
+        "d": digest,
+        "sel": sorted(str(x) for x in dati.selected_occurrence_ids),
+        "ver": sorted(
+            (str(v.occurrence_id), v.channel, v.outcome, v.declared_at.astimezone(UTC).isoformat())
+            for v in dati.patient_verifications
+        ),
+    }
+    return hashlib.sha256(json.dumps(corpo, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+class ServizioConferma:
+    def __init__(self, base: pianificazione.ServizioPianificazione) -> None:
+        self.base = base
+        self.engine, self.registro, self.orologio = base.engine, base.registro, base.orologio
+
+    @staticmethod
+    def _forma(sede: uuid.UUID, dati: ConfRichiesta) -> dict[uuid.UUID, ConfVerifica]:
+        """Controlli di forma, fuori dalla transazione: selezione senza duplicati, UNA verifica per occorrenza."""
+        sel = dati.selected_occurrence_ids
+        if len(set(sel)) != len(sel):
+            raise SelezioneNonValida(sede, "selected_occurrence_ids")
+        per_occ: dict[uuid.UUID, ConfVerifica] = {}
+        for v in dati.patient_verifications:
+            if v.occurrence_id in per_occ or v.occurrence_id not in sel or v.declared_at.tzinfo is None:
+                raise SelezioneNonValida(sede)
+            per_occ[v.occurrence_id] = v
+        for o in sel:
+            if o not in per_occ:
+                raise VerificaPazienteMancante(sede)
+        for o in sel:
+            if per_occ[o].outcome != "accettato":
+                raise VerificaPazienteNegativa(sede)
+        return per_occ
+
+    async def _esito(
+        self, conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, proposta: uuid.UUID, rev: uuid.UUID, rv: bool
+    ) -> ConfEsito:
+        numero = (await conn.execute(_NUMERO_REV, {"t": t, "s": s, "i": rev})).scalar_one()
+        visite = (await conn.execute(_VISITE_DI_REVISIONE, {"t": t, "s": s, "rev": rev})).all()
+        return ConfEsito(
+            proposal_id=proposta,
+            schedule_revision_id=rev,
+            revision_no=int(numero),
+            revalidated=rv,
+            visits=[ConfVisita(occurrence_id=o, visit_id=v) for o, v in visite],
+        )
+
+    async def conferma(
+        self,
+        sede: sedi.SedeAttiva,
+        proposta: uuid.UUID,
+        digest: str,
+        chiave: uuid.UUID,
+        dati: ConfRichiesta,
+        verifica: pianificazione.Verifica | None = None,
+    ) -> tuple[ConfEsito, bool]:
+        """Restituisce (esito, replica)."""
+        s = sede.site_id
+        verifiche = self._forma(s, dati)
+        h = impronta_corpo(s, proposta, digest, dati)
+
+        async def tentativo() -> tuple[ConfEsito, bool]:
+            try:
+                return await self._transazione(sede, proposta, digest, chiave, dati, verifiche, h, verifica)
+            except account.ErroreAccount:
+                raise
+            except IntegrityError as exc:
+                raise self._mappa(exc, s) from exc
+            except DBAPIError as exc:
+                if getattr(exc.orig, "sqlstate", None) == ambito.STALLO:
+                    raise
+                raise self._mappa(exc, s) from exc
+
+        async with account.registra_negazioni(self.registro, sede.sessione, A_CONFERMA, pianificazione.TIPO):
+            try:
+                return await ambito.ripeti_su_stallo(tentativo)
+            except ambito.ConflittoConcorrente as exc:
+                raise ConflittoConcorrente("conflitto_concorrente", proposta, {s}, CH_CONFERMA) from exc
+
+    @staticmethod
+    def _mappa(exc: DBAPIError, sede: uuid.UUID) -> account.ErroreAccount:
+        """Errore del database -> 409 con codice. Mai 500, mai `message_detail` nei log."""
+        sqlstate = str(getattr(exc.orig, "sqlstate", "") or "")
+        vincolo = str(getattr(getattr(exc.orig, "diag", None), "constraint_name", None) or "")
+        osservabilita.log().warning(
+            "conferma.errore_database", errore=exc.__class__.__name__, sqlstate=sqlstate, vincolo=vincolo
+        )
+        if sqlstate == "23505" and vincolo == "visit_una_confermata_key":
+            return OccorrenzaGiaConfermata("occorrenza_gia_confermata", None, {sede}, CH_CONFERMA)
+        if sqlstate == "23505" and vincolo == "proposal_acceptance_proposta_key":
+            return PropostaGiaConfermata("proposta_gia_confermata", None, {sede}, CH_CONFERMA)
+        if sqlstate == "23505" and vincolo == "proposal_acceptance_chiave_key":
+            return richieste.ChiaveRiutilizzata(richieste.M_CHIAVE, None, {sede}, CH_CONFERMA)
+        if sqlstate == "23514" and "istante dichiarato fuori dalla finestra" in str(exc.orig):
+            return VerificaPazienteFuoriFinestra(sede)
+        if isinstance(exc, OperationalError) and sqlstate not in (ambito.STALLO, "55P03"):
+            return ServizioNonDisponibile("servizio_non_disponibile", None, {sede}, CH_CONFERMA)
+        return ConflittoConcorrente("conflitto_concorrente", None, {sede}, CH_CONFERMA)
+
+    async def _transazione(
+        self,
+        sede: sedi.SedeAttiva,
+        proposta: uuid.UUID,
+        digest: str,
+        chiave: uuid.UUID,
+        dati: ConfRichiesta,
+        verifiche: dict[uuid.UUID, ConfVerifica],
+        h: str,
+        verifica: pianificazione.Verifica | None = None,
+    ) -> tuple[ConfEsito, bool]:
+        t, s = sede.sessione.tenant_id, sede.site_id
+        sessione = sede.sessione
+        async with contesto.transazione_async(self.engine, sessione) as conn:
+            await conn.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'"))
+            adesso = self.orologio()
+            attore = await (verifica(conn) if verifica else sedi.verifica_in(conn, sede, adesso))
+            if not permessi.consentito(attore, CH_CONFERMA, s):
+                raise account.NonConsentito("permesso_negato", None, {s}, CH_CONFERMA)
+            replica = await self._replica(conn, attore, s, chiave, h)
+            if replica is not None:
+                return replica, True
+            ora_db = (
+                await conn.execute(_ORA_DB)
+            ).scalar_one()  # dopo la replica: un retry legittimo la riceve
+            for v in verifiche.values():
+                if v.declared_at > ora_db + timedelta(minutes=5) or v.declared_at < ora_db - timedelta(
+                    hours=72
+                ):
+                    raise VerificaPazienteFuoriFinestra(s)
+            riga = (await conn.execute(_PROPOSTA, {"t": t, "s": s, "i": proposta})).one_or_none()
+            if riga is None:  # altra sede, altra azienda o inesistente: la stessa risposta
+                raise account.NonTrovato(M_PROPOSTA, None, {s}, CH_CONFERMA)
+            replica = await self._replica(conn, attore, s, chiave, h)  # due invii con la stessa chiave: qui
+            if replica is not None:
+                return replica, True
+            if riga[1] != digest:
+                raise account.VersioneDiversa("digest_diverso", proposta, {s}, CH_CONFERMA)
+            if riga[2] == "confermata":
+                raise PropostaGiaConfermata("proposta_gia_confermata", proposta, {s}, CH_CONFERMA)
+            if riga[2] != "disponibile" or riga[3] < adesso:
+                raise PropostaSuperata("proposta_superata", proposta, {s}, CH_CONFERMA)
+            # stesso predicato della lettura (`pianificazione._STATO`): un'occorrenza della proposta non piu da
+            # pianificare la rende superata (DoR §7.4)
+            if (
+                await conn.execute(_STATO_PROPOSTA, {"t": t, "s": s, "i": proposta, "now": adesso})
+            ).scalar_one() != "disponibile":
+                raise PropostaSuperata("proposta_superata", proposta, {s}, CH_CONFERMA)
+            cambi = (await conn.execute(_CAMBI, {"t": t, "s": s, "p": proposta})).all()
+            per_occ = {c[1]: c for c in cambi}
+            sel = dati.selected_occurrence_ids
+            if any(o not in per_occ for o in sel):
+                raise SelezioneNonValida(s, "selected_occurrence_ids")
+            ass: dict[uuid.UUID, list[pianificazione.PianAssegnazione]] = {}
+            for cid, slot_id, op, ruolo in await conn.execute(
+                _ASSEGNAZIONI, {"t": t, "ids": [per_occ[o][0] for o in sel]}
+            ):
+                ass.setdefault(cid, []).append(
+                    pianificazione.PianAssegnazione(
+                        occurrence_role_slot_id=slot_id, operator_id=op, member_role=ruolo
+                    )
+                )
+            osservati = {
+                r[0]: int(r[1]) for r in await conn.execute(_OSSERVATI, {"t": t, "s": s, "p": proposta})
+            }
+            fuso = str((await conn.execute(_FUSO, {"t": t, "s": s})).scalar_one())
+            giorni = set(osservati)
+            for o in sel:
+                giorni.update(ambito.giorni_toccati(per_occ[o][5], per_occ[o][6], fuso))
+            await ambito.blocca(conn, ambito.chiavi_ambito(t, [(s, g) for g in giorni]))
+            for g in sorted(giorni):
+                await conn.execute(_SCOPE_RIGA, {"t": t, "s": s, "g": g})
+            ora = {
+                r[0]: int(r[1]) for r in await conn.execute(_CONTATORI, {"t": t, "s": s, "g": sorted(giorni)})
+            }
+            revalidated = any(ora.get(g) != n for g, n in osservati.items())
+            occ = await caricamento.carica_occorrenze(conn, t, s, list(sel), blocca=True)
+            if len(occ) != len(sel):
+                raise account.NonTrovato(M_PROPOSTA, None, {s}, CH_CONFERMA)
+            for o in sel:
+                if occ[o].stato == "confermata":
+                    raise OccorrenzaGiaConfermata("occorrenza_gia_confermata", o, {s}, CH_CONFERMA)
+                if occ[o].stato != "da_pianificare":
+                    raise OccorrenzaNonPianificabile("occorrenza_non_pianificabile", o, {s}, CH_CONFERMA)
+                if occ[o].stato_richiesta not in ("da_pianificare", "parzialmente_pianificata"):
+                    raise PropostaSuperata("proposta_superata", proposta, {s}, CH_CONFERMA)
+            ordinati = sorted(sel, key=lambda o: (occ[o].occorrenza.giorno, per_occ[o][2], o))
+            pcambi = {
+                o: pianificazione.PianCambio(
+                    occurrence_id=o,
+                    proposed_start=per_occ[o][2],
+                    proposed_end=per_occ[o][2] + timedelta(seconds=per_occ[o][3]),
+                    duration_s=per_occ[o][3],
+                    vehicle_id=per_occ[o][4],
+                    planned_departure=per_occ[o][5],
+                    planned_return=per_occ[o][6],
+                    assignments=ass.get(per_occ[o][0], []),
+                )
+                for o in sel
+            }
+            if any(not any(a.member_role == "conducente" for a in c.assignments) for c in pcambi.values()):
+                raise SelezioneNonValida(s, "selected_occurrence_ids")
+            risorse = await caricamento.carica_risorse(
+                conn,
+                t,
+                s,
+                min(c.planned_departure for c in pcambi.values()),
+                max(c.planned_return for c in pcambi.values()),
+                blocca=True,
+            )
+            violazioni = validatore.verifica(
+                [pianificazione.cambio_proposto(occ[o], pcambi[o]) for o in ordinati], risorse, adesso
+            )
+            if violazioni:
+                raise PropostaNonValida(violazioni, {s}, revalidated)
+            # --- scritture ---------------------------------------------------------------------------
+            by = attore.account_id
+            rev, numero = (await conn.execute(_REVISIONE, {"t": t, "s": s, "p": proposta, "by": by})).one()
+            visite: list[tuple[uuid.UUID, uuid.UUID]] = []
+            for o in ordinati:
+                c, d = pcambi[o], occ[o]
+                visita, accordo, snap, ver, rv_id, blocco = (uuid.uuid4() for _ in range(6))
+                await conn.execute(
+                    _BLOCCO,
+                    {
+                        "id": blocco,
+                        "t": t,
+                        "s": s,
+                        "rev": rev,
+                        "v": c.vehicle_id,
+                        "pd": c.planned_departure,
+                        "pr": c.planned_return,
+                    },
+                )
+                for a in sorted(c.assignments, key=lambda a: str(a.operator_id)):
+                    await conn.execute(
+                        _MEMBRO, {"t": t, "s": s, "b": blocco, "o": a.operator_id, "r": a.member_role}
+                    )
+                await conn.execute(
+                    _VISITA, {"id": visita, "t": t, "s": s, "o": o, "ag": accordo, "rv": rv_id}
+                )
+                if d.indirizzo is None:  # garantito dal validatore (domicilio con coordinate)
+                    raise SelezioneNonValida(s)
+                await conn.execute(_SNAPSHOT, {"id": snap, "t": t, "s": s, "ind": d.indirizzo})
+                v = verifiche[o]
+                await conn.execute(
+                    _VERIFICA_DB,
+                    {"id": ver, "t": t, "s": s, "v": visita, "ch": v.channel, "dc": v.declared_at, "by": by},
+                )
+                await conn.execute(
+                    _ACCORDO,
+                    {
+                        "id": accordo,
+                        "t": t,
+                        "s": s,
+                        "v": visita,
+                        "st": c.proposed_start,
+                        "d": c.duration_s,
+                        "sr": d.revisione_prestazione,
+                        "sn": snap,
+                        "ver": ver,
+                        "by": by,
+                    },
+                )
+                await conn.execute(
+                    _REV_VISITA, {"id": rv_id, "t": t, "s": s, "v": visita, "rev": rev, "ag": accordo}
+                )
+                f1, f2, f3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+                for fid, n, k, vr, arr, st, dp in (
+                    (f1, 1, "sede", None, c.planned_departure, None, None),
+                    (f2, 2, "visita", rv_id, c.proposed_start, c.proposed_start, c.proposed_end),
+                    (f3, 3, "sede", None, c.planned_return, None, None),
+                ):
+                    await conn.execute(
+                        _FERMATA,
+                        {
+                            "id": fid,
+                            "t": t,
+                            "s": s,
+                            "b": blocco,
+                            "n": n,
+                            "k": k,
+                            "vr": vr,
+                            "ar": arr,
+                            "st": st,
+                            "dp": dp,
+                        },
+                    )
+                sede_dati = risorse.sede
+                andata = viaggi.minuti(
+                    sede_dati.coordinate, d.occorrenza.domicilio, c.proposed_start, sede_dati.fuso
+                )
+                ritorno = viaggi.minuti(
+                    d.occorrenza.domicilio, sede_dati.coordinate, c.proposed_end, sede_dati.fuso
+                )
+                for f_da, f_a, pd, pa, nom, buf in (
+                    (f1, f2, c.planned_departure, c.proposed_start, andata, sede_dati.margine.minuti(andata)),
+                    (f2, f3, c.proposed_end, c.planned_return, ritorno, sede_dati.margine.minuti(ritorno)),
+                ):
+                    await conn.execute(
+                        _TRATTA,
+                        {
+                            "t": t,
+                            "s": s,
+                            "b": blocco,
+                            "da": f_da,
+                            "a": f_a,
+                            "pd": pd,
+                            "pa": pa,
+                            "nom": nom * 60,
+                            "buf": buf * 60,
+                        },
+                    )
+                for a in c.assignments:
+                    await conn.execute(
+                        _ASSEGNA,
+                        {
+                            "t": t,
+                            "s": s,
+                            "v": visita,
+                            "vr": rv_id,
+                            "o": o,
+                            "slot": a.occurrence_role_slot_id,
+                            "op": a.operator_id,
+                            "b": blocco,
+                        },
+                    )
+                nuove = [
+                    occupazioni.NuovaOccupazione(
+                        "operatore", a.operator_id, s, c.planned_departure, c.planned_return, blocco, rev
+                    )
+                    for a in c.assignments
+                ] + [
+                    occupazioni.NuovaOccupazione(
+                        "veicolo", c.vehicle_id, s, c.planned_departure, c.planned_return, blocco, rev
+                    )
+                ]
+                try:
+                    await occupazioni.conferma(conn, t, by, nuove)
+                except occupazioni.NonConfermabile as exc:
+                    raise PropostaNonValida([validatore.Violazione(o, exc.codice)], {s}, revalidated) from exc
+                except occupazioni.RisorsaNonValida as exc:
+                    raise PropostaNonValida(
+                        [validatore.Violazione(o, "fuori_turno")], {s}, revalidated
+                    ) from exc
+                visite.append((o, visita))
+            await conn.execute(_INCREMENTA, {"t": t, "s": s, "g": sorted(giorni)})
+            await conn.execute(_PROPOSTA_CONFERMATA, {"t": t, "s": s, "i": proposta})
+            await conn.execute(
+                _RICEVUTA_SCRIVI,
+                {"t": t, "s": s, "p": proposta, "by": by, "k": chiave, "h": h, "rev": rev, "rv": revalidated},
+            )
+            # storico, audit, outbox: soli codici e UUID
+            for _o, vid in visite:
+                await storico.registra(
+                    conn,
+                    tenant_id=t,
+                    site_id=s,
+                    aggregate_type="visita",
+                    aggregate_id=vid,
+                    event_type="visita.confermata",
+                    actor_account_id=by,
+                    after={"stato": "confermata"},
+                )
+            for r in sorted({occ[o].richiesta for o in sel}, key=lambda u: u.int):
+                nuovo = (await conn.execute(_STATO_RICHIESTA, {"t": t, "i": r})).scalar_one()
+                await richieste.registra_evento(
+                    conn, attore, s, r, "visite_confermate", after={"stato": str(nuovo)}
+                )
+            evento = account.evento_audit(
+                attore,
+                A_CONFERMA,
+                "consentito",
+                proposta,
+                [s],
+                "",
+                oggetto=CH_CONFERMA,
+                tipo=pianificazione.TIPO,
+            )
+            if evento is not None:
+                await self.registro.registra(evento, conn)
+            await conn.execute(
+                _OUTBOX,
+                {
+                    "t": t,
+                    "agg": rev,
+                    "payload": json.dumps({"versione": int(numero), "visite": len(visite)}),
+                    "ambito": f"site:{s}",
+                },
+            )
+            esito = ConfEsito(
+                proposal_id=proposta,
+                schedule_revision_id=rev,
+                revision_no=int(numero),
+                revalidated=revalidated,
+                visits=[ConfVisita(occurrence_id=o, visit_id=v) for o, v in sorted(visite)],
+            )
+        return esito, False
+
+    async def _replica(
+        self, conn: AsyncConnection, attore: identita.Attore, sede: uuid.UUID, chiave: uuid.UUID, h: str
+    ) -> ConfEsito | None:
+        r = (
+            await conn.execute(_RICEVUTA, {"t": attore.tenant_id, "a": attore.account_id, "k": chiave})
+        ).one_or_none()
+        if r is None:
+            return None
+        if r[0] != h:
+            raise richieste.ChiaveRiutilizzata(richieste.M_CHIAVE, None, {sede}, CH_CONFERMA)
+        return await self._esito(conn, attore.tenant_id, sede, r[1], r[2], bool(r[3]))

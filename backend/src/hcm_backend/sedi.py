@@ -34,7 +34,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from functools import lru_cache
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import text
@@ -77,15 +77,17 @@ _DIREZIONI_PIENE = text(
     "SELECT 1 FROM account_site_scope c WHERE c.tenant_id = a.tenant_id AND c.account_id = a.id "
     "AND c.site_id = x.id AND c.revoked_at IS NULL)) ORDER BY a.id"
 )
-_LEGGI_SEDE = text(
-    "SELECT id, code, name, timezone, address, version FROM site WHERE tenant_id = :t AND id = :s FOR UPDATE"
+_COLONNE_SEDE = (
+    "id, code, name, timezone, address, version, coordinates[0], coordinates[1], coordinates_quality"
 )
-_LEGGI_SEDE_LETTURA = text(
-    "SELECT id, code, name, timezone, address, version FROM site WHERE tenant_id = :t AND id = :s"
-)
+_LEGGI_SEDE = text(f"SELECT {_COLONNE_SEDE} FROM site WHERE tenant_id = :t AND id = :s FOR UPDATE")  # noqa: S608
+_LEGGI_SEDE_LETTURA = text(f"SELECT {_COLONNE_SEDE} FROM site WHERE tenant_id = :t AND id = :s")  # noqa: S608
 _AGGIORNA = text(
-    "UPDATE site SET name = :name, timezone = :tz, address = :addr WHERE tenant_id = :t AND id = :s "
-    "RETURNING id, code, name, timezone, address, version"
+    "UPDATE site SET name = :name, timezone = :tz, address = :addr, "  # noqa: S608
+    "coordinates = CASE WHEN CAST(:cx AS double precision) IS NULL THEN NULL "
+    "ELSE point(CAST(:cx AS double precision), CAST(:cy AS double precision)) END, "
+    "coordinates_quality = :cq WHERE tenant_id = :t AND id = :s "
+    f"RETURNING {_COLONNE_SEDE}"
 )
 _LEGGI = text("SELECT context_site_id FROM session WHERE tenant_id = :t AND id = :s AND account_id = :a")
 _IMPOSTA = text(
@@ -153,6 +155,17 @@ class CreaSede(BaseModel):
         return _fuso_valido(v)
 
 
+class SedeCoordinate(BaseModel):
+    """Coordinate facoltative della sede e loro qualita (DEC-98 p.2): `x` gradi est, `y` gradi nord. Senza
+    coordinate di sede o domicilio la ricerca di slot chiude con DATA_UNAVAILABLE, mai con viaggi a zero."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    x: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    y: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    quality: Literal["manuale", "alta", "media", "bassa"]
+
+
 class ModificaSede(BaseModel):
     """Corpo di `PATCH S`: nome, fuso, indirizzo (null toglie l'indirizzo). Il codice non si cambia: un campo
     `code` e un campo ignoto (422). Almeno un campo."""
@@ -162,6 +175,7 @@ class ModificaSede(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     timezone: str | None = Field(default=None, min_length=1, max_length=64)
     address: str | None = Field(default=None, min_length=1, max_length=200)
+    coordinates: SedeCoordinate | None = None
 
     @field_validator("name", "address")
     @classmethod
@@ -191,6 +205,7 @@ class SedeDettaglio(BaseModel):
     timezone: str
     address: str | None
     version: int
+    coordinates: SedeCoordinate | None = None
 
 
 class RichiestaContesto(BaseModel):
@@ -466,6 +481,15 @@ class ServizioSedi:
                     "name": dati.name if "name" in campi else attuale[2],
                     "tz": dati.timezone if "timezone" in campi else attuale[3],
                     "addr": dati.address if "address" in campi else attuale[4],
+                    "cx": (dati.coordinates.x if dati.coordinates else None)
+                    if "coordinates" in campi
+                    else attuale[6],
+                    "cy": (dati.coordinates.y if dati.coordinates else None)
+                    if "coordinates" in campi
+                    else attuale[7],
+                    "cq": (dati.coordinates.quality if dati.coordinates else None)
+                    if "coordinates" in campi
+                    else attuale[8],
                 },
             )
         ).one()
@@ -478,7 +502,7 @@ class ServizioSedi:
 
 
 def _dettaglio(riga: Any) -> SedeDettaglio:
-    return SedeDettaglio(
+    dettaglio = SedeDettaglio(
         id=riga[0],
         code=str(riga[1]),
         name=str(riga[2]),
@@ -486,3 +510,8 @@ def _dettaglio(riga: Any) -> SedeDettaglio:
         address=riga[4],
         version=riga[5],
     )
+    if len(riga) >= 9 and riga[6] is not None:
+        # impostato solo se presente: con `response_model_exclude_unset` la risposta di una sede senza
+        # coordinate ha la stessa forma di prima
+        dettaglio.coordinates = SedeCoordinate(x=riga[6], y=riga[7], quality=riga[8])
+    return dettaglio

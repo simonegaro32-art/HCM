@@ -53,6 +53,9 @@ def svuota_pianificazione_di_prova(owner_dsn: str) -> None:
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
             for tabella in TABELLE_IN_ORDINE:
                 conn.execute(f"DELETE FROM {tabella}")
+            conn.execute(
+                "UPDATE site SET coordinates = NULL, coordinates_quality = NULL"
+            )  # PR2: PATCH delle sedi
         conn.commit()  # gli eventi dei vincoli differiti si esauriscono prima di riattivare i trigger
         for tabella in TABELLE_IN_ORDINE:
             conn.execute(f"ALTER TABLE {tabella} ENABLE TRIGGER USER")
