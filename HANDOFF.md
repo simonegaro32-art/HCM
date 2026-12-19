@@ -2,7 +2,7 @@
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
 Ultimo aggiornamento: 2026-12-18 (Roma), ondata 3 di M06 FERMA a metà su richiesta del titolare («Fermo», 16:06).
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…98). Record di M06: `docs/m06/README.md`; DoR e ondate: `docs/m06/01_DoR_M06.md` (piano dell'ondata 3 in §7).
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…99). Record di M06: `docs/m06/README.md`; DoR e ondate: `docs/m06/01_DoR_M06.md` (piano dell'ondata 3 in §7).
 
 ```yaml
 work_key: M06-ondata-3   # W-HUB-006 -> W-HUB-028 -> W-HUB-027 -> W-LIF-002 -> W-HUB-011 -> W-VIS-003 -> W-LIF-001, IN_PROGRESS (PR0 unita, PR1 aperta)
