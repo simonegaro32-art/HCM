@@ -39,21 +39,21 @@ Dati personali: l'indirizzo passa dal database allo snapshot senza transitare da
 errori e log contengono soli codici e UUID.
 """
 
-# ruff: noqa: E501 (testo lungo; SQL con frammenti costanti)
+# ruff: noqa: E501, S608 (testo lungo; SQL con frammenti costanti)
 from __future__ import annotations
 
 import hashlib
 import json
 import re
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Date, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from hcm_backend import (
@@ -130,6 +130,12 @@ class PropostaNonValida(_Conflitto):
         }
 
 
+class ServizioNonDisponibile(account.ErroreAccount):
+    """503: database o infrastruttura non raggiungibili (stesso schema `servizio_non_disponibile` delle altre rotte)."""
+
+    status = 503
+
+
 class _Verifica422(account.RichiestaNonValida):
     def __init__(self, sede: uuid.UUID, campo: str = "patient_verifications") -> None:
         super().__init__(self.voce[0] if self.voce else "", None, {sede}, CH_CONFERMA, campo)
@@ -145,6 +151,10 @@ class VerificaPazienteNegativa(_Verifica422):
 
 class VerificaPazienteFuoriFinestra(_Verifica422):
     voce = ("verifica_paziente_fuori_finestra", "L'istante dichiarato e fuori dalla finestra ammessa")
+
+
+class OccorrenzaNonPianificabile(_Conflitto):
+    voce = ("occorrenza_non_pianificabile", "Un'occorrenza selezionata non e pianificabile")
 
 
 class SelezioneNonValida(_Verifica422):
@@ -206,6 +216,9 @@ _ORA_DB = text("SELECT clock_timestamp()")
 _RICEVUTA = text(
     "SELECT body_hash, proposal_id, committed_schedule_revision_id, revalidated FROM proposal_acceptance "
     "WHERE tenant_id = :t AND account_id = :a AND idempotency_key = :k"
+)
+_STATO_PROPOSTA = text(
+    f"SELECT {pianificazione._STATO} FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i"
 )
 _PROPOSTA = text(
     "SELECT id, digest, state, expires_at FROM planning_proposal WHERE tenant_id = :t AND site_id = :s AND id = :i "
@@ -315,7 +328,7 @@ def impronta_corpo(sede: uuid.UUID, proposta: uuid.UUID, digest: str, dati: Conf
         "d": digest,
         "sel": sorted(str(x) for x in dati.selected_occurrence_ids),
         "ver": sorted(
-            (str(v.occurrence_id), v.channel, v.outcome, v.declared_at.astimezone().isoformat())
+            (str(v.occurrence_id), v.channel, v.outcome, v.declared_at.astimezone(UTC).isoformat())
             for v in dati.patient_verifications
         ),
     }
@@ -403,6 +416,12 @@ class ServizioConferma:
             return OccorrenzaGiaConfermata("occorrenza_gia_confermata", None, {sede}, CH_CONFERMA)
         if sqlstate == "23505" and vincolo == "proposal_acceptance_proposta_key":
             return PropostaGiaConfermata("proposta_gia_confermata", None, {sede}, CH_CONFERMA)
+        if sqlstate == "23505" and vincolo == "proposal_acceptance_chiave_key":
+            return richieste.ChiaveRiutilizzata(richieste.M_CHIAVE, None, {sede}, CH_CONFERMA)
+        if sqlstate == "23514" and "istante dichiarato fuori dalla finestra" in str(exc.orig):
+            return VerificaPazienteFuoriFinestra(sede)
+        if isinstance(exc, OperationalError) and sqlstate not in (ambito.STALLO, "55P03"):
+            return ServizioNonDisponibile("servizio_non_disponibile", None, {sede}, CH_CONFERMA)
         return ConflittoConcorrente("conflitto_concorrente", None, {sede}, CH_CONFERMA)
 
     async def _transazione(
@@ -424,15 +443,17 @@ class ServizioConferma:
             attore = await (verifica(conn) if verifica else sedi.verifica_in(conn, sede, adesso))
             if not permessi.consentito(attore, CH_CONFERMA, s):
                 raise account.NonConsentito("permesso_negato", None, {s}, CH_CONFERMA)
-            ora_db = (await conn.execute(_ORA_DB)).scalar_one()
+            replica = await self._replica(conn, attore, s, chiave, h)
+            if replica is not None:
+                return replica, True
+            ora_db = (
+                await conn.execute(_ORA_DB)
+            ).scalar_one()  # dopo la replica: un retry legittimo la riceve
             for v in verifiche.values():
                 if v.declared_at > ora_db + timedelta(minutes=5) or v.declared_at < ora_db - timedelta(
                     hours=72
                 ):
                     raise VerificaPazienteFuoriFinestra(s)
-            replica = await self._replica(conn, attore, s, chiave, h)
-            if replica is not None:
-                return replica, True
             riga = (await conn.execute(_PROPOSTA, {"t": t, "s": s, "i": proposta})).one_or_none()
             if riga is None:  # altra sede, altra azienda o inesistente: la stessa risposta
                 raise account.NonTrovato(M_PROPOSTA, None, {s}, CH_CONFERMA)
@@ -444,6 +465,12 @@ class ServizioConferma:
             if riga[2] == "confermata":
                 raise PropostaGiaConfermata("proposta_gia_confermata", proposta, {s}, CH_CONFERMA)
             if riga[2] != "disponibile" or riga[3] < adesso:
+                raise PropostaSuperata("proposta_superata", proposta, {s}, CH_CONFERMA)
+            # stesso predicato della lettura (`pianificazione._STATO`): un'occorrenza della proposta non piu da
+            # pianificare la rende superata (DoR §7.4)
+            if (
+                await conn.execute(_STATO_PROPOSTA, {"t": t, "s": s, "i": proposta, "now": adesso})
+            ).scalar_one() != "disponibile":
                 raise PropostaSuperata("proposta_superata", proposta, {s}, CH_CONFERMA)
             cambi = (await conn.execute(_CAMBI, {"t": t, "s": s, "p": proposta})).all()
             per_occ = {c[1]: c for c in cambi}
@@ -477,8 +504,10 @@ class ServizioConferma:
             if len(occ) != len(sel):
                 raise account.NonTrovato(M_PROPOSTA, None, {s}, CH_CONFERMA)
             for o in sel:
-                if occ[o].stato != "da_pianificare":
+                if occ[o].stato == "confermata":
                     raise OccorrenzaGiaConfermata("occorrenza_gia_confermata", o, {s}, CH_CONFERMA)
+                if occ[o].stato != "da_pianificare":
+                    raise OccorrenzaNonPianificabile("occorrenza_non_pianificabile", o, {s}, CH_CONFERMA)
                 if occ[o].stato_richiesta not in ("da_pianificare", "parzialmente_pianificata"):
                     raise PropostaSuperata("proposta_superata", proposta, {s}, CH_CONFERMA)
             ordinati = sorted(sel, key=lambda o: (occ[o].occorrenza.giorno, per_occ[o][2], o))
@@ -661,7 +690,7 @@ class ServizioConferma:
                 )
             for r in sorted({occ[o].richiesta for o in sel}, key=lambda u: u.int):
                 nuovo = (await conn.execute(_STATO_RICHIESTA, {"t": t, "i": r})).scalar_one()
-                await richieste.ServizioRichieste._evento(
+                await richieste.registra_evento(
                     conn, attore, s, r, "visite_confermate", after={"stato": str(nuovo)}
                 )
             evento = account.evento_audit(

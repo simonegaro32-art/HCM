@@ -556,6 +556,33 @@ def _vincolo_scadenza(exc: IntegrityError) -> bool:
 # --- Servizio ----------------------------------------------------------------------------------------
 
 
+async def registra_evento(
+    conn: AsyncConnection,
+    attore: identita.Attore,
+    sede: uuid.UUID,
+    richiesta: uuid.UUID,
+    azione: str,
+    before: dict[str, str] | None = None,
+    after: dict[str, str] | None = None,
+) -> None:
+    """`request_event` e storico operativo nella stessa transazione: solo codici e UUID."""
+    await conn.execute(
+        _EVENTO,
+        {"t": attore.tenant_id, "r": richiesta, "s": sede, "azione": azione, "a": attore.account_id},
+    )
+    await storico.registra(
+        conn,
+        tenant_id=attore.tenant_id,
+        site_id=sede,
+        aggregate_type=TIPO_STORICO,
+        aggregate_id=richiesta,
+        event_type=f"richiesta.{azione}",
+        actor_account_id=attore.account_id,
+        before=before,
+        after=after,
+    )
+
+
 class ServizioRichieste:
     def __init__(
         self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
@@ -601,22 +628,7 @@ class ServizioRichieste:
         before: dict[str, str] | None = None,
         after: dict[str, str] | None = None,
     ) -> None:
-        """`request_event` e storico operativo nella stessa transazione: solo codici e UUID."""
-        await conn.execute(
-            _EVENTO,
-            {"t": attore.tenant_id, "r": richiesta, "s": sede, "azione": azione, "a": attore.account_id},
-        )
-        await storico.registra(
-            conn,
-            tenant_id=attore.tenant_id,
-            site_id=sede,
-            aggregate_type=TIPO_STORICO,
-            aggregate_id=richiesta,
-            event_type=f"richiesta.{azione}",
-            actor_account_id=attore.account_id,
-            before=before,
-            after=after,
-        )
+        await registra_evento(conn, attore, sede, richiesta, azione, before, after)
 
     @staticmethod
     def _vede_paziente(attore: identita.Attore, sede: uuid.UUID) -> bool:

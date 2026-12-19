@@ -112,6 +112,36 @@ def prima_proposta(amb: Amb, m: Any, occ: dict[str, Any]) -> dict[str, Any]:
     return dict(r.json()["proposals"][0])
 
 
+def in_parallelo_con_barriera(amb: Amb, az: Azienda, m: Any, giorno: str, lavori: list[Any]) -> list[Any]:
+    """Lancia i lavori in thread mentre una connessione owner tiene il lock di ambito del giorno; li rilascia solo
+    quando in `pg_locks` almeno due sessioni distinte sono in attesa: i due tentativi sono davvero in gara."""
+    import datetime as _dt
+    import time
+
+    from hcm_backend import ambito
+
+    k = ambito.chiave(az.id, m.sede, _dt.date.fromisoformat(giorno))
+    with psycopg.connect(amb.owner, autocommit=True) as tenuto:
+        tenuto.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (k,))
+        try:
+            with ThreadPoolExecutor(max_workers=len(lavori)) as pool:
+                futuri = [pool.submit(lavoro) for lavoro in lavori]
+                limite = time.monotonic() + 4  # sotto il lock_timeout di 5 s della conferma
+                while time.monotonic() < limite:
+                    in_attesa = tenuto.execute(
+                        "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted"
+                    ).fetchone()
+                    if in_attesa is not None and in_attesa[0] >= len(lavori):
+                        break
+                    time.sleep(0.02)
+                else:
+                    raise AssertionError("i due tentativi non sono entrambi in attesa")
+                tenuto.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (k,))
+                return [f.result() for f in futuri]
+        finally:
+            tenuto.execute("SELECT pg_advisory_unlock_all()")
+
+
 def P(amb: Amb, m: Any, *parti: Any) -> str:
     return amb.s(m.az, m.sede, "planning", *parti)
 
@@ -326,8 +356,9 @@ def test_stessa_chiave_in_parallelo_una_sola_visita(amb: Amb, az: Azienda) -> No
     p = prima_proposta(amb, m, occ[0])
     k = chiave()
     ver = [verifica(occ[0]["id"])]
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        esiti = list(pool.map(lambda _: conferma(amb, m, p, key=k, verifiche=ver), range(2)))
+    esiti = in_parallelo_con_barriera(
+        amb, az, m, GIORNO, [partial(conferma, amb, m, p, key=k, verifiche=ver) for _ in range(2)]
+    )
     assert [r.status_code for r in esiti] == [200, 200], [r.text for r in esiti]
     assert sorted("Idempotent-Replayed" in r.headers for r in esiti) == [False, True]
     assert conta(amb, az, "visit", "proposal_acceptance") == [1, 1]
@@ -342,7 +373,7 @@ def test_proposta_scaduta_dopo_quindici_minuti_e_superata_da_altra_conferma(amb:
     g = amb.client.get(P(amb, m, "proposals", p2["id"]), headers=m.h)
     assert g.json()["state"] == "superata"  # l'occorrenza non e piu da pianificare (stato derivato)
     d = conferma(amb, m, p2)
-    assert d.status_code == 409 and d.json()["code"] == "occorrenza_gia_confermata"
+    assert d.status_code == 409 and d.json()["code"] == "proposta_superata"
     # scadenza: altra occorrenza, la proposta oltre i 15 minuti non si conferma
     _, occ2 = richiesta_pianificabile(amb, m, riga(m.svc, requested_date="2030-06-04"))
     turno(amb.owner, az, m.sede, m.ops[0], m.d, "2030-06-04")
@@ -412,8 +443,7 @@ def test_hub_011_sc_03_11_dieci_ripetizioni_un_200_e_un_409_mai_500(amb: Amb, az
             pr[1]["changes"][0]["proposed_start"],
             pr[1]["changes"][0]["vehicle_id"],
         )
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            esiti = list(pool.map(lambda p: conferma(amb, m, p), pr))
+        esiti = in_parallelo_con_barriera(amb, az, m, giorno, [partial(conferma, amb, m, p) for p in pr])
         assert sorted(r.status_code for r in esiti) == [200, 409], [r.text for r in esiti]
         perso = next(r for r in esiti if r.status_code == 409).json()
         assert perso["code"] == "proposta_non_valida" and perso["violations"], perso
@@ -830,6 +860,15 @@ def test_int_16_due_aziende_due_sedi_su_tutte_le_rotte_nuove(amb: Amb, az: Azien
             == []
         )
     assert conta(amb, az, *SCRITTURE) == prima
+    # agenda dell'operatore (`/me/visits/{id}`): un operatore di un'altra sede o di un'altra azienda non vede la visita
+    assegnato = uuid.UUID(p_a1["changes"][0]["assignments"][0]["operator_id"])
+    for dove, chi_, sedi_ in ((az, a2, [az.s2]), (altra, b1, [altra.s1])):
+        conto, h_op = amb.utente(dove, O, sedi_)
+        collega_operatore(amb, dove, conto, chi_.ops[0])
+        assert amb.client.get(f"/api/v1/me/visits/{vid}", headers=h_op).status_code == 404
+    conto_ok, h_ok = amb.utente(az, O, [az.s1])  # controllo positivo: l'operatore assegnato la vede
+    collega_operatore(amb, az, conto_ok, assegnato)
+    assert amb.client.get(f"/api/v1/me/visits/{vid}", headers=h_ok).status_code == 200
     # il percorso dell'azienda sbagliata con il ticket dell'altra: negato in modo uniforme
     r = amb.client.get(amb.s(az, az.s1, "planning", "proposals"), headers=b1.h)
     assert r.status_code in (401, 403, 404)
@@ -919,3 +958,136 @@ def test_l12_nessun_dato_personale_in_log_storico_audit_outbox_proposte_ed_error
         assert s.lower() not in tracce, s
     # controllo positivo: i dati personali ci sono, nello snapshot del domicilio e nella risposta autorizzata
     assert VIA in json.dumps(amb.righe(az, "SELECT street FROM visit_address_snapshot"))
+
+
+# --- Lettura delle visite: PER-028 e PER-021 -------------------------------------------------------------------------
+
+
+def test_visite_deny_per_028_e_indirizzo_assente_senza_per_021(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    _, occ = richiesta_pianificabile(amb, m)
+    vid = conferma(amb, m, prima_proposta(amb, m, occ[0])).json()["visits"][0]["visit_id"]
+    a, ha = amb.utente(az, A, [az.s1])
+    amb.sede(ha, az.s1)
+    elenco, dettaglio = amb.s(az, m.sede, "visits"), amb.s(az, m.sede, "visits", vid)
+    par = {"from": GIORNO, "to": GIORNO}
+    assert amb.client.get(elenco, headers=ha, params=par).status_code == 200  # positivo prima dei deny
+    pieno = amb.client.get(dettaglio, headers=ha)
+    assert pieno.status_code == 200 and pieno.json()["address"]["street"] == VIA
+    amb.nega(az, a, m.d, "operativo.paziente.anagrafica", az.s1)  # PER-021
+    senza = amb.client.get(dettaglio, headers=ha)
+    assert senza.status_code == 200 and not senza.json().get("address")
+    assert VIA.lower() not in senza.text.lower()
+    amb.nega(az, a, m.d, "operativo.calendario.consultare", az.s1)  # PER-028
+    assert amb.client.get(elenco, headers=ha, params=par).status_code == 403
+    assert amb.client.get(dettaglio, headers=ha).status_code == 403
+    assert amb.client.get(dettaglio, headers=m.h).status_code == 200  # D senza deny: positivo
+
+
+# --- Errori del database nella conferma: mai 500 ---------------------------------------------------------------------
+
+
+class _Diag:
+    def __init__(self, vincolo: str | None) -> None:
+        self.constraint_name = vincolo
+
+
+class _Orig(Exception):
+    def __init__(self, sqlstate: str, vincolo: str | None = None, msg: str = "x") -> None:
+        super().__init__(msg)
+        self.sqlstate = sqlstate
+        self.diag = _Diag(vincolo)
+
+
+@pytest.mark.parametrize(
+    ("eccezione", "stato", "codice"),
+    [
+        (
+            ("integrity", _Orig("23505", "visit_una_confermata_key")),
+            409,
+            "occorrenza_gia_confermata",
+        ),
+        (("integrity", _Orig("23505", "proposal_acceptance_chiave_key")), 409, "chiave_riutilizzata"),
+        (("integrity", _Orig("23505", "proposal_acceptance_proposta_key")), 409, "proposta_gia_confermata"),
+        (
+            (
+                "integrity",
+                _Orig(
+                    "23514", None, "appointment_change_verification: istante dichiarato fuori dalla finestra"
+                ),
+            ),
+            422,
+            "verifica_paziente_fuori_finestra",
+        ),
+        (("operational", _Orig("08006")), 503, "servizio_non_disponibile"),
+        (("operational", _Orig("55P03")), 409, "conflitto_concorrente"),
+        (("integrity", _Orig("23P01", "altro")), 409, "conflitto_concorrente"),
+    ],
+)
+def test_conferma_errori_del_database_simulati_mai_500(
+    amb: Amb,
+    az: Azienda,
+    monkeypatch: pytest.MonkeyPatch,
+    eccezione: tuple[str, _Orig],
+    stato: int,
+    codice: str,
+) -> None:
+    from sqlalchemy.exc import IntegrityError, OperationalError
+
+    from hcm_backend import conferma as mod
+
+    m = mondo(amb, az)
+    _, occ = richiesta_pianificabile(amb, m)
+    p = prima_proposta(amb, m, occ[0])
+    tipo, orig = eccezione
+
+    async def rotto(*_a: Any, **_k: Any) -> Any:
+        raise (IntegrityError if tipo == "integrity" else OperationalError)("INSERT", {}, orig)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(mod.ServizioConferma, "_transazione", rotto)
+        r = conferma(amb, m, p)
+    assert r.status_code == stato and r.json()["code"] == codice, r.text
+    assert conta(amb, az, *SCRITTURE) == [0] * len(SCRITTURE)
+    assert conferma(amb, m, p).status_code == 200  # positivo: senza guasto la conferma passa
+
+
+def test_conferma_conflitto_di_esclusione_operatore_o_mezzo_impegnato_altrove_409(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Il validatore non vede la sovrapposizione (simulato): la esclusione del database la ferma comunque."""
+    from hcm_backend import validatore
+
+    m = mondo(amb, az, operatori=2, giorni=FERIALI)
+    pr = []
+    for _ in range(2):
+        _, occ = richiesta_pianificabile(amb, m)
+        pr.append(prima_proposta(amb, m, occ[0]))
+    assert conferma(amb, m, pr[0]).status_code == 200
+    dopo = conta(amb, az, *SCRITTURE)
+    monkeypatch.setattr(validatore, "verifica", lambda *_a, **_k: [])
+    r = conferma(amb, m, pr[1])
+    assert r.status_code == 409 and r.json()["code"] == "proposta_non_valida", r.text
+    assert r.json()["violations"] and conta(amb, az, *SCRITTURE) == dopo
+
+
+def test_retry_legittimo_riceve_la_replica_anche_se_la_finestra_nel_frattempo_e_scaduta(
+    amb: Amb, az: Azienda
+) -> None:
+    import datetime as _dt
+    import time
+
+    m = mondo(amb, az)
+    _, occ = richiesta_pianificabile(amb, m)
+    p = prima_proposta(amb, m, occ[0])
+    k = chiave()
+    limite = (_dt.datetime.now(_dt.UTC) - timedelta(hours=71, minutes=59, seconds=58)).isoformat()
+    ver = [verifica(occ[0]["id"], declared_at=limite)]
+    primo = conferma(amb, m, p, key=k, verifiche=ver)
+    assert primo.status_code == 200, primo.text
+    time.sleep(3)  # ora l'istante dichiarato e oltre le 72 ore nel passato
+    replica = conferma(amb, m, p, key=k, verifiche=ver)
+    assert replica.status_code == 200 and replica.headers["Idempotent-Replayed"] == "true"
+    # controllo negativo: con un'altra chiave la finestra si applica
+    nuovo = conferma(amb, m, p, verifiche=ver)
+    assert nuovo.status_code == 422 and nuovo.json()["code"] == "verifica_paziente_fuori_finestra"
