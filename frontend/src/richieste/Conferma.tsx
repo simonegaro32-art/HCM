@@ -21,11 +21,15 @@ export interface PropsConferma {
   suAggiornata(p: Proposta): void;
   suConfermata(esito: EsitoConferma, p: Proposta): void;
   suChiudi(): void;
+  /** Invio della conferma in corso (true) o terminato (false): chi sta sopra blocca le altre azioni. */
+  suInvio?(inCorso: boolean): void;
+  /** La proposta risulta già confermata: la richiesta e le occorrenze vanno rilette (nessun esito da mostrare). */
+  suGiaConfermata?(): void;
 }
 
 const RUOLO = { conducente: "conducente", passeggero: "passeggero" } as const;
 
-export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, suAggiornata, suConfermata, suChiudi }: PropsConferma) {
+export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, suAggiornata, suConfermata, suChiudi, suInvio, suGiaConfermata }: PropsConferma) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const uid = useId();
   const [p, setP] = useState<Proposta>(proposta);
@@ -46,6 +50,8 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, suAg
   const titoloEsito = useRef<HTMLHeadingElement>(null);
   const fallimentoRef = useRef(fallimento);
   fallimentoRef.current = fallimento;
+  const [fuoco, setFuoco] = useState<{ id: string; n: number } | null>(null);
+  useEffect(() => { if (fuoco) document.getElementById(fuoco.id)?.focus(); }, [fuoco]);
   useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; }; }, []);
   useEffect(() => { if (esito) titoloEsito.current?.focus(); }, [esito]);
 
@@ -86,6 +92,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, suAg
     setSelezione((s) => selezioneRimasta(s, nuova.changes));
     setP(nuova);
     suAggiornata(nuova);
+    if (nuova.state === "confermata") suGiaConfermata?.();
     if (nuova.state === "confermata") setInfo("Attenzione: questa proposta risulta già confermata. Aggiorna la richiesta per vedere le visite.");
     else if (nuova.state === "superata") setInfo("Attenzione: questa proposta è superata (scaduta o non più valida). Chiudi l'anteprima e cerca di nuovo.");
     else setInfo(nuova.digest === p.digest ? "La proposta non è cambiata. Controlla i dati e riprova." : "Proposta aggiornata: controlla gli slot e conferma di nuovo. Nessuna visita è stata creata.");
@@ -98,6 +105,11 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, suAg
       setErrOcc(c.errori);
       setErrore(c.generale ?? "Errore: controlla la verifica col paziente delle occorrenze segnate: nessuna conferma è stata inviata.");
       setViolazioni([]);
+      const primo = cambi.findIndex((x) => c.errori[x.occurrence_id] !== undefined);
+      if (primo >= 0) {
+        const b = bozze[cambi[primo]!.occurrence_id] ?? verificaVuota();
+        setFuoco({ id: `${uid}-${!b.canale ? "c" : b.esito !== "accettato" ? "e" : "q"}${primo}`, n: (fuoco?.n ?? 0) + 1 });
+      } else setFuoco({ id: `${uid}-s0`, n: (fuoco?.n ?? 0) + 1 });
       return;
     }
     setErrOcc({});
@@ -107,14 +119,17 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, suAg
     // una chiave per invio: la stessa se il corpo (e la proposta) non cambiano, nuova altrimenti
     const chiave = chiavi.current.per({ proposta: p.id, digest: p.digest, corpo: canonico(c.corpo) });
     setInvio(true);
+    suInvio?.(true);
     const e = await confermaProposta(client, tenantId, siteId, p.id, p.digest, c.corpo, chiave);
+    suInvio?.(false);
+    // la risposta 200 va sempre notificata a chi sta sopra, anche se questo componente non e piu montato
+    if (e.tipo === "ok") suConfermata(e.dati, p);
     if (!viva.current) return;
     setInvio(false);
     if (e.tipo === "ok") {
       chiavi.current.azzera();
       setEsito(e.dati);
       setRivalutata(e.dati.revalidated);
-      suConfermata(e.dati, p);
       return;
     }
     if (e.tipo === "rete") {
@@ -169,13 +184,13 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, suAg
                 </div>
                 {sel && (
                   <div className="filtri">
-                    <Selezione id={`${uid}-c${i}`} etichetta={`Canale della verifica, ${nome}`} valore={b.canale} suCambio={(v) => cambiaBozza(id, { canale: CANALI.find((x) => x.valore === v)?.valore ?? "" })} vuota="Scegli il canale" opzioni={CANALI.map((x) => ({ valore: x.valore, testo: x.testo }))} />
-                    <Selezione id={`${uid}-e${i}`} etichetta={`Esito della verifica, ${nome}`} valore={b.esito} suCambio={(v) => cambiaBozza(id, { esito: ESITI.find((x) => x.valore === v)?.valore ?? "" })} vuota="Scegli l'esito" opzioni={ESITI.map((x) => ({ valore: x.valore, testo: x.testo }))} />
-                    <CampoR id={`${uid}-q${i}`} etichetta={`Quando hai sentito il paziente, ${nome}`} tipo="datetime-local" valore={b.quando} suCambio={(v) => cambiaBozza(id, { quando: v })} aiuto="Ora della sede; al massimo 72 ore fa, non nel futuro." />
+                    <Selezione id={`${uid}-c${i}`} etichetta={`Canale della verifica, ${nome}`} valore={b.canale} suCambio={(v) => cambiaBozza(id, { canale: CANALI.find((x) => x.valore === v)?.valore ?? "" })} vuota="Scegli il canale" errore={!b.canale ? err : undefined} opzioni={CANALI.map((x) => ({ valore: x.valore, testo: x.testo }))} />
+                    <Selezione id={`${uid}-e${i}`} etichetta={`Esito della verifica, ${nome}`} valore={b.esito} suCambio={(v) => cambiaBozza(id, { esito: ESITI.find((x) => x.valore === v)?.valore ?? "" })} vuota="Scegli l'esito" errore={b.canale && b.esito !== "accettato" ? err : undefined} opzioni={ESITI.map((x) => ({ valore: x.valore, testo: x.testo }))} />
+                    <CampoR id={`${uid}-q${i}`} etichetta={`Quando hai sentito il paziente, ${nome}`} tipo="datetime-local" valore={b.quando} errore={b.canale && b.esito === "accettato" ? err : undefined} suCambio={(v) => cambiaBozza(id, { quando: v })} aiuto="Ora della sede; al massimo 72 ore fa, non nel futuro." />
                     <div className="azioni"><button type="button" onClick={() => cambiaBozza(id, { quando: aOraLocale(new Date().toISOString(), fuso) })}>Usa l'ora attuale per {nome}</button></div>
                   </div>
                 )}
-                {err && <p className="messaggio errore">Errore: {err}</p>}
+                {err && !sel && <p className="messaggio errore">Errore: {err}</p>}
               </fieldset>
             );
           })}

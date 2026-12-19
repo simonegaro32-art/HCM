@@ -330,4 +330,56 @@ describe("anteprima e conferma", () => {
     expect(s.confermate).toHaveLength(1);
     expect(POST(s, "/confirm")).toHaveLength(1);
   });
+
+  test("durante l'invio gli altri pulsanti di pianificazione sono spenti e l'esito ricarica comunque il dettaglio", async () => {
+    let rilascia: () => void = () => undefined;
+    const attesa = new Promise<void>((r) => { rilascia = r; });
+    const s = await anteprimaSerie({ pian: { attesaConferma: attesa } });
+    compila("21/12/2026");
+    compila("23/12/2026");
+    compila("28/12/2026");
+    clic("Conferma le visite");
+    await screen.findByRole("button", { name: "Conferma in corso…" });
+    for (const n of [/^Cerca slot per il/, "Proponi per la serie", /^Anteprima e conferma/, "Altre date", "Altri slot"]) {
+      for (const b of screen.queryAllByRole("button", { name: n })) expect((b as HTMLButtonElement).disabled).toBe(true);
+    }
+    const letture = () => s.chiamate.filter((c) => c.metodo === "GET" && c.percorso.endsWith("/occurrences")).length;
+    const prima = letture();
+    rilascia();
+    await screen.findByRole("heading", { name: "Esito del server" });
+    await waitFor(() => expect(letture()).toBeGreaterThan(prima));
+    expect(screen.getAllByText(/Fatto: il server ha confermato 3 visite/).length).toBeGreaterThan(0);
+  });
+
+  test("controllo locale fallito: campi con aria-invalid collegati all'errore e focus sul primo non valido", async () => {
+    const s = await anteprimaSerie();
+    compila("23/12/2026");
+    clic("Conferma le visite");
+    const canale = screen.getByLabelText(/^Canale della verifica, 21\/12\/2026/) as HTMLSelectElement;
+    await waitFor(() => expect(document.activeElement).toBe(canale));
+    expect(canale.getAttribute("aria-invalid")).toBe("true");
+    const id = canale.getAttribute("aria-describedby")!;
+    expect(document.getElementById(id)?.textContent).toMatch(/Scegli il canale/);
+    expect(screen.getByLabelText(/^Canale della verifica, 23\/12\/2026/).getAttribute("aria-invalid")).toBeNull();
+    expect(s.chiamate.some((c) => c.percorso.endsWith("/confirm"))).toBe(false);
+  });
+
+  test("«Aggiorna proposta» scopre che e gia confermata: richiesta e occorrenze riletta, nessuna visita mostrata", async () => {
+    const s = await anteprimaSerie();
+    compila("21/12/2026");
+    compila("23/12/2026");
+    compila("28/12/2026");
+    const prop = [...s.proposte.values()][0]!;
+    prop.digest = "e".repeat(64);
+    clic("Conferma le visite");
+    await screen.findByText(/la proposta è cambiata dopo che l'hai letta/);
+    prop.state = "confermata";
+    const letture = () => s.chiamate.filter((c) => c.metodo === "GET" && c.percorso.endsWith("/occurrences")).length;
+    const prima = letture();
+    clic("Aggiorna proposta");
+    await screen.findByText(/questa proposta risulta già confermata/);
+    await waitFor(() => expect(letture()).toBeGreaterThan(prima));
+    expect(screen.queryByText(/Fatto: il server ha confermato/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Esito del server" })).toBeNull();
+  });
 });

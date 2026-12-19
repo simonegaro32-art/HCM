@@ -53,7 +53,7 @@ export default function Richieste({ client, suNegato }: { client: Client; suNega
   return (
     <section aria-labelledby="titolo-richieste">
       <h2 id="titolo-richieste">Richieste</h2>
-      <p>Richieste di servizio della sede {sede.name} ({sede.code}): una richiesta nasce come bozza e passa alla pianificazione solo quando la invii. Qui non ci sono proposte né conferme di visite.</p>
+      <p>Richieste di servizio della sede {sede.name} ({sede.code}): una richiesta nasce come bozza e passa alla pianificazione solo quando la invii. Dal dettaglio di una richiesta inviata puoi cercare gli orari, vedere le proposte e confermarle con la verifica col paziente.</p>
       {schermata.t === "elenco" && <Elenco ctx={ctx} suApri={(id) => setSchermata({ t: "dettaglio", id })} suNuova={() => setSchermata({ t: "nuova" })} />}
       {schermata.t === "nuova" && <Nuova ctx={ctx} suTorna={torna} suApri={(id, esordio) => setSchermata({ t: "dettaglio", id, esordio })} />}
       {schermata.t === "dettaglio" && <Dettaglio key={schermata.id} ctx={ctx} id={schermata.id} esordio={schermata.esordio} suTorna={torna} />}

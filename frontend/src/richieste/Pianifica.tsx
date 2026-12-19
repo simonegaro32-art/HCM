@@ -25,14 +25,17 @@ export interface PropsPianifica {
   suAltreOccorrenze(): void;
   /** Dopo la risposta 200 della conferma: la richiesta e le occorrenze vanno rilette. */
   suConfermata(esito: EsitoConferma): void;
+  /** La proposta risulta gia confermata: rileggere richiesta e occorrenze (nessun esito da mostrare). */
+  suGiaConfermata(): void;
 }
 
-export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata }: PropsPianifica) {
+export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suGiaConfermata }: PropsPianifica) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const [vista, setVista] = useState<Vista | null>(null);
   const [occupato, setOccupato] = useState<string | null>(null);
   const [errore, setErrore] = useState<string | undefined>();
   const [scelta, setScelta] = useState<Proposta | null>(null);
+  const [inInvio, setInInvio] = useState(false);
   const [nomi, setNomi] = useState<Record<string, string>>({});
   const viva = useRef(true);
   const giro = useRef(0);
@@ -69,7 +72,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
   };
 
   async function cerca(b: Bersaglio, altreDate: boolean) {
-    if (occupato) return;
+    if (occupato || inInvio) return;
     const mio = ++giro.current;
     setOccupato(b.tipo === "serie" ? "serie" : b.id);
     setErrore(undefined);
@@ -82,7 +85,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
   }
 
   async function altri() {
-    if (occupato || !vista || vista.next === null) return;
+    if (occupato || inInvio || !vista || vista.next === null) return;
     const mio = ++giro.current;
     setOccupato("altri");
     setErrore(undefined);
@@ -112,7 +115,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
       {occorrenze.length > 0 && (
         <>
           <div className="azioni sezione">
-            <button type="button" disabled={occupato !== null} onClick={() => void cerca({ tipo: "serie" }, false)}>{occupato === "serie" ? "Ricerca in corso…" : "Proponi per la serie"}</button>
+            <button type="button" disabled={occupato !== null || inInvio} onClick={() => void cerca({ tipo: "serie" }, false)}>{occupato === "serie" ? "Ricerca in corso…" : "Proponi per la serie"}</button>
           </div>
           <table>
             <caption>Occorrenze della richiesta, per data.</caption>
@@ -126,7 +129,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
                   <td>{o.planning_state === "da_pianificare" ? "Da pianificare" : o.planning_state}</td>
                   <td className="numero">{o.role_slots.length}</td>
                   <td className="numero">{o.equipment.length}</td>
-                  <td><button type="button" disabled={occupato !== null} aria-label={`Cerca slot per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void cerca({ tipo: "occ", id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})` }, false)}>{occupato === o.id ? "Ricerca in corso…" : "Cerca slot"}</button></td>
+                  <td><button type="button" disabled={occupato !== null || inInvio} aria-label={`Cerca slot per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void cerca({ tipo: "occ", id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})` }, false)}>{occupato === o.id ? "Ricerca in corso…" : "Cerca slot"}</button></td>
                 </tr>
               ))}
             </tbody>
@@ -155,14 +158,14 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
                   <ul>
                     {p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1)).map((c) => <li key={c.occurrence_id}>{vista.bersaglio.tipo === "serie" ? `Occorrenza del ${etichettaOcc(c.occurrence_id, c)}: ` : ""}{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min</li>)}
                   </ul>
-                  <button type="button" aria-label={`Anteprima e conferma ${vista.bersaglio.tipo === "serie" ? "della serie" : `dello slot ${p.rank}`}`} onClick={() => setScelta(p)}>Anteprima e conferma</button>
+                  <button type="button" aria-label={`Anteprima e conferma ${vista.bersaglio.tipo === "serie" ? "della serie" : `dello slot ${p.rank}`}`} disabled={inInvio} onClick={() => setScelta(p)}>Anteprima e conferma</button>
                 </li>
               ))}
             </ol>
           )}
           <div className="azioni sezione">
-            {vista.next !== null && <button type="button" disabled={occupato !== null} onClick={() => void altri()}>{occupato === "altri" ? "Caricamento…" : "Altri slot"}</button>}
-            {vista.bersaglio.tipo === "occ" && !vista.conAltreDate && <button type="button" disabled={occupato !== null} onClick={() => void cerca(vista.bersaglio, true)}>Altre date</button>}
+            {vista.next !== null && <button type="button" disabled={occupato !== null || inInvio} onClick={() => void altri()}>{occupato === "altri" ? "Caricamento…" : "Altri slot"}</button>}
+            {vista.bersaglio.tipo === "occ" && !vista.conAltreDate && <button type="button" disabled={occupato !== null || inInvio} onClick={() => void cerca(vista.bersaglio, true)}>Altre date</button>}
           </div>
 
           {vista.ricerca.uncovered.length > 0 && (
@@ -203,6 +206,8 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
           nomiOperatori={nomi}
           suAggiornata={aggiornaInLista}
           suConfermata={(e) => suConfermata(e)}
+          suGiaConfermata={suGiaConfermata}
+          suInvio={setInInvio}
           suChiudi={() => setScelta(null)}
         />
       )}

@@ -219,7 +219,7 @@ export default function Dettaglio({ ctx, id, esordio, suTorna }: { ctx: Contesto
 
       {r.state === "da_pianificare" && (
         <>
-          <Pianifica ctx={ctx} requestId={r.id} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} />
+          <Pianifica ctx={ctx} requestId={r.id} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suGiaConfermata={() => void ricarica()} />
         </>
       )}
 
