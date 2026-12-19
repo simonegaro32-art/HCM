@@ -9,6 +9,8 @@ import { controllaDuplicati, inviaPerPianificazione, leggiOccorrenze, leggiRichi
 import { CampoR } from "./campi";
 import type { ContestoRichieste } from "./contesto";
 import { aOraLocale } from "./modello";
+import Pianifica from "./Pianifica";
+import type { EsitoConferma } from "./pianApi";
 import { daOraLocale } from "../trasferimenti/ora";
 import { AVVISO_DUPLICATI, AVVISO_PIANIFICAZIONE, AVVISO_PIU_DUPLICATI, dataIt, PRIORITA, TESTO_RETE, testoGiorni, testoModo, testoPriorita, testoStato } from "./testi";
 
@@ -156,6 +158,13 @@ export default function Dettaglio({ ctx, id, esordio, suTorna }: { ctx: Contesto
     await leggiOcc();
   }
 
+  // Dopo la risposta 200 della conferma (mai prima): messaggio dell'esito e rilettura di richiesta e occorrenze.
+  async function dopoConferma(e: EsitoConferma) {
+    setErrore(undefined);
+    setFatto(`Fatto: il server ha confermato ${e.visits.length} ${e.visits.length === 1 ? "visita" : "visite"}.`);
+    await ricarica();
+  }
+
   if (caricamento === "carico") return <p role="status">Caricamento della richiesta…</p>;
   if (!r) {
     return (
@@ -210,29 +219,7 @@ export default function Dettaglio({ ctx, id, esordio, suTorna }: { ctx: Contesto
 
       {r.state === "da_pianificare" && (
         <>
-          <h4>Occorrenze da pianificare</h4>
-          <p className="aiuto">Nessuna proposta e nessuna conferma di visita: la pianificazione arriva dopo. Qui si vedono solo le date, le finestre e i posti da coprire.</p>
-          <Messaggio testo={errOcc} />
-          {occ.length === 0 && !errOcc && <p role="status">Nessuna occorrenza da mostrare.</p>}
-          {occ.length > 0 && (
-            <table>
-              <caption>Occorrenze della richiesta, per data.</caption>
-              <thead><tr><th scope="col" className="numero">Riga</th><th scope="col">Data</th><th scope="col">Finestra (ora della sede)</th><th scope="col">Stato</th><th scope="col" className="numero">Posti</th><th scope="col" className="numero">Attrezzature</th></tr></thead>
-              <tbody>
-                {occ.map((o) => (
-                  <tr key={o.id}>
-                    <td className="numero">{o.line_no}</td>
-                    <th scope="row">{dataIt(o.intended_date)}</th>
-                    <td>{new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(o.window_start))}–{new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(o.window_end))}</td>
-                    <td>{o.planning_state === "da_pianificare" ? "Da pianificare" : o.planning_state}</td>
-                    <td className="numero">{o.role_slots.length}</td>
-                    <td className="numero">{o.equipment.length}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {occSeg && <button type="button" onClick={() => void leggiOcc(occSeg)}>Mostra altre occorrenze</button>}
+          <Pianifica ctx={ctx} requestId={r.id} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} />
         </>
       )}
 

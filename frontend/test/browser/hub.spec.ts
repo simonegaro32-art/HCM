@@ -551,3 +551,97 @@ test("sedi: la Direzione crea una sede e la ritrova nell'elenco; il menu Sedi e 
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });
+
+// --- Pianificazione (W-HUB-006, UI-REQ-05/07) ---
+
+async function apriRichiestaDaPianificare(page: Page) {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, prestazioni: true });
+  await api.pronto;
+  api.pazienti.push({ id: "c0000000-0000-4000-8000-000000000101", first_name: "Giulia", last_name: "Bianchi", phone: "3331112222", version: 1 });
+  api.richiesteServizio.push({
+    id: "e0000000-0000-4000-8000-000000000100", patient_id: "c0000000-0000-4000-8000-000000000101", patient_display: "Giulia Bianchi", priority: "ordinaria", deadline: null, state: "da_pianificare", version: 2,
+    lines: [{ line_no: 1, kind: "ricorrente", requested_date: null, service_id: "c0000000-0000-4000-8000-000000000001", service_revision_id: "d0000000-0000-4000-8000-000000000001", service_name: "Medicazione", authorized_duration_s: 1800, window: { start: "08:00", end: "12:00", mode: "inizio" }, recurrence: { weekdays: [1, 3], start_date: "2026-12-21", end_date: null, occurrence_count: 3 }, extra_roles: [], extra_equipment: [], occurrences: 3 }] as never,
+  });
+  await page.goto("/");
+  await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  await page.getByRole("button", { name: "Richieste", exact: true }).click();
+  await page.getByRole("button", { name: /^Apri la richiesta/ }).click();
+  await expect(page.getByRole("table", { name: /Occorrenze della richiesta/ })).toBeVisible();
+  return api;
+}
+async function compilaVerifica(page: Page, data: string) {
+  await page.getByLabel(new RegExp(`^Canale della verifica, ${data}`)).selectOption("telefono");
+  await page.getByLabel(new RegExp(`^Esito della verifica, ${data}`)).selectOption("accettato");
+  await page.getByRole("button", { name: new RegExp(`^Usa l'ora attuale per ${data}`) }).click();
+}
+
+test("pianificazione: conferma parziale della serie con verifica per occorrenza, da tastiera; l'esito compare solo dopo il server", async ({ page }) => {
+  const api = await apriRichiestaDaPianificare(page);
+  await page.getByRole("button", { name: "Proponi per la serie" }).click();
+  await expect(page.getByRole("heading", { name: /^Risultato della ricerca per tutta la serie/ })).toBeFocused();
+  await expect(page.getByText(/Questa è solo una proposta: non è ancora una visita/).first()).toBeVisible();
+  await page.getByRole("button", { name: "Anteprima e conferma della serie" }).click();
+  await expect(page.getByRole("heading", { name: /^Anteprima e conferma della proposta/ })).toBeFocused();
+  await expect(page.getByText("Non confermata")).toBeVisible();
+  // l'ultima occorrenza si toglie dalla selezione con la tastiera
+  const ultima = page.getByLabel(/^Conferma l'occorrenza del 28\/12\/2026/);
+  await ultima.focus();
+  await page.keyboard.press("Space");
+  await expect(ultima).not.toBeChecked();
+  await expect(page.getByLabel(/^Canale della verifica, 28\/12\/2026/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Conferma le visite" }).click();
+  await expect(page.getByText(/Scegli il canale della verifica col paziente/).first()).toBeVisible();
+  expect(api.chiamate.some((c) => c.percorso.endsWith("/confirm"))).toBe(false);
+  await compilaVerifica(page, "21/12/2026");
+  await compilaVerifica(page, "23/12/2026");
+  await page.getByRole("button", { name: "Conferma le visite" }).click();
+  await expect(page.getByRole("heading", { name: "Esito del server" })).toBeFocused();
+  await expect(page.getByText(/Fatto: il server ha confermato 2 visite/).first()).toBeVisible();
+  await expect(page.getByText("Confermata dal server")).toBeVisible();
+  const conf = api.chiamate.filter((c) => c.percorso.endsWith("/confirm"));
+  expect(conf).toHaveLength(1);
+  expect(conf[0]!.chiave).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  expect(conf[0]!.ifMatch).toMatch(/^"a{63}\d"$/);
+  expect((conf[0]!.corpo as { selected_occurrence_ids: string[] }).selected_occurrence_ids).toEqual(["f0000000-0000-4000-8000-000000000000", "f0000000-0000-4000-8000-000000000001"]);
+  // la richiesta e riletta: resta da pianificare solo l'occorrenza non confermata
+  await expect(page.getByRole("table", { name: /Occorrenze della richiesta/ }).getByRole("row")).toHaveCount(2);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("pianificazione: 412 sulla conferma, «Aggiorna proposta» rilegge il digest e la seconda conferma riesce; nessuna visita prima", async ({ page }) => {
+  const api = await apriRichiestaDaPianificare(page);
+  await page.getByRole("button", { name: /^Cerca slot per il 21\/12\/2026/ }).click();
+  await expect(page.getByRole("button", { name: /^Anteprima e conferma dello slot/ })).toHaveCount(5);
+  await page.getByRole("button", { name: "Altri slot" }).click();
+  await expect(page.getByRole("button", { name: /^Anteprima e conferma dello slot/ })).toHaveCount(6);
+  await page.getByRole("button", { name: "Anteprima e conferma dello slot 1" }).click();
+  await compilaVerifica(page, "21/12/2026");
+  const prop = [...api.pian.proposte.values()][0]!;
+  const vecchio = prop.digest;
+  prop.digest = "b".repeat(64);
+  await page.getByRole("button", { name: "Conferma le visite" }).click();
+  await expect(page.getByText(/la proposta è cambiata dopo che l'hai letta/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Esito del server" })).toHaveCount(0);
+  await expect(page.getByText("Non confermata")).toBeVisible();
+  await page.getByRole("button", { name: "Aggiorna proposta" }).click();
+  await expect(page.getByText(/Proposta aggiornata: controlla gli slot e conferma di nuovo/)).toBeVisible();
+  await page.getByRole("button", { name: "Conferma le visite" }).click();
+  await expect(page.getByRole("heading", { name: "Esito del server" })).toBeVisible();
+  await expect(page.getByText(/Fatto: il server ha confermato 1 visita/).first()).toBeVisible();
+  const conf = api.chiamate.filter((c) => c.percorso.endsWith("/confirm"));
+  expect(conf.map((c) => c.ifMatch)).toEqual([`"${vecchio}"`, `"${"b".repeat(64)}"`]);
+  expect(conf[0]!.chiave).not.toBe(conf[1]!.chiave);
+});
+
+test("pianificazione: «Altre date» mostra le date alternative come indicazione, non confermabili", async ({ page }) => {
+  const api = await apriRichiestaDaPianificare(page);
+  api.pian.alternative.push({ service_date: "2026-12-22", first_start: "2026-12-22T08:00:00Z", slots_count: 4 });
+  await page.getByRole("button", { name: /^Cerca slot per il 21\/12\/2026/ }).click();
+  await page.getByRole("button", { name: "Altre date" }).click();
+  await expect(page.getByRole("heading", { name: "Date alternative" })).toBeVisible();
+  const riga = page.getByRole("table", { name: /Date vicine/ }).getByRole("row", { name: /22\/12\/2026/ });
+  await expect(riga).toContainText("09:00");
+  await expect(page.getByText(/non si confermano da qui/)).toBeVisible();
+  expect(api.chiamate.filter((c) => c.percorso.endsWith("/slot-searches") && c.metodo === "POST").map((c) => (c.corpo as { include_alternative_dates: boolean }).include_alternative_dates)).toEqual([false, true]);
+});

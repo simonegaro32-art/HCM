@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 const radice = `/api/v1/tenants/${TENANT}/sites`;
-interface Det { id: string; code: string; name: string; timezone: string; address: string | null; version: number }
+interface Det { id: string; code: string; name: string; timezone: string; address: string | null; version: number; coordinates?: { x: number; y: number; quality: string } | null }
 interface Opz { vuoto?: boolean; ruolo?: "direzione" | "amministrativo"; forza?: Record<string, () => Response | Promise<Response>> }
 
 function monta(opz: Opz = {}) {
@@ -181,4 +181,36 @@ test("modifica: 404 uniforme e rete spiegati; nessun dato in storage", async () 
   await screen.findByRole("table");
   expect(Object.keys(localStorage)).toEqual([]);
   expect(Object.keys(sessionStorage)).toEqual([]);
+});
+
+test("coordinate: partono dai dati del server; si inviano solo se cambiano, con la qualita; vuote = null; controlli locali", async () => {
+  const s = monta();
+  fireEvent.click(await screen.findByRole("button", { name: "Modifica Sede Alfa" }));
+  await screen.findByRole("heading", { name: "Sede Sede Alfa" });
+  // senza coordinate: nessun invio se non cambia nulla, avviso che la ricerca non propone orari
+  expect(screen.getByText(/Nessuna coordinata: la ricerca degli slot non potrà proporre orari/)).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Salva la sede" }) as HTMLButtonElement).disabled).toBe(true);
+  // una sola coordinata o fuori intervallo: errore e pulsante spento, nessuna chiamata
+  scrivi("Longitudine (gradi est)", "12,4964");
+  expect(screen.getByText(/Scrivi sia la longitudine sia la latitudine/).textContent).toContain("Errore");
+  expect((screen.getByRole("button", { name: "Salva la sede" }) as HTMLButtonElement).disabled).toBe(true);
+  scrivi("Latitudine (gradi nord)", "91");
+  expect(screen.getByText(/latitudine non è valida/).textContent).toContain("Errore");
+  scrivi("Latitudine (gradi nord)", "41.9028");
+  fireEvent.change(screen.getByLabelText("Qualità delle coordinate"), { target: { value: "alta" } });
+  clic("Salva la sede");
+  expect(await screen.findByText("Fatto: sede Sede Alfa (SA) aggiornata.")).toBeTruthy();
+  const p = s.chiamate.filter((c) => c.metodo === "PATCH");
+  expect(p).toHaveLength(1);
+  expect(p[0]!.corpo).toEqual({ coordinates: { x: 12.4964, y: 41.9028, quality: "alta" } });
+  // di nuovo in modifica: i valori arrivano dal server; svuotare entrambi = coordinates null
+  fireEvent.click(await screen.findByRole("button", { name: "Modifica Sede Alfa" }));
+  await screen.findByRole("heading", { name: "Sede Sede Alfa" });
+  expect((screen.getByLabelText("Longitudine (gradi est)") as HTMLInputElement).value).toBe("12.4964");
+  expect((screen.getByLabelText("Qualità delle coordinate") as HTMLSelectElement).value).toBe("alta");
+  scrivi("Longitudine (gradi est)", "");
+  scrivi("Latitudine (gradi nord)", "");
+  clic("Salva la sede");
+  await screen.findByText("Fatto: sede Sede Alfa (SA) aggiornata.");
+  expect(s.chiamate.filter((c) => c.metodo === "PATCH")[1]!.corpo).toEqual({ coordinates: null });
 });

@@ -11,6 +11,7 @@ export function Campo(props: {
   autoComplete?: string;
   aiuto?: string;
   numerico?: boolean;
+  required?: boolean;
 }) {
   const aiutoId = props.aiuto ? `${props.id}-aiuto` : undefined;
   return (
@@ -24,7 +25,7 @@ export function Campo(props: {
         {...(props.numerico ? { inputMode: "numeric" as const } : {})}
         {...(aiutoId ? { "aria-describedby": aiutoId } : {})}
         onChange={(e: ChangeEvent<HTMLInputElement>) => props.suCambio(e.target.value)}
-        required
+        required={props.required ?? true}
       />
       {props.aiuto && <p id={aiutoId} className="aiuto">{props.aiuto}</p>}
     </div>

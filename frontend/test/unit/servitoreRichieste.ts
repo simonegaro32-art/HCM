@@ -28,7 +28,25 @@ export interface OpzioniRichieste {
   /** Duplicati restituiti da duplicate-check. */
   duplicati?: { request_id: string; line_no: number; date: string }[];
   forza?: Record<string, () => Response>;
+  /** Pianificazione (W-HUB-006): esito della ricerca, numero di slot, date alternative, scoperte. */
+  pian?: OpzioniPian;
 }
+export interface OpzioniPian {
+  classe?: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE";
+  slot?: number;
+  codici?: string[];
+  alternative?: { service_date: string; first_start: string; slots_count: number }[];
+  /** Occorrenze della serie senza slot (id -> codici di scarto). */
+  /** Occorrenze che il server non accetta piu alla conferma (409 `proposta_non_valida`). */
+  violazioni?: string[];
+  /** Se presente, la conferma risponde solo dopo questa promessa (per provare lo stato «in corso»). */
+  attesaConferma?: Promise<void>;
+  scoperte?: { occurrence_id: string; result_class: string; codes: Record<string, number> }[];
+}
+export interface PropostaFinta { id: string; run_id: string; rank: number; kind: "slot" | "serie"; state: "disponibile" | "confermata" | "superata"; feasibility_result: "fattibile"; expires_at: string; digest: string; changes: CambioFinto[] }
+export interface CambioFinto { occurrence_id: string; proposed_start: string; proposed_end: string; duration_s: number; vehicle_id: string; planned_departure: string; planned_return: string; assignments: { occurrence_role_slot_id: string; operator_id: string; member_role: "conducente" | "passeggero" }[] }
+export const OP1 = "a1000000-0000-4000-8000-000000000001";
+export const VEI1 = "b1000000-0000-4000-8000-000000000001";
 
 const riga = (n: number, over: Partial<Riga> = {}): Riga => ({
   line_no: n, kind: "singola", requested_date: "2026-12-21", service_id: CAT.med, service_revision_id: "d0000000-0000-4000-8000-000000000001", service_name: "Medicazione", authorized_duration_s: 1800,
@@ -60,6 +78,24 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
   ];
   for (const r of richieste) if (r.state === "da_pianificare") genera(r);
   const ricevute = new Map<string, { impronta: string; id: string }>();
+  // pianificazione finta: ricerche, proposte e conferme (la conferma e atomica sulla selezione, If-Match = digest)
+  const corse = new Map<string, { kind: "slot" | "serie"; request_id: string; proposte: PropostaFinta[]; classe: string; codici: string[]; alternative: unknown[]; scoperte: unknown[] }>();
+  const proposte = new Map<string, PropostaFinta>();
+  const ricevuteConferma = new Map<string, { impronta: string; esito: unknown }>();
+  const confermate: { proposta: string; occorrenze: string[] }[] = [];
+  const cambio = (occ: string, giorno: string, k: number): CambioFinto => {
+    const ora = 8 + Math.floor(k / 2);
+    const inizio = `${giorno}T${String(ora).padStart(2, "0")}:${k % 2 ? "30" : "00"}:00Z`;
+    const fine = k % 2 ? `${giorno}T${String(ora + 1).padStart(2, "0")}:00:00Z` : `${giorno}T${String(ora).padStart(2, "0")}:30:00Z`;
+    return { occurrence_id: occ, proposed_start: inizio, proposed_end: fine, duration_s: 1800, vehicle_id: VEI1, planned_departure: `${giorno}T${String(ora - 1).padStart(2, "0")}:40:00Z`, planned_return: `${giorno}T${String(ora + 1).padStart(2, "0")}:10:00Z`, assignments: [{ occurrence_role_slot_id: `c1000000-0000-4000-8000-${occ.slice(-12)}`, operator_id: OP1, member_role: "conducente" }] };
+  };
+  let np = 0;
+  const nuovaProposta = (run: string, rank: number, kind: "slot" | "serie", changes: CambioFinto[]): PropostaFinta => {
+    np += 1;
+    const p: PropostaFinta = { id: `d1000000-0000-4000-8000-${String(np).padStart(12, "0")}`, run_id: run, rank, kind, state: "disponibile", feasibility_result: "fattibile", expires_at: "2026-12-14T09:15:00Z", digest: `${"0".repeat(63)}${np % 10}`, changes };
+    proposte.set(p.id, p);
+    return p;
+  };
   const chiamate: { metodo: string; percorso: string; ifMatch: string | null; chiave: string | null; corpo?: Corpo; query: string }[] = [];
   let n = 0;
 
@@ -78,6 +114,8 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
     const r = input instanceof Request ? input : new Request(input, init);
     const url = new URL(r.url);
     const percorso = url.pathname;
+    const basePian = `/api/v1/tenants/${TENANT}/sites/${sedeA.id}/planning`;
+    if (percorso.startsWith(basePian)) return pianificazione(r, url, percorso.slice(basePian.length));
     if (!percorso.startsWith(base)) {
       if (percorso.includes("/patients")) return pazienti.fetchFinto(r);
       return cataloghi.fetchFinto(r);
@@ -145,5 +183,76 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
     return problema(404, "risorsa_non_disponibile");
   });
 
-  return { fetchFinto, chiamate, richieste, ricevute };
+  async function pianificazione(r: Request, url: URL, resto: string): Promise<Response> {
+    const corpo = r.method === "POST" ? ((await r.clone().json().catch(() => undefined)) as Corpo | undefined) : undefined;
+    chiamate.push({ metodo: r.method, percorso: url.pathname, ifMatch: r.headers.get("if-match"), chiave: r.headers.get("idempotency-key"), query: url.search, ...(corpo ? { corpo } : {}) });
+    const forzata = opz.forza?.[`${r.method} ${url.pathname}`];
+    if (forzata) return forzata();
+    if (opz.senzaPermesso) return problema(403, "non_consentito");
+    const pv = opz.pian ?? {};
+    const vista = (corsa: string, pagina: PropostaFinta[], next: number | null, alt: unknown[], scoperte: unknown[]) => {
+      const c = corse.get(corsa)!;
+      return { id: corsa, kind: c.kind, request_id: c.request_id, result_class: c.classe, diagnostic_codes: c.codici, reference_at: ADESSO, proposals: pagina, next_cursor: next, alternative_dates: alt, uncovered: scoperte };
+    };
+    if (resto === "/slot-searches" && r.method === "POST") {
+      const c = corpo as { occurrence_id?: string | null; request_id?: string | null; include_alternative_dates?: boolean };
+      const ric = richieste.find((x) => x.id === c.request_id || x.occ.some((o) => o.id === c.occurrence_id));
+      if (!ric) return problema(404, "risorsa_non_disponibile");
+      const corsa = `e1000000-0000-4000-8000-${String(corse.size + 1).padStart(12, "0")}`;
+      const classe = pv.classe ?? "FEASIBLE";
+      const nessuno = classe === "DATA_UNAVAILABLE" || classe === "TIME_LIMIT_NO_SOLUTION" || classe === "SEARCH_EXHAUSTED_SUBDOMAIN";
+      const kind = c.request_id ? "serie" : "slot";
+      const lista: PropostaFinta[] = [];
+      if (!nessuno && kind === "serie") lista.push(nuovaProposta(corsa, 1, "serie", ric.occ.map((o, i) => cambio(o.id, o.intended_date, i))));
+      if (!nessuno && kind === "slot") {
+        const o = ric.occ.find((x) => x.id === c.occurrence_id)!;
+        for (let k = 0; k < (pv.slot ?? 7); k++) lista.push(nuovaProposta(corsa, k + 1, "slot", [cambio(o.id, o.intended_date, k)]));
+      }
+      corse.set(corsa, { kind, request_id: ric.id, proposte: lista, classe, codici: pv.codici ?? [], alternative: pv.alternative ?? [], scoperte: pv.scoperte ?? [] });
+      const alt = c.include_alternative_dates || nessuno ? pv.alternative ?? [] : [];
+      return json(200, vista(corsa, lista.slice(0, 5), lista.length > 5 ? 5 : null, alt, pv.scoperte ?? []));
+    }
+    const ms = /^\/slot-searches\/([^/]+)$/.exec(resto);
+    if (ms && r.method === "GET") {
+      const c = corse.get(ms[1]!);
+      if (!c) return problema(404, "risorsa_non_disponibile");
+      const da = Number(url.searchParams.get("cursor") ?? 0);
+      const dim = Number(url.searchParams.get("limit") ?? 5);
+      return json(200, vista(ms[1]!, c.proposte.slice(da, da + dim), da + dim < c.proposte.length ? da + dim : null, [], []));
+    }
+    const mp = /^\/proposals\/([^/]+)(\/confirm)?$/.exec(resto);
+    const prop = mp ? proposte.get(mp[1]!) : undefined;
+    if (!mp || !prop) return problema(404, "risorsa_non_disponibile");
+    if (r.method === "GET" && !mp[2]) return new Response(JSON.stringify(prop), { status: 200, headers: { "Content-Type": "application/json", ETag: `"${prop.digest}"` } });
+    if (r.method === "POST" && mp[2]) {
+      const chiave = r.headers.get("idempotency-key");
+      if (pv.attesaConferma) await pv.attesaConferma;
+      if (!chiave || !/^[0-9a-f-]{36}$/.test(chiave)) return problema(428, "precondizione_richiesta");
+      const m = /^"([0-9a-f]+)"$/.exec(r.headers.get("if-match") ?? "");
+      if (!m) return problema(428, "precondizione_richiesta");
+      const c = corpo as { selected_occurrence_ids: string[]; patient_verifications: { occurrence_id: string; channel: string; outcome: string; declared_at: string }[] };
+      const impronta = canonico({ c, d: m[1] });
+      const prec = ricevuteConferma.get(chiave);
+      if (prec) return prec.impronta === impronta ? new Response(JSON.stringify(prec.esito), { status: 200, headers: { "Content-Type": "application/json", "Idempotent-Replayed": "true" } }) : problema(409, "chiave_riutilizzata");
+      if (m[1] !== prop.digest) return problema(412, "versione_diversa");
+      if (prop.state === "confermata") return problema(409, "proposta_gia_confermata");
+      if (prop.state === "superata") return problema(409, "proposta_superata");
+      const sel = c.selected_occurrence_ids;
+      if (sel.some((o) => !prop.changes.some((x) => x.occurrence_id === o))) return non422("selezione_non_valida", "selected_occurrence_ids");
+      if (sel.some((o) => !c.patient_verifications.some((v) => v.occurrence_id === o))) return non422("verifica_paziente_mancante", "patient_verifications");
+      if (c.patient_verifications.some((v) => v.outcome !== "accettato")) return non422("verifica_paziente_negativa", "patient_verifications");
+      const viol = pv.violazioni;
+      if (viol) return json(409, { type: "x", title: "x", status: 409, code: "proposta_non_valida", correlation_id: "c-1", violations: viol.map((o) => ({ occurrence_id: o, code: "sovrapposizione" })), revalidated: true });
+      prop.state = "confermata";
+      confermate.push({ proposta: prop.id, occorrenze: sel });
+      const ric = richieste.find((x) => x.occ.some((o) => sel.includes(o.id)))!;
+      ric.occ = ric.occ.filter((o) => !sel.includes(o.id));
+      const esito = { proposal_id: prop.id, schedule_revision_id: "f1000000-0000-4000-8000-000000000001", revision_no: 1, revalidated: false, visits: sel.map((o, i) => ({ occurrence_id: o, visit_id: `f2000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}` })) };
+      ricevuteConferma.set(chiave, { impronta, esito });
+      return json(200, esito);
+    }
+    return problema(404, "risorsa_non_disponibile");
+  }
+
+  return { fetchFinto, chiamate, richieste, ricevute, proposte, corse, confermate };
 }

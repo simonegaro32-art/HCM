@@ -1,0 +1,85 @@
+// Testi della pianificazione: italiano semplice, senza codici tecnici. Gli errori dicono cosa e successo e cosa fare.
+import type { Problema } from "../operatori/api";
+import type { Canale, ClasseRisultato, EsitoVerifica } from "./pianApi";
+
+export const CANALI: { valore: Canale; testo: string }[] = [
+  { valore: "telefono", testo: "Telefono" },
+  { valore: "di_persona", testo: "Di persona" },
+  { valore: "altro", testo: "Altro" },
+];
+export const ESITI: { valore: EsitoVerifica; testo: string }[] = [
+  { valore: "accettato", testo: "Il paziente accetta" },
+  { valore: "rifiutato", testo: "Il paziente rifiuta" },
+  { valore: "non_raggiunto", testo: "Paziente non raggiunto" },
+];
+
+/** Motivi per cui un orario e stato scartato (i codici di scarto del server) in parole semplici. */
+const SCARTO: Record<string, string> = {
+  fuori_turno: "nessun operatore in turno in quell'orario",
+  in_pausa: "gli operatori sono in pausa",
+  rientro_oltre_turno: "il rientro finirebbe dopo la fine del turno",
+  qualifica_mancante: "manca un operatore con la qualifica richiesta",
+  veicolo_indisponibile: "nessun veicolo libero",
+  sovrapposizione: "gli operatori hanno già un altro impegno",
+  guida_mancante: "nessun operatore abilitato alla guida",
+  dati_non_disponibili: "mancano i dati del viaggio",
+};
+export const testoScarto = (codice: string) => SCARTO[codice] ?? "motivo non previsto";
+/** Elenco dei motivi con quante volte ricorrono, dal piu frequente. */
+export function motiviScarto(codici: Record<string, number>): string[] {
+  return Object.entries(codici).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([c, n]) => `${testoScarto(c)} (${n} ${n === 1 ? "orario" : "orari"})`);
+}
+
+export const NOTA_DATA_UNAVAILABLE = "Per calcolare il viaggio mancano dei dati, per esempio le coordinate della sede (si inseriscono in «Sedi») o l'indirizzo del paziente. Nessun orario è stato proposto: completa i dati e cerca di nuovo.";
+export const NOTA_TEMPO_PARZIALE = "La ricerca si è fermata dopo 5 secondi: questi sono i migliori orari trovati finora e ce ne possono essere altri. Puoi cercare di nuovo.";
+export const NOTA_TEMPO_NESSUNO = "La ricerca si è fermata dopo 5 secondi senza trovare un orario. Non vuol dire che non ce ne siano: cerca di nuovo.";
+export const NOTA_ESAURITA = "Abbiamo controllato tutti gli orari possibili nella finestra (ogni 15 minuti): nessuno è libero in quel giorno.";
+
+/** Spiegazione dell'esito di una ricerca; vuota se ci sono slot e l'esito e pieno. */
+export function spiegaEsito(classe: ClasseRisultato, conSlot: boolean): string | undefined {
+  if (classe === "DATA_UNAVAILABLE") return NOTA_DATA_UNAVAILABLE;
+  if (classe === "TIME_LIMIT_FEASIBLE") return NOTA_TEMPO_PARZIALE;
+  if (classe === "TIME_LIMIT_NO_SOLUTION") return NOTA_TEMPO_NESSUNO;
+  if (classe === "SEARCH_EXHAUSTED_SUBDOMAIN" && !conSlot) return NOTA_ESAURITA;
+  return undefined;
+}
+
+export const AVVISO_PROPOSTA = "Questa è solo una proposta: non è ancora una visita. Diventa una visita solo dopo la conferma del server.";
+export const AVVISO_ALTRE_DATE = "Le date alternative sono solo un'indicazione e non si confermano da qui: la data di una prestazione non cambia dopo la creazione della richiesta. Per spostarla serve una nuova richiesta con la nuova data.";
+export const TESTO_ATTESA = "Attendi la risposta del server: nessuna visita è stata ancora creata.";
+
+const VIOLAZIONE: Record<string, string> = { ...Object.fromEntries(Object.entries(SCARTO).map(([k, v]) => [k, `non è più possibile: ${v}`])), conflitto: "non è più possibile: la risorsa è stata presa da un'altra conferma" };
+export const testoViolazione = (codice: string) => VIOLAZIONE[codice] ?? "non è più possibile con lo stato attuale del calendario";
+
+const PER_422: Record<string, string> = {
+  verifica_paziente_mancante: "Manca la verifica col paziente per almeno una occorrenza spuntata.",
+  verifica_paziente_negativa: "Il paziente non ha accettato una delle occorrenze spuntate: toglila dalla selezione.",
+  verifica_paziente_fuori_finestra: "L'ora di una verifica è fuori dalla finestra ammessa: al massimo 72 ore fa e non nel futuro.",
+  selezione_non_valida: "La selezione non corrisponde alla proposta: aggiorna la proposta e riprova.",
+};
+
+/** Testo di un errore della ricerca o della conferma. Nessun valore ricevuto viene riportato. */
+export function testoErrorePian(p: Problema, azione: string): string {
+  if (p.stato === 403) return "Errore: il tuo accesso non consente questa operazione su questa sede.";
+  if (p.stato === 412) return "Errore: la proposta è cambiata dopo che l'hai letta. Nessuna visita è stata creata: usa «Aggiorna proposta» e controlla di nuovo.";
+  if (p.stato === 428) return "Errore: manca la versione della proposta. Usa «Aggiorna proposta» e riprova.";
+  if (p.stato === 404) return "Errore: la proposta o l'occorrenza non è più disponibile. Torna alla richiesta e cerca di nuovo.";
+  if (p.stato === 409) {
+    if (p.code === "proposta_gia_confermata") return "Errore: questa proposta è già stata confermata. Aggiorna la richiesta per vedere le visite.";
+    if (p.code === "proposta_superata") return "Errore: la proposta è superata (scaduta dopo 15 minuti, già confermata o l'occorrenza non è più da pianificare). Nessuna visita è stata creata: usa «Aggiorna proposta» o cerca di nuovo.";
+    if (p.code === "proposta_non_valida") return "Errore: il server ha ricontrollato la proposta e non è più valida. Nessuna visita è stata creata, nemmeno per le occorrenze che vanno ancora bene.";
+    if (p.code === "occorrenza_gia_confermata") return "Errore: una occorrenza è già stata confermata con un'altra proposta. Nessuna visita è stata creata: aggiorna la richiesta.";
+    if (p.code === "occorrenza_non_pianificabile") return "Errore: una occorrenza non è più da pianificare. Nessuna visita è stata creata: aggiorna la richiesta.";
+    if (p.code === "conflitto_concorrente") return "Errore: un'altra conferma sta usando le stesse risorse. Nessuna visita è stata creata: riprova tra poco.";
+    if (p.code === "chiave_riutilizzata") return "Errore: questo invio non coincide con uno precedente già registrato. Usa «Aggiorna proposta» e riprova.";
+    return "Errore: lo stato è cambiato nel frattempo. Nessuna visita è stata creata: usa «Aggiorna proposta».";
+  }
+  if (p.stato === 422) {
+    const t = p.campi.map((c) => PER_422[c.codice]).find(Boolean) ?? PER_422[p.code];
+    return t ? `Errore: ${t}` : "Errore: i dati inseriti non sono validi. Controllali e riprova.";
+  }
+  if (p.stato === 503) return `Errore: il servizio non è disponibile. ${azione} non è stato eseguito: riprova tra poco.`;
+  return `Errore: ${azione} non è riuscito. Riprova.`;
+}
+/** La proposta va riletta (412, 409 o 428): compare «Aggiorna proposta». */
+export const serveAggiornare = (p: Problema) => [409, 412, 428].includes(p.stato) || p.code === "selezione_non_valida";

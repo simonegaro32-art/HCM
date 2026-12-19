@@ -1,0 +1,201 @@
+// Anteprima e conferma di una proposta (UI-REQ-07, UI-PR-02): la proposta (lettura) e separata dalla verifica col paziente
+// (modulo) e dall'esito del server (compare solo dopo la risposta 200). Una Idempotency-Key per invio, riusata nei retry
+// dello stesso corpo; If-Match = digest della proposta; 409/412 propongono «Aggiorna proposta». Tutto o niente sulla selezione.
+import { useEffect, useId, useRef, useState } from "react";
+import { Messaggio, Selezione } from "../componenti/moduli";
+import { aOraLocale } from "./modello";
+import { creaGestoreChiave, canonico } from "./api";
+import { CampoR } from "./campi";
+import type { ContestoRichieste } from "./contesto";
+import { confermaProposta, leggiProposta, type Cambio, type EsitoConferma, type Proposta } from "./pianApi";
+import { costruisciConferma, intervallo, minutiDurata, selezioneRimasta, verificaVuota, type Bozze, type BozzaVerifica, type ErrorePerOccorrenza } from "./pianModello";
+import { AVVISO_PROPOSTA, CANALI, ESITI, serveAggiornare, testoErrorePian, TESTO_ATTESA, testoViolazione } from "./pianTesti";
+import { TESTO_RETE } from "./testi";
+
+export interface PropsConferma {
+  ctx: ContestoRichieste;
+  proposta: Proposta;
+  /** Nome leggibile di una occorrenza (data e prestazione). */
+  etichetta(occorrenzaId: string, cambio?: Cambio): string;
+  nomiOperatori: Record<string, string>;
+  suAggiornata(p: Proposta): void;
+  suConfermata(esito: EsitoConferma, p: Proposta): void;
+  suChiudi(): void;
+}
+
+const RUOLO = { conducente: "conducente", passeggero: "passeggero" } as const;
+
+export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, suAggiornata, suConfermata, suChiudi }: PropsConferma) {
+  const { client, tenantId, siteId, fuso, fallimento } = ctx;
+  const uid = useId();
+  const [p, setP] = useState<Proposta>(proposta);
+  const [selezione, setSelezione] = useState<Set<string>>(() => new Set(proposta.changes.map((c) => c.occurrence_id)));
+  const [bozze, setBozze] = useState<Bozze>({});
+  const [errOcc, setErrOcc] = useState<ErrorePerOccorrenza>({});
+  const [errore, setErrore] = useState<string | undefined>();
+  const [violazioni, setViolazioni] = useState<{ occorrenza: string; codice: string }[]>([]);
+  const [aggiornare, setAggiornare] = useState(false);
+  const [info, setInfo] = useState<string | undefined>();
+  const [invio, setInvio] = useState(false);
+  const [aggiorno, setAggiorno] = useState(false);
+  const [esito, setEsito] = useState<EsitoConferma | null>(null);
+  const [rivalutata, setRivalutata] = useState(false);
+  const chiavi = useRef(creaGestoreChiave());
+  const viva = useRef(true);
+  const titolo = useRef<HTMLHeadingElement>(null);
+  const titoloEsito = useRef<HTMLHeadingElement>(null);
+  const fallimentoRef = useRef(fallimento);
+  fallimentoRef.current = fallimento;
+  useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; }; }, []);
+  useEffect(() => { if (esito) titoloEsito.current?.focus(); }, [esito]);
+
+  const cambi = p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1));
+  const confermabile = p.state === "disponibile" && !esito;
+  const nomeOp = (id: string) => nomiOperatori[id] ?? "operatore non in elenco";
+
+  function spunta(id: string, v: boolean) {
+    setSelezione((s) => { const n = new Set(s); if (v) n.add(id); else n.delete(id); return n; });
+    setErrOcc((e) => { const { [id]: _tolto, ...resto } = e; return resto; });
+  }
+  const cambiaBozza = (id: string, parte: Partial<BozzaVerifica>) => {
+    setBozze((b) => ({ ...b, [id]: { ...(b[id] ?? verificaVuota()), ...parte } }));
+    setErrOcc((e) => { const { [id]: _tolto, ...resto } = e; return resto; });
+  };
+  function copiaPrima() {
+    const prima = cambi.find((c) => selezione.has(c.occurrence_id));
+    const v = prima ? bozze[prima.occurrence_id] : undefined;
+    if (!prima || !v) return;
+    setBozze((b) => ({ ...b, ...Object.fromEntries(cambi.filter((c) => selezione.has(c.occurrence_id)).map((c) => [c.occurrence_id, { ...v }])) }));
+    setErrOcc({});
+  }
+
+  async function aggiorna() {
+    if (aggiorno || invio) return;
+    setAggiorno(true);
+    setErrore(undefined);
+    setInfo(undefined);
+    const e = await leggiProposta(client, tenantId, siteId, p.id);
+    if (!viva.current) return;
+    setAggiorno(false);
+    if (e.tipo !== "ok") { setErrore(e.tipo === "rete" ? TESTO_RETE("L'aggiornamento della proposta") : fallimentoRef.current(e, "L'aggiornamento della proposta")); return; }
+    const nuova = e.dati;
+    chiavi.current.azzera();
+    setViolazioni([]);
+    setErrOcc({});
+    setAggiornare(false);
+    setSelezione((s) => selezioneRimasta(s, nuova.changes));
+    setP(nuova);
+    suAggiornata(nuova);
+    if (nuova.state === "confermata") setInfo("Attenzione: questa proposta risulta già confermata. Aggiorna la richiesta per vedere le visite.");
+    else if (nuova.state === "superata") setInfo("Attenzione: questa proposta è superata (scaduta o non più valida). Chiudi l'anteprima e cerca di nuovo.");
+    else setInfo(nuova.digest === p.digest ? "La proposta non è cambiata. Controlla i dati e riprova." : "Proposta aggiornata: controlla gli slot e conferma di nuovo. Nessuna visita è stata creata.");
+  }
+
+  async function conferma() {
+    if (invio || !confermabile) return;
+    const c = costruisciConferma(p.changes, selezione, bozze, fuso, Date.now());
+    if (!c.ok) {
+      setErrOcc(c.errori);
+      setErrore(c.generale ?? "Errore: controlla la verifica col paziente delle occorrenze segnate: nessuna conferma è stata inviata.");
+      setViolazioni([]);
+      return;
+    }
+    setErrOcc({});
+    setErrore(undefined);
+    setViolazioni([]);
+    setInfo(undefined);
+    // una chiave per invio: la stessa se il corpo (e la proposta) non cambiano, nuova altrimenti
+    const chiave = chiavi.current.per({ proposta: p.id, digest: p.digest, corpo: canonico(c.corpo) });
+    setInvio(true);
+    const e = await confermaProposta(client, tenantId, siteId, p.id, p.digest, c.corpo, chiave);
+    if (!viva.current) return;
+    setInvio(false);
+    if (e.tipo === "ok") {
+      chiavi.current.azzera();
+      setEsito(e.dati);
+      setRivalutata(e.dati.revalidated);
+      suConfermata(e.dati, p);
+      return;
+    }
+    if (e.tipo === "rete") {
+      setErrore("Attenzione: server non raggiungibile. Non sappiamo se la conferma è arrivata. Premi di nuovo «Conferma le visite»: non crea visite doppie. Se vuoi essere sicuro, controlla le visite della richiesta.");
+      return;
+    }
+    if (e.tipo === "scaduta") { setErrore(fallimentoRef.current(e, "La conferma")); return; }
+    setErrore(testoErrorePian(e.problema, "La conferma"));
+    setViolazioni(e.problema.violazioni ?? []);
+    setAggiornare(serveAggiornare(e.problema));
+  }
+
+  return (
+    <section className="anteprima" aria-labelledby={`${uid}-t`}>
+      <h5 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Anteprima e conferma della proposta {p.rank}</h5>
+      <div className="azioni sezione"><button type="button" onClick={suChiudi} disabled={invio}>Chiudi l'anteprima</button></div>
+
+      <h6>Proposta</h6>
+      <p className="messaggio attenzione">Attenzione: {AVVISO_PROPOSTA}</p>
+      <dl className="riepilogo">
+        <div><dt>Stato della proposta:</dt> <dd>{esito ? "Confermata dal server" : p.state === "disponibile" ? "Non confermata" : p.state === "confermata" ? "Già confermata" : "Superata"}</dd></div>
+        <div><dt>Valida fino alle:</dt> <dd>{new Intl.DateTimeFormat("it-IT", { dateStyle: "short", timeStyle: "short", timeZone: fuso }).format(new Date(p.expires_at))}</dd></div>
+      </dl>
+      <Messaggio testo={info} {...(info?.startsWith("Attenzione") ? {} : { tipo: "ok" as const })} />
+      <Messaggio testo={errore} />
+      {violazioni.length > 0 && (
+        <div>
+          <p>Occorrenze che il server non accetta più:</p>
+          <ul>{violazioni.map((v) => <li key={`${v.occorrenza}-${v.codice}`}>Occorrenza del {etichetta(v.occorrenza, p.changes.find((c) => c.occurrence_id === v.occorrenza))}: {testoViolazione(v.codice)}</li>)}</ul>
+        </div>
+      )}
+      {aggiornare && !esito && <div className="azioni sezione"><button type="button" className="primaria" disabled={aggiorno || invio} onClick={() => void aggiorna()}>{aggiorno ? "Aggiornamento in corso…" : "Aggiorna proposta"}</button></div>}
+
+      {!esito && (
+        <form className="modulo modulo-largo" onSubmit={(ev) => { ev.preventDefault(); void conferma(); }} aria-labelledby={`${uid}-f`} noValidate>
+          <h6 id={`${uid}-f`}>Occorrenze e verifica col paziente</h6>
+          <p className="aiuto">Spunta le occorrenze da confermare: la conferma vale per tutte quelle spuntate o per nessuna. Per ognuna scrivi come e quando hai sentito il paziente: serve che abbia accettato.</p>
+          {cambi.map((c, i) => {
+            const id = c.occurrence_id;
+            const sel = selezione.has(id);
+            const b = bozze[id] ?? verificaVuota();
+            const nome = etichetta(id, c);
+            const err = errOcc[id];
+            return (
+              <fieldset key={id} disabled={invio || !confermabile}>
+                <legend>Occorrenza del {nome}</legend>
+                <p>{intervallo(c, fuso)} · durata {minutiDurata(c)} min · partenza dalla sede {new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(c.planned_departure))}, rientro {new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(c.planned_return))}</p>
+                <p>Veicolo {c.vehicle_id.slice(0, 8)}. Equipaggio: {c.assignments.map((a) => `${nomeOp(a.operator_id)} (${RUOLO[a.member_role]})`).join(", ") || "nessuno"}.</p>
+                <div className="campo">
+                  <input id={`${uid}-s${i}`} type="checkbox" checked={sel} onChange={(ev) => spunta(id, ev.target.checked)} />
+                  <label htmlFor={`${uid}-s${i}`}>Conferma l'occorrenza del {nome}</label>
+                </div>
+                {sel && (
+                  <div className="filtri">
+                    <Selezione id={`${uid}-c${i}`} etichetta={`Canale della verifica, ${nome}`} valore={b.canale} suCambio={(v) => cambiaBozza(id, { canale: CANALI.find((x) => x.valore === v)?.valore ?? "" })} vuota="Scegli il canale" opzioni={CANALI.map((x) => ({ valore: x.valore, testo: x.testo }))} />
+                    <Selezione id={`${uid}-e${i}`} etichetta={`Esito della verifica, ${nome}`} valore={b.esito} suCambio={(v) => cambiaBozza(id, { esito: ESITI.find((x) => x.valore === v)?.valore ?? "" })} vuota="Scegli l'esito" opzioni={ESITI.map((x) => ({ valore: x.valore, testo: x.testo }))} />
+                    <CampoR id={`${uid}-q${i}`} etichetta={`Quando hai sentito il paziente, ${nome}`} tipo="datetime-local" valore={b.quando} suCambio={(v) => cambiaBozza(id, { quando: v })} aiuto="Ora della sede; al massimo 72 ore fa, non nel futuro." />
+                    <div className="azioni"><button type="button" onClick={() => cambiaBozza(id, { quando: aOraLocale(new Date().toISOString(), fuso) })}>Usa l'ora attuale per {nome}</button></div>
+                  </div>
+                )}
+                {err && <p className="messaggio errore">Errore: {err}</p>}
+              </fieldset>
+            );
+          })}
+          <div className="azioni sezione">
+            {cambi.length > 1 && <button type="button" disabled={invio} onClick={copiaPrima}>Copia la prima verifica sulle altre spuntate</button>}
+            <button type="submit" className="primaria" disabled={invio || !confermabile}>{invio ? "Conferma in corso…" : "Conferma le visite"}</button>
+          </div>
+          {invio && <p role="status">{TESTO_ATTESA}</p>}
+        </form>
+      )}
+
+      {esito && (
+        <section className="sezione" aria-labelledby={`${uid}-x`}>
+          <h6 id={`${uid}-x`} tabIndex={-1} ref={titoloEsito}>Esito del server</h6>
+          <Messaggio tipo="ok" testo={`Fatto: il server ha confermato ${esito.visits.length} ${esito.visits.length === 1 ? "visita" : "visite"} (revisione n. ${esito.revision_no} del calendario).`} />
+          {rivalutata && <p className="messaggio attenzione">Attenzione: nel frattempo il calendario era cambiato, quindi il server ha ricontrollato tutta la proposta prima di confermare.</p>}
+          <ul>{esito.visits.map((v) => <li key={v.visit_id}>Occorrenza del {etichetta(v.occurrence_id, p.changes.find((c) => c.occurrence_id === v.occurrence_id))}: visita creata</li>)}</ul>
+          {p.changes.length > esito.visits.length && <p>Le occorrenze non spuntate restano da pianificare.</p>}
+        </section>
+      )}
+    </section>
+  );
+}

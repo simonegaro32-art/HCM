@@ -1,0 +1,333 @@
+// Pianificazione dal dettaglio richiesta (W-HUB-006, UI-REQ-05/07): ricerca slot (5 + «Altri slot»), «Altre date», esiti
+// spiegati, serie, anteprima e conferma con verifica col paziente per occorrenza, Idempotency-Key riusata nei retry,
+// If-Match = digest, 409/412 con «Aggiorna proposta», esito del server distinto dalla proposta. Fetch finto, nessuna rete.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { creaClient } from "../../src/api/client";
+import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
+import Richieste from "../../src/pagine/Richieste";
+import { aOraLocale } from "../../src/richieste/modello";
+import { altriSlot, cercaSlot, confermaProposta } from "../../src/richieste/pianApi";
+import { costruisciConferma, erroreVerifica, selezioneRimasta, verificaVuota, type Bozze } from "../../src/richieste/pianModello";
+import { motiviScarto, serveAggiornare, spiegaEsito, testoErrorePian } from "../../src/richieste/pianTesti";
+import { problema, sedeA, TENANT } from "./servitore";
+import { creaServitoreRichieste, R2, type OpzioniRichieste } from "./servitoreRichieste";
+
+const consoleSpia = () => (["log", "info", "warn", "error", "debug"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => undefined));
+beforeEach(() => { consoleSpia(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const O1 = "f0000000-0000-4000-8000-000000000001";
+const O2 = "f0000000-0000-4000-8000-000000000002";
+const O3 = "f0000000-0000-4000-8000-000000000003";
+const ADESSO = Date.parse("2026-12-14T09:00:00Z");
+const cambio = (o: string, inizio: string) => ({ occurrence_id: o, proposed_start: inizio, proposed_end: inizio.replace("T08", "T09"), duration_s: 1800, vehicle_id: "b1000000-0000-4000-8000-000000000001", planned_departure: inizio, planned_return: inizio, assignments: [] });
+
+async function apri(opz: OpzioniRichieste = {}) {
+  const s = creaServitoreRichieste(opz);
+  const contesto: ContestoSede = { tenantId: TENANT, accountId: "22222222-2222-4222-8222-222222222222", sede: sedeA, leggiBozza: () => "", scriviBozza: () => undefined, sessioneScaduta: vi.fn(), sedeNonValida: vi.fn() };
+  render(<ProviderSede value={contesto}><Richieste client={creaClient("http://api.prova", s.fetchFinto)} suNegato={vi.fn()} /></ProviderSede>);
+  const riga = (await screen.findAllByText("Marco Verdi"))[0]!.closest("tr") as HTMLElement;
+  fireEvent.click(within(riga).getByRole("button", { name: /^Apri la richiesta/ }));
+  await screen.findByRole("heading", { name: /^Richiesta di / });
+  await screen.findByRole("table", { name: /Occorrenze della richiesta/ });
+  return s;
+}
+const clic = (n: string | RegExp) => fireEvent.click(screen.getByRole("button", { name: n }));
+const cerca = async (data = "21/12/2026") => { clic(new RegExp(`^Cerca slot per il ${data}`)); await screen.findByRole("heading", { name: /^Risultato della ricerca/ }); };
+const POST = (s: { chiamate: { metodo: string; percorso: string }[] }, fine: string) => s.chiamate.filter((c) => c.metodo === "POST" && c.percorso.endsWith(fine));
+
+describe("modello e testi", () => {
+  const bozzaOk = { canale: "telefono", esito: "accettato", quando: "2026-12-14T09:50" } as const;
+  const cambi = [cambio(O2, "2026-12-23T08:00:00Z"), cambio(O1, "2026-12-21T08:00:00Z"), cambio(O3, "2026-12-28T08:00:00Z")];
+
+  test("corpo: solo le occorrenze spuntate, in ordine di data, una verifica ciascuna con l'istante nel fuso della sede", () => {
+    const bozze: Bozze = { [O1]: { ...bozzaOk }, [O2]: { ...bozzaOk, canale: "di_persona" } };
+    const r = costruisciConferma(cambi, new Set([O2, O1]), bozze, "Europe/Rome", ADESSO);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.corpo.selected_occurrence_ids).toEqual([O1, O2]);
+    expect(r.corpo.patient_verifications.map((v) => [v.occurrence_id, v.channel, v.outcome, v.declared_at])).toEqual([
+      [O1, "telefono", "accettato", "2026-12-14T09:50:00+01:00"], [O2, "di_persona", "accettato", "2026-12-14T09:50:00+01:00"],
+    ]);
+  });
+
+  test("errori per occorrenza: manca canale, esito non accettato, futuro, oltre 72 ore; nessuna selezione", () => {
+    const bozze: Bozze = {
+      [O1]: verificaVuota(),
+      [O2]: { canale: "telefono", esito: "rifiutato", quando: "2026-12-14T09:50" },
+      [O3]: { ...bozzaOk, quando: "2026-12-14T11:00" },
+    };
+    const r = costruisciConferma(cambi, new Set([O1, O2, O3]), bozze, "Europe/Rome", ADESSO);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(Object.keys(r.errori).sort()).toEqual([O1, O2, O3]);
+    expect(r.errori[O1]).toMatch(/canale/);
+    expect(r.errori[O2]).toMatch(/non ha accettato/);
+    expect(r.errori[O3]).toMatch(/futuro/);
+    expect(erroreVerifica({ ...bozzaOk, quando: "2026-12-10T09:00" }, "Europe/Rome", ADESSO)).toMatch(/72 ore/);
+    expect(erroreVerifica({ ...bozzaOk, quando: "" }, "Europe/Rome", ADESSO)).toMatch(/data e ora/);
+    const vuota = costruisciConferma(cambi, new Set(), {}, "Europe/Rome", ADESSO);
+    expect(vuota.ok).toBe(false);
+  });
+
+  test("selezione dopo l'aggiornamento: restano solo le occorrenze ancora nella proposta", () => {
+    expect([...selezioneRimasta(new Set([O1, O2]), [cambio(O2, "2026-12-23T08:00:00Z"), cambio(O3, "2026-12-28T08:00:00Z")])]).toEqual([O2]);
+  });
+
+  test("esiti spiegati in italiano semplice e senza codici tecnici", () => {
+    expect(spiegaEsito("DATA_UNAVAILABLE", false)).toMatch(/coordinate della sede/);
+    expect(spiegaEsito("TIME_LIMIT_FEASIBLE", true)).toMatch(/5 secondi/);
+    expect(spiegaEsito("TIME_LIMIT_NO_SOLUTION", false)).toMatch(/cerca di nuovo/);
+    expect(spiegaEsito("SEARCH_EXHAUSTED_SUBDOMAIN", false)).toMatch(/nessuno è libero/);
+    expect(spiegaEsito("SEARCH_EXHAUSTED_SUBDOMAIN", true)).toBeUndefined();
+    expect(spiegaEsito("FEASIBLE", true)).toBeUndefined();
+    expect(motiviScarto({ fuori_turno: 2, sovrapposizione: 5 })).toEqual(["gli operatori hanno già un altro impegno (5 orari)", "nessun operatore in turno in quell'orario (2 orari)"]);
+  });
+
+  test("errori del server: 412/409 chiedono «Aggiorna proposta», 422 e 503 dicono cosa fare, nessun codice tecnico", () => {
+    const p = (stato: number, code: string, campi: { campo: string; codice: string }[] = []) => ({ stato, code, campi });
+    expect(testoErrorePian(p(412, "versione_diversa"), "La conferma")).toMatch(/Aggiorna proposta/);
+    expect(testoErrorePian(p(409, "proposta_superata"), "La conferma")).toMatch(/superata/);
+    expect(testoErrorePian(p(409, "conflitto_concorrente"), "La conferma")).toMatch(/Nessuna visita è stata creata/);
+    expect(testoErrorePian(p(422, "richiesta_non_valida", [{ campo: "patient_verifications", codice: "verifica_paziente_fuori_finestra" }]), "La conferma")).toMatch(/72 ore/);
+    expect(testoErrorePian(p(503, "servizio_non_disponibile"), "La conferma")).toMatch(/non è stato eseguito/);
+    expect(serveAggiornare(p(412, ""))).toBe(true);
+    expect(serveAggiornare(p(403, ""))).toBe(false);
+    for (const [st, c] of [[403, ""], [404, ""], [409, "proposta_non_valida"], [422, "x"]] as const) expect(testoErrorePian(p(st, c), "La conferma")).not.toMatch(/proposta_non_valida|verifica_paziente/);
+  });
+});
+
+describe("api", () => {
+  test("conferma: If-Match = digest tra virgolette, Idempotency-Key come data; ricerca e altri slot col contratto", async () => {
+    const s = creaServitoreRichieste();
+    const client = creaClient("http://api.prova", s.fetchFinto);
+    const r = await cercaSlot(client, TENANT, sedeA.id, { occurrenceId: O1 }, true);
+    expect(r.tipo).toBe("ok");
+    expect(POST(s, "/slot-searches")[0]).toMatchObject({});
+    expect(s.chiamate.find((c) => c.percorso.endsWith("/slot-searches"))!.corpo).toEqual({ occurrence_id: O1, include_alternative_dates: true });
+    if (r.tipo !== "ok") return;
+    const altri = await altriSlot(client, TENANT, sedeA.id, r.dati.id, r.dati.next_cursor!);
+    expect(altri.tipo === "ok" && altri.dati.proposals.length).toBe(2);
+    expect(s.chiamate.at(-1)!.query).toBe("?cursor=5&limit=5");
+    const p = r.dati.proposals[0]!;
+    const c = await confermaProposta(client, TENANT, sedeA.id, p.id, p.digest, { selected_occurrence_ids: [O1], patient_verifications: [{ occurrence_id: O1, channel: "telefono", outcome: "accettato", declared_at: "2026-12-14T09:50:00Z" }] }, "11111111-1111-4111-8111-111111111111");
+    expect(c.tipo).toBe("ok");
+    const ultima = s.chiamate.at(-1)!;
+    expect(ultima.ifMatch).toBe(`"${p.digest}"`);
+    expect(ultima.chiave).toBe("11111111-1111-4111-8111-111111111111");
+  });
+});
+
+describe("ricerca slot", () => {
+  test("«Cerca slot» mostra 5 slot, «Altri slot» ne aggiunge altri senza perdere i primi; nessuna conferma prima della scelta", async () => {
+    const s = await apri();
+    await cerca();
+    expect(POST(s, "/slot-searches")).toHaveLength(1);
+    expect(s.chiamate.find((c) => c.percorso.endsWith("/slot-searches"))!.corpo).toEqual({ occurrence_id: O1, include_alternative_dates: false });
+    expect(screen.getAllByRole("button", { name: /^Anteprima e conferma dello slot/ })).toHaveLength(5);
+    expect(screen.getByText(/Questa è solo una proposta: non è ancora una visita/)).toBeTruthy();
+    clic("Altri slot");
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /^Anteprima e conferma dello slot/ })).toHaveLength(7));
+    expect(screen.queryByRole("button", { name: "Altri slot" })).toBeNull();
+    expect(s.chiamate.some((c) => c.percorso.endsWith("/confirm"))).toBe(false);
+    expect(screen.getByText(/21\/12\/2026, 09:00–09:30/)).toBeTruthy();
+  });
+
+  test("DATA_UNAVAILABLE: spiega che mancano le coordinate, nessuno slot", async () => {
+    await apri({ pian: { classe: "DATA_UNAVAILABLE" } });
+    await cerca();
+    expect(screen.getByText(/coordinate della sede/).textContent).toContain("Attenzione");
+    expect(screen.queryByRole("button", { name: /^Anteprima/ })).toBeNull();
+    expect(screen.queryByText(/DATA_UNAVAILABLE/)).toBeNull();
+  });
+
+  test("SEARCH_EXHAUSTED_SUBDOMAIN: spiega i motivi di scarto; TIME_LIMIT: dice che si puo riprovare", async () => {
+    await apri({ pian: { classe: "SEARCH_EXHAUSTED_SUBDOMAIN", codici: ["fuori_turno", "qualifica_mancante"] } });
+    await cerca();
+    expect(screen.getByText(/nessuno è libero in quel giorno/)).toBeTruthy();
+    expect(screen.getByText(/nessun operatore in turno in quell'orario; manca un operatore con la qualifica richiesta/)).toBeTruthy();
+    cleanup();
+    await apri({ pian: { classe: "TIME_LIMIT_NO_SOLUTION" } });
+    await cerca();
+    expect(screen.getByText(/dopo 5 secondi senza trovare un orario/)).toBeTruthy();
+  });
+
+  test("«Altre date»: nuova ricerca con le date alternative, mostrate come indicazione e non confermabili", async () => {
+    const s = await apri({ pian: { alternative: [{ service_date: "2026-12-22", first_start: "2026-12-22T08:00:00Z", slots_count: 4 }] } });
+    await cerca();
+    clic("Altre date");
+    await screen.findByRole("heading", { name: "Date alternative" });
+    expect(s.chiamate.filter((c) => c.percorso.endsWith("/slot-searches") && c.metodo === "POST").map((c) => c.corpo)).toEqual([
+      { occurrence_id: O1, include_alternative_dates: false }, { occurrence_id: O1, include_alternative_dates: true },
+    ]);
+    const riga = within(screen.getByRole("table", { name: /Date vicine/ })).getByText("22/12/2026").closest("tr") as HTMLElement;
+    expect(within(riga).getByText("09:00")).toBeTruthy();
+    expect(within(riga).getByText("4")).toBeTruthy();
+    expect(screen.getByText(/non si confermano da qui/)).toBeTruthy();
+  });
+
+  test("«Proponi per la serie»: una proposta con tutte le occorrenze e quelle senza slot con i motivi", async () => {
+    const s = await apri({ pian: { scoperte: [{ occurrence_id: O3, result_class: "SEARCH_EXHAUSTED_SUBDOMAIN", codes: { sovrapposizione: 3, fuori_turno: 1 } }] } });
+    clic("Proponi per la serie");
+    await screen.findByRole("heading", { name: /^Risultato della ricerca per tutta la serie/ });
+    expect(s.chiamate.find((c) => c.percorso.endsWith("/slot-searches"))!.corpo).toEqual({ request_id: R2, include_alternative_dates: false });
+    expect(screen.getByText("Proposta per la serie: 3 occorrenze")).toBeTruthy();
+    expect(screen.getByText(/gli operatori hanno già un altro impegno \(3 orari\); nessun operatore in turno/)).toBeTruthy();
+  });
+
+  test("errori: 403 e rete spiegati, nessun dato in console o storage", async () => {
+    await apri({ forza: {} });
+    cleanup();
+    await apri({ senzaPermesso: false, forza: { [`POST /api/v1/tenants/${TENANT}/sites/${sedeA.id}/planning/slot-searches`]: () => problema(403, "non_consentito") } });
+    clic(/^Cerca slot per il 21\/12\/2026/);
+    expect((await screen.findByText(/non consente questa operazione/)).textContent).toContain("Errore");
+    cleanup();
+    await apri({ forza: { [`POST /api/v1/tenants/${TENANT}/sites/${sedeA.id}/planning/slot-searches`]: () => { throw new TypeError("rete"); } } });
+    clic(/^Cerca slot per il 21\/12\/2026/);
+    expect((await screen.findByText(/server non raggiungibile/)).textContent).toContain("Attenzione");
+    expect(localStorage.length + sessionStorage.length).toBe(0);
+  });
+});
+
+describe("anteprima e conferma", () => {
+  const unOraFa = () => aOraLocale(new Date(Date.now() - 3600_000).toISOString(), "Europe/Rome");
+  const compila = (nome: string, quando = unOraFa()) => {
+    fireEvent.change(screen.getByLabelText(new RegExp(`^Canale della verifica, ${nome}`)), { target: { value: "telefono" } });
+    fireEvent.change(screen.getByLabelText(new RegExp(`^Esito della verifica, ${nome}`)), { target: { value: "accettato" } });
+    fireEvent.change(screen.getByLabelText(new RegExp(`^Quando hai sentito il paziente, ${nome}`)), { target: { value: quando } });
+  };
+  async function anteprimaSerie(opz: OpzioniRichieste = {}) {
+    const s = await apri(opz);
+    clic("Proponi per la serie");
+    await screen.findByRole("heading", { name: /^Risultato della ricerca per tutta la serie/ });
+    clic("Anteprima e conferma della serie");
+    await screen.findByRole("heading", { name: /^Anteprima e conferma della proposta/ });
+    return s;
+  }
+
+  test("conferma parziale: 2 su 3 spuntate, verifica per ciascuna, esito del server solo dopo la risposta", async () => {
+    let rilascia: () => void = () => undefined;
+    const attesa = new Promise<void>((r) => { rilascia = r; });
+    const s = await anteprimaSerie({ pian: { attesaConferma: attesa } });
+    // prima della risposta: proposta non confermata, nessun esito
+    expect(screen.getByText("Non confermata")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/^Conferma l'occorrenza del 28\/12\/2026/));
+    expect(screen.queryByLabelText(/^Canale della verifica, 28\/12\/2026/)).toBeNull();
+    compila("21/12/2026");
+    compila("23/12/2026");
+    clic("Conferma le visite");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Conferma in corso…" })).toBeTruthy());
+    expect((screen.getByRole("button", { name: "Conferma in corso…" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("heading", { name: "Esito del server" })).toBeNull();
+    expect(screen.queryByText(/Fatto: il server ha confermato/)).toBeNull();
+    rilascia();
+    expect((await screen.findAllByText(/Fatto: il server ha confermato 2 visite/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { name: "Esito del server" })).toBeTruthy();
+    expect(screen.getByText("Confermata dal server")).toBeTruthy();
+    expect(screen.getByText(/Le occorrenze non spuntate restano da pianificare/)).toBeTruthy();
+    const c = s.chiamate.find((x) => x.percorso.endsWith("/confirm"))!;
+    expect(c.chiave).toMatch(UUID);
+    expect(c.ifMatch).toMatch(/^"[0-9a-f]{64}"$/);
+    expect((c.corpo as { selected_occurrence_ids: string[] }).selected_occurrence_ids).toEqual([O1, O2]);
+    expect((c.corpo as { patient_verifications: unknown[] }).patient_verifications).toHaveLength(2);
+    expect(s.confermate).toEqual([{ proposta: expect.any(String), occorrenze: [O1, O2] }]);
+  });
+
+  test("verifica mancante o non accettata: errore per occorrenza, nessuna chiamata di conferma", async () => {
+    const s = await anteprimaSerie();
+    compila("21/12/2026");
+    fireEvent.change(screen.getByLabelText(/^Canale della verifica, 23\/12\/2026/), { target: { value: "altro" } });
+    fireEvent.change(screen.getByLabelText(/^Esito della verifica, 23\/12\/2026/), { target: { value: "non_raggiunto" } });
+    clic("Conferma le visite");
+    expect(await screen.findByText(/non ha accettato questa data/)).toBeTruthy();
+    expect(screen.getAllByText(/Scegli il canale/).length).toBeGreaterThan(0);
+    expect(s.chiamate.some((c) => c.percorso.endsWith("/confirm"))).toBe(false);
+  });
+
+  test("rete: il retry riusa la stessa Idempotency-Key e non dichiara nulla; con un corpo diverso la chiave cambia", async () => {
+    let n = 0;
+    const url = `POST /api/v1/tenants/${TENANT}/sites/${sedeA.id}/planning/proposals/`;
+    const s = await apri({ forza: new Proxy({}, { get: (_t, k: string) => (k.startsWith(url) && k.endsWith("/confirm") && n++ === 0 ? () => { throw new TypeError("rete"); } : undefined) }) as never });
+    await cerca();
+    clic("Anteprima e conferma dello slot 1");
+    await screen.findByRole("heading", { name: /^Anteprima e conferma/ });
+    compila("21/12/2026");
+    clic("Conferma le visite");
+    expect((await screen.findByText(/Non sappiamo se la conferma è arrivata/)).textContent).toContain("Attenzione");
+    expect(screen.queryByRole("heading", { name: "Esito del server" })).toBeNull();
+    clic("Conferma le visite");
+    await screen.findByRole("heading", { name: "Esito del server" });
+    const chiavi = s.chiamate.filter((c) => c.percorso.endsWith("/confirm")).map((c) => c.chiave);
+    expect(chiavi).toHaveLength(2);
+    expect(chiavi[0]).toBe(chiavi[1]);
+    expect(chiavi[0]).toMatch(UUID);
+  });
+
+  test("412: «Aggiorna proposta» rilegge, la chiave cambia, la selezione resta e la conferma riesce", async () => {
+    const s = await anteprimaSerie();
+    compila("21/12/2026");
+    compila("23/12/2026");
+    compila("28/12/2026");
+    // la proposta cambia sul server dopo la lettura: il digest dell'If-Match non coincide piu
+    const prop = [...s.proposte.values()][0]!;
+    const vecchio = prop.digest;
+    prop.digest = "f".repeat(64);
+    clic("Conferma le visite");
+    expect((await screen.findByText(/la proposta è cambiata dopo che l'hai letta/)).textContent).toContain("Errore");
+    expect(screen.queryByRole("heading", { name: "Esito del server" })).toBeNull();
+    expect(screen.getByText("Non confermata")).toBeTruthy();
+    clic("Aggiorna proposta");
+    await screen.findByText(/Proposta aggiornata: controlla gli slot e conferma di nuovo/);
+    expect(screen.queryByRole("button", { name: "Aggiorna proposta" })).toBeNull();
+    expect((screen.getByLabelText(/^Conferma l'occorrenza del 21\/12\/2026/) as HTMLInputElement).checked).toBe(true);
+    clic("Conferma le visite");
+    await screen.findByRole("heading", { name: "Esito del server" });
+    const conf = s.chiamate.filter((c) => c.percorso.endsWith("/confirm"));
+    expect(conf.map((c) => c.ifMatch)).toEqual([`"${vecchio}"`, `"${"f".repeat(64)}"`]);
+    expect(conf[0]!.chiave).not.toBe(conf[1]!.chiave);
+  });
+
+  test("409 proposta_non_valida: le occorrenze rifiutate dal server sono elencate e la proposta resta non confermata", async () => {
+    await anteprimaSerie({ pian: { violazioni: [O2] } });
+    compila("21/12/2026");
+    compila("23/12/2026");
+    compila("28/12/2026");
+    clic("Conferma le visite");
+    expect((await screen.findByText(/non è più valida. Nessuna visita è stata creata, nemmeno per le occorrenze che vanno ancora bene/)).textContent).toContain("Errore");
+    expect(screen.getByText(/Occorrenza del 23\/12\/2026 \(prestazione 1\): non è più possibile: gli operatori hanno già un altro impegno/)).toBeTruthy();
+    expect(screen.getByText("Non confermata")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Esito del server" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Aggiorna proposta" })).toBeTruthy();
+  });
+
+  test("409 gia confermata e proposta superata dopo l'aggiornamento: la conferma resta spenta", async () => {
+    const s = await anteprimaSerie();
+    compila("21/12/2026");
+    compila("23/12/2026");
+    compila("28/12/2026");
+    const prop = [...s.proposte.values()][0]!;
+    prop.state = "superata";
+    clic("Conferma le visite");
+    expect((await screen.findByText(/la proposta è superata/)).textContent).toContain("Errore");
+    clic("Aggiorna proposta");
+    await screen.findByText(/questa proposta è superata/);
+    expect((screen.getByRole("button", { name: "Conferma le visite" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("slot singolo: conferma di una occorrenza, la richiesta e riletta e il messaggio resta", async () => {
+    const s = await apri();
+    await cerca();
+    clic("Anteprima e conferma dello slot 2");
+    await screen.findByRole("heading", { name: /^Anteprima e conferma della proposta 2/ });
+    compila("21/12/2026");
+    fireEvent.click(screen.getByRole("button", { name: "Usa l'ora attuale per 21/12/2026 (prestazione 1)" }));
+    expect((screen.getByLabelText(/^Quando hai sentito il paziente, 21\/12\/2026/) as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+        clic("Conferma le visite");
+    expect((await screen.findAllByText(/Fatto: il server ha confermato 1 visita/)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(within(screen.getByRole("table", { name: /Occorrenze della richiesta/ })).getAllByRole("row")).toHaveLength(3));
+    expect(s.confermate).toHaveLength(1);
+    expect(POST(s, "/confirm")).toHaveLength(1);
+  });
+});

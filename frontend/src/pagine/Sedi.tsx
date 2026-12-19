@@ -21,14 +21,37 @@ const PER_CAMPO: Record<string, string> = {
   name: "Il nome non è valido: da 1 a 120 caratteri.",
   timezone: "Il fuso orario non è valido. Usa un nome come Europe/Rome.",
   address: "L'indirizzo non è valido: da 1 a 200 caratteri, oppure vuoto.",
+  coordinates: "Le coordinate non sono valide: longitudine da -180 a 180, latitudine da -90 a 90.",
+  x: "La longitudine non è valida: da -180 a 180 gradi.",
+  y: "La latitudine non è valida: da -90 a 90 gradi.",
 };
+const AIUTO_COORD = "Gradi decimali, per esempio longitudine 12,4964 e latitudine 41,9028. Servono alla ricerca degli slot per calcolare i viaggi: senza le coordinate della sede la ricerca non propone orari. Lascia vuoti entrambi i campi per toglierle.";
+const QUALITA: { valore: "manuale" | "alta" | "media" | "bassa"; testo: string }[] = [
+  { valore: "manuale", testo: "Inserite a mano" },
+  { valore: "alta", testo: "Precisione alta" },
+  { valore: "media", testo: "Precisione media" },
+  { valore: "bassa", testo: "Precisione bassa" },
+];
+type Qualita = (typeof QUALITA)[number]["valore"];
+
+/** Coordinate scritte nel modulo -> corpo del PATCH. `vuote` = entrambe vuote (si tolgono); errore = testo per l'utente. */
+export function leggiCoordinate(x: string, y: string, qualita: Qualita): { tipo: "vuote" } | { tipo: "ok"; x: number; y: number; quality: Qualita } | { tipo: "errore"; testo: string } {
+  const num = (t: string) => (/^-?\d+([.,]\d+)?$/.test(t.trim()) ? Number(t.trim().replace(",", ".")) : null);
+  if (!x.trim() && !y.trim()) return { tipo: "vuote" };
+  if (!x.trim() || !y.trim()) return { tipo: "errore", testo: "Scrivi sia la longitudine sia la latitudine, oppure lascia vuoti entrambi i campi." };
+  const nx = num(x);
+  const ny = num(y);
+  if (nx === null || nx < -180 || nx > 180) return { tipo: "errore", testo: PER_CAMPO["x"]! };
+  if (ny === null || ny < -90 || ny > 90) return { tipo: "errore", testo: PER_CAMPO["y"]! };
+  return { tipo: "ok", x: nx, y: ny, quality: qualita };
+}
 
 function testoSede(p: Problema, azione: string): string {
   if (p.stato === 403) return "Errore: il tuo accesso non consente di creare o modificare sedi. Se ti serve, chiedilo alla Direzione.";
   if (p.stato === 409 && p.code === "codice_sede_esistente") return "Errore: esiste già una sede con questo codice (anche con maiuscole diverse). Scegli un altro codice.";
   if (p.stato === 412 || p.stato === 428) return "Errore: la sede è stata modificata da un'altra persona. Abbiamo ricaricato i dati: controlla e riprova.";
   if (p.stato === 404) return "Errore: la sede non è più disponibile per il tuo accesso. Torna all'elenco.";
-  if (p.stato === 422) return `Errore: ${p.campi.map((c) => PER_CAMPO[c.campo]).find(Boolean) ?? "i dati inseriti non sono validi. Controllali e riprova."}`;
+  if (p.stato === 422) return `Errore: ${p.campi.map((c) => PER_CAMPO[c.campo] ?? PER_CAMPO[c.campo.split(".").at(-1) ?? ""]).find(Boolean) ?? "i dati inseriti non sono validi. Controllali e riprova."}`;
   return testoProblema(p, azione);
 }
 
@@ -174,6 +197,9 @@ function Modifica({ client, tenantId, id, fallimento, suTorna, suSalvata }: { cl
   const [nome, setNome] = useState("");
   const [fuso, setFuso] = useState("");
   const [indirizzo, setIndirizzo] = useState("");
+  const [cx, setCx] = useState("");
+  const [cy, setCy] = useState("");
+  const [cq, setCq] = useState<Qualita>("manuale");
   const [conferma, setConferma] = useState(false);
   const [invio, setInvio] = useState(false);
   const [esito, setEsito] = useState<string | undefined>();
@@ -195,6 +221,9 @@ function Modifica({ client, tenantId, id, fallimento, suTorna, suSalvata }: { cl
           setNome(e.dati.name);
           setFuso(e.dati.timezone);
           setIndirizzo(e.dati.address ?? "");
+          setCx(e.dati.coordinates ? String(e.dati.coordinates.x) : "");
+          setCy(e.dati.coordinates ? String(e.dati.coordinates.y) : "");
+          setCq(e.dati.coordinates?.quality ?? "manuale");
           setConferma(false);
         } else setSede({ errore: e.tipo === "rete" ? TESTO_RETE("Il caricamento della sede") : fallimentoRef.current(e, "Il caricamento della sede") });
       },
@@ -208,7 +237,12 @@ function Modifica({ client, tenantId, id, fallimento, suTorna, suSalvata }: { cl
   if (sede === "carico") return <p role="status">Caricamento della sede…</p>;
   if ("errore" in sede) return (<><Messaggio testo={sede.errore} /><button type="button" onClick={suTorna}>Torna all'elenco</button></>);
 
+  const coord = leggiCoordinate(cx, cy, cq);
+  const prima = sede.coordinates ?? null;
+  const coordCambiate = coord.tipo === "vuote" ? prima !== null : coord.tipo === "ok" && (!prima || prima.x !== coord.x || prima.y !== coord.y || prima.quality !== coord.quality);
   const corpo = {
+    ...(coord.tipo === "ok" && coordCambiate ? { coordinates: { x: coord.x, y: coord.y, quality: coord.quality } } : {}),
+    ...(coord.tipo === "vuote" && coordCambiate ? { coordinates: null } : {}),
     ...(nome.trim() !== sede.name ? { name: nome.trim() } : {}),
     ...(fuso.trim() !== sede.timezone ? { timezone: fuso.trim() } : {}),
     ...(indirizzo.trim() !== (sede.address ?? "") ? { address: indirizzo.trim() || null } : {}),
@@ -243,13 +277,27 @@ function Modifica({ client, tenantId, id, fallimento, suTorna, suSalvata }: { cl
         <input id={`${uid}-indirizzo`} type="text" maxLength={200} value={indirizzo} autoComplete="off" onChange={(ev) => { setIndirizzo(ev.target.value); setConferma(false); }} />
         <p className="aiuto">Se lo svuoti, l'indirizzo viene tolto.</p>
       </div>
+      <fieldset>
+        <legend>Coordinate della sede (facoltative)</legend>
+        <p className="aiuto">{AIUTO_COORD}</p>
+        <Campo id={`${uid}-cx`} etichetta="Longitudine (gradi est)" valore={cx} suCambio={(v) => { setCx(v); setConferma(false); }} required={false} />
+        <Campo id={`${uid}-cy`} etichetta="Latitudine (gradi nord)" valore={cy} suCambio={(v) => { setCy(v); setConferma(false); }} required={false} />
+        <div className="campo">
+          <label htmlFor={`${uid}-cq`}>Qualità delle coordinate</label>
+          <select id={`${uid}-cq`} value={cq} onChange={(ev) => { setCq(QUALITA.find((q) => q.valore === ev.target.value)?.valore ?? "manuale"); setConferma(false); }}>
+            {QUALITA.map((q) => <option key={q.valore} value={q.valore}>{q.testo}</option>)}
+          </select>
+        </div>
+        {coord.tipo === "errore" && <p className="messaggio errore">Errore: {coord.testo}</p>}
+        {coord.tipo === "vuote" && <p className="aiuto">{prima ? "Le coordinate verranno tolte: la ricerca degli slot non potrà proporre orari." : "Nessuna coordinata: la ricerca degli slot non potrà proporre orari."}</p>}
+      </fieldset>
       {conferma && (
         <p className="messaggio attenzione" role="alert">
           Attenzione: cambiando il fuso orario cambia l'ora con cui questa sede vede turni, richieste e trasferimenti; gli istanti già registrati non cambiano. Conferma per procedere.
         </p>
       )}
       <div className="azioni">
-        <button type="submit" className="primaria" disabled={invio || !modificato || !nome.trim() || !fuso.trim()}>
+        <button type="submit" className="primaria" disabled={invio || !modificato || !nome.trim() || !fuso.trim() || coord.tipo === "errore"}>
           {invio ? "Salvataggio in corso…" : conferma ? "Conferma il cambio di fuso" : cambiaFuso ? "Controlla il cambio di fuso" : "Salva la sede"}
         </button>
         {conferma && <button type="button" onClick={() => setConferma(false)}>Annulla</button>}
