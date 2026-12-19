@@ -28,7 +28,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | 2 | W-HUB-033 Origine amministrativa | IMPLEMENTED (backend) | PASS (ci-ok PR #140) |
 | 2 | W-HUB-025 Avviso duplicati e Idempotency-Key | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140) |
 | 2 | W-HUB-026 Disponibilità paziente | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); verifica col paziente nell'ondata 3 |
-| 3 | W-HUB-006, W-HUB-028, W-HUB-027, W-LIF-002, W-HUB-011, W-VIS-003, W-LIF-001 | NOT_STARTED | NOT_RUN |
+| 3 | W-HUB-006, W-HUB-028, W-HUB-027, W-LIF-002, W-HUB-011, W-VIS-003, W-LIF-001 | IMPLEMENTED (PR #143, #144, #145 backend; PR3 hub; DEC-94…99) | PASS backend (ci-ok PR #145); hub in attesa di ci-ok; alert di VIS-003 all'ondata 4, «completare» di LIF-001 in M08 |
 | 4 | W-VIS-001, W-VIS-002, W-LIF-003, W-LIF-004, W-LIF-005 | NOT_STARTED | NOT_RUN |
 | 5 | W-HUB-009, W-HUB-003, W-REQ-009, W-HUB-005, W-HUB-030 | NOT_STARTED | NOT_RUN |
 | 6 | W-HUB-008, W-HUB-007, W-HUB-024, W-HUB-032 | NOT_STARTED | NOT_RUN |
