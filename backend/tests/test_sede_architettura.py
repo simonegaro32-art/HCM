@@ -71,6 +71,14 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/template",  # GET
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/{import_id}",  # GET
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/{import_id}/confirm",  # POST
+    # M06 onda 3 PR2: pianificazione, conferma, calendario visite
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches/{search_id}",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}/confirm",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}",
 )
 
 
@@ -204,6 +212,13 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/shift-imports/template", "GET"),
         (f"{base}/shift-imports/{{import_id}}", "GET"),
         (f"{base}/shift-imports/{{import_id}}/confirm", "POST"),
+        (f"{base}/planning/slot-searches", "POST"),
+        (f"{base}/planning/slot-searches/{{search_id}}", "GET"),
+        (f"{base}/planning/proposals", "GET"),
+        (f"{base}/planning/proposals/{{proposal_id}}", "GET"),
+        (f"{base}/planning/proposals/{{proposal_id}}/confirm", "POST"),
+        (f"{base}/visits", "GET"),
+        (f"{base}/visits/{{visit_id}}", "GET"),
     }
     assert difetti(app) == []
 
