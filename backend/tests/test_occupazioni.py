@@ -7,9 +7,12 @@ riga attiva), fermo del veicolo e veicolo non attivo o d'altra sede rifiutati, s
 di errore restano le occupazioni originali), occupazione gia sostituita da un altro rifiutata, operatore in
 una sede non operativa rifiutato. Dati sintetici."""
 
+# ruff: noqa: E501 (righe lunghe di SQL e commenti nei test)
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import secrets
 import threading
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Sequence
@@ -18,8 +21,9 @@ from typing import Any
 
 import psycopg
 import pytest
+from sqlalchemy import text
 
-from hcm_backend import contesto, db, migrate
+from hcm_backend import ambito, contesto, db, migrate
 from hcm_backend.assegnazione_veicoli import Uso, VeicoloCandidato, proponi
 from hcm_backend.occupazioni import (
     NonConfermabile,
@@ -27,8 +31,8 @@ from hcm_backend.occupazioni import (
     OccupazioneNonAttiva,
     RisorsaNonValida,
     Sostituita,
-    conferma,
 )
+from hcm_backend.occupazioni import conferma as conferma_reale
 from tests.account_ambiente import Azienda, azienda_nuova, inserisci
 from tests.operatori_ambiente import inserisci_operatore, svuota_operatori_di_prova
 from tests.veicoli_ambiente import inserisci_veicolo, svuota_veicoli_di_prova
@@ -55,6 +59,101 @@ def _pulito(schema: str) -> Iterator[None]:
     yield
     svuota_veicoli_di_prova(schema)
     svuota_operatori_di_prova(schema)
+
+
+async def conferma(
+    conn: Any,
+    tenant: uuid.UUID,
+    attore: uuid.UUID,
+    nuove: Sequence[NuovaOccupazione],
+    sostituisce: Sequence[Sostituita] = (),
+) -> list[uuid.UUID]:
+    """Dopo 0048 ogni occupazione cita una revisione e un blocco: come fara la conferma delle visite, prende PRIMA i
+    lock di ambito (stesso helper di `occupazioni.conferma`, rientranti), poi crea revisione e blocchi nella stessa
+    transazione e passa il tutto al servizio. Le asserzioni delle prove non cambiano."""
+    await ambito.blocca_intervalli(conn, tenant, [(n.sede, n.inizio, n.fine) for n in nuove])
+    if not nuove:
+        return await conferma_reale(conn, tenant, attore, nuove, sostituisce)
+    inizio, fine = min(n.inizio for n in nuove), max(n.fine for n in nuove)
+    veicoli = list(dict.fromkeys(n.id_risorsa for n in nuove if n.risorsa == "veicolo"))
+    operatori = list(dict.fromkeys(n.id_risorsa for n in nuove if n.risorsa == "operatore"))
+    sede_rev = nuove[0].sede
+    if veicoli:  # la revisione sta nella sede REALE del primo mezzo (un mezzo d'altra sede fallisce poi sulla FK del servizio)
+        sede_rev = (
+            await conn.execute(
+                text("SELECT site_id FROM vehicle WHERE tenant_id = :t AND id = :v"),
+                {"t": tenant, "v": veicoli[0]},
+            )
+        ).scalar_one()
+    rev = (
+        await conn.execute(
+            text(
+                "INSERT INTO schedule_revision (tenant_id, site_id, cause, approved_by) "
+                "VALUES (:t, :s, 'conferma', :a) RETURNING id"
+            ),
+            {"t": tenant, "s": sede_rev, "a": attore},
+        )
+    ).scalar_one()
+    blocchi: dict[uuid.UUID, uuid.UUID] = {}
+    if not veicoli:
+        veicoli = [
+            (
+                await conn.execute(
+                    text(
+                        "INSERT INTO vehicle (tenant_id, site_id, code, plate_normalized) "
+                        "VALUES (:t, :s, :c, :p) RETURNING id"
+                    ),
+                    {
+                        "t": tenant,
+                        "s": sede_rev,
+                        "c": "ZB" + secrets.token_hex(3).upper(),
+                        "p": "ZP" + secrets.token_hex(4).upper(),
+                    },
+                )
+            ).scalar_one()
+        ]
+    for v in veicoli:
+        # il blocco sta nella sede REALE del mezzo: un mezzo d'altra sede fallisce poi sulla FK del servizio
+        sede_v = (
+            await conn.execute(
+                text("SELECT site_id FROM vehicle WHERE tenant_id = :t AND id = :v"), {"t": tenant, "v": v}
+            )
+        ).scalar_one()
+        blocchi[v] = (
+            await conn.execute(
+                text(
+                    "INSERT INTO route_block (tenant_id, site_id, schedule_revision_id, vehicle_id, planned_departure, "
+                    "planned_return, start_anchor_kind, end_anchor_kind) "
+                    "SELECT :t, :s, id, :v, :da, :a, 'sede', 'sede' FROM schedule_revision "
+                    "WHERE tenant_id = :t AND id = :r RETURNING id"
+                ),
+                {"t": tenant, "s": sede_v, "r": rev, "v": v, "da": inizio, "a": fine},
+            )
+        ).scalar_one()
+    primo = blocchi[veicoli[0]]
+    sede_primo = (
+        await conn.execute(
+            text("SELECT site_id FROM route_block WHERE tenant_id = :t AND id = :b"),
+            {"t": tenant, "b": primo},
+        )
+    ).scalar_one()
+    for i, o in enumerate(operatori):
+        await conn.execute(
+            text(
+                "INSERT INTO route_block_member (tenant_id, site_id, route_block_id, operator_id, member_role) "
+                "VALUES (:t, :s, :b, :o, :r)"
+            ),
+            {"t": tenant, "s": sede_primo, "b": primo, "o": o, "r": "conducente" if i == 0 else "passeggero"},
+        )
+    pronte = [
+        dataclasses.replace(
+            n,
+            source_schedule_revision_id=rev,
+            route_block_id=primo if n.risorsa == "operatore" else blocchi[n.id_risorsa],
+        )
+        for n in nuove
+    ]
+    return await conferma_reale(conn, tenant, attore, pronte, sostituisce)
 
 
 def _base(dsn: str) -> tuple[Azienda, uuid.UUID]:
@@ -362,3 +461,23 @@ def test_insert_diretto_su_veicolo_in_fermo_rifiutato_dal_database(schema: str, 
                 (az.id, az.s1, v1, h(5), h(6), attore),
             )
         assert e.value.diag.constraint_name == "vehicle_commitment_disponibile"
+
+
+def test_origine_e_blocco_obbligatori_nelle_nuove_occupazioni(schema: str, app_dsn: str) -> None:
+    """0048: il servizio scrive `source_schedule_revision_id` e `route_block_id`; senza, il database rifiuta (errore
+    di database che si propaga, non un esito di dominio). Con entrambi (via il wrapper di questo modulo) passa."""
+    az, attore = _base(schema)
+    v1 = inserisci_veicolo(schema, az.id, az.s1, "MZ30", "ZZ300AA")
+
+    async def senza_origine(conn: Any) -> list[uuid.UUID]:
+        return await conferma_reale(conn, az.id, attore, [mezzo(v1, az.s1, 0, 1)])
+
+    with pytest.raises(Exception, match="origine_obbligatoria"):
+        esegui(app_dsn, az.id, senza_origine)
+    assert attive(schema, az, "vehicle_commitment") == []
+    assert len(confermati(app_dsn, az, attore, [mezzo(v1, az.s1, 0, 1)])) == 1  # controllo positivo
+    with psycopg.connect(schema) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(az.id),))
+        assert c.execute(
+            "SELECT source_schedule_revision_id IS NOT NULL, route_block_id IS NOT NULL FROM vehicle_commitment"
+        ).fetchone() == (True, True)

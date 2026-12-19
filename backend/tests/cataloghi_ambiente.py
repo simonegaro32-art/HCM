@@ -14,6 +14,8 @@ from typing import Any
 
 import psycopg
 
+from tests.pianificazione_ambiente import svuota_pianificazione_di_prova
+
 PERMESSO_CATALOGHI = "configurazione.cataloghi"
 SOLA_AGGIUNTA = (
     "service_revision",
@@ -30,6 +32,7 @@ ORDINE_CANCELLAZIONE = (
 
 
 def svuota_cataloghi_di_prova(owner_dsn: str) -> None:
+    svuota_pianificazione_di_prova(owner_dsn)  # 0047: le tabelle di pianificazione citano queste
     with psycopg.connect(owner_dsn) as conn:
         if not conn.execute("SELECT to_regclass('catalog_event')").fetchone()[0]:  # type: ignore[index]
             return

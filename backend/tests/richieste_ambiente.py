@@ -14,6 +14,8 @@ from typing import Any
 
 import psycopg
 
+from tests.pianificazione_ambiente import svuota_pianificazione_di_prova
+
 PERMESSO_RICHIESTE = "operativo.richieste.creare"
 TABELLE_IN_ORDINE = (
     "request_command_receipt",
@@ -30,6 +32,7 @@ TABELLE_IN_ORDINE = (
 
 
 def svuota_richieste_di_prova(owner_dsn: str) -> None:
+    svuota_pianificazione_di_prova(owner_dsn)  # 0047: le tabelle di pianificazione citano queste
     with psycopg.connect(owner_dsn) as conn:
         if not conn.execute("SELECT to_regclass('request_event')").fetchone()[0]:  # type: ignore[index]
             return
