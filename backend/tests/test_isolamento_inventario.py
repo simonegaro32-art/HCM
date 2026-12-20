@@ -96,6 +96,10 @@ ATTESE = {
     "proposal_change_assignment",
     "proposal_scope",
     "proposal_acceptance",
+    "visit_feasibility_current",  # W-VIS-001 (0049)
+    "operational_conflict",
+    "occurrence_review_outcome",
+    "planning_review_request",
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",

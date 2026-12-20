@@ -20,6 +20,10 @@ from typing import Any
 import psycopg
 
 TABELLE_IN_ORDINE = (
+    "occurrence_review_outcome",
+    "operational_conflict",
+    "visit_feasibility_current",
+    "planning_review_request",
     "proposal_acceptance",
     "operator_commitment",
     "vehicle_commitment",
@@ -47,17 +51,19 @@ def svuota_pianificazione_di_prova(owner_dsn: str) -> None:
     with psycopg.connect(owner_dsn) as conn:
         if not conn.execute("SELECT to_regclass('schedule_revision')").fetchone()[0]:  # type: ignore[index]
             return
-        for tabella in TABELLE_IN_ORDINE:
+        # le tabelle di 0049 esistono solo con la testa a 0049 (dopo un rollback parziale mancano)
+        tabelle = [t for t in TABELLE_IN_ORDINE if conn.execute("SELECT to_regclass(%s)", (t,)).fetchone()[0]]  # type: ignore[index]
+        for tabella in tabelle:
             conn.execute(f"ALTER TABLE {tabella} DISABLE TRIGGER USER")
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
-            for tabella in TABELLE_IN_ORDINE:
+            for tabella in tabelle:
                 conn.execute(f"DELETE FROM {tabella}")
             conn.execute(
                 "UPDATE site SET coordinates = NULL, coordinates_quality = NULL"
             )  # PR2: PATCH delle sedi
         conn.commit()  # gli eventi dei vincoli differiti si esauriscono prima di riattivare i trigger
-        for tabella in TABELLE_IN_ORDINE:
+        for tabella in tabelle:
             conn.execute(f"ALTER TABLE {tabella} ENABLE TRIGGER USER")
 
 
