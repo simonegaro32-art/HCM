@@ -35,3 +35,17 @@ def test_parte_fuori_intervallo_rifiutata(capsys):
 
 def test_cartella_vuota_fallisce(tmp_path):
     assert rt.main(["x", "1", "2", str(tmp_path)]) == 1
+
+
+def test_pesi_dalle_durate_misurate_e_stima_per_i_file_nuovi():
+    dimensioni = {"tests/test_a.py": 100, "tests/test_b.py": 300, "tests/test_nuovo.py": 200}
+    p = rt.pesi(dimensioni, {"tests/test_a.py": 10, "tests/test_b.py": 30})
+    assert p == {"tests/test_a.py": 10_000, "tests/test_b.py": 30_000, "tests/test_nuovo.py": 20_000}
+    assert rt.pesi({"tests/test_x.py": 7}, {}) == {"tests/test_x.py": 7}
+
+
+def test_durate_misurate_coprono_file_esistenti():
+    durate = rt.durate_misurate()
+    assert durate, "durate_test_backend.json mancante o vuoto"
+    esistenti = rt.file_di_test(ROOT / "backend" / "tests")
+    assert set(durate) <= set(esistenti), sorted(set(durate) - set(esistenti))
