@@ -11,6 +11,7 @@ export function Campo(props: {
   autoComplete?: string;
   aiuto?: string;
   numerico?: boolean;
+  required?: boolean;
 }) {
   const aiutoId = props.aiuto ? `${props.id}-aiuto` : undefined;
   return (
@@ -24,7 +25,7 @@ export function Campo(props: {
         {...(props.numerico ? { inputMode: "numeric" as const } : {})}
         {...(aiutoId ? { "aria-describedby": aiutoId } : {})}
         onChange={(e: ChangeEvent<HTMLInputElement>) => props.suCambio(e.target.value)}
-        required
+        required={props.required ?? true}
       />
       {props.aiuto && <p id={aiutoId} className="aiuto">{props.aiuto}</p>}
     </div>
@@ -49,21 +50,26 @@ export function Selezione(props: {
   opzioni: { valore: string; testo: string }[];
   vuota?: string;
   aiuto?: string;
+  errore?: string | undefined;
 }) {
   const aiutoId = props.aiuto ? `${props.id}-aiuto` : undefined;
+  const erroreId = props.errore ? `${props.id}-errore` : undefined;
+  const descr = [aiutoId, erroreId].filter(Boolean).join(" ");
   return (
     <div className="campo">
       <label htmlFor={props.id}>{props.etichetta}</label>
       <select
         id={props.id}
         value={props.valore}
-        {...(aiutoId ? { "aria-describedby": aiutoId } : {})}
+        {...(descr ? { "aria-describedby": descr } : {})}
+        {...(props.errore ? { "aria-invalid": true } : {})}
         onChange={(e: ChangeEvent<HTMLSelectElement>) => props.suCambio(e.target.value)}
       >
         {props.vuota !== undefined && <option value="">{props.vuota}</option>}
         {props.opzioni.map((o) => <option key={o.valore} value={o.valore}>{o.testo}</option>)}
       </select>
       {props.aiuto && <p id={aiutoId} className="aiuto">{props.aiuto}</p>}
+      {props.errore && <p id={erroreId} className="messaggio errore">Errore: {props.errore}</p>}
     </div>
   );
 }

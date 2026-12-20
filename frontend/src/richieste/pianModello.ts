@@ -1,0 +1,56 @@
+// Modello dell'anteprima e conferma (UI-REQ-07): bozza della verifica col paziente per occorrenza, controlli locali
+// (solo comodita: il server e autoritativo e rifiuta comunque) e corpo di `POST proposals/{id}/confirm`.
+import { daOraLocale } from "../trasferimenti/ora";
+import type { Cambio, Canale, CorpoConferma, EsitoVerifica, Verifica } from "./pianApi";
+
+export const FINESTRA_PASSATO_MS = 72 * 3600 * 1000;
+export const FINESTRA_FUTURO_MS = 5 * 60 * 1000;
+
+export interface BozzaVerifica { canale: Canale | ""; esito: EsitoVerifica | ""; quando: string }
+export const verificaVuota = (): BozzaVerifica => ({ canale: "", esito: "", quando: "" });
+export type Bozze = Record<string, BozzaVerifica>;
+export type ErrorePerOccorrenza = Record<string, string>;
+
+/** Controllo di una verifica: il testo dell'errore, o `undefined` se va bene. */
+export function erroreVerifica(v: BozzaVerifica | undefined, fuso: string, adesso: number): string | undefined {
+  if (!v || !v.canale) return "Scegli il canale della verifica col paziente.";
+  if (!v.esito) return "Scegli l'esito della verifica col paziente.";
+  if (v.esito !== "accettato") return "Il paziente non ha accettato questa data: togli la spunta, la visita non si può confermare.";
+  const o = daOraLocale(v.quando, fuso);
+  if (o.tipo !== "ok") return o.motivo === "inesistente" ? "Questa ora non esiste nel giorno scelto (cambio dell'ora legale)." : "Scrivi data e ora in cui hai sentito il paziente.";
+  if (o.istante > adesso + FINESTRA_FUTURO_MS) return "L'ora della verifica è nel futuro: scrivi quando hai sentito il paziente.";
+  if (o.istante < adesso - FINESTRA_PASSATO_MS) return "La verifica risale a più di 72 ore fa: senti di nuovo il paziente e scrivi l'ora nuova.";
+  return undefined;
+}
+
+export type CorpoPronto = { ok: true; corpo: CorpoConferma } | { ok: false; errori: ErrorePerOccorrenza; generale?: string };
+
+/** Corpo della conferma per le occorrenze spuntate: una verifica per ciascuna, in ordine stabile (la stessa selezione da lo stesso corpo). */
+export function costruisciConferma(cambi: Cambio[], selezione: ReadonlySet<string>, bozze: Bozze, fuso: string, adesso: number): CorpoPronto {
+  const scelte = cambi.filter((c) => selezione.has(c.occurrence_id)).sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : a.proposed_start > b.proposed_start ? 1 : a.occurrence_id < b.occurrence_id ? -1 : 1));
+  if (scelte.length === 0) return { ok: false, errori: {}, generale: "Spunta almeno una occorrenza da confermare." };
+  const errori: ErrorePerOccorrenza = {};
+  const verifiche: Verifica[] = [];
+  for (const c of scelte) {
+    const b = bozze[c.occurrence_id];
+    const e = erroreVerifica(b, fuso, adesso);
+    if (e || !b) { errori[c.occurrence_id] = e ?? "Manca la verifica col paziente."; continue; }
+    const o = daOraLocale(b.quando, fuso);
+    if (o.tipo === "ok" && b.canale && b.esito) verifiche.push({ occurrence_id: c.occurrence_id, channel: b.canale, outcome: b.esito, declared_at: o.iso });
+  }
+  if (Object.keys(errori).length) return { ok: false, errori };
+  return { ok: true, corpo: { selected_occurrence_ids: scelte.map((c) => c.occurrence_id), patient_verifications: verifiche } };
+}
+
+/** Dopo «Aggiorna proposta»: la selezione resta solo per le occorrenze ancora presenti nella proposta nuova. */
+export const selezioneRimasta = (vecchia: ReadonlySet<string>, nuovi: Cambio[]): Set<string> => new Set(nuovi.map((c) => c.occurrence_id).filter((id) => vecchia.has(id)));
+
+const FMT_DATA = (fuso: string) => new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: fuso });
+const FMT_ORA = (fuso: string) => new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: fuso });
+/** «GG/MM/AAAA» di un istante nel fuso della sede. */
+export const dataSede = (iso: string, fuso: string) => FMT_DATA(fuso).format(new Date(iso));
+/** «HH:MM» di un istante nel fuso della sede. */
+export const oraSede = (iso: string, fuso: string) => FMT_ORA(fuso).format(new Date(iso));
+/** «GG/MM/AAAA, HH:MM–HH:MM» dell'intervallo di un cambio. */
+export const intervallo = (c: Pick<Cambio, "proposed_start" | "proposed_end">, fuso: string) => `${dataSede(c.proposed_start, fuso)}, ${oraSede(c.proposed_start, fuso)}–${oraSede(c.proposed_end, fuso)}`;
+export const minutiDurata = (c: Pick<Cambio, "duration_s">) => Math.round(c.duration_s / 60);

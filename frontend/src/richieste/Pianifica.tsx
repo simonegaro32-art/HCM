@@ -1,0 +1,216 @@
+// Pianificazione di una richiesta «da pianificare» (UI-REQ-05): «Cerca slot» per occorrenza (5 slot), «Altri slot»
+// (pagina successiva degli slot conservati), «Altre date» (solo indicazione: le date alternative stanno solo nella
+// risposta) e «Proponi per la serie». Esiti spiegati in italiano semplice. La ricerca non cambia nulla nel calendario:
+// una proposta diventa visita solo con la conferma (componente Conferma).
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Messaggio } from "../componenti/moduli";
+import { elencoOperatori } from "../operatori/api";
+import type { Occorrenza } from "./api";
+import Conferma from "./Conferma";
+import type { ContestoRichieste } from "./contesto";
+import { altriSlot, cercaSlot, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
+import { dataSede, intervallo, oraSede } from "./pianModello";
+import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, spiegaEsito, testoErrorePian, testoScarto } from "./pianTesti";
+import { dataIt, TESTO_RETE } from "./testi";
+
+type Bersaglio = { tipo: "occ"; id: string; etichetta: string } | { tipo: "serie" };
+interface Vista { ricerca: Ricerca; proposte: Proposta[]; next: number | null; bersaglio: Bersaglio; conAltreDate: boolean }
+
+export interface PropsPianifica {
+  ctx: ContestoRichieste;
+  requestId: string;
+  occorrenze: Occorrenza[];
+  errOccorrenze: string | undefined;
+  altreOccorrenze: boolean;
+  suAltreOccorrenze(): void;
+  /** Dopo la risposta 200 della conferma: la richiesta e le occorrenze vanno rilette. */
+  suConfermata(esito: EsitoConferma): void;
+  /** La proposta risulta gia confermata: rileggere richiesta e occorrenze (nessun esito da mostrare). */
+  suGiaConfermata(): void;
+}
+
+export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suGiaConfermata }: PropsPianifica) {
+  const { client, tenantId, siteId, fuso, fallimento } = ctx;
+  const [vista, setVista] = useState<Vista | null>(null);
+  const [occupato, setOccupato] = useState<string | null>(null);
+  const [errore, setErrore] = useState<string | undefined>();
+  const [scelta, setScelta] = useState<Proposta | null>(null);
+  const [inInvio, setInInvio] = useState(false);
+  const [nomi, setNomi] = useState<Record<string, string>>({});
+  const viva = useRef(true);
+  const giro = useRef(0);
+  const risultato = useRef<HTMLHeadingElement>(null);
+  const fallimentoRef = useRef(fallimento);
+  fallimentoRef.current = fallimento;
+  useEffect(() => { viva.current = true; return () => { viva.current = false; }; }, []);
+
+  // Nomi degli operatori (solo per mostrare l'equipaggio); se la lettura non riesce si mostra «operatore non in elenco».
+  useEffect(() => {
+    const c = new AbortController();
+    void elencoOperatori(client, tenantId, siteId, {}, c.signal).then((e) => {
+      if (c.signal.aborted || e.tipo !== "ok") return;
+      setNomi(Object.fromEntries(e.dati.items.map((o) => [o.id, `${o.first_name} ${o.last_name}`])));
+    }, () => undefined);
+    return () => c.abort();
+  }, [client, tenantId, siteId]);
+
+  // il focus va al titolo del risultato a ogni nuova ricerca (non con «Altri slot», che resta nella stessa ricerca)
+  const idRicerca = vista?.ricerca.id;
+  useEffect(() => { if (idRicerca) risultato.current?.focus(); }, [idRicerca]);
+
+  const etichettaOcc = useCallback((id: string, c?: Cambio) => {
+    const o = occorrenze.find((x) => x.id === id);
+    if (o) return `${dataIt(o.intended_date)} (prestazione ${o.line_no})`;
+    return c ? dataSede(c.proposed_start, fuso) : "data non più in elenco";
+  }, [occorrenze, fuso]);
+
+  const esito = (e: Awaited<ReturnType<typeof cercaSlot>>, azione: string): e is Extract<typeof e, { tipo: "ok" }> => {
+    if (e.tipo === "ok") return true;
+    setErrore(e.tipo === "rete" ? TESTO_RETE(azione) : e.tipo === "problema" ? testoErrorePian(e.problema, azione) : fallimentoRef.current(e, azione));
+    if (e.tipo === "problema" && (e.problema.code === "sede_non_disponibile" || e.problema.code === "contesto_sede_diverso")) fallimentoRef.current(e, azione);
+    return false;
+  };
+
+  async function cerca(b: Bersaglio, altreDate: boolean) {
+    if (occupato || inInvio) return;
+    const mio = ++giro.current;
+    setOccupato(b.tipo === "serie" ? "serie" : b.id);
+    setErrore(undefined);
+    const e = await cercaSlot(client, tenantId, siteId, b.tipo === "serie" ? { requestId } : { occurrenceId: b.id }, altreDate);
+    if (!viva.current || mio !== giro.current) return;
+    setOccupato(null);
+    if (!esito(e, "La ricerca")) return;
+    setScelta(null);
+    setVista({ ricerca: e.dati, proposte: e.dati.proposals, next: e.dati.next_cursor, bersaglio: b, conAltreDate: altreDate });
+  }
+
+  async function altri() {
+    if (occupato || inInvio || !vista || vista.next === null) return;
+    const mio = ++giro.current;
+    setOccupato("altri");
+    setErrore(undefined);
+    const e = await altriSlot(client, tenantId, siteId, vista.ricerca.id, vista.next);
+    if (!viva.current || mio !== giro.current) return;
+    setOccupato(null);
+    if (!esito(e, "La lettura degli altri slot")) return;
+    setVista((v) => v && v.ricerca.id === e.dati.id ? { ...v, proposte: [...v.proposte, ...e.dati.proposals.filter((n) => !v.proposte.some((x) => x.id === n.id))], next: e.dati.next_cursor } : v);
+  }
+
+  const aggiornaInLista = (p: Proposta) => {
+    setVista((v) => v && { ...v, proposte: v.proposte.map((x) => (x.id === p.id ? p : x)) });
+    setScelta((s) => (s && s.id === p.id ? p : s));
+  };
+
+  const bersaglioTesto = vista ? (vista.bersaglio.tipo === "serie" ? "tutta la serie" : `l'occorrenza del ${vista.bersaglio.etichetta}`) : "";
+  const conSlot = !!vista && vista.proposte.length > 0;
+  const spiegazione = vista ? spiegaEsito(vista.ricerca.result_class, conSlot) : undefined;
+  const alternative: DataAlternativa[] = vista?.ricerca.alternative_dates ?? [];
+
+  return (
+    <>
+      <h4>Occorrenze da pianificare</h4>
+      <p className="aiuto">La ricerca propone degli orari ma non cambia nulla nel calendario: una visita nasce solo dopo la conferma, con la verifica col paziente.</p>
+      <Messaggio testo={errOccorrenze} />
+      {occorrenze.length === 0 && !errOccorrenze && <p role="status">Nessuna occorrenza da mostrare.</p>}
+      {occorrenze.length > 0 && (
+        <>
+          <div className="azioni sezione">
+            <button type="button" disabled={occupato !== null || inInvio} onClick={() => void cerca({ tipo: "serie" }, false)}>{occupato === "serie" ? "Ricerca in corso…" : "Proponi per la serie"}</button>
+          </div>
+          <table>
+            <caption>Occorrenze della richiesta, per data.</caption>
+            <thead><tr><th scope="col" className="numero">Riga</th><th scope="col">Data</th><th scope="col">Finestra (ora della sede)</th><th scope="col">Stato</th><th scope="col" className="numero">Posti</th><th scope="col" className="numero">Attrezzature</th><th scope="col">Pianificazione</th></tr></thead>
+            <tbody>
+              {occorrenze.map((o) => (
+                <tr key={o.id}>
+                  <td className="numero">{o.line_no}</td>
+                  <th scope="row">{dataIt(o.intended_date)}</th>
+                  <td>{oraSede(o.window_start, fuso)}–{oraSede(o.window_end, fuso)}</td>
+                  <td>{o.planning_state === "da_pianificare" ? "Da pianificare" : o.planning_state}</td>
+                  <td className="numero">{o.role_slots.length}</td>
+                  <td className="numero">{o.equipment.length}</td>
+                  <td><button type="button" disabled={occupato !== null || inInvio} aria-label={`Cerca slot per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void cerca({ tipo: "occ", id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})` }, false)}>{occupato === o.id ? "Ricerca in corso…" : "Cerca slot"}</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {altreOccorrenze && <button type="button" onClick={suAltreOccorrenze}>Mostra altre occorrenze</button>}
+      <Messaggio testo={errore} />
+      {occupato && <p role="status">Ricerca in corso: nessuna visita è stata creata.</p>}
+
+      {vista && (
+        <section className="sezione" aria-labelledby="pian-risultato">
+          <h4 id="pian-risultato" tabIndex={-1} ref={risultato}>Risultato della ricerca per {bersaglioTesto}</h4>
+          <p className="aiuto">Orari nell'ora della sede. {AVVISO_PROPOSTA}</p>
+          {spiegazione && <p className="messaggio attenzione">Attenzione: {spiegazione}</p>}
+          {!conSlot && vista.ricerca.result_class === "FEASIBLE" && <p role="status">La ricerca non ha trovato proposte.</p>}
+          {vista.ricerca.result_class === "SEARCH_EXHAUSTED_SUBDOMAIN" && vista.ricerca.diagnostic_codes.length > 0 && vista.bersaglio.tipo === "occ" && (
+            <p>Perché gli orari sono stati scartati: {vista.ricerca.diagnostic_codes.map(testoScarto).join("; ")}.</p>
+          )}
+
+          {conSlot && (
+            <ol className="slot">
+              {vista.proposte.map((p) => (
+                <li key={p.id}>
+                  <strong>{vista.bersaglio.tipo === "serie" ? `Proposta per la serie: ${p.changes.length} occorrenze` : `Slot ${p.rank}`}</strong>
+                  <ul>
+                    {p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1)).map((c) => <li key={c.occurrence_id}>{vista.bersaglio.tipo === "serie" ? `Occorrenza del ${etichettaOcc(c.occurrence_id, c)}: ` : ""}{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min</li>)}
+                  </ul>
+                  <button type="button" aria-label={`Anteprima e conferma ${vista.bersaglio.tipo === "serie" ? "della serie" : `dello slot ${p.rank}`}`} disabled={inInvio} onClick={() => setScelta(p)}>Anteprima e conferma</button>
+                </li>
+              ))}
+            </ol>
+          )}
+          <div className="azioni sezione">
+            {vista.next !== null && <button type="button" disabled={occupato !== null || inInvio} onClick={() => void altri()}>{occupato === "altri" ? "Caricamento…" : "Altri slot"}</button>}
+            {vista.bersaglio.tipo === "occ" && !vista.conAltreDate && <button type="button" disabled={occupato !== null || inInvio} onClick={() => void cerca(vista.bersaglio, true)}>Altre date</button>}
+          </div>
+
+          {vista.ricerca.uncovered.length > 0 && (
+            <div>
+              <p><strong>Attenzione:</strong> per queste occorrenze non è stato trovato nessuno slot:</p>
+              <ul>
+                {vista.ricerca.uncovered.map((u) => (
+                  <li key={u.occurrence_id}>Occorrenza del {etichettaOcc(u.occurrence_id)}: {spiegaEsito(u.result_class, false) ?? "nessuno slot libero"}{Object.keys(u.codes).length ? ` Motivi: ${motiviScarto(u.codes).join("; ")}.` : ""}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {vista.conAltreDate && (
+            <section aria-labelledby="pian-date">
+              <h5 id="pian-date">Date alternative</h5>
+              <p className="aiuto">{AVVISO_ALTRE_DATE}</p>
+              {alternative.length === 0 ? <p role="status">Nessuna data libera nei prossimi 7 giorni.</p> : (
+                <table>
+                  <caption>Date vicine con almeno un orario libero (solo indicazione).</caption>
+                  <thead><tr><th scope="col">Data</th><th scope="col">Primo orario libero</th><th scope="col" className="numero">Orari liberi</th></tr></thead>
+                  <tbody>{alternative.map((d) => (
+                    <tr key={d.service_date}><th scope="row">{dataIt(d.service_date)}</th><td>{oraSede(d.first_start, fuso)}</td><td className="numero">{d.slots_count}</td></tr>
+                  ))}</tbody>
+                </table>
+              )}
+            </section>
+          )}
+        </section>
+      )}
+
+      {scelta && (
+        <Conferma
+          key={scelta.id}
+          ctx={ctx}
+          proposta={scelta}
+          etichetta={(id, c) => etichettaOcc(id, c)}
+          nomiOperatori={nomi}
+          suAggiornata={aggiornaInLista}
+          suConfermata={(e) => suConfermata(e)}
+          suGiaConfermata={suGiaConfermata}
+          suInvio={setInInvio}
+          suChiudi={() => setScelta(null)}
+        />
+      )}
+    </>
+  );
+}

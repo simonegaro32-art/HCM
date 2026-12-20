@@ -82,3 +82,10 @@ button.pericolo { border-color: var(--colore-errore); color: var(--colore-errore
 .modulo-largo { max-width: 60rem; }
 th.numero, td.numero { text-align: right; font-variant-numeric: tabular-nums; }
 .giorno { display: inline-block; margin-right: var(--spazio-4); }
+
+/* Pianificazione (W-HUB-006, UI-REQ-05/07): elenco degli slot e anteprima di conferma */
+.slot { margin: 0 0 var(--spazio-4); padding-left: var(--spazio-6); display: grid; gap: var(--spazio-3); }
+.slot > li { padding: var(--spazio-3) var(--spazio-4); border: var(--bordo); border-radius: var(--raggio); background: var(--colore-superficie); }
+.slot ul { margin: var(--spazio-2) 0; }
+.anteprima { border: 2px solid var(--colore-accento); border-radius: var(--raggio); padding: var(--spazio-4) var(--spazio-6); margin: var(--spazio-4) 0; background: var(--colore-superficie); }
+.anteprima fieldset .campo input[type="checkbox"] { margin-right: var(--spazio-2); }

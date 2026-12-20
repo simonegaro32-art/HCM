@@ -83,6 +83,16 @@ export function simulaApi(page: Page, opz: Opzioni) {
 
   // Operatori (W-STA-001): elenco, creazione, dettaglio e sostituzione delle qualifiche; If-Match = version.
   const pazienti: { id: string; first_name: string; last_name: string; phone: string; version: number }[] = [];
+  // Pianificazione simulata (W-HUB-006): le proposte hanno un digest che il test puo cambiare per provare il 412.
+  const pian = { corse: new Map<string, ReturnType<typeof mkProposta>[]>(), proposte: new Map<string, ReturnType<typeof mkProposta>>(), ricevute: new Map<string, unknown>(), confermate: new Set<string>(), alternative: [] as { service_date: string; first_start: string; slots_count: number }[] };
+  let nProp = 0;
+  const mkProposta = (run: string, rank: number, kind: "slot" | "serie", changes: unknown[]) => {
+    nProp += 1;
+    const p = { id: `d1000000-0000-4000-8000-${String(nProp).padStart(12, "0")}`, run_id: run, rank, kind, state: "disponibile", feasibility_result: "fattibile", expires_at: "2026-12-30T09:15:00Z", digest: `${"a".repeat(63)}${nProp % 10}`, changes };
+    pian.proposte.set(p.id, p);
+    return p;
+  };
+  const rqId = () => richiesteServizio.at(-1)?.id ?? "e0000000-0000-4000-8000-000000000100";
   const richiesteServizio: { id: string; patient_id: string; patient_display: string; priority: string; deadline: string | null; state: string; version: number; lines: { line_no: number; requested_date: string | null; service_name: string; recurrence: unknown }[] }[] = [];
   const ricevuteRq = new Map<string, { impronta: string; id: string }>();
   const operatori: { id: string; code: string; first_name: string; last_name: string; main_site_id: string; status: string; status_reason_code: null; driving_eligible: boolean; account_id: null; qualifications: { qualification_id: string; code: string; label: string; valid_from: string }[]; equipment: never[]; missing_equipment: never[]; version: number }[] = [];
@@ -229,6 +239,44 @@ export function simulaApi(page: Page, opz: Opzioni) {
         return json(route, 200, { ...pz, created_at: ISO, address: null, homonym_ids: [] });
       }
     }
+    // Pianificazione (W-HUB-006): ricerca slot (5 + cursore), proposte con digest = If-Match, conferma con ricevuta e 412/409.
+    const basePian = `${radice}/sites/${stato.contesto}/planning`;
+    if (percorso.startsWith(`${basePian}/`)) {
+      const resto = percorso.slice(basePian.length);
+      if (resto === "/slot-searches" && metodo === "POST") {
+        const c = corpo as { occurrence_id?: string; request_id?: string; include_alternative_dates?: boolean };
+        const occ = c.occurrence_id ?? "f0000000-0000-4000-8000-000000000000";
+        const ids = c.request_id ? ["f0000000-0000-4000-8000-000000000000", "f0000000-0000-4000-8000-000000000001", "f0000000-0000-4000-8000-000000000002"] : [occ];
+        const giorno = (id: string) => ({ "000000000000": "2026-12-21", "000000000001": "2026-12-23", "000000000002": "2026-12-28" })[id.slice(-12)] ?? "2026-12-21";
+        const h = (n: number) => String(n).padStart(2, "0");
+        const cambio = (id: string, k: number) => ({ occurrence_id: id, proposed_start: `${giorno(id)}T${h(8 + k)}:00:00Z`, proposed_end: `${giorno(id)}T${h(8 + k)}:30:00Z`, duration_s: 1800, vehicle_id: "b1000000-0000-4000-8000-000000000001", planned_departure: `${giorno(id)}T${h(7 + k)}:40:00Z`, planned_return: `${giorno(id)}T${h(9 + k)}:00:00Z`, assignments: [{ occurrence_role_slot_id: "c1000000-0000-4000-8000-000000000001", operator_id: "a1000000-0000-4000-8000-000000000001", member_role: "conducente" }] });
+        const corsa = `e1000000-0000-4000-8000-00000000000${pian.corse.size + 1}`;
+        const lista = c.request_id ? [mkProposta(corsa, 1, "serie", ids.map((i) => cambio(i, 0)))] : [0, 1, 2, 3, 4, 5].map((k) => mkProposta(corsa, k + 1, "slot", [cambio(occ, k)]));
+        pian.corse.set(corsa, lista);
+        return json(route, 200, { id: corsa, kind: c.request_id ? "serie" : "slot", request_id: rqId(), result_class: "FEASIBLE", diagnostic_codes: [], reference_at: ISO, proposals: lista.slice(0, 5), next_cursor: lista.length > 5 ? 5 : null, alternative_dates: c.include_alternative_dates ? pian.alternative : [], uncovered: [] });
+      }
+      const ms = /^\/slot-searches\/([^/]+)$/.exec(resto);
+      if (ms && metodo === "GET") {
+        const lista = pian.corse.get(ms[1]!) ?? [];
+        const da = Number(new URL(r.url()).searchParams.get("cursor") ?? 0);
+        return json(route, 200, { id: ms[1], kind: "slot", request_id: rqId(), result_class: "FEASIBLE", diagnostic_codes: [], reference_at: ISO, proposals: lista.slice(da, da + 5), next_cursor: da + 5 < lista.length ? da + 5 : null, alternative_dates: [], uncovered: [] });
+      }
+      const mp = /^\/proposals\/([^/]+)(\/confirm)?$/.exec(resto);
+      const prop = mp ? pian.proposte.get(mp[1]!) : undefined;
+      if (!mp || !prop) return problema(route, 404, "risorsa_non_disponibile");
+      if (metodo === "GET") return json(route, 200, prop);
+      const k = r.headers()["idempotency-key"];
+      if (!k || !r.headers()["if-match"]) return problema(route, 428, "precondizione_richiesta");
+      const c = corpo as { selected_occurrence_ids: string[]; patient_verifications: { outcome: string }[] };
+      const prec = pian.ricevute.get(k);
+      if (prec) return json(route, 200, prec);
+      if (r.headers()["if-match"] !== `"${prop.digest}"`) return problema(route, 412, "versione_diversa");
+      if (c.patient_verifications.length !== c.selected_occurrence_ids.length) return problema(route, 422, "richiesta_non_valida");
+      const esito = { proposal_id: prop.id, schedule_revision_id: "f1000000-0000-4000-8000-000000000001", revision_no: 1, revalidated: false, visits: c.selected_occurrence_ids.map((o, i) => ({ occurrence_id: o, visit_id: `f2000000-0000-4000-8000-00000000000${i}` })) };
+      for (const o of c.selected_occurrence_ids) pian.confermate.add(o);
+      pian.ricevute.set(k, esito);
+      return json(route, 200, esito);
+    }
     // Richieste di servizio (W-REQ-003): Idempotency-Key obbligatoria con ricevuta, If-Match = version, duplicate-check, occorrenze.
     const baseRq = `${radice}/sites/${stato.contesto}/requests`;
     if (percorso === baseRq || percorso.startsWith(`${baseRq}/`)) {
@@ -263,7 +311,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
       if (percorso.endsWith("/duplicate-check")) return json(route, 200, { duplicates: opz.prestazioni && richiesteServizio.length > 1 ? [{ request_id: richiesteServizio[0]!.id, line_no: 1, date: "2026-12-21" }] : [], truncated: false });
       if (percorso.endsWith("/occurrences")) {
         const d = rq.lines.flatMap((l) => (l.requested_date ? [l.requested_date] : ["2026-12-21", "2026-12-23", "2026-12-28"]).map((x) => ({ l, x })));
-        return json(route, 200, { items: rq.state === "da_pianificare" ? d.map(({ l, x }, i) => ({ id: `f0000000-0000-4000-8000-00000000000${i}`, line_no: l.line_no, occurrence_key: `s:${x}`, intended_date: x, window_start: `${x}T07:00:00Z`, window_end: `${x}T11:00:00Z`, planning_state: "da_pianificare", role_slots: [], equipment: [] })) : [], next_cursor: null });
+        return json(route, 200, { items: rq.state === "da_pianificare" ? d.map(({ l, x }, i) => ({ id: `f0000000-0000-4000-8000-00000000000${i}`, line_no: l.line_no, occurrence_key: `s:${x}`, intended_date: x, window_start: `${x}T07:00:00Z`, window_end: `${x}T11:00:00Z`, planning_state: "da_pianificare", role_slots: [], equipment: [] })).filter((o) => !pian.confermate.has(o.id)) : [], next_cursor: null });
       }
       if (metodo === "GET") return json(route, 200, dett(rq));
       if (metodo === "PATCH") {
@@ -349,5 +397,5 @@ export function simulaApi(page: Page, opz: Opzioni) {
       return route.continue();
     });
   })();
-  return { chiamate, esterne, stato, ob, operatori, pazienti, richiesteServizio, qualifiche, richieste, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
+  return { chiamate, esterne, stato, ob, operatori, pazienti, richiesteServizio, pian, qualifiche, richieste, pronto, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
 }

@@ -14,7 +14,7 @@ export type ModificaOperatore = components["schemas"]["ModificaOperatore"];
 export type MotivoNonAttivo = NonNullable<ModificaOperatore["reason_code"]>;
 
 /** Una risposta del server che non e un successo: stato HTTP, codice del problema e campi non validi (mai valori). */
-export interface Problema { stato: number; code: string; campi: { campo: string; codice: string }[]; /** Date ISO coinvolte (solo i 422 delle richieste: finestre inesistenti con l'ora legale). */ date?: string[] }
+export interface Problema { stato: number; code: string; campi: { campo: string; codice: string }[]; /** Date ISO coinvolte (solo i 422 delle richieste: finestre inesistenti con l'ora legale). */ date?: string[]; /** Violazioni per occorrenza del 409 `proposta_non_valida` (solo codici e id). */ violazioni?: { occorrenza: string; codice: string }[]; /** 409/422 della conferma: il server ha ricontrollato sotto lock. */ ricalcolata?: boolean }
 
 export type Esito<T> =
   | { tipo: "ok"; dati: T }
@@ -35,8 +35,11 @@ export async function prova<T>(chiamata: () => Promise<Risposta>): Promise<Esito
   const s = r.response.status;
   if (r.response.ok && r.data !== undefined) return { tipo: "ok", dati: r.data as T };
   if (s === 401) return { tipo: "scaduta" };
-  const corpo = (r.error ?? {}) as { code?: unknown; field_errors?: { field?: unknown; code?: unknown }[]; dates?: unknown };
+  const corpo = (r.error ?? {}) as { code?: unknown; field_errors?: { field?: unknown; code?: unknown }[]; dates?: unknown; violations?: { occurrence_id?: unknown; code?: unknown }[]; revalidated?: unknown };
   const date = Array.isArray(corpo.dates) ? corpo.dates.filter((d): d is string => typeof d === "string") : [];
+  const violazioni = Array.isArray(corpo.violations)
+    ? corpo.violations.filter((v) => typeof v?.occurrence_id === "string").map((v) => ({ occorrenza: String(v.occurrence_id), codice: String(v.code ?? "") }))
+    : [];
   return {
     tipo: "problema",
     problema: {
@@ -44,6 +47,8 @@ export async function prova<T>(chiamata: () => Promise<Risposta>): Promise<Esito
       code: typeof corpo.code === "string" ? corpo.code : "",
       campi: (corpo.field_errors ?? []).map((c) => ({ campo: String(c.field ?? ""), codice: String(c.code ?? "") })),
       ...(date.length ? { date } : {}),
+      ...(violazioni.length ? { violazioni } : {}),
+      ...(corpo.revalidated === true ? { ricalcolata: true } : {}),
     },
   };
 }
