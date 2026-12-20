@@ -239,7 +239,8 @@ def upgrade() -> None:
         BEGIN
             -- `migrazione` e il riempimento del migratore (proprietario della tabella), mai una scrittura del runtime
             IF NEW.source_kind = 'migrazione'
-               AND current_user::text IS DISTINCT FROM (SELECT pg_get_userbyid(c.relowner)::text FROM pg_class c WHERE c.oid = TG_RELID) THEN
+               AND (pg_trigger_depth() > 1  -- mai da un altro trigger, anche SECURITY DEFINER del migratore
+                    OR current_user::text IS DISTINCT FROM (SELECT pg_get_userbyid(c.relowner)::text FROM pg_class c WHERE c.oid = TG_RELID)) THEN
                 RAISE EXCEPTION 'visit_feasibility_current: l''origine migrazione e riservata al migratore' USING ERRCODE = '42501';
             END IF;
             IF TG_OP = 'INSERT' THEN
@@ -357,7 +358,8 @@ def upgrade() -> None:
         DECLARE v_ruolo text; v_stato text;
         BEGIN
             IF NEW.source_kind = 'migrazione'
-               AND current_user::text IS DISTINCT FROM (SELECT pg_get_userbyid(c.relowner)::text FROM pg_class c WHERE c.oid = TG_RELID) THEN
+               AND (pg_trigger_depth() > 1  -- mai da un altro trigger, anche SECURITY DEFINER del migratore
+                    OR current_user::text IS DISTINCT FROM (SELECT pg_get_userbyid(c.relowner)::text FROM pg_class c WHERE c.oid = TG_RELID)) THEN
                 RAISE EXCEPTION 'operational_conflict: l''origine migrazione e riservata al migratore' USING ERRCODE = '42501';
             END IF;
             IF TG_OP = 'INSERT' THEN

@@ -684,10 +684,10 @@ def test_fattibilita_valuta_solo_la_revisione_corrente_della_visita(
             m.az.id, m.az.s1, v.visita, v.revisione, v.accordo, v.rev_visita,
         )  # fmt: skip
         c.execute("UPDATE visit SET current_schedule_revision_id = %s WHERE id = %s", (nuova[0], v.visita))
-        c.commit()
-    with psycopg.connect(schema, autocommit=True) as c:
-        for t in ("visit", "visit_schedule_revision"):
+        c.execute("SET CONSTRAINTS ALL IMMEDIATE")  # FK differite controllate ora, poi trigger riabilitati
+        for t in ("visit", "visit_schedule_revision"):  # riabilitati prima del commit: mai disattivati fuori
             c.execute(f"ALTER TABLE {t} ENABLE TRIGGER USER")
+        c.commit()
     with come(app_dsn, m.az.id) as c:
         with pytest.raises(psycopg.errors.CheckViolation):  # UPDATE verso la revisione ormai vecchia
             c.execute("SAVEPOINT a")
