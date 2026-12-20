@@ -65,6 +65,8 @@ def finestra(istante: datetime, minuti: int) -> int:
 
 def fine_finestra(numero: int, minuti: int) -> datetime:
     """Inizio della finestra SUCCESSIVA a `numero`: le proposte del riesame scadono qui."""
+    if minuti < 1 or numero < 0:
+        raise ValueError("finestra non valida")
     return datetime.fromtimestamp((numero + 1) * minuti * 60, tz=UTC)
 
 

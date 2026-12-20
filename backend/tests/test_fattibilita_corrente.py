@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import uuid
 from datetime import timedelta
 
 import pytest
@@ -62,16 +63,71 @@ def test_i_codici_del_codice_coincidono_con_la_migrazione() -> None:
     assert "non_valutata" in MOTIVI and "non_valutata" not in conflitti.CAUSE
 
 
-def test_visita_fattibile_con_le_proprie_occupazioni_che_non_contano() -> None:
+def _proprie(c: CambioProposto) -> list[tuple[uuid.UUID, slot.Intervallo]]:
+    """Le occupazioni della visita come le leggerebbe il database per `route_block_id`: una per risorsa."""
+    blocco = (c.partenza, c.rientro)
+    return [(x, blocco) for _, x in c.assegnati] + [(c.veicolo, blocco)]
+
+
+def test_visita_fattibile_con_le_proprie_occupazioni_escluse_per_identita() -> None:
     _o, r, c = _caso()
     pieno = _con_occupazioni_proprie(r, c)
     # senza escluderle il validatore vedrebbe una sovrapposizione con se stessa (controllo del metodo)
     assert {"sovrapposizione", "veicolo_indisponibile"} & set(
         validatore.codici(c, pieno, ADESSO - timedelta(days=1))
     )
-    assert valuta(c, pieno) == FATTIBILE
+    assert valuta(c, pieno, proprie=_proprie(c)) == FATTIBILE
     assert valuta(c, r) == FATTIBILE
-    assert escludi_proprie(pieno, c).operatori[0].occupazioni == ()
+    assert valuta(c, pieno).stato == "non_fattibile"  # senza identita nulla si esclude
+    assert escludi_proprie(pieno, _proprie(c)).operatori[0].occupazioni == ()
+
+
+def test_occupazione_altrui_che_contiene_il_blocco_non_si_esclude() -> None:
+    """BLOCCANTE della revisione: un'altra visita piu lunga sulla stessa risorsa non sparisce."""
+    _o, r, c = _caso()
+    pieno = _con_occupazioni_proprie(r, c)
+    lunga = (c.partenza - timedelta(hours=1), c.rientro + timedelta(hours=1))  # altrui, contiene il blocco
+    solo_altrui = dataclasses.replace(
+        r,
+        mezzi=tuple(
+            slot.MezzoDati(m.id, dataclasses.replace(m.dati, occupazioni=(lunga,)))
+            if m.id == c.veicolo
+            else m
+            for m in r.mezzi
+        ),
+    )
+    v = valuta(c, solo_altrui, proprie=_proprie(c))  # le proprie non esistono fra le occupazioni lette
+    assert v == Valutazione("non_fattibile", ("veicolo_indisponibile",))
+    assert escludi_proprie(solo_altrui, _proprie(c)).mezzi == solo_altrui.mezzi
+    # propria + altrui sulla stessa risorsa: si toglie UNA sola occorrenza, l'altrui resta
+    entrambe = dataclasses.replace(
+        pieno,
+        mezzi=tuple(
+            slot.MezzoDati(m.id, dataclasses.replace(m.dati, occupazioni=((c.partenza, c.rientro), lunga)))
+            if m.id == c.veicolo
+            else m
+            for m in pieno.mezzi
+        ),
+    )
+    assert valuta(c, entrambe, proprie=_proprie(c)) == Valutazione(
+        "non_fattibile", ("veicolo_indisponibile",)
+    )
+    # identica a quella propria ma altrui: ne resta una
+    doppia = dataclasses.replace(
+        pieno,
+        mezzi=tuple(
+            slot.MezzoDati(
+                m.id,
+                dataclasses.replace(m.dati, occupazioni=((c.partenza, c.rientro), (c.partenza, c.rientro))),
+            )
+            if m.id == c.veicolo
+            else m
+            for m in pieno.mezzi
+        ),
+    )
+    assert valuta(c, doppia, proprie=_proprie(c)).stato == "non_fattibile"
+    # positivo: le sole occupazioni proprie
+    assert valuta(c, pieno, proprie=_proprie(c)) == FATTIBILE
 
 
 def test_occupazione_altrui_resta_e_rende_non_fattibile() -> None:
@@ -119,7 +175,8 @@ def test_mezzo_non_attivo_e_blocco_confermato_non_ricalcolato() -> None:
     spostato = dataclasses.replace(
         c, partenza=c.partenza - timedelta(minutes=5)
     )  # blocco dell'accordo diverso
-    assert valuta(spostato, r) == FATTIBILE  # `blocco_incoerente` non si segnala
+    # blocco incoerente: non scartato in silenzio, `da_verificare` (morbido); con un motivo duro prevale il duro
+    assert valuta(spostato, r) == Valutazione("da_verificare", ("blocco_incoerente",))
 
 
 def test_coordinate_assenti_da_verificare_mai_zero() -> None:

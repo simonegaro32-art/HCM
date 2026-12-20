@@ -19,6 +19,7 @@ import psycopg
 import pytest
 
 from hcm_backend import migrate
+from tests.account_ambiente import inserisci
 from tests.cataloghi_ambiente import svuota_cataloghi_di_prova
 from tests.operatori_ambiente import svuota_operatori_di_prova
 from tests.pazienti_ambiente import svuota_pazienti_di_prova
@@ -106,6 +107,22 @@ def fattibilita(
     )  # fmt: skip
 
 
+def nuovo_job(
+    c: psycopg.Connection[Any],
+    m: Mondo,
+    tipo: str = "pianificazione.riesame",
+    stato: str = "in_esecuzione",
+    sede: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Un job sintetico di `tec_job` (stesso schema dei job veri) con la chiave di deduplica del riesame."""
+    r = uno(
+        c,
+        "INSERT INTO tec_job (tenant_id, tipo, priorita, chiave_dedup, stato) VALUES (%s, %s, 2, %s, %s) RETURNING id",
+        m.az.id, tipo, f"riesame:{sede or m.az.s1}:1:{uuid.uuid4().int % 10**9}", stato,
+    )  # fmt: skip
+    return uuid.UUID(str(r[0]))
+
+
 def corsa(
     c: psycopg.Connection[Any],
     m: Mondo,
@@ -113,13 +130,17 @@ def corsa(
     classe: str,
     tipo: str = "riesame",
     creatore: uuid.UUID | None = None,
+    job: uuid.UUID | str | None = "auto",
 ) -> uuid.UUID:
+    """Un'esecuzione; un `riesame` cita per default un job `pianificazione.riesame` in esecuzione."""
     ora = datetime(2031, 6, 1, 8, 0, tzinfo=UTC)
+    if job == "auto":
+        job = nuovo_job(c, m) if tipo == "riesame" else None
     r = uno(
         c,
-        "INSERT INTO optimization_run (tenant_id, site_id, request_id, run_kind, reference_at, input_digest, algorithm_version, result_class, started_at, finished_at, created_by) "
-        "VALUES (%s, %s, %s, %s, %s, %s, 'prova', %s, %s, %s, %s) RETURNING id",
-        m.az.id, m.az.s1, richiesta, tipo, ora, hashlib.sha256(b"x").hexdigest(), classe, ora, ora, creatore,
+        "INSERT INTO optimization_run (tenant_id, site_id, request_id, run_kind, reference_at, input_digest, algorithm_version, result_class, started_at, finished_at, created_by, source_job_id) "
+        "VALUES (%s, %s, %s, %s, %s, %s, 'prova', %s, %s, %s, %s, %s) RETURNING id",
+        m.az.id, m.az.s1, richiesta, tipo, ora, hashlib.sha256(b"x").hexdigest(), classe, ora, ora, creatore, job,
     )  # fmt: skip
     return uuid.UUID(str(r[0]))
 
@@ -466,6 +487,96 @@ def test_conflitto_deduplica_contatore_chiusura_e_riga_chiusa_immutabile(app_dsn
         c.commit()
 
 
+def test_verifica_amministrativa_solo_di_un_amministratore_attivo_dell_azienda(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
+    v = visita_ok(m)
+    operatore = inserisci(schema, m.az, "operatore", [m.az.s1])
+    sospeso = inserisci(schema, m.az, "amministrativo", [m.az.s1], stato="sospeso")
+    direzione = inserisci(schema, m.az, "direzione", [m.az.s1])
+    altro = Mondo(schema, app_dsn)  # amministratore di un'altra azienda
+    verifica = "UPDATE operational_conflict SET state = 'verificato', resolved_by = %s, resolution_code = 'verifica_amministrativa' WHERE id = %s"
+    with come(app_dsn, m.az.id) as c:
+        cid = _conflitto(c, m, v)
+        for chi, errore in (
+            (operatore, psycopg.errors.CheckViolation),  # ruolo non amministrativo
+            (sospeso, psycopg.errors.CheckViolation),  # account non attivo
+            (uuid.uuid4(), psycopg.errors.CheckViolation),  # account inesistente
+            (altro.ua, psycopg.errors.CheckViolation),  # account di un altro tenant
+        ):
+            with pytest.raises(errore):
+                c.execute("SAVEPOINT a")
+                c.execute(verifica, (chi, cid))
+            c.execute("ROLLBACK TO SAVEPOINT a")
+        with pytest.raises(
+            psycopg.errors.CheckViolation
+        ):  # chiusura di sistema: `risolto` non porta un autore
+            c.execute("SAVEPOINT a")
+            c.execute(
+                "UPDATE operational_conflict SET state = 'risolto', resolved_by = %s, resolution_code = 'rivalutazione' WHERE id = %s",
+                (m.ua, cid),
+            )
+        c.execute("ROLLBACK TO SAVEPOINT a")
+        c.execute(verifica, (direzione, cid))  # positivo: direzione attiva
+        assert uno(c, "SELECT state, resolved_by FROM operational_conflict WHERE id = %s", cid) == (
+            "verificato",
+            direzione,
+        )
+        c2 = _conflitto(c, m, v, "altra")
+        c.execute(
+            "UPDATE operational_conflict SET state = 'risolto', resolution_code = 'rivalutazione' WHERE id = %s",
+            (c2,),
+        )  # positivo: sistema, resolved_by NULL
+        assert uno(c, "SELECT resolved_by FROM operational_conflict WHERE id = %s", c2) == (None,)
+        c.commit()
+
+
+def test_origine_migrazione_riservata_al_migratore(schema: str, app_dsn: str, m: Mondo) -> None:
+    v = visita_ok(m)
+    v2 = visita_ok(m, "2031-06-04")
+    ins = "INSERT INTO visit_feasibility_current (tenant_id, site_id, visit_id, evaluated_schedule_revision_id, evaluation_state, reason_codes, source_kind) VALUES (%s, %s, %s, %s, 'da_verificare', '{non_valutata}', %s)"
+    with come(app_dsn, m.az.id) as c:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):  # INSERT del runtime
+            c.execute("SAVEPOINT a")
+            c.execute(ins, (m.az.id, m.az.s1, v.visita, v.rev_visita, "migrazione"))
+        c.execute("ROLLBACK TO SAVEPOINT a")
+        fid = fattibilita(c, m, v)[0]  # positivo: origine vera
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):  # UPDATE del runtime
+            c.execute("SAVEPOINT a")
+            c.execute("UPDATE visit_feasibility_current SET source_kind = 'migrazione' WHERE id = %s", (fid,))
+        c.execute("ROLLBACK TO SAVEPOINT a")
+        cid = _conflitto(c, m, v)
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("SAVEPOINT a")
+            c.execute("UPDATE operational_conflict SET source_kind = 'migrazione' WHERE id = %s", (cid,))
+        c.execute("ROLLBACK TO SAVEPOINT a")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("SAVEPOINT a")
+            c.execute(
+                "INSERT INTO operational_conflict (tenant_id, site_id, operator_id, cause_code, source_kind, dedup_key) VALUES (%s, %s, %s, 'fuori_turno', 'migrazione', 'm')",
+                (m.az.id, m.az.s1, m.ops[0]),
+            )
+        c.execute("ROLLBACK TO SAVEPOINT a")
+        c.commit()
+    with come(schema, m.az.id) as c:  # il migratore (proprietario) puo: e il riempimento di 0049
+        c.execute(ins, (m.az.id, m.az.s1, v2.visita, v2.rev_visita, "migrazione"))
+        assert uno(c, "SELECT count(*) FROM visit_feasibility_current WHERE source_kind = 'migrazione'") == (
+            1,
+        )
+        c.commit()
+    # il downgrade non considera riempimento una riga `migrazione` modificata (version > 1)
+    with come(schema, m.az.id) as c:
+        c.execute(
+            "UPDATE visit_feasibility_current SET reason_codes = '{non_valutata,fuori_turno}' WHERE visit_id = %s",
+            (v2.visita,),
+        )
+        assert uno(c, "SELECT version FROM visit_feasibility_current WHERE visit_id = %s", v2.visita) == (2,)
+        c.commit()
+    with pytest.raises(Exception, match="downgrade 0049 rifiutato"):
+        migrate.run(schema, "downgrade", "0048")
+    assert versione(schema) == VERSIONE_TESTA
+
+
 def test_conflitto_riferimenti_cause_chiuse_e_colonne_immutabili(app_dsn: str, m: Mondo) -> None:
     v = visita_ok(m)
     base = "INSERT INTO operational_conflict (tenant_id, site_id, {c}) VALUES (%s, %s, {p})"
@@ -548,6 +659,89 @@ def test_conflitto_riferimenti_cause_chiuse_e_colonne_immutabili(app_dsn: str, m
         pytest.raises(psycopg.errors.CheckViolation),
     ):  # nemmeno il proprietario cambia la chiave
         c.execute("UPDATE operational_conflict SET dedup_key = 'z' WHERE id = %s", (cid,))
+
+
+def test_fattibilita_valuta_solo_la_revisione_corrente_della_visita(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
+    v = visita_ok(m)
+    with come(app_dsn, m.az.id) as c:
+        fid = fattibilita(c, m, v)[0]  # positivo: la revisione corrente
+        c.commit()
+    with come(
+        schema, m.az.id
+    ) as c:  # una nuova revisione corrente (la scrive il flusso delle modifiche, qui il proprietario)
+        for t in (
+            "visit",
+            "visit_schedule_revision",
+        ):  # solo in questa transazione: niente «visita completa» per la prova
+            c.execute(f"ALTER TABLE {t} DISABLE TRIGGER USER")
+        c.execute("UPDATE visit_schedule_revision SET state = 'superata' WHERE id = %s", (v.rev_visita,))
+        nuova: Any = uno(
+            c,
+            "INSERT INTO visit_schedule_revision (tenant_id, site_id, visit_id, schedule_revision_id, agreement_revision_id, feasibility_at_commit, supersedes_id) "
+            "VALUES (%s, %s, %s, %s, %s, 'fattibile', %s) RETURNING id",
+            m.az.id, m.az.s1, v.visita, v.revisione, v.accordo, v.rev_visita,
+        )  # fmt: skip
+        c.execute("UPDATE visit SET current_schedule_revision_id = %s WHERE id = %s", (nuova[0], v.visita))
+        c.commit()
+    with psycopg.connect(schema, autocommit=True) as c:
+        for t in ("visit", "visit_schedule_revision"):
+            c.execute(f"ALTER TABLE {t} ENABLE TRIGGER USER")
+    with come(app_dsn, m.az.id) as c:
+        with pytest.raises(psycopg.errors.CheckViolation):  # UPDATE verso la revisione ormai vecchia
+            c.execute("SAVEPOINT a")
+            c.execute(
+                "UPDATE visit_feasibility_current SET evaluation_state = 'fattibile', reason_codes = '{}', source_kind = 'riesame' WHERE id = %s",
+                (fid,),
+            )
+        c.execute("ROLLBACK TO SAVEPOINT a")
+        c.execute(
+            "UPDATE visit_feasibility_current SET evaluated_schedule_revision_id = %s, source_kind = 'riesame' WHERE id = %s",
+            (nuova[0], fid),
+        )  # positivo: allineata alla corrente
+        c.commit()
+
+
+def test_fk_composte_cross_sede_tutte_rifiutate(app_dsn: str, m: Mondo) -> None:
+    """Ogni riferimento di una riga della sede B verso un oggetto della sede A (o di un'altra visita) e 23503."""
+    v = visita_ok(m)  # visita, occorrenza, revisione e veicolo della sede 1
+    v2 = visita_ok(m, "2031-06-04")
+    occ, rid, _ = m.occorrenza("2031-06-05")
+    sede_b = m.az.s2
+    conflitto = "INSERT INTO operational_conflict (tenant_id, site_id, {c}, cause_code, source_kind, dedup_key) VALUES (%s, %s, {p}, 'fuori_turno', 'import_turni', 'x')"
+    esito_sql = "INSERT INTO occurrence_review_outcome (tenant_id, site_id, occurrence_id, run_id, result_class, reason_codes, deadline_state) VALUES (%s, %s, %s, %s, 'FEASIBLE', '{}', 'nei_termini')"
+    fatt_sql = "INSERT INTO visit_feasibility_current (tenant_id, site_id, visit_id, evaluated_schedule_revision_id, evaluation_state, reason_codes, source_kind) VALUES (%s, %s, %s, %s, 'fattibile', '{}', 'conferma')"
+    with come(app_dsn, m.az.id) as c:
+        run = corsa(c, m, rid, "FEASIBLE")  # run della sede 1
+        casi = (
+            ("conflitto: visita di un'altra sede", conflitto.format(c="visit_id, occurrence_id", p="%s, %s"), (m.az.id, sede_b, v.visita, v.occorrenza)),
+            ("conflitto: occorrenza di un'altra sede", conflitto.format(c="occurrence_id", p="%s"), (m.az.id, sede_b, v.occorrenza)),
+            ("conflitto: veicolo di un'altra sede", conflitto.format(c="vehicle_id", p="%s"), (m.az.id, sede_b, m.veicolo)),
+            ("esito: occorrenza e run di un'altra sede", esito_sql, (m.az.id, sede_b, occ, run)),
+            ("esito: run che non e della sede", esito_sql, (m.az.id, m.az.s1, occ, uuid.uuid4())),
+            ("fattibilita: visita di un'altra sede", fatt_sql, (m.az.id, sede_b, v.visita, v.rev_visita)),
+            ("fattibilita: revisione di un'altra visita", fatt_sql, (m.az.id, m.az.s1, v2.visita, v.rev_visita)),
+        )  # fmt: skip
+        for nome, sql, valori in casi:
+            with pytest.raises(psycopg.errors.ForeignKeyViolation), c.transaction():
+                c.execute(sql, valori)
+            assert nome
+        # positivi: gli stessi riferimenti nella sede giusta passano
+        c.execute(
+            conflitto.format(c="visit_id, occurrence_id", p="%s, %s"),
+            (m.az.id, m.az.s1, v.visita, v.occorrenza),
+        )
+        c.execute(
+            conflitto.replace("'x'", "'y'").format(c="vehicle_id", p="%s"), (m.az.id, m.az.s1, m.veicolo)
+        )
+        esito(c, m, occ, run, "FEASIBLE")
+        c.commit()
+        assert uno(
+            c, "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'optimization_run_job_fk'"
+        ) == (
+            "FOREIGN KEY (tenant_id, source_job_id) REFERENCES tec_job(tenant_id, id)",
+        )  # FK composta anche verso il job (DAT-003)
 
 
 # --- esiti del riesame e stato dell'occorrenza ----------------------------------------------------------------
@@ -661,6 +855,41 @@ def test_riesame_senza_account_solo_per_il_riesame(app_dsn: str, m: Mondo) -> No
         c.commit()
 
 
+def test_riesame_cita_un_job_tracciato_dello_stesso_tipo_azienda_e_sede(
+    schema: str, app_dsn: str, m: Mondo
+) -> None:
+    _, rid, _ = m.occorrenza()
+    m2 = Mondo(schema, app_dsn)  # altra azienda
+    with come(app_dsn, m2.az.id) as c2:
+        job_altrui = nuovo_job(c2, m2)
+        c2.commit()
+    with come(app_dsn, m.az.id) as c:
+        for stato in ("in_coda", "in_esecuzione"):  # positivi
+            assert corsa(c, m, rid, "FEASIBLE", job=nuovo_job(c, m, stato=stato)) is not None
+        for job, errore in (
+            (None, psycopg.errors.CheckViolation),  # riesame senza job: nessun autore tracciato
+            (nuovo_job(c, m, tipo="pianificazione.altro"), psycopg.errors.CheckViolation),  # altro tipo
+            (nuovo_job(c, m, stato="completato"), psycopg.errors.CheckViolation),  # job non piu attivo
+            (nuovo_job(c, m, stato="fallito"), psycopg.errors.CheckViolation),
+            (nuovo_job(c, m, sede=m.az.s2), psycopg.errors.CheckViolation),  # job di un'altra sede
+            (
+                job_altrui,
+                psycopg.errors.CheckViolation,
+            ),  # job di un altro tenant: la RLS lo nasconde, il trigger rifiuta
+            (uuid.uuid4(), psycopg.errors.CheckViolation),  # job inesistente
+        ):
+            with pytest.raises(errore):
+                c.execute("SAVEPOINT a")
+                corsa(c, m, rid, "FEASIBLE", job=job)
+            c.execute("ROLLBACK TO SAVEPOINT a")
+        with pytest.raises(psycopg.errors.CheckViolation):  # un run con account non cita un job
+            c.execute("SAVEPOINT a")
+            corsa(c, m, rid, "FEASIBLE", "slot_singolo", m.ua, job=nuovo_job(c, m))
+        c.execute("ROLLBACK TO SAVEPOINT a")
+        assert corsa(c, m, rid, "FEASIBLE", "slot_singolo", m.ua, job=None) is not None  # positivo
+        c.commit()
+
+
 # --- planning_review_request --------------------------------------------------------------------------------
 
 
@@ -736,6 +965,13 @@ def test_richiesta_di_riesame_una_per_sede_contatore_a_piu_uno(app_dsn: str, m: 
                 "UPDATE planning_review_request SET last_run_at = '2000-01-01' WHERE site_id = %s", (m.az.s1,)
             )
         c.execute("ROLLBACK TO SAVEPOINT a")
+        with pytest.raises(psycopg.errors.CheckViolation):  # mai nel futuro
+            c.execute("SAVEPOINT a")
+            c.execute(
+                "UPDATE planning_review_request SET last_run_at = clock_timestamp() + interval '1 hour' WHERE site_id = %s",
+                (m.az.s2,),
+            )
+        c.execute("ROLLBACK TO SAVEPOINT a")
         c.commit()
 
 
@@ -802,6 +1038,8 @@ def test_downgrade_fail_closed_il_riempimento_non_blocca_e_su_giu_su(
         for funzione in (
             "operational_conflict_invarianti",
             "visit_feasibility_current_invarianti",
+            "visit_feasibility_current_revisione",
+            "optimization_run_riesame_job",
             "planning_review_request_invarianti",
             "occurrence_review_outcome_porta_stato",
         ):
@@ -819,6 +1057,20 @@ def test_downgrade_fail_closed_il_riempimento_non_blocca_e_su_giu_su(
             "SELECT is_nullable FROM information_schema.columns WHERE table_name = 'optimization_run' AND column_name = 'created_by'",
         ) == ("NO",)
         assert uno(c, "SELECT 1 FROM pg_constraint WHERE conname = 'optimization_run_creatore'") is None
+        assert (
+            uno(
+                c,
+                "SELECT 1 FROM pg_constraint WHERE conname IN ('optimization_run_job', 'tec_job_tenant_id_id_key')",
+            )
+            is None
+        )
+        assert (
+            uno(
+                c,
+                "SELECT 1 FROM information_schema.columns WHERE table_name = 'optimization_run' AND column_name = 'source_job_id'",
+            )
+            is None
+        )
     migrate.run(schema, "upgrade", "head")
     assert versione(schema) == VERSIONE_TESTA
     with come(app_dsn, m4.az.id) as c:

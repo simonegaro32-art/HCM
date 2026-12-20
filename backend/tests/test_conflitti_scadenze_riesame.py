@@ -131,6 +131,22 @@ def test_stato_al_confine_e_24_ore() -> None:
         scadenze.stato(s, s.replace(tzinfo=None))
 
 
+def test_confini_esatti_con_la_deadline_prima_della_fine_della_finestra() -> None:
+    deadline = FINE - timedelta(days=2)  # deadline < fine finestra: la scadenza e la deadline
+    s = scadenze.scadenza(FINE, deadline)
+    assert s == deadline
+    assert scadenze.stato(s, s - timedelta(hours=24, microseconds=1)) == "nei_termini"
+    assert scadenze.stato(s, s - timedelta(hours=24)) == "a_rischio"
+    assert scadenze.stato(s, s - timedelta(microseconds=1)) == "a_rischio"
+    assert scadenze.stato(s, s) == "scaduta"
+    # tra la deadline e la fine della finestra la scadenza e GIA superata (non si usa la fine della finestra)
+    assert scadenze.stato(s, FINE - timedelta(hours=1)) == "scaduta"
+    # positivo: senza deadline la stessa ora e ancora a rischio
+    assert scadenze.stato(scadenze.scadenza(FINE, None), FINE - timedelta(hours=1)) == "a_rischio"
+    # deadline uguale alla fine della finestra: stessa scadenza
+    assert scadenze.scadenza(FINE, FINE) == FINE
+
+
 # --- riesame ---------------------------------------------------------------------------------------
 
 
@@ -179,6 +195,12 @@ def test_evento_e_tick_nella_stessa_finestra_danno_la_stessa_chiave() -> None:
         riesame.finestra(a.replace(tzinfo=None), 30)
     with pytest.raises(ValueError):
         riesame.finestra(a, 0)
+    for minuti in (0, -1):
+        with pytest.raises(ValueError):
+            riesame.fine_finestra(5, minuti)
+    with pytest.raises(ValueError):
+        riesame.fine_finestra(-1, 30)
+    assert riesame.fine_finestra(0, 1) == datetime(1970, 1, 1, 0, 1, tzinfo=UTC)  # minimo valido
 
 
 @pytest.mark.parametrize("stato", ["da_pianificare", "non_pianificabile", "confermata"])
