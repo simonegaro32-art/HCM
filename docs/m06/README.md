@@ -9,7 +9,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | Milestone | M06 — Richieste e pianificazione ordinaria (HCM-15 §M06, r.163-171; tabella r.439-482) |
 | Prerequisiti | G-M05 firmato il 2026-12-17 |
 | Avvio | 2026-12-17, DoR |
-| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D25 = DEC-91/92 (ondata 2, più DEC-93); D26-D28 e D34 = DEC-94…97 (ondata 3, più DEC-98); D29-D33 nei thread delle ondate |
+| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D25 = DEC-91/92 (ondata 2, più DEC-93); D26-D28 e D34 = DEC-94…97 (ondata 3, più DEC-98); D29-D30 = DEC-100/101 (ondata 4, più DEC-102); D31-D33 nei thread delle ondate |
 | Gate | G-M06 (ondata 7) |
 | Revisione baseline | 1.1 |
 
@@ -29,7 +29,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | 2 | W-HUB-025 Avviso duplicati e Idempotency-Key | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140) |
 | 2 | W-HUB-026 Disponibilità paziente | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); verifica col paziente nell'ondata 3 |
 | 3 | W-HUB-006, W-HUB-028, W-HUB-027, W-LIF-002, W-HUB-011, W-VIS-003, W-LIF-001 | IMPLEMENTED (PR #143, #144, #145 backend; PR3 hub; DEC-94…99) | PASS backend (ci-ok PR #145); hub in attesa di ci-ok; alert di VIS-003 all'ondata 4, «completare» di LIF-001 in M08 |
-| 4 | W-VIS-001, W-VIS-002, W-LIF-003, W-LIF-004, W-LIF-005 | NOT_STARTED | NOT_RUN |
+| 4 | W-VIS-001, W-VIS-002, W-LIF-003, W-LIF-004, W-LIF-005 | IN_PROGRESS (piano in DoR §8; DEC-100…102) | NOT_RUN |
 | 5 | W-HUB-009, W-HUB-003, W-REQ-009, W-HUB-005, W-HUB-030 | NOT_STARTED | NOT_RUN |
 | 6 | W-HUB-008, W-HUB-007, W-HUB-024, W-HUB-032 | NOT_STARTED | NOT_RUN |
 | 7 | W-HUB-002, W-HUB-001, W-HUB-010, W-HUB-015, W-HUB-014, W-HUB-012, W-HUB-018 + G-M06 | NOT_STARTED | NOT_RUN |
