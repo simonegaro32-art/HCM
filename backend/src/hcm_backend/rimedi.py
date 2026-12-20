@@ -11,11 +11,12 @@ fattibili se ne mostrano due.
   per tutto il blocco, ordine per codice), poi verificate;
 - motivo di operatore: sostituti idonei, un operatore alla volta al posto di uno degli assegnati (stesso posto);
 - nessun rimedio mirato (o motivo di altro tipo): i primi slot di `slot.cerca`, verificati.
-Le `risorse` non contengono le occupazioni della visita stessa (`fattibilita_corrente.escludi_proprie`)."""
+Le `risorse` non contengono le occupazioni della visita stessa (`fattibilita_corrente.escludi_proprie`, per identita: `proprie`)."""
 
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime
@@ -25,7 +26,7 @@ from hcm_backend import slot, validatore
 from hcm_backend.assegnazione_veicoli import Uso, libero
 from hcm_backend.conflitti import CAUSE_DI_OPERATORE, CAUSE_DI_VEICOLO
 from hcm_backend.fattibilita_corrente import escludi_proprie
-from hcm_backend.slot import Risorse
+from hcm_backend.slot import Intervallo, Risorse
 from hcm_backend.validatore import CambioProposto
 from hcm_backend.veicoli_impatti import MASSIMO_ALTERNATIVE, Impegno, StatoVeicolo, veicoli_alternativi
 
@@ -89,9 +90,10 @@ def proponi(
     risorse: Risorse,
     adesso: datetime,
     orologio: Callable[[], float],
+    proprie: Collection[tuple[uuid.UUID, Intervallo]] = (),
 ) -> list[Rimedio]:
     """Fino a 3 rimedi verificati, in ordine stabile. Lista vuota = risorse insufficienti (resta la motivazione)."""
-    r = escludi_proprie(risorse, corrente)
+    r = escludi_proprie(risorse, proprie)
     esito: list[Rimedio] = []
     if any(m in CAUSE_DI_VEICOLO for m in motivi):
         esito = _per_veicolo(corrente, r, adesso)

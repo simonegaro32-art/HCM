@@ -29,7 +29,25 @@ Tabelle (4 nuove, 1 ampliata):
   di disponibilita da riesaminare, `reviewed_revision` (mai oltre `revision`, mai indietro), gli ultimi motivi e
   l'istante dell'ultimo riesame. Alimenta la chiave del job di riesame.
 - `optimization_run`: `run_kind` ammette anche `riesame`; `created_by` diventa nullable con
-  `CHECK (created_by IS NOT NULL OR run_kind = 'riesame')` (il riesame periodico non ha un account).
+  `CHECK (created_by IS NOT NULL OR run_kind = 'riesame')` (il riesame periodico non ha un account). Senza account
+  l'autore e il JOB: un'esecuzione `riesame` ha `source_job_id` NOT NULL (FK composta `(tenant_id, source_job_id)`
+  verso `tec_job (tenant_id, id)`, per cui questa migrazione aggiunge a `tec_job` UNIQUE `(tenant_id, id)`) e un
+  trigger verifica che il job sia di tipo `pianificazione.riesame`, accodato o in esecuzione e della stessa sede
+  (la chiave di deduplica `riesame:{sede}:...`); le altre esecuzioni hanno `source_job_id` NULL e `created_by` NOT NULL.
+  Il runtime non puo quindi portare occorrenze a `non_pianificabile` senza un job tracciato.
+
+Autore della verifica (nessun contesto di sessione): il repository non ha un GUC dell'account (solo `hcm.tenant_id`,
+`contesto.py`) e gli autori sono legati solo da FK. Un GUC scritto dal runtime non sarebbe piu affidabile della
+colonna. Il trigger di `operational_conflict` rende `resolved_by` verificabile in modo FORTE: con `verificato` deve
+essere un account ATTIVO dell'azienda con ruolo `direzione` o `amministrativo` (`role_code` e immutabile, 0007); con
+`risolto` (rivalutazione, conferma, annullamento: chiusura di sistema) `resolved_by` e NULL. Limite noto: resta il
+backend a scegliere QUALE amministratore attivo firma (API-002, sessione); il database esclude account inesistenti,
+altrui, sospesi, disattivati o senza ruolo amministrativo, e firme su chiusure di sistema.
+
+`source_kind = 'migrazione'` e riservato al proprietario delle tabelle (il migratore): il trigger lo rifiuta al
+runtime in INSERT e UPDATE (42501), e il downgrade non conta come riempimento le righe con `version > 1`.
+`occurrence_review_outcome.deadline_state` e INFORMATIVO (fotografia della scadenza al momento dell'esame, DEC-101):
+non pilota nessuna transizione; lo stato dell'occorrenza dipende solo da `result_class`.
 
 Privilegi minimi (REVOKE ALL poi GRANT): `hcm_runtime` SELECT e INSERT a colonne su tutte; UPDATE a colonne SOLO su
 `visit_feasibility_current` (revisione valutata, stato, motivi, origine), `operational_conflict` (motivi, origine,
@@ -145,6 +163,42 @@ def upgrade() -> None:
         "ALTER TABLE optimization_run ADD CONSTRAINT optimization_run_creatore "
         "CHECK (created_by IS NOT NULL OR run_kind = 'riesame')"
     )
+    # Il riesame non ha un account: l'autore e il job (tracciato, stesso tipo, stessa azienda e sede).
+    op.execute("ALTER TABLE tec_job ADD CONSTRAINT tec_job_tenant_id_id_key UNIQUE (tenant_id, id)")
+    op.execute("ALTER TABLE optimization_run ADD COLUMN source_job_id uuid")
+    op.execute(
+        "ALTER TABLE optimization_run ADD CONSTRAINT optimization_run_job "
+        "CHECK ((run_kind = 'riesame') = (source_job_id IS NOT NULL))"
+    )
+    op.execute(
+        "ALTER TABLE optimization_run ADD CONSTRAINT optimization_run_job_fk "
+        "FOREIGN KEY (tenant_id, source_job_id) REFERENCES tec_job (tenant_id, id)"
+    )
+    op.execute(
+        """
+        CREATE FUNCTION optimization_run_riesame_job() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = pg_catalog, pg_temp AS $$
+        DECLARE v_tipo text; v_stato text; v_chiave text;
+        BEGIN
+            IF NEW.run_kind <> 'riesame' THEN
+                RETURN NEW;
+            END IF;
+            SELECT j.tipo, j.stato, j.chiave_dedup INTO v_tipo, v_stato, v_chiave
+            FROM public.tec_job j WHERE j.tenant_id = NEW.tenant_id AND j.id = NEW.source_job_id;
+            IF v_tipo IS DISTINCT FROM 'pianificazione.riesame' OR v_stato NOT IN ('in_coda', 'in_esecuzione')
+               OR v_chiave IS NULL OR left(v_chiave, 8 + 36 + 1) IS DISTINCT FROM 'riesame:' || NEW.site_id::text || ':' THEN
+                RAISE EXCEPTION 'optimization_run: un riesame cita un job pianificazione.riesame della stessa sede, accodato o in esecuzione'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER optimization_run_riesame_job BEFORE INSERT ON optimization_run "
+        "FOR EACH ROW EXECUTE FUNCTION optimization_run_riesame_job()"
+    )
 
     # --- visit_feasibility_current -----------------------------------------------------------------
     op.execute(
@@ -183,6 +237,11 @@ def upgrade() -> None:
         CREATE FUNCTION visit_feasibility_current_invarianti() RETURNS trigger LANGUAGE plpgsql
         SET search_path = pg_catalog, pg_temp AS $$
         BEGIN
+            -- `migrazione` e il riempimento del migratore (proprietario della tabella), mai una scrittura del runtime
+            IF NEW.source_kind = 'migrazione'
+               AND current_user::text IS DISTINCT FROM (SELECT pg_get_userbyid(c.relowner)::text FROM pg_class c WHERE c.oid = TG_RELID) THEN
+                RAISE EXCEPTION 'visit_feasibility_current: l''origine migrazione e riservata al migratore' USING ERRCODE = '42501';
+            END IF;
             IF TG_OP = 'INSERT' THEN
                 NEW.version := 1;
                 NEW.evaluated_at := clock_timestamp();
@@ -205,6 +264,30 @@ def upgrade() -> None:
     op.execute(
         "CREATE TRIGGER visit_feasibility_current_invarianti BEFORE INSERT OR UPDATE ON visit_feasibility_current "
         "FOR EACH ROW EXECUTE FUNCTION visit_feasibility_current_invarianti()"
+    )
+    # La revisione valutata e SEMPRE quella corrente della visita (non una vecchia). Trigger AFTER: i controlli delle
+    # FK (nome `RI_ConstraintTrigger_*`) scattano prima per ordine alfabetico, quindi una revisione di un'altra visita
+    # resta 23503 e questa guardia vede solo revisioni della stessa visita.
+    op.execute(
+        """
+        CREATE FUNCTION visit_feasibility_current_revisione() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = pg_catalog, pg_temp AS $$
+        DECLARE v_corrente uuid;
+        BEGIN
+            SELECT v.current_schedule_revision_id INTO v_corrente FROM public.visit v
+            WHERE v.tenant_id = NEW.tenant_id AND v.id = NEW.visit_id;
+            IF v_corrente IS DISTINCT FROM NEW.evaluated_schedule_revision_id THEN
+                RAISE EXCEPTION 'visit_feasibility_current: la revisione valutata deve essere quella corrente della visita'
+                    USING ERRCODE = '23514';
+            END IF;
+            RETURN NULL;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER visit_feasibility_current_revisione AFTER INSERT OR UPDATE ON visit_feasibility_current "
+        "FOR EACH ROW EXECUTE FUNCTION visit_feasibility_current_revisione()"
     )
 
     # --- operational_conflict ----------------------------------------------------------------------
@@ -237,7 +320,7 @@ def upgrade() -> None:
             CONSTRAINT operational_conflict_visita_con_occorrenza CHECK (visit_id IS NULL OR occurrence_id IS NOT NULL),
             CONSTRAINT operational_conflict_chiusura CHECK (
                 (state = 'aperto' AND resolved_at IS NULL AND resolved_by IS NULL AND resolution_code IS NULL)
-                OR (state = 'risolto' AND resolved_at IS NOT NULL AND resolution_code IS NOT NULL AND resolution_code IN ('rivalutazione', 'conferma', 'annullamento'))
+                OR (state = 'risolto' AND resolved_at IS NOT NULL AND resolved_by IS NULL AND resolution_code IS NOT NULL AND resolution_code IN ('rivalutazione', 'conferma', 'annullamento'))
                 OR (state = 'verificato' AND resolved_at IS NOT NULL AND resolved_by IS NOT NULL
                     AND resolution_code IS NOT NULL AND resolution_code = 'verifica_amministrativa')),
             CONSTRAINT operational_conflict_tenant_id_id_key UNIQUE (tenant_id, id),
@@ -271,7 +354,12 @@ def upgrade() -> None:
         """
         CREATE FUNCTION operational_conflict_invarianti() RETURNS trigger LANGUAGE plpgsql
         SET search_path = pg_catalog, pg_temp AS $$
+        DECLARE v_ruolo text; v_stato text;
         BEGIN
+            IF NEW.source_kind = 'migrazione'
+               AND current_user::text IS DISTINCT FROM (SELECT pg_get_userbyid(c.relowner)::text FROM pg_class c WHERE c.oid = TG_RELID) THEN
+                RAISE EXCEPTION 'operational_conflict: l''origine migrazione e riservata al migratore' USING ERRCODE = '42501';
+            END IF;
             IF TG_OP = 'INSERT' THEN
                 IF NEW.state <> 'aperto' THEN
                     RAISE EXCEPTION 'operational_conflict: un conflitto nasce aperto' USING ERRCODE = '23514';
@@ -303,6 +391,14 @@ def upgrade() -> None:
                 END IF;
                 NEW.last_seen_at := OLD.last_seen_at;
                 NEW.resolved_at := clock_timestamp();
+                IF NEW.state = 'verificato' THEN  -- chi verifica e un amministratore attivo dell'azienda (nessun GUC di sessione)
+                    SELECT a.role_code, a.status INTO v_ruolo, v_stato FROM public.account a
+                    WHERE a.tenant_id = NEW.tenant_id AND a.id = NEW.resolved_by;
+                    IF v_ruolo IS NULL OR v_ruolo NOT IN ('direzione', 'amministrativo') OR v_stato <> 'attivo' THEN
+                        RAISE EXCEPTION 'operational_conflict: la verifica e di un account attivo con ruolo direzione o amministrativo'
+                            USING ERRCODE = '23514';
+                    END IF;
+                END IF;
             END IF;
             NEW.version := OLD.version + 1;
             RETURN NEW;
@@ -326,6 +422,7 @@ def upgrade() -> None:
             run_id uuid NOT NULL,
             result_class text NOT NULL CHECK (result_class IN ({CLASSI})),
             reason_codes text[] NOT NULL DEFAULT '{{}}',
+            -- INFORMATIVO: scadenza al momento dell'esame (DEC-101); nessuna transizione dipende da questo valore
             deadline_state text NOT NULL CHECK (deadline_state IN ('nei_termini', 'a_rischio', 'scaduta')),
             created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
             CONSTRAINT occurrence_review_outcome_motivi_chiusi CHECK ({_chiuso("reason_codes", MOTIVI)}),
@@ -428,6 +525,9 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'planning_review_request: un evento e un riesame sono due scritture distinte'
                     USING ERRCODE = '23514';
             END IF;
+            IF NEW.last_run_at IS NOT NULL AND NEW.last_run_at > clock_timestamp() THEN
+                RAISE EXCEPTION 'planning_review_request: l''ultimo riesame non e nel futuro' USING ERRCODE = '23514';
+            END IF;
             IF NEW.last_run_at IS NOT NULL AND OLD.last_run_at IS NOT NULL AND NEW.last_run_at < OLD.last_run_at THEN
                 RAISE EXCEPTION 'planning_review_request: l''ultimo riesame non torna indietro' USING ERRCODE = '23514';
             END IF;
@@ -481,6 +581,7 @@ def upgrade() -> None:
         )
         op.execute(f"GRANT SELECT ON {tabella} TO hcm_runtime")
         op.execute(f"GRANT INSERT ({INSERT[tabella]}) ON {tabella} TO hcm_runtime")
+    op.execute("GRANT INSERT (source_job_id) ON optimization_run TO hcm_runtime")
     for tabella, colonne in UPDATE.items():
         op.execute(f"GRANT UPDATE ({colonne}) ON {tabella} TO hcm_runtime")
 
@@ -520,7 +621,7 @@ def downgrade() -> None:
             FOR v_t IN SELECT id FROM public.tenant LOOP
                 PERFORM set_config('hcm.tenant_id', v_t::text, true);
                 v_tot := v_tot
-                    + (SELECT count(*) FROM public.visit_feasibility_current WHERE source_kind <> 'migrazione')
+                    + (SELECT count(*) FROM public.visit_feasibility_current WHERE source_kind <> 'migrazione' OR version <> 1)
                     + (SELECT count(*) FROM public.operational_conflict)
                     + (SELECT count(*) FROM public.occurrence_review_outcome)
                     + (SELECT count(*) FROM public.planning_review_request)
@@ -537,15 +638,22 @@ def downgrade() -> None:
         """
     )
     op.execute("DROP TRIGGER occurrence_review_outcome_porta_stato ON occurrence_review_outcome")
+    op.execute("DROP TRIGGER optimization_run_riesame_job ON optimization_run")
     for tabella in reversed(TABELLE):
         op.execute(f"DROP TABLE {tabella}")
     for funzione in (
+        "optimization_run_riesame_job",
         "planning_review_request_invarianti",
         "occurrence_review_outcome_porta_stato",
         "operational_conflict_invarianti",
         "visit_feasibility_current_invarianti",
+        "visit_feasibility_current_revisione",
     ):
         op.execute(f"DROP FUNCTION {funzione}()")
+    op.execute("ALTER TABLE optimization_run DROP CONSTRAINT optimization_run_job_fk")
+    op.execute("ALTER TABLE optimization_run DROP CONSTRAINT optimization_run_job")
+    op.execute("ALTER TABLE optimization_run DROP COLUMN source_job_id")
+    op.execute("ALTER TABLE tec_job DROP CONSTRAINT tec_job_tenant_id_id_key")
     op.execute("ALTER TABLE optimization_run DROP CONSTRAINT optimization_run_creatore")
     op.execute("ALTER TABLE optimization_run ALTER COLUMN created_by SET NOT NULL")
     op.execute("ALTER TABLE optimization_run DROP CONSTRAINT optimization_run_run_kind_check")
