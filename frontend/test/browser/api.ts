@@ -3,6 +3,7 @@
 // Il server finto e autoritativo come quello vero: la UI mostra l'esito solo dopo la risposta.
 import { createHash } from "node:crypto";
 import type { Page, Route } from "@playwright/test";
+import { creaHub, type OpzioniHub } from "../unit/servitoreHub";
 
 export const RICORRENZA = "ab000000-0000-4000-8000-000000000001";
 export const TENANT = "11111111-1111-4111-8111-111111111111";
@@ -33,6 +34,8 @@ export interface Opzioni {
   prestazioni?: boolean;
   /** Un conflitto operativo aperto su una visita confermata (UI-VIS-11); `fattibile`: la visita e tornata fattibile. */
   conflitto?: { fattibile: boolean } | undefined;
+  /** Pagina iniziale, visite, bozze, viste, storico e ricerca (ondata 7 di M06); assente = sede vuota. */
+  hub?: OpzioniHub;
 }
 
 const json = (route: Route, stato: number, corpo: unknown) =>
@@ -53,6 +56,7 @@ const ANTEPRIMA = "d2000000-0000-4000-8000-000000000001";
 export function simulaApi(page: Page, opz: Opzioni) {
   const stato = { autenticato: opz.autenticato ?? false, contesto: null as string | null, passwordCambiata: false, parametro: { valore: 10, revisione: 0, sede: false } };
   const chiamate: Chiamata[] = [];
+  const hub = creaHub(opz.hub);
   const conflittoChiuso = { v: false };
   const esterne: string[] = [];
   const conti = [
@@ -153,6 +157,9 @@ export function simulaApi(page: Page, opz: Opzioni) {
       return route.fulfill({ status: 204 });
     }
     if (!stato.autenticato) return problema(route, 401, "non_autenticato");
+    const corpoHub = r.postData();
+    const dellHub = await hub.risposta(new Request(r.url(), { method: r.method(), headers: { "if-match": r.headers()["if-match"] ?? "" }, ...(corpoHub ? { body: corpoHub } : {}) }));
+    if (dellHub) return dellHub.status === 204 ? route.fulfill({ status: 204 }) : json(route, dellHub.status, await dellHub.json());
 
     if (chiave === "GET /api/v1/me") return json(route, 200, profilo());
     if (chiave === `GET ${radice}/sites`) return json(route, 200, { items: opz.sedi });

@@ -141,8 +141,8 @@ test("tastiera: Tab raggiunge i controlli principali e il focus e visibile", asy
 
   const nomi: string[] = [];
   const contorni: string[] = [];
-  // Limite di sicurezza del giro: cresce con le voci del menu (Turni, W-STA-005; Richieste, W-REQ-003).
-  for (let i = 0; i < 18; i++) {
+  // Limite di sicurezza del giro: cresce con le voci del menu (Turni, W-STA-005; Richieste, W-REQ-003; hub amministrativo, W-HUB-001).
+  for (let i = 0; i < 40; i++) {
     await page.keyboard.press("Tab");
     const info = await page.evaluate(() => {
       const e = document.activeElement as HTMLElement;
@@ -154,7 +154,7 @@ test("tastiera: Tab raggiunge i controlli principali e il focus e visibile", asy
     nomi.push(info.nome);
     contorni.push(info.contorno);
   }
-  for (const atteso of ["Account", "Il mio account", "Esci", "Appunto", "Eventi", "Parametri"]) {
+  for (const atteso of ["Account", "Il mio account", "Esci", "Inizio", "Visite", "Cerca", "Storico", "Bozze", "Eventi", "Parametri", "Personalizza i riquadri"]) {
     expect(nomi, `Tab deve raggiungere «${atteso}»`).toContain(atteso);
   }
   contorni.forEach((c, i) => expect(c, `contorno di «${nomi[i]}»`).toMatch(/^solid 3px$/));
