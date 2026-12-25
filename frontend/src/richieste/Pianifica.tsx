@@ -16,7 +16,7 @@ import Modifica from "./Modifica";
 import type { EsitoModifica } from "./modApi";
 import type { Bersaglio as BersaglioModifica } from "./modModello";
 import { altriSlot, cercaSlot, proposteDisponibili, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
-import { dataSede, intervallo, oraSede, stessoGiro } from "./pianModello";
+import { dataSede, giroProposto, intervallo, oraSede, stessoGiro } from "./pianModello";
 import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, SCADENZA, spiegaEsito, testoErrorePian, testoRiesame, testoScarto } from "./pianTesti";
 import { dataIt, TESTO_RETE } from "./testi";
 import type { EsitoAnnulla } from "./varApi";
@@ -195,7 +195,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
 
   const bersaglioTesto = vista ? (vista.bersaglio.tipo === "serie" ? "tutta la serie" : `l'occorrenza del ${vista.bersaglio.etichetta}`) : "";
   const conSlot = !!vista && vista.proposte.length > 0;
-  const spiegazione = vista ? spiegaEsito(vista.ricerca.result_class, conSlot) : undefined;
+  const spiegazione = vista ? spiegaEsito(vista.ricerca.result_class, conSlot, vista.bersaglio.tipo === "serie") : undefined;
   const alternative: DataAlternativa[] = vista?.ricerca.alternative_dates ?? [];
 
   const fermo = occupato !== null || inInvio;
@@ -279,7 +279,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
                 <li key={p.id}>
                   <strong>{vista.bersaglio.tipo === "serie" ? `Proposta per la serie: ${p.changes.length} occorrenze` : `Slot ${p.rank}`}</strong>
                   <ul>
-                    {p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1)).map((c) => <li key={c.occurrence_id}>{vista.bersaglio.tipo === "serie" ? `Occorrenza del ${etichettaOcc(c.occurrence_id, c)}: ` : ""}{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min{stessoGiro(c, fuso) && <><br />{stessoGiro(c, fuso)}</>}</li>)}
+                    {p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1)).map((c) => <li key={c.occurrence_id}>{vista.bersaglio.tipo === "serie" ? `Occorrenza del ${etichettaOcc(c.occurrence_id, c)}: ` : ""}{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min{stessoGiro(c, fuso) && <><br />{stessoGiro(c, fuso)}</>}{giroProposto(c, p.changes, fuso) && <><br />{giroProposto(c, p.changes, fuso)}</>}</li>)}
                   </ul>
                   <button type="button" aria-label={`Anteprima e conferma ${vista.bersaglio.tipo === "serie" ? "della serie" : `dello slot ${p.rank}`}`} disabled={inInvio} onClick={() => { setAMano(null); setAnnullo(null); setScelta(p); }}>Anteprima e conferma</button>
                   {p.changes.length === 1 && p.state === "disponibile" && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
@@ -297,7 +297,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
               <p><strong>Attenzione:</strong> per queste occorrenze non è stato trovato nessuno slot:</p>
               <ul>
                 {vista.ricerca.uncovered.map((u) => (
-                  <li key={u.occurrence_id}>Occorrenza del {etichettaOcc(u.occurrence_id)}: {spiegaEsito(u.result_class, false) ?? "nessuno slot libero"}{Object.keys(u.codes).length ? ` Motivi: ${motiviScarto(u.codes).join("; ")}.` : ""}</li>
+                  <li key={u.occurrence_id}>Occorrenza del {etichettaOcc(u.occurrence_id)}: {spiegaEsito(u.result_class, false, true) ?? "nessuno slot libero"}{Object.keys(u.codes).length ? ` Motivi: ${motiviScarto(u.codes).join("; ")}.` : ""}</li>
                 ))}
               </ul>
             </div>

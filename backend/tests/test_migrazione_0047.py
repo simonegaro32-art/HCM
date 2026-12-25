@@ -574,7 +574,7 @@ def test_esecuzione_e_proposta_classi_chiuse_stato_a_senso_unico_ricevuta_idempo
 ) -> None:
     m.occorrenza()
     with come(app_dsn, m.az.id) as c:
-        for classe in ("OPTIMAL", "INFEASIBLE_PROVEN", "ERRORE"):
+        for classe in ("INFEASIBLE", "OTTIMO", "ERRORE"):  # i nomi veri di 0055 in test_migrazione_0055
             with pytest.raises(psycopg.errors.CheckViolation):
                 _proposta(c, m, classe)
             c.rollback()

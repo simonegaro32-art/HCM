@@ -18,6 +18,9 @@ licenze_ammesse = [
   "0BSD",            # Zero-Clause BSD, permissiva senza obblighi (modello Expo del progetto Android, W-ARC-004)
   "Unlicense",       # dominio pubblico, approvata OSI (big-integer, stream-buffers: strumenti di build Android)
   "CC-BY-4.0",       # solo dati con attribuzione, non codice (caniuse-lite: tabelle di compatibilità per la build)
+  # Permissive approvate OSI, senza costi, di parti incluse in numpy (via OR-Tools, W-ARC-006, DEC-126):
+  "Zlib",            # licenza di zlib, permissiva
+  "CC0-1.0",         # dominio pubblico
 ]
 
 # Soglia OpenSSF Scorecard (0-10) sotto la quale serve eccezione_scorecard (scripts/check_supply_chain.py).
@@ -1058,3 +1061,67 @@ ambito = "runtime"
 funzione = "Pila di schermate con transizioni native"
 alternative = "@react-navigation/stack (JS, meno prestazioni)"
 approvazione = "W-ARC-004, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "ortools"
+versione = "9.15.6755"
+repository = "github.com/google/or-tools"
+licenza = "Apache-2.0"
+ambito = "runtime"
+funzione = "Solver CP-SAT del motore di ottimizzazione, solo in backend/src/hcm_backend/solutore.py"
+alternative = "ricerca locale del motore (senza dimostrazione dell'ottimo), HiGHS (MIT, senza intervalli)"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+
+[[pacchetto]]
+nome = "protobuf"
+versione = "6.33.6"
+repository = "github.com/protocolbuffers/protobuf"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Indiretta di ortools: formato del modello"
+alternative = "nessuna: richiesta da ortools"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+
+[[pacchetto]]
+nome = "numpy"
+versione = "2.5.5"
+repository = "github.com/numpy/numpy-release"
+firmata = true
+licenza = "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+ambito = "runtime"
+funzione = "Indiretta di ortools: vettori"
+alternative = "nessuna: richiesta da ortools"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+
+[[pacchetto]]
+nome = "pandas"
+versione = "3.1.1"
+repository = "github.com/pandas-dev/pandas"
+firmata = true
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Indiretta di ortools: tabelle"
+alternative = "nessuna: richiesta da ortools"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+
+[[pacchetto]]
+nome = "absl-py"
+versione = "2.5.1"
+repository = "github.com/abseil/abseil-py"
+firmata = true
+licenza = "Apache-2.0"
+ambito = "runtime"
+funzione = "Indiretta di ortools: opzioni e registro"
+alternative = "nessuna: richiesta da ortools"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+
+[[pacchetto]]
+nome = "immutabledict"
+versione = "4.3.1"
+repository = "github.com/corenting/immutabledict"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Indiretta di ortools: dizionari immutabili"
+alternative = "nessuna: richiesta da ortools"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"

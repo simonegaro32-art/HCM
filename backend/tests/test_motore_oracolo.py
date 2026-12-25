@@ -58,7 +58,9 @@ def _istanza(seme: int) -> tuple[list[Occorrenza], Risorse]:
     )  # fmt: skip
     quali = [(Q1,), (Q1, Q2), rnd.choice([(Q1,), (Q2,)])]
     ops = tuple(
-        operatore(10 + i, q, turno(GIORNO, rnd.choice([8, 9]), rnd.choice([12, 14])), guida=rnd.random() < 0.8)
+        operatore(
+            10 + i, q, turno(GIORNO, rnd.choice([8, 9]), rnd.choice([12, 14])), guida=rnd.random() < 0.8
+        )
         for i, q in enumerate(quali)
     )
     r = Risorse(s, ops, tuple(mezzo(50 + i, "AB"[i]) for i in range(rnd.choice([1, 2, 2]))))
@@ -175,7 +177,12 @@ class _Oracolo:
             for parti in _partizioni(servite):
                 modi = [self.uscita(tuple(sorted(p, key=lambda x: x[1]))) for p in parti]
                 for combinazione in itertools.product(*modi):
-                    chiave = (urgenti, len(servite), -sum(c for c, _, _ in combinazione), sum(k for _, k, _ in combinazione))
+                    chiave = (
+                        urgenti,
+                        len(servite),
+                        -sum(c for c, _, _ in combinazione),
+                        sum(k for _, k, _ in combinazione),
+                    )
                     if chiave > meglio and self._insieme(tuple(x for _, _, x in combinazione)):
                         meglio = chiave
         return meglio

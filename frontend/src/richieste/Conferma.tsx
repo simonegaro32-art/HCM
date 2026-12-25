@@ -8,7 +8,7 @@ import { creaGestoreChiave, canonico } from "./api";
 import { CampoR } from "./campi";
 import type { ContestoRichieste } from "./contesto";
 import { confermaProposta, leggiProposta, type Cambio, type EsitoConferma, type Proposta } from "./pianApi";
-import { costruisciConferma, intervallo, minutiDurata, selezioneRimasta, stessoGiro, verificaVuota, type Bozze, type BozzaVerifica, type ErrorePerOccorrenza } from "./pianModello";
+import { costruisciConferma, giroProposto, intervallo, minutiDurata, selezioneRimasta, stessoGiro, verificaVuota, type Bozze, type BozzaVerifica, type ErrorePerOccorrenza } from "./pianModello";
 import { AVVISO_PROPOSTA, CANALI, ESITI, serveAggiornare, testoErrorePian, TESTO_ATTESA, testoViolazione } from "./pianTesti";
 import { TESTO_RETE } from "./testi";
 
@@ -180,6 +180,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
                 <p>{intervallo(c, fuso)} · durata {minutiDurata(c)} min · partenza dalla sede {new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(c.planned_departure))}, rientro {new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(c.planned_return))}</p>
                 <p>Veicolo {nomiVeicoli[c.vehicle_id] ?? "non leggibile"}. Equipaggio: {c.assignments.map((a) => `${nomeOp(a.operator_id)} (${RUOLO[a.member_role]})`).join(", ") || "nessuno"}.</p>
                 {stessoGiro(c, fuso) && <p>{stessoGiro(c, fuso)}: orario e squadra già confermati non cambiano.</p>}
+                {giroProposto(c, cambi, fuso) && <p>{giroProposto(c, cambi, fuso)}.{sel && (c.same_route_occurrence_ids ?? []).some((x) => !selezione.has(x)) ? " Non tutte sono spuntate: il giro si ricalcola con quelle che confermi, quindi partenza e rientro possono cambiare. L'orario della visita resta questo." : ""}</p>}
                 <div className="campo">
                   <input id={`${uid}-s${i}`} type="checkbox" checked={sel} onChange={(ev) => spunta(id, ev.target.checked)} />
                   <label htmlFor={`${uid}-s${i}`}>Conferma l'occorrenza del {nome}</label>

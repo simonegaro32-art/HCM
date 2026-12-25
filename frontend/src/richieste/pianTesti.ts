@@ -36,12 +36,19 @@ export const NOTA_TEMPO_PARZIALE = "La ricerca si è fermata dopo 5 secondi: que
 export const NOTA_TEMPO_NESSUNO = "La ricerca si è fermata dopo 5 secondi senza trovare un orario. Non vuol dire che non ce ne siano: cerca di nuovo.";
 export const NOTA_ESAURITA = "Abbiamo controllato tutti gli orari possibili nella finestra (ogni 15 minuti): nessuno è libero in quel giorno.";
 
-/** Spiegazione dell'esito di una ricerca; vuota se ci sono slot e l'esito e pieno. */
-export function spiegaEsito(classe: ClasseRisultato, conSlot: boolean): string | undefined {
+export const NOTA_ESAURITA_INSIEME = "Da sola avrebbe degli orari liberi, ma non insieme alle altre visite proposte: operatori o veicoli non bastano per tutte. Conferma prima le altre, poi cerca di nuovo per questa.";
+export const NOTA_IMPOSSIBILE = "Nessun orario possibile nella finestra, nemmeno da sola: con i turni, i veicoli e le qualifiche di adesso questa visita non si può fare in quel giorno.";
+export const NOTA_ERRORE = "Il calcolo non è riuscito per un problema del sistema. Non vuol dire che non ci siano orari: cerca di nuovo. Se succede ancora, avvisa chi gestisce il sistema.";
+
+/** Spiegazione dell'esito di una ricerca; vuota se ci sono slot e l'esito e pieno. `insieme`: occorrenza rimasta fuori
+ * da una proposta per la serie, dove a togliere gli orari sono le altre visite. */
+export function spiegaEsito(classe: ClasseRisultato, conSlot: boolean, insieme = false): string | undefined {
   if (classe === "DATA_UNAVAILABLE") return NOTA_DATA_UNAVAILABLE;
   if (classe === "TIME_LIMIT_FEASIBLE") return NOTA_TEMPO_PARZIALE;
   if (classe === "TIME_LIMIT_NO_SOLUTION") return NOTA_TEMPO_NESSUNO;
-  if (classe === "SEARCH_EXHAUSTED_SUBDOMAIN" && !conSlot) return NOTA_ESAURITA;
+  if (classe === "ERROR") return NOTA_ERRORE;
+  if (classe === "INFEASIBLE_PROVEN") return NOTA_IMPOSSIBILE;
+  if (classe === "SEARCH_EXHAUSTED_SUBDOMAIN" && !conSlot) return insieme ? NOTA_ESAURITA_INSIEME : NOTA_ESAURITA;
   return undefined;
 }
 

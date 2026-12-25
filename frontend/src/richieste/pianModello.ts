@@ -61,3 +61,11 @@ export function stessoGiro(c: Pick<Cambio, "other_stops">, fuso: string): string
   const orari = altre.map((t) => `${oraSede(t.start, fuso)}–${oraSede(t.end, fuso)}`).join(", ");
   return altre.length === 1 ? `Nello stesso giro della visita già confermata delle ${orari}` : `Nello stesso giro di ${altre.length} visite già confermate (${orari})`;
 }
+/** Le altre visite NUOVE della stessa proposta che stanno nello stesso giro, in parole; `undefined` se non ce ne sono. */
+export function giroProposto(c: Pick<Cambio, "same_route_occurrence_ids">, cambi: Pick<Cambio, "occurrence_id" | "proposed_start" | "proposed_end">[], fuso: string): string | undefined {
+  const ids = new Set(c.same_route_occurrence_ids ?? []);
+  const altre = cambi.filter((x) => ids.has(x.occurrence_id)).sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1));
+  if (altre.length === 0) return undefined;
+  const orari = altre.map((x) => `${oraSede(x.proposed_start, fuso)}–${oraSede(x.proposed_end, fuso)}`).join(", ");
+  return altre.length === 1 ? `Nello stesso giro di un'altra visita di questa proposta (${orari})` : `Nello stesso giro di altre ${altre.length} visite di questa proposta (${orari})`;
+}
