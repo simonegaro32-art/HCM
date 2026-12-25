@@ -20,7 +20,7 @@ import { conData, conLayout, daVista, giorniDi, intervalloDi, nomeOperatori, ord
 const NUMERICHE: ReadonlySet<Colonna> = new Set(["durata"]);
 const problema = (v: Visita) => v.confirmation_state === "confermata" && (v.open_conflicts > 0 || v.feasibility_state !== "fattibile");
 
-export default function Visite({ client, vai, iniziale }: { client: Client; vai: Vai; /** Visita da aprire subito, con l'eventuale bozza. */ iniziale?: { id: string; bozza?: string | undefined } | undefined }) {
+export default function Visite({ client, vai, iniziale, suInvio }: { client: Client; vai: Vai; /** Visita da aprire subito, con l'eventuale bozza. */ iniziale?: { id: string; bozza?: string | undefined } | undefined; /** Una conferma e in viaggio: non si cambia pagina. */ suInvio?(attivo: boolean): void }) {
   const ctx = useHub(client);
   const { tenantId, siteId, fuso } = ctx;
   const uid = useId();
@@ -34,6 +34,8 @@ export default function Visite({ client, vai, iniziale }: { client: Client; vai:
   const [giro, setGiro] = useState(0);
   const [nomi, setNomi] = useState<Nomi>({ operatori: {}, veicoli: {} });
   const [aperta, setAperta] = useState<{ id: string; bozza?: string | undefined; daFuori: boolean } | null>(iniziale ? { ...iniziale, daFuori: true } : null);
+  const [inInvio, setInInvio] = useState(false);
+  const invio = useCallback((x: boolean) => { setInInvio(x); suInvio?.(x); }, [suInvio]);
   const origine = useRef<HTMLElement | null>(null);
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
@@ -95,6 +97,10 @@ export default function Visite({ client, vai, iniziale }: { client: Client; vai:
     const v = viste.find((x) => x.id === id);
     if (v) setImp(daVista(v, Date.now(), fuso));
   };
+  const salvata = (v: Vista, applica: boolean) => {
+    setSceltaVista(v.id);
+    if (applica) setImp(daVista(v, Date.now(), fuso));
+  };
   const conQuella = (o: Record<string, string>, scelto: string) => [...Object.entries(o).map(([valore, testo]) => ({ valore, testo })).sort((x, y) => x.testo.localeCompare(y.testo, "it")), ...(scelto && !o[scelto] ? [{ valore: scelto, testo: "Non più in elenco" }] : [])];
   const cella = (v: Visita, c: Colonna) => {
     if (c === "inizio") return `${dataIt(oggiSede(Date.parse(v.agreed_start), fuso))}, ${oraSede(v.agreed_start, fuso)}`;
@@ -118,7 +124,7 @@ export default function Visite({ client, vai, iniziale }: { client: Client; vai:
     <section aria-labelledby={`${uid}-t`}>
       <h2 id={`${uid}-t`}>Visite</h2>
       <Messaggio testo={errViste} />
-      <Viste ctx={ctx} imp={imp} viste={viste} scelta={sceltaVista} suViste={setViste} suScelta={scegliVista} suRipristina={() => { setSceltaVista(""); setImp(partenza(Date.now(), fuso)); }} />
+      <Viste ctx={ctx} imp={imp} viste={viste} scelta={sceltaVista} suViste={setViste} suScelta={scegliVista} suSalvata={salvata} suRipristina={() => { setSceltaVista(""); setImp(partenza(Date.now(), fuso)); }} />
       <form role="search" aria-label="Date e filtri delle visite" onSubmit={(e) => e.preventDefault()}>
         <fieldset className="filtri">
           <legend>Date</legend>
@@ -180,7 +186,7 @@ export default function Visite({ client, vai, iniziale }: { client: Client; vai:
                 {c.visite.length === 0 ? <p className="aiuto">Nessuna visita</p> : (
                   <ol>{c.visite.map((v) => (
                     <li key={v.id}>
-                      <button type="button" className={problema(v) ? "visita visita-problema" : v.confirmation_state === "annullata" ? "visita visita-annullata" : "visita"} aria-pressed={aperta?.id === v.id} aria-label={`${nomeVisita(v)}, ${v.confirmation_state === "annullata" ? "annullata" : testoFattibilita(v)}`} onClick={() => apri(v.id)}>
+                      <button type="button" className={problema(v) ? "visita visita-problema" : v.confirmation_state === "annullata" ? "visita visita-annullata" : "visita"} aria-pressed={aperta?.id === v.id} aria-label={`${nomeVisita(v)}, ${v.confirmation_state === "annullata" ? "annullata" : testoFattibilita(v)}`} disabled={inInvio} onClick={() => apri(v.id)}>
                         <strong>{oraSede(v.agreed_start, fuso)}–{oraSede(new Date(Date.parse(v.agreed_start) + v.duration_s * 1000).toISOString(), fuso)}</strong>
                         <span>{v.patient_name ?? SENZA_PAZIENTE}</span>
                         <span>{v.service_name}</span>
@@ -208,7 +214,7 @@ export default function Visite({ client, vai, iniziale }: { client: Client; vai:
               <tbody>{righe.map((v) => (
                 <tr key={v.id} className={aperta?.id === v.id ? "riga-scelta" : undefined}>
                   {imp.colonne.map((c) => <td key={c} className={NUMERICHE.has(c) ? "numero" : undefined}>{cella(v, c)}</td>)}
-                  <td><button type="button" aria-label={nomeVisita(v)} aria-pressed={aperta?.id === v.id} onClick={() => apri(v.id)}>Apri</button></td>
+                  <td><button type="button" aria-label={nomeVisita(v)} aria-pressed={aperta?.id === v.id} disabled={inInvio} onClick={() => apri(v.id)}>Apri</button></td>
                 </tr>
               ))}</tbody>
             </table>
@@ -216,7 +222,7 @@ export default function Visite({ client, vai, iniziale }: { client: Client; vai:
         </>
       )}
       {aperta && (
-        <DettaglioVisita key={aperta.id} ctx={ctx} id={aperta.id} bozza={aperta.bozza} nomi={nomi} vai={vai} suChiudi={chiudi} suCambiata={() => setGiro((n) => n + 1)}
+        <DettaglioVisita key={aperta.id} ctx={ctx} id={aperta.id} bozza={aperta.bozza} nomi={nomi} vai={vai} suInvio={invio} suChiudi={chiudi} suCambiata={() => setGiro((n) => n + 1)}
           {...(aperta.daFuori ? { suLetta: (inizio: string) => { setAperta((x) => x && { ...x, daFuori: false }); setImp((x) => x && conData(x, oggiSede(Date.parse(inizio), fuso))); } } : {})} />
       )}
     </section>

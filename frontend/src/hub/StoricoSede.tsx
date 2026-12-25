@@ -32,6 +32,7 @@ export default function StoricoSede({ client }: { client: Client }) {
   const [carico, setCarico] = useState(false);
   const [esito, setEsito] = useState<{ eventi: Evento[]; etichette: Record<string, string>; seguente: string | null; filtri: FiltriStorico } | null>(null);
   const giro = useRef(0);
+  const giroPaz = useRef(0);
   const viva = useRef(true);
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
@@ -70,12 +71,18 @@ export default function StoricoSede({ client }: { client: Client }) {
     if (!c.da || !c.a) return setErrDate("Scrivi tutte e due le date.");
     if (c.a < c.da) return setErrDate("La data finale viene prima di quella iniziale.");
     if (piuGiorni(c.da, GIORNI_MASSIMI - 1) < c.a) return setErrDate(`Scegli un periodo di al massimo ${GIORNI_MASSIMI} giorni.`);
-    void leggi(filtriDa(c));
+    // il server conta le ore: 31 giorni col ritorno all'ora solare durano un'ora in piu
+    const f = filtriDa(c);
+    if (Date.parse(f.a) - Date.parse(f.da) > GIORNI_MASSIMI * 86_400_000) return setErrDate("Nel periodo cambia l'ora legale e supera di un'ora il massimo: togli un giorno.");
+    void leggi(f);
   }
   async function trovaPaziente() {
+    const mio = ++giroPaz.current;
     setErrPaz(undefined);
+    cambia({ paziente: "" }); // il filtro di prima non resta attivo senza vedersi
+    setPazienti(null);
     const e = await elencoPazienti(client, tenantId, siteId, q.trim());
-    if (!viva.current) return;
+    if (!viva.current || mio !== giroPaz.current) return;
     if (e.tipo === "ok") setPazienti(e.dati.items);
     else setErrPaz(e.tipo === "rete" ? TESTO_RETE("La ricerca") : fallimento(e, "La ricerca del paziente"));
   }

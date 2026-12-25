@@ -8,12 +8,13 @@ import { creaVista, eliminaVista, salvaVista, type Vista } from "./api";
 import type { ContestoHub } from "./contesto";
 import { corpoVista, scartoDi, testoScarto, type Impostazioni } from "./vista";
 
-const NOME_MASSIMO = 80;
+const NOME_MASSIMO = 60; // come il server
+const COPIA = " (copia)";
 type Modulo = { t: "nuova" | "rinomina" | "duplica"; nome: string } | { t: "elimina" };
 
-export default function Viste({ ctx, imp, viste, scelta, suViste, suScelta, suRipristina }: {
+export default function Viste({ ctx, imp, viste, scelta, suViste, suScelta, suSalvata, suRipristina }: {
   ctx: ContestoHub; imp: Impostazioni; viste: Vista[]; scelta: string;
-  suViste(v: Vista[]): void; /** Apre la vista (o nessuna, con ""). */ suScelta(id: string): void; suRipristina(): void;
+  suViste(v: Vista[]): void; /** Apre la vista (o nessuna, con ""). */ suScelta(id: string): void; /** Vista scritta sul server; con `applica` si mostra, altrimenti resta a video cio che c'e. */ suSalvata(v: Vista, applica: boolean): void; suRipristina(): void;
 }) {
   const uid = useId();
   const [modulo, setModulo] = useState<Modulo | null>(null);
@@ -31,7 +32,7 @@ export default function Viste({ ctx, imp, viste, scelta, suViste, suScelta, suRi
   const pulisci = () => { setErrore(undefined); setErrNome(undefined); setFatto(undefined); };
   const apri = (m: Modulo) => { pulisci(); setRelativa(true); setModulo(m); setTimeout(() => document.getElementById(`${uid}-${m.t === "elimina" ? "si" : "nome"}`)?.focus(), 0); };
 
-  async function scrivi(chiamata: ReturnType<typeof creaVista>, testo: (n: Vista) => string) {
+  async function scrivi(chiamata: ReturnType<typeof creaVista>, testo: (n: Vista) => string, applica = false) {
     setInvio(true);
     const e = await chiamata;
     if (!viva.current) return;
@@ -41,7 +42,7 @@ export default function Viste({ ctx, imp, viste, scelta, suViste, suScelta, suRi
       return setErrore(ctx.fallimento(e, "Il salvataggio della vista"));
     }
     metti(e.dati);
-    suScelta(e.dati.id);
+    suSalvata(e.dati, applica);
     setModulo(null);
     setFatto(testo(e.dati));
   }
@@ -54,7 +55,7 @@ export default function Viste({ ctx, imp, viste, scelta, suViste, suScelta, suRi
     if (modulo.t === "nuova") return void scrivi(creaVista(ctx, corpoVista(imp, nome, false, relativa, adesso, ctx.fuso)), (n) => `Fatto: vista «${n.label}» salvata.`);
     if (!v) return;
     const parte = { filters: v.filters, columns: v.columns, sort: v.sort, label: nome };
-    if (modulo.t === "duplica") return void scrivi(creaVista(ctx, { ...parte, is_default: false }), (n) => `Fatto: copia «${n.label}» creata.`);
+    if (modulo.t === "duplica") return void scrivi(creaVista(ctx, { ...parte, is_default: false }), (n) => `Fatto: copia «${n.label}» creata.`, true);
     return void scrivi(salvaVista(ctx, v.id, v.version, { ...parte, is_default: v.is_default }), (n) => `Fatto: ora la vista si chiama «${n.label}».`);
   }
   async function elimina() {
@@ -83,7 +84,7 @@ export default function Viste({ ctx, imp, viste, scelta, suViste, suScelta, suRi
           {v && <>
             <button type="button" onClick={() => { pulisci(); void scrivi(salvaVista(ctx, v.id, v.version, corpoVista(imp, v.label, v.is_default, !v.filters.fixed_date, adesso, ctx.fuso)), (n) => `Fatto: vista «${n.label}» aggiornata con quello che vedi.`); }}>Aggiorna questa vista</button>
             <button type="button" onClick={() => apri({ t: "rinomina", nome: v.label })}>Rinomina</button>
-            <button type="button" onClick={() => apri({ t: "duplica", nome: `${v.label} (copia)`.slice(0, NOME_MASSIMO) })}>Duplica</button>
+            <button type="button" onClick={() => apri({ t: "duplica", nome: `${v.label.slice(0, NOME_MASSIMO - COPIA.length)}${COPIA}` })}>Duplica</button>
             <button type="button" onClick={() => { pulisci(); void scrivi(salvaVista(ctx, v.id, v.version, { label: v.label, filters: v.filters, columns: v.columns, sort: v.sort, is_default: !v.is_default }), (n) => (n.is_default ? `Fatto: «${n.label}» si aprirà da sola in questa pagina.` : `Fatto: «${n.label}» non si apre più da sola.`)); }}>{v.is_default ? "Non aprirla più da sola" : "Aprila sempre all'inizio"}</button>
             <button type="button" onClick={() => apri({ t: "elimina" })}>Elimina</button>
           </>}

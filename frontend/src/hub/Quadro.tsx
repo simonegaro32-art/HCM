@@ -40,6 +40,7 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
   const inLettura = useRef(false);
   const apriModulo = useRef<HTMLButtonElement>(null);
   const viva = useRef(true);
+  const segnaleRef = useRef<AbortSignal | undefined>(undefined);
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
 
@@ -72,6 +73,7 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
   useEffect(() => {
     viva.current = true;
     const c = new AbortController();
+    segnaleRef.current = c.signal;
     inLettura.current = false;
     const ora = () => void rileggi(c.signal).catch(() => undefined);
     ora();
@@ -194,7 +196,7 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
       <Messaggio testo={errore} />
       {!d && leggo && <p role="status">Caricamento della pagina iniziale…</p>}
       <div className="azioni sezione">
-        <button type="button" disabled={leggo} onClick={() => { setFatto(undefined); void rileggi(); }}>{leggo && d ? "Aggiornamento…" : "Aggiorna adesso"}</button>
+        <button type="button" disabled={leggo} onClick={() => { setFatto(undefined); void rileggi(segnaleRef.current).catch(() => undefined); }}>{leggo && d ? "Aggiornamento…" : "Aggiorna adesso"}</button>
         {d && <button type="button" ref={apriModulo} aria-expanded={modulo !== null} onClick={() => { setFatto(undefined); setModulo((m) => (m ? null : riquadri)); }}>Personalizza i riquadri</button>}
       </div>
       {d && <p className="aiuto">Dati delle {oraSede(d.as_of, fuso)}{errore ? ": l'ultimo aggiornamento non è riuscito, potrebbero essere cambiati" : ". Si aggiornano da soli ogni minuto"}.</p>}

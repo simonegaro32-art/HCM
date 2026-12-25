@@ -260,3 +260,17 @@ test("sessione scaduta su una pagina dell'hub: si esce", async () => {
   await waitFor(() => expect(s.scaduta).toHaveBeenCalled());
   await act(async () => undefined);
 });
+
+test("viste: «Aggiorna questa vista» salva e lascia a video quello che si vede", async () => {
+  const s = monta({ visite: settimana });
+  fireEvent.click(await screen.findByRole("button", { name: "Visite" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Salva come nuova vista" }));
+  fireEvent.change(screen.getByLabelText("Nome della vista"), { target: { value: "Mia" } });
+  fireEvent.click(screen.getByRole("button", { name: "Salva la vista" }));
+  await screen.findByText("Fatto: vista «Mia» salvata.");
+  fireEvent.change(screen.getByLabelText("Operatore"), { target: { value: OPB } });
+  fireEvent.click(screen.getByRole("button", { name: "Aggiorna questa vista" }));
+  await screen.findByText(/aggiornata con quello che vedi/);
+  expect(s.viste[0]).toMatchObject({ filters: { operator_id: OPB } });
+  expect((screen.getByLabelText("Operatore") as HTMLSelectElement).value).toBe(OPB);
+});

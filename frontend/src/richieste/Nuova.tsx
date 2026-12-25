@@ -71,7 +71,12 @@ export default function Nuova({ ctx, bozzaIniziale, suTorna, suApri }: { ctx: Co
         const p = await leggiPaziente(client, tenantId, siteId, paziente, c.signal);
         if (c.signal.aborted) return;
         if (p.tipo === "ok") setScelto(p.dati);
-        else { paziente = ""; setErrRipresa("Attenzione: il paziente della bozza non è più disponibile. Sceglilo di nuovo."); }
+        else if (p.tipo !== "problema" || (p.problema.stato !== 403 && p.problema.stato !== 404)) {
+          // non sappiamo nulla del paziente: la bozza resta com'e, non la si riscrive senza di lui
+          if (p.tipo !== "rete") fallimentoRef.current(p, "La lettura del paziente");
+          setErrRipresa("Errore: il paziente della bozza non è stato letto. Torna indietro e riprova: la bozza non è cambiata.");
+          return setRipresa("errore");
+        } else { paziente = ""; setErrRipresa("Attenzione: il paziente della bozza non è più disponibile. Sceglilo di nuovo."); }
       }
       const b2 = { ...n, paziente };
       prossimaRiga.current = Math.max(...b2.righe.map((x) => x.k)) + 1;

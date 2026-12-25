@@ -11,7 +11,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 STATO=infrastructure/demo/.stato
 ENV_FILE="$STATO/demo.env"
-PORTA="${HCM_HUB_PORT:-8090}"
+PORTA="${HCM_HUB_PORT:-}"
+# la porta scelta alla creazione resta quella: sta nel file della demo
+if [ -f "$ENV_FILE" ]; then PORTA="$(grep '^HCM_HUB_PORT=' "$ENV_FILE" | cut -d= -f2- || true)"; fi
+PORTA="${PORTA:-8090}"
+export HCM_HUB_PORT="$PORTA"
 umask 077
 
 rnd() { head -c "${1:-24}" /dev/urandom | od -An -tx1 | tr -d ' \n'; }

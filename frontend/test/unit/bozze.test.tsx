@@ -1,9 +1,10 @@
 // Bozze personali e presenza dentro i moduli (W-HUB-010, W-HUB-011): salvataggio automatico, ripresa, scarto, due finestre,
 // eliminazione dopo la conferma. Server finti, dati sintetici.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { creaClient } from "../../src/api/client";
 import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
+import { PAUSA_MS, RIPROVA_MS, useBozza } from "../../src/hub/useBozza";
 import Richieste from "../../src/pagine/Richieste";
 import Modifica, { type PropsModifica } from "../../src/richieste/Modifica";
 import { problema, sedeA, TENANT } from "./servitore";
@@ -145,4 +146,41 @@ test("nuova richiesta ripresa: modulo com'era; un paziente non piu visibile si s
   expect((screen.getByDisplayValue("2027-01-10") as HTMLInputElement).type).toBe("date");
   await new Promise((r) => setTimeout(r, 1700));
   expect(scritture(s)).toHaveLength(0);
+});
+
+test.each(["nuova_richiesta", "modifica_visita"] as const)("risposta persa (%s): si riprova da soli, senza doppioni e senza fermarsi", async (tipo) => {
+  vi.useFakeTimers();
+  try {
+    const hub = creaHub();
+    let perdi = true;
+    const finto = async (i: RequestInfo | URL, init?: RequestInit) => {
+      const r = i instanceof Request ? i : new Request(i, init);
+      const esito = await hub.risposta(r);
+      if (perdi && r.method !== "GET") throw new TypeError("rete"); // il server ha scritto, la risposta non arriva
+      return esito!;
+    };
+    const { result } = renderHook(() => useBozza({ client: creaClient("http://api.prova", finto as typeof fetch), tenantId: TENANT, siteId: sedeA.id }));
+    const corpo = (minuti: string) => (tipo === "modifica_visita"
+      ? { visit_id: VIS, base_version: 1, visit_change: { ...vuota, minuti } }
+      : { new_request: { paziente: PAZ, priorita: "ordinaria" as const, scadenza: "", righe: [{ k: 1, servizio: "", durata: minuti, durataCatalogo: "", posti: [], attrezzature: [], tipo: "singola" as const, data: "", giorni: [], inizio: "", fineModo: "data" as const, fine: "", conteggio: "", da: "", a: "", modo: "inizio" as const }] } });
+    const passa = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    act(() => result.current.cambia(corpo("45")));
+    await passa(PAUSA_MS + 50);
+    expect(result.current.stato).toEqual({ t: "errore", motivo: "rete" });
+    perdi = false;
+    await passa(RIPROVA_MS + 50); // nessuno tocca niente: si riallinea da solo
+    expect(result.current.stato.t).toBe("salvata");
+    expect(hub.bozze).toHaveLength(1);
+    perdi = true; // ora si perde la risposta di una modifica alla bozza, e intanto si continua a scrivere
+    act(() => result.current.cambia(corpo("50")));
+    await passa(PAUSA_MS + 50);
+    perdi = false;
+    act(() => result.current.cambia(corpo("55")));
+    await passa(PAUSA_MS + 50);
+    expect(result.current.stato.t).toBe("salvata");
+    expect(hub.bozze).toHaveLength(1);
+    expect(JSON.stringify(hub.bozze[0])).toContain('"55"');
+    await act(async () => { expect(await result.current.elimina()).toBe(true); });
+    expect(hub.bozze).toHaveLength(0);
+  } finally { vi.useRealTimers(); }
 });

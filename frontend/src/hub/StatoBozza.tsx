@@ -3,7 +3,7 @@ import { oraSede } from "../richieste/pianModello";
 import type { StatoBozza as Stato } from "./useBozza";
 
 const ERRORI = {
-  rete: "Attenzione: la bozza non è salvata sul server. Riproviamo alla prossima modifica.",
+  rete: "Attenzione: la bozza non è salvata sul server. Riproviamo da soli tra poco.",
   campo: "Attenzione: la bozza non è salvata perché un campo contiene lettere o simboli non previsti.",
   limite: "Attenzione: hai troppe bozze, questa non viene salvata. Scarta quelle vecchie in «Bozze».",
   altra_finestra: "Attenzione: questa bozza è stata cambiata o eliminata in un'altra finestra. Qui il salvataggio automatico è fermo.",

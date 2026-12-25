@@ -15,9 +15,9 @@ import type { ContestoHub, Vai } from "./contesto";
 import Storia from "./Storia";
 import { SENZA_PAZIENTE, STATO_VISITA, testoFattibilita, testoMotivo } from "./testi";
 
-export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, suCambiata, suLetta }: {
+export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, suCambiata, suLetta, suInvio }: {
   ctx: ContestoHub; id: string; nomi: Nomi; /** Apre subito la modifica e riprende questa bozza. */ bozza?: string | undefined; vai: Vai;
-  suChiudi(): void; suCambiata(): void; suLetta?(inizio: string): void;
+  suChiudi(): void; suCambiata(): void; suLetta?(inizio: string): void; suInvio?(attivo: boolean): void;
 }) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const uid = useId();
@@ -31,7 +31,8 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
   const [errStoria, setErrStoria] = useState<string | undefined>();
   const [leggoStoria, setLeggoStoria] = useState(true);
   const [pannello, setPannello] = useState<{ t: "modifica" | "annulla"; n: number; bozza?: string | undefined } | null>(bozza ? { t: "modifica", n: 0, bozza } : null);
-  const [inInvio, setInInvio] = useState(false);
+  const [inInvio, setStatoInvio] = useState(false);
+  const setInInvio = (x: boolean) => { setStatoInvio(x); suInvio?.(x); };
   const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
   const suLettaRef = useRef(suLetta);

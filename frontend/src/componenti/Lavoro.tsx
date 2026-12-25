@@ -35,6 +35,7 @@ const PAGINE: { id: Pagina; nome: string }[] = [
 export default function Lavoro({ client, paginaIniziale, vai }: { client: Client; paginaIniziale?: "parametri" | undefined; /** Destinazioni fuori da quest'area. */ vai(m: Exclude<Meta, { t: "visita" }>): void }) {
   const [pagina, setPagina] = useState<Pagina>(paginaIniziale ?? "inizio");
   const [visita, setVisita] = useState<{ id: string; bozza?: string | undefined; n: number } | undefined>();
+  const [inInvio, setInInvio] = useState(false); // una conferma e in viaggio: cambiando pagina se ne perderebbe l'esito
   const apri = (p: Pagina) => { setVisita(undefined); setPagina(p); };
   const naviga: Vai = (m) => {
     if (m.t !== "visita") return vai(m);
@@ -44,11 +45,11 @@ export default function Lavoro({ client, paginaIniziale, vai }: { client: Client
   return (
     <>
       <nav className="pagine" aria-label="Pagine della sede">
-        {PAGINE.map((p) => <button key={p.id} type="button" aria-current={pagina === p.id ? "page" : undefined} onClick={() => apri(p.id)}>{p.nome}</button>)}
+        {PAGINE.map((p) => <button key={p.id} type="button" aria-current={pagina === p.id ? "page" : undefined} disabled={inInvio} onClick={() => apri(p.id)}>{p.nome}</button>)}
       </nav>
       <Suspense fallback={<p>Caricamento pagina…</p>}>
         {pagina === "inizio" && <Quadro client={client} vai={naviga} />}
-        {pagina === "visite" && <Visite key={visita?.n ?? 0} client={client} vai={naviga} iniziale={visita} />}
+        {pagina === "visite" && <Visite key={visita?.n ?? 0} client={client} vai={naviga} iniziale={visita} suInvio={setInInvio} />}
         {pagina === "cerca" && <Cerca client={client} vai={naviga} />}
         {pagina === "storico" && <StoricoSede client={client} />}
         {pagina === "bozze" && <Bozze client={client} vai={naviga} />}
