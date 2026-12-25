@@ -6,7 +6,7 @@ import { creaClient } from "../../src/api/client";
 import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
 import Conflitti from "../../src/pagine/Conflitti";
 import Modifica, { type PropsModifica } from "../../src/richieste/Modifica";
-import { bozzaDa, corpoAnteprima } from "../../src/richieste/modModello";
+import { bozzaDa, corpoAnteprima, riporta } from "../../src/richieste/modModello";
 import { MOTIVI, testoBlocco, testoErroreModifica } from "../../src/richieste/modTesti";
 import Richieste from "../../src/pagine/Richieste";
 import type { Anteprima } from "../../src/richieste/modApi";
@@ -213,8 +213,36 @@ describe("pannello", () => {
     expect(s.anteprime.at(-1)).not.toHaveProperty("assignments");
   });
 
+  test("due posti, uno cambiato per parte: resta la scelta del collega e l'anteprima che la annullava non e confermabile", async () => {
+    const C = "a1000000-0000-4000-8000-000000000003", D = "a1000000-0000-4000-8000-000000000004";
+    const due = (x: string, y: string) => accordo({ assignments: [{ occurrence_role_slot_id: "p1", operator_id: x, member_role: "conducente" }, { occurrence_role_slot_id: "p2", operator_id: y, member_role: "passeggero" }] });
+    expect(riporta({ ...bozzaDa(due(OPA, OPB), "Europe/Rome"), operatori: { p1: C, p2: OPB } }, due(OPA, OPB), due(OPA, D), "Europe/Rome").operatori).toEqual({ p1: C, p2: D });
+    let attuale = due(OPA, OPB);
+    const s = monta({ attuale: () => attuale }, { da: due(C, OPB) });
+    await screen.findByRole("heading", { name: /si può fare$/ });
+    attuale = due(OPA, D);
+    clic("Calcola l'anteprima");
+    await screen.findByText(/qualcun altro ha cambiato questa visita/);
+    expect(screen.queryByRole("button", { name: "Conferma la modifica" })).toBeNull();
+    await calcola();
+    expect(s.anteprime.at(-1)!.assignments?.map((x) => x.operator_id)).toEqual([C, D]);
+    expect(screen.getByRole("button", { name: "Conferma la modifica" })).toBeTruthy();
+  });
+
+  test("domicilio nuovo tolto dopo la verifica: il consenso si chiede di nuovo", async () => {
+    monta({ domicilioCambiato: true });
+    await pronta();
+    fireEvent.change(screen.getByLabelText("Inizio"), { target: { value: "2026-12-21T10:00" } });
+    fireEvent.click(screen.getByLabelText("Usa il domicilio nuovo per questa visita"));
+    await calcola();
+    scegli("Risposta del paziente", "accettato");
+    fireEvent.click(screen.getByLabelText("Usa il domicilio nuovo per questa visita"));
+    await calcola();
+    expect((screen.getByLabelText("Risposta del paziente") as HTMLSelectElement).value).toBe("");
+  });
+
   test("esito incerto (500) e poi gia confermata: mai «nulla e cambiato»; chiudendo si rilegge", async () => {
-    const s = monta({ forzaConferma: [() => problema(500, "errore_interno"), () => problema(409, "proposta_gia_confermata")] });
+    const s = monta({ forzaConferma: [() => problema(500, "errore_interno"), () => problema(409, "conflitto_concorrente"), () => problema(409, "proposta_gia_confermata")] });
     await pronta();
     scegli("Veicolo", VEB);
     await calcola();
@@ -222,6 +250,10 @@ describe("pannello", () => {
     clic("Conferma la modifica");
     await screen.findByText(/Non sappiamo se la conferma è arrivata/);
     expect(s.suInvio).toHaveBeenLastCalledWith(true); // il resto della pagina resta fermo
+    clic("Conferma la modifica");
+    await waitFor(() => expect(s.conferme).toHaveLength(2));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Conferma la modifica" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.getByText(/Non sappiamo se la conferma è arrivata/)).toBeTruthy(); // le risorse occupate non dicono nulla del primo invio
     clic("Conferma la modifica");
     const m = await screen.findByText(/risulta già confermata/);
     expect(m.textContent).not.toMatch(/Nulla è cambiato/);

@@ -13,7 +13,7 @@ import { CampoR, ErroreCampo } from "./campi";
 import type { ContestoRichieste } from "./contesto";
 import { chiediAnteprima, confermaModifica, type Anteprima, type CorpoModifica, type EsitoModifica, type MotivoModifica } from "./modApi";
 import { aOraLocale } from "./modello";
-import { bozzaDa, corpoAnteprima, minuti, riporta, stessoAccordo, type Bersaglio, type BozzaModifica, type Errori } from "./modModello";
+import { bozzaDa, corpoAnteprima, minuti, riporta, squadraToccata, stessoAccordo, type Bersaglio, type BozzaModifica, type Errori } from "./modModello";
 import { AVVISO_ANTEPRIMA, CAMPO, GIA_CONFERMATA, MOTIVI, TESTO_INCERTO, testoBlocco, testoErroreModifica } from "./modTesti";
 import type { Cambio } from "./pianApi";
 import { erroreVerifica, intervallo, oraSede, verificaVuota, type BozzaVerifica } from "./pianModello";
@@ -35,14 +35,16 @@ export interface PropsModifica {
   /** `rileggi`: la conferma potrebbe essere arrivata (o lo e gia): la pagina rilegga i dati dal server. */
   suChiudi(rileggi: boolean): void;
   suInvio?(attivo: boolean): void;
+  /** La pagina ha un'altra operazione in corso che chiuderebbe questo pannello: la conferma aspetta. */
+  bloccata?: boolean;
 }
 
 /** Un'approvazione per ogni cambio mostrato, anche se lo stesso veicolo torna due volte nel turno. */
 const chiaveCambio = (c: Anteprima["vehicle_changes"][number]) => `${c.operator_id}:${c.other_vehicle_id}:${c.other_departure}`;
 /** Che cosa ha accettato il paziente: se cambia, serve una verifica nuova. */
-const accordoDi = (a: Anteprima) => `${a.proposed?.proposed_start ?? ""}|${a.proposed?.duration_s ?? ""}`;
+const accordoDi = (a: Anteprima) => `${a.proposed?.proposed_start ?? ""}|${a.proposed?.duration_s ?? ""}|${String(a.changed_fields.includes("address"))}`;
 
-export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nomi, suConfermata, suChiudi, suInvio }: PropsModifica) {
+export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nomi, suConfermata, suChiudi, suInvio, bloccata }: PropsModifica) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const uid = useId();
   const visita = "visitId" in bersaglio;
@@ -120,7 +122,10 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
     if (a.current) setBase(a.current);
     if (b && daBase && a.current && !stessoAccordo(daBase, a.current)) {
       setCambiata(true); // un collega l'ha cambiata intanto: non si riporta indietro il suo lavoro
-      setBozza(riporta(b, daBase, a.current, fuso));
+      const unita = riporta(b, daBase, a.current, fuso);
+      setBozza(unita);
+      // la squadra parte sempre intera: se conteneva un posto che il collega ha cambiato, questa anteprima lo annullerebbe
+      if (squadraToccata(b, bozzaDa(daBase, fuso)) && squadraToccata(b, unita)) setVecchia(true);
     } else setCambiata(false);
     if (!b) {
       const partenza = a.current ?? a.proposed;
@@ -182,7 +187,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
 
   const confermabile = !!p?.id && !!p.digest && !vecchia;
   async function conferma() {
-    if (occupato || !p?.id || !p.digest || vecchia) return;
+    if (occupato || bloccata || !p?.id || !p.digest || vecchia) return;
     const err: typeof errConferma = {};
     if (visita && !motivo) err.motivo = "Scegli il motivo della modifica.";
     const ev = p.patient_verification_required ? erroreVerifica(verifica, fuso, Date.now()) : undefined;
@@ -212,7 +217,10 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
     if (!viva.current) { if (e.tipo === "scaduta") fallimentoRef.current(e, "La conferma"); return; }
     setOccupato(null);
     // Rete persa o errore del server: puo essere stata salvata. Resta tutto bloccato, il nuovo invio usa la stessa chiave.
-    if (e.tipo === "rete" || (e.tipo === "problema" && e.problema.stato >= 500)) {
+    // Dopo un invio incerto, un rifiuto che arriva prima della ricevuta (sessione, permesso, risorse occupate) non dice nulla del primo.
+    const nonProva = e.tipo === "scaduta" || (e.tipo === "problema" && (e.problema.stato === 403 || e.problema.code === "conflitto_concorrente"));
+    if (e.tipo === "rete" || (e.tipo === "problema" && e.problema.stato >= 500) || (incerto && nonProva)) {
+      if (e.tipo === "scaduta") fallimentoRef.current(e, "La conferma");
       setIncerto(true);
       daRileggere.current = true;
       return setErrore(TESTO_INCERTO);
@@ -352,7 +360,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
                   </div>
                 ) : <p>Orario, durata e domicilio non cambiano: non serve sentire di nuovo il paziente.</p>}
               </fieldset>
-              <div className="azioni sezione"><button type="submit" className="primaria" disabled={occupato !== null}>{occupato === "conferma" ? "Conferma in corso…" : visita ? "Conferma la modifica" : "Conferma la visita"}</button></div>
+              <div className="azioni sezione"><button type="submit" className="primaria" disabled={occupato !== null || bloccata}>{occupato === "conferma" ? "Conferma in corso…" : visita ? "Conferma la modifica" : "Conferma la visita"}</button></div>
               {occupato === "conferma" && <p role="status">Attendi la risposta del server: nulla è ancora cambiato.</p>}
             </form>
           )}

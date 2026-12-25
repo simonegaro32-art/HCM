@@ -30,7 +30,11 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | 2 | W-HUB-026 Disponibilità paziente | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); verifica col paziente nell'ondata 3 |
 | 3 | W-HUB-006, W-HUB-028, W-HUB-027, W-LIF-002, W-HUB-011, W-VIS-003, W-LIF-001 | IMPLEMENTED (PR #143, #144, #145 backend; PR3 hub; DEC-94…99) | PASS backend (ci-ok PR #145); hub in attesa di ci-ok; alert di VIS-003 all'ondata 4, «completare» di LIF-001 in M08 |
 | 4 | W-VIS-001, W-VIS-002, W-LIF-003, W-LIF-004, W-LIF-005 (record dell'ondata: [W-VIS-001.md](pacchetti/W-VIS-001.md)) | IMPLEMENTED (PR #148, #149 backend; PR #150 riesame e hub; DEC-100…104) | PASS (ci-ok PR #150) |
-| 5 | W-HUB-009, W-HUB-003, W-REQ-009, W-HUB-005, W-HUB-030 (DoR §9) | IN_PROGRESS (server e migrazione 0050; hub da fare; DEC-105) | NOT_RUN |
+| 5 | W-HUB-009 Modifica assistita (record dell'ondata: [W-HUB-009.md](pacchetti/W-HUB-009.md)) | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #151) |
+| 5 | W-HUB-003 Effetti prima della conferma | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #151) |
+| 5 | W-REQ-009 Modifica dopo la conferma | IMPLEMENTED in parte (durata; cancellazione nell'ondata 6) | PASS (ci-ok PR #151); CA parziale fino all'ondata 6 |
+| 5 | W-HUB-005 Nessuna azione massiva | IMPLEMENTED in parte (proposta su più visite in M07) | PASS (ci-ok PR #151); CA parziale fino a M07 |
+| 5 | W-HUB-030 Cambio di domicilio | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #151) |
 | 6 | W-HUB-008, W-HUB-007, W-HUB-024, W-HUB-032 | NOT_STARTED | NOT_RUN |
 | 7 | W-HUB-002, W-HUB-001, W-HUB-010, W-HUB-015, W-HUB-014, W-HUB-012, W-HUB-018 + G-M06 | NOT_STARTED | NOT_RUN |
 

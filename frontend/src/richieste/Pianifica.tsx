@@ -313,6 +313,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
           key={aMano.n}
           ctx={ctx}
           bersaglio={aMano.bersaglio}
+          bloccata={occupato !== null}
           da={aMano.da}
           domicilio={aMano.domicilio}
           etichetta={aMano.etichetta}

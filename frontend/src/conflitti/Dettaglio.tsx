@@ -151,6 +151,7 @@ export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c
           ctx={{ client, tenantId, siteId, fuso, fallimento }}
           bersaglio={c.visit_id ? { visitId: c.visit_id } : { occurrenceId: modifica.da!.occurrence_id }}
           da={modifica.da}
+          bloccata={occupato !== null}
           etichetta={c.agreed_start ? quandoSede(c.agreed_start, fuso) : modifica.da ? intervallo(modifica.da, fuso) : "visita"}
           nomi={nomi}
           suInvio={(attivo) => { setInInvio(attivo); suInvio(attivo); }}

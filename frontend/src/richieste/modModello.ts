@@ -32,16 +32,18 @@ export const stessoAccordo = (a: Cambio, b: Cambio) => uguale({ ...a, planned_de
 export function riporta(bozza: BozzaModifica, vecchio: Cambio, nuovo: Cambio, fuso: string): BozzaModifica {
   const v = bozzaDa(vecchio, fuso);
   const n = bozzaDa(nuovo, fuso);
-  const squadra = !uguale(bozza.operatori, v.operatori) || bozza.conducente !== v.conducente;
   return {
     inizio: bozza.inizio === v.inizio ? n.inizio : bozza.inizio,
     minuti: bozza.minuti === v.minuti ? n.minuti : bozza.minuti,
     veicolo: bozza.veicolo === v.veicolo ? n.veicolo : bozza.veicolo,
-    operatori: squadra ? bozza.operatori : n.operatori,
-    conducente: squadra ? bozza.conducente : n.conducente,
+    operatori: Object.fromEntries(Object.entries(n.operatori).map(([k, x]) => [k, bozza.operatori[k] && bozza.operatori[k] !== v.operatori[k] ? bozza.operatori[k] : x])), // posto per posto
+    conducente: bozza.conducente === v.conducente ? n.conducente : bozza.conducente,
     domicilio: bozza.domicilio,
   };
 }
+
+/** La squadra e stata toccata (si manda intera). */
+export const squadraToccata = (b: BozzaModifica, base: BozzaModifica) => b.conducente !== base.conducente || Object.entries(b.operatori).some(([k, x]) => base.operatori[k] !== x);
 
 export type Errori = Partial<Record<"inizio" | "minuti" | "operatori", string>>;
 export type CorpoPronto = { ok: true; corpo: CorpoAnteprima } | { ok: false; errori: Errori };
@@ -66,7 +68,6 @@ export function corpoAnteprima(b: Bersaglio, base: Cambio, bozza: BozzaModifica,
     occurrence_role_slot_id: posto, operator_id: operatore, member_role: posto === bozza.conducente ? ("conducente" as const) : ("passeggero" as const),
   }));
   if ("occurrenceId" in b) return { ok: true, corpo: { occurrence_id: b.occurrenceId, start: inizio, vehicle_id: bozza.veicolo, assignments, use_current_address: false } };
-  const squadra = bozza.conducente !== partenza.conducente || Object.entries(bozza.operatori).some(([k, v]) => partenza.operatori[k] !== v);
   return {
     ok: true,
     corpo: {
@@ -75,7 +76,7 @@ export function corpoAnteprima(b: Bersaglio, base: Cambio, bozza: BozzaModifica,
       ...(inizio !== base.proposed_start ? { start: inizio } : {}),
       ...(bozza.minuti !== partenza.minuti ? { duration_s: m * 60 } : {}),
       ...(bozza.veicolo !== base.vehicle_id ? { vehicle_id: bozza.veicolo } : {}),
-      ...(squadra ? { assignments } : {}),
+      ...(squadraToccata(bozza, partenza) ? { assignments } : {}),
     },
   };
 }
