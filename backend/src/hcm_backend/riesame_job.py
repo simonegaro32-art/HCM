@@ -306,8 +306,9 @@ class Riesame:
         return bool((await conn.execute(_COPERTA, {**valori, "rev": sit.revisione})).scalar_one())
 
     async def _esegui(self) -> Conteggi:
+        t = self.tenant  # azienda del job preso in carico, mai dai parametri
         adesso, self.avvio = self.orologio(), time.monotonic()
-        async with contesto.transazione_async(self.engine, self.tenant) as conn:
+        async with contesto.transazione_async(self.engine, t) as conn:
             sit = await situazione(conn, self.tenant, self.sede)
             if await self._superato(conn, sit, adesso):
                 self.conteggi.superato = 1
@@ -317,7 +318,7 @@ class Riesame:
         await self._pendenti(pendenti, adesso, sit.minuti)
         if self.conteggi.errori:
             raise jobs.ErroreTransitorio(f"riesame incompleto: {self.conteggi.errori} errori", ATTESA_S)
-        async with contesto.transazione_async(self.engine, self.tenant) as conn:
+        async with contesto.transazione_async(self.engine, t) as conn:
             await conn.execute(
                 _RIESAMINATA, {"t": self.tenant, "s": self.sede, "rev": self.conteggi.revisione}
             )
@@ -335,7 +336,8 @@ class Riesame:
     # -- 1. scadenze -------------------------------------------------------------------------------
 
     async def _scadenze(self, adesso: datetime, minuti: int) -> list[_Pendente]:
-        async with contesto.transazione_async(self.engine, self.tenant) as conn:
+        t = self.tenant
+        async with contesto.transazione_async(self.engine, t) as conn:
             righe = (await conn.execute(_PENDENTI, {"t": self.tenant, "s": self.sede})).all()
             aperti = (await conn.execute(_CONFLITTI_SCADENZA, {"t": self.tenant, "s": self.sede})).all()
             pendenti = [
@@ -374,8 +376,9 @@ class Riesame:
     async def _visite(self, adesso: datetime) -> None:
         """Le piu vicine prima, a gruppi. Se un gruppo non riesce si passa visita per visita: un dato guasto non
         nasconde le altre."""
+        t = self.tenant
         da, a = riesame.orizzonte(adesso)
-        async with contesto.transazione_async(self.engine, self.tenant) as conn:
+        async with contesto.transazione_async(self.engine, t) as conn:
             righe = await conn.execute(_VISITE_FUTURE, {"t": self.tenant, "s": self.sede, "da": da, "a": a})
             ids = list(righe.scalars())
         for i in range(0, len(ids), GRUPPO_VISITE):
@@ -399,8 +402,10 @@ class Riesame:
                         self._guasto("visite", singolo)
 
     async def _rivaluta(self, gruppo: list[uuid.UUID]) -> None:
+        t = self.tenant
+
         async def tentativo() -> tuple[int, int]:
-            async with contesto.transazione_async(self.engine, self.tenant) as conn:
+            async with contesto.transazione_async(self.engine, t) as conn:
                 righe = await conn.execute(
                     _ANCORA_CONFERMATE, {"t": self.tenant, "s": self.sede, "ids": gruppo}
                 )
