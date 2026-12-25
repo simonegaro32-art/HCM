@@ -13,7 +13,8 @@ Restano quindi validi RLS, FK composte, privilegi, digest, ambiti osservati e ri
 - `schedule_revision`: `cause` ammette `modifica`, che richiede `reason_code` da un elenco chiuso PROVVISORIO.
 - Catena delle revisioni: la revisione corrente di una visita cambia solo verso una revisione che dichiara di sostituire
   proprio quella corrente (`supersedes_id`): una modifica basata su una versione vecchia non sovrascrive quella nuova.
-- Ogni accordo ha la SUA verifica col paziente (UNIQUE): una modifica dell'accordo non riusa una verifica vecchia.
+- Ogni accordo ha la SUA verifica col paziente (UNIQUE): una modifica dell'accordo non riusa la stessa riga
+  (che sia anche SUCCESSIVA a quella di prima lo controlla `modifiche.py`).
 - Vincolo differito: dopo una modifica nessuna occupazione dei blocchi superati della visita resta attiva (le risorse
   lasciate si liberano davvero).
 

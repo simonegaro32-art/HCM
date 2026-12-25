@@ -31,6 +31,7 @@ from tests.parametri_ambiente import A, Amb, O, svuota_parametri_di_prova
 from tests.pazienti_ambiente import SENTINELLE, svuota_pazienti_di_prova
 from tests.pian_ambiente import (
     CASA_XY,
+    GIORNO,
     cerca,
     chiave,
     collega_operatore,
@@ -114,7 +115,7 @@ def applica(
     *,
     motivo: str | None = "esigenza_operativa",
     verificata: bool | dict[str, Any] = False,
-    mezzo: bool = False,
+    mezzi: list[dict[str, Any]] | None = None,
     key: dict[str, str] | None = None,
     digest: str | None = None,
     h: dict[str, str] | None = None,
@@ -123,7 +124,7 @@ def applica(
     return amb.client.post(
         amb.s(m.az, m.sede, "planning", "manual-previews", p["id"], "confirm"),
         headers={**(h or m.h), **(key or chiave()), **se(digest or p["digest"])},
-        json={"reason_code": motivo, "patient_verification": v, "approve_vehicle_change": mezzo},
+        json={"reason_code": motivo, "patient_verification": v, "approved_vehicle_changes": mezzi or []},
     )
 
 
@@ -224,10 +225,13 @@ def test_hub_009_operatore_non_qualificato_negato_e_compatibile_confermato(amb: 
     assert conta(amb, az, "visit_agreement_revision", "visit_address_snapshot") == [1, 1]
     [(prima_dopo, motivo)] = amb.righe(
         az,
-        "SELECT before_after_minimal, reason_code FROM operational_history_event WHERE event_type = 'visita.modificata'",
+        "SELECT before_after_minimal, reason_code FROM operational_history_event WHERE event_type = 'visita.operatori_cambiati'",
     )
     assert motivo == "esigenza_operativa"
-    assert (prima_dopo["before"], prima_dopo["after"]["conducente"]) == ({"conducente": v.ops[0]}, altra)
+    assert prima_dopo == {
+        "before": {"conducente": v.ops[0], "operatore_1": v.ops[0]},
+        "after": {"conducente": altra, "operatore_1": altra},
+    }
     assert [r[0] for r in amb.righe(az, "SELECT tipo FROM tec_outbox ORDER BY id")].count(
         "visita_modificata"
     ) == 1
@@ -322,6 +326,10 @@ def test_hub_003_inizio_cambiato_serve_la_verifica_e_nasce_un_nuovo_accordo(amb:
     )
     assert vecchia.status_code == 422, vecchia.text
     assert applica(amb, m, p, verificata=verifica(uuid.uuid4())).status_code == 422
+    # la telefonata dell'accordo di prima non vale per il nuovo orario
+    [(precedente,)] = amb.righe(az, "SELECT declared_at FROM appointment_change_verification")
+    stessa = applica(amb, m, p, verificata=verifica(v.occ, declared_at=precedente.isoformat()))
+    assert stessa.status_code == 422 and "verifica_paziente_fuori_finestra" in stessa.text, stessa.text
     assert conta(amb, az, *SCRITTURE) == foto
     r = applica(amb, m, p, motivo="richiesta_paziente", verificata=True)
     assert r.status_code == 200, r.text
@@ -378,7 +386,7 @@ def test_hub_003_occorrenza_da_pianificare_assegnata_a_mano(amb: Amb, az: Aziend
     assert n.status_code == 404, n.text
 
 
-def test_operatore_sospeso_o_trasferito_e_una_violazione_anche_alla_conferma(amb: Amb, az: Azienda) -> None:
+def test_operatore_sospeso_e_una_violazione_anche_alla_conferma(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az, operatori=3)
     v = visita(amb, m)
     altra = altro_operatore(m, v)
@@ -399,6 +407,55 @@ def test_operatore_sospeso_o_trasferito_e_una_violazione_anche_alla_conferma(amb
     assert dopo["violations"] == ["account_sospeso"] and dopo["id"] is None
     assert altra not in dopo["compatible_operators"][0]["operator_ids"]
     assert attivi(amb, m)[0] == [v.ops[0]]
+
+
+def test_operatore_trasferito_altrove_e_una_violazione(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    altra = altro_operatore(m, v)
+    p = anteprima(amb, m, visit_id=v.id, assignments=posti(v.cambio, altra))
+    r = amb.client.post(
+        amb.s(az, m.sede, "operators", altra, "site-assignments"),
+        headers=m.h,
+        json={
+            "destination_site_id": str(az.s2),
+            "starts_at": f"{GIORNO}T00:00:00+02:00",
+            "ends_at": f"{GIORNO}T23:59:00+02:00",
+        },
+    )
+    assert r.status_code == 201, r.text
+    n = applica(amb, m, p)
+    assert n.status_code == 409 and n.json()["code"] == "proposta_non_valida", n.text
+    dopo = anteprima(amb, m, visit_id=v.id, assignments=posti(v.cambio, altra))
+    assert dopo["feasible"] is False and "trasferimento_dopo_conferma" in dopo["violations"]
+
+
+def test_modifica_e_fermo_del_mezzo_concorrenti_mai_fattibile_col_mezzo_fermo(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az, veicoli=2)
+    v = visita(amb, m)
+    [(altro,)] = amb.righe(az, "SELECT id FROM vehicle WHERE id <> %s", v.veicolo)
+    p = anteprima(amb, m, visit_id=v.id, vehicle_id=str(altro))
+    with ThreadPoolExecutor(2) as ex:
+        a, b = ex.submit(applica, amb, m, p), ex.submit(blocca_mezzo, amb, m, str(altro))
+        r, f = a.result(), b.result()
+    assert f.status_code == 201 and r.status_code in (200, 409), (r.text, f.text)
+    d = leggi(amb, m, v)
+    if r.status_code == 200:  # prima la modifica: il fermo la segnala
+        assert d["feasibility_state"] == "non_fattibile" and d["open_conflicts"] == 1
+    else:
+        assert d["feasibility_state"] == "fattibile" and attivi(amb, m)[1] == [v.veicolo]
+
+
+def test_per_024_negato_con_per_023_concesso(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    a, h = amb.utente(az, A, [m.sede])
+    amb.sede(h, m.sede)
+    amb.nega(az, a, m.d, modifiche.CH_CONFERMA, sede=m.sede)
+    p = chiedi(amb, m, h, visit_id=v.id, assignments=posti(v.cambio, altro_operatore(m, v)))
+    assert p.status_code == 200, p.text
+    assert applica(amb, m, p.json(), h=h).status_code == 403
+    assert applica(amb, m, p.json()).status_code == 200
 
 
 # --- W-REQ-009: durata ------------------------------------------------------------------------------------------------
@@ -479,6 +536,31 @@ def test_hub_030_domicilio_cambiato_visita_invariata_poi_aggiornata_una_alla_vol
     assert vecchio
 
 
+def test_hub_030_domicilio_mancante_non_si_usa_quello_vecchio(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute("UPDATE patient_address SET superseded_at = clock_timestamp() WHERE superseded_at IS NULL")
+    p = anteprima(amb, m, visit_id=v.id, use_current_address=True)
+    assert (p["violations"], p["proposed"], p["id"]) == (["dati_non_disponibili"], None, None)
+
+
+def test_storico_di_una_modifica_completa_entro_i_limiti(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az, posti=3, operatori=6, veicoli=2)
+    v = visita(amb, m)
+    nuovo_domicilio(amb, m, "Via Nuova Inventata", (CASA_XY[0] + 0.02, CASA_XY[1]))
+    [(altro,)] = amb.righe(az, "SELECT id FROM vehicle WHERE id <> %s", v.veicolo)
+    entrano = [o for o in m.ops if str(o) not in v.ops]
+    p = anteprima(
+        amb, m, visit_id=v.id, start=sposta(v.cambio["proposed_start"], 30), duration_s=2700,
+        vehicle_id=str(altro), assignments=posti(v.cambio, *entrano), use_current_address=True,
+    )  # fmt: skip
+    assert p["changed_fields"] == ["start", "duration", "vehicle", "operators", "address"], p
+    r = applica(amb, m, p, motivo="indisponibilita_risorsa", verificata=True)
+    assert r.status_code == 200, r.text
+
+
 def test_hub_030_domicilio_nuovo_senza_coordinate_nessuna_uscita_inventata(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az)
     v = visita(amb, m)
@@ -512,12 +594,46 @@ def test_veh_004_cambio_di_mezzo_nel_turno_solo_con_approvazione(amb: Amb, az: A
     n = applica(amb, m, p, motivo=None, verificata=True)
     assert (n.status_code, n.json()["code"]) == (409, "cambio_mezzo_da_approvare"), n.text
     assert conta(amb, az, *SCRITTURE) == foto
-    r = applica(amb, m, p, motivo=None, verificata=True, mezzo=True)
+    # approvato un cambio diverso da quello che il server vede adesso: non vale come si in bianco
+    sbagliato = [{"operator_id": k["operator_id"], "other_vehicle_id": altro}]
+    n = applica(amb, m, p, motivo=None, verificata=True, mezzi=sbagliato)
+    assert (n.status_code, n.json()["code"]) == (409, "cambio_mezzo_da_approvare"), n.text
+    assert conta(amb, az, *SCRITTURE) == foto
+    visto = [{"operator_id": k["operator_id"], "other_vehicle_id": k["other_vehicle_id"]}]
+    r = applica(amb, m, p, motivo=None, verificata=True, mezzi=visto)
     assert r.status_code == 200, r.text
+    # chi ha approvato cosa resta nello storico
+    [(attore, dati)] = amb.righe(
+        az,
+        "SELECT actor_account_id, before_after_minimal FROM operational_history_event WHERE event_type = 'visita.cambio_mezzo_approvato'",
+    )
+    assert attore == m.d and dati == {
+        "before": {"operatore": v1.ops[0], "veicolo": v1.veicolo},
+        "after": {"veicolo": altro},
+    }
     # tornare allo stesso mezzo: nessun cambio da approvare
     q = anteprima(amb, m, visit_id=r.json()["visit_id"], vehicle_id=v1.veicolo)
     assert q["feasible"] and q["vehicle_changes"] == []
     assert applica(amb, m, q).status_code == 200
+
+
+def test_veh_004_la_conferma_di_una_proposta_automatica_non_aggira_l_approvazione(
+    amb: Amb, az: Azienda
+) -> None:
+    m = mondo(amb, az, veicoli=2, operatori=1)
+    [primo, secondo] = [str(r[0]) for r in amb.righe(az, "SELECT id FROM vehicle ORDER BY code")]
+    v = visita(amb, m)
+    assert v.veicolo == primo
+    p = anteprima(amb, m, visit_id=v.id, vehicle_id=secondo)
+    assert applica(amb, m, p).status_code == 200
+    # la ricerca propone il primo mezzo libero, che per quell'operatore sarebbe un cambio nel turno
+    _, occ = richiesta_pianificabile(amb, m)
+    auto = cerca(amb, m, occurrence_id=occ[0]["id"]).json()["proposals"][0]
+    assert auto["changes"][0]["vehicle_id"] == primo
+    foto = conta(amb, az, *SCRITTURE)
+    n = conferma(amb, m, auto)
+    assert (n.status_code, n.json()["code"]) == (409, "cambio_mezzo_da_approvare"), n.text
+    assert conta(amb, az, *SCRITTURE) == foto
 
 
 def test_veh_004_modificando_una_visita_la_sua_vecchia_uscita_non_conta(amb: Amb, az: Azienda) -> None:
@@ -769,6 +885,11 @@ def test_visita_con_due_professionisti_si_cambia_solo_uno(amb: Amb, az: Azienda)
     assert p["feasible"], p["violations"]
     assert applica(amb, m, p).status_code == 200
     assert attivi(amb, m)[0] == sorted([v.ops[0], terzo])
+    [(dati,)] = amb.righe(
+        az,
+        "SELECT before_after_minimal FROM operational_history_event WHERE event_type = 'visita.operatori_cambiati'",
+    )
+    assert (dati["before"]["operatore_1"], dati["after"]["operatore_1"]) == (v.ops[1], terzo)
 
 
 def test_inizio_fuori_dalla_disponibilita_o_lontanissimo(amb: Amb, az: Azienda) -> None:

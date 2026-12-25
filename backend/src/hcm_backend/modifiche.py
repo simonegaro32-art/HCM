@@ -20,7 +20,7 @@ Scelte dichiarate (DEC-105):
   violazioni, perche la persona sta scegliendo adesso quella risorsa.
 - Una visita il cui mezzo e gia dovuto partire non si modifica (esecuzione: M08).
 - Un cambio di mezzo fra due uscite dello stesso turno di un operatore si fa solo in sede e con un'approvazione esplicita
-  (`approve_vehicle_change`, W-VEH-004); un'attrezzatura mancante si segnala e basta (W-VEH-006, DEC-76).
+  dei cambi visti (`approved_vehicle_changes`, W-VEH-004); un'attrezzatura mancante si segnala e basta (W-VEH-006, DEC-76).
 
 Solo UUID, codici e istanti in risposte, storico, audit, outbox e log: nessun dato personale.
 """
@@ -34,7 +34,7 @@ import hashlib
 import json
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal, get_args
@@ -52,7 +52,6 @@ from hcm_backend import (
     caricamento,
     conferma,
     contesto,
-    equipaggi,
     occupazioni,
     percorso,
     permessi,
@@ -65,6 +64,13 @@ from hcm_backend import (
     viaggi,
 )
 from hcm_backend.assegnazione_veicoli import Uso, libero
+from hcm_backend.cambio_mezzo import (
+    Approvati,
+    ManCambioMezzo,
+    cambi_di_mezzo,
+    esigi_approvazione,
+    uscite_del_turno,
+)
 from hcm_backend.conferma import ConfEsito, ConfVerifica
 from hcm_backend.fattibilita import SENZA_MARGINE, verifica_entro_turno
 from hcm_backend.fattibilita_corrente import escludi_proprie, visita_del_blocco
@@ -82,6 +88,7 @@ M_VISITA = "visita_non_disponibile"
 M_ANTEPRIMA = "anteprima_non_disponibile"
 ALGORITMO = "manuale-1"
 EVENTO_STORICO = "visita.modificata"
+EVENTO_OPERATORI = "visita.operatori_cambiati"
 MASSIMO_POSTI = 50
 
 Motivo = Literal[
@@ -94,10 +101,6 @@ DELL_ACCORDO: frozenset[Campo] = frozenset({"start", "duration", "address"})
 
 class VisitaNonModificabile(account.ConflittoRisorsa):
     voce = ("visita_non_modificabile", "La visita e annullata, gia partita o conclusa: non si modifica")
-
-
-class CambioMezzoDaApprovare(account.ConflittoRisorsa):
-    voce = ("cambio_mezzo_da_approvare", "Un operatore cambia mezzo nel turno: serve l'approvazione")
 
 
 class MotivoMancante(account.RichiestaNonValida):
@@ -125,7 +128,9 @@ class ManAnteprimaIn(BaseModel):
     def _coerente(self) -> ManAnteprimaIn:
         if (self.visit_id is None) == (self.occurrence_id is None):
             raise ValueError("visita o occorrenza, una sola")
-        if self.start is not None and not 2000 <= self.start.year <= 2200:  # oltre, i conti sugli istanti traboccano
+        if (
+            self.start is not None and not 2000 <= self.start.year <= 2200
+        ):  # oltre, i conti sugli istanti traboccano
             raise ValueError("inizio non plausibile")
         if self.occurrence_id is not None:
             if self.start is None or self.vehicle_id is None or self.assignments is None:
@@ -138,15 +143,6 @@ class ManAnteprimaIn(BaseModel):
             if len({a.occurrence_role_slot_id for a in self.assignments}) != len(self.assignments):
                 raise ValueError("un posto si assegna una volta")
         return self
-
-
-class ManCambioMezzo(BaseModel):
-    """L'operatore usa un altro mezzo in un'altra uscita dello stesso turno: il cambio avviene in sede."""
-
-    operator_id: uuid.UUID
-    other_vehicle_id: uuid.UUID
-    other_departure: datetime
-    other_return: datetime
 
 
 class ManCompatibili(BaseModel):
@@ -188,6 +184,15 @@ class ManAnteprima(BaseModel):
     as_of: datetime
 
 
+class ManCambioApprovato(BaseModel):
+    """Un cambio di mezzo VISTO nell'anteprima (`vehicle_changes`) e approvato da chi conferma."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operator_id: uuid.UUID
+    other_vehicle_id: uuid.UUID
+
+
 class ManConferma(BaseModel):
     """`reason_code` obbligatorio per una visita, assente per un'occorrenza. `patient_verification` obbligatoria se
     cambia l'accordo (o per un'occorrenza), altrimenti assente."""
@@ -196,7 +201,10 @@ class ManConferma(BaseModel):
 
     reason_code: Motivo | None = None
     patient_verification: conferma.ConfVerifica | None = None
-    approve_vehicle_change: bool = False
+    approved_vehicle_changes: list[ManCambioApprovato] = Field(default_factory=list, max_length=MASSIMO_POSTI)
+
+    def approvati(self) -> frozenset[tuple[uuid.UUID, uuid.UUID]]:
+        return frozenset((x.operator_id, x.other_vehicle_id) for x in self.approved_vehicle_changes)
 
 
 class ManEsito(BaseModel):
@@ -212,19 +220,6 @@ class ManEsito(BaseModel):
 
 _IDS = ARRAY(PGUUID(as_uuid=True))
 _VISITA = "SELECT occurrence_id, lifecycle_state, current_schedule_revision_id, current_agreement_id FROM visit WHERE tenant_id = :t AND site_id = :s AND id = :i"
-# altre uscite attive degli operatori nel turno (corrente, della sede) che contiene l'uscita proposta
-_USCITE_DEL_TURNO = text(
-    "WITH turno AS (SELECT r.operator_id AS op, min(lower(g.period)) AS i, max(upper(g.period)) AS f "
-    "FROM shift_revision r JOIN shift_segment g ON g.tenant_id = r.tenant_id AND g.shift_revision_id = r.id "
-    "WHERE r.tenant_id = :t AND r.site_id = :s AND r.superseded_at IS NULL AND r.operator_id = ANY(:ids) "
-    "GROUP BY r.id, r.operator_id "
-    "HAVING min(lower(g.period)) < CAST(:rientro AS timestamptz) AND max(upper(g.period)) > CAST(:partenza AS timestamptz)) "
-    "SELECT DISTINCT t.op, b.id, b.vehicle_id, b.planned_departure, b.planned_return FROM turno t "
-    "JOIN operator_commitment c ON c.tenant_id = :t AND c.operator_id = t.op AND c.active "
-    "AND c.occupied_range && tstzrange(t.i, t.f, '[)') "
-    "JOIN route_block b ON b.tenant_id = c.tenant_id AND b.id = c.route_block_id "
-    "WHERE b.site_id = :s ORDER BY t.op, b.planned_departure, b.id"
-).bindparams(bindparam("ids", type_=_IDS))
 _BLOCCHI_VISITA = text(
     "SELECT DISTINCT route_block_id FROM visit_role_assignment WHERE tenant_id = :t AND visit_schedule_revision_id = :r"
 )
@@ -255,6 +250,14 @@ _SNAPSHOT_COPIA = text(
     "n.geocode_quality, n.contact_name, n.contact_phone, n.floor, n.lift, n.parking, n.intercom, n.access_notes "
     "FROM visit_agreement_revision g JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
     "WHERE g.tenant_id = :t AND g.id = :g"
+)
+_VERIFICA_PRECEDENTE = text(
+    "SELECT a.declared_at FROM visit_agreement_revision g JOIN appointment_change_verification a "
+    "ON a.tenant_id = g.tenant_id AND a.id = g.patient_verification_id WHERE g.tenant_id = :t AND g.id = :g"
+)
+# il domicilio scelto resta quello corrente fino al commit (un cambio di anagrafica concorrente aspetta)
+_DOMICILIO_CORRENTE = text(
+    "SELECT 1 FROM patient_address WHERE tenant_id = :t AND id = :i AND superseded_at IS NULL FOR SHARE"
 )
 _ACCORDO = text(
     "INSERT INTO visit_agreement_revision (id, tenant_id, site_id, visit_id, revision_no, agreed_start, duration_s, "
@@ -323,60 +326,6 @@ def attrezzature_mancanti(c: CambioProposto, r: Risorse) -> list[uuid.UUID]:
     return list(dotazioni_mancanti(c.occorrenza.dotazioni, possedute, c.occorrenza.giorno))
 
 
-@dataclass(frozen=True)
-class Uscita:
-    operatore: uuid.UUID
-    blocco: uuid.UUID
-    veicolo: uuid.UUID
-    partenza: datetime
-    rientro: datetime
-
-
-def cambi_di_mezzo(c: CambioProposto, sede: uuid.UUID, altre: Sequence[Uscita]) -> list[ManCambioMezzo]:
-    """Per ogni operatore, le uscite del turno subito prima e subito dopo con un ALTRO mezzo (`equipaggi.verifica_turno`)."""
-    nuovo = uuid.uuid4()
-    esito: list[ManCambioMezzo] = []
-    for _, op in sorted(c.assegnati, key=lambda x: str(x[1])):
-        sue = {u.blocco: u for u in altre if u.operatore == op}
-        blocchi = [
-            equipaggi.Blocco(u.blocco, sede, u.veicolo, frozenset({op}), u.partenza, u.rientro, sede, sede)
-            for u in sue.values()
-        ]
-        blocchi.append(
-            equipaggi.Blocco(nuovo, sede, c.veicolo, frozenset({op}), c.partenza, c.rientro, sede, sede)
-        )
-        ordine = [b.id for b in sorted(blocchi, key=lambda b: (b.uscita, b.id))]
-        i = ordine.index(nuovo)
-        segnalati = {b for b, _ in equipaggi.verifica_turno(op, blocchi, {})}
-        vicini = []
-        if i > 0 and nuovo in segnalati:
-            vicini.append(ordine[i - 1])
-        if i + 1 < len(ordine) and ordine[i + 1] in segnalati:
-            vicini.append(ordine[i + 1])
-        esito.extend(
-            ManCambioMezzo(
-                operator_id=op,
-                other_vehicle_id=sue[b].veicolo,
-                other_departure=sue[b].partenza,
-                other_return=sue[b].rientro,
-            )
-            for b in vicini
-        )
-    return esito
-
-
-def verifica_cambi(
-    cambi: Sequence[ManCambioMezzo], c: CambioProposto, sede: uuid.UUID, approvato: bool
-) -> None:
-    """CA-VEH-004-01: in sede, con il mezzo disponibile (gia validato sotto lock) e SOLO con l'approvazione."""
-    for x in cambi:
-        esito = equipaggi.valuta_cambio(
-            equipaggi.CambioMezzo(x.operator_id, x.other_vehicle_id, c.veicolo, sede, sede), True, approvato
-        )
-        if esito != "confermabile":
-            raise CambioMezzoDaApprovare("cambio_mezzo_da_approvare", c.occorrenza.id, {sede}, CH_CONFERMA)
-
-
 def compatibili(
     c: CambioProposto, r: Risorse, posti_id: Mapping[Posto, uuid.UUID]
 ) -> tuple[list[uuid.UUID], list[ManCompatibili], list[uuid.UUID]]:
@@ -407,6 +356,10 @@ def compatibili(
     return mezzi, posti, guida
 
 
+def _approvazione(dati: ManConferma) -> list[str]:
+    return sorted(f"{o}:{v}" for o, v in dati.approvati())
+
+
 def _impronta(sede: uuid.UUID, anteprima: uuid.UUID, digest: str, dati: ManConferma) -> str:
     v = dati.patient_verification
     corpo = {
@@ -414,7 +367,7 @@ def _impronta(sede: uuid.UUID, anteprima: uuid.UUID, digest: str, dati: ManConfe
         "p": str(anteprima),
         "d": digest,
         "m": dati.reason_code,
-        "mezzo": dati.approve_vehicle_change,
+        "mezzo": _approvazione(dati),
         "v": None
         if v is None
         else [str(v.occurrence_id), v.channel, v.outcome, v.declared_at.astimezone(UTC).isoformat()],
@@ -435,7 +388,7 @@ class _Lettura:
     risorse: Risorse  # senza le occupazioni della visita stessa
     proponibili: Risorse
     per_operatore: dict[uuid.UUID, frozenset[str]]
-    uscite: list[Uscita]
+    cambi: list[ManCambioMezzo]
     contatori: dict[date, int]
 
 
@@ -507,7 +460,11 @@ class ServizioModifiche:
             veicolo = base.veicolo
         cambio: CambioProposto | None = None
         bloccanti: list[str] = []
-        if not occ.inizio_finestra <= inizio < occ.fine_finestra:
+        if (
+            dati.use_current_address and d.indirizzo is None
+        ):  # chiesto un domicilio che non c'e: mai quello vecchio
+            bloccanti = ["dati_non_disponibili"]
+        elif not occ.inizio_finestra <= inizio < occ.fine_finestra:
             bloccanti = ["fuori_finestra"]
         else:
             try:
@@ -516,10 +473,11 @@ class ServizioModifiche:
             except viaggi.DatiNonDisponibili:
                 bloccanti = ["dati_non_disponibili"]
         per_operatore: dict[uuid.UUID, frozenset[str]] = {}
-        uscite: list[Uscita] = []
+        cambi: list[ManCambioMezzo] = []
         if cambio is not None:
             per_operatore = await rivalutazione.motivi_operatore(conn, t, s, cambio)
-            uscite = await self._uscite(conn, t, s, cambio, corrente)
+            uscite = await uscite_del_turno(conn, t, s, cambio, await self._blocchi(conn, t, corrente))
+            cambi = cambi_di_mezzo(cambio, s, uscite)
         return _Lettura(
             dati=d,
             corrente=corrente,
@@ -529,7 +487,7 @@ class ServizioModifiche:
             risorse=risorse,
             proponibili=await rivalutazione.risorse_proponibili(conn, t, risorse, da, a),
             per_operatore=per_operatore,
-            uscite=uscite,
+            cambi=cambi,
             contatori=await pianificazione.leggi_contatori(conn, t, s, da, a),
         )
 
@@ -551,28 +509,13 @@ class ServizioModifiche:
         return indirizzo is not None and origine != indirizzo
 
     @staticmethod
-    async def _uscite(
-        conn: AsyncConnection,
-        t: uuid.UUID,
-        s: uuid.UUID,
-        c: CambioProposto,
-        corrente: rivalutazione.VisitaValutata | None,
-    ) -> list[Uscita]:
-        """Le altre uscite del turno; quella della visita stessa sta per essere sostituita e non conta."""
-        propri: set[uuid.UUID] = set()
-        if corrente is not None:
-            propri = set((await conn.execute(_BLOCCHI_VISITA, {"t": t, "r": corrente.revisione})).scalars())
-        righe = await conn.execute(
-            _USCITE_DEL_TURNO,
-            {
-                "t": t,
-                "s": s,
-                "ids": [o for _, o in c.assegnati],
-                "partenza": c.partenza,
-                "rientro": c.rientro,
-            },
-        )
-        return [Uscita(*r) for r in righe if r[1] not in propri]
+    async def _blocchi(
+        conn: AsyncConnection, t: uuid.UUID, corrente: rivalutazione.VisitaValutata | None
+    ) -> set[uuid.UUID]:
+        """I blocchi della visita che la modifica sostituira: non contano come altre uscite del turno."""
+        if corrente is None:
+            return set()
+        return set((await conn.execute(_BLOCCHI_VISITA, {"t": t, "r": corrente.revisione})).scalars())
 
     async def anteprima(
         self, sede: sedi.SedeAttiva, dati: ManAnteprimaIn, verifica: Verifica
@@ -626,7 +569,7 @@ class ServizioModifiche:
             changed_fields=campi,
             patient_verification_required=base is None or bool(DELL_ACCORDO & set(campi)),
             missing_equipment=attrezzature_mancanti(c, x.risorse) if c is not None else [],
-            vehicle_changes=cambi_di_mezzo(c, s, x.uscite) if c is not None else [],
+            vehicle_changes=x.cambi,
             alternatives=[
                 ManAlternativa(kind=r.tipo, change=pianificazione.cambio_da_proposto(x.dati, r.cambio))
                 for r in trovati
@@ -766,8 +709,10 @@ class ServizioModifiche:
         """La conferma ordinaria (stessi lock, validatore e scritture) piu i controlli della scelta manuale."""
         t, s = sede.sessione.tenant_id, sede.site_id
 
-        async def controllo(conn: AsyncConnection, c: CambioProposto, r: Risorse, riv: bool) -> None:
-            await self._controlla(conn, t, s, c, r, None, self.orologio(), dati.approve_vehicle_change, riv)
+        async def controllo(
+            conn: AsyncConnection, c: CambioProposto, r: Risorse, riv: bool
+        ) -> list[ManCambioMezzo]:
+            return await self._controlla(conn, t, s, c, r, None, self.orologio(), dati.approvati(), riv)
 
         esito, replica = await self.servizio.conferma(
             sede,
@@ -777,7 +722,7 @@ class ServizioModifiche:
             conferma.ConfRichiesta(selected_occurrence_ids=[v.occurrence_id], patient_verifications=[v]),
             verifica,
             controllo,
-            dati.approve_vehicle_change,
+            "|".join(_approvazione(dati)),
         )
         return self._esito(esito), replica
 
@@ -802,17 +747,20 @@ class ServizioModifiche:
         r: Risorse,
         corrente: rivalutazione.VisitaValutata | None,
         adesso: datetime,
-        approvato: bool,
+        approvati: Approvati,
         revalidated: bool,
-    ) -> None:
-        """Rivalidazione sotto lock: qualunque violazione rifiuta tutto. Gli account restano bloccati (`FOR SHARE`)."""
+    ) -> list[ManCambioMezzo]:
+        """Rivalidazione sotto lock: qualunque violazione rifiuta tutto. Restituisce i cambi di mezzo approvati. Gli account restano bloccati (`FOR SHARE`)."""
         await rivalutazione.sospesi_bloccati(conn, t, {o for _, o in c.assegnati})
         codici = violazioni(c, r, adesso, await rivalutazione.motivi_operatore(conn, t, s, c))
         if codici:
             raise conferma.PropostaNonValida(
                 [Violazione(c.occorrenza.id, k) for k in codici], {s}, revalidated
             )
-        verifica_cambi(cambi_di_mezzo(c, s, await self._uscite(conn, t, s, c, corrente)), c, s, approvato)
+        uscite = await uscite_del_turno(conn, t, s, c, await self._blocchi(conn, t, corrente))
+        cambi = cambi_di_mezzo(c, s, uscite)
+        esigi_approvazione(cambi, c, s, approvati, CH_CONFERMA)
+        return cambi
 
     async def _modifica(
         self,
@@ -879,6 +827,8 @@ class ServizioModifiche:
             ).one()
             if riga[2] != base:  # qualcun altro ha gia cambiato questa visita
                 raise conferma.PropostaSuperata("proposta_superata", visita, {s}, CH_CONFERMA)
+            if nuovo_domicilio is not None:
+                await conn.execute(_DOMICILIO_CORRENTE, {"t": t, "i": nuovo_domicilio})
             d = (await caricamento.carica_occorrenze(conn, t, s, [oid]))[oid]
             if nuovo_domicilio is not None and d.indirizzo != nuovo_domicilio:
                 raise conferma.PropostaSuperata("proposta_superata", visita, {s}, CH_CONFERMA)
@@ -907,9 +857,14 @@ class ServizioModifiche:
                 ora_db = (await conn.execute(conferma._ORA_DB)).scalar_one()
                 if not ora_db - timedelta(hours=72) <= v.declared_at <= ora_db + timedelta(minutes=5):
                     raise conferma.VerificaPazienteFuoriFinestra(s, "patient_verification")
+                precedente = (await conn.execute(_VERIFICA_PRECEDENTE, {"t": t, "g": riga[3]})).scalar_one()
+                if (
+                    v.declared_at <= precedente
+                ):  # e la telefonata dell'accordo di prima, non di questa modifica
+                    raise conferma.VerificaPazienteFuoriFinestra(s, "patient_verification")
             altrui = escludi_proprie(risorse, corrente.proprie)
-            await self._controlla(
-                conn, t, s, dopo, altrui, corrente, adesso, dati.approve_vehicle_change, revalidated
+            cambi_mezzo = await self._controlla(
+                conn, t, s, dopo, altrui, corrente, adesso, dati.approvati(), revalidated
             )
             # --- scritture ---------------------------------------------------------------------------
             by = attore.account_id
@@ -972,6 +927,7 @@ class ServizioModifiche:
                     "rv": revalidated,
                 },
             )
+            squadra = ({o for _, o in prima.assegnati}, {o for _, o in dopo.assegnati})
             await storico.registra(
                 conn,
                 tenant_id=t,
@@ -984,6 +940,20 @@ class ServizioModifiche:
                 after={**_per_storico(dopo, campi), "revisione": str(numero)},
                 reason_code=dati.reason_code,
             )
+            if "operators" in campi:
+                await storico.registra(
+                    conn,
+                    tenant_id=t,
+                    site_id=s,
+                    aggregate_type="visita",
+                    aggregate_id=visita,
+                    event_type=EVENTO_OPERATORI,
+                    actor_account_id=by,
+                    before=_squadra(prima.conducente, squadra[0] - squadra[1]),
+                    after=_squadra(dopo.conducente, squadra[1] - squadra[0]),
+                    reason_code=dati.reason_code,
+                )
+            await conferma.registra_cambi_mezzo(conn, t, s, visita, dopo.veicolo, cambi_mezzo, by)
             # fattibilita della nuova revisione e chiusura dei conflitti che la modifica ha risolto
             await rivalutazione.applica(conn, t, s, [visita], "conferma", rev, by)
             evento = account.evento_audit(
@@ -1011,8 +981,18 @@ class ServizioModifiche:
         return esito, False
 
 
+def _squadra(conducente: uuid.UUID, altri: Collection[uuid.UUID]) -> dict[str, str]:
+    """Conducente e operatori usciti (prima) o entrati (dopo): al piu tre, il resto e nelle assegnazioni."""
+    scelti = sorted(altri, key=str)[:3]
+    return {
+        "conducente": str(conducente),
+        **{f"operatore_{i}": str(o) for i, o in enumerate(scelti, start=1)},
+    }
+
+
 def _per_storico(c: CambioProposto, campi: Sequence[Campo]) -> dict[str, str]:
-    """Prima o dopo, solo i campi cambiati, come codici (il dettaglio completo e nelle revisioni)."""
+    """Prima o dopo, solo i campi cambiati, come codici (il dettaglio completo e nelle revisioni).
+    Gli operatori hanno un evento loro: insieme agli altri campi supererebbero i 512 byte del registro."""
     esito: dict[str, str] = {}
     if "start" in campi:
         esito["inizio"] = c.inizio.astimezone(UTC).strftime("%Y-%m-%dt%H:%Mz")
@@ -1020,8 +1000,6 @@ def _per_storico(c: CambioProposto, campi: Sequence[Campo]) -> dict[str, str]:
         esito["durata_s"] = str(c.occorrenza.durata_s)
     if "vehicle" in campi:
         esito["veicolo"] = str(c.veicolo)
-    if "operators" in campi:
-        esito["conducente"] = str(c.conducente)
     if "address" in campi:
         esito["domicilio"] = "aggiornato"
     if "travel" in campi:

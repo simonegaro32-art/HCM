@@ -4,7 +4,7 @@ HCM-08:189-190; CA-VIS-002-01, CA-VEH-008-01, CA-LIF-003-01; DEC-100, DEC-102; D
 - `GET S/planning/conflicts` (PER-028): elenco della sede, dal piu recente, pagina al piu 100, filtri per stato
   (predefinito `aperto`), causa e visita; `open_count` = conflitti aperti della sede (badge dell'hub).
 - `POST S/planning/conflicts/{id}/search-remedies` (PER-023): fino a TRE rimedi verificati col validatore, calcolati
-  ora. Nessuna scrittura: sono anteprime, non si salvano e non si applicano (ondata 5). Meno di tre fattibili = se ne
+  ora. Nessuna scrittura: sono anteprime, non si salvano; si applicano con la modifica assistita (`modifiche.py`). Meno di tre fattibili = se ne
   mostrano meno; nessuno = lista vuota con i motivi (CA-LIF-003-01).
 - `POST S/planning/conflicts/{id}/verify` (PER-024, `If-Match` = versione): verifica amministrativa. Rifiutata con 409
   `conflitto_non_risolto` se la visita, rivalutata ADESSO, e ancora in programma e non fattibile, e per le scadenze, che si chiudono
@@ -106,7 +106,7 @@ class OpElencoConflitti(BaseModel):
 
 
 class OpRimedio(BaseModel):
-    """Anteprima verificata adesso: non salvata e non applicabile (ondata 5)."""
+    """Anteprima verificata adesso: non salvata; si applica con la modifica assistita."""
 
     kind: Literal["veicolo", "operatore", "slot"]
     change: pianificazione.PianCambio

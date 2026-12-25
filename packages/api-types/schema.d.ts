@@ -5027,6 +5027,22 @@ export interface components {
             visit_id?: string | null;
         };
         /**
+         * ManCambioApprovato
+         * @description Un cambio di mezzo VISTO nell'anteprima (`vehicle_changes`) e approvato da chi conferma.
+         */
+        ManCambioApprovato: {
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /**
+             * Other Vehicle Id
+             * Format: uuid
+             */
+            other_vehicle_id: string;
+        };
+        /**
          * ManCambioMezzo
          * @description L'operatore usa un altro mezzo in un'altra uscita dello stesso turno: il cambio avviene in sede.
          */
@@ -5071,11 +5087,8 @@ export interface components {
          *     cambia l'accordo (o per un'occorrenza), altrimenti assente.
          */
         ManConferma: {
-            /**
-             * Approve Vehicle Change
-             * @default false
-             */
-            approve_vehicle_change: boolean;
+            /** Approved Vehicle Changes */
+            approved_vehicle_changes?: components["schemas"]["ManCambioApprovato"][];
             patient_verification?: components["schemas"]["ConfVerifica"] | null;
             /** Reason Code */
             reason_code?: ("richiesta_paziente" | "indisponibilita_risorsa" | "esigenza_operativa" | "correzione_dati" | "altro") | null;
@@ -5666,7 +5679,7 @@ export interface components {
         };
         /**
          * OpRimedio
-         * @description Anteprima verificata adesso: non salvata e non applicabile (ondata 5).
+         * @description Anteprima verificata adesso: non salvata; si applica con la modifica assistita.
          */
         OpRimedio: {
             change: components["schemas"]["PianCambio"];

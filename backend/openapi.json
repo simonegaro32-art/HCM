@@ -5135,6 +5135,28 @@
         "title": "ManAnteprimaIn",
         "type": "object"
       },
+      "ManCambioApprovato": {
+        "additionalProperties": false,
+        "description": "Un cambio di mezzo VISTO nell'anteprima (`vehicle_changes`) e approvato da chi conferma.",
+        "properties": {
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "other_vehicle_id": {
+            "format": "uuid",
+            "title": "Other Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator_id",
+          "other_vehicle_id"
+        ],
+        "title": "ManCambioApprovato",
+        "type": "object"
+      },
       "ManCambioMezzo": {
         "description": "L'operatore usa un altro mezzo in un'altra uscita dello stesso turno: il cambio avviene in sede.",
         "properties": {
@@ -5196,10 +5218,13 @@
         "additionalProperties": false,
         "description": "`reason_code` obbligatorio per una visita, assente per un'occorrenza. `patient_verification` obbligatoria se\ncambia l'accordo (o per un'occorrenza), altrimenti assente.",
         "properties": {
-          "approve_vehicle_change": {
-            "default": false,
-            "title": "Approve Vehicle Change",
-            "type": "boolean"
+          "approved_vehicle_changes": {
+            "items": {
+              "$ref": "#/components/schemas/ManCambioApprovato"
+            },
+            "maxItems": 50,
+            "title": "Approved Vehicle Changes",
+            "type": "array"
           },
           "patient_verification": {
             "anyOf": [
@@ -6860,7 +6885,7 @@
         "type": "object"
       },
       "OpRimedio": {
-        "description": "Anteprima verificata adesso: non salvata e non applicabile (ondata 5).",
+        "description": "Anteprima verificata adesso: non salvata; si applica con la modifica assistita.",
         "properties": {
           "change": {
             "$ref": "#/components/schemas/PianCambio"

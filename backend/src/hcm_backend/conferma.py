@@ -46,7 +46,7 @@ import hashlib
 import json
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -60,6 +60,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from hcm_backend import (
     account,
     ambito,
+    cambio_mezzo,
     caricamento,
     contesto,
     identita,
@@ -303,14 +304,17 @@ _OUTBOX = text(
 
 
 # Controllo in piu per una proposta `manuale` (W-HUB-009, `modifiche.py`), sotto gli stessi lock e dopo il validatore.
-ControlloManuale = Callable[[AsyncConnection, validatore.CambioProposto, slot.Risorse, bool], Awaitable[None]]
+ControlloManuale = Callable[
+    [AsyncConnection, validatore.CambioProposto, slot.Risorse, bool],
+    Awaitable[Sequence[cambio_mezzo.ManCambioMezzo]],
+]
 
 
 def impronta_corpo(
-    sede: uuid.UUID, proposta: uuid.UUID, digest: str, dati: ConfRichiesta, approvazione: bool | None = None
+    sede: uuid.UUID, proposta: uuid.UUID, digest: str, dati: ConfRichiesta, approvazione: str | None = None
 ) -> str:
-    """SHA-256 canonico di sede, proposta, digest atteso, selezione e verifiche (ordinate). `approvazione` = cambio di
-    mezzo approvato, solo per una proposta manuale."""
+    """SHA-256 canonico di sede, proposta, digest atteso, selezione e verifiche (ordinate). `approvazione` = cambi di
+    mezzo approvati, solo per una proposta manuale."""
     corpo: dict[str, Any] = {} if approvazione is None else {"mezzo": approvazione}
     corpo |= {
         "s": str(sede),
@@ -323,6 +327,30 @@ def impronta_corpo(
         ),
     }
     return hashlib.sha256(json.dumps(corpo, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+async def registra_cambi_mezzo(
+    conn: AsyncConnection,
+    t: uuid.UUID,
+    s: uuid.UUID,
+    visita: uuid.UUID,
+    veicolo: uuid.UUID,
+    cambi: Sequence[cambio_mezzo.ManCambioMezzo],
+    by: uuid.UUID,
+) -> None:
+    """Chi ha approvato quale cambio di mezzo nel turno (BR-VEH-002): un evento dello storico per cambio."""
+    for x in cambi:
+        await storico.registra(
+            conn,
+            tenant_id=t,
+            site_id=s,
+            aggregate_type="visita",
+            aggregate_id=visita,
+            event_type="visita.cambio_mezzo_approvato",
+            actor_account_id=by,
+            before={"operatore": str(x.operator_id), "veicolo": str(x.other_vehicle_id)},
+            after={"veicolo": str(veicolo)},
+        )
 
 
 class ServizioConferma:
@@ -371,7 +399,7 @@ class ServizioConferma:
         dati: ConfRichiesta,
         verifica: pianificazione.Verifica | None = None,
         controllo: ControlloManuale | None = None,
-        approvazione: bool | None = None,
+        approvazione: str | None = None,
     ) -> tuple[ConfEsito, bool]:
         """Restituisce (esito, replica). `controllo` SOLO per le proposte manuali: ogni tipo ha la sua rotta e una
         proposta dell'altro tipo e un 404 (nessuna conferma manuale senza i suoi controlli)."""
@@ -537,11 +565,18 @@ class ServizioConferma:
             )
             if violazioni:
                 raise PropostaNonValida(violazioni, {s}, revalidated)
-            if controllo is not None:
-                for o in ordinati:
-                    await controllo(
-                        conn, pianificazione.cambio_proposto(occ[o], pcambi[o]), risorse, revalidated
-                    )
+            proposti = [pianificazione.cambio_proposto(occ[o], pcambi[o]) for o in ordinati]
+            cambi_mezzo: dict[uuid.UUID, Sequence[cambio_mezzo.ManCambioMezzo]] = {}
+            for x in proposti:
+                if controllo is not None:
+                    cambi_mezzo[x.occorrenza.id] = await controllo(conn, x, risorse, revalidated)
+                    continue
+                # una proposta automatica non porta approvazioni: il cambio di mezzo si approva assegnando a mano
+                altre = await cambio_mezzo.uscite_del_turno(conn, t, s, x)
+                altre += cambio_mezzo.uscite_proposte(x, proposti)
+                cambio_mezzo.esigi_approvazione(
+                    cambio_mezzo.cambi_di_mezzo(x, s, altre), x, s, (), CH_CONFERMA
+                )
             # --- scritture ---------------------------------------------------------------------------
             by = attore.account_id
             rev, numero = (await conn.execute(_REVISIONE, {"t": t, "s": s, "p": proposta, "by": by})).one()
@@ -607,7 +642,8 @@ class ServizioConferma:
                 {"t": t, "s": s, "p": proposta, "by": by, "k": chiave, "h": h, "rev": rev, "rv": revalidated},
             )
             # storico, audit, outbox: soli codici e UUID
-            for _o, vid in visite:
+            for o, vid in visite:
+                await registra_cambi_mezzo(conn, t, s, vid, pcambi[o].vehicle_id, cambi_mezzo.get(o, ()), by)
                 await storico.registra(
                     conn,
                     tenant_id=t,
