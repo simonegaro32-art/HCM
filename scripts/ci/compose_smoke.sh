@@ -6,6 +6,7 @@
 # 4. ambienti separati: un secondo progetto (ci-b) non vede il volume del primo.
 # W-ARC-001 (CA-ARC-001-01, INF-006): scalare il worker non riavvia API né pool urgente;
 # ogni container ha limiti di CPU, memoria e processi.
+# W-LIF-004 (CA-LIF-004-01): il programmatore del riesame periodico si collega e completa un giro.
 # W-ARC-012 (CA-ARC-012-01): coda bloccata e backup fallito generano allarmi in Alertmanager;
 # log JSON con correlation ID e senza password.
 # W-ARC-010 (CA-ARC-010-01): file pulito pubblicato, file EICAR in quarantena, link scaduto o alterato
@@ -31,6 +32,7 @@ printf 'HCM_ENVIRONMENT=ci-b\nHCM_DB_PASSWORD=%s\nHCM_BROKER_PASSWORD=%s\nHCM_AP
 for f in "$ENV_FILE" "$ENV_B"; do
   printf 'HCM_S3_ACCESS_KEY=%s\nHCM_S3_SECRET_KEY=%s\nHCM_FIRMA_ALLEGATI=%s\n' "$(rnd)" "$(rnd)" "$(rnd)" >> "$f"
   printf 'HCM_DB_ADMIN_PASSWORD=%s\nHCM_DB_MIGRATOR_PASSWORD=%s\nHCM_DB_BACKUP_PASSWORD=%s\n' "$(rnd)" "$(rnd)" "$(rnd)" >> "$f"
+  printf 'HCM_DB_MAINT_PASSWORD=%s\n' "$(rnd)" >> "$f"
   printf 'HCM_TICKET_CHIAVE=%s\nHCM_TOTP_CHIAVE=%s\n' "$(rnd)" "$(rnd)" >> "$f"  # 48 caratteri esadecimali ciascuna
 done
 dc() { docker compose -f "$FILE" --env-file "$ENV_FILE" "$@"; }
@@ -51,6 +53,11 @@ dc run --rm migrazioni
 dc up -d api worker worker-urgente
 wait_ready 18000
 echo "PASS: API pronta con database"
+
+echo "== 1b. programmatore del riesame (W-LIF-004): ruolo di manutenzione via TLS, un giro completo"
+giro="$(dc --profile programmatore run --rm programmatore python -m hcm_backend.worker --once riesame)"
+grep -q "^riesame: aziende [0-9]*, nuovi 0, errori 0$" <<<"$giro" || { echo "FAIL: programmatore: $giro"; exit 1; }
+echo "PASS: il programmatore elenca le aziende e accoda col ruolo applicativo"
 
 echo "== 2. persistenza"
 psql_q "create table if not exists prova_persistenza (id int primary key, nota text);
