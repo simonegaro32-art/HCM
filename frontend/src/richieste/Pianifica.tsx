@@ -4,12 +4,16 @@
 // una proposta diventa visita solo con la conferma (componente Conferma).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Messaggio } from "../componenti/moduli";
-import { elencoOperatori, type Esito } from "../operatori/api";
+import { leggiNomi, type Nomi } from "../conflitti/api";
+import type { Esito } from "../operatori/api";
 import { FATTIBILITA, testoCausa } from "../conflitti/testi";
 import { quandoSede } from "../trasferimenti/ora";
 import { chiediRiesame, type Occorrenza } from "./api";
 import Conferma from "./Conferma";
 import type { ContestoRichieste } from "./contesto";
+import Modifica from "./Modifica";
+import type { EsitoModifica } from "./modApi";
+import type { Bersaglio as BersaglioModifica } from "./modModello";
 import { altriSlot, cercaSlot, proposteDisponibili, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
 import { dataSede, intervallo, oraSede } from "./pianModello";
 import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, SCADENZA, spiegaEsito, testoErrorePian, testoRiesame, testoScarto } from "./pianTesti";
@@ -27,6 +31,8 @@ export interface PropsPianifica {
   suAltreOccorrenze(): void;
   /** Dopo la risposta 200 della conferma: la richiesta e le occorrenze vanno rilette. */
   suConfermata(esito: EsitoConferma): void;
+  /** Dopo la risposta 200 di una modifica o di un'assegnazione a mano. */
+  suModificata(esito: EsitoModifica, visita: boolean): void;
   /** La proposta risulta gia confermata: rileggere richiesta e occorrenze (nessun esito da mostrare). */
   suGiaConfermata(): void;
   /** Rilegge richiesta e occorrenze (dopo un riesame). */
@@ -42,6 +48,7 @@ function StatoOccorrenza({ o, fuso }: { o: Occorrenza; fuso: string }) {
       <>
         Confermata{v.agreed_start ? ` per il ${quandoSede(v.agreed_start, fuso)}` : ""}
         <br />Fattibilità di adesso: {FATTIBILITA[v.feasibility_state]}{v.reason_codes.length ? ` (${v.reason_codes.map(testoCausa).join("; ")})` : ""}
+        {v.address_changed && <><br />Domicilio del paziente cambiato dopo la conferma (!)</>}
       </>
     );
   }
@@ -54,7 +61,7 @@ function StatoOccorrenza({ o, fuso }: { o: Occorrenza; fuso: string }) {
   );
 }
 
-export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suGiaConfermata, suAggiorna }: PropsPianifica) {
+export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suModificata, suGiaConfermata, suAggiorna }: PropsPianifica) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const [vista, setVista] = useState<Vista | null>(null);
   const [occupato, setOccupato] = useState<string | null>(null);
@@ -63,7 +70,8 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
   const [avviso, setAvviso] = useState<string | undefined>();
   const [scelta, setScelta] = useState<Proposta | null>(null);
   const [inInvio, setInInvio] = useState(false);
-  const [nomi, setNomi] = useState<Record<string, string>>({});
+  const [nomi, setNomi] = useState<Nomi>({ operatori: {}, veicoli: {} });
+  const [aMano, setAMano] = useState<{ bersaglio: BersaglioModifica; da?: Cambio; domicilio?: boolean; etichetta: string } | null>(null);
   const viva = useRef(true);
   const giro = useRef(0);
   const risultato = useRef<HTMLHeadingElement>(null);
@@ -72,13 +80,10 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
   fallimentoRef.current = fallimento;
   useEffect(() => { viva.current = true; return () => { viva.current = false; }; }, []);
 
-  // Nomi degli operatori (solo per mostrare l'equipaggio); se la lettura non riesce si mostra «operatore non in elenco».
+  // Nomi degli operatori e codici dei veicoli (solo per mostrarli); se la lettura non riesce si mostra «operatore non in elenco».
   useEffect(() => {
     const c = new AbortController();
-    void elencoOperatori(client, tenantId, siteId, {}, c.signal).then((e) => {
-      if (c.signal.aborted || e.tipo !== "ok") return;
-      setNomi(Object.fromEntries(e.dati.items.map((o) => [o.id, `${o.first_name} ${o.last_name}`])));
-    }, () => undefined);
+    void leggiNomi(client, tenantId, siteId, c.signal).then((n) => { if (!c.signal.aborted) setNomi(n); }, () => undefined);
     return () => c.abort();
   }, [client, tenantId, siteId]);
 
@@ -111,6 +116,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
     setOccupato(null);
     if (!esito(e, "La ricerca")) return;
     setScelta(null);
+    setAMano(null);
     setPronte(null);
     setVista({ ricerca: e.dati, proposte: e.dati.proposals, next: e.dati.next_cursor, bersaglio: b, conAltreDate: altreDate });
   }
@@ -125,6 +131,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
     setOccupato(null);
     if (e.tipo !== "ok") { esito(e, "La lettura delle proposte"); return; }
     setScelta(null);
+    setAMano(null);
     setVista(null);
     setPronte({ id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})`, proposte: e.dati });
   }
@@ -153,6 +160,8 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
     if (!esito(e, "La lettura degli altri slot")) return;
     setVista((v) => v && v.ricerca.id === e.dati.id ? { ...v, proposte: [...v.proposte, ...e.dati.proposals.filter((n) => !v.proposte.some((x) => x.id === n.id))], next: e.dati.next_cursor } : v);
   }
+
+  const apriAMano = (x: NonNullable<typeof aMano>) => { setScelta(null); setAMano(x); };
 
   const aggiornaInLista = (p: Proposta) => {
     setVista((v) => v && { ...v, proposte: v.proposte.map((x) => (x.id === p.id ? p : x)) });
@@ -193,7 +202,8 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
                   <td>{o.deadline_at ? `${quandoSede(o.deadline_at, fuso)}${o.deadline_state ? `, ${SCADENZA[o.deadline_state]}` : ""}` : "Nessuna"}</td>
                   <td className="numero">{o.role_slots.length}</td>
                   <td className="numero">{o.equipment.length}</td>
-                  <td>{o.planning_state === "confermata" ? "Già confermata" : <div className="azioni"><button type="button" disabled={occupato !== null || inInvio} aria-label={`Cerca slot per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void cerca({ tipo: "occ", id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})` }, false)}>{occupato === o.id ? "Ricerca in corso…" : "Cerca slot"}</button>
+                  <td>{o.planning_state === "confermata" ? (o.visit ? <div className="azioni"><button type="button" disabled={occupato !== null || inInvio} aria-label={`Modifica la visita del ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => apriAMano({ bersaglio: { visitId: o.visit!.visit_id }, etichetta: etichettaOcc(o.id) })}>Modifica</button>
+                    {o.visit.address_changed && <button type="button" disabled={occupato !== null || inInvio} aria-label={`Aggiorna il domicilio della visita del ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => apriAMano({ bersaglio: { visitId: o.visit!.visit_id }, domicilio: true, etichetta: etichettaOcc(o.id) })}>Aggiorna il domicilio</button>}</div> : "Già confermata") : <div className="azioni"><button type="button" disabled={occupato !== null || inInvio} aria-label={`Cerca slot per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void cerca({ tipo: "occ", id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})` }, false)}>{occupato === o.id ? "Ricerca in corso…" : "Cerca slot"}</button>
                     {o.last_reviewed_at && <button type="button" disabled={occupato !== null || inInvio} aria-label={`Vedi le proposte del riesame per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void vediPronte(o)}>{occupato === `pronte-${o.id}` ? "Lettura in corso…" : "Vedi le proposte"}</button>}</div>}</td>
                 </tr>
               ))}
@@ -216,7 +226,8 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
                 <li key={p.id}>
                   <strong>Proposta {p.rank}</strong>
                   <ul>{p.changes.map((c) => <li key={c.occurrence_id}>{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min</li>)}</ul>
-                  <button type="button" aria-label={`Anteprima e conferma della proposta ${p.rank}`} disabled={inInvio} onClick={() => setScelta(p)}>Anteprima e conferma</button>
+                  <button type="button" aria-label={`Anteprima e conferma della proposta ${p.rank}`} disabled={inInvio} onClick={() => { setAMano(null); setScelta(p); }}>Anteprima e conferma</button>
+                  {p.changes.length === 1 && p.state === "disponibile" && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
                 </li>
               ))}
             </ol>
@@ -242,7 +253,8 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
                   <ul>
                     {p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1)).map((c) => <li key={c.occurrence_id}>{vista.bersaglio.tipo === "serie" ? `Occorrenza del ${etichettaOcc(c.occurrence_id, c)}: ` : ""}{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min</li>)}
                   </ul>
-                  <button type="button" aria-label={`Anteprima e conferma ${vista.bersaglio.tipo === "serie" ? "della serie" : `dello slot ${p.rank}`}`} disabled={inInvio} onClick={() => setScelta(p)}>Anteprima e conferma</button>
+                  <button type="button" aria-label={`Anteprima e conferma ${vista.bersaglio.tipo === "serie" ? "della serie" : `dello slot ${p.rank}`}`} disabled={inInvio} onClick={() => { setAMano(null); setScelta(p); }}>Anteprima e conferma</button>
+                  {p.changes.length === 1 && p.state === "disponibile" && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
                 </li>
               ))}
             </ol>
@@ -287,12 +299,26 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
           ctx={ctx}
           proposta={scelta}
           etichetta={(id, c) => etichettaOcc(id, c)}
-          nomiOperatori={nomi}
+          nomiOperatori={nomi.operatori}
           suAggiornata={aggiornaInLista}
           suConfermata={(e) => suConfermata(e)}
           suGiaConfermata={suGiaConfermata}
           suInvio={setInInvio}
           suChiudi={() => setScelta(null)}
+        />
+      )}
+      {aMano && (
+        <Modifica
+          key={`${JSON.stringify(aMano.bersaglio)}-${aMano.da?.proposed_start ?? ""}-${aMano.da?.vehicle_id ?? ""}-${String(aMano.domicilio ?? false)}`}
+          ctx={ctx}
+          bersaglio={aMano.bersaglio}
+          da={aMano.da}
+          domicilio={aMano.domicilio}
+          etichetta={aMano.etichetta}
+          nomi={nomi}
+          suInvio={setInInvio}
+          suConfermata={(e) => { setAMano(null); suModificata(e, "visitId" in aMano.bersaglio); }}
+          suChiudi={() => setAMano(null)}
         />
       )}
     </>

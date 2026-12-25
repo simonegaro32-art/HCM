@@ -397,7 +397,7 @@ describe("esito del riesame, scadenze e fattibilita della visita (W-LIF-003/004/
     const [a, b, c] = righe();
     expect(a!.textContent).toMatch(/Confermata per il 21\/12\/2026.*09:00/);
     expect(a!.textContent).toMatch(/Fattibilità di adesso: Non fattibile \(!\) \(Veicolo fermato dopo la conferma\)/);
-    expect(within(a!).queryByRole("button")).toBeNull();
+    expect(within(a!).getAllByRole("button").map((x) => x.textContent)).toEqual(["Modifica"]); // niente «Cerca slot» su una visita
     expect(b!.textContent).toMatch(/Per ora non pianificabile.*Ultimo riesame.*nessun veicolo libero/);
     expect(b!.textContent).toMatch(/vicina \(!\)/);
     expect(within(b!).getByRole("button", { name: /^Cerca slot/ })).toBeTruthy();

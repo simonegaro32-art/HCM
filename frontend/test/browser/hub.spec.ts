@@ -670,3 +670,29 @@ test("conflitti operativi: dal numero nel menu al rimedio in anteprima e alla ve
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });
+
+test("modifica assistita: dal rimedio del conflitto alla conferma, solo con la tastiera; prima della conferma nulla cambia", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, conflitto: { fattibile: false } });
+  await api.pronto;
+  await page.goto("/");
+  const premi = async (nome: string | RegExp) => { await page.getByRole("button", { name: nome }).focus(); await page.keyboard.press("Enter"); };
+  await premi("Conflitti operativi (1 aperto)");
+  await premi(/^Apri il conflitto/);
+  await premi("Cerca rimedi");
+  await premi("Usa il rimedio 1: altro veicolo");
+  await expect(page.getByRole("heading", { name: /^Modifica della visita/ })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Anteprima: si può fare" })).toBeVisible();
+  await expect(page.getByText("Cambia: veicolo.")).toBeVisible();
+  await premi("Conferma la modifica");
+  const motivo = page.getByLabel("Motivo della modifica");
+  await expect(motivo).toBeFocused();
+  expect(api.chiamate.filter((c) => c.percorso.endsWith("/confirm"))).toEqual([]);
+  await motivo.selectOption({ label: "Operatore o veicolo non disponibile" });
+  await premi("Conferma la modifica");
+  await expect(page.getByText(/^Fatto: visita modificata/)).toBeVisible();
+  await expect(page.getByText(/Nessun conflitto aperto in questa sede/)).toBeVisible();
+  expect(api.chiamate.filter((c) => c.percorso.endsWith("/confirm")).map((c) => c.corpo)).toEqual([{ reason_code: "indisponibilita_risorsa", patient_verification: null, approved_vehicle_changes: [] }]);
+  expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});

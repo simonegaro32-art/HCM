@@ -1,12 +1,15 @@
 // Dettaglio di un conflitto (UI-VIS-11): cosa lo ha causato, la visita con la fattibilita di adesso (distinta dalla
-// conferma), «Cerca rimedi» (al piu tre anteprime, nulla di salvato) e «Segna verificato» con un passo di conferma.
+// conferma), «Cerca rimedi» (al piu tre anteprime, nulla di salvato),
+// «Usa questo rimedio» e «Modifica la visita» (sempre dalla modifica assistita, con la sua conferma) e «Segna verificato» con un passo di conferma.
 import { useEffect, useId, useRef, useState } from "react";
 import type { Client } from "../api/client";
 import { Messaggio } from "../componenti/moduli";
 import type { Esito } from "../operatori/api";
 import { intervallo, oraSede } from "../richieste/pianModello";
+import type { EsitoModifica } from "../richieste/modApi";
+import Modifica from "../richieste/Modifica";
 import { quandoSede } from "../trasferimenti/ora";
-import { cercaRimedi, segnaVerificato, type Conflitto, type Nomi, type Rimedi } from "./api";
+import { cercaRimedi, segnaVerificato, type Conflitto, type Nomi, type Rimedi, type Rimedio } from "./api";
 import { altriMotivi, AVVISO_CONFERMA, AVVISO_RIMEDI, eScadenza, FATTIBILITA, RISOLUZIONE, testoCausa, TIPO_RIMEDIO } from "./testi";
 
 export interface PropsDettaglio {
@@ -18,6 +21,8 @@ export interface PropsDettaglio {
   nomi: Nomi;
   fallimento(e: Exclude<Esito<unknown>, { tipo: "ok" }>, azione: string): string;
   suVerificato(c: Conflitto): void;
+  /** Dopo la risposta 200 di una modifica (o della prima conferma) partita da qui. */
+  suModificata(e: EsitoModifica, visita: boolean): void;
   /** Mentre la verifica e in volo la pagina non cambia dettaglio: l'esito non deve andare perso. */
   suInvio(attivo: boolean): void;
   suApriRichiesta?: ((id: string) => void) | undefined;
@@ -32,12 +37,13 @@ export const risorsa = (c: Conflitto, nomi: Nomi): string => {
   return parti.join(", ") || "Nessuna in particolare";
 };
 
-export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c, nomi, fallimento, suVerificato, suInvio, suApriRichiesta, suChiudi }: PropsDettaglio) {
+export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c, nomi, fallimento, suVerificato, suModificata, suInvio, suApriRichiesta, suChiudi }: PropsDettaglio) {
   const uid = useId();
   const [rimedi, setRimedi] = useState<Rimedi | null>(null);
   const [occupato, setOccupato] = useState<"rimedi" | "verifica" | null>(null);
   const [errore, setErrore] = useState<string | undefined>();
   const [chiede, setChiede] = useState(false);
+  const [modifica, setModifica] = useState<{ da?: Rimedio["change"] } | null>(null);
   const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
   const titoloRimedi = useRef<HTMLHeadingElement>(null);
@@ -49,6 +55,7 @@ export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c
     setOccupato("rimedi");
     setErrore(undefined);
     setRimedi(null);
+    setModifica(null);
     const e = await cercaRimedi(client, tenantId, siteId, c.id);
     if (!viva.current) return;
     setOccupato(null);
@@ -89,6 +96,7 @@ export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c
       <Messaggio testo={errore} />
       <div className="azioni sezione">
         {aperto && c.occurrence_id && <button type="button" className="primaria" disabled={occupato !== null} onClick={() => void cerca()}>{occupato === "rimedi" ? "Ricerca in corso…" : "Cerca rimedi"}</button>}
+        {aperto && c.visit_id && <button type="button" disabled={occupato !== null} onClick={() => setModifica({})}>Modifica la visita</button>}
         {aperto && !eScadenza(c.cause_code) && !chiede && <button type="button" disabled={occupato !== null} onClick={() => setChiede(true)}>Segna verificato</button>}
         {richiesta && suApriRichiesta && <button type="button" disabled={occupato !== null} onClick={() => suApriRichiesta(richiesta)}>Apri la richiesta</button>}
         <button type="button" disabled={occupato !== null} onClick={suChiudi}>Chiudi il dettaglio</button>
@@ -124,11 +132,25 @@ export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c
                     <li>Veicolo {nomi.veicoli[r.change.vehicle_id] ?? "non in elenco"}</li>
                     <li>Equipaggio: {r.change.assignments.map((a) => `${nomi.operatori[a.operator_id] ?? "operatore non in elenco"} (${a.member_role})`).join(", ")}</li>
                   </ul>
+                  <button type="button" disabled={occupato !== null} aria-label={`Usa il rimedio ${i + 1}: ${TIPO_RIMEDIO[r.kind].toLowerCase()}`} onClick={() => setModifica({ da: r.change })}>Usa questo rimedio</button>
                 </li>
               ))}
             </ol>
           )}
         </section>
+      )}
+      {modifica && (c.visit_id || modifica.da) && (
+        <Modifica
+          key={`${modifica.da?.proposed_start ?? ""}-${modifica.da?.vehicle_id ?? ""}-${modifica.da?.assignments.map((a) => a.operator_id).join() ?? ""}`}
+          ctx={{ client, tenantId, siteId, fuso, fallimento }}
+          bersaglio={c.visit_id ? { visitId: c.visit_id } : { occurrenceId: modifica.da!.occurrence_id }}
+          da={modifica.da}
+          etichetta={c.agreed_start ? quandoSede(c.agreed_start, fuso) : modifica.da ? intervallo(modifica.da, fuso) : "visita"}
+          nomi={nomi}
+          suInvio={suInvio}
+          suConfermata={(e) => { setModifica(null); suModificata(e, !!c.visit_id); }}
+          suChiudi={() => setModifica(null)}
+        />
       )}
     </section>
   );

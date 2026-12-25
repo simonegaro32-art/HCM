@@ -79,6 +79,7 @@ export function testoErrorePian(p: Problema, azione: string): string {
     if (p.code === "proposta_non_valida") return "Errore: il server ha ricontrollato la proposta e non è più valida. Nessuna visita è stata creata, nemmeno per le occorrenze che vanno ancora bene.";
     if (p.code === "occorrenza_gia_confermata") return "Errore: una occorrenza è già stata confermata con un'altra proposta. Nessuna visita è stata creata: aggiorna la richiesta.";
     if (p.code === "occorrenza_non_pianificabile") return "Errore: una occorrenza non è più da pianificare. Nessuna visita è stata creata: aggiorna la richiesta.";
+    if (p.code === "cambio_mezzo_da_approvare") return "Errore: con questa proposta un operatore cambierebbe veicolo durante il turno e serve la tua approvazione. Nessuna visita è stata creata: chiudi l'anteprima e usa «Cambia a mano» sullo stesso orario, lì puoi scegliere un altro veicolo o approvare il cambio.";
     if (p.code === "conflitto_concorrente") return "Errore: un'altra conferma sta usando le stesse risorse. Nessuna visita è stata creata: riprova tra poco.";
     if (p.code === "chiave_riutilizzata") return "Errore: questo invio non coincide con uno precedente già registrato. Usa «Aggiorna proposta» e riprova.";
     return "Errore: lo stato è cambiato nel frattempo. Nessuna visita è stata creata: usa «Aggiorna proposta».";
@@ -91,4 +92,4 @@ export function testoErrorePian(p: Problema, azione: string): string {
   return `Errore: ${azione} non è riuscito. Riprova.`;
 }
 /** La proposta va riletta (412, 409 o 428): compare «Aggiorna proposta». */
-export const serveAggiornare = (p: Problema) => [409, 412, 428].includes(p.stato) || p.code === "selezione_non_valida";
+export const serveAggiornare = (p: Problema) => p.code !== "cambio_mezzo_da_approvare" && ([409, 412, 428].includes(p.stato) || p.code === "selezione_non_valida");
