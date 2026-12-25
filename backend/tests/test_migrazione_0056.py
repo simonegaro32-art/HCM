@@ -4,6 +4,7 @@ positivo. Ruolo applicativo, dati SINTETICI."""
 # ruff: noqa: E501 (SQL lungo nei test; fixture importate)
 from __future__ import annotations
 
+import importlib
 import uuid
 from collections.abc import Iterator
 from datetime import datetime, timedelta
@@ -12,9 +13,9 @@ from typing import Any
 import psycopg
 import pytest
 
-from hcm_backend import migrate
+from hcm_backend import fattibilita_corrente, migrate, riesame
 from tests.test_migrazione_0047 import _proposta
-from tests.test_migrazione_0049 import _pulisci, uno, versione, visita_ok
+from tests.test_migrazione_0049 import _pulisci, corsa, uno, versione, visita_ok
 from tests.versione_testa import VERSIONE_TESTA
 from tests.visite_ambiente import INIZIO, Mondo, come
 
@@ -92,8 +93,8 @@ def test_il_livello_di_ricerca_solo_e_sempre_per_una_proposta_urgente(m: Mondo, 
     with come(app_dsn, m.az.id) as c:
         for livello in ("territorio", "sede"):
             urgente(c, m, livello)
-        for livello, kind in ((None, "urgente"), ("riorganizzazione", "urgente"), ("sede", "slot")):
-            rifiutato(c, psycopg.errors.CheckViolation, lambda x=livello, k=kind: urgente(c, m, x, k))
+        for altro, kind in ((None, "urgente"), ("riorganizzazione", "urgente"), ("sede", "slot")):
+            rifiutato(c, psycopg.errors.CheckViolation, lambda x=altro, k=kind: urgente(c, m, x, k))
         urgente(c, m, None, "slot")
 
 
@@ -173,12 +174,18 @@ def test_una_fermata_dopo_l_orario_concordato_vuole_l_impatto_verificato(m: Mond
         c.rollback()
 
 
-@pytest.mark.parametrize("che_cosa", ["proposta", "ricerca"])
+@pytest.mark.parametrize("che_cosa", ["proposta", "ricerca", "motivo"])
 def test_downgrade_fail_closed_e_ritorno(schema: str, app_dsn: str, m: Mondo, che_cosa: str) -> None:
-    m.occorrenza()
+    occ, richiesta, _ = m.occorrenza()
     with come(app_dsn, m.az.id) as c:
         if che_cosa == "proposta":
             urgente(c, m)
+        elif che_cosa == "motivo":  # il riesame di un'urgenza rimasta senza orari
+            c.execute(
+                "INSERT INTO occurrence_review_outcome (tenant_id, site_id, occurrence_id, run_id, result_class, reason_codes, deadline_state) "
+                "VALUES (%s, %s, %s, %s, 'SEARCH_EXHAUSTED_SUBDOMAIN', '{ritardo_oltre_soglia}', 'nei_termini')",
+                (m.az.id, m.az.s1, occ, corsa(c, m, richiesta, "SEARCH_EXHAUSTED_SUBDOMAIN")),
+            )
         else:
             _proposta(c, m, tipo="urgente")
         c.commit()
@@ -190,3 +197,9 @@ def test_downgrade_fail_closed_e_ritorno(schema: str, app_dsn: str, m: Mondo, ch
     with come(schema, None) as c:
         assert uno(c, "SELECT to_regclass('urgent_impact')") == (None,)
     migrate.run(schema, "upgrade", "head")
+
+
+def test_i_motivi_del_riesame_sono_quelli_del_codice() -> None:
+    m0056 = importlib.import_module("hcm_backend.migrations.versions.0056_urgenze")
+    assert m0056.MOTIVI == fattibilita_corrente.MOTIVI
+    assert m0056.MOTIVI_ATTESA == riesame.MOTIVI_ATTESA

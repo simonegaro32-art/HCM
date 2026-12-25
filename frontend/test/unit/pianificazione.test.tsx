@@ -118,6 +118,8 @@ describe("api", () => {
     const altri = await altriSlot(client, TENANT, sedeA.id, r.dati.id, r.dati.next_cursor!);
     expect(altri.tipo === "ok" && altri.dati.proposals.length).toBe(2);
     expect(s.chiamate.at(-1)!.query).toBe("?cursor=5&limit=5");
+    await altriSlot(client, TENANT, sedeA.id, r.dati.id, r.dati.next_cursor!, 3); // per un'urgenza
+    expect(s.chiamate.at(-1)!.query).toBe("?cursor=5&limit=3");
     const p = r.dati.proposals[0]!;
     const c = await confermaProposta(client, TENANT, sedeA.id, p.id, p.digest, { selected_occurrence_ids: [O1], patient_verifications: [{ occurrence_id: O1, channel: "telefono", outcome: "accettato", declared_at: "2026-12-14T09:50:00Z" }] }, "11111111-1111-4111-8111-111111111111");
     expect(c.tipo).toBe("ok");

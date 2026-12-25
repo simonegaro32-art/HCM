@@ -332,7 +332,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
       if (prec) return json(route, 200, prec);
       if (r.headers()["if-match"] !== `"${prop.digest}"`) return problema(route, 412, "versione_diversa");
       if (c.patient_verifications.length !== c.selected_occurrence_ids.length) return problema(route, 422, "richiesta_non_valida");
-      const esito = { proposal_id: prop.id, schedule_revision_id: "f1000000-0000-4000-8000-000000000001", revision_no: 1, revalidated: false, visits: c.selected_occurrence_ids.map((o, i) => ({ occurrence_id: o, visit_id: `f2000000-0000-4000-8000-00000000000${i}` })) };
+      const esito = { proposal_id: prop.id, schedule_revision_id: "f1000000-0000-4000-8000-000000000001", revision_no: 1, revalidated: false, route_in_progress: (prop as { kind?: string }).kind === "urgente", visits: c.selected_occurrence_ids.map((o, i) => ({ occurrence_id: o, visit_id: `f2000000-0000-4000-8000-00000000000${i}` })) };
       for (const o of c.selected_occurrence_ids) pian.confermate.add(o);
       pian.ricevute.set(k, esito);
       return json(route, 200, esito);

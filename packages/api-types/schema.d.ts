@@ -4007,6 +4007,11 @@ export interface components {
             /** Revision No */
             revision_no: number;
             /**
+             * Route In Progress
+             * @default false
+             */
+            route_in_progress: boolean;
+            /**
              * Schedule Revision Id
              * Format: uuid
              */
@@ -5813,6 +5818,8 @@ export interface components {
             digest: string | null;
             /** Driver Ids */
             driver_ids: string[];
+            /** Expected Start */
+            expected_start?: string | null;
             /** Expires At */
             expires_at: string | null;
             /** Feasible */
@@ -6971,7 +6978,7 @@ export interface components {
         /**
          * PianProposta
          * @description Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma. `search_level`,
-         *     `urgent_impacts` e `route_in_progress` (il giro e gia partito) solo per una proposta urgente.
+         *     `urgent_impacts` e `route_in_progress` (adesso il giro e gia partito) solo per una proposta urgente.
          */
         PianProposta: {
             /** Changes */

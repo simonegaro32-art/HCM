@@ -47,7 +47,6 @@ from hcm_backend import (
     caricamento,
     conflitti,
     contesto,
-    fattibilita_corrente,
     jobs,
     osservabilita,
     parametri,
@@ -561,9 +560,7 @@ class Riesame:
                     "run": run,
                     "cls": risultato.classe,
                     # con almeno uno slot gli scarti degli altri orari non sono motivi di attesa
-                    "motivi": []
-                    if proposte
-                    else sorted(set(risultato.codici) & set(fattibilita_corrente.MOTIVI)),
+                    "motivi": [] if proposte else riesame.motivi_attesa(risultato.codici),
                     "scad": scadenze.stato(p.scadenza, adesso),
                 },
             )

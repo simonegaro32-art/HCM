@@ -106,6 +106,18 @@ test("proposta urgente senza ritardi: nessuna verifica in piu nel corpo", async 
   expect((confermate(s)[0] as unknown as { corpo: object }).corpo).not.toHaveProperty("affected_visit_verifications");
 });
 
+test("il giro parte mentre si sentono i pazienti: l'avviso arriva con l'esito del server", async () => {
+  await apri({ pian: { urgenti: [{ search_level: "sede" }], livelli: LIVELLI, partitoAllaConferma: true } });
+  await cerca();
+  clic("Anteprima e conferma dello slot 1");
+  await screen.findByRole("heading", { name: /^Anteprima e conferma della proposta/ });
+  expect(screen.queryByText(/Questa squadra è già in giro/)).toBeNull();
+  scrivi("21/12/2026");
+  clic("Conferma le visite");
+  await screen.findByRole("heading", { name: "Esito del server" });
+  expect(screen.getByText(/Questa squadra è già in giro/)).toBeTruthy();
+});
+
 test("nessun orario: si dice che resta in attesa; la richiesta non piu urgente ha il suo errore", async () => {
   await apri({ pian: { classe: "SEARCH_EXHAUSTED_SUBDOMAIN", urgenti: [], livelli: LIVELLI.slice(1) } });
   await cerca();

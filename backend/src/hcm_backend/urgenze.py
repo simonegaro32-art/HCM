@@ -189,13 +189,28 @@ class _Sede:
                 tardi = True
             elif all(self._resta(o, m.id, x.partenza, x.rientro) for o in operatori if o.id in x.operatori):
                 trovati.append(dataclasses.replace(x, livello="sede"))
+            else:
+                scarti["cambio_mezzo"] += 1
         if trovati:
             return min(trovati, key=lambda s: (s.costo, -s.continuita))
         if tardi:
             return None
         if scarti["dati_non_disponibili"]:
             return "dati_non_disponibili"
+        if scarti["cambio_mezzo"] or self._basta_un_cambio(t):
+            return "cambio_mezzo"
         return slot.punta(scarti) if scarti else "veicolo_indisponibile"
+
+    def _basta_un_cambio(self, t: datetime) -> bool:
+        """Con tutti gli operatori l'uscita ci sarebbe: manca solo l'approvazione di un cambio di mezzo."""
+        fine = t + timedelta(seconds=self.occ.durata_s)
+        for m in self.mezzi:
+            if all(self._resta(o, m.id, t, fine) for o in self.r.operatori):
+                continue  # gia provato cosi
+            x = slot.uscita_sua(self.occ, slot.Risorse(self.r.sede, self.r.operatori, (m,)), t)
+            if isinstance(x, slot.Slot) and x.partenza >= self.adesso:
+                return True
+        return False
 
 
 def _livello(
@@ -204,7 +219,9 @@ def _livello(
     prova: Callable[[datetime], slot.Slot | str | None],
     orologio: Callable[[], float],
     scadenza: float,
+    esaminati: set[datetime],
 ) -> tuple[LivelloCercato, list[slot.Slot]]:
+    """In `esaminati` gli orari con uno slot o un motivo: quelli ormai passati per la partenza non contano."""
     trovati: list[slot.Slot] = []
     scarti: Counter[str] = Counter()
     finito = True
@@ -213,6 +230,8 @@ def _livello(
             finito = False
             break
         x = prova(t)
+        if x is not None:
+            esaminati.add(t)
         if isinstance(x, slot.Slot):
             trovati.append(x)
         elif x is not None:
@@ -263,14 +282,16 @@ def cerca(
             for o in q.squadra
         )
     ]
+    esaminati: set[datetime] = set()
     territorio, fuori = _livello(
         "territorio",
         orari,
         lambda t: _territorio(occ, risorse, t, adesso, squadre),
         orologio,
         avvio + tetto_s * QUOTA_TERRITORIO,
+        esaminati,
     )
-    dalla_sede, in_sede = _livello("sede", orari, dalla_base, orologio, avvio + tetto_s)
+    dalla_sede, in_sede = _livello("sede", orari, dalla_base, orologio, avvio + tetto_s, esaminati)
     fuori = fuori[:CONSERVATI_TERRITORIO]
     trovati = tuple([*fuori, *in_sede][: slot.CONSERVATI])
     livelli = (territorio, dalla_sede)
@@ -280,7 +301,7 @@ def cerca(
         classe = "DATA_UNAVAILABLE"
     else:
         classe = "FEASIBLE" if trovati else "SEARCH_EXHAUSTED_SUBDOMAIN"
-    return EsitoUrgente(classe, trovati, livelli, len(orari))
+    return EsitoUrgente(classe, trovati, livelli, len(esaminati))
 
 
 __all__ = ["EsitoUrgente", "LivelloCercato", "cerca"]

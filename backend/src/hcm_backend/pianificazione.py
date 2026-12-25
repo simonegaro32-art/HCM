@@ -194,7 +194,7 @@ class PianLivello(BaseModel):
 
 class PianProposta(BaseModel):
     """Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma. `search_level`,
-    `urgent_impacts` e `route_in_progress` (il giro e gia partito) solo per una proposta urgente."""
+    `urgent_impacts` e `route_in_progress` (adesso il giro e gia partito) solo per una proposta urgente."""
 
     id: uuid.UUID
     run_id: uuid.UUID
@@ -417,6 +417,11 @@ def cambio_proposto(
     )
 
 
+def giro_partito(c: PianCambio, adesso: datetime) -> bool:
+    """La proposta entra in un giro confermato che a quest'ora e gia partito."""
+    return bool(c.joined_block_ids) and c.planned_departure <= adesso
+
+
 def stesso_giro(cambi: Sequence[PianCambio]) -> list[PianCambio]:
     """I cambi di UNA proposta con `same_route_occurrence_ids` riempito. Il database non ha una colonna per dirlo: due
     visite sono nello stesso giro se hanno lo stesso mezzo, la stessa partenza e lo stesso rientro, perche un mezzo non
@@ -543,12 +548,12 @@ _STATO = (
     "THEN 'superata' ELSE 'disponibile' END"
 )
 _PROPOSTE_DI_CORSA = text(
-    f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest, p.search_level, "
-    "(SELECT r.reference_at FROM optimization_run r WHERE r.tenant_id = p.tenant_id AND r.id = p.run_id) FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.run_id = :run AND p.rank > :dopo ORDER BY p.rank LIMIT :lim"
+    f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest, p.search_level "
+    "FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.run_id = :run AND p.rank > :dopo ORDER BY p.rank LIMIT :lim"
 )
 _PROPOSTA_PER_ID = text(
-    f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest, p.search_level, "
-    "(SELECT r.reference_at FROM optimization_run r WHERE r.tenant_id = p.tenant_id AND r.id = p.run_id) FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i AND p.kind <> 'manuale'"  # le anteprime manuali hanno rotte proprie
+    f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest, p.search_level "
+    "FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i AND p.kind <> 'manuale'"  # le anteprime manuali hanno rotte proprie
 )
 _CAMBI = text(
     "SELECT c.proposal_id, c.id, c.occurrence_id, c.proposed_start, c.duration_s, c.vehicle_id, c.planned_departure, "
@@ -1057,6 +1062,7 @@ class ServizioPianificazione:
     async def _proposte_complete(
         self, conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, righe: Sequence[Any]
     ) -> list[PianProposta]:
+        adesso = self.orologio()
         ids = [r[0] for r in righe]
         if not ids:
             return []
@@ -1110,9 +1116,9 @@ class ServizioPianificazione:
                 changes=stesso_giro(per_prop.get(r[0], [])),
                 search_level=r[7],
                 urgent_impacts=colpite.get(r[0], []),
-                # una proposta urgente parte prima del momento della ricerca solo se il giro era gia partito
+                # adesso, non al momento della ricerca: il giro puo partire mentre si sentono i pazienti
                 route_in_progress=r[3] == "urgente"
-                and any(c.planned_departure <= r[8] for c in per_prop.get(r[0], [])),
+                and any(giro_partito(c, adesso) for c in per_prop.get(r[0], [])),
             )
             for r in righe
         ]

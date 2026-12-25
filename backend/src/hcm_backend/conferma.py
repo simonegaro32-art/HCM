@@ -216,6 +216,8 @@ class ConfEsito(BaseModel):
     revision_no: int
     revalidated: bool
     visits: list[ConfVisita]
+    # la visita e entrata in un giro gia partito: la squadra va avvisata a voce
+    route_in_progress: bool = False
 
 
 class ConfViolazione(BaseModel):
@@ -327,6 +329,12 @@ _VISITE_DI_REVISIONE = text(
     "AND r.visit_id = v.id WHERE v.tenant_id = :t AND v.site_id = :s AND r.schedule_revision_id = :rev "
     "AND EXISTS (SELECT 1 FROM proposal_change c WHERE c.tenant_id = v.tenant_id AND c.proposal_id = :p "
     "AND c.occurrence_id = v.occurrence_id) ORDER BY v.occurrence_id"
+)
+# solo un'urgenza entra in un giro gia partito
+_IN_GIRO_PARTITO = text(
+    "SELECT EXISTS (SELECT 1 FROM planning_proposal p JOIN proposal_change c ON c.tenant_id = p.tenant_id "
+    "AND c.proposal_id = p.id WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :p AND p.kind = 'urgente' "
+    "AND c.joined_block_id IS NOT NULL AND c.planned_departure <= :now)"
 )
 _NUMERO_REV = text(
     "SELECT revision_no FROM schedule_revision WHERE tenant_id = :t AND site_id = :s AND id = :i"
@@ -521,6 +529,13 @@ class ServizioConferma:
             revision_no=int(numero),
             revalidated=rv,
             visits=[ConfVisita(occurrence_id=o, visit_id=v) for o, v in visite],
+            route_in_progress=bool(
+                (
+                    await conn.execute(
+                        _IN_GIRO_PARTITO, {"t": t, "s": s, "p": proposta, "now": self.orologio()}
+                    )
+                ).scalar_one()
+            ),
         )
 
     async def conferma(
@@ -860,6 +875,8 @@ class ServizioConferma:
                 revision_no=int(numero),
                 revalidated=revalidated,
                 visits=[ConfVisita(occurrence_id=o, visit_id=v) for o, v in sorted(visite)],
+                route_in_progress=riga[4] == "urgente"
+                and any(pianificazione.giro_partito(c, self.orologio()) for c in pcambi.values()),
             )
         return esito, False
 

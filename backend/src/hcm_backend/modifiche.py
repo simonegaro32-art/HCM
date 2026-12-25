@@ -178,6 +178,8 @@ class ManAnteprima(BaseModel):
     violations: list[str]
     current: PianCambio | None
     proposed: PianCambio | None
+    # dopo la modifica la visita comincia comunque piu tardi dell'orario concordato (ritardo gia approvato, DEC-130)
+    expected_start: datetime | None = None
     address_changed: bool
     changed_fields: list[Campo]
     patient_verification_required: bool
@@ -658,6 +660,7 @@ class ServizioModifiche:
             violations=codici,
             current=pianificazione.cambio_da_proposto(x.dati, base) if base is not None else None,
             proposed=proposto,
+            expected_start=c.fermata.inizio if c is not None and c.ritardo_s else None,
             address_changed=x.diverso,
             changed_fields=campi,
             patient_verification_required=base is None or bool(DELL_ACCORDO & set(campi)),

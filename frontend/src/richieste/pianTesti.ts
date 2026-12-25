@@ -22,6 +22,7 @@ const SCARTO: Record<string, string> = {
   veicolo_indisponibile: "nessun veicolo libero",
   sovrapposizione: "gli operatori hanno già un altro impegno",
   cambio_mezzo: "un operatore dovrebbe cambiare veicolo nel turno",
+  cambio_non_approvato: "un operatore dovrebbe cambiare veicolo nel turno e serve la tua approvazione",
   guida_mancante: "nessun operatore abilitato alla guida",
   dati_non_disponibili: "tempi di viaggio non disponibili",
   ritardo_oltre_soglia: "una visita già confermata ritarderebbe più del massimo consentito",

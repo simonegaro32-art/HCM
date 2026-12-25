@@ -42,10 +42,10 @@ export const cercaUrgente = (client: Client, tenantId: string, siteId: string, o
   );
 
 /** Pagina successiva degli slot conservati di una ricerca (`cursore` = `next_cursor` della risposta precedente). */
-export const altriSlot = (client: Client, tenantId: string, siteId: string, ricerca: string, cursore: number) =>
+export const altriSlot = (client: Client, tenantId: string, siteId: string, ricerca: string, cursore: number, limite = 5) =>
   prova<Ricerca>(() =>
     client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches/{search_id}", {
-      params: { path: { ...sede(tenantId, siteId), search_id: ricerca }, query: { cursor: cursore, limit: 5 } },
+      params: { path: { ...sede(tenantId, siteId), search_id: ricerca }, query: { cursor: cursore, limit: limite } },
     }),
   );
 

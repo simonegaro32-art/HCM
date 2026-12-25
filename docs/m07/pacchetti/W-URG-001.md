@@ -28,7 +28,13 @@ Revisione DEC-26 (`domain-architect`): nessun rilievo bloccante, 2 medi e 8 bass
 - Precisati nelle decisioni: tempo della ricerca (DEC-131) e finestra del paziente (DEC-129).
 - Dichiarato fra i residui: il ritardo non passa al giro successivo.
 
-@@REV2@@
+Seconda revisione (`code-reviewer`): nessun rilievo critico, 4 importanti e 3 minori, tutti corretti con una prova. Tetto di 5 s rispettato nella sua misura (al più 2,5 s con 100 operatori e 50 mezzi).
+- Se il giro parte fra la ricerca e la conferma, ora l'avviso «la squadra è già in giro» arriva anche con l'esito (`route_in_progress` nella risposta della conferma, calcolato sull'ora di adesso).
+- Quando mancherebbe solo l'approvazione di un cambio di mezzo, il motivo è quello e non più «manca la qualifica».
+- Il riesame automatico di un'urgenza registra anche il motivo «ritardo oltre la soglia» (migrazione 0056) e non lascia esiti senza motivo quando gli orari sono ormai passati.
+- L'anteprima di una modifica dice l'ora prevista quando resta un ritardo già approvato (`expected_start`).
+- «Altri slot» di un'urgenza ne aggiunge 3 per volta, come la prima pagina.
+- La prova sulla soglia abbassata controlla il motivo esatto del rifiuto.
 
 ## Residui
 

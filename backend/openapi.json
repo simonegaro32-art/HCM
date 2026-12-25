@@ -1673,6 +1673,11 @@
             "title": "Revision No",
             "type": "integer"
           },
+          "route_in_progress": {
+            "default": false,
+            "title": "Route In Progress",
+            "type": "boolean"
+          },
           "schedule_revision_id": {
             "format": "uuid",
             "title": "Schedule Revision Id",
@@ -6102,6 +6107,18 @@
             "title": "Driver Ids",
             "type": "array"
           },
+          "expected_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Start"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -9134,7 +9151,7 @@
         "type": "object"
       },
       "PianProposta": {
-        "description": "Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma. `search_level`,\n`urgent_impacts` e `route_in_progress` (il giro e gia partito) solo per una proposta urgente.",
+        "description": "Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma. `search_level`,\n`urgent_impacts` e `route_in_progress` (adesso il giro e gia partito) solo per una proposta urgente.",
         "properties": {
           "changes": {
             "items": {

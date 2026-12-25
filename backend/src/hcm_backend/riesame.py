@@ -18,6 +18,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
+from hcm_backend import fattibilita_corrente, ritardi
+
 ORIZZONTE_GIORNI = 62
 MASSIMO_PENDENTI = 200
 PROPOSTE_PER_OCCORRENZA = 3
@@ -48,6 +50,17 @@ def ordina(pendenti: Iterable[Pendente]) -> list[Pendente]:
             p.occorrenza.int,
         ),
     )
+
+
+# I motivi per cui un'occorrenza aspetta: quelli delle visite confermate e il ritardo oltre la soglia, che ha solo la
+# ricerca urgente. Copia della migrazione 0056 (un test le confronta).
+MOTIVI_ATTESA: tuple[str, ...] = (*fattibilita_corrente.MOTIVI, ritardi.CODICE)
+
+
+def motivi_attesa(codici: Iterable[str]) -> list[str]:
+    """I codici di scarto di una ricerca come motivi dell'esito. Un cambio di mezzo da approvare ha gia il suo nome."""
+    tradotti = {"cambio_non_approvato" if c == "cambio_mezzo" else c for c in codici}
+    return sorted(tradotti & set(MOTIVI_ATTESA))
 
 
 def da_esaminare(pendenti: Iterable[Pendente], massimo: int = MASSIMO_PENDENTI) -> list[Pendente]:

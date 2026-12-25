@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hcm_backend import giri, motore, ritardi, slot, urgenze, validatore
+from hcm_backend import giri, motore, riesame, ritardi, slot, urgenze, validatore
 from hcm_backend.slot import Occorrenza, Risorse
 from hcm_backend.validatore import CambioProposto
 from hcm_backend.viaggi import Punto, Tempi
@@ -259,6 +259,13 @@ def test_dalla_sede_nessuno_cambia_mezzo_nel_turno() -> None:
     r = slot.con_occupazioni(r, u(50), [], [(alle(14), alle(18))])
     e = cerca(urgenza((15, 0), (16, 0)), r)
     assert e.slot == ()
+    assert set(e.livelli[1].codici) == {"cambio_mezzo"}  # il motivo vero, non «manca la qualifica»
+    assert riesame.motivi_attesa(e.scarti) == ["cambio_non_approvato"]
+
+
+def test_un_orario_troppo_vicino_per_partire_non_conta_fra_gli_esaminati() -> None:
+    e = urgenze.cerca(urgenza((9, 0), (9, 15)), con_soglia(base()), alle(9, 14), OrologioFinto(0.0), 5.0)
+    assert e.slot == () and e.scarti == {} and e.esaminati == 0
 
 
 def test_senza_stime_di_viaggio_non_si_dichiara_esaurito() -> None:
@@ -305,10 +312,12 @@ def _oracolo(occ: Occorrenza, r: Risorse, adesso: datetime, t: datetime) -> tupl
     persone = sum(x.count for x in occ.requisiti)
     nuova: Tappa = (t, t + occ.durata_s * timedelta(seconds=1), occ.domicilio or PUNTO_SEDE)
     trovati: list[tuple[bool, int, int]] = []
-    casi = [((g,), k) for g in r.giri for k in range(len(g.fermate) + 1)]
+    casi: list[tuple[tuple[giri.GiroAttivo, ...], int]] = [
+        ((g,), k) for g in r.giri for k in range(len(g.fermate) + 1)
+    ]
     casi += [
         ((a, b), len(a.fermate)) for a, b in itertools.permutations(r.giri, 2) if a.rientro <= b.partenza
-    ]  # type: ignore[misc]
+    ]
     for basi, k in casi:
         g = basi[0]
         if len(g.equipaggio) != persone or any(

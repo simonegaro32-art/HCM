@@ -51,6 +51,8 @@ export interface OpzioniPian {
   slot?: number;
   /** Ricerca urgente: una proposta per voce, e i livelli guardati. */
   urgenti?: UrgenzaFinta[];
+  /** La visita e entrata in un giro partito mentre si sentivano i pazienti. */
+  partitoAllaConferma?: boolean;
   livelli?: Corpo[];
   codici?: string[];
   alternative?: { service_date: string; first_start: string; slots_count: number }[];
@@ -327,7 +329,7 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
       confermate.push({ proposta: prop.id, occorrenze: sel });
       const ric = richieste.find((x) => x.occ.some((o) => sel.includes(o.id)))!;
       ric.occ = ric.occ.filter((o) => !sel.includes(o.id));
-      const esito = { proposal_id: prop.id, schedule_revision_id: "f1000000-0000-4000-8000-000000000001", revision_no: 1, revalidated: false, visits: sel.map((o, i) => ({ occurrence_id: o, visit_id: `f2000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}` })) };
+      const esito = { proposal_id: prop.id, schedule_revision_id: "f1000000-0000-4000-8000-000000000001", revision_no: 1, revalidated: false, route_in_progress: pv.partitoAllaConferma ?? false, visits: sel.map((o, i) => ({ occurrence_id: o, visit_id: `f2000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}` })) };
       ricevuteConferma.set(chiave, { impronta, esito });
       return json(200, esito);
     }

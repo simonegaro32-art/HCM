@@ -207,7 +207,8 @@ def test_con_una_soglia_piu_bassa_il_ritardo_non_si_propone(amb: Amb, az: Aziend
     assert ric["levels"][0]["outcome"] == "esaurito" and "ritardo_oltre_soglia" in ric["levels"][0]["codes"]
     # la proposta calcolata con la soglia di prima si ricontrolla con quella di adesso
     n = conferma(amb, m, vecchia, [sentito(w.b.id)])
-    assert n.status_code in (409, 412, 422), n.text
+    assert n.status_code == 409 and n.json()["code"] == "proposta_non_valida", n.text
+    assert "ritardo_oltre_soglia" in {v["code"] for v in n.json()["violations"]}
     assert leggi(amb, m, w.b)["expected_start"] == leggi(amb, m, w.b)["agreed_start"]
 
 
@@ -236,6 +237,23 @@ def test_ter_001_e_ter_002_nel_giro_gia_partito_solo_dopo_la_visita_in_corso(amb
     assert (
         leggi(amb, m, w.a)["route_block"]["planned_departure"] == partenza
     )  # quello che e gia successo resta
+
+
+def test_il_giro_che_parte_fra_la_ricerca_e_la_conferma_si_dice(amb: Amb, az: Azienda) -> None:
+    w = stretto(amb, az)
+    m = w.m
+    partenza = istante(leggi(amb, m, w.a)["route_block"]["planned_departure"])
+    adesso(amb, m, partenza - timedelta(minutes=2))
+    p = proposta_ritardante(amb, m, w.occ)
+    assert p["route_in_progress"] is False
+    adesso(amb, m, partenza + timedelta(minutes=3))
+    indirizzo = amb.s(az, m.sede, "planning", "proposals", p["id"])
+    assert amb.client.get(indirizzo, headers=m.h).json()["route_in_progress"] is True
+    k, corpo = chiave(), [sentito(w.b.id)]
+    prime = [verifica(w.occ)]
+    r = conferma(amb, m, p, corpo, k, prime)
+    assert r.status_code == 200 and r.json()["route_in_progress"] is True, r.text
+    assert conferma(amb, m, p, corpo, k, prime).json() == r.json()  # anche nella risposta ripetuta
 
 
 def test_dalla_sede_quando_sul_territorio_non_c_e_nessuno(amb: Amb, az: Azienda) -> None:
@@ -306,11 +324,14 @@ def test_il_ritardo_approvato_resta_cambiando_mezzo_o_annullando_l_urgenza(amb: 
     p = anteprima(amb, m, visit_id=b.id, vehicle_id=next(v for v in mezzi if v != b.veicolo))
     assert p["feasible"] is True and p["changed_fields"] == ["vehicle"], p
     assert applica(amb, m, p).status_code == 200
+    assert istante(p["expected_start"]) == istante(
+        previsto
+    )  # l'anteprima dice l'ora vera, non solo la concordata
     d = leggi(amb, m, b)
     assert d["expected_start"] == previsto and d["agreed_start"] != previsto
     # un altro orario concordato chiude il ritardo, ma con una telefonata nuova
     p = anteprima(amb, m, visit_id=b.id, start=alle("10:30"))
-    assert p["patient_verification_required"] is True
+    assert p["patient_verification_required"] is True and p["expected_start"] is None
     assert applica(amb, m, p, verificata=True).status_code == 200
     d = leggi(amb, m, b)
     assert d["expected_start"] == d["agreed_start"] and istante(d["agreed_start"]) == istante(alle("10:30"))
@@ -361,3 +382,33 @@ def test_int_005_il_riesame_periodico_cerca_un_urgenza_con_gli_stessi_livelli(
     assert conta(amb, az, "visit") == [2]
     assert conferma(amb, m, p, None).status_code == 422
     assert conferma(amb, m, p, [sentito(w.b.id)]).status_code == 200
+
+
+def test_il_riesame_di_un_urgenza_dice_che_il_ritardo_sarebbe_troppo(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = stretto(amb, az)
+    m = w.m
+    r = amb.client.put(
+        amb.s(az, m.sede, "parameters", "urgent_max_delay_minutes"),
+        headers={**m.h, "If-Match": '"0"'},
+        json={"value": 5, "confirm_outside_recommended": True},
+    )
+    assert r.status_code == 200, r.text
+    entra(amb, m, VIGILIA)
+    assert riesamina(amb, m, VIGILIA, monkeypatch)[0] == "completato"
+    motivi = amb.righe(
+        az, "SELECT reason_codes FROM occurrence_review_outcome WHERE occurrence_id = %s", w.occ
+    )
+    assert motivi and "ritardo_oltre_soglia" in motivi[0][0]
+
+
+def test_il_riesame_di_un_urgenza_ormai_tardi_non_lascia_un_esito_senza_motivo(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az)
+    occ = occorrenza(amb, m, "09:00", "09:15")
+    tardi = istante(alle("09:14"))
+    entra(amb, m, tardi)
+    assert riesamina(amb, m, tardi, monkeypatch)[0] == "completato"
+    assert amb.righe(az, "SELECT 1 FROM occurrence_review_outcome WHERE occurrence_id = %s", occ) == []

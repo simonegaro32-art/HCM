@@ -88,6 +88,7 @@ CODICI_SCARTO: tuple[str, ...] = (
     "dati_non_disponibili",
     ritardi.CODICE,
     "blocco_incoerente",
+    "cambio_mezzo",
 )
 Livello = Literal["territorio", "sede"]
 

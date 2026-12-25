@@ -185,6 +185,14 @@ describe("pannello", () => {
     expect((screen.getByLabelText("Risposta del paziente") as HTMLSelectElement).value).toBe("");
   });
 
+  test("ritardo gia approvato che resta: si dice l'ora vera, non solo quella concordata", async () => {
+    monta({ prevista: "2026-12-21T09:20:00Z" });
+    await screen.findByLabelText("Veicolo");
+    scegli("Veicolo", VEB);
+    await calcola();
+    expect(screen.getByText(/la visita comincerà alle 10:20, più tardi dell'orario concordato/)).toBeTruthy();
+  });
+
   test("rimedio non calcolato per rete persa: la prima anteprima non si puo confermare; si ricalcola col rimedio", async () => {
     // dati di viaggio cambiati: la prima lettura sarebbe confermabile da sola
     const prima: Anteprima = {

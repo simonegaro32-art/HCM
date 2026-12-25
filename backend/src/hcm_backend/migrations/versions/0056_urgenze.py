@@ -8,13 +8,15 @@ BR-URG-001/002/005; DEC-129...132; DoR M07 §7).
   l'orario concordato, quello previsto finora, quello nuovo, il ritardo totale e la soglia con cui e stato ammesso. Un
   ritardo oltre la soglia non si puo nemmeno registrare (BR-URG-002).
 - `appointment_change_verification.urgent_impact_id`: la verifica col paziente di una visita ritardata. Una sola per impatto.
+- `occurrence_review_outcome.reason_codes` ammette anche `ritardo_oltre_soglia`: il riesame di un'urgenza dice perche aspetta.
 - Trigger su `proposal_acceptance`: una proposta urgente non si accetta se manca la verifica di un impatto.
 - Trigger differito su `route_stop`: una visita puo cominciare dopo l'orario concordato solo con un impatto verificato per
   quella visita, quell'orario concordato e quell'orario previsto. L'orario concordato non cambia mai.
 
 Privilegi: `hcm_runtime` SELECT e INSERT a colonne. Nessun privilegio a manutenzione, conservazione, piattaforma.
 
-Rollback (fail closed): `downgrade` rifiuta (55000, nessuna modifica) se esiste una ricerca o una proposta urgente.
+Rollback (fail closed): `downgrade` rifiuta (55000, nessuna modifica) se esiste una ricerca o una proposta urgente, o un esito di riesame
+con il motivo nuovo.
 
 Revision ID: 0056
 Revises: 0055
@@ -33,6 +35,15 @@ depends_on = None
 CONTESTO = "NULLIF(current_setting('hcm.tenant_id', true), '')::uuid"
 RUN = "'slot_singolo', 'slot_serie', 'riesame', 'manuale'"
 KIND = "'slot', 'serie', 'manuale'"
+# Copia congelata dei motivi del riesame (0049, `riesame.MOTIVI_ATTESA`)
+MOTIVI = (
+    "fuori_turno", "in_pausa", "rientro_oltre_turno", "qualifica_mancante", "veicolo_indisponibile", "sovrapposizione",
+    "ricomposizione_fuori_sede", "professionista_assente", "non_sincronizzati", "rientro_non_in_sede",
+    "cambio_non_approvato", "non_consentito_fuori_sede", "da_approvare", "guida_mancante", "dati_non_disponibili",
+    "fuori_finestra", "blocco_incoerente", "fermo_dopo_conferma", "trasferimento_dopo_conferma", "turno_cambiato",
+    "account_sospeso", "oltre_turno", "non_valutata",
+)  # fmt: skip
+MOTIVI_ATTESA = (*MOTIVI, "ritardo_oltre_soglia")
 FERMATA_IN_RITARDO = "route_stop_ritardo_verificato"
 
 
@@ -43,7 +54,18 @@ def _elenco(tabella: str, colonna: str, valori: str) -> None:
     )
 
 
+def _motivi_riesame(codici: tuple[str, ...]) -> None:
+    elenco = "ARRAY[" + ", ".join(f"'{c}'" for c in codici) + "]::text[]"
+    op.execute(
+        "ALTER TABLE occurrence_review_outcome DROP CONSTRAINT occurrence_review_outcome_motivi_chiusi, "
+        "ADD CONSTRAINT occurrence_review_outcome_motivi_chiusi CHECK (reason_codes IS NOT NULL "
+        "AND cardinality(reason_codes) <= 20 AND array_ndims(reason_codes) IS NOT DISTINCT FROM "
+        f"CASE WHEN cardinality(reason_codes) = 0 THEN NULL ELSE 1 END AND reason_codes <@ {elenco})"
+    )
+
+
 def upgrade() -> None:
+    _motivi_riesame(MOTIVI_ATTESA)
     _elenco("optimization_run", "run_kind", f"{RUN}, 'urgente'")
     _elenco("planning_proposal", "kind", f"{KIND}, 'urgente'")
     op.execute(
@@ -206,7 +228,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    for tabella in ("optimization_run", "planning_proposal", "appointment_change_verification", "route_stop"):
+    for tabella in (
+        "optimization_run",
+        "planning_proposal",
+        "appointment_change_verification",
+        "route_stop",
+        "occurrence_review_outcome",
+    ):
         op.execute(f"LOCK TABLE public.{tabella} IN SHARE ROW EXCLUSIVE MODE")
     op.execute(
         """
@@ -217,11 +245,13 @@ def downgrade() -> None:
                 PERFORM set_config('hcm.tenant_id', v_t::text, true);
                 v_tot := v_tot
                     + (SELECT count(*) FROM public.optimization_run WHERE run_kind = 'urgente')
-                    + (SELECT count(*) FROM public.planning_proposal WHERE kind = 'urgente');
+                    + (SELECT count(*) FROM public.planning_proposal WHERE kind = 'urgente')
+                    + (SELECT count(*) FROM public.occurrence_review_outcome
+                       WHERE 'ritardo_oltre_soglia' = ANY (reason_codes));
             END LOOP;
             PERFORM set_config('hcm.tenant_id', '', true);
             IF v_tot > 0 THEN
-                RAISE EXCEPTION 'downgrade 0056 rifiutato: esistono % ricerche o proposte urgenti; sono dati '
+                RAISE EXCEPTION 'downgrade 0056 rifiutato: esistono % ricerche, proposte o esiti di urgenze; sono dati '
                     'dell''azienda e non si cancellano. Nessuna modifica eseguita.', v_tot USING ERRCODE = '55000';
             END IF;
         END
@@ -238,3 +268,4 @@ def downgrade() -> None:
     op.execute("ALTER TABLE planning_proposal DROP COLUMN search_level")
     _elenco("planning_proposal", "kind", KIND)
     _elenco("optimization_run", "run_kind", RUN)
+    _motivi_riesame(MOTIVI)

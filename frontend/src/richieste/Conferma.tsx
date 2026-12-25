@@ -250,7 +250,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
           {rivalutata && <p className="messaggio attenzione">Attenzione: nel frattempo il calendario era cambiato, quindi il server ha ricontrollato tutta la proposta prima di confermare.</p>}
           <ul>{esito.visits.map((v) => <li key={v.visit_id}>Occorrenza del {etichetta(v.occurrence_id, p.changes.find((c) => c.occurrence_id === v.occurrence_id))}: visita creata</li>)}</ul>
           {impatti.length > 0 && <p>{impatti.length === 1 ? "Una visita già confermata comincia" : `${impatti.length} visite già confermate cominciano`} più tardi: l'orario concordato resta scritto e accanto c'è quello previsto.</p>}
-          {p.route_in_progress && <p className="messaggio attenzione">Attenzione: {GIRO_PARTITO}</p>}
+          {esito.route_in_progress && <p className="messaggio attenzione">Attenzione: {GIRO_PARTITO}</p>}
           {p.changes.length > esito.visits.length && <p>Le occorrenze non spuntate restano da pianificare.</p>}
         </section>
       )}

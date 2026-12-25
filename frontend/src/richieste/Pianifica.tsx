@@ -182,7 +182,7 @@ export default function Pianifica({ ctx, requestId, urgente, ferma, bloccata, su
     const mio = ++giro.current;
     setOccupato("altri");
     setErrore(undefined);
-    const e = await altriSlot(client, tenantId, siteId, vista.ricerca.id, vista.next);
+    const e = await altriSlot(client, tenantId, siteId, vista.ricerca.id, vista.next, vista.ricerca.kind === "urgente" ? 3 : 5);
     if (!viva.current || mio !== giro.current) return;
     setOccupato(null);
     if (!esito(e, "La lettura degli altri slot")) return;
