@@ -11,7 +11,8 @@ fattibili se ne mostrano due.
   per tutto il blocco, ordine per codice), poi verificate;
 - motivo di operatore: sostituti idonei, un operatore alla volta al posto di uno degli assegnati (stesso posto);
 - nessun rimedio mirato (o motivo di altro tipo): i primi slot di `slot.cerca`, verificati.
-Le `risorse` non contengono le occupazioni della visita stessa (`fattibilita_corrente.escludi_proprie`, per identita: `proprie`)."""
+`proprie` = le occupazioni della
+visita stessa, da escludere per identita; `giro` = il suo giro confermato, che non si puo riproporre a lei stessa."""
 
 from __future__ import annotations
 
@@ -22,10 +23,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from hcm_backend import slot, validatore
+from hcm_backend import collocazione, slot, validatore, viaggi
 from hcm_backend.assegnazione_veicoli import Uso, libero
 from hcm_backend.conflitti import CAUSE_DI_OPERATORE, CAUSE_DI_VEICOLO
-from hcm_backend.fattibilita_corrente import escludi_proprie
 from hcm_backend.slot import Intervallo, Occorrenza, Risorse
 from hcm_backend.validatore import CambioProposto
 from hcm_backend.veicoli_impatti import MASSIMO_ALTERNATIVE, Impegno, StatoVeicolo, veicoli_alternativi
@@ -83,6 +83,26 @@ def per_occorrenza(
     ][:MASSIMO_RIMEDI]
 
 
+def _da_sola(
+    c: CambioProposto,
+    risorse: Risorse,
+    proprie: Collection[tuple[uuid.UUID, Intervallo]],
+    giro: uuid.UUID | None,
+) -> tuple[CambioProposto, Risorse]:
+    """I rimedi spostano SOLO questa visita: se sta in un giro si parte dalla sua uscita separata, e le altre visite del
+    giro restano dove sono, con il loro mezzo e le loro persone."""
+    propria = collocazione.Propria(giro or uuid.UUID(int=0), c, tuple(proprie))
+    if not c.vicine:
+        return c, collocazione.senza_propria(risorse, propria)
+    try:
+        partenza, rientro = validatore.blocco(c.occorrenza, c.inizio, risorse.sede)
+    except viaggi.DatiNonDisponibili:
+        return c, collocazione.senza_propria(risorse, propria)
+    sola = dataclasses.replace(c, partenza=partenza, rientro=rientro, vicine=(), blocchi=())
+    x = collocazione.sola(sola, risorse, propria)
+    return x.cambio, x.risorse
+
+
 def proponi(
     corrente: CambioProposto,
     motivi: Collection[str],
@@ -90,9 +110,10 @@ def proponi(
     adesso: datetime,
     orologio: Callable[[], float],
     proprie: Collection[tuple[uuid.UUID, Intervallo]] = (),
+    giro: uuid.UUID | None = None,
 ) -> list[Rimedio]:
     """Fino a 3 rimedi verificati, in ordine stabile. Lista vuota = risorse insufficienti (resta la motivazione)."""
-    r = escludi_proprie(risorse, proprie)
+    corrente, r = _da_sola(corrente, risorse, proprie, giro)
     esito: list[Rimedio] = []
     if any(m in CAUSE_DI_VEICOLO for m in motivi):
         esito = _per_veicolo(corrente, r, adesso)

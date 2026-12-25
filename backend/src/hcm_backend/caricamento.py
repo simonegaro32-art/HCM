@@ -30,7 +30,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import parametri, slot, viaggi
+from hcm_backend import giri, parametri, slot, viaggi
 from hcm_backend.assegnazione_veicoli import VeicoloCandidato
 from hcm_backend.fattibilita import Margine
 from hcm_backend.idoneita import (
@@ -227,6 +227,87 @@ _OCC_VEICOLI = text(
 ).bindparams(bindparam("ids", type_=_IDS))
 
 
+# giri confermati della sede: quelli con il mezzo ancora impegnato nel periodo, oppure quelli chiesti
+_GIRI = (
+    "SELECT DISTINCT b.id, b.vehicle_id, b.planned_departure, b.planned_return FROM vehicle_commitment c "
+    "JOIN route_block b ON b.tenant_id = c.tenant_id AND b.id = c.route_block_id "
+    "WHERE c.tenant_id = :t AND c.site_id = :s AND c.active "
+)
+_GIRI_PERIODO = text(
+    _GIRI + "AND c.occupied_range && tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz), '[)')"
+)
+_GIRI_PER_ID = text(_GIRI + "AND b.id = ANY(:ids)").bindparams(bindparam("ids", type_=_IDS))
+_MEMBRI_GIRI = text(
+    "SELECT route_block_id, operator_id, member_role FROM route_block_member "
+    "WHERE tenant_id = :t AND route_block_id = ANY(:ids)"
+).bindparams(bindparam("ids", type_=_IDS))
+# orario, durata e domicilio dell'ACCORDO di ogni visita del giro, non l'anagrafica di oggi
+_FERMATE_GIRI = text(
+    "SELECT DISTINCT a.route_block_id, v.id, v.occurrence_id, v.current_schedule_revision_id, g.agreed_start, "
+    "g.duration_s, n.coordinates[0], n.coordinates[1] FROM visit_role_assignment a "
+    "JOIN visit v ON v.tenant_id = a.tenant_id AND v.id = a.visit_id "
+    "AND v.current_schedule_revision_id = a.visit_schedule_revision_id AND v.lifecycle_state = 'confermata' "
+    "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
+    "JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
+    "WHERE a.tenant_id = :t AND a.route_block_id = ANY(:ids)"
+).bindparams(bindparam("ids", type_=_IDS))
+
+
+async def carica_giri(
+    conn: AsyncConnection,
+    tenant: uuid.UUID,
+    sede: uuid.UUID,
+    *,
+    periodo: tuple[datetime, datetime] | None = None,
+    ids: Sequence[uuid.UUID] = (),
+) -> tuple[giri.GiroAttivo, ...]:
+    """I giri confermati e ancora attivi della sede nel `periodo` oppure con gli `ids` dati, in ordine di partenza."""
+    if periodo is not None:
+        righe = (
+            await conn.execute(_GIRI_PERIODO, {"t": tenant, "s": sede, "da": periodo[0], "a": periodo[1]})
+        ).all()
+    else:
+        righe = (await conn.execute(_GIRI_PER_ID, {"t": tenant, "s": sede, "ids": list(ids)})).all()
+    if not righe:
+        return ()
+    trovati = [r[0] for r in righe]
+    membri: dict[uuid.UUID, dict[uuid.UUID, str]] = defaultdict(dict)
+    for b, op, ruolo in await conn.execute(_MEMBRI_GIRI, {"t": tenant, "ids": trovati}):
+        membri[b][op] = ruolo
+    fermate: dict[uuid.UUID, list[giri.Fermata]] = defaultdict(list)
+    for b, v, o, rv, inizio, durata, x, y in await conn.execute(_FERMATE_GIRI, {"t": tenant, "ids": trovati}):
+        domicilio = viaggi.Punto(float(x), float(y)) if x is not None else None
+        fermate[b].append(giri.Fermata(o, inizio, int(durata), domicilio, v, rv))
+    return tuple(
+        giri.GiroAttivo(
+            id=b,
+            veicolo=veicolo,
+            equipaggio=frozenset(membri[b]),
+            conducente=next(op for op, ruolo in membri[b].items() if ruolo == "conducente"),
+            fermate=giri.ordina(fermate[b]),
+            partenza=partenza,
+            rientro=rientro,
+        )
+        for b, veicolo, partenza, rientro in sorted(righe, key=lambda r: (r[2], r[0]))
+        if fermate[b]
+    )
+
+
+async def carica_sede(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID) -> slot.SedeDati:
+    """Fuso, coordinate e parametri di viaggio della sede."""
+    riga = (await conn.execute(_SEDE, {"t": tenant, "s": sede})).one()
+    margine, preparazione = await _margine(conn, tenant, sede)
+    soglia = await parametri.valore_di_sede(conn, tenant, sede, "intermediate_return_threshold_minutes")
+    return slot.SedeDati(
+        sede,
+        str(riga[0]),
+        viaggi.Punto(float(riga[1]), float(riga[2])) if riga[1] is not None else None,
+        preparazione,
+        margine,
+        int(soglia),
+    )
+
+
 async def _margine(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID) -> tuple[Margine, int]:
     async def valore(chiave: str) -> Any:
         return await parametri.valore_di_sede(conn, tenant, sede, chiave)
@@ -250,12 +331,9 @@ async def carica_risorse(
     blocca: bool = False,
 ) -> slot.Risorse:
     """Sede, operatori con turno corrente nel periodo (segmenti, qualifiche, dotazioni, occupazioni attive) e
-    veicoli della sede (stato, fermi non annullati, occupazioni attive) per `[da, a)`."""
-    riga = (await conn.execute(_SEDE, {"t": tenant, "s": sede})).one()
-    fuso = str(riga[0])
-    coordinate = viaggi.Punto(float(riga[1]), float(riga[2])) if riga[1] is not None else None
-    margine, preparazione = await _margine(conn, tenant, sede)
-    z = ZoneInfo(fuso)
+    veicoli della sede (stato, fermi non annullati, occupazioni attive) e giri confermati per `[da, a)`."""
+    dati_sede = await carica_sede(conn, tenant, sede)
+    z = ZoneInfo(dati_sede.fuso)
     g0, g1 = da.astimezone(z).date() - timedelta(days=1), a.astimezone(z).date() + timedelta(days=1)
     blocco = " FOR SHARE OF r" if blocca else ""
     turni = (await conn.execute(text(_TURNI + blocco), {"t": tenant, "s": sede, "da": g0, "a": g1})).all()
@@ -330,4 +408,6 @@ async def carica_risorse(
         )
         for vid, codice, st in veicoli
     )
-    return slot.Risorse(slot.SedeDati(sede, fuso, coordinate, preparazione, margine), tuple(operatori), mezzi)
+    return slot.Risorse(
+        dati_sede, tuple(operatori), mezzi, await carica_giri(conn, tenant, sede, periodo=(da, a))
+    )

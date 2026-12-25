@@ -193,6 +193,7 @@ class VisitaValutata:
     id: uuid.UUID
     occorrenza: uuid.UUID
     revisione: uuid.UUID
+    blocco: uuid.UUID  # il giro confermato, che puo comprendere altre visite (`cambio.vicine`)
     cambio: CambioProposto
     proprie: tuple[tuple[uuid.UUID, Intervallo], ...]
     valutazione: Valutazione
@@ -298,13 +299,15 @@ async def valuta_visite(
     for r in await conn.execute(_SQUADRE, {"t": tenant, "s": sede, "ids": list(ids)}):
         squadre[r[0]].append(r)
     occ = await caricamento.carica_occorrenze(conn, tenant, sede, [r[1] for r in dati])
-    blocchi = {righe[0][4]: vid for vid, righe in squadre.items()}
+    blocchi = {righe[0][4] for righe in squadre.values()}
+    # le occupazioni sono del giro: valgono per ogni sua visita
     proprie: dict[uuid.UUID, list[tuple[uuid.UUID, Intervallo]]] = defaultdict(list)
     for blocco, risorsa, i, f in await conn.execute(_PROPRIE, {"t": tenant, "ids": list(blocchi)}):
-        proprie[blocchi[blocco]].append((risorsa, (i, f)))
+        proprie[blocco].append((risorsa, (i, f)))
     inizio = min(r[0][6] for r in squadre.values())
     fine = max(r[0][7] for r in squadre.values())
     risorse = await caricamento.carica_risorse(conn, tenant, sede, inizio, fine)
+    giri_attivi = {g.id: g for g in risorse.giri}
     operatori = {r[2] for righe in squadre.values() for r in righe}
     sospesi = await sospesi_fra(conn, tenant, operatori)
     effettivi = await sedi_effettive(conn, tenant, sede, operatori, inizio, fine)
@@ -318,6 +321,8 @@ async def valuta_visite(
         righe = squadre[vid]
         d = occ[oid]
         posti = {slot_id: posto for posto, slot_id in d.posti_id.items()}
+        blocco = righe[0][4]
+        giro = giri_attivi.get(blocco)
         cambio = CambioProposto(
             occorrenza=dataclasses.replace(
                 d.occorrenza,
@@ -330,15 +335,17 @@ async def valuta_visite(
             conducente=next(r[2] for r in righe if r[3] == "conducente"),
             partenza=righe[0][6],
             rientro=righe[0][7],
+            vicine=tuple(f for f in giro.fermate if f.visita != vid) if giro is not None else (),
         )
         per_operatore = _motivi_operatore(cambio, effettivi, sforati, sospesi)
-        base = fattibilita_corrente.valuta(cambio, risorse, sospesi, proprie[vid])
+        base = fattibilita_corrente.valuta(cambio, risorse, sospesi, proprie[blocco])
         esito[vid] = VisitaValutata(
             id=vid,
             occorrenza=oid,
             revisione=rev,
+            blocco=blocco,
             cambio=cambio,
-            proprie=tuple(proprie[vid]),
+            proprie=tuple(proprie[blocco]),
             valutazione=fattibilita_corrente.da_codici(
                 [*base.motivi, *(m for ms in per_operatore.values() for m in ms)]
             ),

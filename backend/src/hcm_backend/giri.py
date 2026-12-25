@@ -1,0 +1,221 @@
+"""Giri con piu visite: tragitti da un domicilio al successivo, attese, rientri e costo (W-OPT-005 parte ordinaria,
+W-OPT-007, W-OPT-009; MAT-005, MAT-012, MAT-013, MAT-014, MAT-017; BR-OPS-002; DEC-119, DEC-120; DoR M07 §4).
+
+Regole PURE, senza database, orologio ne rete. Un giro e un'uscita sede -> visita -> ... -> visita -> sede con UN mezzo e
+UN equipaggio fissi. Sostituisce il blocco di una sola visita di DEC-98 p.1, che ne resta il caso con una fermata.
+
+1. Ogni visita parte appena finita la precedente; il tragitto e quello fra i due domicili, stimato all'istante di
+   partenza, con il margine della sede (DEC-63) applicato a OGNI tratta una sola volta. Se si arriva prima dell'orario
+   concordato si aspetta li; se si arriva dopo, il giro non e percorribile (`in_orario` falso). Gli orari delle visite
+   non si spostano MAI.
+2. Rientro intermedio (MAT-013): fra due visite con un vuoto superiore alla soglia della sede
+   (`intermediate_return_threshold_minutes`) e il tempo per passare dalla sede, si rientra: sono due giri distinti.
+3. Una visita entra in un giro solo se l'equipaggio la copre ESATTAMENTE (nessun accompagnatore inutile, HCM-06 §6.2):
+   tutte le visite di un giro hanno la stessa squadra e lo stesso mezzo.
+4. Costo L = minuti di viaggio del mezzo + minuti di attesa di ogni persona + penalita per le attese lunghe. I
+   coefficienti sono PROVVISORI (TBD-07, DEC-120); i km non si contano a parte perche nella matrice finta sono
+   proporzionali ai minuti. Il costo di un inserimento e la DIFFERENZA fra il giro nuovo e quelli che sostituisce.
+"""
+
+# ruff: noqa: E501 (testo lungo)
+from __future__ import annotations
+
+import dataclasses
+import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from itertools import pairwise
+from typing import TYPE_CHECKING
+
+from hcm_backend import viaggi
+
+if TYPE_CHECKING:
+    from hcm_backend.slot import SedeDati
+
+Intervallo = tuple[datetime, datetime]
+# PROVVISORI (TBD-07, DEC-120)
+C_VIAGGIO = 1  # per minuto di viaggio del mezzo
+C_ATTESA = 1  # per minuto di attesa di ogni persona
+ATTESA_LUNGA_MIN = 30  # oltre, ogni minuto di attesa costa il doppio
+
+
+@dataclass(frozen=True)
+class Fermata:
+    """Una visita dentro un giro: orario concordato e durata non si toccano."""
+
+    occorrenza: uuid.UUID
+    inizio: datetime
+    durata_s: int
+    domicilio: viaggi.Punto | None
+    # solo per una visita gia confermata: la visita e la sua revisione corrente
+    visita: uuid.UUID | None = None
+    revisione: uuid.UUID | None = None
+
+    @property
+    def fine(self) -> datetime:
+        return self.inizio + timedelta(seconds=self.durata_s)
+
+
+@dataclass(frozen=True)
+class Tratta:
+    partenza: datetime
+    arrivo: datetime  # margine compreso
+    viaggio_min: int
+    margine_min: int
+
+
+@dataclass(frozen=True)
+class Percorso:
+    """Un giro calcolato: `tratte` ha una voce in piu delle fermate (dalla sede e verso la sede)."""
+
+    fermate: tuple[Fermata, ...]
+    tratte: tuple[Tratta, ...]
+    partenza: datetime  # preparazione del mezzo compresa
+    rientro: datetime
+    in_orario: bool
+
+    @property
+    def viaggio_min(self) -> int:
+        return sum(x.viaggio_min for x in self.tratte)
+
+    @property
+    def attese_min(self) -> tuple[int, ...]:
+        """Minuti interi di attesa davanti a ogni visita dopo la prima."""
+        return tuple(
+            max(0, int((f.inizio - x.arrivo).total_seconds() // 60))
+            for f, x in zip(self.fermate[1:], self.tratte[1:-1], strict=True)
+        )
+
+    def costo(self, persone: int) -> int:
+        attesa = sum(a + max(0, a - ATTESA_LUNGA_MIN) for a in self.attese_min)
+        return C_VIAGGIO * self.viaggio_min + C_ATTESA * persone * attesa
+
+
+@dataclass(frozen=True)
+class GiroAttivo:
+    """Un giro confermato: mezzo ed equipaggio sono occupati per tutto `intervallo`."""
+
+    id: uuid.UUID
+    veicolo: uuid.UUID
+    equipaggio: frozenset[uuid.UUID]
+    conducente: uuid.UUID
+    fermate: tuple[Fermata, ...]
+    partenza: datetime
+    rientro: datetime
+
+    @property
+    def intervallo(self) -> Intervallo:
+        return (self.partenza, self.rientro)
+
+
+def ordina(fermate: Iterable[Fermata]) -> tuple[Fermata, ...]:
+    return tuple(sorted(fermate, key=lambda f: (f.inizio, f.occorrenza)))
+
+
+def _tratta(
+    a: viaggi.Punto | None, b: viaggi.Punto | None, partenza: datetime, riferimento: datetime, sede: SedeDati
+) -> Tratta:
+    m = viaggi.minuti(a, b, riferimento, sede.fuso)
+    g = sede.margine.minuti(m)
+    return Tratta(partenza, partenza + timedelta(minutes=m + g), m, g)
+
+
+def calcola(fermate: Iterable[Fermata], sede: SedeDati) -> Percorso:
+    """Il giro sede -> fermate in ordine di orario -> sede. `DatiNonDisponibili` se mancano coordinate (mai zero)."""
+    elenco = ordina(fermate)
+    if not elenco:
+        raise ValueError("giro senza visite")
+    prima, ultima = elenco[0], elenco[-1]
+    andata = viaggi.minuti(sede.coordinate, prima.domicilio, prima.inizio, sede.fuso)
+    marg = sede.margine.minuti(andata)
+    via = prima.inizio - timedelta(minutes=andata + marg)
+    tratte = [Tratta(via, prima.inizio, andata, marg)]
+    in_orario = True
+    for i, j in pairwise(elenco):
+        x = _tratta(i.domicilio, j.domicilio, i.fine, i.fine, sede)
+        in_orario = in_orario and x.arrivo <= j.inizio
+        tratte.append(x)
+    ritorno = _tratta(ultima.domicilio, sede.coordinate, ultima.fine, ultima.fine, sede)
+    tratte.append(ritorno)
+    # la preparazione del mezzo e un'attesa prima della partenza: sta nell'occupazione e nel turno (DEC-63)
+    return Percorso(
+        elenco, tuple(tratte), via - timedelta(minutes=sede.preparazione_min), ritorno.arrivo, in_orario
+    )
+
+
+def passa_dalla_sede(i: Fermata, j: Fermata, sede: SedeDati) -> bool:
+    """MAT-013: il vuoto lordo fra due visite supera la soglia e c'e il tempo di rientrare, preparare il mezzo e ripartire."""
+    if j.inizio - i.fine <= timedelta(minutes=sede.soglia_rientro_min):
+        return False
+    return calcola([i], sede).rientro <= calcola([j], sede).partenza
+
+
+def scomponi(fermate: Iterable[Fermata], sede: SedeDati) -> list[tuple[Fermata, ...]]:
+    """Le visite rimaste quando una esce dal giro: si resta fuori dove il vuoto e breve, altrimenti si passa dalla sede."""
+    gruppi: list[list[Fermata]] = []
+    for f in ordina(fermate):
+        if gruppi and not passa_dalla_sede(gruppi[-1][-1], f, sede):
+            gruppi[-1].append(f)
+        else:
+            gruppi.append([f])
+    return [tuple(g) for g in gruppi]
+
+
+def unisci(nuova: Fermata, basi: Sequence[GiroAttivo], sede: SedeDati) -> Percorso | None:
+    """Il giro con la visita nuova dentro (o accanto a) i giri `basi`. None se non e percorribile in orario, se due
+    visite si sovrappongono o se in un punto toccato dalla visita nuova si dovrebbe passare dalla sede."""
+    elenco = ordina([nuova, *(f for g in basi for f in g.fermate)])
+    if any(i.fine > j.inizio for i, j in pairwise(elenco)):
+        return None
+    p = calcola(elenco, sede)
+    if not p.in_orario:
+        return None
+    if any(passa_dalla_sede(i, j, sede) for i, j in pairwise(elenco) if nuova in (i, j)):
+        return None
+    return p
+
+
+def basi_possibili(giri: Iterable[GiroAttivo], inizio: datetime) -> list[tuple[GiroAttivo, ...]]:
+    """Per giri dello STESSO mezzo ed equipaggio: quello che contiene l'orario, oppure il precedente, il successivo e i
+    due insieme. Quelli piu lontani hanno in mezzo un altro giro."""
+    elenco = sorted(giri, key=lambda g: (g.fermate[0].inizio, g.id))
+    prima = next((g for g in reversed(elenco) if g.fermate[0].inizio <= inizio), None)
+    dopo = next((g for g in elenco if g.fermate[0].inizio > inizio), None)
+    if prima is not None and prima.fermate[-1].inizio >= inizio:
+        return [(prima,)]
+    esito = [(g,) for g in (prima, dopo) if g is not None]
+    return [*esito, (prima, dopo)] if prima is not None and dopo is not None else [*esito]
+
+
+def costo_giri(giri: Iterable[GiroAttivo], sede: SedeDati) -> int:
+    """Costo dei giri com'erano prima dell'inserimento, con le stesse stime del giro nuovo."""
+    return sum(calcola(g.fermate, sede).costo(len(g.equipaggio)) for g in giri)
+
+
+def ricomponi(fermate: Sequence[Fermata], sede: SedeDati, intervallo: Intervallo) -> list[Percorso]:
+    """I giri delle visite rimaste quando una lascia il giro che occupava `intervallo`: uno per ogni gruppo di `scomponi`.
+
+    Mezzo ed equipaggio restano impegnati al massimo dentro `intervallo`: togliere una visita non prende mai tempo nuovo,
+    quindi riesce sempre. Se il tempo non basta (o mancano le coordinate, e allora le tratte sono vuote) lo segnala la
+    rivalutazione con `blocco_incoerente` o `dati_non_disponibili`."""
+    if not fermate:
+        return []
+    try:
+        percorsi = [calcola(g, sede) for g in scomponi(fermate, sede)]
+    except viaggi.DatiNonDisponibili:
+        return [Percorso(ordina(fermate), (), *intervallo, False)]
+    return [_entro(p, intervallo) for p in percorsi]
+
+
+def _entro(p: Percorso, intervallo: Intervallo) -> Percorso:
+    partenza, rientro = max(p.partenza, intervallo[0]), min(p.rientro, intervallo[1])
+    if (partenza, rientro) == (p.partenza, p.rientro):
+        return p
+    prima, ultima = p.tratte[0], p.tratte[-1]
+    tratte = (
+        dataclasses.replace(prima, partenza=max(prima.partenza, partenza)),
+        *p.tratte[1:-1],
+        dataclasses.replace(ultima, arrivo=rientro),
+    )
+    return Percorso(p.fermate, tratte, partenza, rientro, False)

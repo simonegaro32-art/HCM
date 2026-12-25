@@ -5973,6 +5973,14 @@
             "title": "Address Changed",
             "type": "boolean"
           },
+          "affected_visit_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Affected Visit Ids",
+            "type": "array"
+          },
           "alternatives": {
             "items": {
               "$ref": "#/components/schemas/ManAlternativa"
@@ -6163,6 +6171,7 @@
           "compatible_vehicle_ids",
           "compatible_operators",
           "driver_ids",
+          "affected_visit_ids",
           "as_of"
         ],
         "title": "ManAnteprima",
@@ -8846,6 +8855,7 @@
         "type": "object"
       },
       "PianCambio": {
+        "description": "`planned_departure` e `planned_return` sono dell'intero giro. `joined_block_ids`: i giri confermati che il giro\nproposto sostituisce; `other_stops`: le loro visite, in ordine di orario (vuoto = un'uscita sua).",
         "properties": {
           "assignments": {
             "items": {
@@ -8858,10 +8868,26 @@
             "title": "Duration S",
             "type": "integer"
           },
+          "joined_block_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Joined Block Ids",
+            "type": "array"
+          },
           "occurrence_id": {
             "format": "uuid",
             "title": "Occurrence Id",
             "type": "string"
+          },
+          "other_stops": {
+            "items": {
+              "$ref": "#/components/schemas/PianTappa"
+            },
+            "title": "Other Stops",
+            "type": "array"
           },
           "planned_departure": {
             "format": "date-time",
@@ -9251,6 +9277,33 @@
           "codes"
         ],
         "title": "PianScoperta",
+        "type": "object"
+      },
+      "PianTappa": {
+        "description": "Una visita gia confermata dello stesso giro: orario e persone restano quelli.",
+        "properties": {
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "start",
+          "end"
+        ],
+        "title": "PianTappa",
         "type": "object"
       },
       "PostoAggiuntivo": {
@@ -13574,6 +13627,7 @@
         "type": "object"
       },
       "VisBlocco": {
+        "description": "Il giro: sede, visite in ordine di orario, sede. `return_travel_min` e `return_buffer_min` sono dell'ultimo\ntragitto; i minuti sono nulli se il percorso non e calcolabile (mai zero).",
         "properties": {
           "planned_departure": {
             "format": "date-time",
@@ -13585,6 +13639,35 @@
             "title": "Planned Return",
             "type": "string"
           },
+          "return_buffer_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Buffer Min"
+          },
+          "return_travel_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Travel Min"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/VisTappa"
+            },
+            "title": "Stops",
+            "type": "array"
+          },
           "vehicle_id": {
             "format": "uuid",
             "title": "Vehicle Id",
@@ -13594,7 +13677,10 @@
         "required": [
           "vehicle_id",
           "planned_departure",
-          "planned_return"
+          "planned_return",
+          "stops",
+          "return_travel_min",
+          "return_buffer_min"
         ],
         "title": "VisBlocco",
         "type": "object"
@@ -14098,7 +14184,8 @@
           "cause": {
             "enum": [
               "conferma",
-              "modifica"
+              "modifica",
+              "ricomposizione"
             ],
             "title": "Cause",
             "type": "string"
@@ -14297,6 +14384,63 @@
           "version"
         ],
         "title": "VisRiga",
+        "type": "object"
+      },
+      "VisTappa": {
+        "description": "Una visita del giro, con il tragitto che la precede (dalla sede o dalla visita prima).",
+        "properties": {
+          "arrival": {
+            "format": "date-time",
+            "title": "Arrival",
+            "type": "string"
+          },
+          "buffer_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buffer Min"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "travel_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Travel Min"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "travel_min",
+          "buffer_min",
+          "arrival",
+          "start",
+          "end"
+        ],
+        "title": "VisTappa",
         "type": "object"
       },
       "VisVerifica": {

@@ -229,7 +229,8 @@ _PROPOSTA = text(
     "FOR UPDATE"
 )
 _CAMBI = text(
-    "SELECT c.id, c.occurrence_id, c.proposed_start, c.duration_s, c.vehicle_id, c.planned_departure, c.planned_return "
+    "SELECT c.id, c.occurrence_id, c.proposed_start, c.duration_s, c.vehicle_id, c.planned_departure, c.planned_return, "
+    "array_remove(ARRAY[c.joined_block_id, c.second_joined_block_id], NULL) "
     "FROM proposal_change c WHERE c.tenant_id = :t AND c.site_id = :s AND c.proposal_id = :p ORDER BY c.occurrence_id"
 )
 _ASSEGNAZIONI = text(
@@ -289,9 +290,11 @@ _RICEVUTA_SCRIVI = text(
     "body_hash, committed_schedule_revision_id, revalidated) VALUES (:t, :s, :p, :by, :by, :k, :h, :rev, :rv)"
 )
 _VISITE_DI_REVISIONE = text(
+    # solo le visite della proposta: nella stessa revisione ci sono anche le vicine del giro, che erano gia confermate
     "SELECT v.occurrence_id, v.id FROM visit v JOIN visit_schedule_revision r ON r.tenant_id = v.tenant_id "
     "AND r.visit_id = v.id WHERE v.tenant_id = :t AND v.site_id = :s AND r.schedule_revision_id = :rev "
-    "ORDER BY v.occurrence_id"
+    "AND EXISTS (SELECT 1 FROM proposal_change c WHERE c.tenant_id = v.tenant_id AND c.proposal_id = :p "
+    "AND c.occurrence_id = v.occurrence_id) ORDER BY v.occurrence_id"
 )
 _NUMERO_REV = text(
     "SELECT revision_no FROM schedule_revision WHERE tenant_id = :t AND site_id = :s AND id = :i"
@@ -381,7 +384,7 @@ class ServizioConferma:
         self, conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, proposta: uuid.UUID, rev: uuid.UUID, rv: bool
     ) -> ConfEsito:
         numero = (await conn.execute(_NUMERO_REV, {"t": t, "s": s, "i": rev})).scalar_one()
-        visite = (await conn.execute(_VISITE_DI_REVISIONE, {"t": t, "s": s, "rev": rev})).all()
+        visite = (await conn.execute(_VISITE_DI_REVISIONE, {"t": t, "s": s, "rev": rev, "p": proposta})).all()
         return ConfEsito(
             proposal_id=proposta,
             schedule_revision_id=rev,
@@ -547,6 +550,7 @@ class ServizioConferma:
                     planned_departure=per_occ[o][5],
                     planned_return=per_occ[o][6],
                     assignments=ass.get(per_occ[o][0], []),
+                    joined_block_ids=per_occ[o][7],
                 )
                 for o in sel
             }
@@ -560,19 +564,17 @@ class ServizioConferma:
                 max(c.planned_return for c in pcambi.values()),
                 blocca=True,
             )
-            violazioni = validatore.verifica(
-                [pianificazione.cambio_proposto(occ[o], pcambi[o]) for o in ordinati], risorse, adesso
-            )
+            proposti = [pianificazione.cambio_proposto(occ[o], pcambi[o], risorse.giri) for o in ordinati]
+            violazioni = validatore.verifica(proposti, risorse, adesso)
             if violazioni:
                 raise PropostaNonValida(violazioni, {s}, revalidated)
-            proposti = [pianificazione.cambio_proposto(occ[o], pcambi[o]) for o in ordinati]
             cambi_mezzo: dict[uuid.UUID, Sequence[cambio_mezzo.ManCambioMezzo]] = {}
             for x in proposti:
                 if controllo is not None:
                     cambi_mezzo[x.occorrenza.id] = await controllo(conn, x, risorse, revalidated)
                     continue
                 # una proposta automatica non porta approvazioni: il cambio di mezzo si approva assegnando a mano
-                altre = await cambio_mezzo.uscite_del_turno(conn, t, s, x)
+                altre = await cambio_mezzo.uscite_del_turno(conn, t, s, x, x.blocchi)
                 altre += cambio_mezzo.uscite_proposte(x, proposti)
                 cambio_mezzo.esigi_approvazione(
                     cambio_mezzo.cambi_di_mezzo(x, s, altre), x, s, (), CH_CONFERMA
@@ -580,15 +582,18 @@ class ServizioConferma:
             # --- scritture ---------------------------------------------------------------------------
             by = attore.account_id
             rev, numero = (await conn.execute(_REVISIONE, {"t": t, "s": s, "p": proposta, "by": by})).one()
+            contesto_giri = percorso.Contesto(t, s, by, rev, int(numero))
             visite: list[tuple[uuid.UUID, uuid.UUID]] = []
-            da_verificare: list[uuid.UUID] = []
+            # visite del giro gia confermate: hanno un giro nuovo, la loro fattibilita si rivaluta (DEC-119)
+            da_verificare = [f.visita for x in proposti for f in x.vicine if f.visita is not None]
+            await percorso.blocca_visite(conn, t, da_verificare)
             sospesi = await rivalutazione.sospesi_bloccati(
                 conn, t, {a.operator_id for c in pcambi.values() for a in c.assignments}
             )
-            for o in ordinati:
+            for x in proposti:
+                o = x.occorrenza.id
                 c, d = pcambi[o], occ[o]
-                visita, accordo, snap, ver, rv_id, blocco = (uuid.uuid4() for _ in range(6))
-                await percorso.scrivi_blocco(conn, t, s, rev, blocco, c)
+                visita, accordo, snap, ver, rv_id = (uuid.uuid4() for _ in range(5))
                 await conn.execute(
                     _VISITA, {"id": visita, "t": t, "s": s, "o": o, "ag": accordo, "rv": rv_id}
                 )
@@ -618,12 +623,18 @@ class ServizioConferma:
                 await conn.execute(
                     _REV_VISITA, {"id": rv_id, "t": t, "s": s, "v": visita, "rev": rev, "ag": accordo}
                 )
-                await percorso.scrivi_fermate(
-                    conn, t, s, blocco, rv_id, visita, c, risorse.sede, d.occorrenza.domicilio
+                nuove = await percorso.scrivi_giro(
+                    conn,
+                    contesto_giri,
+                    validatore.percorso(x, risorse.sede),
+                    x.veicolo,
+                    [op for _, op in x.assegnati],
+                    x.conducente,
+                    percorso.VisitaNuova(o, visita, rv_id, pianificazione.posti_assegnati(c)),
                 )
-                nuove = percorso.occupazioni_nuove(s, rev, blocco, c)
                 try:
-                    await occupazioni.conferma(conn, t, by, nuove)
+                    vecchie = await percorso.occupazioni_dei_blocchi(conn, t, x.blocchi)
+                    await occupazioni.conferma(conn, t, by, nuove, vecchie)
                 except occupazioni.NonConfermabile as exc:
                     raise PropostaNonValida([validatore.Violazione(o, exc.codice)], {s}, revalidated) from exc
                 except occupazioni.RisorsaNonValida as exc:

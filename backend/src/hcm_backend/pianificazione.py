@@ -14,7 +14,7 @@ Esposizione: il costo (`metric_l`) serve solo all'ordinamento e non esce mai dal
 DERIVATO in lettura (scadenza dopo 15 minuti, o un'occorrenza della proposta non piu da pianificare): la conferma
 non riscrive le altre proposte (evita attese incrociate fra conferme diverse).
 
-Le «altre date» (d+1...d+7) sono un'informazione della sola risposta del POST: non sono persistite ne
+Le «altre date» (fino a 7 giorni prima o dopo) sono un'informazione della sola risposta del POST: non sono persistite ne
 confermabili in questa ondata (la conferma accetta solo orari dentro la finestra dell'occorrenza).
 
 Dati personali: del paziente solo l'identificativo e le coordinate del domicilio corrente (lette dal database,
@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -47,6 +47,7 @@ from hcm_backend import (
     audit,
     caricamento,
     contesto,
+    giri,
     identita,
     permessi,
     rivalutazione,
@@ -73,7 +74,7 @@ M_NON_PIANIFICABILE = "occorrenza_non_pianificabile"
 M_RICHIESTA = "richiesta_non_disponibile"
 VALIDITA = timedelta(minutes=15)  # PROVVISORIO (DEC-98 p.10)
 LIMITE_PAGINA = 100
-ALGORITMO = "slot-1"
+ALGORITMO = "slot-2"
 LIMITE_SERIE = 400
 # `non_pianificabile` resta pendente: la ricerca e la conferma la accettano (DEC-102 p.3)
 PENDENTI = ("da_pianificare", "non_pianificabile")
@@ -121,7 +122,18 @@ class PianAssegnazione(BaseModel):
     member_role: Literal["conducente", "passeggero"]
 
 
+class PianTappa(BaseModel):
+    """Una visita gia confermata dello stesso giro: orario e persone restano quelli."""
+
+    visit_id: uuid.UUID
+    start: datetime
+    end: datetime
+
+
 class PianCambio(BaseModel):
+    """`planned_departure` e `planned_return` sono dell'intero giro. `joined_block_ids`: i giri confermati che il giro
+    proposto sostituisce; `other_stops`: le loro visite, in ordine di orario (vuoto = un'uscita sua)."""
+
     occurrence_id: uuid.UUID
     proposed_start: datetime
     proposed_end: datetime
@@ -130,6 +142,8 @@ class PianCambio(BaseModel):
     planned_departure: datetime
     planned_return: datetime
     assignments: list[PianAssegnazione]
+    joined_block_ids: list[uuid.UUID] = Field(default_factory=list, max_length=2)
+    other_stops: list[PianTappa] = Field(default_factory=list)
 
 
 class PianProposta(BaseModel):
@@ -219,12 +233,18 @@ def digest_proposta(pid: uuid.UUID, kind: str, cambi: Sequence[PianCambio], scop
                 "a": sorted(
                     (str(a.occurrence_role_slot_id), str(a.operator_id), a.member_role) for a in c.assignments
                 ),
+                # solo per un inserimento in un giro: l'impronta di un'uscita sua non cambia
+                **({"g": [str(b) for b in c.joined_block_ids]} if c.joined_block_ids else {}),
             }
             for c in sorted(cambi, key=lambda c: str(c.occurrence_id))
         ],
         "scope": sorted((g.isoformat(), n) for g, n in scope.items()),
     }
     return hashlib.sha256(json.dumps(corpo, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def tappe(vicine: Sequence[giri.Fermata]) -> list[PianTappa]:
+    return [PianTappa(visit_id=f.visita, start=f.inizio, end=f.fine) for f in vicine if f.visita is not None]
 
 
 def cambio_da_slot(dati: caricamento.DatiOccorrenza, s: slot.Slot) -> PianCambio:
@@ -244,6 +264,8 @@ def cambio_da_slot(dati: caricamento.DatiOccorrenza, s: slot.Slot) -> PianCambio
             )
             for p, o in s.assegnati
         ],
+        joined_block_ids=list(s.blocchi),
+        other_stops=tappe(s.vicine),
     )
 
 
@@ -265,11 +287,16 @@ def cambio_da_proposto(dati: caricamento.DatiOccorrenza, c: CambioProposto) -> P
             )
             for p, o in c.assegnati
         ],
+        joined_block_ids=list(c.blocchi),
+        other_stops=tappe(c.vicine),
     )
 
 
-def cambio_proposto(dati: caricamento.DatiOccorrenza, c: PianCambio) -> CambioProposto:
-    """La proposta riletta dal database come input del validatore (che NON si fida dei dati del generatore)."""
+def cambio_proposto(
+    dati: caricamento.DatiOccorrenza, c: PianCambio, attivi: Sequence[giri.GiroAttivo] = ()
+) -> CambioProposto:
+    """La proposta riletta dal database come input del validatore (che NON si fida dei dati del generatore). Le visite
+    vicine si rileggono dai giri `attivi` ADESSO: un giro che non c'e piu lascia il cambio incoerente."""
     per_slot = {v: k for k, v in dati.posti_id.items()}
     conducente = next(a.operator_id for a in c.assignments if a.member_role == "conducente")
     return CambioProposto(
@@ -280,7 +307,19 @@ def cambio_proposto(dati: caricamento.DatiOccorrenza, c: PianCambio) -> CambioPr
         conducente=conducente,
         partenza=c.planned_departure,
         rientro=c.planned_return,
+        vicine=giri.ordina(f for g in attivi if g.id in c.joined_block_ids for f in g.fermate),
+        blocchi=tuple(c.joined_block_ids),
     )
+
+
+def posti_assegnati(c: PianCambio) -> tuple[tuple[uuid.UUID, uuid.UUID], ...]:
+    return tuple((a.occurrence_role_slot_id, a.operator_id) for a in c.assignments)
+
+
+def colonne_giri(c: PianCambio) -> dict[str, uuid.UUID | None]:
+    """Le due colonne di `proposal_change` per i giri uniti."""
+    primo, secondo = [*c.joined_block_ids, None, None][:2]
+    return {"g1": primo, "g2": secondo}
 
 
 _RUN = text(
@@ -298,7 +337,8 @@ _PROPOSTA = text(
 )
 _CAMBIO = text(
     "INSERT INTO proposal_change (id, tenant_id, site_id, proposal_id, occurrence_id, proposed_start, duration_s, "
-    "vehicle_id, planned_departure, planned_return) VALUES (:id, :t, :s, :p, :o, :st, :d, :v, :pd, :pr)"
+    "vehicle_id, planned_departure, planned_return, joined_block_id, second_joined_block_id) "
+    "VALUES (:id, :t, :s, :p, :o, :st, :d, :v, :pd, :pr, :g1, :g2)"
 )
 _ASSEGNAZIONE = text(
     "INSERT INTO proposal_change_assignment (tenant_id, change_id, occurrence_id, occurrence_role_slot_id, "
@@ -333,13 +373,21 @@ _PROPOSTA_PER_ID = text(
 )
 _CAMBI = text(
     "SELECT c.proposal_id, c.id, c.occurrence_id, c.proposed_start, c.duration_s, c.vehicle_id, c.planned_departure, "
-    "c.planned_return FROM proposal_change c WHERE c.tenant_id = :t AND c.site_id = :s AND c.proposal_id = ANY(:ids) "
+    "c.planned_return, array_remove(ARRAY[c.joined_block_id, c.second_joined_block_id], NULL) FROM proposal_change c "
+    "WHERE c.tenant_id = :t AND c.site_id = :s AND c.proposal_id = ANY(:ids) "
     "ORDER BY c.proposal_id, c.proposed_start, c.occurrence_id"
 ).bindparams(bindparam("ids", type_=_IDS))
 _ASSEGNAZIONI = text(
     "SELECT a.change_id, a.occurrence_role_slot_id, a.operator_id, a.member_role FROM proposal_change_assignment a "
     "JOIN proposal_change c ON c.tenant_id = a.tenant_id AND c.id = a.change_id "
     "WHERE a.tenant_id = :t AND c.site_id = :s AND c.proposal_id = ANY(:ids) ORDER BY a.change_id, a.occurrence_role_slot_id"
+).bindparams(bindparam("ids", type_=_IDS))
+# le visite di un giro come erano nella proposta: le fermate di un blocco non cambiano mai
+_TAPPE = text(
+    "SELECT f.route_block_id, r.visit_id, g.agreed_start, g.duration_s FROM route_stop f "
+    "JOIN visit_schedule_revision r ON r.tenant_id = f.tenant_id AND r.id = f.visit_schedule_revision_id "
+    "JOIN visit_agreement_revision g ON g.tenant_id = r.tenant_id AND g.id = r.agreement_revision_id "
+    "WHERE f.tenant_id = :t AND f.site_id = :s AND f.route_block_id = ANY(:ids)"
 ).bindparams(bindparam("ids", type_=_IDS))
 _ELENCO = (
     f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest, p.created_at FROM planning_proposal p "
@@ -535,8 +583,12 @@ async def registra_corsa(
         cambi = [cambio_da_slot(d, sl) for d, sl in coppie]
         scope: dict[date, int] = {}
         for x in cambi:
-            for g in giorni_blocco(x.planned_departure, x.planned_return, z):
-                scope[g] = c.contatori.get(g, 1)
+            for partenza, rientro in [
+                (x.planned_departure, x.planned_return),
+                *(g.intervallo for g in c.risorse.giri if g.id in x.joined_block_ids),
+            ]:
+                for g in giorni_blocco(partenza, rientro, z):
+                    scope[g] = c.contatori.get(g, 1)
         for d, _ in coppie:
             scope.setdefault(d.occorrenza.giorno, c.contatori.get(d.occorrenza.giorno, 1))
         for g in sorted(scope):
@@ -571,6 +623,7 @@ async def registra_corsa(
                     "v": x.vehicle_id,
                     "pd": x.planned_departure,
                     "pr": x.planned_return,
+                    **colonne_giri(x),
                 },
             )
             await conn.execute(
@@ -677,8 +730,11 @@ class ServizioPianificazione:
                 if d.stato not in PENDENTI or d.stato_richiesta not in RICHIESTA_APERTA:
                     raise OccorrenzaNonPianificabile(M_NON_PIANIFICABILE, d.occorrenza.id, {s}, CH_SLOT)
             richiesta = elenco[0].richiesta
-            # un giorno prima: il blocco (viaggio, margini) comincia fuori dalla finestra, come turni e impegni
-            inizio = min(d.occorrenza.inizio_finestra for d in elenco) - timedelta(days=1)
+            # un giorno in piu: il blocco (viaggio, margini) comincia fuori dalla finestra, come turni e impegni
+            prima = (
+                0 if dati.request_id is not None else slot.GIORNI_ALTERNATIVI
+            )  # le date alternative precedenti
+            inizio = min(d.occorrenza.inizio_finestra for d in elenco) - timedelta(days=prima + 1)
             fine = max(d.occorrenza.fine_finestra for d in elenco) + timedelta(
                 days=slot.GIORNI_ALTERNATIVI + 1
             )
@@ -776,8 +832,15 @@ class ServizioPianificazione:
             ass.setdefault(cid, []).append(
                 PianAssegnazione(occurrence_role_slot_id=slot_id, operator_id=op, member_role=ruolo)
             )
+        uniti = sorted({b for r in cambi for b in r[8]}, key=str)
+        per_giro: dict[uuid.UUID, list[PianTappa]] = {}
+        if uniti:
+            for b, visita, inizio, durata in await conn.execute(_TAPPE, {"t": t, "s": s, "ids": uniti}):
+                per_giro.setdefault(b, []).append(
+                    PianTappa(visit_id=visita, start=inizio, end=inizio + timedelta(seconds=durata))
+                )
         per_prop: dict[uuid.UUID, list[PianCambio]] = {}
-        for pid, cid, occ, st, dur, veh, pd, pr in cambi:
+        for pid, cid, occ, st, dur, veh, pd, pr, giri_uniti in cambi:
             per_prop.setdefault(pid, []).append(
                 PianCambio(
                     occurrence_id=occ,
@@ -788,6 +851,11 @@ class ServizioPianificazione:
                     planned_departure=pd,
                     planned_return=pr,
                     assignments=ass.get(cid, []),
+                    joined_block_ids=giri_uniti,
+                    other_stops=sorted(
+                        (x for b in giri_uniti for x in per_giro.get(b, [])),
+                        key=lambda x: (x.start, x.visit_id),
+                    ),
                 )
             )
         return [

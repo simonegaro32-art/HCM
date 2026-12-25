@@ -10,7 +10,9 @@ Semplice e deterministico: non e un ottimizzatore (OR-Tools e di M07) e non dich
    l'arrivo `t` cade in `[ws, we)`; modo `servizio`: `t >= ws` e `t + durata <= we`. Un'ora locale inesistente
    (salto dell'ora legale) e saltata; una ambigua vale una volta sola (fold=0, la prima). Mai nel passato.
 2. Prefiltri: operatori attivi della sede con almeno una qualifica richiesta; veicoli della sede attivi.
-3. UN blocco per visita, sede -> domicilio -> sede (DEC-98 p.1): partenza = `t` - (andata + margine) -
+3. Due modi di servire la visita, confrontati per ogni orario (DEC-119, sostituisce DEC-98 p.1): un'uscita sua, sede ->
+   domicilio -> sede, oppure l'inserimento in un giro gia confermato e non ancora partito con lo stesso mezzo e la stessa
+   squadra (`giri.py`), senza spostare nessun'altra visita. Uscita sua: partenza = `t` - (andata + margine) -
    preparazione del mezzo; rientro = `t + durata` + (ritorno + margine) (DEC-63; margine = `fattibilita.Margine`).
    Ogni membro deve stare entro il turno con la stessa regola di W-STA-016 (`verifica_entro_turno`, la
    preparazione conta come viaggio di andata) e libero; almeno un conducente (`puo_guidare`), altrimenti
@@ -18,9 +20,11 @@ Semplice e deterministico: non e un ottimizzatore (OR-Tools e di M07) e non dich
 4. Equipaggio: `idoneita.copertura` completa (un operatore un posto). Spareggio per CONTINUITA (operatori
    preferiti, `continuita.continuita`), poi per id: si coprono prima i posti con i preferiti, il resto con gli
    altri; se la copertura per preferiti non e completa vale la copertura massima generale.
-5. Costo = minuti interi di viaggio nominali (andata + ritorno, senza margine); ordine (costo, orario, -continuita,
+5. Costo = differenza fra i giri dopo e prima (viaggio nominale e attese, `giri.Percorso.costo`; puo essere negativo);
+   per un'uscita sua e il viaggio di andata e ritorno, senza margine. A ogni orario resta il candidato meno caro; ordine (costo, orario, -continuita,
    veicolo, operatori). Si CONSERVANO al piu 50 slot; se ne mostrano 5 per volta con un cursore (`pagina`).
-6. Date alternative: da d+1 a d+7 (PROVVISORIO), saltando le date che hanno gia un'altra occorrenza della stessa
+6. Date alternative: le piu vicine prima, da un giorno a 7 giorni di distanza (PROVVISORIO), sia prima (mai nel
+   passato) sia dopo (REQ-OPT-005, MT-15), saltando le date che hanno gia un'altra occorrenza della stessa
    riga e quelle con finestra inesistente.
 7. Tetto di 5 secondi (PROVVISORIO) controllato FRA un orario e l'altro con l'orologio iniettato; per la serie e
    per le date alternative e UNA scadenza condivisa da tutte le ricerche, non 5 s per ciascuna: oltre il tetto
@@ -42,13 +46,13 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from hcm_backend import viaggi
+from hcm_backend import giri, viaggi
 from hcm_backend.assegnazione_veicoli import Uso, VeicoloCandidato, libero
 from hcm_backend.continuita import continuita
 from hcm_backend.fattibilita import CODICI, SENZA_MARGINE, Margine, Visita, verifica_entro_turno
@@ -89,6 +93,7 @@ class SedeDati:
     coordinate: viaggi.Punto | None = None
     preparazione_min: int = 0  # parametro `vehicle_prep_minutes` (DEC-63)
     margine: Margine = SENZA_MARGINE
+    soglia_rientro_min: int = 60  # parametro `intermediate_return_threshold_minutes` (DEC-63)
 
 
 @dataclass(frozen=True)
@@ -118,6 +123,7 @@ class Risorse:
     sede: SedeDati
     operatori: tuple[OperatoreDati, ...] = ()
     mezzi: tuple[MezzoDati, ...] = ()
+    giri: tuple[giri.GiroAttivo, ...] = ()  # uscite confermate della sede nel periodo
 
 
 @dataclass(frozen=True)
@@ -159,6 +165,9 @@ class Slot:
     margine_ritorno_min: int
     continuita: int = 0
     dotazioni_mancanti: tuple[uuid.UUID, ...] = ()
+    # inserimento in un giro: le altre visite del giro e i blocchi confermati che il giro nuovo sostituisce
+    vicine: tuple[giri.Fermata, ...] = ()
+    blocchi: tuple[uuid.UUID, ...] = ()
 
     @property
     def operatori(self) -> frozenset[uuid.UUID]:
@@ -280,7 +289,7 @@ def _punta(codici: Counter[str]) -> str:
     return min(codici, key=lambda c: (-codici[c], CODICI_SCARTO.index(c)))
 
 
-def _valuta(occ: Occorrenza, r: Risorse, t: datetime) -> Slot | str:
+def _uscita_sua(occ: Occorrenza, r: Risorse, t: datetime) -> Slot | str:
     sede = r.sede
     fine = t + timedelta(seconds=occ.durata_s)
     andata = viaggi.minuti(sede.coordinate, occ.domicilio, t, sede.fuso)
@@ -340,8 +349,173 @@ def _valuta(occ: Occorrenza, r: Risorse, t: datetime) -> Slot | str:
     )
 
 
-def _chiave(s: Slot) -> tuple[int, datetime, int, uuid.UUID, tuple[int, ...]]:
-    return (s.costo, s.inizio, -s.continuita, s.veicolo, tuple(sorted(o.int for o in s.operatori)))
+def senza_giri(r: Risorse, blocchi: Collection[uuid.UUID]) -> Risorse:
+    """Le risorse come se i giri `blocchi` non ci fossero: le loro occupazioni, per identita, si liberano."""
+    via = [g for g in r.giri if g.id in blocchi]
+    if not via:
+        return r
+    return dataclasses.replace(
+        togli_occupazioni(r, _impegni(via)), giri=tuple(g for g in r.giri if g.id not in blocchi)
+    )
+
+
+def _impegni(giri_: Iterable[giri.GiroAttivo]) -> dict[uuid.UUID, list[Intervallo]]:
+    per_risorsa: dict[uuid.UUID, list[Intervallo]] = {}
+    for g in giri_:
+        for risorsa in (g.veicolo, *g.equipaggio):
+            per_risorsa.setdefault(risorsa, []).append(g.intervallo)
+    return per_risorsa
+
+
+def con_occupazioni(
+    r: Risorse, veicolo: uuid.UUID, equipaggio: Collection[uuid.UUID], intervalli: Sequence[Intervallo]
+) -> Risorse:
+    """Le risorse con mezzo ed equipaggio occupati anche negli `intervalli`."""
+    if not intervalli:
+        return r
+    operatori = tuple(
+        dataclasses.replace(o, occupazioni=(*o.occupazioni, *intervalli)) if o.id in equipaggio else o
+        for o in r.operatori
+    )
+    mezzi = tuple(
+        MezzoDati(m.id, dataclasses.replace(m.dati, occupazioni=(*m.dati.occupazioni, *intervalli)))
+        if m.id == veicolo
+        else m
+        for m in r.mezzi
+    )
+    return dataclasses.replace(r, operatori=operatori, mezzi=mezzi)
+
+
+def _senza(intervalli: tuple[Intervallo, ...], da_togliere: Sequence[Intervallo]) -> tuple[Intervallo, ...]:
+    """Di ogni intervallo si toglie UNA sola occorrenza: un'occupazione altrui, anche piu lunga, resta e conta."""
+    residui = list(da_togliere)
+    resto: list[Intervallo] = []
+    for i in intervalli:
+        if i in residui:
+            residui.remove(i)
+        else:
+            resto.append(i)
+    return tuple(resto)
+
+
+def togli_occupazioni(r: Risorse, da_togliere: Mapping[uuid.UUID, Sequence[Intervallo]]) -> Risorse:
+    operatori = tuple(
+        dataclasses.replace(o, occupazioni=_senza(o.occupazioni, da_togliere[o.id]))
+        if o.id in da_togliere
+        else o
+        for o in r.operatori
+    )
+    mezzi = tuple(
+        MezzoDati(
+            m.id, dataclasses.replace(m.dati, occupazioni=_senza(m.dati.occupazioni, da_togliere[m.id]))
+        )
+        if m.id in da_togliere
+        else m
+        for m in r.mezzi
+    )
+    return dataclasses.replace(r, operatori=operatori, mezzi=mezzi)
+
+
+def visita_del_percorso(p: giri.Percorso) -> Visita:
+    """Il giro come un solo impegno, dalla prima all'ultima visita: turno e pause valgono anche per tragitti e attese."""
+    inizio, fine = p.fermate[0].inizio, p.fermate[-1].fine
+    return Visita(
+        inizio,
+        fine,
+        int((inizio - p.partenza).total_seconds() // 60),
+        int((p.rientro - fine).total_seconds() // 60),
+    )
+
+
+def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> list[Slot]:
+    """Gli inserimenti validi della visita all'orario `t` nei giri confermati e non ancora partiti."""
+    per_id = {o.id: o for o in r.operatori}
+    mezzi = {m.id: m.dati for m in r.mezzi}
+    n_posti = len(posti(occ.requisiti))
+    gruppi: dict[tuple[uuid.UUID, uuid.UUID, frozenset[uuid.UUID]], list[giri.GiroAttivo]] = {}
+    for g in r.giri:
+        if g.partenza > adesso and len(g.equipaggio) == n_posti and g.equipaggio <= per_id.keys():
+            gruppi.setdefault((g.veicolo, g.conducente, g.equipaggio), []).append(g)
+    nuova = giri.Fermata(occ.id, t, occ.durata_s, occ.domicilio)
+    esito: list[Slot] = []
+    for (veicolo, conducente, equipaggio), elenco in gruppi.items():
+        squadra = [per_id[o] for o in sorted(equipaggio, key=lambda u: u.int)]
+        mezzo = mezzi.get(veicolo)
+        if mezzo is None or not all(o.nella_sede and o.profilo.attivo for o in squadra):
+            continue
+        coperti = copertura(occ.requisiti, [o.profilo for o in squadra], occ.giorno)
+        if not coperti.completa:
+            continue
+        if not puo_guidare(per_id[conducente].profilo, per_id[conducente].autorizzato_guida):
+            continue
+        for basi in giri.basi_possibili(elenco, t):
+            try:
+                p = giri.unisci(nuova, basi, r.sede)
+                prima = giri.costo_giri(basi, r.sede)
+            except viaggi.DatiNonDisponibili:  # un vicino senza coordinate: quel giro non si estende
+                continue
+            if p is None or p.partenza < adesso:
+                continue
+            liberati = [g.intervallo for g in basi]
+            visita = visita_del_percorso(p)
+            if any(
+                verifica_entro_turno(o.segmenti, visita, SENZA_MARGINE, _senza(o.occupazioni, liberati))
+                for o in squadra
+            ):
+                continue
+            stato = dataclasses.replace(mezzo, occupazioni=_senza(mezzo.occupazioni, liberati))
+            if not libero(stato, Uso(occ.id, r.sede.id, p.partenza, p.rientro)):
+                continue
+            i = p.fermate.index(nuova)
+            possedute = [d for o in squadra for d in o.dotazioni]
+            esito.append(
+                Slot(
+                    occorrenza=occ.id,
+                    inizio=t,
+                    fine=nuova.fine,
+                    costo=p.costo(len(equipaggio)) - prima,
+                    veicolo=veicolo,
+                    assegnati=tuple(
+                        sorted(
+                            coperti.assegnati.items(),
+                            key=lambda kv: (kv[0].qualification_id.int, kv[0].indice),
+                        )
+                    ),
+                    conducente=conducente,
+                    partenza=p.partenza,
+                    rientro=p.rientro,
+                    andata_min=p.tratte[i].viaggio_min,
+                    ritorno_min=p.tratte[i + 1].viaggio_min,
+                    margine_andata_min=p.tratte[i].margine_min,
+                    margine_ritorno_min=p.tratte[i + 1].margine_min,
+                    continuita=continuita({u: u for u in equipaggio}, {u: u for u in occ.preferiti}),
+                    dotazioni_mancanti=dotazioni_mancanti(occ.dotazioni, possedute, occ.giorno),
+                    vicine=tuple(f for f in p.fermate if f is not nuova),
+                    blocchi=tuple(g.id for g in basi),
+                )
+            )
+    return esito
+
+
+def _valuta(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> Slot | str:
+    """Il candidato meno caro all'orario `t` (REQ-OPT-009), oppure il codice di scarto dell'uscita sua."""
+    sua = _uscita_sua(occ, r, t)
+    candidati = _inserimenti(occ, r, t, adesso)
+    if not isinstance(sua, str):
+        candidati.append(sua)
+    return min(candidati, key=_chiave) if candidati else sua
+
+
+def _chiave(s: Slot) -> tuple[int, datetime, int, int, uuid.UUID, tuple[int, ...]]:
+    # a parita di costo meglio l'uscita sua: non tocca il giro di altre visite
+    return (
+        s.costo,
+        s.inizio,
+        -s.continuita,
+        len(s.blocchi),
+        s.veicolo,
+        tuple(sorted(o.int for o in s.operatori)),
+    )
 
 
 def cerca(
@@ -372,7 +546,7 @@ def cerca(
             tempo_scaduto = True
             break
         esaminati += 1
-        esito = _valuta(occ, risorse, t)
+        esito = _valuta(occ, risorse, t, adesso)
         if isinstance(esito, str):
             scarti[esito] += 1
         else:
@@ -403,18 +577,19 @@ def date_alternative(
     giorni: int = GIORNI_ALTERNATIVI,
     tetto_s: float = TETTO_SECONDI,
 ) -> list[DataAlternativa]:
-    """Per d+1 ... d+`giorni` la ricerca sulla STESSA finestra locale e durata; solo le date con almeno uno slot,
-    senza le date che hanno gia un'altra occorrenza della stessa riga e senza quelle con finestra inesistente."""
+    """Entro `giorni` giorni prima e dopo, le piu vicine prima (a pari distanza la precedente), la ricerca sulla STESSA
+    finestra locale e durata; solo le date con almeno uno slot, mai prima di oggi, senza le date che hanno gia un'altra occorrenza della stessa riga e senza quelle con finestra inesistente."""
     occupate = set(date_con_altre_occorrenze)
     esito: list[DataAlternativa] = []
     scadenza = (
         orologio() + tetto_s
     )  # UNA scadenza per tutte le date: il tetto e dell'insieme, non di ogni data
-    for k in range(1, giorni + 1):
+    oggi = adesso.astimezone(ZoneInfo(fuso)).date()
+    for k in (x for d in range(1, giorni + 1) for x in (-d, d)):
         if orologio() > scadenza:
             break
         g = occ.giorno + timedelta(days=k)
-        if g in occupate:
+        if g in occupate or g < oggi:
             continue
         try:
             ws, we = finestra_assoluta(
@@ -461,16 +636,8 @@ def serie(
 
 
 def occupa(risorse: Risorse, s: Slot) -> Risorse:
-    """Le risorse dopo aver scelto lo slot: gli operatori e il mezzo hanno l'intervallo del blocco occupato."""
-    blocco = (s.partenza, s.rientro)
-    operatori = tuple(
-        dataclasses.replace(o, occupazioni=(*o.occupazioni, blocco)) if o.id in s.operatori else o
-        for o in risorse.operatori
-    )
-    mezzi = tuple(
-        MezzoDati(m.id, dataclasses.replace(m.dati, occupazioni=(*m.dati.occupazioni, blocco)))
-        if m.id == s.veicolo
-        else m
-        for m in risorse.mezzi
-    )
-    return dataclasses.replace(risorse, operatori=operatori, mezzi=mezzi)
+    """Le risorse dopo aver scelto lo slot: gli operatori e il mezzo hanno l'intervallo del blocco occupato. Un giro
+    esteso resta occupato com'era e non si estende piu: nella stessa proposta ogni giro confermato si usa al piu una
+    volta, cosi le altre scelte valgono anche se questa non si conferma."""
+    risorse = dataclasses.replace(risorse, giri=tuple(g for g in risorse.giri if g.id not in s.blocchi))
+    return con_occupazioni(risorse, s.veicolo, s.operatori, [(s.partenza, s.rientro)])

@@ -7,6 +7,8 @@ CA-REQ-009-01; PER-025; HCM-08:182; BR-ADM-007, BR-REC-004; DEC-106; DoR M06 §1
 - Definitivo: nessuna riattivazione. Le altre occorrenze e la regola della ricorrenza non cambiano.
 - Nessuna ricerca, proposta o riesame nasce da qui (CA-HUB-008-01): si incrementano solo i contatori dei giorni toccati,
   cosi una proposta gia calcolata si rivalida.
+- Se la visita stava in un giro con altre, le altre restano confermate com'erano (orario, persone, mezzo) e il loro giro
+  si ricompone nella stessa transazione, senza occupare tempo in piu (`giri.ricomponi`, DEC-119 p.8).
 - Una visita il cui mezzo e gia dovuto partire non si annulla (esecuzione: M08).
 
 `applica` e la parte comune, usata anche dal termine e dalla modifica di una ricorrenza (`serie.py`). Il cambio di stato lo
@@ -34,11 +36,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from hcm_backend import (
     account,
     ambito,
+    caricamento,
     conferma,
     contesto,
+    giri,
     identita,
     modifiche,
     occupazioni,
+    percorso,
     permessi,
     richieste,
     rivalutazione,
@@ -201,7 +206,12 @@ async def applica(
     if visite:  # visita, poi fattibilita: chi la sta rivalutando finisce prima, e i conflitti nuovi si chiudono qui sotto
         await conn.execute(_VISITE_BLOCCO, {"t": t, "s": s, "ids": visite})
         await conn.execute(_FATTIBILITA_BLOCCO, {"t": t, "ids": visite})
-    blocchi = [b for u in (await uscite(conn, t, s, visite)).values() for b in u.blocchi]
+    blocchi = {b for u in (await uscite(conn, t, s, visite)).values() for b in u.blocchi}
+    lasciati = await caricamento.carica_giri(conn, t, s, ids=list(blocchi)) if blocchi else ()
+    rimaste = {
+        g.id: [f for f in g.fermate if f.visita is not None and f.visita not in set(visite)] for g in lasciati
+    }
+    altre = [f.visita for r in rimaste.values() for f in r if f.visita is not None]
     await conn.execute(
         _ANNULLA,
         {
@@ -215,11 +225,14 @@ async def applica(
         },
     )
     if blocchi:
-        vecchie = [
-            occupazioni.Sostituita(r[0], r[1])
-            for r in await conn.execute(modifiche._OCCUPAZIONI_VECCHIE, {"t": t, "b": blocchi})
-        ]
-        await occupazioni.conferma(conn, t, by, [], vecchie)
+        vecchie = await percorso.occupazioni_dei_blocchi(conn, t, blocchi)
+        nuove: list[occupazioni.NuovaOccupazione] = []
+        if altre:
+            await percorso.blocca_visite(conn, t, altre)
+            sede = await caricamento.carica_sede(conn, t, s)
+            resto = [(g, giri.ricomponi(rimaste[g.id], sede, g.intervallo)) for g in lasciati]
+            nuove = await percorso.scrivi_resto(conn, t, s, by, resto)
+        await occupazioni.conferma(conn, t, by, nuove, vecchie)
     aperti = await conn.execute(
         _CONFLITTI, {"t": t, "s": s, "visite": visite, "occ": [o for o, _ in occorrenze]}
     )
@@ -241,6 +254,8 @@ async def applica(
             _OUTBOX,
             {"t": t, "agg": v, "payload": json.dumps({"motivo": motivo}), "ambito": f"site:{s}"},
         )
+    if altre:  # confermate come prima: si aggiorna solo la fattibilita del loro giro nuovo
+        await rivalutazione.applica(conn, t, s, sorted(altre, key=str), "conferma", None, by)
 
 
 async def stato_richiesta(

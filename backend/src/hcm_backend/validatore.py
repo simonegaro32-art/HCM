@@ -10,7 +10,7 @@ margini (`fattibilita.Margine`), turno e sovrapposizioni dell'operatore (`fattib
 (`idoneita.verifica_conferma`), conducente (`idoneita.puo_guidare`), mezzo (`assegnazione_veicoli.libero`), blocchi
 (`equipaggi.verifica_blocchi`) e visita congiunta (`equipaggi.verifica_visita_congiunta`). Una proposta falsificata
 (blocco diverso dal ricalcolo, posto scoperto, operatore fuori turno, mezzo gia occupato, due cambi che si
-sovrappongono) produce una violazione per occorrenza con un CODICE fisso; la conferma rifiuta tutto se ce n'e una.
+sovrappongono, un giro in cui una tratta non arriva in orario o che nel frattempo e cambiato) produce una violazione per occorrenza con un CODICE fisso; la conferma rifiuta tutto se ce n'e una.
 
 Codici: quelli di D14 (`fattibilita.CODICI`), `guida_mancante`, `dati_non_disponibili` (DEC-98 p.9) e, provvisori come
 gli altri, `fuori_finestra` (istante fuori dalla griglia, dalla finestra o nel passato) e `blocco_incoerente` (partenza
@@ -24,7 +24,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from hcm_backend import viaggi
+from hcm_backend import giri, viaggi
 from hcm_backend.assegnazione_veicoli import Uso, libero
 from hcm_backend.equipaggi import (
     Blocco,
@@ -33,9 +33,18 @@ from hcm_backend.equipaggi import (
     verifica_blocchi,
     verifica_visita_congiunta,
 )
-from hcm_backend.fattibilita import SENZA_MARGINE, Visita, verifica_entro_turno
+from hcm_backend.fattibilita import SENZA_MARGINE, verifica_entro_turno
 from hcm_backend.idoneita import Posto, posti, puo_guidare, qualifiche_attive, verifica_conferma
-from hcm_backend.slot import Occorrenza, OperatoreDati, Risorse, SedeDati, Slot, orari_griglia
+from hcm_backend.slot import (
+    Occorrenza,
+    OperatoreDati,
+    Risorse,
+    SedeDati,
+    Slot,
+    orari_griglia,
+    senza_giri,
+    visita_del_percorso,
+)
 
 
 @dataclass(frozen=True)
@@ -49,10 +58,30 @@ class CambioProposto:
     conducente: uuid.UUID
     partenza: datetime
     rientro: datetime
+    # visita dentro un giro (DEC-119): le altre visite del giro; `blocchi` = i giri confermati che il giro nuovo
+    # sostituisce (vuoto per una visita gia confermata, che si valuta com'e)
+    vicine: tuple[giri.Fermata, ...] = ()
+    blocchi: tuple[uuid.UUID, ...] = ()
+
+    @property
+    def fermata(self) -> giri.Fermata:
+        return giri.Fermata(
+            self.occorrenza.id, self.inizio, self.occorrenza.durata_s, self.occorrenza.domicilio
+        )
 
     @classmethod
     def da_slot(cls, occorrenza: Occorrenza, s: Slot) -> CambioProposto:
-        return cls(occorrenza, s.inizio, s.veicolo, s.assegnati, s.conducente, s.partenza, s.rientro)
+        return cls(
+            occorrenza,
+            s.inizio,
+            s.veicolo,
+            s.assegnati,
+            s.conducente,
+            s.partenza,
+            s.rientro,
+            s.vicine,
+            s.blocchi,
+        )
 
 
 @dataclass(frozen=True)
@@ -61,23 +90,32 @@ class Violazione:
     codice: str
 
 
-def _visita(occ: Occorrenza, inizio: datetime, sede: SedeDati) -> Visita:
-    """La visita con viaggi, margini e preparazione ricalcolati; `DatiNonDisponibili` senza coordinate."""
-    fine = inizio + timedelta(seconds=occ.durata_s)
-    andata = viaggi.minuti(sede.coordinate, occ.domicilio, inizio, sede.fuso)
-    ritorno = viaggi.minuti(occ.domicilio, sede.coordinate, fine, sede.fuso)
-    return Visita(
-        inizio,
-        fine,
-        andata + sede.margine.minuti(andata) + sede.preparazione_min,
-        ritorno + sede.margine.minuti(ritorno),
-    )
+def percorso(c: CambioProposto, sede: SedeDati) -> giri.Percorso:
+    """Il giro della visita ricalcolato da capo; `DatiNonDisponibili` senza coordinate."""
+    return giri.calcola([c.fermata, *c.vicine], sede)
 
 
 def blocco(occ: Occorrenza, inizio: datetime, sede: SedeDati) -> tuple[datetime, datetime]:
-    """Partenza e rientro del blocco di una visita che comincia a `inizio` (modifica assistita)."""
-    v = _visita(occ, inizio, sede)
-    return inizio - timedelta(minutes=v.viaggio_andata), v.fine + timedelta(minutes=v.viaggio_ritorno)
+    """Partenza e rientro dell'uscita sua di una visita che comincia a `inizio` (modifica assistita)."""
+    p = giri.calcola([giri.Fermata(occ.id, inizio, occ.durata_s, occ.domicilio)], sede)
+    return p.partenza, p.rientro
+
+
+def _basi_valide(c: CambioProposto, r: Risorse, adesso: datetime) -> bool:
+    """I giri da sostituire esistono ancora, non sono partiti, hanno lo stesso mezzo e la stessa squadra e contengono
+    esattamente le visite `vicine`: un giro cambiato nel frattempo ha un altro identificativo."""
+    basi = [g for g in r.giri if g.id in c.blocchi]
+    return (
+        len(basi) == len(set(c.blocchi)) == len(c.blocchi)
+        and all(
+            g.partenza > adesso
+            and g.veicolo == c.veicolo
+            and g.conducente == c.conducente
+            and g.equipaggio == {o for _, o in c.assegnati}
+            for g in basi
+        )
+        and giri.ordina(f for g in basi for f in g.fermate) == giri.ordina(c.vicine)
+    )
 
 
 def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]:
@@ -88,14 +126,17 @@ def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]
         return ["fuori_finestra"]
     fine = c.inizio + timedelta(seconds=occ.durata_s)
     try:
-        visita = _visita(occ, c.inizio, sede)
+        p = percorso(c, sede)
     except viaggi.DatiNonDisponibili:
         return ["dati_non_disponibili"]
-    partenza = c.inizio - timedelta(minutes=visita.viaggio_andata)
-    rientro = fine + timedelta(minutes=visita.viaggio_ritorno)
+    visita, partenza, rientro = visita_del_percorso(p), p.partenza, p.rientro
     codici: list[str] = []
-    if (c.partenza, c.rientro) != (partenza, rientro):
+    if (c.partenza, c.rientro) != (partenza, rientro) or not p.in_orario:
         codici.append("blocco_incoerente")
+    if c.blocchi:
+        if not _basi_valide(c, r, adesso):
+            codici.append("blocco_incoerente")
+        r = senza_giri(r, c.blocchi)
     per_id: dict[uuid.UUID, OperatoreDati] = {o.id: o for o in r.operatori}
     scelti = [o for _, o in c.assegnati]
     if len(set(scelti)) != len(scelti) or any(o not in per_id for o in scelti):
