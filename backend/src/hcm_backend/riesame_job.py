@@ -26,6 +26,7 @@ aziende attive; sedi, parametri e invio usano il ruolo applicativo nel contesto 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import os
 import time
 import uuid
@@ -55,6 +56,8 @@ from hcm_backend import (
     rivalutazione,
     scadenze,
     slot,
+    stime,
+    viaggi,
 )
 from hcm_backend.db import async_url
 
@@ -280,9 +283,11 @@ class Riesame:
         sede: uuid.UUID,
         job: uuid.UUID,
         orologio: Callable[[], datetime],
+        stime_: stime.Stime | None = None,
     ) -> None:
         self.engine, self.tenant, self.sede, self.job, self.orologio = engine, tenant, sede, job, orologio
         self.engine_rr = engine.execution_options(isolation_level="REPEATABLE READ")
+        self.stime = stime_ or stime.Stime(engine)
         self.conteggi = Conteggi()
         self.avvio = time.monotonic()
         self.fatte: set[uuid.UUID] = set()  # da un tentativo precedente di questo job
@@ -436,7 +441,9 @@ class Riesame:
                 )
             return len(ids), len(esito.impattate)
 
-        visite, impattate = await ambito.ripeti_su_stallo(tentativo)
+        visite, impattate = await self.stime.con_stime(
+            self.tenant, self.sede, lambda: ambito.ripeti_su_stallo(tentativo)
+        )
         self.conteggi.visite += visite
         self.conteggi.non_fattibili += impattate
 
@@ -467,22 +474,36 @@ class Riesame:
     async def _esamina(self, p: _Pendente, scadenza_proposte: datetime) -> None:
         t, s, o = self.tenant, self.sede, p.ordine.occorrenza
         adesso = self.orologio()
-        async with contesto.transazione_async(self.engine_rr, t) as conn:
-            dati = (await caricamento.carica_occorrenze(conn, t, s, [o])).get(o)
-            if dati is None or not self._aperta(dati):
-                return  # confermata nel frattempo
-            chiave = (
-                dati.occorrenza.inizio_finestra - MARGINE_BLOCCO,
-                dati.occorrenza.fine_finestra + MARGINE_BLOCCO,
-            )
-            if chiave not in self._risorse:
-                risorse = await caricamento.carica_risorse(conn, t, s, *chiave)
-                self._risorse[chiave] = (
-                    await rivalutazione.risorse_proponibili(conn, t, risorse, *chiave),
-                    await pianificazione.leggi_contatori(conn, t, s, *chiave),
+
+        async def lettura_e_calcolo() -> (
+            tuple[caricamento.DatiOccorrenza, slot.Risorse, dict[Any, int], slot.Esito] | None
+        ):
+            async with contesto.transazione_async(self.engine_rr, t) as conn:
+                dati = (await caricamento.carica_occorrenze(conn, t, s, [o])).get(o)
+                if dati is None or not self._aperta(dati):
+                    return None  # confermata nel frattempo
+                chiave = (
+                    dati.occorrenza.inizio_finestra - MARGINE_BLOCCO,
+                    dati.occorrenza.fine_finestra + MARGINE_BLOCCO,
                 )
-        risorse, contatori = self._risorse[chiave]
-        e = await asyncio.to_thread(slot.cerca, dati.occorrenza, risorse, adesso, time.monotonic)
+                if chiave not in self._risorse:
+                    risorse = await caricamento.carica_risorse(conn, t, s, *chiave)
+                    self._risorse[chiave] = (
+                        await rivalutazione.risorse_proponibili(conn, t, risorse, *chiave),
+                        await pianificazione.leggi_contatori(conn, t, s, *chiave),
+                    )
+                risorse, contatori = self._risorse[chiave]
+                # le risorse si leggono una volta per finestra, i tempi di viaggio ogni volta: se ne aggiungono di nuovi
+                sede = await caricamento.con_tempi(conn, t, risorse.sede, *chiave, risorse.giri)
+                risorse = dataclasses.replace(risorse, sede=sede)
+            e = await asyncio.to_thread(slot.cerca, dati.occorrenza, risorse, adesso, time.monotonic)
+            viaggi.esigi_completi()
+            return dati, risorse, contatori, e
+
+        trovata = await self.stime.con_stime(t, s, lettura_e_calcolo)
+        if trovata is None:
+            return
+        dati, risorse, contatori, e = trovata
         if not e.slot and e.esaminati == 0 and e.classe == "SEARCH_EXHAUSTED_SUBDOMAIN":
             return  # nessun orario ancora possibile nella finestra: resta la scadenza, non un esito senza motivo
         scelti = e.slot[: riesame.PROPOSTE_PER_OCCORRENZA]

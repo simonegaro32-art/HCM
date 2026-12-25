@@ -9,7 +9,7 @@ Questo file è l'**indice** di M07: piani, evidenze, revisioni e residui stanno 
 | Milestone | M07 — Ottimizzazione avanzata (HCM-15 §M07, r.177-185; tabella r.485-511) |
 | Prerequisiti | G-M06 **non ancora firmato**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-25 |
-| Decisioni | Ondata 1 = DEC-119…121 |
+| Decisioni | Ondata 1 = DEC-119…121; ondata 2 = DEC-122…124 |
 | Gate | G-M07 (ondata 7) |
 | Revisione baseline | 1.1 |
 
@@ -22,4 +22,6 @@ Questo file è l'**indice** di M07: piani, evidenze, revisioni e residui stanno 
 | 1 | W-OPT-009 Scelta risorse a parità di slot | IMPLEMENTED (backend) | come sopra; coefficienti provvisori (TBD-07) |
 | 1 | W-OPT-010 Presentazione degli slot | IMPLEMENTED (backend e hub) | come sopra |
 | 1 | W-OPT-005 Prenotazione ordinaria e urgenze | IMPLEMENTED in parte (ordinaria) | CA parziale: urgenze nell'ondata 4 |
-| 2-7 | Gli altri pacchetti, elenco nel DoR §2 | NOT_STARTED | NOT_RUN |
+| 2 | W-OPT-013 Tempi di viaggio e navigazione (record dell'ondata: [W-OPT-013.md](pacchetti/W-OPT-013.md)) | IMPLEMENTED in parte (calcolo; fornitore finto) | PASS solo con `ci-ok` verde della PR dell'ondata; CA parziale: navigazione in W-APP-004 |
+| 2 | W-OPT-016 Provider mappe indisponibile | IMPLEMENTED (backend e hub) | come sopra |
+| 3-7 | Gli altri pacchetti, elenco nel DoR §2 | NOT_STARTED | NOT_RUN |

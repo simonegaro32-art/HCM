@@ -22,7 +22,7 @@ const SCARTO: Record<string, string> = {
   veicolo_indisponibile: "nessun veicolo libero",
   sovrapposizione: "gli operatori hanno già un altro impegno",
   guida_mancante: "nessun operatore abilitato alla guida",
-  dati_non_disponibili: "mancano i dati del viaggio",
+  dati_non_disponibili: "tempi di viaggio non disponibili",
   fuori_finestra: "il veicolo sarebbe già dovuto partire o l'orario è fuori dalla finestra richiesta",
 };
 export const testoScarto = (codice: string) => SCARTO[codice] ?? "motivo non previsto";
@@ -31,7 +31,7 @@ export function motiviScarto(codici: Record<string, number>): string[] {
   return Object.entries(codici).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([c, n]) => `${testoScarto(c)} (${n} ${n === 1 ? "orario" : "orari"})`);
 }
 
-export const NOTA_DATA_UNAVAILABLE = "Per calcolare il viaggio mancano dei dati, per esempio le coordinate della sede (si inseriscono in «Sedi») o l'indirizzo del paziente. Nessun orario è stato proposto: completa i dati e cerca di nuovo.";
+export const NOTA_DATA_UNAVAILABLE = "Non è stato possibile calcolare il viaggio, quindi nessun orario è stato proposto. Controlla che ci siano le coordinate della sede (si inseriscono in «Sedi») e l'indirizzo del paziente. Se ci sono già, il servizio dei tempi di viaggio non risponde: cerca di nuovo tra qualche minuto. Le visite già confermate restano come sono e il sistema riprova da solo al prossimo riesame.";
 export const NOTA_TEMPO_PARZIALE = "La ricerca si è fermata dopo 5 secondi: questi sono i migliori orari trovati finora e ce ne possono essere altri. Puoi cercare di nuovo.";
 export const NOTA_TEMPO_NESSUNO = "La ricerca si è fermata dopo 5 secondi senza trovare un orario. Non vuol dire che non ce ne siano: cerca di nuovo.";
 export const NOTA_ESAURITA = "Abbiamo controllato tutti gli orari possibili nella finestra (ogni 15 minuti): nessuno è libero in quel giorno.";

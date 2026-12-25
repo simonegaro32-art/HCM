@@ -75,6 +75,7 @@ from hcm_backend import (
     slot,
     storico,
     validatore,
+    viaggi,
 )
 
 CH_CONFERMA = "operativo.piano.confermare"  # PER-024 (D `A*`, A `C`, O `-`)
@@ -426,7 +427,9 @@ class ServizioConferma:
 
         async with account.registra_negazioni(self.registro, sede.sessione, A_CONFERMA, pianificazione.TIPO):
             try:
-                return await ambito.ripeti_su_stallo(tentativo)
+                return await self.base.stime.con_stime(
+                    sede.sessione.tenant_id, s, lambda: ambito.ripeti_su_stallo(tentativo)
+                )
             except ambito.ConflittoConcorrente as exc:
                 raise ConflittoConcorrente("conflitto_concorrente", proposta, {s}, CH_CONFERMA) from exc
 
@@ -566,6 +569,7 @@ class ServizioConferma:
             )
             proposti = [pianificazione.cambio_proposto(occ[o], pcambi[o], risorse.giri) for o in ordinati]
             violazioni = validatore.verifica(proposti, risorse, adesso)
+            viaggi.esigi_completi()
             if violazioni:
                 raise PropostaNonValida(violazioni, {s}, revalidated)
             cambi_mezzo: dict[uuid.UUID, Sequence[cambio_mezzo.ManCambioMezzo]] = {}

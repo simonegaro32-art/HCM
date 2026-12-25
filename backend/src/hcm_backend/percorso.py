@@ -22,7 +22,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import giri, storico
+from hcm_backend import giri, storico, viaggi
 from hcm_backend.occupazioni import NuovaOccupazione, Sostituita
 
 EVENTO_GIRO = "visita.giro_aggiornato"
@@ -110,6 +110,7 @@ async def scrivi_giro(
 ) -> list[NuovaOccupazione]:
     """Blocco, membri, fermate, tratte e assegnazioni. Restituisce le occupazioni da prendere (un'unica chiamata a
     `occupazioni.conferma` del chiamante le scambia con quelle dei giri sostituiti)."""
+    viaggi.esigi_completi()
     t, s, blocco = x.tenant, x.sede, uuid.uuid4()
     base = {"t": t, "s": s, "b": blocco}
     await conn.execute(

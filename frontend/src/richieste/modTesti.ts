@@ -20,7 +20,7 @@ export const CAMPO: Record<CampoModifica, string> = {
 const VIOLAZIONI: Record<string, string> = {
   fuori_finestra: "L'orario è fuori dalla disponibilità della richiesta, già passato o non a quarti d'ora",
   numero_non_coerente: "Il numero di operatori non è quello previsto",
-  dati_non_disponibili: "Mancano i dati del viaggio: controlla le coordinate della sede e il domicilio del paziente",
+  dati_non_disponibili: "Tempi di viaggio non disponibili: controlla le coordinate della sede e il domicilio del paziente; se ci sono già, riprova tra qualche minuto",
   sovrapposizione: "Un operatore ha già un altro impegno in quell'orario",
   oltre_turno: "Un operatore ha segnalato lavoro oltre il turno in quell'orario",
   trasferimento_dopo_conferma: "Un operatore è trasferito in un'altra sede in quell'orario",

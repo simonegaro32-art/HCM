@@ -13,7 +13,7 @@ from hcm_backend.fattibilita import SENZA_MARGINE, Margine
 from hcm_backend.idoneita import ProfiloOperatore, QualificaOperatore, RuoloRichiesto
 from hcm_backend.slot import MezzoDati, Occorrenza, OperatoreDati, Risorse, SedeDati
 from hcm_backend.turni import Segmento
-from hcm_backend.viaggi import Punto
+from hcm_backend.viaggi import Punto, TempiMatrice
 
 FUSO = "Europe/Rome"
 GIORNO = date(2031, 6, 3)  # martedi, ora legale estiva (UTC+2)
@@ -71,7 +71,7 @@ def mezzo(
 def sede(
     margine: Margine = SENZA_MARGINE, preparazione: int = 0, coordinate: Punto | None = PUNTO_SEDE
 ) -> SedeDati:
-    return SedeDati(SEDE_ID, FUSO, coordinate, preparazione, margine)
+    return SedeDati(SEDE_ID, FUSO, coordinate, preparazione, margine, tempi=TempiMatrice(FUSO))
 
 
 def risorse(operatori: tuple[OperatoreDati, ...], mezzi: tuple[MezzoDati, ...], **kw: object) -> Risorse:

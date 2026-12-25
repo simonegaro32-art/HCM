@@ -117,11 +117,9 @@ def _compatibili(c: CambioProposto, r: Risorse, adesso: datetime) -> list[giri.G
 
 
 def _unita(da_sola: Collocazione, basi: Sequence[giri.GiroAttivo]) -> Collocazione | None:
+    """La visita nei giri `basi`. None se non ci sta; `DatiNonDisponibili` se la strada non si conosce."""
     c, r = da_sola.cambio, da_sola.risorse
-    try:
-        percorso = giri.unisci(c.fermata, basi, r.sede)
-    except viaggi.DatiNonDisponibili:
-        return None
+    percorso = giri.unisci(c.fermata, basi, r.sede)
     if percorso is None:
         return None
     ids = tuple(g.id for g in basi)
@@ -132,15 +130,21 @@ def scegli(
     c: CambioProposto, risorse: Risorse, adesso: datetime, p: Propria | None = None
 ) -> tuple[Collocazione, Collocazione]:
     """La collocazione scelta e quella dell'uscita sua. Se nessuna e valida si restituisce quella nel proprio giro, o in
-    mancanza l'uscita sua, con le sue violazioni."""
+    mancanza l'uscita sua, con le sue violazioni. `DatiNonDisponibili` se nessuna e valida e di un giro non si conosce la
+    strada: non si puo dire che la visita non ci stia."""
     da_sola = sola(c, risorse, p)
     sede = risorse.sede
     persone = len(c.assegnati)
     alternative: list[tuple[int, int, Collocazione]] = [
         (validatore.percorso(c, sede).costo(persone), 0, da_sola)
     ]
+    ignoti = False
     for basi in giri.basi_possibili(_compatibili(c, da_sola.risorse, adesso), c.inizio):
-        unita = _unita(da_sola, basi)
+        try:
+            unita = _unita(da_sola, basi)
+        except viaggi.DatiNonDisponibili:
+            ignoti = True
+            continue
         if unita is not None:
             costo = validatore.percorso(unita.cambio, sede).costo(persone) - giri.costo_giri(basi, sede)
             alternative.append((costo, len(basi), unita))
@@ -149,6 +153,8 @@ def scegli(
     if nel_suo is not None:
         ordine.insert(0, nel_suo)
     valida = next((x for x in ordine if not validatore.codici(x.cambio, x.risorse, adesso)), None)
+    if valida is None and ignoti:
+        raise viaggi.DatiNonDisponibili
     return valida or nel_suo or da_sola, da_sola
 
 

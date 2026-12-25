@@ -113,10 +113,11 @@ def ordina(fermate: Iterable[Fermata]) -> tuple[Fermata, ...]:
     return tuple(sorted(fermate, key=lambda f: (f.inizio, f.occorrenza)))
 
 
-def _tratta(
-    a: viaggi.Punto | None, b: viaggi.Punto | None, partenza: datetime, riferimento: datetime, sede: SedeDati
-) -> Tratta:
-    m = viaggi.minuti(a, b, riferimento, sede.fuso)
+def _tratta(da: Fermata, a: Fermata | None, sede: SedeDati) -> Tratta:
+    """Si riparte appena finita la visita `da`; `a` None = si torna in sede."""
+    partenza = da.fine
+    arrivo, estremo = (a.domicilio, a.occorrenza) if a is not None else (sede.coordinate, None)
+    m = sede.tempi.partendo(da.domicilio, arrivo, partenza, (da.occorrenza, estremo))
     g = sede.margine.minuti(m)
     return Tratta(partenza, partenza + timedelta(minutes=m + g), m, g)
 
@@ -127,16 +128,16 @@ def calcola(fermate: Iterable[Fermata], sede: SedeDati) -> Percorso:
     if not elenco:
         raise ValueError("giro senza visite")
     prima, ultima = elenco[0], elenco[-1]
-    andata = viaggi.minuti(sede.coordinate, prima.domicilio, prima.inizio, sede.fuso)
+    andata = sede.tempi.arrivando(sede.coordinate, prima.domicilio, prima.inizio, (None, prima.occorrenza))
     marg = sede.margine.minuti(andata)
     via = prima.inizio - timedelta(minutes=andata + marg)
     tratte = [Tratta(via, prima.inizio, andata, marg)]
     in_orario = True
     for i, j in pairwise(elenco):
-        x = _tratta(i.domicilio, j.domicilio, i.fine, i.fine, sede)
+        x = _tratta(i, j, sede)
         in_orario = in_orario and x.arrivo <= j.inizio
         tratte.append(x)
-    ritorno = _tratta(ultima.domicilio, sede.coordinate, ultima.fine, ultima.fine, sede)
+    ritorno = _tratta(ultima, None, sede)
     tratte.append(ritorno)
     # la preparazione del mezzo e un'attesa prima della partenza: sta nell'occupazione e nel turno (DEC-63)
     return Percorso(

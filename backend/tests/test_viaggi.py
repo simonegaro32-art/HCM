@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import math
-from datetime import UTC, datetime
+import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from hcm_backend import integrazioni, viaggi
-from hcm_backend.viaggi import DatiNonDisponibili, Punto
+from hcm_backend.viaggi import DatiNonDisponibili, Estremi, Punto, TempiNoti, Tratta
 from tests.slot_ambiente import FUSO, GIORNO, PUNTO_CASA, PUNTO_SEDE, locale
 
 MEZZOGIORNO = locale(GIORNO, 12)
@@ -52,11 +53,7 @@ def test_coordinate_assenti_mai_zero() -> None:
     for a, b in ((None, PUNTO_CASA), (PUNTO_SEDE, None), (None, None)):
         with pytest.raises(DatiNonDisponibili):
             viaggi.minuti(a, b, MEZZOGIORNO, FUSO)
-        assert viaggi.minuti_o_nessuno(a, b, MEZZOGIORNO, FUSO) is None
-    assert viaggi.minuti_o_nessuno(PUNTO_SEDE, PUNTO_CASA, MEZZOGIORNO, FUSO) not in (
-        None,
-        0,
-    )  # controllo positivo
+    assert viaggi.minuti(PUNTO_SEDE, PUNTO_CASA, MEZZOGIORNO, FUSO) > 0  # controllo positivo
     assert viaggi.DATA_UNAVAILABLE == "DATA_UNAVAILABLE"
 
 
@@ -67,22 +64,90 @@ def test_punto_fuori_intervallo_rifiutato() -> None:
         Punto(0, -91)
 
 
-def test_provider_finto_dietro_l_adattatore_stesso_risultato_e_dati_assenti() -> None:
+def _chiave(t: Tratta) -> tuple[str, str, datetime]:
+    return str(t.da), str(t.a), t.partenza
+
+
+def _noti(
+    stime: dict[Tratta, int], confermati: dict[tuple[Punto, Punto, Estremi, datetime], int] | None = None
+) -> TempiNoti:
+    return TempiNoti(FUSO, _chiave, {_chiave(t): m for t, m in stime.items()}, confermati or {})
+
+
+V1, V2 = uuid.UUID(int=1), uuid.UUID(int=2)
+
+
+def test_una_stima_vale_per_direzione_e_ora_locale_di_partenza() -> None:
+    dieci = locale(GIORNO, 10)
+    t = _noti({Tratta(PUNTO_SEDE, PUNTO_CASA, dieci): 12})
+    assert viaggi.ora_di_partenza(locale(GIORNO, 10, 59), FUSO) == dieci
+    assert t.partendo(PUNTO_SEDE, PUNTO_CASA, locale(GIORNO, 10, 59), (None, V1)) == 12
+    for a, b, quando in (
+        (PUNTO_CASA, PUNTO_SEDE, dieci),  # il verso opposto
+        (PUNTO_SEDE, PUNTO_CASA, locale(GIORNO, 11)),  # un'altra ora
+        (PUNTO_SEDE, None, dieci),
+    ):
+        with pytest.raises(DatiNonDisponibili):
+            t.partendo(a, b, quando, (None, V1))
+    assert t.partendo(PUNTO_SEDE, PUNTO_SEDE, locale(GIORNO, 11), (None, V1)) == 0  # nessuno spostamento
+
+
+def test_per_un_arrivo_si_usa_l_ora_in_cui_si_parte_se_il_viaggio_e_piu_lungo() -> None:
+    # arrivo alle 9:05, viaggio di 20 minuti: si parte alle 8, quando ce ne vogliono 30
+    t = _noti(
+        {
+            Tratta(PUNTO_SEDE, PUNTO_CASA, locale(GIORNO, 9)): 20,
+            Tratta(PUNTO_SEDE, PUNTO_CASA, locale(GIORNO, 8)): 30,
+        }
+    )
+    assert t.arrivando(PUNTO_SEDE, PUNTO_CASA, locale(GIORNO, 9, 5), (None, V1)) == 30
+    assert t.arrivando(PUNTO_SEDE, PUNTO_CASA, locale(GIORNO, 9, 40), (None, V1)) == 20
+
+
+def test_i_minuti_di_un_giro_confermato_valgono_solo_per_la_stessa_tratta() -> None:
+    quando = locale(GIORNO, 10, 30)
+    t = _noti(
+        {Tratta(PUNTO_SEDE, PUNTO_CASA, locale(GIORNO, 10)): 12},
+        {(PUNTO_SEDE, PUNTO_CASA, (None, V1), quando): 9},
+    )
+    assert t.arrivando(PUNTO_SEDE, PUNTO_CASA, quando, (None, V1)) == 9
+    assert t.arrivando(PUNTO_SEDE, PUNTO_CASA, quando, (None, V2)) == 12  # un'altra visita: stima valida
+    assert t.arrivando(PUNTO_SEDE, PUNTO_CASA, quando + timedelta(minutes=15), (None, V1)) == 12
+
+
+def test_la_raccolta_segna_ogni_tratta_mancante_e_ferma_chi_scrive() -> None:
+    with viaggi.raccolta() as r:
+        t = _noti({})
+        viaggi.esigi_completi()  # finora non manca nulla
+        assert t.partendo(PUNTO_SEDE, PUNTO_CASA, MEZZOGIORNO, (None, V1)) == 0
+        assert t.partendo(PUNTO_CASA, PUNTO_SEDE, MEZZOGIORNO, (V1, None)) == 0
+        with pytest.raises(viaggi.StimeMancanti):
+            viaggi.esigi_completi()
+        with pytest.raises(DatiNonDisponibili):  # le coordinate assenti non si possono chiedere
+            t.partendo(None, PUNTO_CASA, MEZZOGIORNO, (None, V1))
+    assert r.mancanti == {
+        Tratta(PUNTO_SEDE, PUNTO_CASA, MEZZOGIORNO),
+        Tratta(PUNTO_CASA, PUNTO_SEDE, MEZZOGIORNO),
+    }
+    viaggi.esigi_completi()  # fuori dalla raccolta non c'e nulla da fermare
+    with pytest.raises(DatiNonDisponibili):
+        _noti({}).partendo(PUNTO_SEDE, PUNTO_CASA, MEZZOGIORNO, (None, V1))
+
+
+def test_provider_finto_dietro_l_adattatore_stesso_risultato() -> None:
     adattatore = integrazioni.Adattatore("routes_finto", viaggi.MatriceFinta())
-    atteso = viaggi.minuti(PUNTO_SEDE, PUNTO_CASA, PUNTA, FUSO)
-
-    async def prova() -> tuple[int | None, int | None, int | None]:
-        ok = await viaggi.minuti_da_adattatore(adattatore, PUNTO_SEDE, PUNTO_CASA, PUNTA, FUSO)
-        senza = await viaggi.minuti_da_adattatore(adattatore, None, PUNTO_CASA, PUNTA, FUSO)
-        # il provider rifiuta il dato assente anche se lo si chiama direttamente: nessuno zero
-        try:
-            await viaggi.MatriceFinta().esegui(
-                "viaggio", {"da": None, "a": [12.0, 42.0], "riferimento": PUNTA.isoformat(), "fuso": FUSO}
-            )
-            diretto: int | None = 0
-        except integrazioni.ErroreProvider:
-            diretto = None
-        return ok, senza, diretto
-
-    ok, senza, diretto = asyncio.run(prova())
-    assert ok == atteso and senza is None and diretto is None
+    corpo = {
+        "fuso": FUSO,
+        "tratte": [
+            {"da": [a.x, a.y], "a": [b.x, b.y], "partenza": PUNTA.isoformat()}
+            for a, b in ((PUNTO_SEDE, PUNTO_CASA), (PUNTO_CASA, PUNTO_SEDE))
+        ],
+    }
+    r = asyncio.run(adattatore.chiama("stime", corpo, unita=2))
+    assert [x["secondi"] for x in r["tratte"]] == [
+        60 * viaggi.minuti(PUNTO_SEDE, PUNTO_CASA, PUNTA, FUSO),
+        60 * viaggi.minuti(PUNTO_CASA, PUNTO_SEDE, PUNTA, FUSO),
+    ]
+    assert all(4000 < x["metri"] < 4300 for x in r["tratte"])
+    with pytest.raises(integrazioni.ErroreProvider):
+        asyncio.run(viaggi.MatriceFinta().esegui("viaggio", corpo))

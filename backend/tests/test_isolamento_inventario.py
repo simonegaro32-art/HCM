@@ -104,6 +104,7 @@ ATTESE = {
     "saved_view",
     "dashboard_preference",
     "edit_presence",
+    "travel_estimate",  # W-OPT-013 (0054)
     "occurrence_cancellation",  # W-HUB-008, W-HUB-007, W-HUB-024, W-HUB-032 (0051)
     "occurrence_change",
     "recurrence_termination",

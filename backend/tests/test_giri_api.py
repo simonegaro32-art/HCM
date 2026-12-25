@@ -137,7 +137,8 @@ def test_opt_007_e_opt_009_la_visita_vicina_entra_nel_giro(amb: Amb, az: Azienda
     t1, t2 = giro["stops"]
     assert (t1["visit_id"], t2["visit_id"]) == (a.id, b.id)
     # il tragitto vero: dalla sede alla prima casa, da casa a casa, dalla seconda casa alla sede
-    assert t1["travel_min"] == 10 and 0 < t2["travel_min"] < 5 and giro["return_travel_min"] > 5
+    # (alle 8:48 si parte in punta: 12 minuti invece di 10, DEC-122)
+    assert t1["travel_min"] == 12 and 0 < t2["travel_min"] < 5 and giro["return_travel_min"] > 5
     assert istante(t1["end"]) <= istante(t2["arrival"]) <= istante(t2["start"]) == istante(alle("09:45"))
     # la visita di prima: stesso orario, stesse persone, stesso accordo; cambia solo il giro, e resta scritto
     for campo in ("agreed_start", "duration_s", "agreement_revision_no", "assignments", "confirmation_state"):

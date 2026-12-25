@@ -29,8 +29,8 @@ Semplice e deterministico: non e un ottimizzatore (OR-Tools e di M07) e non dich
 7. Tetto di 5 secondi (PROVVISORIO) controllato FRA un orario e l'altro con l'orologio iniettato; per la serie e
    per le date alternative e UNA scadenza condivisa da tutte le ricerche, non 5 s per ciascuna: oltre il tetto
    si chiude con `TIME_LIMIT_FEASIBLE` (qualche slot) o `TIME_LIMIT_NO_SOLUTION`. Un esame completo senza slot e
-   `SEARCH_EXHAUSTED_SUBDOMAIN` con i CODICI di scarto e i loro conteggi. Coordinate di sede o domicilio assenti:
-   `DATA_UNAVAILABLE`, mai un viaggio a zero.
+   `SEARCH_EXHAUSTED_SUBDOMAIN` con i CODICI di scarto e i loro conteggi. Coordinate di sede o domicilio assenti, o
+   nessuno slot e almeno un orario senza stima di viaggio valida: `DATA_UNAVAILABLE`, mai un viaggio a zero.
 8. Serie: per ogni occorrenza in ordine di data il miglior slot; la scelta occupa operatori e mezzo per le
    successive; le scoperte restano con i loro codici (mai un'occorrenza saltata in silenzio).
 9. Dotazioni della visita (DEC-93 p.5, condivise dall'equipaggio): un tipo e coperto se ALMENO UN membro lo
@@ -94,6 +94,8 @@ class SedeDati:
     preparazione_min: int = 0  # parametro `vehicle_prep_minutes` (DEC-63)
     margine: Margine = SENZA_MARGINE
     soglia_rientro_min: int = 60  # parametro `intermediate_return_threshold_minutes` (DEC-63)
+    # senza stime ogni viaggio e `DatiNonDisponibili`: chi legge i dati le mette (`caricamento.con_tempi`)
+    tempi: viaggi.Tempi = field(default_factory=lambda: viaggi.Tempi("UTC"), compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -289,11 +291,39 @@ def _punta(codici: Counter[str]) -> str:
     return min(codici, key=lambda c: (-codici[c], CODICI_SCARTO.index(c)))
 
 
+def _possibile(occ: Occorrenza, r: Risorse, t: datetime, fine: datetime) -> str | None:
+    """Prima del viaggio (BR-PLN-001): almeno un operatore qualificato e un mezzo liberi per il solo servizio. Il codice di
+    scarto se mancano, e allora nessun tempo di viaggio si chiede: col viaggio il giudizio puo solo peggiorare."""
+    visita = Visita(t, fine, r.sede.preparazione_min, 0)
+    scarti: Counter[str] = Counter()
+    for o in r.operatori:
+        if (
+            not o.nella_sede
+            or not o.profilo.attivo
+            or not ruoli_coperti(o.profilo, occ.requisiti, occ.giorno)
+        ):
+            continue
+        codice = verifica_entro_turno(o.segmenti, visita, SENZA_MARGINE, o.occupazioni)
+        if codice is None:
+            break
+        scarti[codice] += 1
+    else:
+        return _punta(scarti) if scarti else "qualifica_mancante"
+    uso = Uso(occ.id, r.sede.id, t - timedelta(minutes=r.sede.preparazione_min), fine)
+    return None if any(libero(m.dati, uso) for m in r.mezzi) else "veicolo_indisponibile"
+
+
 def _uscita_sua(occ: Occorrenza, r: Risorse, t: datetime) -> Slot | str:
     sede = r.sede
     fine = t + timedelta(seconds=occ.durata_s)
-    andata = viaggi.minuti(sede.coordinate, occ.domicilio, t, sede.fuso)
-    ritorno = viaggi.minuti(occ.domicilio, sede.coordinate, fine, sede.fuso)
+    impedimento = _possibile(occ, r, t, fine)
+    if impedimento is not None:
+        return impedimento
+    try:
+        andata = sede.tempi.arrivando(sede.coordinate, occ.domicilio, t, (None, occ.id))
+        ritorno = sede.tempi.partendo(occ.domicilio, sede.coordinate, fine, (occ.id, None))
+    except viaggi.DatiNonDisponibili:
+        return "dati_non_disponibili"
     marg_a, marg_r = sede.margine.minuti(andata), sede.margine.minuti(ritorno)
     # la preparazione del mezzo e un'attesa in piu prima della partenza: sta nell'occupazione e nel turno
     visita = Visita(t, fine, andata + marg_a + sede.preparazione_min, ritorno + marg_r)
@@ -427,8 +457,9 @@ def visita_del_percorso(p: giri.Percorso) -> Visita:
     )
 
 
-def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> list[Slot]:
-    """Gli inserimenti validi della visita all'orario `t` nei giri confermati e non ancora partiti."""
+def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> tuple[list[Slot], bool]:
+    """Gli inserimenti validi della visita all'orario `t` nei giri confermati e non ancora partiti; vero se per almeno un
+    giro mancava una stima di viaggio, quindi non si sa se la visita ci starebbe."""
     per_id = {o.id: o for o in r.operatori}
     mezzi = {m.id: m.dati for m in r.mezzi}
     n_posti = len(posti(occ.requisiti))
@@ -438,6 +469,7 @@ def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> 
             gruppi.setdefault((g.veicolo, g.conducente, g.equipaggio), []).append(g)
     nuova = giri.Fermata(occ.id, t, occ.durata_s, occ.domicilio)
     esito: list[Slot] = []
+    ignoti = False
     for (veicolo, conducente, equipaggio), elenco in gruppi.items():
         squadra = [per_id[o] for o in sorted(equipaggio, key=lambda u: u.int)]
         mezzo = mezzi.get(veicolo)
@@ -452,7 +484,8 @@ def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> 
             try:
                 p = giri.unisci(nuova, basi, r.sede)
                 prima = giri.costo_giri(basi, r.sede)
-            except viaggi.DatiNonDisponibili:  # un vicino senza coordinate: quel giro non si estende
+            except viaggi.DatiNonDisponibili:  # manca una tratta: quel giro non si estende, e si dice
+                ignoti = True
                 continue
             if p is None or p.partenza < adesso:
                 continue
@@ -494,20 +527,24 @@ def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> 
                     blocchi=tuple(g.id for g in basi),
                 )
             )
-    return esito
+    return esito, ignoti
 
 
 def _valuta(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> Slot | str | None:
     """Il candidato meno caro all'orario `t` (REQ-OPT-009), oppure il codice di scarto dell'uscita sua. `None` = orario
-    passato: con quell'uscita il mezzo sarebbe gia dovuto partire (la conferma la rifiuterebbe) e nessun giro la serve."""
+    passato: con quell'uscita il mezzo sarebbe gia dovuto partire (la conferma la rifiuterebbe) e nessun giro la serve.
+    Se nessun candidato vale e per un giro mancava una stima, il codice e `dati_non_disponibili`: non si puo dire che
+    l'orario non sia possibile."""
     sua = _uscita_sua(occ, r, t)
-    candidati = _inserimenti(occ, r, t, adesso)
+    candidati, ignoti = _inserimenti(occ, r, t, adesso)
     if isinstance(sua, Slot):
         if sua.partenza >= adesso:
             candidati.append(sua)
-        elif not candidati:
+        elif not candidati and not ignoti:
             return None
-    return min(candidati, key=_chiave) if candidati else sua
+    if candidati:
+        return min(candidati, key=_chiave)
+    return "dati_non_disponibili" if ignoti else sua
 
 
 def _chiave(s: Slot) -> tuple[int, datetime, int, int, uuid.UUID, tuple[int, ...]]:
@@ -561,6 +598,8 @@ def cerca(
     conservati = tuple(trovati[:CONSERVATI])
     if tempo_scaduto:
         classe: ClasseRisultato = "TIME_LIMIT_FEASIBLE" if conservati else "TIME_LIMIT_NO_SOLUTION"
+    elif not conservati and scarti["dati_non_disponibili"]:
+        classe = "DATA_UNAVAILABLE"  # mancano stime di viaggio: non si puo dire che non ci siano orari (REQ-OPT-016)
     else:
         classe = "FEASIBLE" if conservati else "SEARCH_EXHAUSTED_SUBDOMAIN"
     return Esito(classe, conservati, dict(scarti), esaminati)

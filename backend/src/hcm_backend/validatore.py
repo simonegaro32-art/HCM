@@ -5,7 +5,7 @@ mezzo»; DEC-98 p.4-5; DoR M06 §7.3).
 
 Regola PURA, senza database, orologio ne rete. NON si fida del generatore: della proposta prende solo CIO CHE SI
 DECIDE (occorrenza, istante di inizio, mezzo, chi occupa quale posto, conducente, blocco) e RICOSTRUISCE da capo, con le
-regole pure esistenti, ogni elemento: griglia e finestra (`slot.orari_griglia`), viaggi (`viaggi.minuti`, matrice finta),
+regole pure esistenti, ogni elemento: griglia e finestra (`slot.orari_griglia`), viaggi (`SedeDati.tempi`),
 margini (`fattibilita.Margine`), turno e sovrapposizioni dell'operatore (`fattibilita.verifica_entro_turno`), squadra
 (`idoneita.verifica_conferma`), conducente (`idoneita.puo_guidare`), mezzo (`assegnazione_veicoli.libero`), blocchi
 (`equipaggi.verifica_blocchi`) e visita congiunta (`equipaggi.verifica_visita_congiunta`). Una proposta falsificata

@@ -18,7 +18,7 @@ export const CAUSE: Record<Causa, string> = {
   non_consentito_fuori_sede: "Operazione non consentita fuori sede",
   da_approvare: "Da approvare",
   guida_mancante: "Nessuno abilitato alla guida",
-  dati_non_disponibili: "Dati del viaggio mancanti",
+  dati_non_disponibili: "Tempi di viaggio non disponibili",
   fuori_finestra: "Fuori dall'orario concordato col paziente",
   blocco_incoerente: "Orari del viaggio non coerenti",
   fermo_dopo_conferma: "Veicolo fermato dopo la conferma",

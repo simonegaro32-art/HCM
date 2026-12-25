@@ -107,14 +107,15 @@ class Adattatore:
         CHIAMATE.labels(self.servizio, esito).inc()
         DISPONIBILE.labels(self.servizio).set(0 if self.circuito.aperto else 1)
 
-    async def chiama(self, operazione: str, dati: dict[str, Any]) -> dict[str, Any]:
-        """Chiamata con timeout, retry limitato e circuit breaker. Mai dentro una transazione di conferma."""
+    async def chiama(self, operazione: str, dati: dict[str, Any], unita: int = 1) -> dict[str, Any]:
+        """Chiamata con timeout, retry limitato e circuit breaker. Mai dentro una transazione di conferma.
+        `unita` = elementi fatturabili della chiamata (per esempio le tratte), per la metrica dei costi."""
         if self.circuito.aperto:
             self._conta("circuito_aperto")
             raise ProviderNonDisponibile(self.servizio)
         p = self.politica
         for tentativo in range(1, p.tentativi + 1):
-            COSTO.labels(self.servizio).inc(p.unita_costo_per_chiamata)
+            COSTO.labels(self.servizio).inc(p.unita_costo_per_chiamata * unita)
             try:
                 risposta = await asyncio.wait_for(self.provider.esegui(operazione, dati), p.timeout)
             except (TimeoutError, ErroreTransitorioProvider) as exc:

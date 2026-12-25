@@ -41,6 +41,8 @@ from hcm_backend import (
     rimedi,
     rivalutazione,
     sedi,
+    stime,
+    viaggi,
 )
 from hcm_backend.realtime import Sessione
 
@@ -165,9 +167,14 @@ def _riga(r: Any) -> OpConflitto:
 
 class ServizioConflitti:
     def __init__(
-        self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
+        self,
+        engine: AsyncEngine,
+        registro: audit.RegistroAudit,
+        orologio: account.Orologio,
+        stime_: stime.Stime | None = None,
     ) -> None:
         self.engine, self.registro, self.orologio = engine, registro, orologio
+        self.stime = stime_ or stime.Stime(engine)
 
     @asynccontextmanager
     async def transazione(self, sessione: Sessione, azione: str) -> AsyncIterator[AsyncConnection]:
@@ -238,67 +245,72 @@ class ServizioConflitti:
     ) -> OpRimedi:
         """Lettura breve, poi calcolo fuori dalla transazione (al piu il tetto di 5 s della ricerca)."""
         t, s = sede.sessione.tenant_id, sede.site_id
-        async with self.transazione(sede.sessione, A_RIMEDI) as conn:
-            adesso = self.orologio()
-            attore = await verifica(conn)
-            self._consentito(attore, s, CH_SLOT)
-            c = await self._conflitto(conn, t, s, conflitto, CH_SLOT, False)
-            if c.state != "aperto":
-                raise ConflittoChiuso("conflitto_chiuso", conflitto, {s}, CH_SLOT)
-            if c.occurrence_id is None:  # solo un operatore (sforamento): nessuna visita da riparare
-                return OpRimedi(
-                    conflict_id=c.id,
-                    feasibility_state=None,
-                    reason_codes=c.reason_codes,
-                    remedies=[],
-                    as_of=adesso,
+
+        async def lettura_e_calcolo() -> OpRimedi:
+            async with self.transazione(sede.sessione, A_RIMEDI) as conn:
+                adesso = self.orologio()
+                attore = await verifica(conn)
+                self._consentito(attore, s, CH_SLOT)
+                c = await self._conflitto(conn, t, s, conflitto, CH_SLOT, False)
+                if c.state != "aperto":
+                    raise ConflittoChiuso("conflitto_chiuso", conflitto, {s}, CH_SLOT)
+                if c.occurrence_id is None:  # solo un operatore (sforamento): nessuna visita da riparare
+                    return OpRimedi(
+                        conflict_id=c.id,
+                        feasibility_state=None,
+                        reason_codes=c.reason_codes,
+                        remedies=[],
+                        as_of=adesso,
+                    )
+                trovate = await caricamento.carica_occorrenze(conn, t, s, [c.occurrence_id])
+                dati = trovate.get(c.occurrence_id)
+                # annullata, confermata o passata a un'altra sede: non c'e piu nulla da riparare qui
+                if dati is None or (c.visit_id is None and dati.stato not in pianificazione.PENDENTI):
+                    raise ConflittoChiuso("conflitto_chiuso", conflitto, {s}, CH_SLOT)
+                v: rivalutazione.VisitaValutata | None = None
+                if c.visit_id is not None:
+                    v = (await rivalutazione.valuta_visite(conn, t, s, [c.visit_id]))[0][c.visit_id]
+                occ = v.cambio.occorrenza if v is not None else dati.occorrenza
+                limiti = [occ.inizio_finestra, occ.fine_finestra]
+                if v is not None:
+                    limiti += [v.cambio.partenza, v.cambio.rientro]
+                da, a = min(limiti) - timedelta(days=1), max(limiti) + timedelta(days=1)  # viaggi compresi
+                risorse = await rivalutazione.risorse_proponibili(
+                    conn,
+                    t,
+                    await caricamento.carica_risorse(conn, t, s, da, a),
+                    da,
+                    a,
+                    frozenset(v.motivi_operatore) if v is not None else frozenset(),
                 )
-            trovate = await caricamento.carica_occorrenze(conn, t, s, [c.occurrence_id])
-            dati = trovate.get(c.occurrence_id)
-            # annullata, confermata o passata a un'altra sede: non c'e piu nulla da riparare qui
-            if dati is None or (c.visit_id is None and dati.stato not in pianificazione.PENDENTI):
-                raise ConflittoChiuso("conflitto_chiuso", conflitto, {s}, CH_SLOT)
-            v: rivalutazione.VisitaValutata | None = None
-            if c.visit_id is not None:
-                v = (await rivalutazione.valuta_visite(conn, t, s, [c.visit_id]))[0][c.visit_id]
-            occ = v.cambio.occorrenza if v is not None else dati.occorrenza
-            limiti = [occ.inizio_finestra, occ.fine_finestra]
-            if v is not None:
-                limiti += [v.cambio.partenza, v.cambio.rientro]
-            da, a = min(limiti) - timedelta(days=1), max(limiti) + timedelta(days=1)  # viaggi compresi
-            risorse = await rivalutazione.risorse_proponibili(
-                conn,
-                t,
-                await caricamento.carica_risorse(conn, t, s, da, a),
-                da,
-                a,
-                frozenset(v.motivi_operatore) if v is not None else frozenset(),
+            if v is None:
+                trovati = await asyncio.to_thread(rimedi.per_occorrenza, occ, risorse, adesso, time.monotonic)
+            elif v.valutazione.stato == "fattibile":
+                trovati = []
+            else:
+                trovati = await asyncio.to_thread(
+                    rimedi.proponi,
+                    v.cambio,
+                    v.valutazione.motivi,
+                    risorse,
+                    adesso,
+                    time.monotonic,
+                    v.proprie,
+                    v.blocco,
+                )
+            viaggi.esigi_completi()
+            return OpRimedi(
+                conflict_id=c.id,
+                feasibility_state=v.valutazione.stato if v is not None else None,
+                reason_codes=list(v.valutazione.motivi) if v is not None else c.reason_codes,
+                remedies=[
+                    OpRimedio(kind=r.tipo, change=pianificazione.cambio_da_proposto(dati, r.cambio))
+                    for r in trovati
+                ],
+                as_of=adesso,
             )
-        if v is None:
-            trovati = await asyncio.to_thread(rimedi.per_occorrenza, occ, risorse, adesso, time.monotonic)
-        elif v.valutazione.stato == "fattibile":
-            trovati = []
-        else:
-            trovati = await asyncio.to_thread(
-                rimedi.proponi,
-                v.cambio,
-                v.valutazione.motivi,
-                risorse,
-                adesso,
-                time.monotonic,
-                v.proprie,
-                v.blocco,
-            )
-        return OpRimedi(
-            conflict_id=c.id,
-            feasibility_state=v.valutazione.stato if v is not None else None,
-            reason_codes=list(v.valutazione.motivi) if v is not None else c.reason_codes,
-            remedies=[
-                OpRimedio(kind=r.tipo, change=pianificazione.cambio_da_proposto(dati, r.cambio))
-                for r in trovati
-            ],
-            as_of=adesso,
-        )
+
+        return await self.stime.con_stime(t, s, lettura_e_calcolo)
 
     async def verifica(
         self,
@@ -308,35 +320,46 @@ class ServizioConflitti:
         verifica: pianificazione.Verifica,
     ) -> OpConflitto:
         t, s = sede.sessione.tenant_id, sede.site_id
-        async with self.transazione(sede.sessione, A_VERIFICA) as conn:
-            adesso = self.orologio()
-            attore = await verifica(conn)
-            self._consentito(attore, s, CH_CONFERMA)
-            c = await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
-            if c.visit_id is not None:  # stesso ordine degli eventi: prima la fattibilita, poi il conflitto
-                await conn.execute(_BLOCCA_FATTIBILITA, {"t": t, "s": s, "v": c.visit_id})
-            c = await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, True)
-            if c.version != versione:
-                raise account.VersioneDiversa("versione_diversa", conflitto, {s}, CH_CONFERMA)
-            if c.state != "aperto":
-                raise ConflittoChiuso("conflitto_chiuso", conflitto, {s}, CH_CONFERMA)
-            in_programma = False
-            if c.visit_id is not None:
-                v = (await rivalutazione.valuta_visite(conn, t, s, [c.visit_id]))[0][c.visit_id]
-                in_programma = v.cambio.rientro > adesso
-                # una visita conclusa non puo piu tornare fattibile: chi l'ha esaminata chiude il conflitto
-                ammessa = not in_programma or conflitti.verifica_ammessa(v.valutazione)
-            else:
-                ammessa = c.cause_code not in conflitti.SCADENZE
-            if not ammessa:
-                raise ConflittoNonRisolto("conflitto_non_risolto", conflitto, {s}, CH_CONFERMA)
-            await conn.execute(_VERIFICA, {"t": t, "s": s, "i": conflitto, "by": attore.account_id})
-            await rivalutazione.annuncia_conflitto(conn, t, s, conflitto, {"stato": "verificato"})
-            if in_programma and c.visit_id is not None:  # la fattibilita appena letta non si perde
-                await rivalutazione.applica(conn, t, s, [c.visit_id], "riesame", conflitto, attore.account_id)
-            evento = account.evento_audit(
-                attore, A_VERIFICA, "consentito", conflitto, [s], "", oggetto=CH_CONFERMA, tipo=TIPO
-            )
-            if evento is not None:
-                await self.registro.registra(evento, conn)
-            return await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
+        sessione = sede.sessione
+
+        async def tentativo() -> OpConflitto:
+            async with contesto.transazione_async(self.engine, sessione) as conn:
+                adesso = self.orologio()
+                attore = await verifica(conn)
+                self._consentito(attore, s, CH_CONFERMA)
+                c = await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
+                if (
+                    c.visit_id is not None
+                ):  # stesso ordine degli eventi: prima la fattibilita, poi il conflitto
+                    await conn.execute(_BLOCCA_FATTIBILITA, {"t": t, "s": s, "v": c.visit_id})
+                c = await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, True)
+                if c.version != versione:
+                    raise account.VersioneDiversa("versione_diversa", conflitto, {s}, CH_CONFERMA)
+                if c.state != "aperto":
+                    raise ConflittoChiuso("conflitto_chiuso", conflitto, {s}, CH_CONFERMA)
+                in_programma = False
+                if c.visit_id is not None:
+                    v = (await rivalutazione.valuta_visite(conn, t, s, [c.visit_id]))[0][c.visit_id]
+                    viaggi.esigi_completi()  # nessun rifiuto calcolato senza le stime
+                    in_programma = v.cambio.rientro > adesso
+                    # una visita conclusa non puo piu tornare fattibile: chi l'ha esaminata chiude il conflitto
+                    ammessa = not in_programma or conflitti.verifica_ammessa(v.valutazione)
+                else:
+                    ammessa = c.cause_code not in conflitti.SCADENZE
+                if not ammessa:
+                    raise ConflittoNonRisolto("conflitto_non_risolto", conflitto, {s}, CH_CONFERMA)
+                await conn.execute(_VERIFICA, {"t": t, "s": s, "i": conflitto, "by": attore.account_id})
+                await rivalutazione.annuncia_conflitto(conn, t, s, conflitto, {"stato": "verificato"})
+                if in_programma and c.visit_id is not None:  # la fattibilita appena letta non si perde
+                    await rivalutazione.applica(
+                        conn, t, s, [c.visit_id], "riesame", conflitto, attore.account_id
+                    )
+                evento = account.evento_audit(
+                    attore, A_VERIFICA, "consentito", conflitto, [s], "", oggetto=CH_CONFERMA, tipo=TIPO
+                )
+                if evento is not None:
+                    await self.registro.registra(evento, conn)
+                return await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
+
+        async with account.registra_negazioni(self.registro, sessione, A_VERIFICA, TIPO):
+            return await self.stime.con_stime(t, s, tentativo)

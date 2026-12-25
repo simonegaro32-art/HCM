@@ -17,6 +17,7 @@ Scelte dichiarate:
 # ruff: noqa: E501 (SQL; i frammenti sono costanti)
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
@@ -30,7 +31,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import giri, parametri, slot, viaggi
+from hcm_backend import giri, parametri, slot, stime, viaggi
 from hcm_backend.assegnazione_veicoli import VeicoloCandidato
 from hcm_backend.fattibilita import Margine
 from hcm_backend.idoneita import (
@@ -45,7 +46,7 @@ from hcm_backend.turni import Segmento
 
 _IDS = ARRAY(PGUUID(as_uuid=True))
 
-_SEDE = text("SELECT timezone, coordinates[0], coordinates[1] FROM site WHERE tenant_id = :t AND id = :s")
+_SEDE = "SELECT timezone, coordinates[0], coordinates[1] FROM site WHERE tenant_id = :t AND id = :s"
 _OCCORRENZE = (
     "SELECT o.id, o.request_id, o.planning_state, o.intended_date, o.window_start, o.window_end, "
     "l.window_mode, l.authorized_duration_s, l.service_revision_id, "
@@ -293,9 +294,13 @@ async def carica_giri(
     )
 
 
-async def carica_sede(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID) -> slot.SedeDati:
-    """Fuso, coordinate e parametri di viaggio della sede."""
-    riga = (await conn.execute(_SEDE, {"t": tenant, "s": sede})).one()
+async def carica_sede(
+    conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, *, blocca: bool = False
+) -> slot.SedeDati:
+    """Fuso, coordinate e parametri di viaggio della sede. Con `blocca` la sede non si sposta fino alla fine della
+    transazione: i minuti calcolati e le coordinate copiate nel giro (0054) parlano dello stesso punto."""
+    istruzione = text(_SEDE + (" FOR SHARE" if blocca else ""))
+    riga = (await conn.execute(istruzione, {"t": tenant, "s": sede})).one()
     margine, preparazione = await _margine(conn, tenant, sede)
     soglia = await parametri.valore_di_sede(conn, tenant, sede, "intermediate_return_threshold_minutes")
     return slot.SedeDati(
@@ -306,6 +311,19 @@ async def carica_sede(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID)
         margine,
         int(soglia),
     )
+
+
+async def con_tempi(
+    conn: AsyncConnection,
+    tenant: uuid.UUID,
+    sede: slot.SedeDati,
+    da: datetime,
+    a: datetime,
+    giri_: Sequence[giri.GiroAttivo],
+) -> slot.SedeDati:
+    """La sede con i tempi di viaggio noti adesso per `[da, a)` (stime valide e minuti dei giri confermati)."""
+    tempi = await stime.leggi(conn, tenant, sede.id, sede.fuso, sede.coordinate, da, a, giri_)
+    return dataclasses.replace(sede, tempi=tempi)
 
 
 async def _margine(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID) -> tuple[Margine, int]:
@@ -332,7 +350,7 @@ async def carica_risorse(
 ) -> slot.Risorse:
     """Sede, operatori con turno corrente nel periodo (segmenti, qualifiche, dotazioni, occupazioni attive) e
     veicoli della sede (stato, fermi non annullati, occupazioni attive) e giri confermati per `[da, a)`."""
-    dati_sede = await carica_sede(conn, tenant, sede)
+    dati_sede = await carica_sede(conn, tenant, sede, blocca=blocca)
     z = ZoneInfo(dati_sede.fuso)
     g0, g1 = da.astimezone(z).date() - timedelta(days=1), a.astimezone(z).date() + timedelta(days=1)
     blocco = " FOR SHARE OF r" if blocca else ""
@@ -408,6 +426,7 @@ async def carica_risorse(
         )
         for vid, codice, st in veicoli
     )
+    attivi = await carica_giri(conn, tenant, sede, periodo=(da, a))
     return slot.Risorse(
-        dati_sede, tuple(operatori), mezzi, await carica_giri(conn, tenant, sede, periodo=(da, a))
+        await con_tempi(conn, tenant, dati_sede, da, a, attivi), tuple(operatori), mezzi, attivi
     )

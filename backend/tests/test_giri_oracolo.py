@@ -57,7 +57,9 @@ def _strada(a: Punto | None, b: Punto | None, quando: datetime, s: SedeDati) -> 
 def _percorri(tappe: list[Tappa], persone: int, s: SedeDati) -> tuple[bool, datetime, datetime, int]:
     """(in orario, partenza, rientro, costo) di sede -> tappe -> sede."""
     prima, ultima = tappe[0], tappe[-1]
+    # DEC-122: si sa quando si arriva; vale la stima piu lunga fra l'ora di arrivo e quella in cui si parte
     m, tot = _strada(s.coordinate, prima[2], prima[0], s)
+    m, tot = max((m, tot), _strada(s.coordinate, prima[2], prima[0] - m * MIN, s))
     partenza = prima[0] - (tot + s.preparazione_min) * MIN
     costo, ok = m, True
     for (_, fine, casa), (inizio, _, dopo) in itertools.pairwise(tappe):
@@ -93,7 +95,7 @@ def _istanza(seme: int) -> tuple[Occorrenza, Risorse]:
 
     s = SedeDati(
         SEDE_ID, FUSO, PUNTO_SEDE, rnd.choice([0, 10]), rnd.choice([Margine(False, 0, 0, 0), Margine(True, 10, 5, 20)]),
-        rnd.choice([0, 30, 60, 120]),
+        rnd.choice([0, 30, 60, 120]), viaggi.TempiMatrice(FUSO),
     )  # fmt: skip
     persone = rnd.choice([1, 1, 2])
     pausa = rnd.choice([None, (12, 13)])

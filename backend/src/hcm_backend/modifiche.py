@@ -603,14 +603,28 @@ class ServizioModifiche:
     ) -> ManAnteprima:
         adesso = self.orologio()
         t, s = sede.sessione.tenant_id, sede.site_id
-        async with self.base.scrittura(sede.sessione, A_ANTEPRIMA, istantanea=True) as conn:
-            attore = await verifica(conn)
-            if not permessi.consentito(attore, CH_SLOT, s):
-                raise account.NonConsentito("permesso_negato", None, {s}, CH_SLOT)
-            x = await self._leggi(conn, t, s, dati, adesso)
+
+        async def lettura_e_calcolo() -> tuple[_Lettura, list[str], list[rimedi.Rimedio]]:
+            async with self.base.scrittura(sede.sessione, A_ANTEPRIMA, istantanea=True) as conn:
+                attore = await verifica(conn)
+                if not permessi.consentito(attore, CH_SLOT, s):
+                    raise account.NonConsentito("permesso_negato", None, {s}, CH_SLOT)
+                x = await self._leggi(conn, t, s, dati, adesso)
+            c = x.cambio
+            codici = x.bloccanti if c is None else violazioni(c, x.risorse, adesso, x.per_operatore)
+            trovati: list[rimedi.Rimedio] = []
+            if (
+                codici and x.sola is not None
+            ):  # calcolo fuori dalla transazione, al piu il tetto di 5 s della ricerca
+                trovati = await asyncio.to_thread(
+                    rimedi.proponi, x.sola.cambio, codici, x.proponibili, adesso, time.monotonic
+                )
+            viaggi.esigi_completi()
+            return x, codici, trovati
+
+        x, codici, trovati = await self.base.stime.con_stime(t, s, lettura_e_calcolo)
         base = x.corrente.cambio if x.corrente is not None else None
         c = x.cambio
-        codici = x.bloccanti if c is None else violazioni(c, x.risorse, adesso, x.per_operatore)
         campi: list[Campo] = []
         if base is not None and c is not None:
             campi = campi_cambiati(base, c, x.domicilio is not None)
@@ -628,13 +642,6 @@ class ServizioModifiche:
                 not codici
             ):  # nel giro il mezzo e la squadra scelti sono occupati solo da quel giro: restano compatibili
                 mezzi, posti, guida = _con_scelta(c, x.dati.posti_id, mezzi, posti, guida)
-        trovati: list[rimedi.Rimedio] = []
-        if (
-            codici and x.sola is not None
-        ):  # calcolo fuori dalla transazione, al piu il tetto di 5 s della ricerca
-            trovati = await asyncio.to_thread(
-                rimedi.proponi, x.sola.cambio, codici, x.proponibili, adesso, time.monotonic
-            )
         proposto = pianificazione.cambio_da_proposto(x.dati, c) if c is not None else None
         if proposto is not None and x.scelta is not None:
             proposto.joined_block_ids = list(x.scelta.uniti)
@@ -788,7 +795,7 @@ class ServizioModifiche:
 
         async with account.registra_negazioni(self.registro, sede.sessione, A_CONFERMA, TIPO):
             try:
-                return await ambito.ripeti_su_stallo(tentativo)
+                return await self.base.stime.con_stime(t, s, lambda: ambito.ripeti_su_stallo(tentativo))
             except ambito.ConflittoConcorrente as exc:
                 raise conferma.ConflittoConcorrente(
                     "conflitto_concorrente", anteprima, {s}, CH_CONFERMA
@@ -852,6 +859,7 @@ class ServizioModifiche:
         """Rivalidazione sotto lock: qualunque violazione rifiuta tutto. Restituisce i cambi di mezzo approvati. Gli account restano bloccati (`FOR SHARE`)."""
         await rivalutazione.sospesi_bloccati(conn, t, {o for _, o in c.assegnati})
         codici = violazioni(c, r, adesso, await rivalutazione.motivi_operatore(conn, t, s, c))
+        viaggi.esigi_completi()
         if codici:
             raise conferma.PropostaNonValida(
                 [Violazione(c.occorrenza.id, k) for k in codici], {s}, revalidated
@@ -951,17 +959,17 @@ class ServizioModifiche:
             propria = self._propria(corrente)
             try:
                 partenza, rientro = validatore.blocco(occ, pc.proposed_start, risorse.sede)
+                scelta = collocazione.ricostruisci(
+                    dataclasses.replace(richiesto, partenza=partenza, rientro=rientro, vicine=(), blocchi=()),
+                    risorse,
+                    adesso,
+                    pc.joined_block_ids,
+                    propria,
+                )
             except viaggi.DatiNonDisponibili as exc:
                 raise conferma.PropostaNonValida(
                     [Violazione(oid, "dati_non_disponibili")], {s}, revalidated
                 ) from exc
-            scelta = collocazione.ricostruisci(
-                dataclasses.replace(richiesto, partenza=partenza, rientro=rientro, vicine=(), blocchi=()),
-                risorse,
-                adesso,
-                pc.joined_block_ids,
-                propria,
-            )
             if scelta is None:  # un giro unito e cambiato dopo l'anteprima
                 raise conferma.PropostaSuperata("proposta_superata", visita, {s}, CH_CONFERMA)
             # partenza e rientro restano quelli dell'anteprima: se il ricalcolo e diverso lo rifiuta il validatore
