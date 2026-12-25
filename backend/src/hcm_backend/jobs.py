@@ -66,7 +66,13 @@ class AziendaNonAttiva(Exception):
 
 
 class ErroreTransitorio(Exception):
-    """Errore che può risolversi riprovando (rete, risorsa occupata)."""
+    """Errore che può risolversi riprovando (rete, risorsa occupata).
+
+    `attesa` = secondi prima del nuovo tentativo (senza: attesa breve crescente)."""
+
+    def __init__(self, messaggio: str = "", attesa: float | None = None) -> None:
+        super().__init__(messaggio)
+        self.attesa = attesa
 
 
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
@@ -295,13 +301,14 @@ def _esegui(tenant: str, job: str) -> str:
         return "duplicato"
     osservabilita.lega_job(job, claimed.tipo)
     stato, esito, errore, ripubblica, classe_errore = "completato", None, None, False, None
+    attesa: float | None = None
     segno = _LAVORO.set(Lavoro(tenant_id, uuid.UUID(job)))
     try:
         esito = _handler(claimed.tipo)(dict(claimed.parametri))
     except ErroreTransitorio as exc:
         errore, classe_errore = f"transitorio: {exc}", exc.__class__.__name__
         if claimed.tentativi < claimed.max_tentativi:
-            stato, ripubblica = "in_coda", True
+            stato, ripubblica, attesa = "in_coda", True, exc.attesa
         else:
             stato = "fallito"
     except Exception as exc:  # errore permanente: nessun retry cieco (ARC-DES-013)
@@ -319,15 +326,26 @@ def _esegui(tenant: str, job: str) -> str:
         durata_ms=round((time.monotonic() - inizio) * 1000),
     )
     with contesto.transazione(engine, tenant_id) as conn:
-        conn.execute(
+        scritto = conn.execute(
             text(
                 "UPDATE tec_job SET stato = :s, esito = CAST(:e AS jsonb), errore = :err, lease_fino = NULL, "
-                "aggiornato_il = now() WHERE id = :id"
+                "aggiornato_il = now() WHERE id = :id AND stato = 'in_esecuzione' AND tentativi = :n"
             ),
-            {"s": stato, "e": json.dumps(esito) if esito is not None else None, "err": errore, "id": job},
+            {
+                "n": claimed.tentativi,
+                "s": stato,
+                "e": json.dumps(esito) if esito is not None else None,
+                "err": errore,
+                "id": job,
+            },
         )
+    if not scritto.rowcount:  # presa scaduta: il job e gia di un altro worker, che ne scrive l'esito
+        osservabilita.log().warning("job.presa_persa", job_id=job)
+        return "presa_persa"
     if ripubblica:
         backoff = min(30.0, 0.2 * 2 ** (claimed.tentativi - 1)) * (1 + random.random() / 2)  # noqa: S311
+        if attesa is not None:
+            backoff = attesa
         pubblica(tenant_id, uuid.UUID(job), Priorita(claimed.priorita), backoff)
     return stato
 

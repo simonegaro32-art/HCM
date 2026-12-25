@@ -814,7 +814,7 @@ class ServizioPianificazione:
             ha_altre = len(righe) > limite
         return PianRicerca(
             id=corsa[0],
-            kind="slot" if corsa[2] == "slot_singolo" else "serie",
+            kind="serie" if corsa[2] == "slot_serie" else "slot",
             request_id=corsa[1],
             result_class=corsa[4],
             diagnostic_codes=list(corsa[5]),

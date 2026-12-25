@@ -51,10 +51,16 @@ def ordina(pendenti: Iterable[Pendente]) -> list[Pendente]:
 
 
 def da_esaminare(pendenti: Iterable[Pendente], massimo: int = MASSIMO_PENDENTI) -> list[Pendente]:
-    """Le prime `massimo` in ordine di esame (il resto al ciclo successivo)."""
+    """Le prime `massimo` in ordine di esame (il resto al ciclo successivo). Le urgenti vanno prima ma occupano al piu
+    tre quarti dei posti, se ci sono ordinarie in attesa: nessuna ordinaria resta fuori per sempre."""
     if massimo < 1:
         raise ValueError("massimo non valido")
-    return ordina(pendenti)[:massimo]
+    ordinate = ordina(pendenti)
+    urgenti = [p for p in ordinate if p.urgente]
+    ordinarie = [p for p in ordinate if not p.urgente]
+    riservati = min(len(ordinarie), massimo // 4)
+    scelte = urgenti[: massimo - riservati]
+    return scelte + ordinarie[: massimo - len(scelte)]
 
 
 def finestra(istante: datetime, minuti: int) -> int:
@@ -82,6 +88,14 @@ def chiave_job(sede: uuid.UUID, revisione: int, numero_finestra: int) -> str:
 
 def chiave_da_istante(sede: uuid.UUID, revisione: int, istante: datetime, minuti: int) -> str:
     return chiave_job(sede, revisione, finestra(istante, minuti))
+
+
+def leggi_chiave(chiave: str) -> tuple[uuid.UUID, int, int]:
+    """(sede, revisione, finestra) dalla chiave del job: l'inverso di `chiave_job`."""
+    tipo, sede, revisione, numero = chiave.split(":")
+    if tipo != "riesame":
+        raise ValueError("chiave di un altro tipo")
+    return uuid.UUID(sede), int(revisione), int(numero)
 
 
 def da_riesaminare(revisione: int, riesaminata: int) -> bool:

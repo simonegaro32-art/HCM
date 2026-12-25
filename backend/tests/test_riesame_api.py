@@ -23,6 +23,7 @@ from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import Amb, O
 from tests.pazienti_ambiente import SENTINELLE
 from tests.pian_ambiente import GIORNO, cerca, conferma, mondo, richiesta_pianificabile, turno
+from tests.richieste_ambiente import riga
 from tests.test_conflitti_api import amb, aperti, az, blocca_mezzo, impronta, leggi, preparazione, visita
 
 __all__ = ["amb", "az"]
@@ -404,8 +405,9 @@ def test_int_16_il_riesame_di_una_sede_non_tocca_le_altre(
         ).fetchall()
     jobs.configura_worker(dsn(amb))
     monkeypatch.setattr(riesame_job, "_ora", lambda: VIGILIA)
-    assert jobs._esegui(str(az.id), str(job)) == "in_coda"  # errore, si ritenta
+    assert jobs._esegui(str(az.id), str(job)) == "fallito"  # job alterato: non si ritenta
     assert amb.righe(az, "SELECT count(*) FROM optimization_run WHERE site_id = %s", az.s2) == [(0,)]
+    assert amb.righe(az, "SELECT count(*) FROM operational_conflict WHERE site_id = %s", az.s2) == [(0,)]
 
 
 def test_guasto_di_una_occorrenza_non_ferma_le_altre_e_nulla_di_personale_negli_errori(
@@ -461,3 +463,147 @@ def test_tick_del_programmatore(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_il_giorno_di_prova_e_nell_orizzonte() -> None:
     da, a = riesame.orizzonte(VIGILIA)
     assert da < datetime.fromisoformat(f"{GIORNO}T08:00:00+02:00") < a
+
+
+# --- Rilievi della revisione DEC-26 ------------------------------------------------------------------------------------------
+
+
+def test_lif_003_due_slot_possibili_esattamente_due_proposte_anche_con_finestra_stretta(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """La finestra 9:00-9:30 ammette due orari; viaggio e rientro cadono fuori e il turno li copre."""
+    m = mondo(amb, az, operatori=1)
+    stretta = riga(m.svc, window={"start": "09:00", "end": "09:30", "mode": "inizio"})
+    rid, [occ] = richiesta_pianificabile(amb, m, stretta)
+    attesi = len(cerca(amb, m, occurrence_id=occ["id"]).json()["proposals"])
+    entra(amb, m, VIGILIA)
+    _, esito = riesamina(amb, m, VIGILIA, monkeypatch)
+    assert (attesi, esito["proposte"]) == (2, 2)
+    assert occorrenze(amb, m, rid)[0]["planning_state"] == "da_pianificare"
+
+
+def test_un_impegno_accanto_alla_finestra_si_vede(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az, operatori=1)
+    stretta = riga(m.svc, window={"start": "09:00", "end": "09:15", "mode": "inizio"})
+    rid, _ = richiesta_pianificabile(amb, m, stretta)
+    assert blocca_mezzo(amb, m, str(m.veicolo), "08:00", "09:00").status_code == 201  # durante il viaggio
+    entra(amb, m, VIGILIA)
+    assert riesamina(amb, m, VIGILIA, monkeypatch)[1]["proposte"] == 0
+    [o] = occorrenze(amb, m, rid)
+    assert (o["planning_state"], o["pending_reasons"]) == ("non_pianificabile", ["veicolo_indisponibile"])
+
+
+def test_nessun_orario_rimasto_nessun_esito_senza_motivo(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az)
+    rid, _ = richiesta_pianificabile(
+        amb, m, riga(m.svc, window={"start": "08:00", "end": "12:00", "mode": "servizio"})
+    )
+    tardi = datetime.fromisoformat(f"{GIORNO}T11:50:00+02:00")
+    entra(amb, m, tardi)
+    assert riesamina(amb, m, tardi, monkeypatch)[0] == "completato"
+    [o] = occorrenze(amb, m, rid)
+    assert (o["planning_state"], o["last_reviewed_at"]) == ("da_pianificare", None)
+    assert [c["cause_code"] for c in aperti(amb, m)] == ["scadenza_a_rischio"]
+
+
+def test_un_job_arretrato_si_chiude_senza_lavoro(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az)
+    richiesta_pianificabile(amb, m)
+    jobs.configura_worker(dsn(amb))
+    arretrati = [
+        riesame_job.accoda(
+            dsn(amb), az.id, situazione(amb, az.id, m.sede), VIGILIA + timedelta(minutes=30 * n)
+        )
+        for n in range(3)
+    ]
+    monkeypatch.setattr(riesame_job, "_ora", lambda: VIGILIA + timedelta(minutes=61))
+    assert {jobs._esegui(str(az.id), str(j.job_id)) for j in arretrati} == {"completato"}
+    esiti = [r[0]["superato"] for r in amb.righe(az, "SELECT esito FROM tec_job ORDER BY creato_il")]
+    assert esiti == [1, 1, 0]
+    assert amb.righe(az, "SELECT count(*) FROM optimization_run") == [(1,)]
+
+
+def test_revisione_gia_coperta_nella_stessa_finestra(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Due variazioni ravvicinate accodano due job: il primo legge gia lo stato di entrambe, il secondo si chiude."""
+    m = mondo(amb, az, veicoli=2)
+    richiesta_pianificabile(amb, m)
+    ora = datetime.now(UTC)  # `last_run_at` e dell'orologio del database
+    jobs.configura_worker(dsn(amb))
+    monkeypatch.setattr(riesame_job, "_ora", lambda: ora)
+    lavori = []
+    for v, a in (("00:00", "01:00"), ("02:00", "03:00")):
+        assert blocca_mezzo(amb, m, str(m.veicolo), v, a).status_code == 201
+        lavori.append(riesame_job.accoda(dsn(amb), az.id, situazione(amb, az.id, m.sede), ora))
+    if riesame.finestra(datetime.now(UTC), 30) != riesame.finestra(ora, 30):
+        pytest.skip("cambio di finestra durante la prova")
+    for j in lavori:
+        assert jobs._esegui(str(az.id), str(j.job_id)) == "completato"
+    assert [r[0]["superato"] for r in amb.righe(az, "SELECT esito FROM tec_job ORDER BY creato_il")] == [0, 1]
+
+
+def test_un_solo_riesame_alla_volta_per_sede(amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch) -> None:
+    m = mondo(amb, az)
+    richiesta_pianificabile(amb, m)
+    with psycopg.connect(dsn(amb), autocommit=True) as altro:
+        altro.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (f"riesame:{az.id}:{m.sede}",))
+        assert riesamina(amb, m, VIGILIA, monkeypatch)[0] == "in_coda"  # si ritenta piu tardi
+        assert amb.righe(az, "SELECT count(*) FROM optimization_run") == [(0,)]
+    assert riesamina(amb, m, VIGILIA, monkeypatch)[0] == "completato"
+    assert amb.righe(az, "SELECT count(*) FROM optimization_run") == [(1,)]
+
+
+def test_presa_persa_il_primo_worker_non_sovrascrive_l_esito(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch, pubblicati: list[tuple[uuid.UUID, uuid.UUID]]
+) -> None:
+    m = mondo(amb, az)
+    richiesta_pianificabile(amb, m)
+
+    def lento(_: dict[str, Any]) -> dict[str, Any]:
+        with psycopg.connect(amb.owner) as c:  # intanto la presa scade e un altro worker riprende il job
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            c.execute("UPDATE tec_job SET tentativi = tentativi + 1")
+        raise jobs.ErroreTransitorio("tardi")
+
+    monkeypatch.setitem(jobs.HANDLERS, riesame_job.TIPO, lento)
+    prima = len(pubblicati)
+    assert riesamina(amb, m, VIGILIA, monkeypatch)[0] == "presa_persa"
+    assert amb.righe(az, "SELECT stato, tentativi FROM tec_job") == [("in_esecuzione", 2)]
+    assert len(pubblicati) == prima + 1  # solo l'accodamento
+
+
+def test_al_piu_tre_proposte_disponibili_dopo_due_riesami(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az, veicoli=2)
+    _, [occ] = richiesta_pianificabile(amb, m)
+    entra(amb, m, VIGILIA)
+    assert riesamina(amb, m, VIGILIA, monkeypatch)[1]["proposte"] == 3
+    assert blocca_mezzo(amb, m, str(m.veicolo)).status_code == 201
+    assert riesamina(amb, m, VIGILIA, monkeypatch)[1]["proposte"] == 3
+    stati = sorted(p["state"] for p in proposte(amb, m, occ["id"]))
+    assert stati == ["disponibile"] * 3 + ["superata"] * 3
+    p = proposte(amb, m, occ["id"])[0]
+    r = amb.client.get(amb.s(az, m.sede, "planning", "slot-searches", p["run_id"]), headers=m.h)
+    assert r.status_code == 200 and r.json()["kind"] == "slot"
+
+
+def test_riesame_e_conferma_concorrenti(amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch) -> None:
+    m = mondo(amb, az)
+    rid, [occ] = richiesta_pianificabile(amb, m)
+    entra(amb, m, VIGILIA)
+    p = cerca(amb, m, occurrence_id=occ["id"]).json()["proposals"][0]
+    with ThreadPoolExecutor(2) as pool:
+        f1 = pool.submit(conferma, amb, m, p)
+        f2 = pool.submit(riesamina, amb, m, VIGILIA, monkeypatch)
+        c, (stato, _) = f1.result(), f2.result()
+    assert (c.status_code, stato) == (200, "completato"), c.text
+    assert occorrenze(amb, m, rid)[0]["planning_state"] == "confermata"
+    assert amb.righe(az, "SELECT count(*) FROM visit") == [(1,)]

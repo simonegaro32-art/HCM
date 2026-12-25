@@ -36,7 +36,6 @@ def test_riesame_con_sede_inesistente_fallisce_senza_dati(ambiente: str, owner_d
         jobs.Priorita.P2,
         f"riesame:{uuid.uuid4()}:0:1",
         {"sede": "non-un-uuid"},
-        max_tentativi=1,
     )
     stato, _, _, errore = attendi(ambiente, az.id, j.job_id, {"fallito"})
-    assert stato == "fallito" and errore == "transitorio: ValueError"
+    assert stato == "fallito" and errore == "permanente: JobNonValido: sede mancante o malformata"

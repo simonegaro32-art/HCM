@@ -11,6 +11,10 @@ Tre passi, dal piu economico:
 3. pendenti, urgenti prima, al piu 200 e per `TEMPO_PENDENTI_S`: ricerca degli slot, fino a tre proposte `disponibile`
    che scadono alla finestra successiva, esito in `occurrence_review_outcome` (il database ne deriva lo stato).
 
+Un solo riesame alla volta per sede (lock consultivo); un job di una finestra passata, o la cui revisione e gia
+riesaminata nella stessa finestra, si chiude come `superato` senza lavoro: dopo un fermo del worker gli arretrati non si
+eseguono tutti. La durata sta sotto la presa del job (`TEMPO_VISITE_S`, `TEMPO_TOTALE_S`): il resto va al ciclo dopo.
+
 NON scrive mai visite, accordi, assegnazioni od occupazioni: nessuna conferma automatica. Il guasto su un gruppo di
 visite o su un'occorrenza non ferma gli altri; alla fine il job fallisce come transitorio e si ritenta, senza segnare
 la revisione come riesaminata. Esito, errori e log contengono solo conteggi e classi d'errore (L12).
@@ -25,13 +29,13 @@ import asyncio
 import os
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kombu.exceptions import OperationalError as BrokerNonRaggiungibile
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
@@ -57,11 +61,34 @@ from hcm_backend.db import async_url
 TIPO = "pianificazione.riesame"
 PARAMETRO_FINESTRA = "pending_review_minutes"
 GRUPPO_VISITE = 50
-# Sotto la durata della presa del job (`jobs.LEASE_SECONDI` = 300): il resto delle pendenti va al ciclo successivo.
-TEMPO_PENDENTI_S = 180.0
-RIPUBBLICA_OGNI_MINUTI = 10
+# Sotto la durata della presa del job (`jobs.LEASE_SECONDI` = 300): cio che resta va al ciclo successivo.
+TEMPO_VISITE_S = 90.0
+TEMPO_TOTALE_S = 240.0
+ATTESA_S = 60.0  # fra due tentativi: sede occupata da un altro riesame, database irraggiungibile
+TENTATIVI = 5
+RIPUBBLICA_OGNI = timedelta(minutes=10)
+MARGINE_BLOCCO = timedelta(days=1)  # viaggio, rientro, turni e impegni fuori dalla finestra del paziente
 _IDS = ARRAY(PGUUID(as_uuid=True))
 
+_CHIAVE = text("SELECT chiave_dedup FROM tec_job WHERE tenant_id = :t AND id = :i")
+_LOCK = text("SELECT pg_try_advisory_lock(hashtextextended(:k, 0))")
+_COPERTA = text(
+    "SELECT last_run_at FROM planning_review_request WHERE tenant_id = :t AND site_id = :s "
+    "AND reviewed_revision >= revision"
+)
+_GIA_ESAMINATE = text(
+    "SELECT e.occurrence_id FROM occurrence_review_outcome e JOIN optimization_run r ON r.tenant_id = e.tenant_id "
+    "AND r.id = e.run_id WHERE r.tenant_id = :t AND r.site_id = :s AND r.source_job_id = :j"
+)
+# le proposte del riesame precedente lasciano il posto alle nuove (al piu tre per occorrenza); quella che qualcuno
+# sta confermando ora e bloccata e si salta
+_SUPERA = text(
+    "UPDATE planning_proposal SET state = 'superata' WHERE tenant_id = :t AND id IN ("
+    "SELECT p.id FROM planning_proposal p JOIN optimization_run r ON r.tenant_id = p.tenant_id AND r.id = p.run_id "
+    "WHERE p.tenant_id = :t AND p.site_id = :s AND p.state = 'disponibile' AND r.run_kind = 'riesame' "
+    "AND EXISTS (SELECT 1 FROM proposal_change c WHERE c.tenant_id = p.tenant_id AND c.proposal_id = p.id "
+    "AND c.occurrence_id = :o) ORDER BY p.id FOR UPDATE OF p SKIP LOCKED)"
+)
 _REVISIONE = text("SELECT revision FROM planning_review_request WHERE tenant_id = :t AND site_id = :s")
 _RIESAMINATA = text(
     "UPDATE planning_review_request SET reviewed_revision = GREATEST(reviewed_revision, :rev), "
@@ -82,11 +109,12 @@ _CONFLITTI_SCADENZA = text(
     "AND state = 'aperto' AND cause_code IN ('scadenza_a_rischio', 'scadenza_superata') ORDER BY id"
 )
 _VISITE_FUTURE = text(
-    "SELECT v.id FROM visit v WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
-    "AND (CAST(:dopo AS uuid) IS NULL OR v.id > CAST(:dopo AS uuid)) AND EXISTS ("
-    "SELECT 1 FROM visit_role_assignment a JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
-    "WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
-    "AND b.planned_return > :da AND b.planned_departure < :a) ORDER BY v.id LIMIT :lim"
+    "SELECT v.id FROM visit v "
+    "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
+    "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
+    "WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
+    "GROUP BY v.id HAVING max(b.planned_return) > :da AND min(b.planned_departure) < :a "
+    "ORDER BY min(b.planned_departure), v.id"
 )
 _ESITO = text(
     "INSERT INTO occurrence_review_outcome (tenant_id, site_id, occurrence_id, run_id, result_class, reason_codes, "
@@ -102,11 +130,19 @@ _SEDI = text(
     "OR EXISTS (SELECT 1 FROM operational_conflict c WHERE c.tenant_id = s.tenant_id AND c.site_id = s.id "
     "AND c.state = 'aperto' AND c.cause_code IN ('scadenza_a_rischio', 'scadenza_superata'))) ORDER BY s.id"
 )
+_ANCORA_CONFERMATE = text(
+    "SELECT id FROM visit WHERE tenant_id = :t AND site_id = :s AND lifecycle_state = 'confermata' "
+    "AND id = ANY(:ids) ORDER BY id"
+).bindparams(bindparam("ids", type_=_IDS))
 _STATO_JOB = text("SELECT stato FROM tec_job WHERE tenant_id = :t AND id = :i")
 
 
 def _ora() -> datetime:
     return datetime.now(UTC)
+
+
+class JobNonValido(Exception):
+    """Job alterato o incoerente: non si ritenta."""
 
 
 def motore(dsn: str) -> AsyncEngine:
@@ -135,7 +171,7 @@ def accoda(dsn: str, tenant: uuid.UUID, d: DaAccodare, adesso: datetime) -> jobs
     """Un job per (sede, revisione, finestra), da chiunque arrivi la richiesta. Con il broker irraggiungibile il job
     resta salvato in coda e il tick lo ripubblica (`jobs.riconcilia`)."""
     chiave = riesame.chiave_da_istante(d.sede, d.revisione, adesso, d.minuti)
-    argomenti = (dsn, tenant, TIPO, jobs.Priorita.P2, chiave, {"sede": str(d.sede)})
+    argomenti = (dsn, tenant, TIPO, jobs.Priorita.P2, chiave, {"sede": str(d.sede)}, TENTATIVI)
     try:
         return jobs.invia(*argomenti)
     except BrokerNonRaggiungibile:
@@ -153,13 +189,18 @@ async def _sedi_da_accodare(dsn: str, tenant: uuid.UUID, adesso: datetime) -> li
         await engine.dispose()
 
 
+_ULTIMA_RIPUBBLICAZIONE: dict[uuid.UUID, datetime] = {}  # del solo processo programmatore
+
+
 def programma_azienda(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
     """Accoda i job mancanti di un'azienda, col ruolo applicativo. Restituisce quanti sono nuovi."""
     nuovi = 0
     for d in asyncio.run(_sedi_da_accodare(dsn, tenant, adesso)):
         nuovi += accoda(dsn, tenant, d, adesso).nuovo
-    if int(adesso.timestamp() // 60) % RIPUBBLICA_OGNI_MINUTI == 0:  # pubblicazioni perse, worker caduti
-        jobs.riconcilia(dsn, tenant, RIPUBBLICA_OGNI_MINUTI * 60)
+    ultima = _ULTIMA_RIPUBBLICAZIONE.get(tenant)
+    if ultima is None or adesso - ultima >= RIPUBBLICA_OGNI:  # pubblicazioni perse, worker caduti
+        jobs.riconcilia(dsn, tenant, RIPUBBLICA_OGNI.total_seconds())
+        _ULTIMA_RIPUBBLICAZIONE[tenant] = adesso
     return nuovi
 
 
@@ -203,8 +244,10 @@ class _Pendente:
 
 @dataclass
 class Conteggi:
+    superato: int = 0
     scadenze_aperte: int = 0
     visite: int = 0
+    visite_rinviate: int = 0
     non_fattibili: int = 0
     esaminate: int = 0
     rinviate: int = 0
@@ -226,17 +269,42 @@ class Riesame:
         self.engine, self.tenant, self.sede, self.job, self.orologio = engine, tenant, sede, job, orologio
         self.engine_rr = engine.execution_options(isolation_level="REPEATABLE READ")
         self.conteggi = Conteggi()
+        self.avvio = time.monotonic()
         self._risorse: dict[tuple[datetime, datetime], tuple[slot.Risorse, dict[Any, int]]] = {}
 
     async def esegui(self) -> Conteggi:
-        adesso = self.orologio()
+        # connessione dedicata: il lock di sessione cade da solo se il worker muore
+        async with self.engine.connect() as guardia:
+            chiave = f"riesame:{self.tenant}:{self.sede}"
+            preso = (await guardia.execute(_LOCK, {"k": chiave})).scalar_one()
+            await guardia.commit()
+            if not preso:
+                raise jobs.ErroreTransitorio("sede occupata da un altro riesame", ATTESA_S)
+            return await self._esegui()
+
+    async def _superato(self, conn: AsyncConnection, sit: DaAccodare, adesso: datetime) -> bool:
+        chiave = str((await conn.execute(_CHIAVE, {"t": self.tenant, "i": self.job})).scalar_one())
+        sede, _, numero = riesame.leggi_chiave(chiave)
+        if sede != self.sede:
+            raise JobNonValido("la sede non e quella del job")
+        corrente = riesame.finestra(adesso, sit.minuti)
+        if numero != corrente:  # arretrato: il tick accoda quello della finestra corrente
+            return True
+        coperta = (await conn.execute(_COPERTA, {"t": self.tenant, "s": self.sede})).scalar_one_or_none()
+        return coperta is not None and riesame.finestra(coperta, sit.minuti) == corrente
+
+    async def _esegui(self) -> Conteggi:
+        adesso, self.avvio = self.orologio(), time.monotonic()
         async with contesto.transazione_async(self.engine, self.tenant) as conn:
             sit = await situazione(conn, self.tenant, self.sede)
-        pendenti = await self._scadenze(adesso, sit.minuti)
+            if await self._superato(conn, sit, adesso):
+                self.conteggi.superato = 1
+                return self.conteggi
+        pendenti = await ambito.ripeti_su_stallo(lambda: self._scadenze(adesso, sit.minuti))
         await self._visite(adesso)
         await self._pendenti(pendenti, adesso, sit.minuti)
         if self.conteggi.errori:
-            raise jobs.ErroreTransitorio(f"riesame incompleto: {self.conteggi.errori} errori")
+            raise jobs.ErroreTransitorio(f"riesame incompleto: {self.conteggi.errori} errori", ATTESA_S)
         async with contesto.transazione_async(self.engine, self.tenant) as conn:
             await conn.execute(_RIESAMINATA, {"t": self.tenant, "s": self.sede, "rev": sit.revisione})
         return self.conteggi
@@ -290,46 +358,65 @@ class Riesame:
     # -- 2. visite confermate ------------------------------------------------------------------------
 
     async def _visite(self, adesso: datetime) -> None:
+        """Le piu vicine prima, a gruppi. Se un gruppo non riesce si passa visita per visita: un dato guasto non
+        nasconde le altre."""
         da, a = riesame.orizzonte(adesso)
-        dopo: uuid.UUID | None = None
-        while True:
-            async with contesto.transazione_async(self.engine, self.tenant) as conn:
-                ids = (await self._gruppo(conn, dopo, da, a)) or []
-            if not ids:
-                return
-            try:
-                await ambito.ripeti_su_stallo(lambda dopo=dopo: self._rivaluta(dopo, da, a))  # type: ignore[misc]
-            except Exception as exc:
-                self._guasto("visite", exc)
-            dopo = ids[-1]
-
-    async def _gruppo(
-        self, conn: AsyncConnection, dopo: uuid.UUID | None, da: datetime, a: datetime
-    ) -> Sequence[uuid.UUID]:
-        parametri_ = {"t": self.tenant, "s": self.sede, "dopo": dopo, "da": da, "a": a, "lim": GRUPPO_VISITE}
-        return (await conn.execute(_VISITE_FUTURE, parametri_)).scalars().all()
-
-    async def _rivaluta(self, dopo: uuid.UUID | None, da: datetime, a: datetime) -> None:
         async with contesto.transazione_async(self.engine, self.tenant) as conn:
-            ids = await self._gruppo(conn, dopo, da, a)
-            esito, _ = await rivalutazione.applica(
-                conn, self.tenant, self.sede, ids, "riesame", self.job, None
-            )
-        self.conteggi.visite += len(ids)
-        self.conteggi.non_fattibili += len(esito.impattate)
+            righe = await conn.execute(_VISITE_FUTURE, {"t": self.tenant, "s": self.sede, "da": da, "a": a})
+            ids = list(righe.scalars())
+        for i in range(0, len(ids), GRUPPO_VISITE):
+            if time.monotonic() - self.avvio > TEMPO_VISITE_S:
+                self.conteggi.visite_rinviate = len(ids) - i
+                return
+            gruppo = ids[i : i + GRUPPO_VISITE]
+            try:
+                await self._rivaluta(gruppo)
+            except Exception as exc:
+                if len(gruppo) == 1:
+                    self._guasto("visite", exc)
+                    continue
+                for v in gruppo:
+                    try:
+                        await self._rivaluta([v])
+                    except Exception as singolo:
+                        self._guasto("visite", singolo)
+
+    async def _rivaluta(self, gruppo: list[uuid.UUID]) -> None:
+        async def tentativo() -> tuple[int, int]:
+            async with contesto.transazione_async(self.engine, self.tenant) as conn:
+                righe = await conn.execute(
+                    _ANCORA_CONFERMATE, {"t": self.tenant, "s": self.sede, "ids": gruppo}
+                )
+                ids = list(righe.scalars())
+                esito, _ = await rivalutazione.applica(
+                    conn, self.tenant, self.sede, ids, "riesame", self.job, None
+                )
+            return len(ids), len(esito.impattate)
+
+        visite, impattate = await ambito.ripeti_su_stallo(tentativo)
+        self.conteggi.visite += visite
+        self.conteggi.non_fattibili += impattate
 
     # -- 3. pendenti ---------------------------------------------------------------------------------
 
     async def _pendenti(self, pendenti: list[_Pendente], adesso: datetime, minuti: int) -> None:
         _, limite = riesame.orizzonte(adesso)
+        async with contesto.transazione_async(self.engine, self.tenant) as conn:  # di un tentativo precedente
+            fatte = set(
+                (
+                    await conn.execute(_GIA_ESAMINATE, {"t": self.tenant, "s": self.sede, "j": self.job})
+                ).scalars()
+            )
         per_id = {
             p.ordine.occorrenza: p
             for p in pendenti
-            if p.fine_finestra > adesso and p.inizio_finestra < limite  # le altre: solo la scadenza
+            if p.fine_finestra > adesso
+            and p.inizio_finestra < limite  # le altre: solo la scadenza
+            and p.ordine.occorrenza not in fatte
         }
         scadenza_proposte = riesame.fine_finestra(riesame.finestra(adesso, minuti), minuti)
         elenco = riesame.da_esaminare(p.ordine for p in per_id.values())
-        fine = time.monotonic() + TEMPO_PENDENTI_S
+        fine = self.avvio + TEMPO_TOTALE_S
         for n, p in enumerate(elenco):
             if time.monotonic() + slot.TETTO_SECONDI > fine:
                 self.conteggi.rinviate = len(elenco) - n
@@ -346,7 +433,10 @@ class Riesame:
             dati = (await caricamento.carica_occorrenze(conn, t, s, [o])).get(o)
             if dati is None or not self._aperta(dati):
                 return  # confermata nel frattempo
-            chiave = (dati.occorrenza.inizio_finestra, dati.occorrenza.fine_finestra)
+            chiave = (
+                dati.occorrenza.inizio_finestra - MARGINE_BLOCCO,
+                dati.occorrenza.fine_finestra + MARGINE_BLOCCO,
+            )
             if chiave not in self._risorse:
                 risorse = await caricamento.carica_risorse(conn, t, s, *chiave)
                 self._risorse[chiave] = (
@@ -355,6 +445,8 @@ class Riesame:
                 )
         risorse, contatori = self._risorse[chiave]
         e = await asyncio.to_thread(slot.cerca, dati.occorrenza, risorse, adesso, time.monotonic)
+        if not e.slot and e.esaminati == 0 and e.classe == "SEARCH_EXHAUSTED_SUBDOMAIN":
+            return  # nessun orario ancora possibile nella finestra: resta la scadenza, non un esito senza motivo
         scelti = e.slot[: riesame.PROPOSTE_PER_OCCORRENZA]
         corsa = pianificazione.Corsa(
             tenant=t,
@@ -373,10 +465,20 @@ class Riesame:
         risultato = pianificazione.Risultato(
             e.classe, [(dati, x) for x in scelti], [x.costo for x in scelti], dict(e.scarti), [], [], "slot"
         )
+        proposte = await ambito.ripeti_su_stallo(lambda: self._registra(corsa, risultato, p, adesso))
+        if proposte is not None:
+            self.conteggi.esaminate += 1
+            self.conteggi.proposte += proposte
+
+    async def _registra(
+        self, corsa: pianificazione.Corsa, risultato: pianificazione.Risultato, p: _Pendente, adesso: datetime
+    ) -> int | None:
+        t, s, o = self.tenant, self.sede, p.ordine.occorrenza
         async with contesto.transazione_async(self.engine, t) as conn:
             ora = (await caricamento.carica_occorrenze(conn, t, s, [o])).get(o)
             if ora is None or not self._aperta(ora):
-                return
+                return None
+            await conn.execute(_SUPERA, {"t": t, "s": s, "o": o})
             run, proposte = await pianificazione.registra_corsa(conn, corsa, risultato)
             await conn.execute(
                 _ESITO,
@@ -385,14 +487,15 @@ class Riesame:
                     "s": s,
                     "o": o,
                     "run": run,
-                    "cls": e.classe,
+                    "cls": risultato.classe,
                     # con almeno uno slot gli scarti degli altri orari non sono motivi di attesa
-                    "motivi": [] if scelti else sorted(set(e.scarti) & set(fattibilita_corrente.MOTIVI)),
+                    "motivi": []
+                    if proposte
+                    else sorted(set(risultato.codici) & set(fattibilita_corrente.MOTIVI)),
                     "scad": scadenze.stato(p.scadenza, adesso),
                 },
             )
-        self.conteggi.esaminate += 1
-        self.conteggi.proposte += len(proposte)
+        return len(proposte)
 
     @staticmethod
     def _aperta(d: caricamento.DatiOccorrenza) -> bool:
@@ -409,13 +512,17 @@ async def _esegui(dsn: str, sede: uuid.UUID, lavoro: jobs.Lavoro) -> Conteggi:
 
 @jobs.registra(TIPO)
 def handler(par: dict[str, Any]) -> dict[str, Any]:
-    """Esegue il riesame. La sede dei parametri non basta a scrivere altrove: RLS sull'azienda del job e, nel database,
-    il trigger che lega la corsa alla sede della chiave del job."""
+    """Esegue il riesame. La sede dei parametri deve essere quella della chiave del job; l'azienda e quella della presa
+    (RLS) e il database lega ogni corsa alla sede della chiave."""
     lavoro = jobs.lavoro_corrente()
     try:
-        conteggi = asyncio.run(_esegui(jobs.dsn_worker(), uuid.UUID(str(par["sede"])), lavoro))
-    except jobs.ErroreTransitorio:
+        sede = uuid.UUID(str(par["sede"]))
+    except (KeyError, ValueError):
+        raise JobNonValido("sede mancante o malformata") from None
+    try:
+        conteggi = asyncio.run(_esegui(jobs.dsn_worker(), sede, lavoro))
+    except (jobs.ErroreTransitorio, JobNonValido):
         raise
     except Exception as exc:  # il testo dell'errore non arriva in `tec_job` (L12)
-        raise jobs.ErroreTransitorio(exc.__class__.__name__) from None
+        raise jobs.ErroreTransitorio(exc.__class__.__name__, ATTESA_S) from None
     return dict(vars(conteggi))
