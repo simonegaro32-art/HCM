@@ -1,0 +1,294 @@
+"""Dati INVENTATI della demo locale (L13, D33).
+
+Gira nel container dell'API: python - < infrastructure/demo/semina.py
+
+Passa solo dalle rotte pubbliche dell'API, come farebbe una persona dall'hub: nessuna scrittura diretta nel
+database, quindi valgono permessi, controlli e storico veri. Nomi, telefoni e indirizzi non appartengono a
+nessuno; i telefoni usano un prefisso non assegnato. Ambiente: HCM_DEMO_PASSWORD (uguale per tutti) e
+HCM_DEMO_TOTP (segreto del gestore, base32).
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from hcm_backend import totp
+
+BASE = os.environ.get("HCM_DEMO_API", "http://127.0.0.1:8000") + "/api/v1"
+PASSWORD = os.environ["HCM_DEMO_PASSWORD"]
+SEGRETO = os.environ["HCM_DEMO_TOTP"]
+FUSO = ZoneInfo("Europe/Rome")
+AZIENDA = "demo"
+
+
+class Errore(Exception):
+    def __init__(self, stato: int, testo: str) -> None:
+        super().__init__(f"HTTP {stato}: {testo[:300]}")
+        self.stato = stato
+
+
+def chiama(
+    metodo: str, via: str, corpo: Any = None, *, ticket: str | None = None, **intestazioni: str
+) -> Any:
+    h = {"Content-Type": "application/json", **{k.replace("_", "-"): v for k, v in intestazioni.items()}}
+    if ticket:
+        h["Authorization"] = f"Bearer {ticket}"
+    dati = None if corpo is None else json.dumps(corpo).encode()
+    r = urllib.request.Request(BASE + via, data=dati, method=metodo, headers=h)  # noqa: S310
+    try:
+        with urllib.request.urlopen(r, timeout=30) as risposta:  # noqa: S310
+            testo = risposta.read()
+            return json.loads(testo) if testo else None
+    except urllib.error.HTTPError as exc:
+        raise Errore(exc.code, exc.read().decode(errors="replace")) from None
+
+
+def accedi(username: str, temporanea: str) -> str:
+    """Primo accesso: la password temporanea si cambia subito con quella della demo."""
+    e = chiama("POST", "/auth/login", {"company_code": AZIENDA, "username": username, "password": temporanea})
+    if e["status"] == "password_change_required":
+        cambio = {"challenge": e["challenge"], "new_password": PASSWORD}
+        e = chiama("POST", "/auth/password/initial-change", cambio)
+    if e["status"] != "authenticated":
+        raise SystemExit(f"accesso di {username} non riuscito: {e['status']}")
+    return str(e["ticket"])
+
+
+def codice_gestore() -> str:
+    return totp.codice(base64.b32decode(SEGRETO + "=" * (-len(SEGRETO) % 8)), datetime.now(UTC))
+
+
+def attiva_azienda() -> dict[str, Any]:
+    sfida = chiama("POST", "/platform/auth/login", {"username": "gestore", "password": PASSWORD})
+    verifica = {"challenge": sfida["challenge"], "code": codice_gestore()}
+    sessione = chiama("POST", "/platform/auth/totp/verify", verifica)
+    return dict(
+        chiama(
+            "POST",
+            "/platform/tenants",
+            {
+                "code": AZIENDA,
+                "name": "Assistenza Demo",
+                "first_site": {"code": "ROMA", "name": "Roma Centro", "timezone": "Europe/Rome"},
+                "first_director": {"username": "direzione", "display_name": "Diana Direzione"},
+            },
+            ticket=sessione["ticket"],
+        )
+    )
+
+
+def main() -> None:
+    adesso = datetime.now(FUSO)
+    oggi = adesso.date()
+    azienda = attiva_azienda()
+    t, s = f"/tenants/{azienda['id']}", f"/tenants/{azienda['id']}/sites/{azienda['first_site']['id']}"
+    sede = azienda["first_site"]["id"]
+    d = accedi("direzione", azienda["first_director"]["temporary_password"])
+
+    def fai(metodo: str, via: str, corpo: Any = None, **h: str) -> Any:
+        return chiama(metodo, via, corpo, ticket=d, **h)
+
+    ostia = fai("POST", f"{t}/sites", {"code": "OSTIA", "name": "Ostia", "timezone": "Europe/Rome"})
+    for username, nome in (("laura.conti", "Laura Conti"), ("marco.riva", "Marco Riva")):
+        corpo = {"username": username, "display_name": nome, "role_code": "amministrativo"}
+        a = fai("POST", f"{t}/accounts", {**corpo, "site_ids": [sede, ostia["id"]]})
+        accedi(username, a["password_temporanea"])
+    fai("POST", "/me/context", {"site_id": sede})
+    det = fai("GET", s)
+    parte = {k: det[k] for k in ("name", "timezone", "address")}
+    parte.update(
+        address="Via Inventata 1, Roma", coordinates={"x": 12.4964, "y": 41.9028, "quality": "manuale"}
+    )
+    fai("PATCH", s, parte, If_Match=f'"{det["version"]}"')
+
+    q = {
+        c: fai("POST", f"{t}/qualifications", {"code": c, "label": n})["id"]
+        for c, n in (("INF", "Infermiere"), ("OSS", "Operatore sociosanitario"), ("FIS", "Fisioterapista"))
+    }
+    borse = {
+        c: fai("POST", f"{t}/equipment-types", {"code": c, "label": n})["id"]
+        for c, n in (("BORSA", "Borsa medicazioni"), ("SOLLEVA", "Sollevatore portatile"))
+    }
+    servizi = {}
+    for codice, nome, minuti, ruoli, dotazioni in (
+        ("MED", "Medicazione", 30, {"INF": 1}, ["BORSA"]),
+        ("IGI", "Igiene personale", 45, {"OSS": 1}, []),
+        ("FIS", "Fisioterapia", 45, {"FIS": 1}, []),
+        ("MOB", "Mobilizzazione a due", 30, {"OSS": 2}, ["SOLLEVA"]),
+    ):
+        revisione = {
+            "duration_s": minuti * 60,
+            "roles": [{"qualification_id": q[k], "count": n} for k, n in ruoli.items()],
+            "equipment": [{"equipment_type_id": borse[x]} for x in dotazioni],
+        }
+        servizi[codice] = fai("POST", f"{t}/services", {"code": codice, "name": nome, "revision": revisione})[
+            "id"
+        ]
+    fai("PUT", f"{s}/checklists/standard", {"equipment_type_ids": [borse["BORSA"]]})
+
+    operatori = {}
+    for codice, nome, cognome, qualifiche, dotazioni, guida in (
+        ("OP1", "Anna", "Neri", ["INF"], ["BORSA"], True),
+        ("OP2", "Bruno", "Gialli", ["OSS"], ["SOLLEVA"], True),
+        ("OP3", "Carla", "Viola", ["OSS"], ["SOLLEVA"], True),
+        ("OP4", "Dario", "Bianco", ["FIS"], [], True),
+        ("OP5", "Elena", "Azzurri", ["INF", "OSS"], ["BORSA"], True),
+        ("OP6", "Fabio", "Celeste", ["OSS"], [], False),
+    ):
+        corpo = {"code": codice, "first_name": nome, "last_name": cognome, "driving_eligible": guida}
+        o = fai("POST", f"{s}/operators", corpo)["operator"]
+        via = f"{s}/operators/{o['id']}"
+        ids = {"qualification_ids": [q[x] for x in qualifiche]}
+        o = fai("PUT", f"{via}/qualifications", ids, If_Match=f'"{o["version"]}"')
+        if dotazioni:
+            versione = fai("GET", via)["version"]
+            ids = {"equipment_type_ids": [borse[x] for x in dotazioni]}
+            fai("PUT", f"{via}/equipment", ids, If_Match=f'"{versione}"')
+        operatori[codice] = o["id"]
+
+    veicoli = {
+        c: fai("POST", f"{s}/vehicles", {"code": c, "plate": p})["id"]
+        for c, p in (("PANDA-1", "ZZ001ZZ"), ("PANDA-2", "ZZ002ZZ"), ("DOBLO-1", "ZZ003ZZ"))
+    }
+
+    # Turni di 14 giorni, domenica esclusa. Oggi il turno e lungo e c'e sempre: la home non e vuota.
+    for n in range(15):
+        g = oggi + timedelta(days=n)
+        if g.isoweekday() == 7 and n:
+            continue
+        for i, op in enumerate(operatori.values()):
+            inizio, fine = (
+                ("07:00", "21:00") if n == 0 else (("08:00", "15:00") if i % 2 else ("10:00", "18:00"))
+            )
+            segmenti = [{"kind": "lavoro", "start": inizio, "end": fine}]
+            fai(
+                "POST",
+                f"{s}/shifts",
+                {"operator_id": op, "service_date": g.isoformat(), "segments": segmenti},
+            )
+
+    pazienti = {}
+    for cognome, nome, via_, civico, x, y in (
+        ("Bianchi", "Rosa", "Via del Girasole", "12", 12.5110, 41.9100),
+        ("Verdi", "Ugo", "Via della Betulla", "3", 12.4820, 41.8950),
+        ("Marini", "Teresa", "Piazza del Mirto", "7", 12.5230, 41.8890),
+        ("Fontana", "Piero", "Via del Cedro", "45", 12.4700, 41.9150),
+        ("Rinaldi", "Lucia", "Viale dell'Acero", "21", 12.5350, 41.9050),
+        ("Greco", "Aldo", "Via del Timo", "9", 12.4600, 41.8850),
+        ("Sartori", "Nadia", "Via della Ginestra", "30", 12.5050, 41.8800),
+        ("Costa", "Emilio", "Via del Larice", "18", 12.4900, 41.9250),
+    ):
+        domicilio = {
+            "street": via_, "civic": civico, "city": "Roma", "coordinates": {"east": x, "north": y},
+            "geocode_quality": "manuale", "access_notes": "Suonare al citofono (dato inventato)",
+        }  # fmt: skip
+        telefono = f"0000{100000 + len(pazienti)}"
+        corpo = {"first_name": nome, "last_name": cognome, "phone": telefono, "address": domicilio}
+        pazienti[cognome] = fai("POST", f"{s}/patients", corpo)["id"]
+
+    def feriale(da: int) -> date:
+        """Il primo giorno non festivo della settimana, almeno `da` giorni dopo oggi."""
+        g = oggi + timedelta(days=da)
+        return g + timedelta(days=1) if g.isoweekday() == 7 else g
+
+    def richiesta(
+        paziente: str, servizio: str, quando: date, da: str, a: str, *, urgente: bool = False,
+        ricorrenza: dict[str, Any] | None = None, invia: bool = True,
+    ) -> str:  # fmt: skip
+        riga: dict[str, Any] = {
+            "service_id": servizi[servizio],
+            "window": {"start": da, "end": a, "mode": "inizio"},
+        }
+        riga.update({"recurrence": ricorrenza} if ricorrenza else {"requested_date": quando.isoformat()})
+        corpo = {
+            "patient_id": pazienti[paziente],
+            "priority": "urgente" if urgente else "ordinaria",
+            "lines": [riga],
+        }
+        r = fai("POST", f"{s}/requests", corpo, Idempotency_Key=str(uuid.uuid4()))
+        if invia:
+            fai("PATCH", f"{s}/requests/{r['id']}", {"state": "da_pianificare"}, If_Match=f'"{r["version"]}"')
+        return str(r["id"])
+
+    def pianifica(rid: str) -> bool:
+        """Cerca gli slot e conferma il primo, con l'accordo (inventato) del paziente."""
+        occ = fai("GET", f"{s}/requests/{rid}/occurrences")["items"][0]["id"]
+        proposte = fai("POST", f"{s}/planning/slot-searches", {"occurrence_id": occ})["proposals"]
+        if not proposte:
+            return False
+        p = proposte[0]
+        verifica = {"occurrence_id": occ, "channel": "telefono", "outcome": "accettato"}
+        verifica["declared_at"] = datetime.now(UTC).isoformat()
+        corpo = {"selected_occurrence_ids": [occ], "patient_verifications": [verifica]}
+        via = f"{s}/planning/proposals/{p['id']}/confirm"
+        fai("POST", via, corpo, If_Match=f'"{p["digest"]}"', Idempotency_Key=str(uuid.uuid4()))
+        return True
+
+    confermate = 0
+    ora = adesso.hour + 2  # le visite di oggi stanno nel futuro; di sera non ce ne sono
+    if ora <= 17:
+        for i, (paziente, servizio) in enumerate((("Bianchi", "MED"), ("Verdi", "IGI"), ("Marini", "FIS"))):
+            confermate += pianifica(
+                richiesta(paziente, servizio, oggi, f"{ora + min(i, 1)}:00".zfill(5), "20:00")
+            )
+    prossimi = [feriale(1), feriale(2), feriale(3), feriale(5)]
+    for paziente, servizio, quando, da, a in (
+        ("Fontana", "MED", prossimi[0], "09:00", "13:00"),
+        ("Rinaldi", "IGI", prossimi[0], "10:00", "14:00"),
+        ("Greco", "MOB", prossimi[0], "11:00", "15:00"),
+        ("Sartori", "FIS", prossimi[1], "11:00", "16:00"),
+        ("Costa", "MED", prossimi[1], "10:00", "15:00"),
+        ("Bianchi", "IGI", prossimi[2], "10:00", "14:00"),
+        ("Verdi", "MED", prossimi[3], "10:00", "15:00"),
+    ):
+        confermate += pianifica(richiesta(paziente, servizio, quando, da, a))
+
+    # Lasciate da fare per la prova guidata: una ordinaria (UA-01), una ricorrente oltre i turni (UA-02), una
+    # urgente e una bozza non ancora inviata.
+    richiesta("Greco", "MED", feriale(2), "10:00", "14:00")
+    lunga = {"weekdays": [1, 3, 5], "start_date": (oggi + timedelta(days=1)).isoformat()}
+    lunga["end_date"] = (oggi + timedelta(days=28)).isoformat()
+    richiesta("Sartori", "IGI", oggi, "10:00", "14:00", ricorrenza=lunga)
+    richiesta("Costa", "MOB", feriale(1), "10:00", "15:00", urgente=True)
+    richiesta("Rinaldi", "FIS", feriale(3), "10:00", "14:00", invia=False)
+
+    # Un guasto dopo le conferme: apre un conflitto operativo da sistemare durante la prova.
+    visite = fai("GET", f"{s}/visits?from={prossimi[0]}&to={prossimi[0]}&limit=100")["items"]
+    if visite:
+        mezzo = visite[0]["vehicle"]["id"]
+        inizio = datetime.fromisoformat(visite[0]["agreed_start"].replace("Z", "+00:00")) - timedelta(hours=2)
+        fermo = {
+            "reason_code": "guasto",
+            "starts_at": max(inizio, datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+        }
+        fermo["ends_at"] = (inizio + timedelta(hours=10)).isoformat()
+        fai("POST", f"{s}/vehicles/{mezzo}/unavailability", fermo)
+
+    o = fai("GET", f"{t}/onboarding")
+    o = fai("POST", f"{t}/onboarding/parameters/confirm", If_Match=f'"{o["version"]}"')
+    fai("POST", f"{t}/onboarding/complete", If_Match=f'"{o["version"]}"')
+    aperti = fai("GET", f"{s}/planning/conflicts?state=aperto")["open_count"]
+    print(
+        f"Creati {len(operatori)} operatori, {len(veicoli)} veicoli, {len(pazienti)} pazienti, "
+        f"{confermate} visite, {aperti} conflitti."
+    )
+
+
+if __name__ == "__main__":
+    inizio = time.monotonic()
+    try:
+        main()
+    except Errore as exc:
+        print(f"Errore nella creazione dei dati: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
+    print(f"Dati creati in {time.monotonic() - inizio:.0f} secondi.")

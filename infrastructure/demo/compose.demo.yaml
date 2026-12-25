@@ -1,0 +1,38 @@
+# Demo locale dell'hub (prova guidata L13, D33): si aggiunge a ../compose/compose.yaml, mai da sola e mai fuori dal
+# computer di chi la prova. Dati SINTETICI, password generate all'avvio da scripts/demo.sh.
+# - hub: la build dell'hub servita da `vite preview`, che inoltra /api all'API: stessa origine, solo su 127.0.0.1;
+# - area del gestore piattaforma (UA-12): ammessa solo in locale e CI (DEC-60). Per questo qui, e solo qui, l'API riceve
+#   il DSN di hcm_platform e PostgreSQL usa un pg_hba.conf con una riga in piu.
+services:
+  db:
+    volumes:
+      - ../demo/pg_hba.conf:/etc/hcm/pg_hba.conf:ro
+
+  api:
+    environment:
+      HCM_DATABASE_URL_PIATTAFORMA: postgresql://hcm_platform:${HCM_DB_PLATFORM_PASSWORD:?imposta HCM_DB_PLATFORM_PASSWORD nel file env}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
+
+      # Origini ammesse per le richieste web con i cookie (CSRF, livello 1): senza questa riga ogni accesso dall'hub e 403.
+      HCM_WS_ORIGINI: http://localhost:${HCM_HUB_PORT:-8090}
+
+  hub:
+    build:
+      context: ../..
+      dockerfile: infrastructure/demo/hub.Dockerfile
+    image: hcm-hub-demo:${HCM_IMAGE_TAG:-dev}
+    environment:
+      HCM_API_INTERNA: http://api:8000
+    ports:
+      - "127.0.0.1:${HCM_HUB_PORT:-8090}:8090"
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    networks: [interna]
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 64

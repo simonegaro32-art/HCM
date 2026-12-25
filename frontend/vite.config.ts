@@ -6,9 +6,13 @@ import { defineConfig } from "vite";
 
 const tipi = fileURLToPath(new URL("../packages/api-types/schema.d.ts", import.meta.url));
 
+// Solo per la demo locale e le prove contro il server vero: `vite preview` inoltra /api, cosi hub e API hanno la stessa origine.
+const apiInterna = process.env["HCM_API_INTERNA"];
+
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { "@hcm/api-types": tipi } },
+  ...(apiInterna ? { preview: { proxy: { "/api": { target: apiInterna, changeOrigin: false } } } } : {}),
   build: { sourcemap: false, target: "es2022" },
   test: {
     projects: [

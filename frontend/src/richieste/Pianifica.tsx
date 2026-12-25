@@ -328,6 +328,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
           proposta={scelta}
           etichetta={(id, c) => etichettaOcc(id, c)}
           nomiOperatori={nomi.operatori}
+          nomiVeicoli={nomi.veicoli}
           suAggiornata={aggiornaInLista}
           suConfermata={(e) => suConfermata(e)}
           suGiaConfermata={suGiaConfermata}
