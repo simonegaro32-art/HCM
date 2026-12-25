@@ -139,6 +139,7 @@ test("tastiera: Tab raggiunge i controlli principali e il focus e visibile", asy
   await api.pronto;
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Personalizza i riquadri" })).toBeVisible(); // la pagina iniziale si carica dopo la testata
 
   const nomi: string[] = [];
   const contorni: string[] = [];

@@ -17,6 +17,9 @@ Le prove di ogni CA sono nella tabella del DoR §11.0. In più:
 | Test unitari dell'hub, dopo tutte le correzioni | 453 PASS |
 | Playwright con API simulata (anche le pagine nuove da tastiera) | 22 PASS |
 | Playwright contro API e PostgreSQL veri (UA-01, UA-02, UA-05, UA-12, pagina iniziale, viste e storico) | 6 PASS, ripetute su due demo nuove |
+| Job `hub-reale` su GitHub (PR #153): stesse 6 prove su macchina pulita | PASS |
+| Passi della [guida L13](../L13_Guida_Prova_Hub.md) nell'ordine scritto (conflitto con rimedio, account: creazione, primo accesso, delega, sospensione, riattivazione), script usa e getta contro il server vero | PASS; verifica in due passaggi non provata |
+| Immagini Docker e pacchetti Python della demo disponibili per Mac con chip Apple (arm64) | PASS sull'elenco delle piattaforme; avvio su un Mac vero NOT_RUN |
 
 Difetti trovati solo grazie al server vero, corretti: nessun compose dichiarava l'indirizzo dell'hub fra le origini ammesse
 (ogni accesso dal browser sarebbe stato rifiutato con 403); l'anteprima della conferma mostrava un pezzo di identificativo
@@ -32,6 +35,9 @@ risposta persa; gli altri sette no.
 
 Checklist `hcm-design` §7: nessun elemento vietato, solo token, tastiera e focus provati nelle pagine nuove, stati vuoto,
 caricamento ed errore presenti. Contrasto AA misurato con uno strumento: NOT_RUN. Audit WCAG: NOT_RUN (UX-TBD-12).
+
+La prima CI ha trovato la prova da tastiera instabile: partiva prima che la pagina iniziale fosse caricata. Ora aspetta il pulsante
+della pagina, stessi controlli (8 ripetizioni PASS).
 
 Residui:
 - mappa nella pagina iniziale: M08; conservazione effettiva dei pazienti: M11, quando TBD-13 fissa una durata (DEC-118);

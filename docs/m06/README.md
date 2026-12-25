@@ -28,7 +28,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | 2 | W-HUB-033 Origine amministrativa | IMPLEMENTED (backend) | PASS (ci-ok PR #140) |
 | 2 | W-HUB-025 Avviso duplicati e Idempotency-Key | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140) |
 | 2 | W-HUB-026 Disponibilità paziente | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); verifica col paziente nell'ondata 3 |
-| 3 | W-HUB-006, W-HUB-028, W-HUB-027, W-LIF-002, W-HUB-011, W-VIS-003, W-LIF-001 | IMPLEMENTED (PR #143, #144, #145 backend; PR3 hub; DEC-94…99) | PASS backend (ci-ok PR #145); hub in attesa di ci-ok; alert di VIS-003 all'ondata 4, «completare» di LIF-001 in M08 |
+| 3 | W-HUB-006, W-HUB-028, W-HUB-027, W-LIF-002, W-HUB-011, W-VIS-003, W-LIF-001 | IMPLEMENTED (PR #143, #144, #145 backend; PR #146 hub; DEC-94…99) | PASS (ci-ok PR #145 e #146); alert di VIS-003 all'ondata 4, «completare» di LIF-001 in M08 |
 | 4 | W-VIS-001, W-VIS-002, W-LIF-003, W-LIF-004, W-LIF-005 (record dell'ondata: [W-VIS-001.md](pacchetti/W-VIS-001.md)) | IMPLEMENTED (PR #148, #149 backend; PR #150 riesame e hub; DEC-100…104) | PASS (ci-ok PR #150) |
 | 5 | W-HUB-009 Modifica assistita (record dell'ondata: [W-HUB-009.md](pacchetti/W-HUB-009.md)) | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #151) |
 | 5 | W-HUB-003 Effetti prima della conferma | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #151) |
