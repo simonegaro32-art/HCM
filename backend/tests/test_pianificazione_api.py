@@ -1091,3 +1091,18 @@ def test_retry_legittimo_riceve_la_replica_anche_se_la_finestra_nel_frattempo_e_
     # controllo negativo: con un'altra chiave la finestra si applica
     nuovo = conferma(amb, m, p, verifiche=ver)
     assert nuovo.status_code == 422 and nuovo.json()["code"] == "verifica_paziente_fuori_finestra"
+
+
+def test_il_viaggio_fuori_dalla_finestra_usa_turno_e_impegni_veri(amb: Amb, az: Azienda) -> None:
+    """Il blocco comincia prima della finestra del paziente: il turno la copre (slot trovato) e un fermo che finisce
+    proprio all'inizio della finestra occupa il mezzo durante il viaggio (nessuno slot)."""
+    m = mondo(amb, az)
+    stretta = riga(m.svc, window={"start": "09:00", "end": "09:15", "mode": "inizio"})
+    _, [occ] = richiesta_pianificabile(amb, m, stretta)
+    r = cerca(amb, m, occurrence_id=occ["id"]).json()
+    assert r["result_class"] == "FEASIBLE" and r["proposals"], r
+    assert r["proposals"][0]["changes"][0]["planned_departure"] < occ["window_start"]
+    fermo_veicolo(amb.owner, az, m.veicolo, m.d, f"{GIORNO} 08:00+02", f"{GIORNO} 09:00+02")
+    r = cerca(amb, m, occurrence_id=occ["id"]).json()
+    assert (r["result_class"], r["proposals"]) == ("SEARCH_EXHAUSTED_SUBDOMAIN", [])
+    assert "veicolo_indisponibile" in r["diagnostic_codes"]

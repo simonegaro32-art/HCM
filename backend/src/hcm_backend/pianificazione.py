@@ -495,7 +495,8 @@ class ServizioPianificazione:
                 ):
                     raise OccorrenzaNonPianificabile(M_NON_PIANIFICABILE, d.occorrenza.id, {s}, CH_SLOT)
             richiesta = elenco[0].richiesta
-            inizio = min(d.occorrenza.inizio_finestra for d in elenco)
+            # un giorno prima: il blocco (viaggio, margini) comincia fuori dalla finestra, come turni e impegni
+            inizio = min(d.occorrenza.inizio_finestra for d in elenco) - timedelta(days=1)
             fine = max(d.occorrenza.fine_finestra for d in elenco) + timedelta(
                 days=slot.GIORNI_ALTERNATIVI + 1
             )

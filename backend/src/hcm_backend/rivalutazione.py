@@ -245,7 +245,8 @@ async def risorse_proponibili(
     esclusi: Collection[uuid.UUID] = (),
 ) -> Risorse:
     """Risorse che si possono PROPORRE in `[da, a)` (ricerca, riesame, rimedi): senza operatori sospesi o esclusi, e con
-    i turni limitati alla sede effettiva (chi e trasferito altrove non e disponibile)."""
+    i turni limitati alla sede effettiva (chi e trasferito altrove non e disponibile). `[da, a)` deve comprendere i
+    BLOCCHI (viaggio e rientro), non solo la finestra del paziente: fuori di li i turni si considerano assenti."""
     ids = [o.id for o in risorse.operatori]
     sospesi = await sospesi_fra(conn, tenant, ids)
     effettivi = await sedi_effettive(conn, tenant, risorse.sede.id, ids, da, a)
