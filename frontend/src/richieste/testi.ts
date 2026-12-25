@@ -2,9 +2,11 @@
 // e senza riportare nome, telefono o indirizzo del paziente (UI-PR-05).
 import type { Problema } from "../operatori/api";
 
-export const STATI: { valore: "bozza" | "da_pianificare"; testo: string }[] = [
+export const STATI: { valore: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata"; testo: string }[] = [
   { valore: "bozza", testo: "Bozza" },
   { valore: "da_pianificare", testo: "Da pianificare" },
+  { valore: "parzialmente_pianificata", testo: "Pianificata in parte" },
+  { valore: "pianificata", testo: "Pianificata" },
 ];
 export const PRIORITA: { valore: "ordinaria" | "urgente"; testo: string }[] = [
   { valore: "ordinaria", testo: "Ordinaria" },

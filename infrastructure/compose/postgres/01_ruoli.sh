@@ -6,11 +6,11 @@
 # - hcm_maintenance: ruolo di gruppo NOLOGIN (W-ARC-005, alternativa A) per relay e riconciliazione su tutte le
 #   aziende: NOBYPASSRLS, nessun DDL, legge solo l'elenco degli id azienda e imposta il contesto di ciascuna
 #   (privilegi minimi concessi dalla migrazione 0006). Il login hcm_maint nasce solo se la password
-#   HCM_DB_MAINT_PASSWORD è nell'ambiente (il cablaggio in compose/env è da fare, vedi docs/m03/README.md);
+#   HCM_DB_MAINT_PASSWORD è nell'ambiente (la usa il servizio compose `programmatore`, W-LIF-004);
 # - hcm_retention (W-SEC-008, DEC-48): ruolo di LOGIN della conservazione, l'unico che i trigger di immutabilità
 #   ammettono per cancellare o anonimizzare (current_user = 'hcm_retention'). NOBYPASSRLS, nessun DDL; privilegi
 #   minimi concessi dalla migrazione 0021. Il ruolo nasce sempre (la migrazione lo richiede); la password solo
-#   se HCM_DB_RETENTION_PASSWORD è nell'ambiente, altrimenti non può collegarsi (come hcm_maint, non ancora
+#   se HCM_DB_RETENTION_PASSWORD è nell'ambiente, altrimenti non può collegarsi (non ancora
 #   cablato in compose né in pg_hba.conf: il job di conservazione non ha ancora un processo dedicato);
 # - hcm_platform (W-CFG-001, DEC-55): ruolo di LOGIN del gestore piattaforma. NOBYPASSRLS, nessun DDL, non proprietario,
 #   non membro di altri ruoli; privilegi minimi concessi dalla migrazione 0025. Il ruolo nasce sempre (la migrazione lo

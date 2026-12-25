@@ -166,6 +166,10 @@ _RISOLVI = text(
     "UPDATE operational_conflict SET state = 'risolto', resolution_code = :codice "
     "WHERE tenant_id = :t AND site_id = :s AND id = :i AND state = 'aperto'"
 )
+_SCADENZE_APERTE = text(
+    "SELECT id FROM operational_conflict WHERE tenant_id = :t AND site_id = :s AND state = 'aperto' "
+    "AND occurrence_id = ANY(:ids) AND cause_code IN ('scadenza_a_rischio', 'scadenza_superata')"
+).bindparams(bindparam("ids", type_=_IDS))
 _RIESAME = text(
     "INSERT INTO planning_review_request (tenant_id, site_id, last_reasons) VALUES (:t, :s, CAST(:motivi AS text[])) "
     "ON CONFLICT (tenant_id, site_id) DO UPDATE SET revision = planning_review_request.revision + 1, "
@@ -462,6 +466,16 @@ async def risolvi_conflitti(
         fatto = await conn.execute(_RISOLVI, {"t": tenant, "s": sede, "i": i, "codice": codice})
         if fatto.rowcount:
             await annuncia_conflitto(conn, tenant, sede, i, {"stato": "risolto", "codice": codice})
+
+
+async def chiudi_scadenze(
+    conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, occorrenze: Sequence[uuid.UUID]
+) -> None:
+    """Le occorrenze appena confermate non hanno piu una scadenza da segnalare (DEC-101)."""
+    aperti = (
+        await conn.execute(_SCADENZE_APERTE, {"t": tenant, "s": sede, "ids": list(occorrenze)})
+    ).scalars()
+    await risolvi_conflitti(conn, tenant, sede, list(aperti), "conferma")
 
 
 async def segna_fattibile(

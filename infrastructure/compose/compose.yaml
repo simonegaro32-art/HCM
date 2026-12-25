@@ -233,6 +233,24 @@ services:
     healthcheck:
       disable: true
 
+  # Programmatore del riesame periodico (W-LIF-004, DEC-102): ogni 60 s accoda i job mancanti, una sola istanza.
+  # Solo locale: `--profile programmatore`, con HCM_DB_MAINT_PASSWORD nel file env prima della creazione del database.
+  # Il ruolo di manutenzione legge solo l'elenco delle aziende attive; tutto il resto usa hcm_app (RLS).
+  programmatore:
+    <<: *app
+    profiles: [programmatore]
+    command: ["python", "-m", "hcm_backend.worker", "--loop", "riesame", "--every", "60"]
+    environment:   # solo cio che serve: nessuna chiave di accesso, TOTP, allegati o storage
+      HCM_ENVIRONMENT: ${HCM_ENVIRONMENT:-dev}
+      HCM_DATABASE_URL: postgresql://hcm_app:${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
+      HCM_MAINT_DATABASE_URL: postgresql://hcm_maint:${HCM_DB_MAINT_PASSWORD:-}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
+      HCM_BROKER_URL: amqp://hcm:${HCM_BROKER_PASSWORD:?imposta HCM_BROKER_PASSWORD nel file env}@broker:5672//
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 64
+    healthcheck:
+      disable: true
+
   # Pool ordinario, scalabile (--scale worker=N): consuma p2, p3, p4 insieme (nessuna coda affamata).
   worker:
     <<: *app

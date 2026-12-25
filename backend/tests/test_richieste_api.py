@@ -763,6 +763,7 @@ def test_tv_gx_hub_033_nessuna_rotta_dell_app_o_di_azienda_crea_richieste_e_l_op
         (base + "/{request_id}", "PATCH"),
         (base + "/{request_id}/occurrences", "GET"),
         (base + "/{request_id}/duplicate-check", "POST"),
+        (base + "/{request_id}/retry-planning", "POST"),
     }
     # nessuna rotta `/me/` (app, sessione) o di azienda che parli di richieste
     assert not [r.path for r in app.routes if "/me" in getattr(r, "path", "") and "request" in r.path]
@@ -792,6 +793,7 @@ def test_tv_gx_hub_033_nessuna_rotta_dell_app_o_di_azienda_crea_richieste_e_l_op
         amb.client.patch(f"{url}/{rid}", headers=ho, json={}),
         amb.client.get(f"{url}/{rid}/occurrences", headers=ho),
         amb.client.post(f"{url}/{rid}/duplicate-check", headers=ho),
+        amb.client.post(f"{url}/{rid}/retry-planning", headers=ho),
     ):
         assert r.status_code == 403, r.text
     guardia = [

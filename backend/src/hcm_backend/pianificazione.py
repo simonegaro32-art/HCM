@@ -64,6 +64,7 @@ A_RICERCA = "pianificazione.ricerca_slot"
 A_RICERCA_LEGGI = "pianificazione.ricerca_leggi"
 A_PROPOSTE = "pianificazione.proposte_elenco"
 A_PROPOSTA = "pianificazione.proposta_dettaglio"
+A_RIPROVA = "pianificazione.riprova"
 TIPO = "planning_proposal"
 M_OCCORRENZA = "occorrenza_non_disponibile"
 M_RICERCA = "ricerca_non_disponibile"
@@ -74,6 +75,9 @@ VALIDITA = timedelta(minutes=15)  # PROVVISORIO (DEC-98 p.10)
 LIMITE_PAGINA = 100
 ALGORITMO = "slot-1"
 LIMITE_SERIE = 400
+# `non_pianificabile` resta pendente: la ricerca e la conferma la accettano (DEC-102 p.3)
+PENDENTI = ("da_pianificare", "non_pianificabile")
+RICHIESTA_APERTA = ("da_pianificare", "parzialmente_pianificata")
 
 _IDS = ARRAY(PGUUID(as_uuid=True))
 Classe = Literal[
@@ -151,6 +155,14 @@ class PianPropostaRiga(BaseModel):
     expires_at: datetime
     digest: str
     occurrence_ids: list[uuid.UUID]
+
+
+class PianRiesame(BaseModel):
+    """Riesame richiesto: `new` falso se nella finestra corrente ne esiste gia uno con la stessa disponibilita."""
+
+    job_id: uuid.UUID
+    new: bool
+    state: Literal["in_coda", "in_esecuzione", "completato", "fallito", "scartato"]
 
 
 class PianElencoProposte(BaseModel):
@@ -273,8 +285,8 @@ def cambio_proposto(dati: caricamento.DatiOccorrenza, c: PianCambio) -> CambioPr
 
 _RUN = text(
     "INSERT INTO optimization_run (id, tenant_id, site_id, request_id, run_kind, reference_at, input_digest, "
-    "algorithm_version, result_class, diagnostic_codes, started_at, finished_at, created_by) "
-    "VALUES (:id, :t, :s, :r, :k, :ref, :dg, :alg, :cls, :cod, :i, :f, :by)"
+    "algorithm_version, result_class, diagnostic_codes, started_at, finished_at, created_by, source_job_id) "
+    "VALUES (:id, :t, :s, :r, :k, :ref, :dg, :alg, :cls, :cod, :i, :f, :by, :job)"
 )
 _SCOPE_RIGA = text(
     "INSERT INTO planning_scope_revision (tenant_id, site_id, service_date) VALUES (:t, :s, :g) "
@@ -307,7 +319,7 @@ _CORSA = text(
 _STATO = (
     "CASE WHEN p.state <> 'disponibile' THEN p.state WHEN p.expires_at < :now OR EXISTS ("
     "SELECT 1 FROM proposal_change c JOIN occurrence o ON o.tenant_id = c.tenant_id AND o.id = c.occurrence_id "
-    "WHERE c.tenant_id = p.tenant_id AND c.proposal_id = p.id AND o.planning_state <> 'da_pianificare') "
+    "WHERE c.tenant_id = p.tenant_id AND c.proposal_id = p.id AND o.planning_state = 'confermata') "
     "THEN 'superata' ELSE 'disponibile' END"
 )
 _PROPOSTE_DI_CORSA = text(
@@ -343,9 +355,10 @@ _OCC_DI_PROPOSTE = text(
     "SELECT proposal_id, occurrence_id FROM proposal_change WHERE tenant_id = :t AND site_id = :s "
     "AND proposal_id = ANY(:ids) ORDER BY proposal_id, occurrence_id"
 ).bindparams(bindparam("ids", type_=_IDS))
+_STATO_RICHIESTA = text("SELECT state FROM service_request WHERE tenant_id = :t AND site_id = :s AND id = :r")
 _PENDENTI = text(
     "SELECT o.id FROM occurrence o WHERE o.tenant_id = :t AND o.site_id = :s AND o.request_id = :r "
-    "AND o.planning_state = 'da_pianificare' ORDER BY o.intended_date, o.id LIMIT :lim"
+    "AND o.planning_state <> 'confermata' ORDER BY o.intended_date, o.id LIMIT :lim"
 )
 
 
@@ -354,7 +367,7 @@ def _stato_proposta(valore: str) -> StatoProposta:
 
 
 @dataclass
-class _Risultato:
+class Risultato:
     classe: Classe
     cambi: list[tuple[caricamento.DatiOccorrenza, slot.Slot]]
     metriche: list[int]
@@ -371,7 +384,7 @@ def _calcola(
     adesso: datetime,
     alternative: bool,
     serie: bool = False,
-) -> _Risultato:
+) -> Risultato:
     """Calcolo PURO (nessun database): ricerca singola o serie, con il tetto di 5 s e l'orologio monotono."""
     if not serie:
         d = dati[0]
@@ -395,7 +408,7 @@ def _calcola(
                     )
                 )
         visibili = e.slot
-        return _Risultato(
+        return Risultato(
             e.classe,
             [(d, s) for s in visibili],
             [s.costo for s in visibili],
@@ -429,9 +442,162 @@ def _calcola(
     for x in scoperte:
         for k, n in x.codes.items():
             codici[k] = codici.get(k, 0) + n
-    return _Risultato(
+    return Risultato(
         classe, coperte, [sum(s.costo for _, s in coperte)] if coperte else [], codici, scoperte, [], "serie"
     )
+
+
+@dataclass(frozen=True)
+class Corsa:
+    """Contesto di una ricerca da registrare: di un account (`autore`) o del riesame periodico (`job`)."""
+
+    tenant: uuid.UUID
+    sede: uuid.UUID
+    richiesta: uuid.UUID
+    tipo: Literal["slot_singolo", "slot_serie", "riesame"]
+    elenco: Sequence[caricamento.DatiOccorrenza]
+    risorse: slot.Risorse
+    contatori: dict[date, int]
+    adesso: datetime
+    avvio: datetime
+    fine: datetime
+    scadenza: datetime
+    autore: uuid.UUID | None = None
+    job: uuid.UUID | None = None
+
+
+def _impronta(c: Corsa) -> str:
+    corpo = {
+        "s": str(c.sede),
+        "o": sorted(str(d.occorrenza.id) for d in c.elenco),
+        "ref": c.adesso.isoformat(),
+        "op": sorted(str(o.id) for o in c.risorse.operatori),
+        "v": sorted(str(m.id) for m in c.risorse.mezzi),
+        "c": sorted((g.isoformat(), n) for g, n in c.contatori.items()),
+    }
+    return hashlib.sha256(json.dumps(corpo, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+async def leggi_contatori(
+    conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, inizio: datetime, fine: datetime
+) -> dict[date, int]:
+    """Contatori di ambito dei giorni della ricerca (con due giorni di margine per i blocchi a cavallo)."""
+    righe = await conn.execute(
+        _CONTATORI,
+        {
+            "t": tenant,
+            "s": sede,
+            "da": inizio.date() - timedelta(days=2),
+            "a": fine.date() + timedelta(days=2),
+        },
+    )
+    return {r[0]: int(r[1]) for r in righe}
+
+
+async def registra_corsa(
+    conn: AsyncConnection, c: Corsa, r: Risultato
+) -> tuple[uuid.UUID, list[PianProposta]]:
+    """Scrive `optimization_run`, le proposte e i loro figli. Nessuna visita, nessuna occupazione."""
+    t, s, z = c.tenant, c.sede, c.risorse.sede.fuso
+    corsa = uuid.uuid4()
+    gruppi: list[tuple[list[tuple[caricamento.DatiOccorrenza, slot.Slot]], int]]
+    if r.kind == "slot":
+        gruppi = [([x], m) for x, m in zip(r.cambi, r.metriche, strict=True)]
+    else:
+        gruppi = [(r.cambi, r.metriche[0])] if r.cambi else []
+    proposte: list[PianProposta] = []
+    await conn.execute(
+        _RUN,
+        {
+            "id": corsa,
+            "t": t,
+            "s": s,
+            "r": c.richiesta,
+            "k": c.tipo,
+            "ref": c.adesso,
+            "dg": _impronta(c),
+            "alg": ALGORITMO,
+            "cls": r.classe,
+            "cod": sorted(r.codici),
+            "i": c.avvio,
+            "f": c.fine,
+            "by": c.autore,
+            "job": c.job,
+        },
+    )
+    for rank, (coppie, metrica) in enumerate(gruppi, start=1):
+        pid = uuid.uuid4()
+        cambi = [cambio_da_slot(d, sl) for d, sl in coppie]
+        scope: dict[date, int] = {}
+        for x in cambi:
+            for g in giorni_blocco(x.planned_departure, x.planned_return, z):
+                scope[g] = c.contatori.get(g, 1)
+        for d, _ in coppie:
+            scope.setdefault(d.occorrenza.giorno, c.contatori.get(d.occorrenza.giorno, 1))
+        for g in sorted(scope):
+            await conn.execute(_SCOPE_RIGA, {"t": t, "s": s, "g": g})
+        dg = digest_proposta(pid, r.kind, cambi, scope)
+        await conn.execute(
+            _PROPOSTA,
+            {
+                "id": pid,
+                "t": t,
+                "s": s,
+                "run": corsa,
+                "rank": rank,
+                "k": r.kind,
+                "l": metrica,
+                "exp": c.scadenza,
+                "dg": dg,
+            },
+        )
+        for x in cambi:
+            cid = uuid.uuid4()
+            await conn.execute(
+                _CAMBIO,
+                {
+                    "id": cid,
+                    "t": t,
+                    "s": s,
+                    "p": pid,
+                    "o": x.occurrence_id,
+                    "st": x.proposed_start,
+                    "d": x.duration_s,
+                    "v": x.vehicle_id,
+                    "pd": x.planned_departure,
+                    "pr": x.planned_return,
+                },
+            )
+            await conn.execute(
+                _ASSEGNAZIONE,
+                [
+                    {
+                        "t": t,
+                        "c": cid,
+                        "o": x.occurrence_id,
+                        "slot": a.occurrence_role_slot_id,
+                        "op": a.operator_id,
+                        "ruolo": a.member_role,
+                    }
+                    for a in x.assignments
+                ],
+            )
+        for g, n in scope.items():
+            await conn.execute(_AMBITO, {"t": t, "s": s, "p": pid, "g": g, "n": n})
+        proposte.append(
+            PianProposta(
+                id=pid,
+                run_id=corsa,
+                rank=rank,
+                kind=r.kind,
+                state="disponibile",
+                feasibility_result="fattibile",
+                expires_at=c.scadenza,
+                digest=dg,
+                changes=cambi,
+            )
+        )
+    return corsa, proposte
 
 
 class ServizioPianificazione:
@@ -489,10 +655,7 @@ class ServizioPianificazione:
                 raise account.NonTrovato(M_OCCORRENZA, None, {s}, CH_SLOT)
             elenco = [occ[i] for i in ids]
             for d in elenco:
-                if d.stato != "da_pianificare" or d.stato_richiesta not in (
-                    "da_pianificare",
-                    "parzialmente_pianificata",
-                ):
+                if d.stato not in PENDENTI or d.stato_richiesta not in RICHIESTA_APERTA:
                     raise OccorrenzaNonPianificabile(M_NON_PIANIFICABILE, d.occorrenza.id, {s}, CH_SLOT)
             richiesta = elenco[0].richiesta
             # un giorno prima: il blocco (viaggio, margini) comincia fuori dalla finestra, come turni e impegni
@@ -504,19 +667,7 @@ class ServizioPianificazione:
                 conn, t, await caricamento.carica_risorse(conn, t, s, inizio, fine), inizio, fine
             )
             altre = await caricamento.date_altre_occorrenze(conn, t, s, elenco)
-            z = risorse.sede.fuso
-            contatori = {
-                r[0]: int(r[1])
-                for r in await conn.execute(
-                    _CONTATORI,
-                    {
-                        "t": t,
-                        "s": s,
-                        "da": inizio.date() - timedelta(days=2),
-                        "a": fine.date() + timedelta(days=2),
-                    },
-                )
-            }
+            contatori = await leggi_contatori(conn, t, s, inizio, fine)
         # 2) calcolo FUORI dalla transazione
         avvio = self.orologio()
         r = await asyncio.to_thread(
@@ -530,123 +681,27 @@ class ServizioPianificazione:
         )
         fine_calcolo = max(self.orologio(), avvio)
         # 3) scrittura breve
-        corsa = uuid.uuid4()
-        proposte: list[PianProposta] = []
-        ordine: list[tuple[uuid.UUID, int, list[PianCambio], dict[date, int], int]] = []
-        gruppi: list[tuple[list[tuple[caricamento.DatiOccorrenza, slot.Slot]], int]]
-        if r.kind == "slot":
-            gruppi = [([x], m) for x, m in zip(r.cambi, r.metriche, strict=True)]
-        else:
-            gruppi = [(r.cambi, r.metriche[0])] if r.cambi else []
-        for rank, (coppie, metrica) in enumerate(gruppi, start=1):
-            pid = uuid.uuid4()
-            cambi = [cambio_da_slot(d, sl) for d, sl in coppie]
-            scope: dict[date, int] = {}
-            for c in cambi:
-                for g in giorni_blocco(c.planned_departure, c.planned_return, z):
-                    scope[g] = contatori.get(g, 1)
-            for d, _ in coppie:
-                scope.setdefault(d.occorrenza.giorno, contatori.get(d.occorrenza.giorno, 1))
-            ordine.append((pid, rank, cambi, scope, metrica))
-        impronta = hashlib.sha256(
-            json.dumps(
-                {
-                    "s": str(s),
-                    "o": sorted(str(d.occorrenza.id) for d in elenco),
-                    "ref": adesso.isoformat(),
-                    "op": sorted(str(o.id) for o in risorse.operatori),
-                    "v": sorted(str(m.id) for m in risorse.mezzi),
-                    "c": sorted((g.isoformat(), n) for g, n in contatori.items()),
-                },
-                sort_keys=True,
-            ).encode()
-        ).hexdigest()
         async with self.scrittura(sede.sessione, A_RICERCA) as conn:
             attore = await sedi.verifica_in(conn, sede, self.orologio())
             self._consentito(attore, s)
-            await conn.execute(
-                _RUN,
-                {
-                    "id": corsa,
-                    "t": t,
-                    "s": s,
-                    "r": richiesta,
-                    "k": "slot_singolo" if r.kind == "slot" else "slot_serie",
-                    "ref": adesso,
-                    "dg": impronta,
-                    "alg": ALGORITMO,
-                    "cls": r.classe,
-                    "cod": sorted(r.codici),
-                    "i": min(adesso, avvio),
-                    "f": max(fine_calcolo, adesso),
-                    "by": attore.account_id,
-                },
+            corsa, proposte = await registra_corsa(
+                conn,
+                Corsa(
+                    tenant=t,
+                    sede=s,
+                    richiesta=richiesta,
+                    tipo="slot_singolo" if r.kind == "slot" else "slot_serie",
+                    elenco=elenco,
+                    risorse=risorse,
+                    contatori=contatori,
+                    adesso=adesso,
+                    avvio=min(adesso, avvio),
+                    fine=max(fine_calcolo, adesso),
+                    scadenza=adesso + VALIDITA,
+                    autore=attore.account_id,
+                ),
+                r,
             )
-            scadenza = adesso + VALIDITA
-            for pid, rank, cambi, scope, metrica in ordine:
-                for g in scope:
-                    await conn.execute(_SCOPE_RIGA, {"t": t, "s": s, "g": g})
-                dg = digest_proposta(pid, r.kind, cambi, scope)
-                await conn.execute(
-                    _PROPOSTA,
-                    {
-                        "id": pid,
-                        "t": t,
-                        "s": s,
-                        "run": corsa,
-                        "rank": rank,
-                        "k": r.kind,
-                        "l": metrica,
-                        "exp": scadenza,
-                        "dg": dg,
-                    },
-                )
-                for c in cambi:
-                    cid = uuid.uuid4()
-                    await conn.execute(
-                        _CAMBIO,
-                        {
-                            "id": cid,
-                            "t": t,
-                            "s": s,
-                            "p": pid,
-                            "o": c.occurrence_id,
-                            "st": c.proposed_start,
-                            "d": c.duration_s,
-                            "v": c.vehicle_id,
-                            "pd": c.planned_departure,
-                            "pr": c.planned_return,
-                        },
-                    )
-                    await conn.execute(
-                        _ASSEGNAZIONE,
-                        [
-                            {
-                                "t": t,
-                                "c": cid,
-                                "o": c.occurrence_id,
-                                "slot": a.occurrence_role_slot_id,
-                                "op": a.operator_id,
-                                "ruolo": a.member_role,
-                            }
-                            for a in c.assignments
-                        ],
-                    )
-                for g, n in scope.items():
-                    await conn.execute(_AMBITO, {"t": t, "s": s, "p": pid, "g": g, "n": n})
-                proposte.append(
-                    PianProposta(
-                        id=pid,
-                        run_id=corsa,
-                        rank=rank,
-                        kind=r.kind,
-                        state="disponibile",
-                        feasibility_result="fattibile",
-                        expires_at=scadenza,
-                        digest=dg,
-                        changes=cambi,
-                    )
-                )
             evento = account.evento_audit(
                 attore, A_RICERCA, "consentito", corsa, [s], "", oggetto=CH_SLOT, tipo="optimization_run"
             )
@@ -665,6 +720,27 @@ class ServizioPianificazione:
             alternative_dates=r.alternative,
             uncovered=r.scoperte,
         )
+
+    async def riprova(
+        self, conn: AsyncConnection, attore: identita.Attore, sede: uuid.UUID, richiesta: uuid.UUID
+    ) -> None:
+        """`POST S/requests/{id}/retry-planning`: controlli e audit. L'accodamento avviene dopo, fuori dalla
+        transazione. Senza occorrenze da pianificare: 409 `occorrenza_non_pianificabile`."""
+        self._consentito(attore, sede)
+        t = attore.tenant_id
+        stato = (
+            await conn.execute(_STATO_RICHIESTA, {"t": t, "s": sede, "r": richiesta})
+        ).scalar_one_or_none()
+        if stato is None:  # inesistente, di un'altra sede o di un'altra azienda: la stessa risposta
+            raise account.NonTrovato(M_RICHIESTA, None, {sede}, CH_SLOT)
+        pendenti = await conn.execute(_PENDENTI, {"t": t, "s": sede, "r": richiesta, "lim": 1})
+        if stato not in RICHIESTA_APERTA or pendenti.first() is None:
+            raise OccorrenzaNonPianificabile(M_NON_PIANIFICABILE, richiesta, {sede}, CH_SLOT)
+        evento = account.evento_audit(
+            attore, A_RIPROVA, "consentito", richiesta, [sede], "", oggetto=CH_SLOT, tipo="service_request"
+        )
+        if evento is not None:
+            await self.registro.registra(evento, conn)
 
     # -- letture ---------------------------------------------------------------------------------
 

@@ -31,15 +31,18 @@ class Pendente:
     urgente: bool
     scadenza: datetime | None
     giorno: date
+    ultimo_ciclo: int = -1  # finestra dell'ultimo esame (-1 = mai esaminata)
 
 
 def ordina(pendenti: Iterable[Pendente]) -> list[Pendente]:
-    """Urgenti prima, poi scadenza piu vicina (senza scadenza per ultime), data, id."""
+    """Urgenti prima, poi chi non si esamina da piu cicli (nessuna occorrenza resta sempre fuori dal tetto), scadenza
+    piu vicina (senza scadenza per ultime), data, id."""
     ultima = datetime.max.replace(tzinfo=UTC)
     return sorted(
         pendenti,
         key=lambda p: (
             not p.urgente,
+            p.ultimo_ciclo,
             p.scadenza if p.scadenza is not None else ultima,
             p.giorno,
             p.occorrenza.int,

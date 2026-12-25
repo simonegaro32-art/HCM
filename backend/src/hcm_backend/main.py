@@ -56,6 +56,7 @@ from hcm_backend import (
     dispositivi_altrui,
     errori,
     identita,
+    jobs,
     marchio,
     metriche,
     onboarding,
@@ -71,6 +72,7 @@ from hcm_backend import (
     realtime,
     recupero,
     richieste,
+    riesame_job,
     rivalutazione,
     sedi,
     sessioni,
@@ -2470,6 +2472,37 @@ def create_app(
         async with servizio.scrittura(sede.sessione, richieste.A_DUPLICATI) as conn:
             attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
             return await servizio.controllo_duplicati(conn, attore, sede.site_id, request_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/retry-planning",
+        response_model=pianificazione.PianRiesame,
+        status_code=202,
+        tags=["pianificazione"],
+        operation_id="pianificazione_riprova",
+        responses={k: v for k, v in ERRORI_RICHIESTE.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def pianificazione_riprova(
+        request_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> pianificazione.PianRiesame:
+        """Chiede il riesame della sede (W-LIF-003): asincrono, deduplicato, non conferma nulla."""
+        servizio = pianificazione_o_503()
+        tenant = sede.sessione.tenant_id
+        async with servizio.scrittura(sede.sessione, pianificazione.A_RIPROVA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())  # TOCTOU: nella transazione
+            await servizio.riprova(conn, attore, sede.site_id, request_id)
+            situazione = await riesame_job.situazione(conn, tenant, sede.site_id)
+        dsn = settings.database_url
+        if dsn is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        try:
+            invio = await asyncio.to_thread(riesame_job.accoda, dsn, tenant, situazione, orologio())
+        except jobs.AziendaNonAttiva:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE) from None
+        async with servizio.scrittura(sede.sessione, pianificazione.A_RIPROVA) as conn:
+            stato = await riesame_job.stato_job(conn, tenant, invio.job_id)
+        return pianificazione.PianRiesame.model_validate(
+            {"job_id": invio.job_id, "new": invio.nuovo, "state": stato}
+        )
 
     # --- Pianificazione: ricerca di slot, proposte, conferma atomica (W-HUB-006, W-HUB-011, W-LIF-002,
     # W-HUB-028, W-VIS-003, W-LIF-001; PER-023, PER-024; API-011; DEC-94..98). Rotte `S`: guardia di sede
