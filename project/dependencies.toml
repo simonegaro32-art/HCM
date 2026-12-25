@@ -1071,6 +1071,7 @@ ambito = "runtime"
 funzione = "Solver CP-SAT del motore di ottimizzazione, solo in backend/src/hcm_backend/solutore.py"
 alternative = "ricerca locale del motore (senza dimostrazione dell'ottimo), HiGHS (MIT, senza intervalli)"
 approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+eccezione_scorecard = "Scorecard 4.1 (2026-12-25): solver indicato dalla baseline (REQ-ARC-006), progetto Google attivo; versione e impronta fissate nel lockfile, isolato in un solo modulo che non riceve nomi ne indirizzi; senza di lui il motore usa la ricerca locale"
 
 [[pacchetto]]
 nome = "protobuf"
@@ -1092,6 +1093,7 @@ ambito = "runtime"
 funzione = "Indiretta di ortools: vettori"
 alternative = "nessuna: richiesta da ortools"
 approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+eccezione_scorecard = "Il repository che pubblica i pacchetti (numpy/numpy-release) non e nella scansione di Scorecard; provenienza verificata con la firma; indiretta di ortools"
 
 [[pacchetto]]
 nome = "pandas"
