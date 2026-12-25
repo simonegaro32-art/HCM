@@ -7,7 +7,7 @@ import { testoCausa } from "../conflitti/testi";
 import Annulla from "../richieste/Annulla";
 import type { ContestoRichieste } from "../richieste/contesto";
 import Modifica from "../richieste/Modifica";
-import { oraSede } from "../richieste/pianModello";
+import { oraSede, ritardoPrevisto } from "../richieste/pianModello";
 import { testoPriorita } from "../richieste/testi";
 import { quandoSede } from "../trasferimenti/ora";
 import { leggiStoria, leggiVisita, type Evento, type VisitaDettaglio } from "./api";
@@ -86,6 +86,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
   const ctxR: ContestoRichieste = { client, tenantId, siteId, fuso, fallimento, suNegato: () => undefined };
   const viva_ = v?.confirmation_state === "confermata";
   const a = v?.address;
+  const ritardo = v && viva_ ? ritardoPrevisto(v, fuso) : undefined;
   return (
     <section className="anteprima" aria-labelledby={`${uid}-t`}>
       <h3 id={`${uid}-t`} tabIndex={-1} ref={titolo}>{v ? `Visita del ${quandoSede(v.agreed_start, fuso)}, ${v.patient_name ?? SENZA_PAZIENTE}` : "Visita"}</h3>
@@ -102,6 +103,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
           <dl className="riepilogo">
             <div><dt>Prestazione:</dt> <dd>{v.service_name}</dd></div>
             <div><dt>Orario concordato:</dt> <dd>{oraSede(v.agreed_start, fuso)}–{oraSede(new Date(Date.parse(v.agreed_start) + v.duration_s * 1000).toISOString(), fuso)} ({Math.round(v.duration_s / 60)} min)</dd></div>
+            {ritardo && <div><dt>Orario previsto:</dt> <dd>{ritardo.ora}, {ritardo.minuti} dopo il concordato: ritardo per un'urgenza, approvato col paziente</dd></div>}
             <div><dt>Stato:</dt> <dd>{STATO_VISITA[v.confirmation_state]}</dd></div>
             <div><dt>Fattibilità:</dt> <dd>{testoFattibilita(v)}</dd></div>
             <div><dt>Priorità:</dt> <dd>{v.priority === "urgente" ? "Urgente (!)" : testoPriorita(v.priority)}</dd></div>

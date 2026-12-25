@@ -25,7 +25,7 @@ const ADESSO = Date.parse("2026-12-14T09:00:00Z");
 const cambio = (o: string, inizio: string) => ({ occurrence_id: o, proposed_start: inizio, proposed_end: inizio.replace("T08", "T09"), duration_s: 1800, vehicle_id: "b1000000-0000-4000-8000-000000000001", planned_departure: inizio, planned_return: inizio, assignments: [] });
 
 async function apri(opz: OpzioniRichieste = {}) {
-  const s = creaServitoreRichieste(opz);
+  const s = creaServitoreRichieste({ priorita: "ordinaria", ...opz });
   const contesto: ContestoSede = { tenantId: TENANT, accountId: "22222222-2222-4222-8222-222222222222", sede: sedeA, leggiBozza: () => "", scriviBozza: () => undefined, sessioneScaduta: vi.fn(), sedeNonValida: vi.fn() };
   render(<ProviderSede value={contesto}><Richieste client={creaClient("http://api.prova", s.fetchFinto)} suNegato={vi.fn()} /></ProviderSede>);
   const riga = (await screen.findAllByText("Marco Verdi"))[0]!.closest("tr") as HTMLElement;

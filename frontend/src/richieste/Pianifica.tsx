@@ -15,10 +15,11 @@ import type { ContestoRichieste } from "./contesto";
 import Modifica from "./Modifica";
 import type { EsitoModifica } from "./modApi";
 import type { Bersaglio as BersaglioModifica } from "./modModello";
-import { altriSlot, cercaSlot, proposteDisponibili, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
+import { altriSlot, cercaSlot, cercaUrgente, proposteDisponibili, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
 import { dataSede, giroProposto, intervallo, oraSede, stessoGiro } from "./pianModello";
-import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, NOTA_SERIE_NESSUNA, SCADENZA, spiegaEsito, testoErrorePian, testoRiesame, testoScarto } from "./pianTesti";
+import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, NOTA_SERIE_NESSUNA, NOTA_URGENTE_ESAURITA, SCADENZA, spiegaEsito, testoErrorePian, testoLivello, testoRiesame, testoScarto } from "./pianTesti";
 import { dataIt, TESTO_RETE } from "./testi";
+import Urgenza from "./Urgenza";
 import type { EsitoAnnulla } from "./varApi";
 import { testoMotivoAnnulla } from "./varTesti";
 
@@ -28,6 +29,8 @@ interface Vista { ricerca: Ricerca; proposte: Proposta[]; next: number | null; b
 export interface PropsPianifica {
   ctx: ContestoRichieste;
   requestId: string;
+  /** Richiesta urgente: la ricerca di una occorrenza guarda anche i giri in corso e i ritardi ammessi. */
+  urgente: boolean;
   /** Sola lettura: richiesta annullata oppure arrivata da un'altra sede e non ancora presa in carico. */
   ferma: boolean;
   /** Un comando di un altro pannello della pagina e in corso: qui si aspetta. */
@@ -78,7 +81,10 @@ function StatoOccorrenza({ o, fuso }: { o: Occorrenza; fuso: string }) {
   );
 }
 
-export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, righe, suSposta, suAnnullata, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suModificata, suGiaConfermata, suAggiorna }: PropsPianifica) {
+/** A mano si cambia una visita sola, senza ritardarne altre e non in un giro gia partito. */
+const aManoSiPuo = (p: Proposta) => p.changes.length === 1 && p.state === "disponibile" && !(p.urgent_impacts ?? []).length && !p.route_in_progress;
+
+export default function Pianifica({ ctx, requestId, urgente, ferma, bloccata, suInvio, righe, suSposta, suAnnullata, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suModificata, suGiaConfermata, suAggiorna }: PropsPianifica) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const [vista, setVista] = useState<Vista | null>(null);
   const [occupato, setOccupato] = useState<string | null>(null);
@@ -131,7 +137,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
     const mio = ++giro.current;
     setOccupato(b.tipo === "serie" ? "serie" : b.id);
     setErrore(undefined);
-    const e = await cercaSlot(client, tenantId, siteId, b.tipo === "serie" ? { requestId } : { occurrenceId: b.id }, altreDate);
+    const e = await (b.tipo === "occ" && urgente ? cercaUrgente(client, tenantId, siteId, b.id, altreDate) : cercaSlot(client, tenantId, siteId, b.tipo === "serie" ? { requestId } : { occurrenceId: b.id }, altreDate));
     if (!viva.current || mio !== giro.current) return;
     setOccupato(null);
     if (!esito(e, "La ricerca")) return;
@@ -195,7 +201,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
 
   const bersaglioTesto = vista ? (vista.bersaglio.tipo === "serie" ? "tutta la serie" : `l'occorrenza del ${vista.bersaglio.etichetta}`) : "";
   const conSlot = !!vista && vista.proposte.length > 0;
-  const spiegazione = vista ? (vista.bersaglio.tipo === "serie" && !conSlot && ["SEARCH_EXHAUSTED_SUBDOMAIN", "INFEASIBLE_PROVEN"].includes(vista.ricerca.result_class) ? NOTA_SERIE_NESSUNA : spiegaEsito(vista.ricerca.result_class, conSlot)) : undefined;
+  const spiegazione = vista ? (vista.bersaglio.tipo === "serie" && !conSlot && ["SEARCH_EXHAUSTED_SUBDOMAIN", "INFEASIBLE_PROVEN"].includes(vista.ricerca.result_class) ? NOTA_SERIE_NESSUNA : vista.ricerca.kind === "urgente" && !conSlot && vista.ricerca.result_class === "SEARCH_EXHAUSTED_SUBDOMAIN" ? NOTA_URGENTE_ESAURITA : spiegaEsito(vista.ricerca.result_class, conSlot)) : undefined;
   const alternative: DataAlternativa[] = vista?.ricerca.alternative_dates ?? [];
 
   const fermo = occupato !== null || inInvio;
@@ -205,6 +211,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
     <>
       <h4>{ferma ? "Occorrenze" : inAttesa ? "Occorrenze da pianificare" : "Occorrenze pianificate"}</h4>
       {!ferma && <p className="aiuto">La ricerca propone degli orari ma non cambia nulla nel calendario: una visita nasce solo dopo la conferma, con la verifica col paziente.</p>}
+      {!ferma && urgente && <p className="aiuto">La richiesta è urgente: «Cerca slot» guarda prima le squadre già in giro, anche ritardando di poco chi viene dopo, poi quelle in sede.</p>}
       <Messaggio testo={errOccorrenze} />
       {occorrenze.length === 0 && !errOccorrenze && <p role="status">Nessuna occorrenza da mostrare.</p>}
       {occorrenze.length > 0 && (
@@ -254,8 +261,9 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
                 <li key={p.id}>
                   <strong>Proposta {p.rank}</strong>
                   <ul>{p.changes.map((c) => <li key={c.occurrence_id}>{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min{stessoGiro(c, fuso) && <><br />{stessoGiro(c, fuso)}</>}</li>)}</ul>
+                  <Urgenza proposta={p} fuso={fuso} />
                   <button type="button" aria-label={`Anteprima e conferma della proposta ${p.rank}`} disabled={inInvio} onClick={() => { setAMano(null); setAnnullo(null); setScelta(p); }}>Anteprima e conferma</button>
-                  {p.changes.length === 1 && p.state === "disponibile" && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
+                  {aManoSiPuo(p) && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
                 </li>
               ))}
             </ol>
@@ -269,7 +277,13 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
           <p className="aiuto">Orari nell'ora della sede. {AVVISO_PROPOSTA}</p>
           {spiegazione && <p className="messaggio attenzione">Attenzione: {spiegazione}</p>}
           {!conSlot && vista.ricerca.result_class === "FEASIBLE" && <p role="status">La ricerca non ha trovato proposte.</p>}
-          {vista.ricerca.result_class === "SEARCH_EXHAUSTED_SUBDOMAIN" && vista.ricerca.diagnostic_codes.length > 0 && vista.bersaglio.tipo === "occ" && (
+          {(vista.ricerca.levels ?? []).length > 0 && (
+            <>
+              <p>Dove abbiamo cercato:</p>
+              <ul>{vista.ricerca.levels!.map((l) => <li key={l.level}>{testoLivello(l)}</li>)}</ul>
+            </>
+          )}
+          {vista.ricerca.kind !== "urgente" && vista.ricerca.result_class === "SEARCH_EXHAUSTED_SUBDOMAIN" && vista.ricerca.diagnostic_codes.length > 0 && vista.bersaglio.tipo === "occ" && (
             <p>Perché gli orari sono stati scartati: {vista.ricerca.diagnostic_codes.map(testoScarto).join("; ")}.</p>
           )}
 
@@ -281,8 +295,9 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
                   <ul>
                     {p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1)).map((c) => <li key={c.occurrence_id}>{vista.bersaglio.tipo === "serie" ? `Occorrenza del ${etichettaOcc(c.occurrence_id, c)}: ` : ""}{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min{stessoGiro(c, fuso) && <><br />{stessoGiro(c, fuso)}</>}{giroProposto(c, p.changes, fuso) && <><br />{giroProposto(c, p.changes, fuso)}</>}</li>)}
                   </ul>
+                  <Urgenza proposta={p} fuso={fuso} />
                   <button type="button" aria-label={`Anteprima e conferma ${vista.bersaglio.tipo === "serie" ? "della serie" : `dello slot ${p.rank}`}`} disabled={inInvio} onClick={() => { setAMano(null); setAnnullo(null); setScelta(p); }}>Anteprima e conferma</button>
-                  {p.changes.length === 1 && p.state === "disponibile" && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
+                  {aManoSiPuo(p) && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
                 </li>
               ))}
             </ol>

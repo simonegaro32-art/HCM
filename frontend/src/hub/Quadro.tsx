@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Client } from "../api/client";
 import { Messaggio } from "../componenti/moduli";
 import { testoCausa } from "../conflitti/testi";
-import { oraSede } from "../richieste/pianModello";
+import { oraSede, ritardoPrevisto } from "../richieste/pianModello";
 import { dataIt } from "../richieste/testi";
 import { quandoSede } from "../trasferimenti/ora";
 import { elencoBozze, leggiDisposizione, leggiQuadro, leggiVisite, salvaDisposizione, type Bozza, type Disposizione, type Quadro as Dati, type Riquadro, type VisiteLette } from "./api";
@@ -141,7 +141,7 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
           <thead><tr><th scope="col">Ora</th><th scope="col">Paziente</th><th scope="col">Prestazione</th><th scope="col">Operatori</th><th scope="col">Fattibilità</th><th scope="col">Azioni</th></tr></thead>
           <tbody>{righe.map((v) => (
             <tr key={v.id}>
-              <th scope="row">{oraSede(v.agreed_start, fuso)}</th><td>{v.patient_name ?? SENZA_PAZIENTE}</td><td>{v.service_name}</td><td>{nomeOperatori(v)}</td><td>{testoFattibilita(v)}</td>
+              <th scope="row">{oraSede(v.agreed_start, fuso)}{ritardoPrevisto(v, fuso) ? ` (prevista alle ${ritardoPrevisto(v, fuso)!.ora})` : ""}</th><td>{v.patient_name ?? SENZA_PAZIENTE}</td><td>{v.service_name}</td><td>{nomeOperatori(v)}</td><td>{testoFattibilita(v)}</td>
               <td><button type="button" aria-label={`Apri la visita delle ${oraSede(v.agreed_start, fuso)}, ${v.patient_name ?? v.service_name}`} onClick={() => vai({ t: "visita", id: v.id })}>Apri</button></td>
             </tr>
           ))}</tbody>

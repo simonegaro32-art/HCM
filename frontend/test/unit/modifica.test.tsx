@@ -313,7 +313,7 @@ test("Conflitti: un rimedio si usa passando dall'anteprima e dalla conferma; poi
 
 test("Richieste: «Modifica», «Aggiorna il domicilio» e «Cambia a mano» aprono il pannello giusto; dopo la conferma si rilegge", async () => {
   const visita = { visit_id: VIS, agreed_start: "2026-12-21T08:00:00Z", feasibility_state: "fattibile", reason_codes: [], evaluated_at: "2026-12-14T09:00:00Z", address_changed: true };
-  const a = creaServitoreRichieste({ statoRichiesta: "parzialmente_pianificata", occorrenza: (i) => (i === 0 ? { planning_state: "confermata", visit: visita } : {}) });
+  const a = creaServitoreRichieste({ priorita: "ordinaria", statoRichiesta: "parzialmente_pianificata", occorrenza: (i) => (i === 0 ? { planning_state: "confermata", visit: visita } : {}) });
   const b = creaServitoreModifiche({ domicilioCambiato: true });
   const f = async (i: RequestInfo | URL, init?: RequestInit) => {
     const r = i instanceof Request ? i : new Request(i, init);

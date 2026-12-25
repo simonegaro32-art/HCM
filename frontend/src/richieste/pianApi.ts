@@ -10,6 +10,9 @@ export type Proposta = components["schemas"]["PianProposta"];
 export type Cambio = components["schemas"]["PianCambio"];
 export type DataAlternativa = components["schemas"]["PianDataAlternativa"];
 export type Scoperta = components["schemas"]["PianScoperta"];
+export type Impatto = components["schemas"]["PianImpatto"];
+export type LivelloCercato = components["schemas"]["PianLivello"];
+export type VerificaRitardo = components["schemas"]["ConfVerificaRitardo"];
 export type ClasseRisultato = Ricerca["result_class"];
 export type Verifica = components["schemas"]["ConfVerifica"];
 export type CorpoConferma = components["schemas"]["ConfRichiesta"];
@@ -26,6 +29,15 @@ export const cercaSlot = (client: Client, tenantId: string, siteId: string, bers
     client.POST(`${P}/slot-searches` as "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches", {
       params: { path: sede(tenantId, siteId) },
       body: { ...("occurrenceId" in bersaglio ? { occurrence_id: bersaglio.occurrenceId } : { request_id: bersaglio.requestId }), include_alternative_dates: altreDate },
+    }),
+  );
+
+/** UNA occorrenza di una richiesta urgente: prima le squadre in giro, anche ritardando chi viene dopo, poi la sede. */
+export const cercaUrgente = (client: Client, tenantId: string, siteId: string, occorrenza: string, altreDate: boolean) =>
+  prova<Ricerca>(() =>
+    client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/urgent-searches", {
+      params: { path: sede(tenantId, siteId) },
+      body: { occurrence_id: occorrenza, include_alternative_dates: altreDate },
     }),
   );
 
@@ -48,7 +60,7 @@ export async function proposteDisponibili(client: Client, tenantId: string, site
     client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals", { params: { path: sede(tenantId, siteId), query: { occurrence_id: occorrenza } } }),
   );
   if (e.tipo !== "ok") return e;
-  const scelte = e.dati.items.filter((p) => p.kind === "slot" && p.state === "disponibile").sort((a, b) => a.rank - b.rank).slice(0, 3);
+  const scelte = e.dati.items.filter((p) => (p.kind === "slot" || p.kind === "urgente") && p.state === "disponibile").sort((a, b) => a.rank - b.rank).slice(0, 3);
   const lette = await Promise.all(scelte.map((p) => leggiProposta(client, tenantId, siteId, p.id)));
   const dati: Proposta[] = [];
   for (const x of lette) {

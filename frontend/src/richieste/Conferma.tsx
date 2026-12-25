@@ -3,14 +3,16 @@
 // dello stesso corpo; If-Match = digest della proposta; 409/412 propongono «Aggiorna proposta». Tutto o niente sulla selezione.
 import { useEffect, useId, useRef, useState } from "react";
 import { Messaggio, Selezione } from "../componenti/moduli";
+import { leggiVisita } from "../hub/api";
 import { aOraLocale } from "./modello";
 import { creaGestoreChiave, canonico } from "./api";
 import { CampoR } from "./campi";
 import type { ContestoRichieste } from "./contesto";
 import { confermaProposta, leggiProposta, type Cambio, type EsitoConferma, type Proposta } from "./pianApi";
-import { costruisciConferma, giroProposto, intervallo, minutiDurata, selezioneRimasta, stessoGiro, verificaVuota, type Bozze, type BozzaVerifica, type ErrorePerOccorrenza } from "./pianModello";
-import { AVVISO_PROPOSTA, CANALI, ESITI, serveAggiornare, testoErrorePian, TESTO_ATTESA, testoViolazione } from "./pianTesti";
+import { costruisciConferma, giroProposto, intervallo, minutiDurata, oraSede, selezioneRimasta, stessoGiro, testoImpatto, verificaVuota, type Bozze, type BozzaVerifica, type ErrorePerOccorrenza } from "./pianModello";
+import { AVVISO_PROPOSTA, CANALI, ESITI, GIRO_PARTITO, serveAggiornare, testoErrorePian, TESTO_ATTESA, testoViolazione } from "./pianTesti";
 import { TESTO_RETE } from "./testi";
+import Urgenza from "./Urgenza";
 
 export interface PropsConferma {
   ctx: ContestoRichieste;
@@ -29,6 +31,18 @@ export interface PropsConferma {
 }
 
 const RUOLO = { conducente: "conducente", passeggero: "passeggero" } as const;
+
+/** Come, con quale esito e quando si e sentito il paziente: uguale per una visita nuova e per una ritardata. */
+function CampiVerifica({ id, n, nome, bozza: b, errore: err, fuso, suCambio, aiuto = "Ora della sede; al massimo 72 ore fa, non nel futuro." }: { id: string; n: string; nome: string; bozza: BozzaVerifica; errore: string | undefined; fuso: string; suCambio(x: Partial<BozzaVerifica>): void; aiuto?: string }) {
+  return (
+    <div className="filtri">
+      <Selezione id={`${id}c${n}`} etichetta={`Canale della verifica, ${nome}`} valore={b.canale} suCambio={(v) => suCambio({ canale: CANALI.find((x) => x.valore === v)?.valore ?? "" })} vuota="Scegli il canale" errore={!b.canale ? err : undefined} opzioni={CANALI.map((x) => ({ valore: x.valore, testo: x.testo }))} />
+      <Selezione id={`${id}e${n}`} etichetta={`Esito della verifica, ${nome}`} valore={b.esito} suCambio={(v) => suCambio({ esito: ESITI.find((x) => x.valore === v)?.valore ?? "" })} vuota="Scegli l'esito" errore={b.canale && b.esito !== "accettato" ? err : undefined} opzioni={ESITI.map((x) => ({ valore: x.valore, testo: x.testo }))} />
+      <CampoR id={`${id}q${n}`} etichetta={`Quando hai sentito il paziente, ${nome}`} tipo="datetime-local" valore={b.quando} errore={b.canale && b.esito === "accettato" ? err : undefined} suCambio={(v) => suCambio({ quando: v })} aiuto={aiuto} />
+      <div className="azioni"><button type="button" onClick={() => suCambio({ quando: aOraLocale(new Date().toISOString(), fuso) })}>Usa l'ora attuale per {nome}</button></div>
+    </div>
+  );
+}
 
 export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomiVeicoli, suAggiornata, suConfermata, suChiudi, suInvio, suGiaConfermata }: PropsConferma) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
@@ -56,7 +70,21 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
   useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; }; }, []);
   useEffect(() => { if (esito) titoloEsito.current?.focus(); }, [esito]);
 
+  // chi chiamare: il nome dei pazienti delle visite ritardate (`null` = non leggibile da questo accesso)
+  const [ritardate, setRitardate] = useState<Record<string, string | null>>({});
+  const daLeggere = (p.urgent_impacts ?? []).map((i) => i.visit_id).join(" ");
+  useEffect(() => {
+    if (!daLeggere) return undefined;
+    const c = new AbortController();
+    void Promise.all(daLeggere.split(" ").map(async (id) => {
+      const e = await leggiVisita({ client, tenantId, siteId }, id, c.signal);
+      return [id, e.tipo === "ok" ? e.dati.patient_name : null] as const;
+    })).then((x) => { if (!c.signal.aborted) setRitardate(Object.fromEntries(x)); });
+    return () => c.abort();
+  }, [client, tenantId, siteId, daLeggere]);
+
   const cambi = p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1));
+  const impatti = p.urgent_impacts ?? [];
   const confermabile = p.state === "disponibile" && !esito;
   const nomeOp = (id: string) => nomiOperatori[id] ?? "operatore non in elenco";
 
@@ -101,15 +129,15 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
 
   async function conferma() {
     if (invio || !confermabile) return;
-    const c = costruisciConferma(p.changes, selezione, bozze, fuso, Date.now());
+    const c = costruisciConferma(p.changes, selezione, bozze, fuso, Date.now(), impatti);
     if (!c.ok) {
       setErrOcc(c.errori);
-      setErrore(c.generale ?? "Errore: controlla la verifica col paziente delle occorrenze segnate: nessuna conferma è stata inviata.");
+      setErrore(c.generale ?? "Errore: controlla la verifica col paziente delle visite segnate: nessuna conferma è stata inviata.");
       setViolazioni([]);
-      const primo = cambi.findIndex((x) => c.errori[x.occurrence_id] !== undefined);
-      if (primo >= 0) {
-        const b = bozze[cambi[primo]!.occurrence_id] ?? verificaVuota();
-        setFuoco({ id: `${uid}-${!b.canale ? "c" : b.esito !== "accettato" ? "e" : "q"}${primo}`, n: (fuoco?.n ?? 0) + 1 });
+      const primo = [...cambi.map((x, i) => ({ id: x.occurrence_id, n: `${i}` })), ...impatti.map((x, i) => ({ id: x.visit_id, n: `r${i}` }))].find((x) => c.errori[x.id] !== undefined);
+      if (primo) {
+        const b = bozze[primo.id] ?? verificaVuota();
+        setFuoco({ id: `${uid}-${!b.canale ? "c" : b.esito !== "accettato" ? "e" : "q"}${primo.n}`, n: (fuoco?.n ?? 0) + 1 });
       } else setFuoco({ id: `${uid}-s0`, n: (fuoco?.n ?? 0) + 1 });
       return;
     }
@@ -154,6 +182,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
         <div><dt>Stato della proposta:</dt> <dd>{esito ? "Confermata dal server" : p.state === "disponibile" ? "Non confermata" : p.state === "confermata" ? "Già confermata" : "Superata"}</dd></div>
         <div><dt>Valida fino alle:</dt> <dd>{new Intl.DateTimeFormat("it-IT", { dateStyle: "short", timeStyle: "short", timeZone: fuso }).format(new Date(p.expires_at))}</dd></div>
       </dl>
+      {!esito && <Urgenza proposta={p} fuso={fuso} />}
       <Messaggio testo={info} {...(info?.startsWith("Attenzione") ? {} : { tipo: "ok" as const })} />
       <Messaggio testo={errore} />
       {violazioni.length > 0 && (
@@ -179,21 +208,30 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
                 <legend>Occorrenza del {nome}</legend>
                 <p>{intervallo(c, fuso)} · durata {minutiDurata(c)} min · partenza dalla sede {new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(c.planned_departure))}, rientro {new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(c.planned_return))}</p>
                 <p>Veicolo {nomiVeicoli[c.vehicle_id] ?? "non leggibile"}. Equipaggio: {c.assignments.map((a) => `${nomeOp(a.operator_id)} (${RUOLO[a.member_role]})`).join(", ") || "nessuno"}.</p>
-                {stessoGiro(c, fuso) && <p>{stessoGiro(c, fuso)}: orario e squadra già confermati non cambiano.</p>}
+                {stessoGiro(c, fuso) && <p>{stessoGiro(c, fuso)}{impatti.length ? ": l'orario concordato e la squadra non cambiano, ma chi viene dopo comincia più tardi (vedi sotto)" : ": orario e squadra già confermati non cambiano"}.</p>}
                 {giroProposto(c, cambi, fuso) && <p>{giroProposto(c, cambi, fuso)}.{sel && (c.same_route_occurrence_ids ?? []).some((x) => !selezione.has(x)) ? " Non tutte sono spuntate: il giro si ricalcola con quelle che confermi, quindi partenza e rientro possono cambiare. L'orario della visita resta questo." : ""}</p>}
                 <div className="campo">
                   <input id={`${uid}-s${i}`} type="checkbox" checked={sel} onChange={(ev) => spunta(id, ev.target.checked)} />
                   <label htmlFor={`${uid}-s${i}`}>Conferma l'occorrenza del {nome}</label>
                 </div>
                 {sel && (
-                  <div className="filtri">
-                    <Selezione id={`${uid}-c${i}`} etichetta={`Canale della verifica, ${nome}`} valore={b.canale} suCambio={(v) => cambiaBozza(id, { canale: CANALI.find((x) => x.valore === v)?.valore ?? "" })} vuota="Scegli il canale" errore={!b.canale ? err : undefined} opzioni={CANALI.map((x) => ({ valore: x.valore, testo: x.testo }))} />
-                    <Selezione id={`${uid}-e${i}`} etichetta={`Esito della verifica, ${nome}`} valore={b.esito} suCambio={(v) => cambiaBozza(id, { esito: ESITI.find((x) => x.valore === v)?.valore ?? "" })} vuota="Scegli l'esito" errore={b.canale && b.esito !== "accettato" ? err : undefined} opzioni={ESITI.map((x) => ({ valore: x.valore, testo: x.testo }))} />
-                    <CampoR id={`${uid}-q${i}`} etichetta={`Quando hai sentito il paziente, ${nome}`} tipo="datetime-local" valore={b.quando} errore={b.canale && b.esito === "accettato" ? err : undefined} suCambio={(v) => cambiaBozza(id, { quando: v })} aiuto="Ora della sede; al massimo 72 ore fa, non nel futuro." />
-                    <div className="azioni"><button type="button" onClick={() => cambiaBozza(id, { quando: aOraLocale(new Date().toISOString(), fuso) })}>Usa l'ora attuale per {nome}</button></div>
-                  </div>
+                  <CampiVerifica id={`${uid}-`} n={`${i}`} nome={nome} bozza={b} errore={err} fuso={fuso} suCambio={(x) => cambiaBozza(id, x)} />
                 )}
                 {err && !sel && <p className="messaggio errore">Errore: {err}</p>}
+              </fieldset>
+            );
+          })}
+          {impatti.length > 0 && <h6>Visite già confermate che ritardano</h6>}
+          {impatti.length > 0 && <p className="aiuto">Senti ognuno di questi pazienti e chiedi se il nuovo orario va bene. Se uno non accetta, la proposta non si può confermare.</p>}
+          {impatti.map((x, i) => {
+            const v = ritardate[x.visit_id];
+            const nome = `visita delle ${oraSede(x.agreed_start, fuso)}`;
+            return (
+              <fieldset key={x.visit_id} disabled={invio || !confermabile}>
+                <legend>{nome[0]!.toUpperCase() + nome.slice(1)}{v ? `, ${v}` : ""}</legend>
+                <p>{testoImpatto(x, fuso)}.</p>
+                {v === null && <p className="aiuto">Il nome del paziente non è disponibile: aprila dal calendario delle visite per sapere chi chiamare.</p>}
+                <CampiVerifica id={`${uid}-`} n={`r${i}`} nome={nome} bozza={bozze[x.visit_id] ?? verificaVuota()} errore={errOcc[x.visit_id]} fuso={fuso} suCambio={(y) => cambiaBozza(x.visit_id, y)} aiuto="Ora della sede, dopo aver visto questa proposta: vale solo se il paziente ha sentito il nuovo orario." />
               </fieldset>
             );
           })}
@@ -211,6 +249,8 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomi
           <Messaggio tipo="ok" testo={`Fatto: il server ha confermato ${esito.visits.length} ${esito.visits.length === 1 ? "visita" : "visite"} (revisione n. ${esito.revision_no} del calendario).`} />
           {rivalutata && <p className="messaggio attenzione">Attenzione: nel frattempo il calendario era cambiato, quindi il server ha ricontrollato tutta la proposta prima di confermare.</p>}
           <ul>{esito.visits.map((v) => <li key={v.visit_id}>Occorrenza del {etichetta(v.occurrence_id, p.changes.find((c) => c.occurrence_id === v.occurrence_id))}: visita creata</li>)}</ul>
+          {impatti.length > 0 && <p>{impatti.length === 1 ? "Una visita già confermata comincia" : `${impatti.length} visite già confermate cominciano`} più tardi: l'orario concordato resta scritto e accanto c'è quello previsto.</p>}
+          {p.route_in_progress && <p className="messaggio attenzione">Attenzione: {GIRO_PARTITO}</p>}
           {p.changes.length > esito.visits.length && <p>Le occorrenze non spuntate restano da pianificare.</p>}
         </section>
       )}

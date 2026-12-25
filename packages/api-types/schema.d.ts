@@ -2460,6 +2460,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/urgent-searches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pianificazione Ricerca Urgente
+         * @description Ricerca SINCRONA per un'occorrenza di una richiesta urgente: prima le squadre sul territorio,
+         *     anche con un ritardo ammesso delle visite successive, poi la sede. Tre proposte per volta; le altre
+         *     con `GET slot-searches/{id}`. Nessuna visita si sposta senza conferma. Se la richiesta non e urgente:
+         *     409 `richiesta_non_urgente`.
+         */
+        post: operations["pianificazione_ricerca_urgente"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/apply-change": {
         parameters: {
             query?: never;
@@ -4013,6 +4036,8 @@ export interface components {
         };
         /** ConfRichiesta */
         ConfRichiesta: {
+            /** Affected Visit Verifications */
+            affected_visit_verifications?: components["schemas"]["ConfVerificaRitardo"][];
             /** Patient Verifications */
             patient_verifications: components["schemas"]["ConfVerifica"][];
             /** Selected Occurrence Ids */
@@ -4043,6 +4068,32 @@ export interface components {
              * @enum {string}
              */
             outcome: "accettato" | "rifiutato" | "non_raggiunto";
+        };
+        /**
+         * ConfVerificaRitardo
+         * @description Verifica col paziente di UNA visita gia confermata che un'urgenza ritarda: ha sentito il nuovo orario previsto.
+         */
+        ConfVerificaRitardo: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "telefono" | "di_persona" | "altro";
+            /**
+             * Declared At
+             * Format: date-time
+             */
+            declared_at: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "accettato" | "rifiutato" | "non_raggiunto";
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
         };
         /** ConfViolazione */
         ConfViolazione: {
@@ -6863,8 +6914,64 @@ export interface components {
             next_cursor: string | null;
         };
         /**
+         * PianImpatto
+         * @description Una visita gia confermata che la proposta urgente fa cominciare piu tardi. L'orario concordato non cambia.
+         *     `previous_start`: l'orario previsto finora; `delay_minutes`: il ritardo totale rispetto al concordato, che si confronta
+         *     con `max_delay_minutes`.
+         */
+        PianImpatto: {
+            /**
+             * Agreed Start
+             * Format: date-time
+             */
+            agreed_start: string;
+            /** Delay Minutes */
+            delay_minutes: number;
+            /**
+             * Expected Start
+             * Format: date-time
+             */
+            expected_start: string;
+            /** Max Delay Minutes */
+            max_delay_minutes: number;
+            /**
+             * Previous Start
+             * Format: date-time
+             */
+            previous_start: string;
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
+        };
+        /**
+         * PianLivello
+         * @description Come e finito un livello della ricerca urgente (HCM-06 MAT-018). `complete` falso: il tempo e finito prima di guardare
+         *     tutti gli orari. `riorganizzazione` non e ancora disponibile e lo dice.
+         */
+        PianLivello: {
+            /** Codes */
+            codes: {
+                [key: string]: number;
+            };
+            /** Complete */
+            complete: boolean;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "territorio" | "sede" | "riorganizzazione";
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "trovati" | "esaurito" | "parziale" | "dati_mancanti" | "non_disponibile";
+        };
+        /**
          * PianProposta
-         * @description Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma.
+         * @description Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma. `search_level`,
+         *     `urgent_impacts` e `route_in_progress` (il giro e gia partito) solo per una proposta urgente.
          */
         PianProposta: {
             /** Changes */
@@ -6890,19 +6997,28 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "slot" | "serie";
+            kind: "slot" | "serie" | "urgente";
             /** Rank */
             rank: number;
+            /**
+             * Route In Progress
+             * @default false
+             */
+            route_in_progress: boolean;
             /**
              * Run Id
              * Format: uuid
              */
             run_id: string;
+            /** Search Level */
+            search_level?: ("territorio" | "sede") | null;
             /**
              * State
              * @enum {string}
              */
             state: "disponibile" | "confermata" | "superata";
+            /** Urgent Impacts */
+            urgent_impacts?: components["schemas"]["PianImpatto"][];
         };
         /** PianPropostaRiga */
         PianPropostaRiga: {
@@ -6922,7 +7038,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "slot" | "serie";
+            kind: "slot" | "serie" | "urgente";
             /** Occurrence Ids */
             occurrence_ids: string[];
             /** Rank */
@@ -6953,7 +7069,9 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "slot" | "serie";
+            kind: "slot" | "serie" | "urgente";
+            /** Levels */
+            levels?: components["schemas"]["PianLivello"][];
             /** Next Cursor */
             next_cursor: number | null;
             /** Proposals */
@@ -7438,6 +7556,22 @@ export interface components {
             occurrence_id?: string | null;
             /** Request Id */
             request_id?: string | null;
+        };
+        /**
+         * RicercaUrgenteIn
+         * @description Corpo di `POST urgent-searches`: UNA occorrenza di una richiesta urgente.
+         */
+        RicercaUrgenteIn: {
+            /**
+             * Include Alternative Dates
+             * @default false
+             */
+            include_alternative_dates: boolean;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
         };
         /**
          * RichiestaAnteprima
@@ -9060,6 +9194,11 @@ export interface components {
              * @constant
              */
             execution_state: "non_applicabile";
+            /**
+             * Expected Start
+             * Format: date-time
+             */
+            expected_start: string;
             /** Feasibility Reasons */
             feasibility_reasons: string[];
             /**
@@ -9196,6 +9335,11 @@ export interface components {
              */
             execution_state: "non_applicabile";
             /**
+             * Expected Start
+             * Format: date-time
+             */
+            expected_start: string;
+            /**
              * Id
              * Format: uuid
              */
@@ -9278,6 +9422,11 @@ export interface components {
              * @constant
              */
             execution_state: "non_applicabile";
+            /**
+             * Expected Start
+             * Format: date-time
+             */
+            expected_start: string;
             /** Feasibility Reasons */
             feasibility_reasons: string[];
             /**
@@ -21168,6 +21317,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pianificazione_ricerca_urgente: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RicercaUrgenteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PianRicerca"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfProblema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

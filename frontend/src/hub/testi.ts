@@ -46,6 +46,7 @@ export const EVENTI: Record<string, string> = {
   "visita.fattibilita_cambiata": "Fattibilità cambiata",
   "visita.annullata": "Visita annullata",
   "visita.giro_aggiornato": "Giro aggiornato: stesso orario e stessa squadra, cambiano i tragitti",
+  "visita.ritardo_approvato": "Ritardo per un'urgenza, approvato col paziente",
   "visita.orari_effettivi": "Orari effettivi registrati",
   "visita.completata": "Visita completata",
   rettifica: "Rettifica",

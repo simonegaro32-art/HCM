@@ -132,6 +132,17 @@ test("personalizzare: nasconde, sposta e salva; un'altra finestra viene segnalat
   expect(await screen.findByRole("region", { name: "Veicoli della sede" })).toBeTruthy();
 });
 
+test("visita ritardata da un'urgenza: accanto al concordato c'e quando comincia davvero, in calendario, tabella e dettaglio", async () => {
+  const s = monta({ visite: [visita({ agreed_start: "2026-12-14T08:00:00Z", expected_start: "2026-12-14T08:08:00Z" }), visita({ id: V2, agreed_start: "2026-12-15T10:00:00Z", patient_name: "Ugo Verdi" })] });
+  s.pagina("Visite");
+  const cal = await screen.findByRole("region", { name: "Calendario" });
+  expect(within(cal).getAllByText(/^Prevista alle/).map((x) => x.textContent)).toEqual(["Prevista alle 09:08"]);
+  expect(within(screen.getByRole("region", { name: "Tabella" })).getAllByText(/prevista alle 09:08/)).toHaveLength(1);
+  fireEvent.click(within(cal).getByRole("button", { name: /Rosa Bianchi/ }));
+  await screen.findByRole("heading", { name: /Visita del .*Rosa Bianchi/ });
+  expect(screen.getByText("Orario previsto:").parentElement!.textContent).toContain("09:08, 8 minuti dopo il concordato");
+});
+
 test("visite: calendario e tabella mostrano le stesse visite, filtri e scelta sono comuni", async () => {
   const s = monta({ visite: settimana });
   s.pagina("Visite");

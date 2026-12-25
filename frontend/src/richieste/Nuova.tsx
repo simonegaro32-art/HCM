@@ -211,7 +211,7 @@ export default function Nuova({ ctx, bozzaIniziale, suTorna, suApri }: { ctx: Co
 
       <fieldset className="sezione" disabled={invio || ripresa === "carico"}>
         <legend>Priorità e scadenza</legend>
-        <Selezione id={`${uid}-pri`} etichetta="Priorità" valore={b.priorita} suCambio={(v) => setB((x) => ({ ...x, priorita: v === "urgente" ? "urgente" : "ordinaria" }))} opzioni={PRIORITA.map((p) => ({ valore: p.valore, testo: p.testo }))} aiuto="Un'urgenza non sposta mai visite già confermate." />
+        <Selezione id={`${uid}-pri`} etichetta="Priorità" valore={b.priorita} suCambio={(v) => setB((x) => ({ ...x, priorita: v === "urgente" ? "urgente" : "ordinaria" }))} opzioni={PRIORITA.map((p) => ({ valore: p.valore, testo: p.testo }))} aiuto="Un'urgenza può far cominciare un po' più tardi una visita già confermata, ma solo se il suo paziente accetta." />
         <CampoR id={`${uid}-scad`} etichetta="Scadenza" tipo="datetime-local" facoltativo valore={b.scadenza} suCambio={(v) => setB((x) => ({ ...x, scadenza: v }))} errore={errori["scadenza"]} aiuto="Data e ora della sede, nel futuro." />
       </fieldset>
 

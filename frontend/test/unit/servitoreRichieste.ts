@@ -35,6 +35,8 @@ export interface OpzioniRichieste {
   /** Modifica le occorrenze generate (stato, motivi, scadenza, visita). */
   occorrenza?: (i: number) => Partial<Occ>;
   statoRichiesta?: string;
+  /** Priorita della richiesta R2 (di norma urgente: «Cerca slot» usa la ricerca urgente). */
+  priorita?: "ordinaria" | "urgente";
   riesame?: { new: boolean; state: string };
   /** Richiesta arrivata da un'altra sede e non ancora presa in carico. */
   inArrivo?: boolean;
@@ -47,6 +49,9 @@ export interface OpzioniRichieste {
 export interface OpzioniPian {
   classe?: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE" | "OPTIMAL" | "INFEASIBLE_PROVEN" | "ERROR";
   slot?: number;
+  /** Ricerca urgente: una proposta per voce, e i livelli guardati. */
+  urgenti?: UrgenzaFinta[];
+  livelli?: Corpo[];
   codici?: string[];
   alternative?: { service_date: string; first_start: string; slots_count: number }[];
   /** Occorrenze della serie senza slot (id -> codici di scarto). */
@@ -56,7 +61,10 @@ export interface OpzioniPian {
   attesaConferma?: Promise<void>;
   scoperte?: { occurrence_id: string; result_class: string; codes: Record<string, number> }[];
 }
-export interface PropostaFinta { id: string; run_id: string; rank: number; kind: "slot" | "serie"; state: "disponibile" | "confermata" | "superata"; feasibility_result: "fattibile"; expires_at: string; digest: string; changes: CambioFinto[] }
+type Tipo = "slot" | "serie" | "urgente";
+/** Parti di una proposta urgente: livello, visite ritardate, giro gia partito. */
+export interface UrgenzaFinta { search_level: "territorio" | "sede"; urgent_impacts?: Corpo[]; route_in_progress?: boolean }
+export interface PropostaFinta extends Partial<UrgenzaFinta> { id: string; run_id: string; rank: number; kind: Tipo; state: "disponibile" | "confermata" | "superata"; feasibility_result: "fattibile"; expires_at: string; digest: string; changes: CambioFinto[] }
 export interface CambioFinto { occurrence_id: string; proposed_start: string; proposed_end: string; duration_s: number; vehicle_id: string; planned_departure: string; planned_return: string; assignments: { occurrence_role_slot_id: string; operator_id: string; member_role: "conducente" | "passeggero" }[] }
 export const OP1 = "a1000000-0000-4000-8000-000000000001";
 export const VEI1 = "b1000000-0000-4000-8000-000000000001";
@@ -86,13 +94,13 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
   const nomi: Record<string, string> = { [P1]: "Giulia Bianchi", [P2]: "Marco Verdi" };
   const richieste: Ric[] = opz.vuoto ? [] : [
     { id: R1, patient_id: P1, patient_display: "Giulia Bianchi", priority: "ordinaria", intake_at: "2026-12-14T08:30:00Z", deadline: null, state: "bozza", version: 1, created_at: ADESSO, lines: [riga(1)], occ: [] },
-    { id: R2, patient_id: P2, patient_display: "Marco Verdi", priority: "urgente", intake_at: "2026-12-13T08:30:00Z", deadline: "2026-12-30T09:00:00Z", state: "da_pianificare", version: 2, created_at: ADESSO, lines: [riga(1, { kind: "ricorrente", requested_date: null, recurrence: { id: RIC, ended_from: opz.terminata ?? null, weekdays: [1, 3], start_date: "2026-12-21", end_date: null, occurrence_count: 3 }, occurrences: 3 })], occ: [], pending_transfer_id: opz.inArrivo ? TRS : null },
+    { id: R2, patient_id: P2, patient_display: "Marco Verdi", priority: opz.priorita ?? "urgente", intake_at: "2026-12-13T08:30:00Z", deadline: "2026-12-30T09:00:00Z", state: "da_pianificare", version: 2, created_at: ADESSO, lines: [riga(1, { kind: "ricorrente", requested_date: null, recurrence: { id: RIC, ended_from: opz.terminata ?? null, weekdays: [1, 3], start_date: "2026-12-21", end_date: null, occurrence_count: 3 }, occurrences: 3 })], occ: [], pending_transfer_id: opz.inArrivo ? TRS : null },
     { id: R3, patient_id: P1, patient_display: "Giulia Bianchi", priority: "ordinaria", intake_at: "2026-12-12T08:30:00Z", deadline: null, state: "bozza", version: 1, created_at: ADESSO, lines: [riga(1)], occ: [] },
   ];
   for (const r of richieste) if (r.state === "da_pianificare") { genera(r); r.state = opz.statoRichiesta ?? r.state; }
   const ricevute = new Map<string, { impronta: string; id: string }>();
   // pianificazione finta: ricerche, proposte e conferme (la conferma e atomica sulla selezione, If-Match = digest)
-  const corse = new Map<string, { kind: "slot" | "serie"; request_id: string; proposte: PropostaFinta[]; classe: string; codici: string[]; alternative: unknown[]; scoperte: unknown[] }>();
+  const corse = new Map<string, { kind: Tipo; request_id: string; proposte: PropostaFinta[]; classe: string; codici: string[]; alternative: unknown[]; scoperte: unknown[] }>();
   const proposte = new Map<string, PropostaFinta>();
   const ricevuteConferma = new Map<string, { impronta: string; esito: unknown }>();
   const confermate: { proposta: string; occorrenze: string[] }[] = [];
@@ -103,7 +111,7 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
     return { occurrence_id: occ, proposed_start: inizio, proposed_end: fine, duration_s: 1800, vehicle_id: VEI1, planned_departure: `${giorno}T${String(ora - 1).padStart(2, "0")}:40:00Z`, planned_return: `${giorno}T${String(ora + 1).padStart(2, "0")}:10:00Z`, assignments: [{ occurrence_role_slot_id: `c1000000-0000-4000-8000-${occ.slice(-12)}`, operator_id: OP1, member_role: "conducente" }] };
   };
   let np = 0;
-  const nuovaProposta = (run: string, rank: number, kind: "slot" | "serie", changes: CambioFinto[]): PropostaFinta => {
+  const nuovaProposta = (run: string, rank: number, kind: Tipo, changes: CambioFinto[]): PropostaFinta => {
     np += 1;
     const p: PropostaFinta = { id: `d1000000-0000-4000-8000-${String(np).padStart(12, "0")}`, run_id: run, rank, kind, state: "disponibile", feasibility_result: "fattibile", expires_at: "2026-12-14T09:15:00Z", digest: `${"0".repeat(63)}${np % 10}`, changes };
     proposte.set(p.id, p);
@@ -250,6 +258,17 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
       const c = corse.get(corsa)!;
       return { id: corsa, kind: c.kind, request_id: c.request_id, result_class: c.classe, diagnostic_codes: c.codici, reference_at: ADESSO, proposals: pagina, next_cursor: next, alternative_dates: alt, uncovered: scoperte };
     };
+    if (resto === "/urgent-searches" && r.method === "POST") {
+      const c = corpo as { occurrence_id: string };
+      const ric = richieste.find((x) => x.occ.some((o) => o.id === c.occurrence_id));
+      if (!ric) return problema(404, "risorsa_non_disponibile");
+      if (ric.priority !== "urgente") return problema(409, "richiesta_non_urgente");
+      const o = ric.occ.find((x) => x.id === c.occurrence_id)!;
+      const corsa = `e1000000-0000-4000-8000-${String(corse.size + 1).padStart(12, "0")}`;
+      const lista = (pv.urgenti ?? []).map((u, k) => Object.assign(nuovaProposta(corsa, k + 1, "urgente", [cambio(o.id, o.intended_date, k)]), { urgent_impacts: [], route_in_progress: false }, u));
+      corse.set(corsa, { kind: "urgente", request_id: ric.id, proposte: lista, classe: pv.classe ?? "FEASIBLE", codici: pv.codici ?? [], alternative: [], scoperte: [] });
+      return json(200, { ...vista(corsa, lista.slice(0, 3), lista.length > 3 ? 3 : null, [], []), levels: pv.livelli ?? [] });
+    }
     if (resto === "/slot-searches" && r.method === "POST") {
       const c = corpo as { occurrence_id?: string | null; request_id?: string | null; include_alternative_dates?: boolean };
       const ric = richieste.find((x) => x.id === c.request_id || x.occ.some((o) => o.id === c.occurrence_id));

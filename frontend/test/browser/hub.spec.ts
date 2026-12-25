@@ -556,12 +556,12 @@ test("sedi: la Direzione crea una sede e la ritrova nell'elenco; il menu Sedi e 
 
 // --- Pianificazione (W-HUB-006, UI-REQ-05/07) ---
 
-async function apriRichiestaDaPianificare(page: Page, sedi = [sedeA]) {
+async function apriRichiestaDaPianificare(page: Page, sedi = [sedeA], priorita = "ordinaria") {
   const api = simulaApi(page, { sedi, autenticato: true, prestazioni: true });
   await api.pronto;
   api.pazienti.push({ id: "c0000000-0000-4000-8000-000000000101", first_name: "Giulia", last_name: "Bianchi", phone: "3331112222", version: 1 });
   api.richiesteServizio.push({
-    id: "e0000000-0000-4000-8000-000000000100", patient_id: "c0000000-0000-4000-8000-000000000101", patient_display: "Giulia Bianchi", priority: "ordinaria", deadline: null, state: "da_pianificare", version: 2,
+    id: "e0000000-0000-4000-8000-000000000100", patient_id: "c0000000-0000-4000-8000-000000000101", patient_display: "Giulia Bianchi", priority: priorita, deadline: null, state: "da_pianificare", version: 2,
     lines: [{ line_no: 1, kind: "ricorrente", requested_date: null, service_id: "c0000000-0000-4000-8000-000000000001", service_revision_id: "d0000000-0000-4000-8000-000000000001", service_name: "Medicazione", authorized_duration_s: 1800, window: { start: "08:00", end: "12:00", mode: "inizio" }, recurrence: { id: RICORRENZA, ended_from: null, weekdays: [1, 3], start_date: "2026-12-21", end_date: null, occurrence_count: 3 }, extra_roles: [], extra_equipment: [], occurrences: 3 }] as never,
   });
   await page.goto("/");
@@ -611,6 +611,26 @@ test("pianificazione: conferma parziale della serie con verifica per occorrenza,
   expect((conf[0]!.corpo as { selected_occurrence_ids: string[] }).selected_occurrence_ids).toEqual(["f0000000-0000-4000-8000-000000000000", "f0000000-0000-4000-8000-000000000001"]);
   // la richiesta e riletta: resta da pianificare solo l'occorrenza non confermata
   await expect(page.getByRole("table", { name: /Occorrenze della richiesta/ }).getByRole("row")).toHaveCount(2);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("urgenza: la visita che ritarda si vede prima di scegliere e vuole la sua verifica col paziente", async ({ page }) => {
+  const api = await apriRichiestaDaPianificare(page, [sedeA], "urgente");
+  await page.getByRole("button", { name: /^Cerca slot per il 21\/12\/2026/ }).click();
+  await expect(page.getByText(/delle 10:15 comincerebbe alle 10:23, 8 minuti dopo l'orario concordato/)).toBeVisible();
+  await expect(page.getByText(/Questa squadra è già in giro/)).toBeVisible();
+  await page.getByRole("button", { name: "Anteprima e conferma dello slot 1" }).click();
+  await compilaVerifica(page, "21/12/2026");
+  await page.getByRole("button", { name: "Conferma le visite" }).click();
+  // il focus va alla verifica che manca, e niente e partito
+  await expect(page.getByLabel("Canale della verifica, visita delle 10:15")).toBeFocused();
+  expect(api.chiamate.some((c) => c.percorso.endsWith("/confirm"))).toBe(false);
+  await compilaVerifica(page, "visita delle 10:15");
+  await page.getByRole("button", { name: "Conferma le visite" }).click();
+  await expect(page.getByRole("heading", { name: "Esito del server" })).toBeVisible();
+  const [conf] = api.chiamate.filter((c) => c.percorso.endsWith("/confirm"));
+  expect((conf!.corpo as { affected_visit_verifications: unknown[] }).affected_visit_verifications).toHaveLength(1);
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });

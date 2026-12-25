@@ -7,7 +7,7 @@ import type { Client } from "../api/client";
 import { Messaggio, Selezione } from "../componenti/moduli";
 import { leggiNomi, type Nomi } from "../conflitti/api";
 import { CampoR } from "../richieste/campi";
-import { oraSede } from "../richieste/pianModello";
+import { oraSede, ritardoPrevisto } from "../richieste/pianModello";
 import { dataIt, PRIORITA, testoPriorita } from "../richieste/testi";
 import { nomeGiorno, oggiSede } from "../veicoli/calendario";
 import { elencoViste, leggiVisite, type Visita, type VisiteLette, type Vista } from "./api";
@@ -102,8 +102,9 @@ export default function Visite({ client, vai, iniziale, suInvio }: { client: Cli
     if (applica) setImp(daVista(v, Date.now(), fuso));
   };
   const conQuella = (o: Record<string, string>, scelto: string) => [...Object.entries(o).map(([valore, testo]) => ({ valore, testo })).sort((x, y) => x.testo.localeCompare(y.testo, "it")), ...(scelto && !o[scelto] ? [{ valore: scelto, testo: "Non più in elenco" }] : [])];
+  const prevista = (v: Visita) => { const r = v.confirmation_state === "confermata" ? ritardoPrevisto(v, fuso) : undefined; return r ? ` (prevista alle ${r.ora})` : ""; };
   const cella = (v: Visita, c: Colonna) => {
-    if (c === "inizio") return `${dataIt(oggiSede(Date.parse(v.agreed_start), fuso))}, ${oraSede(v.agreed_start, fuso)}`;
+    if (c === "inizio") return `${dataIt(oggiSede(Date.parse(v.agreed_start), fuso))}, ${oraSede(v.agreed_start, fuso)}${prevista(v)}`;
     if (c === "durata") return Math.round(v.duration_s / 60);
     if (c === "paziente") return v.patient_name ?? SENZA_PAZIENTE;
     if (c === "prestazione") return v.service_name;
@@ -113,7 +114,7 @@ export default function Visite({ client, vai, iniziale, suInvio }: { client: Cli
     if (c === "stato") return STATO_VISITA[v.confirmation_state];
     return testoFattibilita(v);
   };
-  const nomeVisita = (v: Visita) => `Apri la visita del ${dataIt(oggiSede(Date.parse(v.agreed_start), fuso))} alle ${oraSede(v.agreed_start, fuso)}, ${v.patient_name ?? SENZA_PAZIENTE}`;
+  const nomeVisita = (v: Visita) => `Apri la visita del ${dataIt(oggiSede(Date.parse(v.agreed_start), fuso))} alle ${oraSede(v.agreed_start, fuso)}${prevista(v)}, ${v.patient_name ?? SENZA_PAZIENTE}`;
   // settimana: una colonna per giorno; giorno: una colonna per veicolo (chi viaggia insieme sta insieme)
   const colonne = imp.layout === "settimana"
     ? giorniDi(imp).map((g) => ({ k: g, titolo: `${nomeGiorno(g)}${g === oggi ? " (oggi)" : ""}`, visite: cronologiche.filter((v) => oggiSede(Date.parse(v.agreed_start), fuso) === g) }))
@@ -188,6 +189,7 @@ export default function Visite({ client, vai, iniziale, suInvio }: { client: Cli
                     <li key={v.id}>
                       <button type="button" className={problema(v) ? "visita visita-problema" : v.confirmation_state === "annullata" ? "visita visita-annullata" : "visita"} aria-pressed={aperta?.id === v.id} aria-label={`${nomeVisita(v)}, ${v.confirmation_state === "annullata" ? "annullata" : testoFattibilita(v)}`} disabled={inInvio} onClick={() => apri(v.id)}>
                         <strong>{oraSede(v.agreed_start, fuso)}–{oraSede(new Date(Date.parse(v.agreed_start) + v.duration_s * 1000).toISOString(), fuso)}</strong>
+                        {prevista(v) && <span>Prevista alle {ritardoPrevisto(v, fuso)!.ora}</span>}
                         <span>{v.patient_name ?? SENZA_PAZIENTE}</span>
                         <span>{v.service_name}</span>
                         <span>{nomeOperatori(v)}{imp.layout === "settimana" && v.vehicle ? `, ${v.vehicle.code}` : ""}</span>
