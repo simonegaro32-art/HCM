@@ -45,6 +45,7 @@ ambito = "dev"
 funzione = "Test dell'harness e dei controlli RLS"
 alternative = "unittest (stdlib), meno espressivo"
 approvazione = "bootstrap (H0, DEC-05)"
+eccezione_scorecard = "Punteggio 7.9 in CI il 2026-12-25 fino alle 20:50 UTC, poi assente dal servizio Scorecard (404 anche al rilancio, dalle 21:07 UTC); solo per le prove; da togliere quando il punteggio torna"
 
 [[pacchetto]]
 nome = "psycopg"
