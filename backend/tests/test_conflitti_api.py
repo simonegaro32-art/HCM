@@ -816,7 +816,7 @@ def test_conferma_e_sospensione_concorrenti_mai_fattibile_con_operatore_sospeso(
         _, occ = richiesta_pianificabile(amb, m, riga(m.svc, requested_date=g))
         p = cerca(amb, m, occurrence_id=occ[0]["id"]).json()["proposals"][0]
         with ThreadPoolExecutor(2) as pool:
-            f1 = pool.submit(lambda p=p: conferma(amb, m, p))
+            f1 = pool.submit(conferma, amb, m, p)
             f2 = pool.submit(lambda: cambia_stato_account(amb, m, conto, "suspend"))
             a, b = f1.result(), f2.result()
         assert (a.status_code, b.status_code) == (200, 200), (a.text, b.text)
