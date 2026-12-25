@@ -262,8 +262,8 @@ def cerca(
     sede = risorse.sede
     if sede.coordinate is None or occ.domicilio is None:
         nomi: tuple[slot.Livello, ...] = ("territorio", "sede")
-        livelli = tuple(LivelloCercato(n, "dati_mancanti", True, {"dati_non_disponibili": 1}) for n in nomi)
-        return EsitoUrgente("DATA_UNAVAILABLE", (), livelli)
+        mancanti = tuple(LivelloCercato(n, "dati_mancanti", True, {"dati_non_disponibili": 1}) for n in nomi)
+        return EsitoUrgente("DATA_UNAVAILABLE", (), mancanti)
     avvio = orologio()
     griglia = slot.orari_griglia(
         occ.inizio_finestra, occ.fine_finestra, occ.durata_s, occ.modalita, sede.fuso
@@ -294,7 +294,11 @@ def cerca(
     dalla_sede, in_sede = _livello("sede", orari, dalla_base, orologio, avvio + tetto_s, esaminati)
     fuori = fuori[:CONSERVATI_TERRITORIO]
     trovati = tuple([*fuori, *in_sede][: slot.CONSERVATI])
-    livelli = (territorio, dalla_sede)
+    livelli: tuple[LivelloCercato, ...] = (territorio, dalla_sede)
+    if not trovati and esaminati and all(x.completo for x in livelli) and risorse.senza_turni(occ.giorno):
+        # nessun turno caricato per quel giorno: si aspetta, non e «nessun orario possibile» (REQ-OPT-012)
+        senza = {slot.SENZA_TURNI: len(esaminati)}
+        livelli = tuple(dataclasses.replace(x, esito="dati_mancanti", codici=senza) for x in livelli)
     if not all(x.completo for x in livelli):
         classe: slot.ClasseRisultato = "TIME_LIMIT_FEASIBLE" if trovati else "TIME_LIMIT_NO_SOLUTION"
     elif not trovati and any(x.esito == "dati_mancanti" for x in livelli):

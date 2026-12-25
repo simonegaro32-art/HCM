@@ -7,8 +7,15 @@ database, rete ne orologio di sistema (`adesso` e l'orologio sono INIETTATI). Il
 Ordine di preferenza, mai compensabile (MAT-014): urgenti servite, visite servite, costo piu basso, continuita. A parita
 completa l'orario piu presto. I vincoli duri non sono un costo: una soluzione che ne viola uno non esiste.
 
+Visite RICORRENTI (W-ECO-001...003, W-OPT-011; CON-04; MAT-016, MAT-021; DEC-133, DEC-134; DoR M07 §8): a pari urgenti e pari
+servite, si preferisce chi serve di piu il paziente finche il costo resta entro `TOLLERANZA` per ogni visita ricorrente del
+gruppo oltre il minimo trovato; oltre, vince il costo. La tolleranza vale gruppo per gruppo, quindi anche sul totale. Gli
+operatori abituali li sceglie `_abituali`: chi ha gia fatto o puo ancora fare piu visite della serie; dove loro non possono,
+chi ne copre di piu fra le rimaste. Conta la persona, mai l'orario o il mezzo.
+
 Il metodo lo sceglie il motore e chi lo usa non lo vede (REQ-OPT-004):
-- una occorrenza: `enumerazione` di tutti gli orari (`slot.cerca`), con le alternative in ordine di costo; se e un'urgenza,
+- una occorrenza: `enumerazione` di tutti gli orari (`slot.cerca_abituali`), con le alternative in ordine di costo (per una
+  ricorrente, entro la tolleranza, prima quelle con gli operatori abituali); se e un'urgenza,
   per livelli dal territorio alla sede (`urgenze.cerca`);
 - piu occorrenze: si dividono in gruppi che non dovrebbero darsi fastidio (giorni e turni diversi). Per ogni gruppo una soluzione
   rapida, una visita per volta al costo minore (`costruzione`). Se tutte le uscite possibili si possono elencare
@@ -31,12 +38,15 @@ import contextlib
 import itertools
 import random
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
 from hcm_backend import giri, osservabilita, slot, solutore, urgenze, validatore, viaggi
+from hcm_backend.continuita import TOLLERANZA, aggiunge
+from hcm_backend.idoneita import posti, puo_guidare
 from hcm_backend.uscite import (
     Elenco,
     Uscita,
@@ -177,7 +187,7 @@ def _segnala(codici: set[str], metodo: Metodo) -> None:
 
 def _una(p: Problema, orologio: Orologio, tetto_s: float) -> Soluzione:
     occ = {o.id: o for o in p.occorrenze}
-    cerca = urgenze.cerca if p.urgenza else slot.cerca
+    cerca = urgenze.cerca if p.urgenza else slot.cerca_abituali
     e = cerca(p.occorrenze[0], p.risorse, p.adesso, orologio, tetto_s * (1 - QUOTA_CONTROLLO))
     livelli = e.livelli if isinstance(e, urgenze.EsitoUrgente) else ()
     piani = []
@@ -288,9 +298,10 @@ class _Insieme:
     # -- costruzione -------------------------------------------------------------------------------------
 
     def _migliore(
-        self, occ: slot.Occorrenza, r: slot.Risorse, uscite: tuple[Uscita, ...]
+        self, occ: slot.Occorrenza, r: slot.Risorse, uscite: tuple[Uscita, ...], abituali: bool = False
     ) -> tuple[Uscita, ...] | None:
-        """La visita al costo minore con le uscite gia decise. Ogni mezzo si prova a parte, con i soli operatori che
+        """La visita al costo minore con le uscite gia decise; con `abituali`, se e ricorrente, entro la tolleranza viene prima
+        chi la serve di solito (`slot.continua_prima`). Ogni mezzo si prova a parte, con i soli operatori che
         quel giorno e in quel turno non ne hanno usato un altro; di mezzi del tutto uguali se ne prova uno."""
         usati, fuso = mezzi_usati(r), r.sede.fuso
         orari = [
@@ -323,8 +334,10 @@ class _Insieme:
                         if o.id in s.operatori
                     )
                 ]
+        minimo = min((s.costo for s in trovati), default=0)
+        prima = slot.continua_prima(occ, minimo) if abituali else lambda s: (False, 0)
         trovati.sort(
-            key=lambda s: (s.costo, -s.continuita, s.inizio, len(s.blocchi), s.veicolo, sorted(o.int for o in s.operatori))
+            key=lambda s: (*prima(s), s.costo, -s.continuita, s.inizio, len(s.blocchi), s.veicolo, sorted(o.int for o in s.operatori))
         )  # fmt: skip
         for s in trovati:
             nuova = giri.Fermata(occ.id, s.inizio, occ.durata_s, occ.domicilio)
@@ -334,7 +347,11 @@ class _Insieme:
         return None
 
     def costruisci(
-        self, ordine: Sequence[slot.Occorrenza], risorse: slot.Risorse, partenza: tuple[Uscita, ...] = ()
+        self,
+        ordine: Sequence[slot.Occorrenza],
+        risorse: slot.Risorse,
+        partenza: tuple[Uscita, ...] = (),
+        abituali: bool = False,
     ) -> tuple[tuple[Uscita, ...], bool]:
         """Una visita per volta, nell'ordine dato. Vero se il tempo e bastato per provarle tutte."""
         uscite = partenza
@@ -342,13 +359,14 @@ class _Insieme:
             if self.scaduto():
                 return uscite, False
             r = con_uscite(risorse, uscite)
-            nuove = self._migliore(occ, r, uscite)
+            nuove = self._migliore(occ, r, uscite, abituali)
             if nuove is not None:
                 uscite = nuove
         return uscite, True
 
-    def chiave(self, uscite: Sequence[Uscita]) -> tuple[int, int, int, int, int]:
-        """Il confronto fra due soluzioni dello stesso gruppo; l'ultimo valore sceglie solo fra soluzioni pari."""
+    def chiave(self, uscite: Sequence[Uscita], soglia: int | None = None) -> tuple[int, ...]:
+        """Il confronto fra due soluzioni dello stesso gruppo; l'ultimo valore sceglie solo fra soluzioni pari. `soglia`: il
+        costo fino a cui la continuita delle visite ricorrenti viene prima del costo (CON-04)."""
         nuove = [(f, u) for u in uscite for f in u.nuove]
         m = Metriche(
             sum(self.occ[f.occorrenza].urgente for f, _ in nuove),
@@ -356,15 +374,39 @@ class _Insieme:
             sum(u.costo for u in uscite),
             sum(len(u.equipaggio & self.occ[f.occorrenza].preferiti) for f, u in nuove),
         )
-        return (*m.chiave, -int(sum(f.inizio.timestamp() // 60 for f, _ in nuove)))
+        presto = -int(sum(f.inizio.timestamp() // 60 for f, _ in nuove))
+        if soglia is None:
+            return (*m.chiave, presto)
+        entro = m.costo <= soglia
+        serie = [(self.occ[f.occorrenza], u) for f, u in nuove if self.occ[f.occorrenza].serie]
+        abituali = sum(len(u.equipaggio & o.preferiti) for o, u in serie) if entro else 0
+        return (m.urgenti, m.servite, int(entro), abituali, -m.costo, m.continuita, presto)
 
     def migliora(
-        self, gruppo: Sequence[slot.Occorrenza], risorse: slot.Risorse, uscite: tuple[Uscita, ...]
+        self,
+        gruppo: Sequence[slot.Occorrenza],
+        risorse: slot.Risorse,
+        uscite: tuple[Uscita, ...],
+        tolleranza: int = 0,
     ) -> tuple[tuple[Uscita, ...], bool]:
         """Ricerca locale: si disfano una o due uscite e si rifanno con le visite rimaste fuori, in un altro ordine.
-        Si tiene solo cio che migliora. Falso se il tempo finisce prima."""
+        Si tiene solo cio che migliora. Falso se il tempo finisce prima. Con una `tolleranza` si parte dalla soluzione meno
+        cara trovata e si cerca la piu continua entro quel margine: il riferimento e il costo minore CONOSCIUTO, non un
+        ottimo dimostrato, e se ne compare uno minore la soglia scende."""
         rnd = random.Random(SEME)  # noqa: S311 (seme fisso, nessuna crittografia)
         migliore, a_vuoto = uscite, 0
+        minimo = self.chiave(uscite)[:3]
+
+        def soglia() -> int | None:
+            return tolleranza - minimo[2] if tolleranza else None
+
+        if tolleranza:
+            ordine = sorted(gruppo, key=lambda o: (not o.urgente, o.fine_finestra, o.inizio_finestra, o.id))
+            nuova, finita = self.costruisci(ordine, risorse, (), True)
+            if not finita:
+                return migliore, False
+            minimo = max(minimo, self.chiave(nuova)[:3])
+            migliore = max(migliore, nuova, key=lambda u: self.chiave(u, soglia()))
         while a_vuoto < GIRI_A_VUOTO:
             if self.scaduto():
                 return migliore, False
@@ -375,10 +417,11 @@ class _Insieme:
             libere = [o for o in gruppo if o.id not in servite]
             rnd.shuffle(libere)
             libere.sort(key=lambda o: not o.urgente)
-            nuova, finita = self.costruisci(libere, risorse, restano)
+            nuova, finita = self.costruisci(libere, risorse, restano, bool(tolleranza))
             if not finita:
                 return migliore, False
-            if self.chiave(nuova) > self.chiave(migliore):
+            minimo = max(minimo, self.chiave(nuova)[:3])
+            if self.chiave(nuova, soglia()) > self.chiave(migliore, soglia()):
                 migliore, a_vuoto = nuova, 0
             else:
                 a_vuoto += 1
@@ -415,28 +458,124 @@ class _Insieme:
                         with contextlib.suppress(viaggi.DatiNonDisponibili):
                             tempi.partendo(a.domicilio, b.domicilio, ora, (a.id, b.id))
 
+    # -- operatori abituali di una serie -----------------------------------------------------------------
+
+    def _possibili(self, gruppo: Sequence[slot.Occorrenza], x: _Preparato) -> dict[uuid.UUID, set[uuid.UUID]]:
+        """Per ogni visita ricorrente del gruppo, chi la puo fare da sola senza passare la tolleranza. Senza l'elenco delle
+        uscite, chi la fa nella soluzione rapida. E una stima per scegliere gli abituali: i vincoli li ricontrolla chi decide."""
+        serie = {o.id: o for o in gruppo if o.serie is not None}
+        esito: dict[uuid.UUID, set[uuid.UUID]] = {i: set() for i in serie}
+        if x.elenco is None:
+            for u in x.uscite:
+                for f in u.nuove:
+                    if f.occorrenza in serie:
+                        esito[f.occorrenza] |= u.equipaggio
+            return esito
+        per_id, usati, fuso = (
+            {o.id: o for o in x.risorse.operatori},
+            mezzi_usati(x.risorse),
+            x.risorse.sede.fuso,
+        )
+        impegnati = {o for o, _ in usati}
+        sole = [y for y in x.elenco.forme if len(y.nuove) == 1 and y.nuove[0].occorrenza in serie]
+        minimo: dict[uuid.UUID, int] = {}
+        for y in sole:
+            i = y.nuove[0].occorrenza
+            minimo[i] = min(y.costo, minimo.get(i, y.costo))
+        for y in sole:
+            i = y.nuove[0].occorrenza
+            if y.costo > minimo[i] + TOLLERANZA:
+                continue
+            for k in y.operatori:
+                o = per_id[k]
+                if k in esito[i] or (y.persone == 1 and not puo_guidare(o.profilo, o.autorizzato_guida)):
+                    continue
+                da, a = y.percorso.partenza, y.percorso.rientro
+                if k not in impegnati or any(resta_sul_mezzo(o, m, da, a, usati, fuso) for m in y.mezzi):
+                    esito[i].add(k)
+        return esito
+
+    def _abituali(self, gruppi: list[list[slot.Occorrenza]], preparati: Sequence[_Preparato]) -> None:
+        """Sceglie gli operatori abituali di ogni serie e li scrive nelle sue visite (`preferiti`), uno per volta: prima chi,
+        fra visite gia confermate e visite che puo ancora fare, ne raggiunge di piu; poi chi copre piu posti rimasti senza,
+        finche ogni posto che qualcuno puo coprire ha il suo."""
+        rapida = {
+            f.occorrenza: u.equipaggio for x in preparati for u in x.uscite for f in u.nuove
+        }  # a parita di tutto chi c'e gia
+        possibili: dict[uuid.UUID, dict[uuid.UUID, set[uuid.UUID]]] = {}
+        for g, x in zip(gruppi, preparati, strict=True):
+            for i, chi in self._possibili(g, x).items():
+                o = self.occ[i] = replace(self.occ[i], preferiti=frozenset())
+                if o.serie is not None and chi:
+                    possibili.setdefault(o.serie, {})[i] = set(chi)
+        profili = {o.id: o.profilo for o in self.p.risorse.operatori}
+        guidano = {o.id for o in self.p.risorse.operatori if puo_guidare(o.profilo, o.autorizzato_guida)}
+        for restano in possibili.values():
+            storia = dict(self.occ[next(iter(restano))].storia)
+            while restano:
+                quante = Counter(k for chi in restano.values() for k in chi)
+                gia = Counter(k for i in restano for k in rapida.get(i, ()))
+                primo = min(
+                    quante, key=lambda k: (-quante[k] - storia.get(k, 0), -storia.get(k, 0), -gia[k], k.int)
+                )
+                for i in [i for i, chi in restano.items() if primo in chi]:
+                    o = self.occ[i] = replace(self.occ[i], preferiti=self.occ[i].preferiti | {primo})
+                    # restano in gara solo quelli che coprono un altro posto insieme agli abituali gia scelti
+                    scelti = [profili[k] for k in o.preferiti]
+                    restano[i] = (
+                        {
+                            k
+                            for k in restano[i] - o.preferiti
+                            if aggiunge(o.requisiti, o.giorno, scelti, profili[k], guidano)
+                        }
+                        if len(scelti) < len(posti(o.requisiti))
+                        else set()
+                    )
+                    if not restano[i]:
+                        del restano[i]
+        for g in gruppi:
+            g[:] = [self.occ[o.id] for o in g]
+
+    @staticmethod
+    def _tolleranza(gruppo: Sequence[slot.Occorrenza]) -> int:
+        return TOLLERANZA * sum(o.serie is not None and bool(o.preferiti) for o in gruppo)
+
     def _decidi(self, gruppo: list[slot.Occorrenza], x: _Preparato) -> _Gruppo:
         if not x.finita:
             return _Gruppo(x.uscite, "costruzione", tempo_scaduto=True)
+        tolleranza = self._tolleranza(gruppo)
         if len(gruppo) > 1 and x.elenco is not None:
             serve = solutore.dimensione(x.elenco.forme) * SECONDI_A_LETTERALE
             if serve > self.residuo():  # il solver non farebbe in tempo nemmeno a cominciare
                 x = replace(x, elenco=None)
         if x.elenco is None:
             migliore, finita = self.migliora(gruppo, x.risorse, x.uscite) if x.uscite else ((), True)
+            if finita and migliore and tolleranza:
+                migliore, finita = self.migliora(gruppo, x.risorse, migliore, tolleranza)
             return _Gruppo(migliore, "ricerca_locale", tempo_scaduto=not finita)
         if len(gruppo) == 1 and x.uscite:
             # caso banale: la costruzione ha gia confrontato tutte le uscite; resta da provare la sola continuita
             [o], [u] = gruppo, x.uscite
-            if len(u.equipaggio & o.preferiti) == min(len(u.equipaggio), len(o.preferiti)):
-                return _Gruppo(x.uscite, "enumerazione", not x.elenco.ignoti, periodo=_periodo(x.elenco))
+            uscite = x.uscite
+            massima = min(len(u.equipaggio), len(o.preferiti))
+            if tolleranza and len(u.equipaggio & o.preferiti) < massima:
+                if self.scaduto():
+                    return _Gruppo(uscite, "costruzione", tempo_scaduto=True)
+                uscite = self._migliore(o, x.risorse, (), True) or uscite
+            # con un solo posto gli orari provati comprendono gia ogni operatore abituale
+            uno = bool(tolleranza) and len(posti(o.requisiti)) == 1
+            if uno or len(uscite[0].equipaggio & o.preferiti) == massima:
+                return _Gruppo(uscite, "enumerazione", not x.elenco.ignoti, periodo=_periodo(x.elenco))
         return self._solver(gruppo, x.risorse, x.uscite, x.elenco)
 
     def _solver(
         self, gruppo: list[slot.Occorrenza], r: slot.Risorse, uscite: tuple[Uscita, ...], elenco: Elenco
     ) -> _Gruppo:
         try:
-            scelta = solutore.scegli(elenco.forme, gruppo, r, mezzi_usati(r), self.residuo, uscite)
+            tolleranza = self._tolleranza(gruppo)
+            scelta = solutore.scegli(
+                elenco.forme, gruppo, r, mezzi_usati(r), self.residuo, uscite, tolleranza
+            )
         except solutore.ErroreSolutore as exc:
             osservabilita.log().error("motore.solver_guasto", stato=str(exc))
             return _Gruppo(
@@ -444,7 +583,8 @@ class _Insieme:
             )  # resta la soluzione rapida, senza dimostrazione
         if scelta is None:
             return _Gruppo(uscite, "cp_sat", tempo_scaduto=True)
-        meglio = self.chiave(scelta.uscite) >= self.chiave(uscite)
+        soglia = None if scelta.costo_minimo is None else scelta.costo_minimo + tolleranza
+        meglio = self.chiave(scelta.uscite, soglia) >= self.chiave(uscite, soglia)
         return _Gruppo(
             scelta.uscite if meglio else uscite,
             "cp_sat",
@@ -463,6 +603,7 @@ class _Insieme:
         self.parte = min(self.limite, self.elenchi)
         preparati = [self._elenca(g, x) for g, x in zip(gruppi, preparati, strict=True)]
         viaggi.esigi_completi()  # con tratte ancora da chiedere tutto si rifa: inutile ottimizzare ora
+        self._abituali(gruppi, preparati)
         esiti: list[_Gruppo] = []
         for n, (g, x) in enumerate(zip(gruppi, preparati, strict=True)):
             ora = self.orologio()

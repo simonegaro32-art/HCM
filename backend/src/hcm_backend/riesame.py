@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from hcm_backend import fattibilita_corrente, ritardi
+from hcm_backend import fattibilita_corrente, ritardi, slot
 
 ORIZZONTE_GIORNI = 62
 MASSIMO_PENDENTI = 200
@@ -52,9 +52,9 @@ def ordina(pendenti: Iterable[Pendente]) -> list[Pendente]:
     )
 
 
-# I motivi per cui un'occorrenza aspetta: quelli delle visite confermate e il ritardo oltre la soglia, che ha solo la
-# ricerca urgente. Copia della migrazione 0056 (un test le confronta).
-MOTIVI_ATTESA: tuple[str, ...] = (*fattibilita_corrente.MOTIVI, ritardi.CODICE)
+# I motivi per cui un'occorrenza aspetta: quelli delle visite confermate, il ritardo oltre la soglia, che ha solo la
+# ricerca urgente, e i turni non ancora caricati. Copia della migrazione 0057 (un test le confronta).
+MOTIVI_ATTESA: tuple[str, ...] = (*fattibilita_corrente.MOTIVI, ritardi.CODICE, slot.SENZA_TURNI)
 
 
 def motivi_attesa(codici: Iterable[str]) -> list[str]:

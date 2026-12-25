@@ -10,7 +10,7 @@ fattibili se ne mostrano due.
 - motivo di mezzo (`veicolo_indisponibile`, `fermo_dopo_conferma`): `veicoli_alternativi` (stessa sede, disponibili
   per tutto il blocco, ordine per codice), poi verificate;
 - motivo di operatore: sostituti idonei, un operatore alla volta al posto di uno degli assegnati (stesso posto);
-- nessun rimedio mirato (o motivo di altro tipo): i primi slot di `slot.cerca`, verificati.
+- nessun rimedio mirato (o motivo di altro tipo): i primi slot di `slot.cerca_abituali`, verificati.
 `proprie` = le occupazioni della
 visita stessa, da escludere per identita; `giro` = il suo giro confermato, che non si puo riproporre a lei stessa."""
 
@@ -77,7 +77,7 @@ def per_occorrenza(
     occ: Occorrenza, r: Risorse, adesso: datetime, orologio: Callable[[], float]
 ) -> list[Rimedio]:
     """I primi slot verificati dell'occorrenza: per una pendente in scadenza (nessuna visita) o in mancanza di altro."""
-    trovati = slot.cerca(occ, r, adesso, orologio).slot
+    trovati = slot.cerca_abituali(occ, r, adesso, orologio).slot
     return [
         Rimedio("slot", x) for x in (CambioProposto.da_slot(occ, s) for s in trovati) if _valido(x, r, adesso)
     ][:MASSIMO_RIMEDI]

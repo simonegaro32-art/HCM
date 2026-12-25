@@ -22,7 +22,7 @@ from hcm_backend import contesto, jobs, riesame, riesame_job, rivalutazione, slo
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import A, Amb, O
 from tests.pazienti_ambiente import SENTINELLE
-from tests.pian_ambiente import GIORNO, cerca, conferma, mondo, richiesta_pianificabile, turno
+from tests.pian_ambiente import GIORNO, cerca, conferma, mondo, richiesta_pianificabile, sede_con_turni, turno
 from tests.richieste_ambiente import riga
 from tests.test_conflitti_api import amb, aperti, az, blocca_mezzo, impronta, leggi, preparazione, visita
 
@@ -99,6 +99,7 @@ def test_lif_004_pendente_non_pianificabile_poi_proposta_mai_visita(
     amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     m = mondo(amb, az, operatori=0)
+    sede_con_turni(amb, m)
     rid, [occ] = richiesta_pianificabile(amb, m)
     entra(amb, m, VIGILIA)
     stato, esito = riesamina(amb, m, VIGILIA, monkeypatch)
@@ -182,7 +183,7 @@ def test_sc_03_28_un_timeout_non_e_mai_non_pianificabile(
     rid, _ = richiesta_pianificabile(amb, m)
     entra(amb, m, VIGILIA)
     monkeypatch.setattr(
-        slot, "cerca", lambda *_: slot.Esito("TIME_LIMIT_NO_SOLUTION", (), {"fuori_turno": 3}, 3)
+        slot, "cerca", lambda *_, **__: slot.Esito("TIME_LIMIT_NO_SOLUTION", (), {"fuori_turno": 3}, 3)
     )
     assert riesamina(amb, m, VIGILIA, monkeypatch)[0] == "completato"
     [o] = occorrenze(amb, m, rid)
@@ -430,10 +431,10 @@ def test_guasto_di_una_occorrenza_non_ferma_le_altre_e_nulla_di_personale_negli_
     assert blocca_mezzo(amb, m, str(m.veicolo), "00:00", "01:00").status_code == 201
     vero = slot.cerca
 
-    def rotta(occ: slot.Occorrenza, *resto: Any) -> slot.Esito:
+    def rotta(occ: slot.Occorrenza, *resto: Any, **altro: Any) -> slot.Esito:
         if str(occ.id) == a:
             raise RuntimeError(f"guasto con {SENTINELLE[0]}")
-        return vero(occ, *resto)
+        return vero(occ, *resto, **altro)
 
     monkeypatch.setattr(slot, "cerca", rotta)
     assert riesamina(amb, m, VIGILIA, monkeypatch)[0] == "in_coda"  # transitorio: si ritenta

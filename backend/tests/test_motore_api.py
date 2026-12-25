@@ -21,6 +21,7 @@ from tests.pian_ambiente import (
     conta,
     mondo,
     richiesta_pianificabile,
+    sede_con_turni,
     verifica,
 )
 from tests.richieste_ambiente import riga
@@ -216,6 +217,7 @@ def test_int_03_due_conferme_insieme_sullo_stesso_giro_una_sola_vince(amb: Amb, 
 
 def test_impossibile_dimostrato_e_una_sola_visita_restano_distinti(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az, operatori=0)
+    sede_con_turni(amb, m)
     rid, occ = richiesta(amb, m, "09:00", "10:30")
     r = cerca(amb, m, request_id=rid)
     assert r.status_code == 200, r.text

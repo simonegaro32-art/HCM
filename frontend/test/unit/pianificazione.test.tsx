@@ -8,7 +8,7 @@ import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
 import Richieste from "../../src/pagine/Richieste";
 import { aOraLocale } from "../../src/richieste/modello";
 import { altriSlot, cercaSlot, confermaProposta } from "../../src/richieste/pianApi";
-import { costruisciConferma, erroreVerifica, selezioneRimasta, verificaVuota, type Bozze } from "../../src/richieste/pianModello";
+import { costruisciConferma, erroreVerifica, operatoriDellaSerie, selezioneRimasta, verificaVuota, type Bozze } from "../../src/richieste/pianModello";
 import { motiviScarto, serveAggiornare, spiegaEsito, testoErrorePian, testoRiesame } from "../../src/richieste/pianTesti";
 import { problema, sedeA, TENANT } from "./servitore";
 import { creaServitoreRichieste, R2, type OpzioniRichieste } from "./servitoreRichieste";
@@ -185,6 +185,38 @@ describe("ricerca slot", () => {
     expect(screen.getByText("Proposta per la serie: 3 occorrenze")).toBeTruthy();
     expect(screen.getByText(/gli operatori hanno già un altro impegno \(3 orari\); nessun operatore in turno/)).toBeTruthy();
     expect(screen.getByText(/non insieme alle altre visite proposte/)).toBeTruthy();
+  });
+
+  test("serie oltre i turni caricati: chi ci va, date senza turni in una riga sola e non fra gli impossibili", async () => {
+    await apri({ pian: { scoperte: [
+      { occurrence_id: O2, result_class: "DATA_UNAVAILABLE", codes: { turni_mancanti: 9 } },
+      { occurrence_id: O3, result_class: "DATA_UNAVAILABLE", codes: { turni_mancanti: 9 } },
+    ] } });
+    clic("Proponi per la serie");
+    await screen.findByRole("heading", { name: /^Risultato della ricerca per tutta la serie/ });
+    expect(screen.getByText(/^Chi ci va: .+ \(3 visite\)/)).toBeTruthy();
+    expect(screen.getByText("Turni non ancora caricati").closest("p")!.textContent).toMatch(/queste 2 occorrenze: \d\d\/12\/2026 \(prestazione 1\), \d\d\/12\/2026/);
+    expect(screen.queryByText(/non è stato trovato nessuno slot/)).toBeNull();
+    expect(screen.queryByText(/coordinate della sede/)).toBeNull();
+  });
+
+  test("nessun turno per quel giorno: non parla di viaggi ne di impossibilita", async () => {
+    await apri({ pian: { classe: "DATA_UNAVAILABLE", codici: ["turni_mancanti"] } });
+    await cerca();
+    expect(screen.getByText(/la sede non ha ancora nessun turno/).textContent).toContain("carica i turni");
+    expect(screen.queryByText(/coordinate della sede/)).toBeNull();
+    clic("Proponi per la serie");
+    expect(await screen.findByText(/per alcune date la sede non ha ancora i turni/)).toBeTruthy();
+    // se mancano anche i tempi di viaggio la spiegazione resta quella dei viaggi
+    expect(spiegaEsito("DATA_UNAVAILABLE", false, false, { turni_mancanti: 1, dati_non_disponibili: 1 })).toMatch(/coordinate della sede/);
+    expect(motiviScarto({ turni_mancanti: 2 })).toEqual(["turni di quel giorno non ancora caricati"]);
+  });
+
+  test("chi va alla serie: conta le visite per persona, dal piu presente", () => {
+    const a = (...ids: string[]) => ({ assignments: ids.map((operator_id) => ({ operator_id })) }) as never;
+    expect(operatoriDellaSerie([a("x", "y"), a("y"), a("z")], { x: "Bianchi", y: "Verdi" })).toEqual([
+      { id: "y", nome: "Verdi", visite: 2 }, { id: "x", nome: "Bianchi", visite: 1 }, { id: "z", nome: "operatore non in elenco", visite: 1 },
+    ]);
   });
 
   test("guasto del calcolo per la serie: lo dice e non parla di impossibilita", async () => {

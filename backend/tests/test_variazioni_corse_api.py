@@ -16,7 +16,7 @@ import pytest
 from hcm_backend import checklist, jobs, modifiche, pianificazione, scadenze
 from tests.account_ambiente import Azienda
 from tests.parametri_ambiente import Amb
-from tests.pian_ambiente import cerca, conta, mondo, richiesta_pianificabile
+from tests.pian_ambiente import cerca, conta, mondo, richiesta_pianificabile, sede_con_turni
 from tests.test_checklist_api import mia
 from tests.test_checklist_visite_api import scena  # noqa: F401
 from tests.test_conflitti_api import aperti, leggi
@@ -101,6 +101,7 @@ def test_l_esito_del_riesame_non_passa_all_altra_sede_ne_alla_nuova_data(
     amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     m = mondo(amb, az, operatori=0)
+    sede_con_turni(amb, m, "2030-06-03", "2030-06-04", "2030-06-05", "2030-06-06", "2030-06-07")
     b = destinazione(amb, m)
     rid, ric, occ = serie(amb, m)
     entra(amb, m, VIGILIA)

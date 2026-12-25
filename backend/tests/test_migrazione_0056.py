@@ -202,4 +202,5 @@ def test_downgrade_fail_closed_e_ritorno(schema: str, app_dsn: str, m: Mondo, ch
 def test_i_motivi_del_riesame_sono_quelli_del_codice() -> None:
     m0056 = importlib.import_module("hcm_backend.migrations.versions.0056_urgenze")
     assert m0056.MOTIVI == fattibilita_corrente.MOTIVI
-    assert m0056.MOTIVI_ATTESA == riesame.MOTIVI_ATTESA
+    # copia congelata: i motivi arrivati dopo stanno nelle migrazioni successive (0057)
+    assert set(m0056.MOTIVI_ATTESA) < set(riesame.MOTIVI_ATTESA)
