@@ -15,7 +15,7 @@ Serve circa un'ora. Si può fare in più volte: la demo resta com'è finché non
 3. Apri Docker dalle Applicazioni e accetta le condizioni. Se chiede di creare un account, si può saltare («Skip»). Aspetta
    che in basso a sinistra compaia «Engine running». Docker deve restare aperto durante la prova.
 4. **Il progetto.** Apri <https://github.com/simonegaro32-art/hcm/archive/refs/heads/main.zip>: si scarica un file ZIP.
-   Se nella cartella Download non compare già la cartella `hcm-main`, fai doppio clic sullo ZIP.
+   Se nella cartella Download non compare già la cartella `HCM-main`, fai doppio clic sullo ZIP.
 
 ## B. Avviare la demo
 
@@ -23,7 +23,7 @@ Serve circa un'ora. Si può fare in più volte: la demo resta com'è finché non
 2. Copia questa riga, incollala nel Terminale e premi Invio:
 
    ```
-   cd ~/Downloads/hcm-main && bash scripts/demo.sh
+   cd ~/Downloads/HCM-main && bash scripts/demo.sh
    ```
 
    Se il Mac chiede se il Terminale può leggere la cartella Download, rispondi «Consenti».
@@ -129,7 +129,7 @@ ordine delle cose. È la parte più utile.
 | Riaccendere | `bash scripts/demo.sh` |
 | Cancellare tutto e ripartire da capo | `bash scripts/demo.sh azzera`, scrivi `SI`, poi `bash scripts/demo.sh` |
 
-Se apri un Terminale nuovo, prima scrivi `cd ~/Downloads/hcm-main`.
+Se apri un Terminale nuovo, prima scrivi `cd ~/Downloads/HCM-main`.
 
 - «Docker non risponde» o simile: apri Docker Desktop e aspetta «Engine running», poi ripeti il comando.
 - Qualsiasi altro errore: copia le ultime righe del Terminale e mandale nel thread, **senza** la password.

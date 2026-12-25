@@ -7,7 +7,7 @@ Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…118). Record di
 ```yaml
 work_key: M06-ondata-7   # ultima ondata di M06 e report G-M06
 milestone: M06
-baseline_commit: 421995e   # main dopo PR #152
+baseline_commit: ea079e3   # main dopo PR #153 (ondata 7 unita con ci-ok verde)
 branch: claude/project-thread-46tnvo
 pr: "#153 (server, hub, demo locale, prove contro il server vero, report G-M06, guida L13): vale come chiusura solo se unita"
 requirements: [REQ-HUB-002, REQ-HUB-001, REQ-HUB-010, REQ-HUB-015, REQ-HUB-014, REQ-HUB-012, REQ-HUB-018, REQ-HUB-011, REQ-HUB-029]
@@ -15,7 +15,7 @@ acceptance: [CA-HUB-002-01, CA-HUB-001-01, CA-HUB-010-01, CA-HUB-015-01, CA-HUB-
 implementation_state: IMPLEMENTED
 verification_state: PASS            # ci-ok verde della PR #153 (condizione per unirla); L13 NOT_RUN, G-M06 IN_REVIEW
 changed_files: [backend/src/hcm_backend/, backend/migrations/versions/, backend/tests/, frontend/src/, frontend/test/, infrastructure/demo/, scripts/demo.sh, scripts/ci/hub_reale.sh, .github/workflows/ci.yml, docs/DECISIONI.md, docs/m06/]
-last_verified_commit: null       # vedi ci-ok della PR #153
+last_verified_commit: 2fe335f   # ci-ok verde della PR #153
 checks:
   executed: ["Suite completa del server in locale 2.554 PASS, 22 saltati, prima delle correzioni di revisione; dopo, solo i file toccati", "Hub: 453 test unitari, 22 Playwright simulati, 6 contro il server vero", "Passi della guida L13 eseguiti da un browser automatico", "Revisione DEC-26 e code-reviewer: rilievi corretti", "ruff, mypy, OpenAPI --check, harness, baseline"]
   not_run: ["L13 col titolare e demo su un Mac vero", "contrasto AA e audit WCAG (UX-TBD-12)", "security-review, silent-failure-hunter, pr-test-analyzer e type-design-analyzer: temi affidati a domain-architect e code-reviewer"]
