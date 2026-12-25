@@ -13,7 +13,7 @@ import json
 import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -30,7 +30,7 @@ from tests.account_ambiente import Azienda, azienda_nuova
 from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, Banco
 from tests.cataloghi_ambiente import svuota_cataloghi_di_prova
 from tests.operatori_ambiente import svuota_operatori_di_prova
-from tests.parametri_ambiente import A, Amb, O, svuota_parametri_di_prova
+from tests.parametri_ambiente import A, Amb, D, O, svuota_parametri_di_prova
 from tests.pazienti_ambiente import SENTINELLE, svuota_pazienti_di_prova
 from tests.pian_ambiente import (
     GIORNO,
@@ -42,12 +42,13 @@ from tests.pian_ambiente import (
     richiesta_pianificabile,
     turno,
 )
-from tests.richieste_ambiente import svuota_richieste_di_prova
+from tests.richieste_ambiente import riga, svuota_richieste_di_prova
 from tests.test_turni_import_api import carica, file
 from tests.test_turni_import_api import conferma as conferma_import
 from tests.veicoli_ambiente import svuota_veicoli_di_prova
 
 pytestmark = pytest.mark.db
+SFORAMENTI = "operator_operational_event"
 IMPRONTA = (
     "visit",
     "visit_agreement_revision",
@@ -653,3 +654,379 @@ def test_visita_conclusa_o_di_altro_giorno_non_si_tocca(amb: Amb, az: Azienda) -
     assert r.status_code == 200, r.text
     assert aperti(amb, m) == [] and leggi(amb, m, v)["feasibility_state"] == "fattibile"
     assert revisione(amb, az, m.sede) == 1  # la variazione conta comunque per il riesame delle pendenti
+
+
+# --- Rilievi della revisione DEC-26 ------------------------------------------------------------------------------------
+
+
+def preparazione(amb: Amb, m: SimpleNamespace, minuti: int, versione: int) -> None:
+    p = amb.client.put(
+        amb.s(m.az, m.sede, "parameters", "vehicle_preparation_minutes"),
+        headers={**m.h, "If-Match": f'"{versione}"'},
+        json={"value": minuti, "confirm_outside_recommended": True},
+    )
+    assert p.status_code == 200, p.text
+
+
+def senza_trigger(conn: psycopg.Connection[Any], tabella: str, sql: str, *valori: Any) -> None:
+    """Prepara nel database di prova un fatto che nessuna rotta puo piu creare (i vincoli della tabella restano)."""
+    conn.execute(f"ALTER TABLE {tabella} DISABLE TRIGGER USER")
+    conn.execute(sql, *valori)
+    conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    conn.execute(f"ALTER TABLE {tabella} ENABLE TRIGGER USER")
+
+
+def occupato(amb: Amb, v: SimpleNamespace, az: Azienda) -> tuple[datetime, datetime]:
+    [(da, a)] = amb.righe(az, "SELECT lower(occupied_range), upper(occupied_range) FROM vehicle_commitment")
+    return da, a
+
+
+def ferma(amb: Amb, m: SimpleNamespace, veicolo: str, da: datetime, a: datetime | None) -> Any:
+    return amb.client.post(
+        amb.s(m.az, m.sede, "vehicles", veicolo, "unavailability"),
+        headers=m.h,
+        json={
+            "starts_at": da.isoformat(),
+            "ends_at": a.isoformat() if a else None,
+            "reason_code": "manutenzione",
+        },
+    )
+
+
+def termina_fermo(amb: Amb, m: SimpleNamespace, veicolo: str, fermo: str) -> Any:
+    return amb.client.post(
+        amb.s(m.az, m.sede, "vehicles", veicolo, "unavailability", fermo, "end"), headers=m.h, json={}
+    )
+
+
+def cambia_stato_account(
+    amb: Amb, m: SimpleNamespace, conto: uuid.UUID, azione: str, h: dict[str, str] | None = None
+) -> Any:
+    [(ver,)] = amb.righe(m.az, "SELECT version FROM account WHERE id = %s", conto)
+    return amb.client.post(
+        amb.t(m.az, "accounts", conto, azione),
+        headers={**(h or m.h), "If-Match": f'"{ver}"'},
+        json={"reason_code": "sicurezza"} if azione == "suspend" else None,
+    )
+
+
+def trasferisci(amb: Amb, m: SimpleNamespace, operatore: str, destinazione: uuid.UUID) -> Any:
+    return amb.client.post(
+        amb.s(m.az, m.sede, "operators", operatore, "site-assignments"),
+        headers=m.h,
+        json={
+            "destination_site_id": str(destinazione),
+            "starts_at": f"{GIORNO}T00:00:00+02:00",
+            "ends_at": f"{GIORNO}T23:59:00+02:00",
+        },
+    )
+
+
+@pytest.mark.parametrize("coordinate_perse", [False, True])
+def test_fermo_sulla_parte_esterna_del_blocco_confermato_con_parametro_ridotto(
+    amb: Amb, az: Azienda, coordinate_perse: bool
+) -> None:
+    """Il blocco confermato e piu largo di quello che si calcolerebbe oggi: un fermo che tocca solo la parte in piu
+    impegna davvero il mezzo, quindi la visita non e fattibile; vale anche se la sede perde le coordinate."""
+    m = mondo(amb, az)
+    preparazione(amb, m, 25, 0)
+    v = visita(amb, m)
+    da, a = occupato(amb, v, az)
+    preparazione(amb, m, 0, 1)
+    if coordinate_perse:
+        with psycopg.connect(amb.owner) as c:
+            c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            c.execute(
+                "UPDATE site SET coordinates = NULL, coordinates_quality = NULL WHERE id = %s", (m.sede,)
+            )
+    r = ferma(amb, m, v.veicolo, a - timedelta(minutes=5), a + timedelta(hours=1))
+    assert r.status_code == 201, r.text
+    d = leggi(amb, m, v)
+    assert d["feasibility_state"] == "non_fattibile"
+    assert "veicolo_indisponibile" in d["feasibility_reasons"]
+    assert "fermo_dopo_conferma" in {c["cause_code"] for c in aperti(amb, m)}
+    # adiacente al blocco (intervalli semiaperti): il mezzo e libero
+    assert termina_fermo(amb, m, v.veicolo, r.json()["id"]).status_code == 200
+    assert ferma(amb, m, v.veicolo, a, a + timedelta(hours=1)).status_code == 201
+    assert ferma(amb, m, v.veicolo, da - timedelta(hours=1), da).status_code == 201
+    assert "veicolo_indisponibile" not in leggi(amb, m, v)["feasibility_reasons"]
+
+
+def test_fermo_senza_fine_tocca_la_visita_futura(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    r = ferma(amb, m, v.veicolo, datetime(2030, 5, 1, 8, tzinfo=UTC), None)
+    assert r.status_code == 201, r.text
+    assert leggi(amb, m, v)["feasibility_reasons"] == ["veicolo_indisponibile"]
+
+
+def test_fine_di_un_fermo_con_un_altro_impedimento_non_incrementa(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    r = blocca_mezzo(amb, m, v.veicolo)
+    x = amb.client.get(amb.s(az, m.sede, "vehicles", v.veicolo), headers=m.h)
+    p = amb.client.patch(
+        amb.s(az, m.sede, "vehicles", v.veicolo),
+        headers={**m.h, "If-Match": x.headers["ETag"]},
+        json={"status": "non_attivo"},
+    )
+    assert p.status_code == 200, p.text
+    prima = {(c["id"], c["cause_code"], c["occurrences"]) for c in aperti(amb, m)}
+    assert {c[1] for c in prima} == {"fermo_dopo_conferma", "veicolo_indisponibile"}
+    assert termina_fermo(amb, m, v.veicolo, r.json()["id"]).status_code == 200
+    # il mezzo resta non attivo: la fine del fermo non e una nuova causa (DEC-103)
+    assert leggi(amb, m, v)["feasibility_state"] == "non_fattibile"
+    assert {(c["id"], c["cause_code"], c["occurrences"]) for c in aperti(amb, m)} == prima
+
+
+def test_operatore_sospeso_non_si_propone_e_se_confermato_e_da_verificare(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az, operatori=1)
+    _, occ = richiesta_pianificabile(amb, m)
+    p = cerca(amb, m, occurrence_id=occ[0]["id"]).json()["proposals"][0]
+    conto, _ = amb.utente(az, O, [m.sede])
+    collega_operatore(amb, az, conto, m.ops[0])
+    assert cambia_stato_account(amb, m, conto, "suspend").status_code == 200
+    assert revisione(amb, az, m.sede) == 1  # anche senza visite: le pendenti vanno riesaminate
+    assert cerca(amb, m, occurrence_id=occ[0]["id"]).json()["proposals"] == []
+    r = conferma(amb, m, p)  # proposta calcolata prima della sospensione
+    assert r.status_code == 200, r.text
+    v = SimpleNamespace(id=r.json()["visits"][0]["visit_id"])
+    d = leggi(amb, m, v)
+    assert (d["confirmation_state"], d["feasibility_state"], d["feasibility_reasons"]) == (
+        "confermata",
+        "da_verificare",
+        ["account_sospeso"],
+    )
+    [c] = aperti(amb, m)
+    assert (c["cause_code"], c["source_kind"], c["operator_id"]) == (
+        "account_sospeso",
+        "conferma",
+        str(m.ops[0]),
+    )
+
+
+def test_conferma_e_sospensione_concorrenti_mai_fattibile_con_operatore_sospeso(
+    amb: Amb, az: Azienda
+) -> None:
+    giorni = tuple(f"2030-06-0{g}" for g in range(3, 8))
+    m = mondo(amb, az, operatori=1, giorni=giorni)
+    conto, _ = amb.utente(az, O, [m.sede])
+    collega_operatore(amb, az, conto, m.ops[0])
+    for giro, g in enumerate(giorni):  # ogni giro una visita nuova: le precedenti restano confermate
+        _, occ = richiesta_pianificabile(amb, m, riga(m.svc, requested_date=g))
+        p = cerca(amb, m, occurrence_id=occ[0]["id"]).json()["proposals"][0]
+        with ThreadPoolExecutor(2) as pool:
+            f1 = pool.submit(lambda p=p: conferma(amb, m, p))
+            f2 = pool.submit(lambda: cambia_stato_account(amb, m, conto, "suspend"))
+            a, b = f1.result(), f2.result()
+        assert (a.status_code, b.status_code) == (200, 200), (a.text, b.text)
+        stati = amb.righe(az, "SELECT evaluation_state, reason_codes FROM visit_feasibility_current")
+        assert len(stati) == giro + 1
+        assert all(s == "da_verificare" and list(r) == ["account_sospeso"] for s, r in stati), stati
+        assert cambia_stato_account(amb, m, conto, "reactivate").status_code == 200
+        assert aperti(amb, m) == []
+
+
+def test_sospensione_con_impatti_solo_nelle_sedi_di_chi_la_fa(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    conto, _ = amb.utente(az, O, [az.s2])
+    collega_operatore(amb, az, conto, uuid.UUID(v.ops[0]))
+    _, altro = amb.utente(az, D, [az.s2])  # non vede la sede della visita
+    r = cambia_stato_account(amb, m, conto, "suspend", altro)
+    assert r.status_code == 200, r.text
+    assert r.json()["impatti"] == [] and v.id not in r.text
+    assert leggi(amb, m, v)["feasibility_reasons"] == ["account_sospeso"]  # la visita si aggiorna comunque
+
+
+def test_visita_conclusa_il_conflitto_si_chiude_con_la_verifica(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    assert blocca_mezzo(amb, m, v.veicolo).status_code == 201
+    [c] = aperti(amb, m)
+    assert verifica_c(amb, m, c).status_code == 409  # ancora in programma
+    amb.banco.orologio.ora = datetime(2030, 6, 4, 8, tzinfo=UTC)
+    _, m.h = amb.utente(az, D, [m.sede])
+    amb.sede(m.h, m.sede)
+    ok = verifica_c(amb, m, c)
+    assert ok.status_code == 200, ok.text
+    assert (ok.json()["state"], leggi(amb, m, v)["feasibility_state"]) == ("verificato", "non_fattibile")
+
+
+def test_verifica_aggiorna_la_fattibilita_registrata(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    assert blocca_mezzo(amb, m, v.veicolo).status_code == 201
+    [c] = aperti(amb, m)
+    with psycopg.connect(amb.owner) as conn:  # il mezzo torna disponibile senza che un evento lo dica
+        conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        conn.execute(
+            "UPDATE vehicle_unavailability SET cancelled_at = clock_timestamp(), cancelled_by = %s", (m.d,)
+        )
+    ok = verifica_c(amb, m, c)
+    assert ok.status_code == 200 and ok.json()["feasibility_state"] == "fattibile", ok.text
+    d = leggi(amb, m, v)
+    assert (d["feasibility_state"], d["feasibility_reasons"], d["open_conflicts"]) == ("fattibile", [], 0)
+
+
+def test_motivo_generico_su_due_operatori_due_conflitti(amb: Amb, az: Azienda) -> None:
+    """Un evento sul mezzo scopre che entrambi gli operatori sono sospesi: un conflitto per ciascuno, oltre a quello
+    del mezzo."""
+    m = mondo(amb, az, posti=2, operatori=2)
+    v = visita(amb, m)
+    for o in v.ops:
+        conto, _ = amb.utente(az, O, [m.sede])
+        collega_operatore(amb, az, conto, uuid.UUID(o))
+    with psycopg.connect(amb.owner) as conn:
+        conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        senza_trigger(conn, "account", "UPDATE account SET status = 'sospeso' WHERE operator_id IS NOT NULL")
+    assert blocca_mezzo(amb, m, v.veicolo).status_code == 201
+    assert {(c["cause_code"], c["operator_id"]) for c in aperti(amb, m)} == {
+        ("fermo_dopo_conferma", None),
+        ("account_sospeso", v.ops[0]),
+        ("account_sospeso", v.ops[1]),
+    }
+
+
+def test_trasferimento_visita_nella_destinazione_e_fine_anticipata(amb: Amb, az: Azienda) -> None:
+    """Operatore trasferito e confermato nella sede di destinazione: la fine anticipata del trasferimento apre il conflitto
+    la, non nella sede di origine."""
+    m = mondo(amb, az, operatori=1)
+    dest = mondo(amb, az, sede=az.s2, operatori=0)
+    op = m.ops[0]
+    with psycopg.connect(amb.owner) as conn:
+        conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        conn.execute(
+            "INSERT INTO operator_qualification (tenant_id, operator_id, qualification_id, valid_from, created_by) "
+            "VALUES (%s, %s, %s, '2030-01-01', %s)",
+            (az.id, op, dest.q, m.d),
+        )
+        senza_trigger(conn, "shift_revision", "UPDATE shift_revision SET superseded_at = clock_timestamp()")
+    ass = trasferisci(amb, m, str(op), az.s2)
+    assert ass.status_code == 201, ass.text
+    turno(amb.owner, az, az.s2, op, m.d)
+    v = visita(amb, dest)
+    assert leggi(amb, dest, v)["feasibility_state"] == "fattibile"
+    e = amb.client.post(
+        amb.s(az, m.sede, "operators", str(op), "site-assignments", ass.json()["id"], "end"),
+        headers={**m.h, "If-Match": f'"{ass.json()["version"]}"'},
+    )
+    assert e.status_code == 200, e.text
+    d = leggi(amb, dest, v)
+    assert d["feasibility_state"] == "non_fattibile"
+    assert "trasferimento_dopo_conferma" in d["feasibility_reasons"]
+    assert "trasferimento_dopo_conferma" in {c["cause_code"] for c in aperti(amb, dest)}
+    assert aperti(amb, m) == []
+
+
+def test_trasferimento_e_sospensione_concorrenti_nessun_motivo_perso(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    conto, _ = amb.utente(az, O, [m.sede])
+    collega_operatore(amb, az, conto, uuid.UUID(v.ops[0]))
+    for _ in range(5):
+        with ThreadPoolExecutor(2) as pool:
+            f1 = pool.submit(lambda: trasferisci(amb, m, v.ops[0], az.s2))
+            f2 = pool.submit(lambda: cambia_stato_account(amb, m, conto, "suspend"))
+            a, b = f1.result(), f2.result()
+        assert (a.status_code, b.status_code) == (201, 200), (a.text, b.text)
+        assert set(leggi(amb, m, v)["feasibility_reasons"]) == {
+            "trasferimento_dopo_conferma",
+            "account_sospeso",
+        }
+        assert cambia_stato_account(amb, m, conto, "reactivate").status_code == 200
+        e = amb.client.post(
+            amb.s(az, m.sede, "operators", v.ops[0], "site-assignments", a.json()["id"], "end"),
+            headers={**m.h, "If-Match": f'"{a.json()["version"]}"'},
+        )
+        assert e.status_code == 200, e.text
+        assert aperti(amb, m) == [] and leggi(amb, m, v)["feasibility_state"] == "fattibile"
+
+
+def test_evento_e_verifica_concorrenti_il_nuovo_impedimento_resta_segnalato(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    preparazione(amb, m, 25, 0)
+    assert cambia_turno(amb, m, v.ops[0], ("07:00", "18:00")).status_code == 200
+    [c] = aperti(amb, m)
+    assert c["cause_code"] == "blocco_incoerente"
+    with ThreadPoolExecutor(2) as pool:
+        f1 = pool.submit(lambda: verifica_c(amb, m, c))
+        f2 = pool.submit(lambda: blocca_mezzo(amb, m, v.veicolo))
+        a, b = f1.result(), f2.result()
+    assert b.status_code == 201, b.text
+    assert a.status_code in (200, 409, 412), a.text
+    assert leggi(amb, m, v)["feasibility_state"] == "non_fattibile"
+    assert "fermo_dopo_conferma" in {x["cause_code"] for x in aperti(amb, m)}
+
+
+def test_sforamento_su_una_visita_confermata(amb: Amb, az: Azienda) -> None:
+    """Il fatto reale (operatore ancora impegnato oltre il turno) emerge fra i motivi della visita che tocca."""
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    da, _ = occupato(amb, v, az)
+    with psycopg.connect(amb.owner) as conn:
+        # il database accetta solo sforamenti recenti: qui si salta il trigger, non i vincoli della tabella
+        conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        senza_trigger(
+            conn,
+            SFORAMENTI,
+            f"INSERT INTO {SFORAMENTI} (tenant_id, site_id, operator_id, type, service_date, occurred_at, reported_at, "
+            "source, recorded_by, structured_reason, client_event_id, shift_revision_id, planned_end, overrun_minutes, "
+            "conflict) SELECT tenant_id, site_id, operator_id, 'sforamento', service_date, %(a)s, %(a)s, 'hub', %(d)s, "
+            "'traffico', gen_random_uuid(), id, %(da)s, 10, 'oltre_turno' FROM shift_revision WHERE operator_id = %(o)s",
+            {"a": da + timedelta(minutes=5), "da": da - timedelta(minutes=5), "d": m.d, "o": v.ops[0]},
+        )
+    assert cambia_turno(amb, m, v.ops[0], ("07:00", "18:00")).status_code == 200
+    assert "oltre_turno" in leggi(amb, m, v)["feasibility_reasons"]
+    assert ("oltre_turno", v.ops[0]) in {(c["cause_code"], c["operator_id"]) for c in aperti(amb, m)}
+
+
+def test_import_e_altri_eventi_503_senza_scritture(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    conto, _ = amb.utente(az, O, [m.sede])
+    collega_operatore(amb, az, conto, uuid.UUID(v.ops[0]))
+    [(codice,)] = amb.righe(az, "SELECT code FROM operator WHERE id = %s", v.ops[0])
+    g = date.fromisoformat(GIORNO)
+    imp = carica(amb, az, m.h, m.sede, file([codice, GIORNO, "17:30", "18:00", "lavoro"]), g, g)
+    tabelle = (
+        "shift_revision",
+        "operator_site_assignment",
+        "operational_conflict",
+        "planning_review_request",
+    )
+    prima = [amb.righe(az, f"SELECT count(*) FROM {t}") for t in tabelle]
+
+    async def rotta(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("guasto con un DETTAGLIO")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(rivalutazione, "valuta_visite", rotta)
+        for esito in (
+            conferma_import(amb, az, m.h, m.sede, imp.json(), rimozioni=True),
+            trasferisci(amb, m, v.ops[0], az.s2),
+            cambia_stato_account(amb, m, conto, "suspend"),
+        ):
+            assert esito.status_code == 503 and "DETTAGLIO" not in esito.text, esito.text
+    assert [amb.righe(az, f"SELECT count(*) FROM {t}") for t in tabelle] == prima
+    assert amb.righe(az, "SELECT status FROM account WHERE id = %s", conto) == [("attivo",)]
+
+
+def test_import_con_un_rimedio_vero(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = visita(amb, m)
+    codici = {str(i): c for i, c in amb.righe(az, "SELECT id, code FROM operator")}
+    altra = next(str(o) for o in m.ops if str(o) != v.ops[0])
+    g = date.fromisoformat(GIORNO)
+    dati = file(
+        [codici[v.ops[0]], GIORNO, "17:30", "18:00", "lavoro"],
+        [codici[altra], GIORNO, "08:00", "17:00", "lavoro"],
+    )
+    imp = carica(amb, az, m.h, m.sede, dati, g, g)
+    assert conferma_import(amb, az, m.h, m.sede, imp.json(), rimozioni=True).status_code == 200
+    [c] = aperti(amb, m)
+    [r] = rimedi(amb, m, c)["remedies"]
+    assert (r["kind"], r["change"]["assignments"][0]["operator_id"]) == ("operatore", altra)

@@ -544,6 +544,10 @@ class ServizioConferma:
             by = attore.account_id
             rev, numero = (await conn.execute(_REVISIONE, {"t": t, "s": s, "p": proposta, "by": by})).one()
             visite: list[tuple[uuid.UUID, uuid.UUID]] = []
+            da_verificare: list[uuid.UUID] = []
+            sospesi = await rivalutazione.sospesi_bloccati(
+                conn, t, {a.operator_id for c in pcambi.values() for a in c.assignments}
+            )
             for o in ordinati:
                 c, d = pcambi[o], occ[o]
                 visita, accordo, snap, ver, rv_id, blocco = (uuid.uuid4() for _ in range(6))
@@ -670,7 +674,10 @@ class ServizioConferma:
                     raise PropostaNonValida(
                         [validatore.Violazione(o, "fuori_turno")], {s}, revalidated
                     ) from exc
-                await rivalutazione.segna_fattibile(conn, t, s, visita, rv_id)
+                if any(a.operator_id in sospesi for a in c.assignments):
+                    da_verificare.append(visita)  # confermata, ma mai dichiarata fattibile (DEC-103)
+                else:
+                    await rivalutazione.segna_fattibile(conn, t, s, visita, rv_id)
                 visite.append((o, visita))
             await conn.execute(_INCREMENTA, {"t": t, "s": s, "g": sorted(giorni)})
             await conn.execute(_PROPOSTA_CONFERMATA, {"t": t, "s": s, "i": proposta})
@@ -690,6 +697,8 @@ class ServizioConferma:
                     actor_account_id=by,
                     after={"stato": "confermata"},
                 )
+            if da_verificare:
+                await rivalutazione.applica(conn, t, s, sorted(da_verificare), "conferma", rev, by)
             for r in sorted({occ[o].richiesta for o in sel}, key=lambda u: u.int):
                 nuovo = (await conn.execute(_STATO_RICHIESTA, {"t": t, "i": r})).scalar_one()
                 await richieste.registra_evento(

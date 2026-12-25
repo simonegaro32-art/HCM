@@ -753,7 +753,16 @@ class ServizioTrasferimenti:
             letta[3],
         )
         await rivalutazione.trasferimento_cambiato(
-            conn, attore, sede, (letta[2], letta[3]), assegnazione, adesso, operatore, riga[4], riga[5]
+            conn,
+            attore,
+            sede,
+            (letta[2], letta[3]),
+            assegnazione,
+            adesso,
+            operatore,
+            riga[4],
+            riga[5],
+            letta[2],
         )
         return _assegnazione(dopo, adesso), await self._account(conn, attore, operatore)
 

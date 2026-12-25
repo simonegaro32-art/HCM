@@ -41,7 +41,18 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, ambito, audit, caricamento, contesto, identita, permessi, sedi, slot
+from hcm_backend import (
+    account,
+    ambito,
+    audit,
+    caricamento,
+    contesto,
+    identita,
+    permessi,
+    rivalutazione,
+    sedi,
+    slot,
+)
 from hcm_backend.realtime import Sessione
 from hcm_backend.validatore import CambioProposto
 
@@ -488,7 +499,9 @@ class ServizioPianificazione:
             fine = max(d.occorrenza.fine_finestra for d in elenco) + timedelta(
                 days=slot.GIORNI_ALTERNATIVI + 1
             )
-            risorse = await caricamento.carica_risorse(conn, t, s, inizio, fine)
+            risorse = await rivalutazione.risorse_proponibili(
+                conn, t, await caricamento.carica_risorse(conn, t, s, inizio, fine), inizio, fine
+            )
             altre = await caricamento.date_altre_occorrenze(conn, t, s, elenco)
             z = risorse.sede.fuso
             contatori = {

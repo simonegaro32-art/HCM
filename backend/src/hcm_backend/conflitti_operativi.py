@@ -7,7 +7,7 @@ HCM-08:189-190; CA-VIS-002-01, CA-VEH-008-01, CA-LIF-003-01; DEC-100, DEC-102; D
   ora. Nessuna scrittura: sono anteprime, non si salvano e non si applicano (ondata 5). Meno di tre fattibili = se ne
   mostrano meno; nessuno = lista vuota con i motivi (CA-LIF-003-01).
 - `POST S/planning/conflicts/{id}/verify` (PER-024, `If-Match` = versione): verifica amministrativa. Rifiutata con 409
-  `conflitto_non_risolto` se la visita, rivalutata ADESSO, e ancora non fattibile, e per le scadenze, che si chiudono
+  `conflitto_non_risolto` se la visita, rivalutata ADESSO, e ancora in programma e non fattibile, e per le scadenze, che si chiudono
   solo confermando o annullando. Un conflitto senza visita (uno sforamento) si puo verificare. Non cambia mai la visita.
 
 L'Operatore riceve 403 prima di ogni lettura (guardia di sede); conflitto di un'altra sede o azienda: 404 uniforme.
@@ -18,10 +18,9 @@ Solo UUID, codici e istanti: nessun dato personale.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import time
 import uuid
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -42,7 +41,6 @@ from hcm_backend import (
     rimedi,
     rivalutazione,
     sedi,
-    slot,
 )
 from hcm_backend.realtime import Sessione
 
@@ -165,34 +163,6 @@ def _riga(r: Any) -> OpConflitto:
     )  # fmt: skip
 
 
-async def _utilizzabili(
-    conn: AsyncConnection,
-    tenant: uuid.UUID,
-    risorse: slot.Risorse,
-    da: datetime,
-    a: datetime,
-    esclusi: Collection[uuid.UUID],
-) -> slot.Risorse:
-    """Risorse proponibili come rimedio: senza operatori sospesi o esclusi, e con i segmenti di turno limitati alla
-    sede effettiva (un operatore trasferito non e un sostituto)."""
-    ids = [o.id for o in risorse.operatori]
-    sospesi = await rivalutazione.sospesi_fra(conn, tenant, ids)
-    effettivi = await rivalutazione.sedi_effettive(conn, tenant, risorse.sede.id, ids, da, a)
-    operatori = []
-    for o in risorse.operatori:
-        if o.id in sospesi or o.id in esclusi:
-            continue
-        # solo i segmenti nella finestra `[da, a)` contano: gli altri giorni non sono in gioco
-        segmenti = tuple(
-            dataclasses.replace(s, inizio=max(s.inizio, i), fine=min(s.fine, f))
-            for s in o.segmenti
-            for i, f in effettivi.get(o.id, [])
-            if max(s.inizio, i) < min(s.fine, f)
-        )
-        operatori.append(dataclasses.replace(o, segmenti=segmenti))
-    return dataclasses.replace(risorse, operatori=tuple(operatori))
-
-
 class ServizioConflitti:
     def __init__(
         self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
@@ -292,7 +262,7 @@ class ServizioConflitti:
             if v is not None:
                 limiti += [v.cambio.partenza, v.cambio.rientro]
             da, a = min(limiti) - timedelta(days=1), max(limiti) + timedelta(days=1)  # viaggi compresi
-            risorse = await _utilizzabili(
+            risorse = await rivalutazione.risorse_proponibili(
                 conn,
                 t,
                 await caricamento.carica_risorse(conn, t, s, da, a),
@@ -328,6 +298,7 @@ class ServizioConflitti:
     ) -> OpConflitto:
         t, s = sede.sessione.tenant_id, sede.site_id
         async with self.transazione(sede.sessione, A_VERIFICA) as conn:
+            adesso = self.orologio()
             attore = await verifica(conn)
             self._consentito(attore, s, CH_CONFERMA)
             c = await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
@@ -338,15 +309,20 @@ class ServizioConflitti:
                 raise account.VersioneDiversa("versione_diversa", conflitto, {s}, CH_CONFERMA)
             if c.state != "aperto":
                 raise ConflittoChiuso("conflitto_chiuso", conflitto, {s}, CH_CONFERMA)
+            in_programma = False
             if c.visit_id is not None:
                 v = (await rivalutazione.valuta_visite(conn, t, s, [c.visit_id]))[0][c.visit_id]
-                ammessa = conflitti.verifica_ammessa(v.valutazione)
+                in_programma = v.cambio.rientro > adesso
+                # una visita conclusa non puo piu tornare fattibile: chi l'ha esaminata chiude il conflitto
+                ammessa = not in_programma or conflitti.verifica_ammessa(v.valutazione)
             else:
                 ammessa = c.cause_code not in conflitti.SCADENZE
             if not ammessa:
                 raise ConflittoNonRisolto("conflitto_non_risolto", conflitto, {s}, CH_CONFERMA)
             await conn.execute(_VERIFICA, {"t": t, "s": s, "i": conflitto, "by": attore.account_id})
             await rivalutazione.annuncia_conflitto(conn, t, s, conflitto, {"stato": "verificato"})
+            if in_programma and c.visit_id is not None:  # la fattibilita appena letta non si perde
+                await rivalutazione.applica(conn, t, s, [c.visit_id], "riesame", conflitto, attore.account_id)
             evento = account.evento_audit(
                 attore, A_VERIFICA, "consentito", conflitto, [s], "", oggetto=CH_CONFERMA, tipo=TIPO
             )

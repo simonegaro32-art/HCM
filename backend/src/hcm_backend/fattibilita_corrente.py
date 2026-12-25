@@ -5,7 +5,10 @@ DEC-100, DEC-102; DoR M06 §8.3).
 Regola PURA, senza database, orologio ne rete. La conferma di una visita resta distinta dalla sua fattibilita:
 questa funzione non modifica nulla e non decide mai di annullare (HCM-07:240). Ricostruisce la revisione corrente
 della visita con LO STESSO validatore della conferma (`validatore.codici`: griglia, viaggi, turno, squadra, guida,
-mezzo, blocchi), con due differenze volute:
+mezzo, blocchi), con tre differenze volute:
+- turno, occupazioni e mezzo si controllano sul blocco CONFERMATO, quello che occupa davvero le risorse: il ricalcolo
+  con i parametri di oggi serve solo a dire se il blocco e ancora coerente (un parametro cambiato non nasconde un
+  fermo e non rende da solo «non fattibile» una visita), e vale anche senza coordinate;
 - non esiste il controllo «nel passato» (una visita di oggi resta valutabile): si passa un `adesso` minimo;
 - le occupazioni della visita stessa non contano (`escludi_proprie`), altrimenti ogni visita sarebbe in
   `sovrapposizione` con se stessa. Si escludono PER IDENTITA, mai per contenimento: il chiamante legge dal database le
@@ -25,10 +28,12 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from collections.abc import Collection
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from hcm_backend import validatore
+from hcm_backend.assegnazione_veicoli import Uso, libero
+from hcm_backend.fattibilita import SENZA_MARGINE, Visita, verifica_entro_turno
 from hcm_backend.slot import Intervallo, MezzoDati, Risorse
 from hcm_backend.validatore import CambioProposto
 
@@ -129,6 +134,44 @@ def da_codici(codici: Collection[str]) -> Valutazione:
     )
 
 
+# motivi che dipendono dal blocco: valgono sul blocco CONFERMATO, non su quello ricalcolato con i parametri di oggi
+_DI_BLOCCO = frozenset(
+    {"fuori_turno", "in_pausa", "rientro_oltre_turno", "sovrapposizione", "veicolo_indisponibile"}
+)
+
+
+def visita_del_blocco(c: CambioProposto) -> Visita:
+    """La visita con i viaggi del blocco confermato (margini e preparazione gia compresi)."""
+    fine = c.inizio + timedelta(seconds=c.occorrenza.durata_s)
+    return Visita(
+        c.inizio,
+        fine,
+        int((c.inizio - c.partenza).total_seconds() // 60),
+        int((c.rientro - fine).total_seconds() // 60),
+    )
+
+
+def _sul_blocco(c: CambioProposto, r: Risorse) -> list[str]:
+    """Turno e occupazioni di ogni assegnato e disponibilita del mezzo per il blocco confermato [partenza, rientro)."""
+    visita = visita_del_blocco(c)
+    per_id = {o.id: o for o in r.operatori}
+    codici: list[str] = []
+    for _, oid in c.assegnati:
+        o = per_id.get(oid)
+        if (
+            o is None or not o.nella_sede or not o.profilo.attivo
+        ):  # nessun turno in quel periodo, o non attivo
+            codici.append("fuori_turno")
+            continue
+        codice = verifica_entro_turno(o.segmenti, visita, SENZA_MARGINE, o.occupazioni)
+        if codice is not None:
+            codici.append(codice)
+    mezzo = next((m for m in r.mezzi if m.id == c.veicolo), None)
+    if mezzo is None or not libero(mezzo.dati, Uso(c.occorrenza.id, r.sede.id, c.partenza, c.rientro)):
+        codici.append("veicolo_indisponibile")
+    return codici
+
+
 def valuta(
     cambio: CambioProposto,
     risorse: Risorse,
@@ -138,11 +181,12 @@ def valuta(
     """Fattibilita corrente della revisione corrente `cambio` con le `risorse` lette ORA (turni, mezzi, occupazioni
     altrui; `proprie` = occupazioni della visita, per identita). Coordinate di sede o domicilio assenti = `da_verificare`/`dati_non_disponibili`, mai un viaggio a zero."""
     sede = risorse.sede
-    codici: list[str] = []
+    altrui = escludi_proprie(risorse, proprie)
+    codici: list[str] = _sul_blocco(cambio, altrui)
     if sede.coordinate is None or cambio.occorrenza.domicilio is None:
         codici.append("dati_non_disponibili")
     else:
-        codici.extend(validatore.codici(cambio, escludi_proprie(risorse, proprie), _MINIMO))
+        codici.extend(c for c in validatore.codici(cambio, altrui, _MINIMO) if c not in _DI_BLOCCO)
     sospesi = set(operatori_sospesi)
     if any(o in sospesi for _, o in cambio.assegnati):
         codici.append("account_sospeso")

@@ -44,8 +44,8 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from hcm_backend import account, caricamento, conflitti, fattibilita_corrente, osservabilita, storico, viaggi
-from hcm_backend.fattibilita import ImpegnoOperatore, Visita, impatti_import
-from hcm_backend.fattibilita_corrente import Valutazione
+from hcm_backend.fattibilita import ImpegnoOperatore, impatti_import
+from hcm_backend.fattibilita_corrente import Valutazione, visita_del_blocco
 from hcm_backend.slot import Intervallo, Risorse
 from hcm_backend.turni import intervalli_effettivi
 from hcm_backend.validatore import CambioProposto
@@ -236,6 +236,33 @@ async def sedi_effettive(
     return {op: intervalli_effettivi(p, trasferimenti[op], (da, a), sede) for op, p in principali.items()}
 
 
+async def risorse_proponibili(
+    conn: AsyncConnection,
+    tenant: uuid.UUID,
+    risorse: Risorse,
+    da: datetime,
+    a: datetime,
+    esclusi: Collection[uuid.UUID] = (),
+) -> Risorse:
+    """Risorse che si possono PROPORRE in `[da, a)` (ricerca, riesame, rimedi): senza operatori sospesi o esclusi, e con
+    i turni limitati alla sede effettiva (chi e trasferito altrove non e disponibile)."""
+    ids = [o.id for o in risorse.operatori]
+    sospesi = await sospesi_fra(conn, tenant, ids)
+    effettivi = await sedi_effettive(conn, tenant, risorse.sede.id, ids, da, a)
+    operatori = []
+    for o in risorse.operatori:
+        if o.id in sospesi or o.id in esclusi:
+            continue
+        segmenti = tuple(
+            dataclasses.replace(s, inizio=max(s.inizio, i), fine=min(s.fine, f))
+            for s in o.segmenti
+            for i, f in effettivi.get(o.id, [])
+            if max(s.inizio, i) < min(s.fine, f)
+        )
+        operatori.append(dataclasses.replace(o, segmenti=segmenti))
+    return dataclasses.replace(risorse, operatori=tuple(operatori))
+
+
 async def valuta_visite(
     conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, ids: Sequence[uuid.UUID]
 ) -> tuple[dict[uuid.UUID, VisitaValutata], Risorse | None]:
@@ -302,13 +329,7 @@ async def valuta_visite(
 def _fuori_turno(v: VisitaValutata, risorse: Risorse, operatori: Collection[uuid.UUID]) -> set[uuid.UUID]:
     """Operatori dell'evento il cui turno NON copre piu la visita: lo stesso oracolo dell'import (`impatti_import`)."""
     c = v.cambio
-    fine = c.inizio + timedelta(seconds=c.occorrenza.durata_s)
-    visita = Visita(
-        c.inizio,
-        fine,
-        int((c.inizio - c.partenza).total_seconds() // 60),
-        int((c.rientro - fine).total_seconds() // 60),
-    )
+    visita = visita_del_blocco(c)
     giorno = c.occorrenza.giorno
     segmenti = {o.id: o.segmenti for o in risorse.operatori}
     interessati = [o for _, o in c.assegnati if o in set(operatori)]
@@ -325,12 +346,15 @@ def rilevati(
     risorse: Risorse,
     noti: Collection[str],
     operatori: Collection[uuid.UUID],
+    ripristino: bool = False,
 ) -> list[conflitti.Rilevato]:
-    """Conflitti che l'evento `origine` apre (o conferma) sulla visita. `noti` = motivi gia registrati prima."""
+    """Conflitti che l'evento `origine` apre (o conferma) sulla visita. `noti` = motivi gia registrati prima.
+    `ripristino` = l'evento toglie un impedimento (fine di un fermo, mezzo di nuovo attivo): non e mai la causa di cio
+    che resta."""
     if v.valutazione.stato == "fattibile":
         return []
     motivi = set(v.valutazione.motivi)
-    pertinenti = PERTINENTI.get(origine, frozenset()) & motivi
+    pertinenti = frozenset() if ripristino else PERTINENTI.get(origine, frozenset()) & motivi
     esito: list[conflitti.Rilevato] = []
     if pertinenti:
         responsabili: set[uuid.UUID | None] = {None}
@@ -346,17 +370,14 @@ def rilevati(
             )
         if not responsabili:  # il motivo c'e ma non dipende da chi ha cambiato: lo si tratta come gli altri
             pertinenti = frozenset()
-    per_motivo = {m: o for o, ms in v.motivi_operatore.items() for m in ms}
     for m in v.valutazione.motivi:
         if m in pertinenti or m in noti or m not in conflitti.CAUSE:
             continue
-        rif = conflitti.Riferimenti(
-            v.id,
-            v.occorrenza,
-            per_motivo.get(m),
-            v.cambio.veicolo if m in conflitti.CAUSE_DI_VEICOLO else None,
-        )
-        esito.append(conflitti.rilevato(m, rif, origine, v.valutazione.motivi))
+        mezzo = v.cambio.veicolo if m in conflitti.CAUSE_DI_VEICOLO else None
+        colpiti: list[uuid.UUID | None] = [o for o, ms in v.motivi_operatore.items() if m in ms]
+        for op in colpiti or [None]:
+            rif = conflitti.Riferimenti(v.id, v.occorrenza, op, mezzo)
+            esito.append(conflitti.rilevato(m, rif, origine, v.valutazione.motivi))
     return esito
 
 
@@ -453,6 +474,20 @@ async def segna_fattibile(
     )  # fmt: skip
 
 
+_BLOCCA_ACCOUNT = text(
+    "SELECT 1 FROM account WHERE tenant_id = :t AND operator_id = ANY(:ids) ORDER BY id FOR SHARE"
+).bindparams(bindparam("ids", type_=_IDS))
+
+
+async def sospesi_bloccati(
+    conn: AsyncConnection, tenant: uuid.UUID, operatori: Collection[uuid.UUID]
+) -> frozenset[uuid.UUID]:
+    """Operatori sospesi, con le righe degli account in `FOR SHARE`: una sospensione concorrente alla conferma attende
+    e, quando riparte, vede la visita appena confermata."""
+    await conn.execute(_BLOCCA_ACCOUNT, {"t": tenant, "ids": list(operatori)})
+    return await sospesi_fra(conn, tenant, operatori)
+
+
 async def richiedi_riesame(
     conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, motivi: Sequence[str]
 ) -> None:
@@ -473,6 +508,7 @@ async def rivaluta(
     a: datetime | None,
     operatori: Collection[uuid.UUID] = (),
     veicoli: Collection[uuid.UUID] = (),
+    ripristino: bool = False,
 ) -> Esito:
     """Rivaluta le visite confermate non ancora concluse della sede che usano le risorse in `[da, a)` (`a` None =
     senza fine) e scrive tutte le conseguenze. Va chiamata DOPO la scrittura dell'evento, nella sua transazione.
@@ -494,6 +530,37 @@ async def rivaluta(
         ).scalars()
     )
     causa = conflitti.CAUSA_DA_ORIGINE[origine]
+    esito, trovati = await applica(
+        conn, tenant, sede, ids, origine, riferimento, attore, operatori=operatori, ripristino=ripristino
+    )
+    if origine == "sforamento":
+        colpiti = {r.rif.operatore for r in trovati if r.causa == causa}
+        # il fatto reale si segnala sempre, anche senza visite future (CA-STA-006-01)
+        soli = [
+            conflitti.rilevato(causa, conflitti.Riferimenti(operatore=op), origine, [causa])
+            for op in operatori
+            if op not in colpiti
+        ]
+        await apri_conflitti(conn, tenant, sede, soli, [], riferimento)
+    await richiedi_riesame(conn, tenant, sede, [causa])
+    return esito
+
+
+async def applica(
+    conn: AsyncConnection,
+    tenant: uuid.UUID,
+    sede: uuid.UUID,
+    ids: Sequence[uuid.UUID],
+    origine: str,
+    riferimento: uuid.UUID | None,
+    attore: uuid.UUID | None,
+    *,
+    operatori: Collection[uuid.UUID] = (),
+    ripristino: bool = False,
+) -> tuple[Esito, list[conflitti.Rilevato]]:
+    """Valuta le visite `ids` (confermate, della sede, in ordine) e scrive fattibilita, storico, outbox e conflitti.
+    Senza `attore` (riesame periodico) lo storico, che richiede un account, non si scrive: restano fattibilita,
+    conflitti e outbox."""
     trovati: list[conflitti.Rilevato] = []
     chiudere: list[uuid.UUID] = []
     aperti: list[conflitti.Aperto] = []
@@ -514,7 +581,7 @@ async def rivaluta(
             v = valutate[vid]
             esito.append((vid, v.valutazione.stato))
             _, stato, motivi = prima.get(vid, (None, "da_verificare", ("non_valutata",)))
-            trovati.extend(rilevati(origine, v, risorse, motivi, operatori))
+            trovati.extend(rilevati(origine, v, risorse, motivi, operatori, ripristino))
             chiudere.extend(conflitti.da_chiudere(aperti, vid, v.valutazione))
             if prima.get(vid) == (v.revisione, v.valutazione.stato, v.valutazione.motivi):
                 continue
@@ -551,17 +618,9 @@ async def rivaluta(
                     before={"fattibilita": stato},
                     after={"fattibilita": v.valutazione.stato, "origine": origine},
                 )
-    if origine == "sforamento":
-        colpiti = {r.rif.operatore for r in trovati if r.causa == causa}
-        for op in operatori:  # il fatto reale si segnala sempre, anche senza visite future (CA-STA-006-01)
-            if op not in colpiti:
-                trovati.append(
-                    conflitti.rilevato(causa, conflitti.Riferimenti(operatore=op), origine, [causa])
-                )
     await apri_conflitti(conn, tenant, sede, trovati, aperti, riferimento)
     await risolvi_conflitti(conn, tenant, sede, chiudere, "rivalutazione")
-    await richiedi_riesame(conn, tenant, sede, [causa])
-    return Esito(tuple(esito))
+    return Esito(tuple(esito)), trovati
 
 
 # --- Agganci degli eventi ------------------------------------------------------------------------------------------
@@ -608,6 +667,7 @@ async def veicolo_cambiato(
     veicolo: uuid.UUID,
     da: datetime,
     a: datetime | None,
+    ripristino: bool,
 ) -> None:
     async with evento(sede):
         await rivaluta(
@@ -621,6 +681,7 @@ async def veicolo_cambiato(
             da=da,
             a=a,
             veicoli=[veicolo],
+            ripristino=ripristino,
         )
 
 
@@ -634,8 +695,10 @@ async def trasferimento_cambiato(
     operatore: uuid.UUID,
     da: datetime,
     a: datetime,
+    rientro_in: uuid.UUID | None = None,
 ) -> None:
-    """Origine e destinazione: le visite della prima possono perdere l'operatore, quelle della seconda pure (rientro)."""
+    """Origine e destinazione: le visite della prima possono perdere l'operatore, quelle della seconda pure (rientro).
+    `rientro_in` = sede che riavra l'operatore (fine del trasferimento): li l'evento toglie un impedimento."""
     async with evento(sede):
         for s in sorted(set(sedi), key=str):
             await rivaluta(
@@ -649,6 +712,7 @@ async def trasferimento_cambiato(
                 da=da,
                 a=a,
                 operatori=[operatore],
+                ripristino=s == rientro_in,
             )
 
 
@@ -677,7 +741,14 @@ async def sforamento_registrato(
         )
 
 
-_ACCOUNT = text("SELECT operator_id, updated_by FROM account WHERE tenant_id = :t AND id = :a")
+_ACCOUNT = text(
+    "SELECT o.id, o.main_site_id, a.updated_by FROM account a "
+    "JOIN operator o ON o.tenant_id = a.tenant_id AND o.id = a.operator_id "
+    "WHERE a.tenant_id = :t AND a.id = :a FOR SHARE OF o"  # prima l'operatore, poi la fattibilita: come i trasferimenti
+)
+_AMBITO = text(
+    "SELECT site_id FROM account_site_scope WHERE tenant_id = :t AND account_id = :a AND revoked_at IS NULL"
+)
 _SEDI_DI_VISITE = text(
     "SELECT DISTINCT v.site_id FROM visit v "
     "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
@@ -697,16 +768,17 @@ class ImpattiSospensione:
     async def analizza(
         self, conn: AsyncConnection, tenant_id: uuid.UUID, account_id: uuid.UUID
     ) -> list[account.Impatto]:
-        riga = (await conn.execute(_ACCOUNT, {"t": tenant_id, "a": account_id})).one()
-        operatore, autore = riga
-        if operatore is None:
+        riga = (await conn.execute(_ACCOUNT, {"t": tenant_id, "a": account_id})).one_or_none()
+        if riga is None:
             return []
+        operatore, principale, autore = riga
+        visibili = set((await conn.execute(_AMBITO, {"t": tenant_id, "a": autore})).scalars())
         adesso = self.orologio()
         sedi = (
             await conn.execute(_SEDI_DI_VISITE, {"t": tenant_id, "o": operatore, "ora": adesso})
         ).scalars()
         impatti: list[account.Impatto] = []
-        for s in sorted(sedi.all(), key=str):
+        for s in sorted({principale, *sedi}, key=str):
             esito = await rivaluta(
                 conn,
                 tenant_id,
@@ -719,7 +791,8 @@ class ImpattiSospensione:
                 a=None,
                 operatori=[operatore],
             )
-            impatti.extend(
-                account.Impatto(tipo="visita_da_verificare", riferimento_id=v) for v in esito.impattate
-            )
+            if s in visibili:  # le altre sedi si aggiornano ma non si rivelano a chi non le vede
+                impatti.extend(
+                    account.Impatto(tipo="visita_da_verificare", riferimento_id=v) for v in esito.impattate
+                )
         return impatti
