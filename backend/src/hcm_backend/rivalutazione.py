@@ -621,6 +621,7 @@ async def applica(
         )
     if ids:
         valutate, risorse = await valuta_visite(conn, tenant, sede, ids)
+        viaggi.esigi_completi()
         if risorse is None or set(valutate) != set(ids):
             raise RuntimeError("visite non valutabili")
         aperti = [

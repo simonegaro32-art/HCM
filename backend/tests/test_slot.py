@@ -135,7 +135,7 @@ def test_blocco_sede_domicilio_sede_con_margine_e_preparazione() -> None:
 
 
 def test_ordine_per_costo_poi_orario_e_cinque_visibili_con_cursore() -> None:
-    o, r = occorrenza(da=(9, 0), a=(12, 0)), None
+    o, r = occorrenza(da=(10, 0), a=(13, 0)), None
     r = risorse((operatore(1),), (mezzo(50, "A"),))
     e = slot.cerca(o, r, ADESSO, OrologioFinto())
     assert e.classe == "FEASIBLE" and len(e.slot) == 12

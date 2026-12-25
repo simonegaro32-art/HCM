@@ -78,6 +78,7 @@ describe("modello e testi", () => {
 
   test("esiti spiegati in italiano semplice e senza codici tecnici", () => {
     expect(spiegaEsito("DATA_UNAVAILABLE", false)).toMatch(/coordinate della sede/);
+    expect(spiegaEsito("DATA_UNAVAILABLE", false)).toMatch(/servizio dei tempi di viaggio non risponde.*già confermate restano/);
     expect(spiegaEsito("TIME_LIMIT_FEASIBLE", true)).toMatch(/5 secondi/);
     expect(spiegaEsito("TIME_LIMIT_NO_SOLUTION", false)).toMatch(/cerca di nuovo/);
     expect(spiegaEsito("SEARCH_EXHAUSTED_SUBDOMAIN", false)).toMatch(/nessuno è libero/);

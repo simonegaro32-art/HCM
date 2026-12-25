@@ -237,9 +237,12 @@ def test_mt_14_cinque_visibili_e_gli_altri_restano_accessibili() -> None:
 def test_unire_due_giri_puo_far_risparmiare_strada() -> None:
     lontano = Punto(12.3, 42.0)
     r = base()
-    a, b = giro(701, [fermata(7, 9, casa=lontano)], r.sede), giro(702, [fermata(8, 11, casa=lontano)], r.sede)
+    a, b = (
+        giro(701, [fermata(7, 10, casa=lontano)], r.sede),
+        giro(702, [fermata(8, 12, casa=lontano)], r.sede),
+    )
     r = con_giri(r, a, b)
-    s = al(occorrenza(domicilio=lontano), r, alle(10))
+    s = al(occorrenza(domicilio=lontano), r, alle(11))
     assert s is not None and s.blocchi == (a.id, b.id) and s.costo < 0
     assert validatore.verifica([CambioProposto.da_slot(occorrenza(domicilio=lontano), s)], r, ADESSO) == []
 

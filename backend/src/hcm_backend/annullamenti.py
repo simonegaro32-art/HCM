@@ -242,7 +242,14 @@ async def applica(
         vecchie = await percorso.occupazioni_dei_blocchi(conn, t, blocchi)
         nuove: list[occupazioni.NuovaOccupazione] = []
         if altre:
-            sede = await caricamento.carica_sede(conn, t, s)
+            sede = await caricamento.con_tempi(
+                conn,
+                t,
+                await caricamento.carica_sede(conn, t, s),
+                min(g.partenza for g in lasciati),
+                max(g.rientro for g in lasciati),
+                lasciati,
+            )
             resto = [(g, giri.ricomponi(rimaste[g.id], sede, g.intervallo)) for g in lasciati]
             nuove = await percorso.scrivi_resto(conn, t, s, by, resto)
         await occupazioni.conferma(conn, t, by, nuove, vecchie)
@@ -327,7 +334,9 @@ async def in_transazione[T](
 
     async with account.registra_negazioni(servizio.registro, sessione, azione, tipo):
         try:
-            return await ambito.ripeti_su_stallo(tentativo)
+            return await servizio.base.stime.con_stime(
+                sessione.tenant_id, s, lambda: ambito.ripeti_su_stallo(tentativo)
+            )
         except ambito.ConflittoConcorrente as exc:
             raise conferma.ConflittoConcorrente("conflitto_concorrente", bersaglio, {s}, permesso) from exc
 

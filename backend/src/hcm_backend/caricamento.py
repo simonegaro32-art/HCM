@@ -17,6 +17,7 @@ Scelte dichiarate:
 # ruff: noqa: E501 (SQL; i frammenti sono costanti)
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
@@ -30,7 +31,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import giri, parametri, slot, viaggi
+from hcm_backend import giri, parametri, slot, stime, viaggi
 from hcm_backend.assegnazione_veicoli import VeicoloCandidato
 from hcm_backend.fattibilita import Margine
 from hcm_backend.idoneita import (
@@ -308,6 +309,19 @@ async def carica_sede(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID)
     )
 
 
+async def con_tempi(
+    conn: AsyncConnection,
+    tenant: uuid.UUID,
+    sede: slot.SedeDati,
+    da: datetime,
+    a: datetime,
+    giri_: Sequence[giri.GiroAttivo],
+) -> slot.SedeDati:
+    """La sede con i tempi di viaggio noti adesso per `[da, a)` (stime valide e minuti dei giri confermati)."""
+    tempi = await stime.leggi(conn, tenant, sede.id, sede.fuso, sede.coordinate, da, a, giri_)
+    return dataclasses.replace(sede, tempi=tempi)
+
+
 async def _margine(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID) -> tuple[Margine, int]:
     async def valore(chiave: str) -> Any:
         return await parametri.valore_di_sede(conn, tenant, sede, chiave)
@@ -408,6 +422,7 @@ async def carica_risorse(
         )
         for vid, codice, st in veicoli
     )
+    attivi = await carica_giri(conn, tenant, sede, periodo=(da, a))
     return slot.Risorse(
-        dati_sede, tuple(operatori), mezzi, await carica_giri(conn, tenant, sede, periodo=(da, a))
+        await con_tempi(conn, tenant, dati_sede, da, a, attivi), tuple(operatori), mezzi, attivi
     )

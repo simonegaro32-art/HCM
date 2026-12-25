@@ -53,6 +53,8 @@ from hcm_backend import (
     rivalutazione,
     sedi,
     slot,
+    stime,
+    viaggi,
 )
 from hcm_backend.realtime import Sessione
 from hcm_backend.validatore import CambioProposto
@@ -672,11 +674,29 @@ async def richiesta_ancora_qui(
         raise account.NonTrovato(M_OCCORRENZA, None, {s}, CH_SLOT)
 
 
+@dataclass(frozen=True)
+class _Ricerca:
+    """Cio che una ricerca ha letto e calcolato, prima di essere registrata."""
+
+    richiesta: uuid.UUID
+    elenco: list[caricamento.DatiOccorrenza]
+    risorse: slot.Risorse
+    contatori: dict[date, int]
+    avvio: datetime
+    fine: datetime
+    risultato: Risultato
+
+
 class ServizioPianificazione:
     def __init__(
-        self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
+        self,
+        engine: AsyncEngine,
+        registro: audit.RegistroAudit,
+        orologio: account.Orologio,
+        stime_: stime.Stime | None = None,
     ) -> None:
         self.engine, self.registro, self.orologio = engine, registro, orologio
+        self.stime = stime_ or stime.Stime(engine)
         self.engine_rr = engine.execution_options(isolation_level="REPEATABLE READ")
 
     @asynccontextmanager
@@ -703,58 +723,67 @@ class ServizioPianificazione:
     ) -> PianRicerca:
         adesso = self.orologio()
         t, s = sede.sessione.tenant_id, sede.site_id
-        # 1) lettura breve, un solo snapshot
-        async with self.scrittura(sede.sessione, A_RICERCA, istantanea=True) as conn:
-            attore = await (verifica(conn) if verifica else sedi.verifica_in(conn, sede, adesso))
-            self._consentito(attore, s)
-            if dati.occurrence_id is not None:
-                ids = [dati.occurrence_id]
-                richiesta = None
-            else:
-                richiesta = dati.request_id
-                ids = [
-                    r[0]
-                    for r in await conn.execute(
-                        _PENDENTI, {"t": t, "s": s, "r": richiesta, "lim": LIMITE_SERIE}
-                    )
-                ]
-                if not ids:
-                    raise account.NonTrovato(M_RICHIESTA, None, {s}, CH_SLOT)
-            occ = await caricamento.carica_occorrenze(conn, t, s, ids)
-            if len(occ) != len(
-                ids
-            ):  # inesistente, di un'altra sede o di un'altra azienda: la stessa risposta
-                raise account.NonTrovato(M_OCCORRENZA, None, {s}, CH_SLOT)
-            elenco = [occ[i] for i in ids]
-            for d in elenco:
-                if d.stato not in PENDENTI or d.stato_richiesta not in RICHIESTA_APERTA:
-                    raise OccorrenzaNonPianificabile(M_NON_PIANIFICABILE, d.occorrenza.id, {s}, CH_SLOT)
-            richiesta = elenco[0].richiesta
-            # un giorno in piu: il blocco (viaggio, margini) comincia fuori dalla finestra, come turni e impegni
-            prima = (
-                0 if dati.request_id is not None else slot.GIORNI_ALTERNATIVI
-            )  # le date alternative precedenti
-            inizio = min(d.occorrenza.inizio_finestra for d in elenco) - timedelta(days=prima + 1)
-            fine = max(d.occorrenza.fine_finestra for d in elenco) + timedelta(
-                days=slot.GIORNI_ALTERNATIVI + 1
+
+        async def lettura_e_calcolo() -> _Ricerca:
+            # 1) lettura breve, un solo snapshot
+            async with self.scrittura(sede.sessione, A_RICERCA, istantanea=True) as conn:
+                attore = await (verifica(conn) if verifica else sedi.verifica_in(conn, sede, adesso))
+                self._consentito(attore, s)
+                if dati.occurrence_id is not None:
+                    ids = [dati.occurrence_id]
+                    richiesta = None
+                else:
+                    richiesta = dati.request_id
+                    ids = [
+                        r[0]
+                        for r in await conn.execute(
+                            _PENDENTI, {"t": t, "s": s, "r": richiesta, "lim": LIMITE_SERIE}
+                        )
+                    ]
+                    if not ids:
+                        raise account.NonTrovato(M_RICHIESTA, None, {s}, CH_SLOT)
+                occ = await caricamento.carica_occorrenze(conn, t, s, ids)
+                if len(occ) != len(
+                    ids
+                ):  # inesistente, di un'altra sede o di un'altra azienda: la stessa risposta
+                    raise account.NonTrovato(M_OCCORRENZA, None, {s}, CH_SLOT)
+                elenco = [occ[i] for i in ids]
+                for d in elenco:
+                    if d.stato not in PENDENTI or d.stato_richiesta not in RICHIESTA_APERTA:
+                        raise OccorrenzaNonPianificabile(M_NON_PIANIFICABILE, d.occorrenza.id, {s}, CH_SLOT)
+                richiesta = elenco[0].richiesta
+                # un giorno in piu: il blocco (viaggio, margini) comincia fuori dalla finestra, come turni e impegni
+                prima = (
+                    0 if dati.request_id is not None else slot.GIORNI_ALTERNATIVI
+                )  # le date alternative precedenti
+                inizio = min(d.occorrenza.inizio_finestra for d in elenco) - timedelta(days=prima + 1)
+                fine = max(d.occorrenza.fine_finestra for d in elenco) + timedelta(
+                    days=slot.GIORNI_ALTERNATIVI + 1
+                )
+                risorse = await rivalutazione.risorse_proponibili(
+                    conn, t, await caricamento.carica_risorse(conn, t, s, inizio, fine), inizio, fine
+                )
+                altre = await caricamento.date_altre_occorrenze(conn, t, s, elenco)
+                contatori = await leggi_contatori(conn, t, s, inizio, fine)
+            # 2) calcolo FUORI dalla transazione
+            avvio = self.orologio()
+            r = await asyncio.to_thread(
+                _calcola,
+                elenco,
+                risorse,
+                altre,
+                adesso,
+                dati.include_alternative_dates,
+                dati.request_id is not None,
             )
-            risorse = await rivalutazione.risorse_proponibili(
-                conn, t, await caricamento.carica_risorse(conn, t, s, inizio, fine), inizio, fine
-            )
-            altre = await caricamento.date_altre_occorrenze(conn, t, s, elenco)
-            contatori = await leggi_contatori(conn, t, s, inizio, fine)
-        # 2) calcolo FUORI dalla transazione
-        avvio = self.orologio()
-        r = await asyncio.to_thread(
-            _calcola,
-            elenco,
-            risorse,
-            altre,
-            adesso,
-            dati.include_alternative_dates,
-            dati.request_id is not None,
-        )
-        fine_calcolo = max(self.orologio(), avvio)
+            fine_calcolo = max(self.orologio(), avvio)
+            viaggi.esigi_completi()
+            return _Ricerca(richiesta, elenco, risorse, contatori, avvio, fine_calcolo, r)
+
+        # con le stime di viaggio che servono (REQ-OPT-013); se il servizio e fermo valgono solo quelle non scadute
+        x = await self.stime.con_stime(t, s, lettura_e_calcolo)
+        richiesta, elenco, risorse, contatori = x.richiesta, x.elenco, x.risorse, x.contatori
+        avvio, fine_calcolo, r = x.avvio, x.fine, x.risultato
         # 3) scrittura breve
         async with self.scrittura(sede.sessione, A_RICERCA) as conn:
             attore = await sedi.verifica_in(conn, sede, self.orologio())

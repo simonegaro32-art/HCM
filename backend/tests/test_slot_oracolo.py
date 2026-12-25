@@ -74,7 +74,7 @@ def _istanza(seme: int) -> tuple[slot.Occorrenza, Risorse, dict[str, object]]:
         )
     margine = rnd.choice([Margine(False, 0, 0, 0), Margine(True, 10, 5, 20)])
     prep = rnd.choice([0, 0, 10])
-    sede = SedeDati(SEDE_ID, FUSO, PUNTO_SEDE, prep, margine)
+    sede = SedeDati(SEDE_ID, FUSO, PUNTO_SEDE, prep, margine, tempi=viaggi.TempiMatrice(FUSO))
     preferiti = frozenset(o.id for o in operatori if rnd.random() < 0.3)
     modalita: Literal["inizio", "servizio"] = rnd.choice(["inizio", "servizio"])
     ws, we = rnd.choice([(8, 12), (9, 14), (7, 18)])
@@ -110,6 +110,10 @@ def _oracolo(occ: slot.Occorrenza, r: Risorse) -> dict[datetime, tuple[int, int]
         ):
             continue
         andata = viaggi.minuti(r.sede.coordinate, occ.domicilio, t, FUSO)
+        # DEC-122: la stima piu lunga fra l'ora di arrivo e quella in cui si parte davvero
+        andata = max(
+            andata, viaggi.minuti(r.sede.coordinate, occ.domicilio, t - timedelta(minutes=andata), FUSO)
+        )
         ritorno = viaggi.minuti(occ.domicilio, r.sede.coordinate, ora_fine, FUSO)
         partenza = t - timedelta(minutes=andata + _margine(andata, r.sede.margine) + r.sede.preparazione_min)
         rientro = ora_fine + timedelta(minutes=ritorno + _margine(ritorno, r.sede.margine))
