@@ -47,6 +47,8 @@ const CONFLITTO = {
   feasibility_state: "non_fattibile", agreed_start: "2026-12-21T08:00:00Z", version: 1,
 };
 
+const ANTEPRIMA = "d2000000-0000-4000-8000-000000000001";
+
 export function simulaApi(page: Page, opz: Opzioni) {
   const stato = { autenticato: opz.autenticato ?? false, contesto: null as string | null, passwordCambiata: false, parametro: { valore: 10, revisione: 0, sede: false } };
   const chiamate: Chiamata[] = [];
@@ -255,11 +257,31 @@ export function simulaApi(page: Page, opz: Opzioni) {
       if (resto.startsWith("/conflicts")) {
         const items = opz.conflitto && !conflittoChiuso.v ? [CONFLITTO] : [];
         if (resto === "/conflicts") return json(route, 200, { items, next_cursor: null, open_count: items.length, as_of: ISO });
-        if (resto === `/conflicts/${CONFLITTO.id}/search-remedies`) return json(route, 200, { conflict_id: CONFLITTO.id, feasibility_state: "non_fattibile", reason_codes: CONFLITTO.reason_codes, as_of: ISO, remedies: [{ kind: "veicolo", change: { occurrence_id: CONFLITTO.occurrence_id, proposed_start: "2026-12-21T08:00:00Z", proposed_end: "2026-12-21T08:30:00Z", duration_s: 1800, vehicle_id: "b1000000-0000-4000-8000-000000000002", planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", assignments: [] } }] });
+        if (resto === `/conflicts/${CONFLITTO.id}/search-remedies`) return json(route, 200, { conflict_id: CONFLITTO.id, feasibility_state: "non_fattibile", reason_codes: CONFLITTO.reason_codes, as_of: ISO, remedies: [{ kind: "veicolo", change: { occurrence_id: CONFLITTO.occurrence_id, proposed_start: "2026-12-21T08:00:00Z", proposed_end: "2026-12-21T08:30:00Z", duration_s: 1800, vehicle_id: "b1000000-0000-4000-8000-000000000002", planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", assignments: [{ occurrence_role_slot_id: "c1000000-0000-4000-8000-000000000001", operator_id: "a1000000-0000-4000-8000-000000000001", member_role: "conducente" }] } }] });
         if (r.headers()["if-match"] !== '"1"') return problema(route, 412, "versione_diversa");
         if (!opz.conflitto?.fattibile) return problema(route, 409, "conflitto_non_risolto");
         conflittoChiuso.v = true;
         return json(route, 200, { ...CONFLITTO, state: "verificato", version: 2 });
+      }
+      // Modifica assistita (W-HUB-009): l'anteprima non cambia nulla; la conferma vuole digest, chiave e motivo e chiude il conflitto.
+      if (resto === "/manual-previews" && metodo === "POST") {
+        const c = corpo as { visit_id: string; vehicle_id?: string };
+        const veicoli = ["b1000000-0000-4000-8000-000000000001", "b1000000-0000-4000-8000-000000000002"];
+        const piano = (v: string) => ({ occurrence_id: CONFLITTO.occurrence_id, proposed_start: "2026-12-21T08:00:00Z", proposed_end: "2026-12-21T08:30:00Z", duration_s: 1800, vehicle_id: v, planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", assignments: [{ occurrence_role_slot_id: "c1000000-0000-4000-8000-000000000001", operator_id: "a1000000-0000-4000-8000-000000000001", member_role: "conducente" }] });
+        const cambiato = c.vehicle_id !== undefined && c.vehicle_id !== veicoli[0];
+        return json(route, 200, {
+          id: cambiato ? ANTEPRIMA : null, digest: cambiato ? "a".repeat(64) : null, expires_at: cambiato ? "2026-12-14T09:15:00Z" : null, visit_id: c.visit_id, occurrence_id: CONFLITTO.occurrence_id, request_id: rqId(),
+          window_start: "2026-12-21T07:00:00Z", window_end: "2026-12-21T11:00:00Z", feasible: cambiato, violations: cambiato ? [] : ["veicolo_indisponibile"], current: piano(veicoli[0]!), proposed: piano(c.vehicle_id ?? veicoli[0]!), address_changed: false,
+          changed_fields: cambiato ? ["vehicle"] : [], patient_verification_required: false, missing_equipment: [], vehicle_changes: [], alternatives: [], compatible_vehicle_ids: [veicoli[1]],
+          compatible_operators: [{ occurrence_role_slot_id: "c1000000-0000-4000-8000-000000000001", operator_ids: ["a1000000-0000-4000-8000-000000000001"] }], driver_ids: ["a1000000-0000-4000-8000-000000000001"], as_of: ISO,
+        });
+      }
+      if (resto === `/manual-previews/${ANTEPRIMA}/confirm`) {
+        if (r.headers()["if-match"] !== `"${"a".repeat(64)}"`) return problema(route, 412, "digest_diverso");
+        if (!r.headers()["idempotency-key"]) return problema(route, 428, "chiave_mancante");
+        if (!(corpo as { reason_code: string | null }).reason_code) return problema(route, 422, "motivo_mancante");
+        conflittoChiuso.v = true;
+        return json(route, 200, { preview_id: ANTEPRIMA, visit_id: CONFLITTO.visit_id, occurrence_id: CONFLITTO.occurrence_id, schedule_revision_id: "f1000000-0000-4000-8000-000000000001", revision_no: 2, revalidated: false });
       }
       if (resto === "/slot-searches" && metodo === "POST") {
         const c = corpo as { occurrence_id?: string; request_id?: string; include_alternative_dates?: boolean };

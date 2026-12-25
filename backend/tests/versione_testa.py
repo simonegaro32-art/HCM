@@ -7,4 +7,4 @@ continuano ad asserire un valore esatto, non «qualunque versione»."""
 
 from __future__ import annotations
 
-VERSIONE_TESTA = "0049"
+VERSIONE_TESTA = "0050"

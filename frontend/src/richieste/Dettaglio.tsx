@@ -10,6 +10,7 @@ import { CampoR } from "./campi";
 import type { ContestoRichieste } from "./contesto";
 import { aOraLocale } from "./modello";
 import Pianifica from "./Pianifica";
+import type { EsitoModifica } from "./modApi";
 import type { EsitoConferma } from "./pianApi";
 import { daOraLocale } from "../trasferimenti/ora";
 import { AVVISO_DUPLICATI, AVVISO_PIANIFICAZIONE, AVVISO_PIU_DUPLICATI, dataIt, PRIORITA, TESTO_RETE, testoGiorni, testoModo, testoPriorita, testoStato } from "./testi";
@@ -165,6 +166,12 @@ export default function Dettaglio({ ctx, id, esordio, suTorna }: { ctx: Contesto
     await ricarica();
   }
 
+  async function dopoModifica(e: EsitoModifica, visita: boolean) {
+    setErrore(undefined);
+    setFatto(visita ? `Fatto: visita modificata (revisione n. ${e.revision_no} del calendario).` : "Fatto: il server ha confermato 1 visita.");
+    await ricarica();
+  }
+
   if (caricamento === "carico") return <p role="status">Caricamento della richiesta…</p>;
   if (!r) {
     return (
@@ -219,7 +226,7 @@ export default function Dettaglio({ ctx, id, esordio, suTorna }: { ctx: Contesto
 
       {r.state !== "bozza" && (
         <>
-          <Pianifica ctx={ctx} requestId={r.id} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suGiaConfermata={() => void ricarica()} suAggiorna={() => { setFatto(undefined); void ricarica(); }} />
+          <Pianifica ctx={ctx} requestId={r.id} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suModificata={(e, v) => void dopoModifica(e, v)} suGiaConfermata={() => void ricarica()} suAggiorna={() => { setFatto(undefined); void ricarica(); }} />
         </>
       )}
 

@@ -30,8 +30,8 @@ Semplice e deterministico: non e un ottimizzatore (OR-Tools e di M07) e non dich
 8. Serie: per ogni occorrenza in ordine di data il miglior slot; la scelta occupa operatori e mezzo per le
    successive; le scoperte restano con i loro codici (mai un'occorrenza saltata in silenzio).
 9. Dotazioni della visita (DEC-93 p.5, condivise dall'equipaggio): un tipo e coperto se ALMENO UN membro lo
-   possiede al giorno; i mancanti sono un AVVISO sullo slot (`dotazioni_mancanti`), mai un'esclusione (fino a
-   W-VEH-006 bloccante, ondata 5).
+   possiede al giorno; i mancanti sono un AVVISO sullo slot (`dotazioni_mancanti`), mai un'esclusione
+   (DEC-76, DEC-105 p.7).
 
 Codici di scarto: quelli di `fattibilita.CODICI` piu `guida_mancante` e `dati_non_disponibili` (DEC-98 p.9).
 """

@@ -4826,6 +4826,485 @@
         "title": "Indisponibilita",
         "type": "object"
       },
+      "ManAlternativa": {
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/PianCambio"
+          },
+          "kind": {
+            "enum": [
+              "veicolo",
+              "operatore",
+              "slot"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "change"
+        ],
+        "title": "ManAlternativa",
+        "type": "object"
+      },
+      "ManAnteprima": {
+        "description": "`id`, `digest` ed `expires_at` solo se l'anteprima si puo confermare. `proposed` nullo: orario fuori dalla\ndisponibilita o coordinate mancanti, quindi nessuna uscita calcolabile (mai un viaggio a zero).",
+        "properties": {
+          "address_changed": {
+            "title": "Address Changed",
+            "type": "boolean"
+          },
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/ManAlternativa"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "changed_fields": {
+            "items": {
+              "enum": [
+                "start",
+                "duration",
+                "vehicle",
+                "operators",
+                "address",
+                "travel"
+              ],
+              "type": "string"
+            },
+            "title": "Changed Fields",
+            "type": "array"
+          },
+          "compatible_operators": {
+            "items": {
+              "$ref": "#/components/schemas/ManCompatibili"
+            },
+            "title": "Compatible Operators",
+            "type": "array"
+          },
+          "compatible_vehicle_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Compatible Vehicle Ids",
+            "type": "array"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PianCambio"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "driver_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Driver Ids",
+            "type": "array"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "feasible": {
+            "title": "Feasible",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "missing_equipment": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Missing Equipment",
+            "type": "array"
+          },
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "patient_verification_required": {
+            "title": "Patient Verification Required",
+            "type": "boolean"
+          },
+          "proposed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PianCambio"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "vehicle_changes": {
+            "items": {
+              "$ref": "#/components/schemas/ManCambioMezzo"
+            },
+            "title": "Vehicle Changes",
+            "type": "array"
+          },
+          "violations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Violations",
+            "type": "array"
+          },
+          "visit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Id"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "digest",
+          "expires_at",
+          "visit_id",
+          "occurrence_id",
+          "request_id",
+          "window_start",
+          "window_end",
+          "feasible",
+          "violations",
+          "current",
+          "proposed",
+          "address_changed",
+          "changed_fields",
+          "patient_verification_required",
+          "missing_equipment",
+          "vehicle_changes",
+          "alternatives",
+          "compatible_vehicle_ids",
+          "compatible_operators",
+          "driver_ids",
+          "as_of"
+        ],
+        "title": "ManAnteprima",
+        "type": "object"
+      },
+      "ManAnteprimaIn": {
+        "additionalProperties": false,
+        "description": "UNA visita confermata (solo i campi da cambiare) oppure UNA occorrenza da pianificare (assegnazione completa).\nNessun elenco di visite: la modifica massiva non esiste (CA-HUB-005-01).",
+        "properties": {
+          "assignments": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PianAssegnazione"
+                },
+                "maxItems": 50,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignments"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "maximum": 86400.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "use_current_address": {
+            "default": false,
+            "title": "Use Current Address",
+            "type": "boolean"
+          },
+          "vehicle_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Id"
+          },
+          "visit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Id"
+          }
+        },
+        "title": "ManAnteprimaIn",
+        "type": "object"
+      },
+      "ManCambioApprovato": {
+        "additionalProperties": false,
+        "description": "Un cambio di mezzo VISTO nell'anteprima (`vehicle_changes`) e approvato da chi conferma.",
+        "properties": {
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "other_vehicle_id": {
+            "format": "uuid",
+            "title": "Other Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator_id",
+          "other_vehicle_id"
+        ],
+        "title": "ManCambioApprovato",
+        "type": "object"
+      },
+      "ManCambioMezzo": {
+        "description": "L'operatore usa un altro mezzo in un'altra uscita dello stesso turno: il cambio avviene in sede.",
+        "properties": {
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "other_departure": {
+            "format": "date-time",
+            "title": "Other Departure",
+            "type": "string"
+          },
+          "other_return": {
+            "format": "date-time",
+            "title": "Other Return",
+            "type": "string"
+          },
+          "other_vehicle_id": {
+            "format": "uuid",
+            "title": "Other Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator_id",
+          "other_vehicle_id",
+          "other_departure",
+          "other_return"
+        ],
+        "title": "ManCambioMezzo",
+        "type": "object"
+      },
+      "ManCompatibili": {
+        "description": "Chi puo occupare il posto e quale mezzo e libero per l'uscita proposta (UI-VIS-03).",
+        "properties": {
+          "occurrence_role_slot_id": {
+            "format": "uuid",
+            "title": "Occurrence Role Slot Id",
+            "type": "string"
+          },
+          "operator_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Operator Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "occurrence_role_slot_id",
+          "operator_ids"
+        ],
+        "title": "ManCompatibili",
+        "type": "object"
+      },
+      "ManConferma": {
+        "additionalProperties": false,
+        "description": "`reason_code` obbligatorio per una visita, assente per un'occorrenza. `patient_verification` obbligatoria se\ncambia l'accordo (o per un'occorrenza), altrimenti assente.",
+        "properties": {
+          "approved_vehicle_changes": {
+            "items": {
+              "$ref": "#/components/schemas/ManCambioApprovato"
+            },
+            "maxItems": 50,
+            "title": "Approved Vehicle Changes",
+            "type": "array"
+          },
+          "patient_verification": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfVerifica"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "richiesta_paziente",
+                  "indisponibilita_risorsa",
+                  "esigenza_operativa",
+                  "correzione_dati",
+                  "altro"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          }
+        },
+        "title": "ManConferma",
+        "type": "object"
+      },
+      "ManEsito": {
+        "properties": {
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "preview_id": {
+            "format": "uuid",
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "revalidated": {
+            "title": "Revalidated",
+            "type": "boolean"
+          },
+          "revision_no": {
+            "title": "Revision No",
+            "type": "integer"
+          },
+          "schedule_revision_id": {
+            "format": "uuid",
+            "title": "Schedule Revision Id",
+            "type": "string"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preview_id",
+          "visit_id",
+          "occurrence_id",
+          "schedule_revision_id",
+          "revision_no",
+          "revalidated"
+        ],
+        "title": "ManEsito",
+        "type": "object"
+      },
       "Marchio": {
         "description": "Marchio dell'azienda. `display_name`: nome da mostrare (quello scelto, altrimenti `registry_name`).\n`version`: 0 finche il marchio non e mai stato scritto. `logo_url`: percorso relativo all'origine.",
         "properties": {
@@ -6411,7 +6890,7 @@
         "type": "object"
       },
       "OpRimedio": {
-        "description": "Anteprima verificata adesso: non salvata e non applicabile (ondata 5).",
+        "description": "Anteprima verificata adesso: non salvata; si applica con la modifica assistita.",
         "properties": {
           "change": {
             "$ref": "#/components/schemas/PianCambio"
@@ -10843,6 +11322,10 @@
               }
             ]
           },
+          "address_changed": {
+            "title": "Address Changed",
+            "type": "boolean"
+          },
           "agreed_start": {
             "format": "date-time",
             "title": "Agreed Start",
@@ -10971,6 +11454,7 @@
           "feasibility_state",
           "feasibility_reasons",
           "open_conflicts",
+          "address_changed",
           "execution_state",
           "assignment_execution_state",
           "delivery_state",
@@ -11228,6 +11712,25 @@
       },
       "VisRevisione": {
         "properties": {
+          "cause": {
+            "enum": [
+              "conferma",
+              "modifica"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
           "revision_no": {
             "title": "Revision No",
             "type": "integer"
@@ -11249,13 +11752,19 @@
         "required": [
           "schedule_revision_id",
           "revision_no",
-          "state"
+          "state",
+          "cause",
+          "reason_code"
         ],
         "title": "VisRevisione",
         "type": "object"
       },
       "VisRiga": {
         "properties": {
+          "address_changed": {
+            "title": "Address Changed",
+            "type": "boolean"
+          },
           "agreed_start": {
             "format": "date-time",
             "title": "Agreed Start",
@@ -11350,6 +11859,7 @@
           "feasibility_state",
           "feasibility_reasons",
           "open_conflicts",
+          "address_changed",
           "execution_state",
           "assignment_execution_state",
           "delivery_state",
@@ -11400,6 +11910,10 @@
       "VisitaOccorrenza": {
         "description": "Visita confermata: l'accordo resta tale anche quando la fattibilita di adesso cambia.",
         "properties": {
+          "address_changed": {
+            "title": "Address Changed",
+            "type": "boolean"
+          },
           "agreed_start": {
             "anyOf": [
               {
@@ -11451,7 +11965,8 @@
           "agreed_start",
           "feasibility_state",
           "reason_codes",
-          "evaluated_at"
+          "evaluated_at",
+          "address_changed"
         ],
         "title": "VisitaOccorrenza",
         "type": "object"
@@ -28189,6 +28704,328 @@
           }
         },
         "summary": "Conflitti Verifica",
+        "tags": [
+          "pianificazione"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/manual-previews": {
+      "post": {
+        "description": "Anteprima di una modifica: effetti, violazioni, risorse compatibili e fino a tre alternative.\nNon applica nulla. `id` ed ETag (digest) solo se si puo confermare.",
+        "operationId": "pianificazione_anteprima_manuale",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManAnteprimaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManAnteprima"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Pianificazione Anteprima Manuale",
+        "tags": [
+          "pianificazione"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/manual-previews/{preview_id}/confirm": {
+      "post": {
+        "description": "Conferma ATOMICA dopo la rivalidazione sotto lock: risorse vecchie liberate e nuove occupate\ninsieme. Nessuna violazione si puo forzare (409 `proposta_non_valida`).",
+        "operationId": "pianificazione_anteprima_manuale_conferma",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preview_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Preview Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManConferma"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Pianificazione Anteprima Manuale Conferma",
         "tags": [
           "pianificazione"
         ]

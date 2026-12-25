@@ -35,7 +35,7 @@ from hcm_backend.equipaggi import (
 )
 from hcm_backend.fattibilita import SENZA_MARGINE, Visita, verifica_entro_turno
 from hcm_backend.idoneita import Posto, posti, puo_guidare, qualifiche_attive, verifica_conferma
-from hcm_backend.slot import Occorrenza, OperatoreDati, Risorse, Slot, orari_griglia
+from hcm_backend.slot import Occorrenza, OperatoreDati, Risorse, SedeDati, Slot, orari_griglia
 
 
 @dataclass(frozen=True)
@@ -61,6 +61,25 @@ class Violazione:
     codice: str
 
 
+def _visita(occ: Occorrenza, inizio: datetime, sede: SedeDati) -> Visita:
+    """La visita con viaggi, margini e preparazione ricalcolati; `DatiNonDisponibili` senza coordinate."""
+    fine = inizio + timedelta(seconds=occ.durata_s)
+    andata = viaggi.minuti(sede.coordinate, occ.domicilio, inizio, sede.fuso)
+    ritorno = viaggi.minuti(occ.domicilio, sede.coordinate, fine, sede.fuso)
+    return Visita(
+        inizio,
+        fine,
+        andata + sede.margine.minuti(andata) + sede.preparazione_min,
+        ritorno + sede.margine.minuti(ritorno),
+    )
+
+
+def blocco(occ: Occorrenza, inizio: datetime, sede: SedeDati) -> tuple[datetime, datetime]:
+    """Partenza e rientro del blocco di una visita che comincia a `inizio` (modifica assistita)."""
+    v = _visita(occ, inizio, sede)
+    return inizio - timedelta(minutes=v.viaggio_andata), v.fine + timedelta(minutes=v.viaggio_ritorno)
+
+
 def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]:
     occ, sede = c.occorrenza, r.sede
     if c.inizio < adesso or c.inizio not in orari_griglia(
@@ -69,16 +88,9 @@ def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]
         return ["fuori_finestra"]
     fine = c.inizio + timedelta(seconds=occ.durata_s)
     try:
-        andata = viaggi.minuti(sede.coordinate, occ.domicilio, c.inizio, sede.fuso)
-        ritorno = viaggi.minuti(occ.domicilio, sede.coordinate, fine, sede.fuso)
+        visita = _visita(occ, c.inizio, sede)
     except viaggi.DatiNonDisponibili:
         return ["dati_non_disponibili"]
-    visita = Visita(
-        c.inizio,
-        fine,
-        andata + sede.margine.minuti(andata) + sede.preparazione_min,
-        ritorno + sede.margine.minuti(ritorno),
-    )
     partenza = c.inizio - timedelta(minutes=visita.viaggio_andata)
     rientro = fine + timedelta(minutes=visita.viaggio_ritorno)
     codici: list[str] = []

@@ -314,7 +314,7 @@ _CONTATORI = text(
 )
 _CORSA = text(
     "SELECT id, request_id, run_kind, reference_at, result_class, diagnostic_codes FROM optimization_run "
-    "WHERE tenant_id = :t AND site_id = :s AND id = :i"
+    "WHERE tenant_id = :t AND site_id = :s AND id = :i AND run_kind <> 'manuale'"
 )
 _STATO = (
     "CASE WHEN p.state <> 'disponibile' THEN p.state WHEN p.expires_at < :now OR EXISTS ("
@@ -328,7 +328,7 @@ _PROPOSTE_DI_CORSA = text(
 )
 _PROPOSTA_PER_ID = text(
     f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest FROM planning_proposal p "
-    "WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i"
+    "WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i AND p.kind <> 'manuale'"  # le anteprime manuali hanno rotte proprie
 )
 _CAMBI = text(
     "SELECT c.proposal_id, c.id, c.occurrence_id, c.proposed_start, c.duration_s, c.vehicle_id, c.planned_departure, "
@@ -343,7 +343,7 @@ _ASSEGNAZIONI = text(
 _ELENCO = (
     f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest, p.created_at FROM planning_proposal p "
     "JOIN optimization_run r ON r.tenant_id = p.tenant_id AND r.id = p.run_id "
-    "WHERE p.tenant_id = :t AND p.site_id = :s "
+    "WHERE p.tenant_id = :t AND p.site_id = :s AND p.kind <> 'manuale' "
     "AND (CAST(:richiesta AS uuid) IS NULL OR r.request_id = CAST(:richiesta AS uuid)) "
     "AND (CAST(:occ AS uuid) IS NULL OR EXISTS (SELECT 1 FROM proposal_change c WHERE c.tenant_id = p.tenant_id "
     "AND c.proposal_id = p.id AND c.occurrence_id = CAST(:occ AS uuid))) "

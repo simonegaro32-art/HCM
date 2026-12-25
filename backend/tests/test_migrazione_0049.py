@@ -162,7 +162,7 @@ def stato_occ(app: str, m: Mondo, occ: uuid.UUID) -> str:
 
 
 def test_schema_nomi_ammessi_rls_force_privilegi_minimi(schema: str) -> None:
-    assert versione(schema) == VERSIONE_TESTA == "0049"
+    assert versione(schema) == VERSIONE_TESTA
     with psycopg.connect(schema) as c:
         nomi = [
             r[0]

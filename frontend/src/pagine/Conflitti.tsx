@@ -115,6 +115,11 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta 
     setGiro((n) => n + 1);
   };
 
+  const modificata = (_e: unknown, visita: boolean) => {
+    setFatto(visita ? "Fatto: visita modificata. Il sistema ha ricontrollato i suoi conflitti." : "Fatto: visita confermata.");
+    setGiro((n) => n + 1);
+  };
+
   if (negato) {
     return (
       <section aria-labelledby={`${id}-t`}>
@@ -166,7 +171,7 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta 
         </table>
       )}
       {seguente && <button type="button" disabled={piu} onClick={() => void altri()}>{piu ? "Caricamento…" : "Mostra altri conflitti"}</button>}
-      {scelto && <Dettaglio key={scelto.id} client={client} tenantId={tenantId} siteId={siteId} fuso={fuso} conflitto={scelto} nomi={nomi} fallimento={fallimento} suVerificato={verificato} suInvio={setInInvio} suApriRichiesta={suApriRichiesta} suChiudi={() => setScelto(null)} />}
+      {scelto && <Dettaglio key={scelto.id} client={client} tenantId={tenantId} siteId={siteId} fuso={fuso} conflitto={scelto} nomi={nomi} fallimento={fallimento} suVerificato={verificato} suModificata={modificata} suRileggi={() => setGiro((n) => n + 1)} suInvio={setInInvio} suApriRichiesta={suApriRichiesta} suChiudi={() => setScelto(null)} />}
     </section>
   );
 }

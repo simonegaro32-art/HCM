@@ -88,4 +88,5 @@ th.numero, td.numero { text-align: right; font-variant-numeric: tabular-nums; }
 .slot > li { padding: var(--spazio-3) var(--spazio-4); border: var(--bordo); border-radius: var(--raggio); background: var(--colore-superficie); }
 .slot ul { margin: var(--spazio-2) 0; }
 .anteprima { border: 2px solid var(--colore-accento); border-radius: var(--raggio); padding: var(--spazio-4) var(--spazio-6); margin: var(--spazio-4) 0; background: var(--colore-superficie); }
+.anteprima h5, .anteprima h6 { font-size: 1rem; margin: 0 0 var(--spazio-2); }
 .anteprima fieldset .campo input[type="checkbox"] { margin-right: var(--spazio-2); }

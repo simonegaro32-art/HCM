@@ -55,7 +55,7 @@ export const eScadenza = (c: Causa) => c === "scadenza_a_rischio" || c === "scad
 export const altriMotivi = (c: Pick<Conflitto, "cause_code" | "reason_codes">) => c.reason_codes.filter((m) => m !== c.cause_code).map(testoCausa);
 
 export const AVVISO_CONFERMA = "La visita resta confermata finché una persona non la cambia: un conflitto non sposta e non annulla nulla.";
-export const AVVISO_RIMEDI = "Sono solo anteprime controllate adesso: nulla è stato salvato e la visita non è cambiata. Da questa pagina non si applicano.";
+export const AVVISO_RIMEDI = "Sono solo anteprime controllate adesso: nulla è stato salvato e la visita non è cambiata. Per applicarne uno premi «Usa questo rimedio»: vedi prima gli effetti, poi confermi.";
 
 export function testoErroreConflitti(p: Problema, azione: string): string {
   if (p.stato === 403) return "Errore: il tuo accesso non consente questa operazione su questa sede.";

@@ -61,7 +61,7 @@ test("nessun conflitto: lo dice; altre pagine si aggiungono senza doppioni", asy
   expect(screen.queryByRole("button", { name: "Mostra altri conflitti" })).toBeNull();
 });
 
-test("«Cerca rimedi»: anteprime con orari, veicolo e squadra; dice che nulla e salvato e non offre di applicarle", async () => {
+test("«Cerca rimedi»: anteprime con orari, veicolo e squadra; dice che nulla e salvato; per usarne una si passa dalla modifica assistita", async () => {
   const s = monta({ rimedi: [rimedio("veicolo"), rimedio("slot", undefined, "2026-12-21T09:00:00Z")] });
   await apri(/^Apri il conflitto: Veicolo fermato/);
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^Conflitto:/ }));
@@ -73,7 +73,8 @@ test("«Cerca rimedi»: anteprime con orari, veicolo e squadra; dice che nulla e
   await waitFor(() => expect(screen.getAllByText("Veicolo MEZZO-2")).toHaveLength(2));
   expect(screen.getAllByText("Equipaggio: Anna Neri (conducente)")).toHaveLength(2);
   expect(screen.getByText(/nulla è stato salvato e la visita non è cambiata/)).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /Applica|Conferma/ })).toBeNull();
+  expect(screen.getAllByRole("button", { name: /^Usa il rimedio/ })).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: /^Conferma/ })).toBeNull();
   expect(s.chiamate.filter((c) => c.metodo === "POST").map((c) => c.percorso)).toEqual([`${s.base}/${s.conflitti[0]!.id}/search-remedies`]);
 });
 

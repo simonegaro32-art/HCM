@@ -4,7 +4,7 @@ DoR M06 §8.3).
 
 Regola PURA, senza database, orologio ne rete (`adesso` e `orologio` iniettati). Fino a TRE rimedi, ciascuno
 VERIFICATO col validatore della conferma (`validatore.verifica`: una proposta che il validatore rifiuta non esce mai).
-Sono anteprime: non si salvano e non si applicano (ondata 5). Nessuna terza alternativa forzata: con due rimedi
+Sono anteprime: non si salvano; si applicano con la modifica assistita (`modifiche.py`). Nessuna terza alternativa forzata: con due rimedi
 fattibili se ne mostrano due.
 
 - motivo di mezzo (`veicolo_indisponibile`, `fermo_dopo_conferma`): `veicoli_alternativi` (stessa sede, disponibili
