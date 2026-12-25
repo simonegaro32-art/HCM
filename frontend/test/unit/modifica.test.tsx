@@ -8,8 +8,11 @@ import Conflitti from "../../src/pagine/Conflitti";
 import Modifica, { type PropsModifica } from "../../src/richieste/Modifica";
 import { bozzaDa, corpoAnteprima } from "../../src/richieste/modModello";
 import { MOTIVI, testoBlocco, testoErroreModifica } from "../../src/richieste/modTesti";
+import Richieste from "../../src/pagine/Richieste";
+import type { Anteprima } from "../../src/richieste/modApi";
 import { json, problema, sedeA, TENANT } from "./servitore";
 import { conflitto, creaServitoreConflitti, rimedio } from "./servitoreConflitti";
+import { creaServitoreRichieste } from "./servitoreRichieste";
 import { accordo, creaServitoreModifiche, NOMI, OCC, OPA, OPB, POSTO, VEA, VEB, VIS, type OpzioniModifiche } from "./servitoreModifiche";
 
 beforeEach(() => { for (const m of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, m).mockImplementation(() => undefined); });
@@ -115,7 +118,7 @@ describe("pannello", () => {
   });
 
   test("cambio di veicolo nel turno: si approva quello mostrato, uno per uno", async () => {
-    const s = monta({ cambioMezzo: true });
+    const s = monta({ cambioMezzo: true, doppioCambio: true });
     await pronta();
     scegli("Veicolo", VEB);
     await calcola();
@@ -124,6 +127,9 @@ describe("pannello", () => {
     await screen.findByText(/Approva ogni cambio di veicolo/);
     expect(s.conferme).toEqual([]);
     fireEvent.click(screen.getByLabelText(/Approvo il cambio di veicolo in sede: Anna Neri.*MEZZO-1 \(11:00–12:00\)/));
+    clic("Conferma la modifica");
+    expect(s.conferme).toEqual([]); // l'altro cambio, stesso veicolo, non e ancora approvato
+    fireEvent.click(screen.getByLabelText(/MEZZO-1 \(07:00–08:00\)/));
     clic("Conferma la modifica");
     await waitFor(() => expect(s.suConfermata).toHaveBeenCalled());
     expect(s.conferme[0]!.corpo.approved_vehicle_changes).toEqual([{ operator_id: OPA, other_vehicle_id: VEA }]);
@@ -149,6 +155,8 @@ describe("pannello", () => {
     scegli("Motivo della modifica", "altro");
     clic("Conferma la modifica");
     await screen.findByText(/Non sappiamo se la conferma è arrivata/);
+    expect((screen.getByLabelText("Motivo della modifica") as HTMLSelectElement).matches(":disabled")).toBe(true); // stesso invio, stessa chiave
+    expect(screen.getByRole("button", { name: "Chiudi e rileggi" })).toBeTruthy();
     clic("Conferma la modifica");
     await screen.findByText(/il server ha ricontrollato la modifica/);
     expect(s.conferme[0]!.chiave).toBe(s.conferme[1]!.chiave);
@@ -159,6 +167,66 @@ describe("pannello", () => {
     clic("Conferma la modifica"); // il motivo gia scelto resta
     await waitFor(() => expect(s.suConfermata).toHaveBeenCalled());
     expect(s.conferme[2]!.chiave).not.toBe(s.conferme[0]!.chiave);
+  });
+
+  test("orario nuovo dopo la verifica: il consenso dato per l'altro orario non vale piu; stesso orario: resta", async () => {
+    monta();
+    await pronta();
+    const inizio = (v: string) => fireEvent.change(screen.getByLabelText("Inizio"), { target: { value: v } });
+    inizio("2026-12-21T10:00");
+    await calcola();
+    scegli("Come hai sentito il paziente", "telefono");
+    scegli("Risposta del paziente", "accettato");
+    scegli("Veicolo", VEB);
+    await calcola();
+    expect((screen.getByLabelText("Risposta del paziente") as HTMLSelectElement).value).toBe("accettato");
+    inizio("2026-12-21T11:00");
+    await calcola();
+    expect((screen.getByLabelText("Risposta del paziente") as HTMLSelectElement).value).toBe("");
+  });
+
+  test("rimedio non calcolato per rete persa: la prima anteprima non si puo confermare; si ricalcola col rimedio", async () => {
+    // dati di viaggio cambiati: la prima lettura sarebbe confermabile da sola
+    const prima: Anteprima = {
+      id: "d2000000-0000-4000-8000-0000000000ff", digest: "f".repeat(64), expires_at: "2026-12-14T09:15:00Z", visit_id: VIS, occurrence_id: OCC, request_id: "e0000000-0000-4000-8000-000000000002", window_start: "2026-12-21T07:00:00Z", window_end: "2026-12-21T11:00:00Z",
+      feasible: true, violations: [], current: accordo(), proposed: accordo(), address_changed: false, changed_fields: ["travel"], patient_verification_required: false, missing_equipment: [], vehicle_changes: [], alternatives: [], compatible_vehicle_ids: [VEA, VEB], compatible_operators: [], driver_ids: [OPA], as_of: "2026-12-14T09:00:00Z",
+    };
+    const s = monta({ forzaAnteprima: [() => json(200, prima), () => { throw new TypeError("rete"); }] }, { da: accordo({ vehicle_id: VEB }) });
+    await screen.findByText(/non corrispondono più all'anteprima/);
+    expect((screen.getByLabelText("Veicolo") as HTMLSelectElement).value).toBe(VEB);
+    expect(screen.queryByRole("button", { name: "Conferma la modifica" })).toBeNull();
+    await calcola();
+    expect(s.anteprime.at(-1)).toMatchObject({ vehicle_id: VEB });
+  });
+
+  test("un collega cambia l'operatore intanto: resta la sua scelta, qui solo l'orario; avviso", async () => {
+    let attuale = accordo();
+    const s = monta({ attuale: () => attuale });
+    await pronta();
+    fireEvent.change(screen.getByLabelText("Inizio"), { target: { value: "2026-12-21T10:00" } });
+    attuale = accordo({ assignments: [{ occurrence_role_slot_id: POSTO, operator_id: OPB, member_role: "conducente" }] });
+    await calcola();
+    expect(screen.getByText(/qualcun altro ha cambiato questa visita/)).toBeTruthy();
+    expect((screen.getByLabelText("Operatore") as HTMLSelectElement).value).toBe(OPB);
+    clic("Calcola l'anteprima");
+    await waitFor(() => expect(screen.queryByText(/qualcun altro ha cambiato/)).toBeNull());
+    expect(s.anteprime.at(-1)).not.toHaveProperty("assignments");
+  });
+
+  test("esito incerto (500) e poi gia confermata: mai «nulla e cambiato»; chiudendo si rilegge", async () => {
+    const s = monta({ forzaConferma: [() => problema(500, "errore_interno"), () => problema(409, "proposta_gia_confermata")] });
+    await pronta();
+    scegli("Veicolo", VEB);
+    await calcola();
+    scegli("Motivo della modifica", "altro");
+    clic("Conferma la modifica");
+    await screen.findByText(/Non sappiamo se la conferma è arrivata/);
+    expect(s.suInvio).toHaveBeenLastCalledWith(true); // il resto della pagina resta fermo
+    clic("Conferma la modifica");
+    const m = await screen.findByText(/risulta già confermata/);
+    expect(m.textContent).not.toMatch(/Nulla è cambiato/);
+    clic("Chiudi e rileggi");
+    expect(s.suChiudi).toHaveBeenCalledWith(true);
   });
 
   test("visita gia partita: lo dice e si puo solo chiudere o riprovare", async () => {
@@ -209,4 +277,41 @@ test("Conflitti: un rimedio si usa passando dall'anteprima e dalla conferma; poi
   clic("Conferma la modifica");
   await screen.findByText(/^Fatto: visita modificata/);
   await screen.findByText(/Nessun conflitto aperto/);
+});
+
+test("Richieste: «Modifica», «Aggiorna il domicilio» e «Cambia a mano» aprono il pannello giusto; dopo la conferma si rilegge", async () => {
+  const visita = { visit_id: VIS, agreed_start: "2026-12-21T08:00:00Z", feasibility_state: "fattibile", reason_codes: [], evaluated_at: "2026-12-14T09:00:00Z", address_changed: true };
+  const a = creaServitoreRichieste({ statoRichiesta: "parzialmente_pianificata", occorrenza: (i) => (i === 0 ? { planning_state: "confermata", visit: visita } : {}) });
+  const b = creaServitoreModifiche({ domicilioCambiato: true });
+  const f = async (i: RequestInfo | URL, init?: RequestInit) => {
+    const r = i instanceof Request ? i : new Request(i, init);
+    return r.url.includes("/manual-previews") ? b.fetchFinto(r) : a.fetchFinto(r);
+  };
+  const contesto: ContestoSede = { tenantId: TENANT, accountId: "22222222-2222-4222-8222-222222222222", sede: sedeA, leggiBozza: () => "", scriviBozza: () => undefined, sessioneScaduta: vi.fn(), sedeNonValida: vi.fn() };
+  render(<ProviderSede value={contesto}><Richieste client={creaClient("http://api.prova", f as typeof fetch)} suNegato={vi.fn()} /></ProviderSede>);
+  const riga = (await screen.findAllByText("Marco Verdi"))[0]!.closest("tr") as HTMLElement;
+  fireEvent.click(within(riga).getByRole("button", { name: /^Apri la richiesta/ }));
+  await screen.findByText(/Domicilio del paziente cambiato dopo la conferma/);
+  clic(/^Modifica la visita del 21\/12\/2026/);
+  await pronta();
+  expect(b.anteprime.at(-1)).toEqual({ visit_id: VIS, use_current_address: false });
+  clic("Chiudi senza cambiare");
+  clic(/^Cerca slot per il 23\/12\/2026/);
+  fireEvent.click(await screen.findByRole("button", { name: "Cambia a mano la proposta 1" }));
+  await screen.findByRole("heading", { name: /^Assegnazione a mano/ });
+  await waitFor(() => expect(b.anteprime.at(-1)).toMatchObject({ occurrence_id: "f0000000-0000-4000-8000-000000000002" }));
+  await screen.findByRole("button", { name: "Conferma la visita" });
+  clic("Chiudi senza cambiare");
+  clic(/^Aggiorna il domicilio della visita del 21\/12\/2026/);
+  await screen.findByText("Cambia: domicilio.");
+  expect(b.anteprime.at(-1)).toEqual({ visit_id: VIS, use_current_address: true });
+  scegli("Motivo della modifica", "correzione_dati");
+  scegli("Come hai sentito il paziente", "telefono");
+  scegli("Risposta del paziente", "accettato");
+  clic("Usa l'ora attuale");
+  const letture = () => a.chiamate.filter((c) => c.metodo === "GET" && c.percorso.endsWith("/occurrences")).length;
+  const prima = letture();
+  clic("Conferma la modifica");
+  await screen.findByText(/^Fatto: visita modificata \(revisione n\. 7/);
+  await waitFor(() => expect(letture()).toBeGreaterThan(prima));
 });

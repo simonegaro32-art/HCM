@@ -24,6 +24,25 @@ export const bozzaDa = (c: Cambio, fuso: string, domicilio = false): BozzaModifi
   domicilio,
 });
 
+const uguale = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** L'accordo di partenza e lo stesso (la fattibilita non conta). */
+export const stessoAccordo = (a: Cambio, b: Cambio) => uguale({ ...a, planned_departure: 0, planned_return: 0 }, { ...b, planned_departure: 0, planned_return: 0 });
+
+/** La visita e cambiata mentre la si modificava: restano solo i campi toccati qui, gli altri seguono l'accordo nuovo. */
+export function riporta(bozza: BozzaModifica, vecchio: Cambio, nuovo: Cambio, fuso: string): BozzaModifica {
+  const v = bozzaDa(vecchio, fuso);
+  const n = bozzaDa(nuovo, fuso);
+  const squadra = !uguale(bozza.operatori, v.operatori) || bozza.conducente !== v.conducente;
+  return {
+    inizio: bozza.inizio === v.inizio ? n.inizio : bozza.inizio,
+    minuti: bozza.minuti === v.minuti ? n.minuti : bozza.minuti,
+    veicolo: bozza.veicolo === v.veicolo ? n.veicolo : bozza.veicolo,
+    operatori: squadra ? bozza.operatori : n.operatori,
+    conducente: squadra ? bozza.conducente : n.conducente,
+    domicilio: bozza.domicilio,
+  };
+}
+
 export type Errori = Partial<Record<"inizio" | "minuti" | "operatori", string>>;
 export type CorpoPronto = { ok: true; corpo: CorpoAnteprima } | { ok: false; errori: Errori };
 

@@ -257,7 +257,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
       if (resto.startsWith("/conflicts")) {
         const items = opz.conflitto && !conflittoChiuso.v ? [CONFLITTO] : [];
         if (resto === "/conflicts") return json(route, 200, { items, next_cursor: null, open_count: items.length, as_of: ISO });
-        if (resto === `/conflicts/${CONFLITTO.id}/search-remedies`) return json(route, 200, { conflict_id: CONFLITTO.id, feasibility_state: "non_fattibile", reason_codes: CONFLITTO.reason_codes, as_of: ISO, remedies: [{ kind: "veicolo", change: { occurrence_id: CONFLITTO.occurrence_id, proposed_start: "2026-12-21T08:00:00Z", proposed_end: "2026-12-21T08:30:00Z", duration_s: 1800, vehicle_id: "b1000000-0000-4000-8000-000000000002", planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", assignments: [] } }] });
+        if (resto === `/conflicts/${CONFLITTO.id}/search-remedies`) return json(route, 200, { conflict_id: CONFLITTO.id, feasibility_state: "non_fattibile", reason_codes: CONFLITTO.reason_codes, as_of: ISO, remedies: [{ kind: "veicolo", change: { occurrence_id: CONFLITTO.occurrence_id, proposed_start: "2026-12-21T08:00:00Z", proposed_end: "2026-12-21T08:30:00Z", duration_s: 1800, vehicle_id: "b1000000-0000-4000-8000-000000000002", planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", assignments: [{ occurrence_role_slot_id: "c1000000-0000-4000-8000-000000000001", operator_id: "a1000000-0000-4000-8000-000000000001", member_role: "conducente" }] } }] });
         if (r.headers()["if-match"] !== '"1"') return problema(route, 412, "versione_diversa");
         if (!opz.conflitto?.fattibile) return problema(route, 409, "conflitto_non_risolto");
         conflittoChiuso.v = true;

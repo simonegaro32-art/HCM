@@ -13,8 +13,8 @@ import { CampoR, ErroreCampo } from "./campi";
 import type { ContestoRichieste } from "./contesto";
 import { chiediAnteprima, confermaModifica, type Anteprima, type CorpoModifica, type EsitoModifica, type MotivoModifica } from "./modApi";
 import { aOraLocale } from "./modello";
-import { bozzaDa, corpoAnteprima, minuti, type Bersaglio, type BozzaModifica, type Errori } from "./modModello";
-import { AVVISO_ANTEPRIMA, CAMPO, MOTIVI, testoBlocco, testoErroreModifica } from "./modTesti";
+import { bozzaDa, corpoAnteprima, minuti, riporta, stessoAccordo, type Bersaglio, type BozzaModifica, type Errori } from "./modModello";
+import { AVVISO_ANTEPRIMA, CAMPO, GIA_CONFERMATA, MOTIVI, TESTO_INCERTO, testoBlocco, testoErroreModifica } from "./modTesti";
 import type { Cambio } from "./pianApi";
 import { erroreVerifica, intervallo, oraSede, verificaVuota, type BozzaVerifica } from "./pianModello";
 import { CANALI, ESITI } from "./pianTesti";
@@ -32,11 +32,15 @@ export interface PropsModifica {
   etichetta: string;
   nomi: Nomi;
   suConfermata(e: EsitoModifica): void;
-  suChiudi(): void;
+  /** `rileggi`: la conferma potrebbe essere arrivata (o lo e gia): la pagina rilegga i dati dal server. */
+  suChiudi(rileggi: boolean): void;
   suInvio?(attivo: boolean): void;
 }
 
-const chiaveCambio = (c: { operator_id: string; other_vehicle_id: string }) => `${c.operator_id}:${c.other_vehicle_id}`;
+/** Un'approvazione per ogni cambio mostrato, anche se lo stesso veicolo torna due volte nel turno. */
+const chiaveCambio = (c: Anteprima["vehicle_changes"][number]) => `${c.operator_id}:${c.other_vehicle_id}:${c.other_departure}`;
+/** Che cosa ha accettato il paziente: se cambia, serve una verifica nuova. */
+const accordoDi = (a: Anteprima) => `${a.proposed?.proposed_start ?? ""}|${a.proposed?.duration_s ?? ""}`;
 
 export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nomi, suConfermata, suChiudi, suInvio }: PropsModifica) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
@@ -57,6 +61,15 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
   const [approvati, setApprovati] = useState<ReadonlySet<string>>(new Set());
   const [errConferma, setErrConferma] = useState<{ motivo?: string | undefined; verifica?: string | undefined; mezzi?: string | undefined }>({});
   const [attrezzature, setAttrezzature] = useState<Record<string, string>>({});
+  /** Conferma inviata senza risposta certa: campi bloccati, si puo solo ripetere lo stesso invio o chiudere rileggendo. */
+  const [incerto, setIncerto] = useState(false);
+  const [cambiata, setCambiata] = useState(false);
+  const daRileggere = useRef(false);
+  const verificaPer = useRef<string | null>(null);
+  const origine = useRef(document.activeElement);
+  const calcolaRef = useRef<HTMLButtonElement>(null);
+  const suInvioRef = useRef(suInvio);
+  suInvioRef.current = suInvio;
   const chiavi = useRef(creaGestoreChiave());
   const viva = useRef(true);
   const giro = useRef(0);
@@ -64,7 +77,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
   const titoloEsito = useRef<HTMLHeadingElement>(null);
   const fallimentoRef = useRef(fallimento);
   fallimentoRef.current = fallimento;
-  useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; }; }, []);
+  useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; suInvioRef.current?.(false); }; }, []);
 
   const spiega = (e: Exclude<Awaited<ReturnType<typeof chiediAnteprima>>, { tipo: "ok" }>, azione: string) => {
     if (e.tipo === "rete") return TESTO_RETE(azione);
@@ -96,12 +109,19 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
     if (e.tipo !== "ok") { setErrore(spiega(e, "L'anteprima")); return; }
     const a = e.dati;
     chiavi.current.azzera();
+    const accordo = accordoDi(a);
+    if (verificaPer.current !== accordo || a.changed_fields.includes("address")) setVerifica(verificaVuota());
+    verificaPer.current = accordo;
     setP(a);
     setVecchia(false);
     setApprovati(new Set());
     setErrConferma({});
     if (a.proposed) setLiberi({ veicoli: a.compatible_vehicle_ids, operatori: Object.fromEntries(a.compatible_operators.map((x) => [x.occurrence_role_slot_id, x.operator_ids])), guida: a.driver_ids });
     if (a.current) setBase(a.current);
+    if (b && daBase && a.current && !stessoAccordo(daBase, a.current)) {
+      setCambiata(true); // un collega l'ha cambiata intanto: non si riporta indietro il suo lavoro
+      setBozza(riporta(b, daBase, a.current, fuso));
+    } else setCambiata(false);
     if (!b) {
       const partenza = a.current ?? a.proposed;
       if (partenza) setBozza(bozzaDa(partenza, fuso, domicilio));
@@ -111,20 +131,24 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
   }
 
   // Prima lettura: una visita parte dal suo accordo; un rimedio o uno slot si applicano subito sopra, sempre in anteprima.
-  useEffect(() => {
+  const avvia = () => {
     if (!visita) {
       if (!da) return;
       const b = bozzaDa(da, fuso);
       setBozza(b);
       void calcola(b, da, true);
-      return () => { giro.current += 1; };
+      return;
     }
     void calcola(null, null, true).then((a) => {
       if (!a?.current || !da || !viva.current) return;
       const b = bozzaDa(da, fuso);
       setBozza(b);
+      setVecchia(true); // quello che si vede non e ancora il rimedio scelto
       void calcola(b, a.current, true);
     });
+  };
+  useEffect(() => {
+    avvia();
     return () => { giro.current += 1; };
     // una sola volta: chi la apre su altro usa una `key` diversa
   }, []);
@@ -152,6 +176,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
     if (occupato || !base) return;
     const b = bozzaDa(c, fuso, bozza?.domicilio);
     setBozza(b);
+    setVecchia(true);
     void calcola(b, base);
   }
 
@@ -173,7 +198,9 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
     const corpo: CorpoModifica = {
       reason_code: visita && motivo ? motivo : null,
       patient_verification: o?.tipo === "ok" && verifica.canale && verifica.esito ? { occurrence_id: p.occurrence_id, channel: verifica.canale, outcome: verifica.esito, declared_at: o.iso } : null,
-      approved_vehicle_changes: p.vehicle_changes.map((c) => ({ operator_id: c.operator_id, other_vehicle_id: c.other_vehicle_id })),
+      approved_vehicle_changes: p.vehicle_changes
+        .filter((c, i, tutti) => tutti.findIndex((x) => x.operator_id === c.operator_id && x.other_vehicle_id === c.other_vehicle_id) === i)
+        .map((c) => ({ operator_id: c.operator_id, other_vehicle_id: c.other_vehicle_id })),
     };
     const chiave = chiavi.current.per({ proposta: p.id, digest: p.digest, corpo: canonico(corpo) });
     setErrore(undefined);
@@ -181,16 +208,29 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
     setOccupato("conferma");
     suInvio?.(true);
     const e = await confermaModifica(client, tenantId, siteId, p.id, p.digest, corpo, chiave);
-    suInvio?.(false);
-    if (e.tipo === "ok") return suConfermata(e.dati); // sempre, anche se questo pannello non c'e piu
-    if (!viva.current) return;
+    if (e.tipo === "ok") { suInvio?.(false); return suConfermata(e.dati); } // sempre, anche se questo pannello non c'e piu
+    if (!viva.current) { if (e.tipo === "scaduta") fallimentoRef.current(e, "La conferma"); return; }
     setOccupato(null);
-    if (e.tipo === "rete") return setErrore("Attenzione: server non raggiungibile. Non sappiamo se la conferma è arrivata. Premi di nuovo «Conferma»: non crea doppioni.");
+    // Rete persa o errore del server: puo essere stata salvata. Resta tutto bloccato, il nuovo invio usa la stessa chiave.
+    if (e.tipo === "rete" || (e.tipo === "problema" && e.problema.stato >= 500)) {
+      setIncerto(true);
+      daRileggere.current = true;
+      return setErrore(TESTO_INCERTO);
+    }
+    suInvio?.(false);
+    setIncerto(false);
+    daRileggere.current = e.tipo === "problema" && GIA_CONFERMATA.has(e.problema.code);
     setErrore(spiega(e, "La conferma"));
     if (e.tipo === "problema") {
       setViolazioni((e.problema.violazioni ?? []).map((v) => v.codice));
       // chi legge deve ricalcolare: la stessa anteprima verrebbe rifiutata ancora
-      if (e.problema.stato === 412 || (e.problema.stato === 409 && e.problema.code !== "conflitto_concorrente")) setVecchia(true);
+      if (e.problema.stato === 412 || (e.problema.stato === 409 && e.problema.code !== "conflitto_concorrente")) {
+        setVecchia(true);
+        setTimeout(() => calcolaRef.current?.focus(), 0);
+      } else if (e.problema.campi.some((c) => c.codice.startsWith("verifica_paziente")) || e.problema.code.startsWith("verifica_paziente")) {
+        setErrConferma({ verifica: "Il server non ha accettato questa verifica: controlla quando hai sentito il paziente." });
+        setTimeout(() => document.getElementById(`${uid}-qua`)?.focus(), 0);
+      }
     }
   }
 
@@ -203,15 +243,23 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
     ["Veicolo", (c) => nomeVe(c.vehicle_id)],
     ["Operatori", (c) => c.assignments.map((a) => `${nomeOp(a.operator_id)} (${a.member_role})`).join(", ")],
   ];
-  const fermo = occupato !== null;
+  const fermo = occupato !== null || incerto;
+  const cambiaVerifica = (parte: Partial<BozzaVerifica>) => { setVerifica((x) => ({ ...x, ...parte })); setErrConferma((x) => ({ ...x, verifica: undefined })); };
+  const senzaNome = !!p?.proposed && (!nomi.veicoli[p.proposed.vehicle_id] || p.proposed.assignments.some((a) => !nomi.operatori[a.operator_id]));
+  function chiudi() {
+    suChiudi(daRileggere.current);
+    const da = origine.current;
+    setTimeout(() => { if (da instanceof HTMLElement && da.isConnected) da.focus(); }, 0);
+  }
   return (
     <section className="anteprima" aria-labelledby={`${uid}-t`}>
       <h4 id={`${uid}-t`} tabIndex={-1} ref={titolo}>{visita ? "Modifica della visita" : "Assegnazione a mano"}: {etichetta}</h4>
-      <div className="azioni sezione"><button type="button" onClick={suChiudi} disabled={occupato === "conferma"}>Chiudi senza cambiare</button></div>
+      <div className="azioni sezione"><button type="button" onClick={chiudi} disabled={occupato === "conferma"}>{incerto || daRileggere.current ? "Chiudi e rileggi" : "Chiudi senza cambiare"}</button></div>
       <Messaggio testo={errore} />
       {violazioni.length > 0 && <ul>{violazioni.map((v) => <li key={v}>{testoBlocco(v)}</li>)}</ul>}
+      {cambiata && <p role="status" className="messaggio attenzione">Attenzione: qualcun altro ha cambiato questa visita mentre la modificavi. Controlla «Adesso» e «Dopo»: sono rimaste solo le tue modifiche.</p>}
       {!bozza && fermo && <p role="status">Lettura della visita in corso…</p>}
-      {!bozza && !fermo && <div className="azioni sezione"><button type="button" onClick={() => void calcola(null, null)}>Riprova</button></div>}
+      {!bozza && !fermo && <div className="azioni sezione"><button type="button" onClick={avvia}>Riprova</button></div>}
 
       {bozza && (
         <form className="modulo modulo-largo" aria-labelledby={`${uid}-c`} noValidate onSubmit={(ev) => { ev.preventDefault(); if (!fermo) void calcola(bozza, base); }}>
@@ -237,15 +285,16 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
               <label htmlFor={`${uid}-dom`}>Usa il domicilio nuovo per questa visita</label>
             </div>
           )}
-          <div className="azioni sezione"><button type="submit" className={confermabile ? "" : "primaria"} disabled={fermo}>{occupato === "anteprima" ? "Calcolo in corso…" : "Calcola l'anteprima"}</button></div>
+          <div className="azioni sezione"><button type="submit" ref={calcolaRef} className={confermabile ? "" : "primaria"} disabled={fermo}>{occupato === "anteprima" ? "Calcolo in corso…" : "Calcola l'anteprima"}</button></div>
         </form>
       )}
 
-      {p && vecchia && <p role="status" className="messaggio attenzione">Attenzione: i dati non corrispondono più all'anteprima. Calcolala di nuovo per poter confermare.</p>}
+      {p && vecchia && occupato !== "anteprima" && <p role="status" className="messaggio attenzione">Attenzione: i dati non corrispondono più all'anteprima. Calcolala di nuovo per poter confermare.</p>}
       {p && !vecchia && (
         <section aria-labelledby={`${uid}-r`}>
           <h5 id={`${uid}-r`} tabIndex={-1} ref={titoloEsito}>{!p.feasible ? "Anteprima: così non si può fare" : p.id ? "Anteprima: si può fare" : "Anteprima: niente da cambiare"}</h5>
-          <p className="aiuto">Controllo delle {oraSede(p.as_of, fuso)}, orari nell'ora della sede. {AVVISO_ANTEPRIMA}</p>
+          <p className="aiuto">Controllo delle {oraSede(p.as_of, fuso)}, orari nell'ora della sede. {AVVISO_ANTEPRIMA}{p.expires_at ? ` Si può confermare fino alle ${oraSede(p.expires_at, fuso)}.` : ""}</p>
+          {senzaNome && <p className="messaggio attenzione">Attenzione: non riesco a leggere il nome di un operatore o di un veicolo di questa anteprima. Aggiorna la pagina prima di confermare.</p>}
           {p.violations.length > 0 && (
             <div className="messaggio errore">
               <p>Che cosa non va:</p>
@@ -285,7 +334,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
               <h5 id={`${uid}-f`}>Conferma</h5>
               <fieldset disabled={fermo}>
                 <legend>{visita ? "Motivo e accordo col paziente" : "Accordo col paziente"}</legend>
-                {visita && <Selezione id={`${uid}-mot`} etichetta="Motivo della modifica" valore={motivo} vuota="Scegli il motivo" errore={errConferma.motivo} suCambio={(v) => { setMotivo(MOTIVI.find((m) => m.valore === v)?.valore ?? ""); setErrConferma((x) => ({ ...x, motivo: undefined })); }} opzioni={MOTIVI} />}
+                {visita && <Selezione id={`${uid}-mot`} etichetta="Motivo della modifica" valore={motivo} vuota="Scegli il motivo" errore={errConferma.motivo} suCambio={(v) => { setErrore(undefined); setMotivo(MOTIVI.find((m) => m.valore === v)?.valore ?? ""); setErrConferma((x) => ({ ...x, motivo: undefined })); }} opzioni={MOTIVI} />}
                 {p.vehicle_changes.map((c, i) => (
                   <div className="campo" key={`${chiaveCambio(c)}-${i}`}>
                     <input id={`${uid}-mz${i}`} type="checkbox" checked={approvati.has(chiaveCambio(c))} {...(errConferma.mezzi ? { "aria-describedby": `${uid}-mze`, "aria-invalid": true } : {})}
@@ -296,14 +345,14 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
                 <ErroreCampo id={`${uid}-mze`} testo={errConferma.mezzi} />
                 {p.patient_verification_required ? (
                   <div className="filtri">
-                    <Selezione id={`${uid}-can`} etichetta="Come hai sentito il paziente" valore={verifica.canale} vuota="Scegli il canale" errore={!verifica.canale ? errConferma.verifica : undefined} suCambio={(v) => setVerifica((x) => ({ ...x, canale: CANALI.find((c) => c.valore === v)?.valore ?? "" }))} opzioni={CANALI} />
-                    <Selezione id={`${uid}-esi`} etichetta="Risposta del paziente" valore={verifica.esito} vuota="Scegli l'esito" errore={verifica.canale && verifica.esito !== "accettato" ? errConferma.verifica : undefined} suCambio={(v) => setVerifica((x) => ({ ...x, esito: ESITI.find((c) => c.valore === v)?.valore ?? "" }))} opzioni={ESITI} />
-                    <CampoR id={`${uid}-qua`} etichetta="Quando hai sentito il paziente" tipo="datetime-local" valore={verifica.quando} errore={verifica.canale && verifica.esito === "accettato" ? errConferma.verifica : undefined} suCambio={(v) => setVerifica((x) => ({ ...x, quando: v }))} aiuto="Ora della sede; al massimo 72 ore fa, non nel futuro." />
-                    <div className="azioni"><button type="button" onClick={() => setVerifica((x) => ({ ...x, quando: aOraLocale(new Date().toISOString(), fuso) }))}>Usa l'ora attuale</button></div>
+                    <Selezione id={`${uid}-can`} etichetta="Come hai sentito il paziente" valore={verifica.canale} vuota="Scegli il canale" errore={!verifica.canale ? errConferma.verifica : undefined} suCambio={(v) => cambiaVerifica({ canale: CANALI.find((c) => c.valore === v)?.valore ?? "" })} opzioni={CANALI} />
+                    <Selezione id={`${uid}-esi`} etichetta="Risposta del paziente" valore={verifica.esito} vuota="Scegli l'esito" errore={verifica.canale && verifica.esito !== "accettato" ? errConferma.verifica : undefined} suCambio={(v) => cambiaVerifica({ esito: ESITI.find((c) => c.valore === v)?.valore ?? "" })} opzioni={ESITI} />
+                    <CampoR id={`${uid}-qua`} etichetta="Quando hai sentito il paziente" tipo="datetime-local" valore={verifica.quando} errore={verifica.canale && verifica.esito === "accettato" ? errConferma.verifica : undefined} suCambio={(v) => cambiaVerifica({ quando: v })} aiuto="Ora della sede; al massimo 72 ore fa, non nel futuro." />
+                    <div className="azioni"><button type="button" onClick={() => cambiaVerifica({ quando: aOraLocale(new Date().toISOString(), fuso) })}>Usa l'ora attuale</button></div>
                   </div>
                 ) : <p>Orario, durata e domicilio non cambiano: non serve sentire di nuovo il paziente.</p>}
               </fieldset>
-              <div className="azioni sezione"><button type="submit" className="primaria" disabled={fermo}>{occupato === "conferma" ? "Conferma in corso…" : visita ? "Conferma la modifica" : "Conferma la visita"}</button></div>
+              <div className="azioni sezione"><button type="submit" className="primaria" disabled={occupato !== null}>{occupato === "conferma" ? "Conferma in corso…" : visita ? "Conferma la modifica" : "Conferma la visita"}</button></div>
               {occupato === "conferma" && <p role="status">Attendi la risposta del server: nulla è ancora cambiato.</p>}
             </form>
           )}

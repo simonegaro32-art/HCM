@@ -71,7 +71,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
   const [scelta, setScelta] = useState<Proposta | null>(null);
   const [inInvio, setInInvio] = useState(false);
   const [nomi, setNomi] = useState<Nomi>({ operatori: {}, veicoli: {} });
-  const [aMano, setAMano] = useState<{ bersaglio: BersaglioModifica; da?: Cambio; domicilio?: boolean; etichetta: string } | null>(null);
+  const [aMano, setAMano] = useState<{ bersaglio: BersaglioModifica; da?: Cambio; domicilio?: boolean; etichetta: string; n?: number } | null>(null);
   const viva = useRef(true);
   const giro = useRef(0);
   const risultato = useRef<HTMLHeadingElement>(null);
@@ -161,7 +161,8 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
     setVista((v) => v && v.ricerca.id === e.dati.id ? { ...v, proposte: [...v.proposte, ...e.dati.proposals.filter((n) => !v.proposte.some((x) => x.id === n.id))], next: e.dati.next_cursor } : v);
   }
 
-  const apriAMano = (x: NonNullable<typeof aMano>) => { setScelta(null); setAMano(x); };
+  const aperture = useRef(0); // ogni apertura riparte da capo
+  const apriAMano = (x: NonNullable<typeof aMano>) => { setScelta(null); setAMano({ ...x, n: (aperture.current += 1) }); };
 
   const aggiornaInLista = (p: Proposta) => {
     setVista((v) => v && { ...v, proposte: v.proposte.map((x) => (x.id === p.id ? p : x)) });
@@ -309,7 +310,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
       )}
       {aMano && (
         <Modifica
-          key={`${JSON.stringify(aMano.bersaglio)}-${aMano.da?.proposed_start ?? ""}-${aMano.da?.vehicle_id ?? ""}-${String(aMano.domicilio ?? false)}`}
+          key={aMano.n}
           ctx={ctx}
           bersaglio={aMano.bersaglio}
           da={aMano.da}
@@ -318,7 +319,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
           nomi={nomi}
           suInvio={setInInvio}
           suConfermata={(e) => { setAMano(null); suModificata(e, "visitId" in aMano.bersaglio); }}
-          suChiudi={() => setAMano(null)}
+          suChiudi={(rileggi) => { setAMano(null); if (rileggi) suGiaConfermata(); }}
         />
       )}
     </>

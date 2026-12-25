@@ -27,6 +27,9 @@ export interface OpzioniModifiche {
   domicilioCambiato?: boolean;
   attrezzature?: string[];
   alternative?: Anteprima["alternatives"];
+  /** Accordo attuale della visita: una funzione, per simulare un collega che la cambia. */
+  attuale?: () => Cambio;
+  doppioCambio?: boolean;
   forzaConferma?: (() => Response | Promise<Response>)[];
   forzaAnteprima?: (() => Response | Promise<Response>)[];
 }
@@ -46,13 +49,14 @@ export function creaServitoreModifiche(opz: OpzioniModifiche = {}) {
       const forzata = opz.forzaAnteprima?.shift();
       if (forzata) return forzata();
       const visita = !!c.visit_id;
-      const prima = visita ? accordo() : null;
+      const ora = opz.attuale?.() ?? accordo();
+      const prima = visita ? ora : null;
       const inizio = c.start ? new Date(c.start).toISOString().replace(".000", "") : accordo().proposed_start;
       const durata = c.duration_s ?? 1800;
-      const dopo = accordo({ proposed_start: inizio, proposed_end: new Date(Date.parse(inizio) + durata * 1000).toISOString(), duration_s: durata, vehicle_id: c.vehicle_id ?? VEA, assignments: c.assignments ?? accordo().assignments });
+      const dopo = accordo({ proposed_start: inizio, proposed_end: new Date(Date.parse(inizio) + durata * 1000).toISOString(), duration_s: durata, vehicle_id: c.vehicle_id ?? ora.vehicle_id, assignments: c.assignments ?? ora.assignments });
       const campi: Anteprima["changed_fields"] = !visita ? [] : [
         ...(Date.parse(inizio) !== Date.parse(accordo().proposed_start) ? ["start" as const] : []), ...(durata !== 1800 ? ["duration" as const] : []),
-        ...(dopo.vehicle_id !== VEA ? ["vehicle" as const] : []), ...(dopo.assignments[0]!.operator_id !== OPA ? ["operators" as const] : []),
+        ...(dopo.vehicle_id !== ora.vehicle_id ? ["vehicle" as const] : []), ...(dopo.assignments[0]!.operator_id !== ora.assignments[0]!.operator_id ? ["operators" as const] : []),
         ...(c.use_current_address ? ["address" as const] : []),
       ];
       const violazioni = [dopo.vehicle_id, ...dopo.assignments.map((a) => a.operator_id)].flatMap((x) => opz.violazioni?.[x] ?? []);
@@ -63,7 +67,7 @@ export function creaServitoreModifiche(opz: OpzioniModifiche = {}) {
         visit_id: c.visit_id ?? null, occurrence_id: OCC, request_id: "e0000000-0000-4000-8000-000000000002", window_start: "2026-12-21T07:00:00Z", window_end: "2026-12-21T11:00:00Z",
         feasible: violazioni.length === 0, violations: violazioni, current: prima, proposed: dopo, address_changed: opz.domicilioCambiato ?? false, changed_fields: campi,
         patient_verification_required: !visita || campi.some((x) => ["start", "duration", "address"].includes(x)), missing_equipment: opz.attrezzature ?? [],
-        vehicle_changes: opz.cambioMezzo && dopo.vehicle_id === VEB ? [{ operator_id: OPA, other_vehicle_id: VEA, other_departure: "2026-12-21T10:00:00Z", other_return: "2026-12-21T11:00:00Z" }] : [],
+        vehicle_changes: opz.cambioMezzo && dopo.vehicle_id === VEB ? [{ operator_id: OPA, other_vehicle_id: VEA, other_departure: "2026-12-21T10:00:00Z", other_return: "2026-12-21T11:00:00Z" }, ...(opz.doppioCambio ? [{ operator_id: OPA, other_vehicle_id: VEA, other_departure: "2026-12-21T06:00:00Z", other_return: "2026-12-21T07:00:00Z" }] : [])] : [],
         alternatives: violazioni.length ? (opz.alternative ?? []) : [], compatible_vehicle_ids: [VEA, VEB], compatible_operators: [{ occurrence_role_slot_id: POSTO, operator_ids: [OPA, OPB] }], driver_ids: [OPA, OPB], as_of: "2026-12-14T09:00:00Z",
       };
       if (a.id) viste.set(a.id, a);

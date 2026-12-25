@@ -34,10 +34,10 @@ const PER_CODICE: Record<string, string> = {
   visita_non_modificabile: "la visita è annullata, già partita o conclusa: non si può più modificare da qui.",
   cambio_mezzo_da_approvare: "un operatore cambia veicolo durante il turno e questo cambio non è stato approvato. Calcola di nuovo l'anteprima e approva i cambi elencati.",
   proposta_superata: "l'anteprima non è più valida: sono passati 15 minuti, oppure la visita o il domicilio sono cambiati nel frattempo. Calcola di nuovo l'anteprima.",
-  proposta_gia_confermata: "questa modifica risulta già confermata. Chiudi e aggiorna la pagina per vederla.",
+  proposta_gia_confermata: "questa modifica risulta già confermata. Chiudi per vederla aggiornata.",
   proposta_non_valida: "il server ha ricontrollato la modifica e non è più possibile. Calcola di nuovo l'anteprima.",
   conflitto_concorrente: "un'altra operazione sta usando le stesse risorse. Riprova tra poco.",
-  occorrenza_gia_confermata: "l'occorrenza è già stata confermata. Chiudi e aggiorna la pagina.",
+  occorrenza_gia_confermata: "l'occorrenza è già stata confermata. Chiudi per vedere la visita.",
   occorrenza_non_pianificabile: "l'occorrenza non è più da pianificare. Chiudi e aggiorna la pagina.",
   verifica_paziente_mancante: "manca la verifica col paziente: orario, durata o domicilio cambiano e il paziente deve accettare.",
   verifica_paziente_negativa: "il paziente non ha accettato: la modifica non si può confermare.",
@@ -45,11 +45,15 @@ const PER_CODICE: Record<string, string> = {
   motivo_mancante: "scegli il motivo della modifica.",
 };
 
+/** La visita esiste gia cosi: non si puo dire che nulla e cambiato. */
+export const GIA_CONFERMATA: ReadonlySet<string> = new Set(["proposta_gia_confermata", "occorrenza_gia_confermata"]);
+export const TESTO_INCERTO = "Attenzione: il server non ha risposto. Non sappiamo se la conferma è arrivata. Premi di nuovo «Conferma»: non crea doppioni. Oppure chiudi: la pagina rilegge i dati dal server.";
+
 /** Nessun valore ricevuto viene riportato; la visita resta com'era in tutti questi casi. */
 export function testoErroreModifica(p: Problema, azione: string): string {
   if (p.stato === 403) return "Errore: il tuo accesso non consente questa operazione su questa sede.";
   const t = p.campi.map((c) => PER_CODICE[c.codice]).find(Boolean) ?? PER_CODICE[p.code];
-  if (t) return `Errore: ${t} Nulla è cambiato.`;
+  if (t) return GIA_CONFERMATA.has(p.code) ? `Attenzione: ${t}` : `Errore: ${t} Nulla è cambiato.`;
   if (p.stato === 404) return "Errore: la visita o l'anteprima non è più disponibile in questa sede. Chiudi e aggiorna la pagina.";
   if (p.stato === 412 || p.stato === 428 || p.stato === 409) return "Errore: lo stato è cambiato nel frattempo. Nulla è cambiato: calcola di nuovo l'anteprima.";
   if (p.stato === 422) return "Errore: i dati inseriti non sono validi. Controllali e riprova.";
