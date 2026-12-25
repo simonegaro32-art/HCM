@@ -535,15 +535,13 @@ def test_revisione_gia_coperta_nella_stessa_finestra(
     """Due variazioni ravvicinate accodano due job: il primo legge gia lo stato di entrambe, il secondo si chiude."""
     m = mondo(amb, az, veicoli=2)
     richiesta_pianificabile(amb, m)
-    ora = datetime.now(UTC)  # `last_run_at` e dell'orologio del database
+    ora = VIGILIA
     jobs.configura_worker(dsn(amb))
     monkeypatch.setattr(riesame_job, "_ora", lambda: ora)
     lavori = []
     for v, a in (("00:00", "01:00"), ("02:00", "03:00")):
         assert blocca_mezzo(amb, m, str(m.veicolo), v, a).status_code == 201
         lavori.append(riesame_job.accoda(dsn(amb), az.id, situazione(amb, az.id, m.sede), ora))
-    if riesame.finestra(datetime.now(UTC), 30) != riesame.finestra(ora, 30):
-        pytest.skip("cambio di finestra durante la prova")
     for j in lavori:
         assert jobs._esegui(str(az.id), str(j.job_id)) == "completato"
     assert [r[0]["superato"] for r in amb.righe(az, "SELECT esito FROM tec_job ORDER BY creato_il")] == [0, 1]
@@ -607,3 +605,51 @@ def test_riesame_e_conferma_concorrenti(amb: Amb, az: Azienda, monkeypatch: pyte
     assert (c.status_code, stato) == (200, "completato"), c.text
     assert occorrenze(amb, m, rid)[0]["planning_state"] == "confermata"
     assert amb.righe(az, "SELECT count(*) FROM visit") == [(1,)]
+
+
+def test_un_riesame_a_cavallo_di_due_finestre_non_copre_la_seconda(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Conta la finestra della chiave: la seconda si riesamina anche a disponibilita invariata, chiunque finisca dopo."""
+    m = mondo(amb, az)
+    richiesta_pianificabile(amb, m)
+    jobs.configura_worker(dsn(amb))
+    for istante in (VIGILIA, VIGILIA + timedelta(minutes=30)):
+        monkeypatch.setattr(riesame_job, "_ora", lambda i=istante: i)
+        j = riesame_job.accoda(dsn(amb), az.id, situazione(amb, az.id, m.sede), istante)
+        assert jobs._esegui(str(az.id), str(j.job_id)) == "completato"
+    assert [r[0]["superato"] for r in amb.righe(az, "SELECT esito FROM tec_job ORDER BY creato_il")] == [0, 0]
+    assert amb.righe(az, "SELECT count(*) FROM optimization_run") == [(2,)]
+
+
+def test_nuovo_tentativo_non_segna_come_vista_una_disponibilita_cambiata(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az, veicoli=2)
+    richiesta_pianificabile(amb, m)
+    richiesta_pianificabile(amb, m)
+    entra(amb, m, VIGILIA)
+    jobs.configura_worker(dsn(amb))
+    monkeypatch.setattr(riesame_job, "_ora", lambda: VIGILIA)
+    vero, viste = riesame_job.Riesame._esamina, []
+
+    async def seconda_guasta(self: Any, p: Any, s: datetime) -> None:
+        viste.append(p.ordine.occorrenza)
+        if len(viste) == 2:
+            raise RuntimeError("guasto")
+        await vero(self, p, s)
+
+    monkeypatch.setattr(riesame_job.Riesame, "_esamina", seconda_guasta)
+    primo = riesame_job.accoda(dsn(amb), az.id, situazione(amb, az.id, m.sede), VIGILIA)
+    assert jobs._esegui(str(az.id), str(primo.job_id)) == "in_coda"
+    assert (
+        blocca_mezzo(amb, m, str(m.veicolo)).status_code == 201
+    )  # la disponibilita cambia fra i due tentativi
+    assert jobs._esegui(str(az.id), str(primo.job_id)) == "completato"
+    assert len(viste) == 3 and viste[2] == viste[1]  # la prima non si ripete
+    [(rev, vista)] = amb.righe(az, "SELECT revision, reviewed_revision FROM planning_review_request")
+    assert vista < rev
+    secondo = riesame_job.accoda(dsn(amb), az.id, situazione(amb, az.id, m.sede), VIGILIA)
+    assert secondo.nuovo and jobs._esegui(str(az.id), str(secondo.job_id)) == "completato"
+    assert len(viste) == 5  # entrambe rilette con la disponibilita nuova
+    assert amb.righe(az, "SELECT reviewed_revision FROM planning_review_request") == [(rev,)]

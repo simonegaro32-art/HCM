@@ -73,8 +73,9 @@ _IDS = ARRAY(PGUUID(as_uuid=True))
 _CHIAVE = text("SELECT chiave_dedup FROM tec_job WHERE tenant_id = :t AND id = :i")
 _LOCK = text("SELECT pg_try_advisory_lock(hashtextextended(:k, 0))")
 _COPERTA = text(
-    "SELECT last_run_at FROM planning_review_request WHERE tenant_id = :t AND site_id = :s "
-    "AND reviewed_revision >= revision"
+    "SELECT EXISTS (SELECT 1 FROM tec_job WHERE tenant_id = :t AND tipo = :tipo AND stato = 'completato' AND id <> :i "
+    "AND split_part(chiave_dedup, ':', 2) = :s AND split_part(chiave_dedup, ':', 4) = :f "
+    "AND (esito ->> 'superato')::int = 0 AND (esito ->> 'revisione')::bigint >= :rev)"
 )
 _GIA_ESAMINATE = text(
     "SELECT e.occurrence_id FROM occurrence_review_outcome e JOIN optimization_run r ON r.tenant_id = e.tenant_id "
@@ -184,7 +185,10 @@ async def _sedi_da_accodare(dsn: str, tenant: uuid.UUID, adesso: datetime) -> li
     try:
         async with contesto.transazione_async(engine, tenant) as conn:
             ids = (await conn.execute(_SEDI, {"t": tenant, "da": adesso})).scalars().all()
-            return [await situazione(conn, tenant, s) for s in ids]
+            giro = (
+                int(adesso.timestamp() // 60) % len(ids) if ids else 0
+            )  # con la coda piena non aspettano sempre le stesse
+            return [await situazione(conn, tenant, s) for s in (*ids[giro:], *ids[:giro])]
     finally:
         await engine.dispose()
 
@@ -244,6 +248,7 @@ class _Pendente:
 
 @dataclass
 class Conteggi:
+    revisione: int = 0  # disponibilita davvero esaminata
     superato: int = 0
     scadenze_aperte: int = 0
     visite: int = 0
@@ -270,6 +275,7 @@ class Riesame:
         self.engine_rr = engine.execution_options(isolation_level="REPEATABLE READ")
         self.conteggi = Conteggi()
         self.avvio = time.monotonic()
+        self.fatte: set[uuid.UUID] = set()  # da un tentativo precedente di questo job
         self._risorse: dict[tuple[datetime, datetime], tuple[slot.Risorse, dict[Any, int]]] = {}
 
     async def esegui(self) -> Conteggi:
@@ -283,15 +289,21 @@ class Riesame:
             return await self._esegui()
 
     async def _superato(self, conn: AsyncConnection, sit: DaAccodare, adesso: datetime) -> bool:
+        """Finestra passata, oppure stessa finestra e stessa disponibilita gia riesaminate da un altro job. Conta la
+        finestra della chiave, non l'ora di fine: un riesame a cavallo di due finestre non copre la seconda."""
         chiave = str((await conn.execute(_CHIAVE, {"t": self.tenant, "i": self.job})).scalar_one())
-        sede, _, numero = riesame.leggi_chiave(chiave)
+        sede, della_chiave, numero = riesame.leggi_chiave(chiave)
         if sede != self.sede:
             raise JobNonValido("la sede non e quella del job")
         corrente = riesame.finestra(adesso, sit.minuti)
         if numero != corrente:  # arretrato: il tick accoda quello della finestra corrente
             return True
-        coperta = (await conn.execute(_COPERTA, {"t": self.tenant, "s": self.sede})).scalar_one_or_none()
-        return coperta is not None and riesame.finestra(coperta, sit.minuti) == corrente
+        righe = await conn.execute(_GIA_ESAMINATE, {"t": self.tenant, "s": self.sede, "j": self.job})
+        self.fatte = set(righe.scalars())
+        # nuovo tentativo: le occorrenze gia esaminate hanno visto la disponibilita di allora, non quella di adesso
+        self.conteggi.revisione = min(della_chiave, sit.revisione) if self.fatte else sit.revisione
+        valori = {"t": self.tenant, "tipo": TIPO, "i": self.job, "s": str(sede), "f": str(numero)}
+        return bool((await conn.execute(_COPERTA, {**valori, "rev": sit.revisione})).scalar_one())
 
     async def _esegui(self) -> Conteggi:
         adesso, self.avvio = self.orologio(), time.monotonic()
@@ -306,7 +318,9 @@ class Riesame:
         if self.conteggi.errori:
             raise jobs.ErroreTransitorio(f"riesame incompleto: {self.conteggi.errori} errori", ATTESA_S)
         async with contesto.transazione_async(self.engine, self.tenant) as conn:
-            await conn.execute(_RIESAMINATA, {"t": self.tenant, "s": self.sede, "rev": sit.revisione})
+            await conn.execute(
+                _RIESAMINATA, {"t": self.tenant, "s": self.sede, "rev": self.conteggi.revisione}
+            )
         return self.conteggi
 
     def _guasto(self, passo: str, exc: Exception) -> None:
@@ -375,7 +389,10 @@ class Riesame:
                 if len(gruppo) == 1:
                     self._guasto("visite", exc)
                     continue
-                for v in gruppo:
+                for n, v in enumerate(gruppo):
+                    if time.monotonic() - self.avvio > TEMPO_VISITE_S:
+                        self.conteggi.visite_rinviate = len(ids) - i - n
+                        return
                     try:
                         await self._rivaluta([v])
                     except Exception as singolo:
@@ -401,18 +418,12 @@ class Riesame:
 
     async def _pendenti(self, pendenti: list[_Pendente], adesso: datetime, minuti: int) -> None:
         _, limite = riesame.orizzonte(adesso)
-        async with contesto.transazione_async(self.engine, self.tenant) as conn:  # di un tentativo precedente
-            fatte = set(
-                (
-                    await conn.execute(_GIA_ESAMINATE, {"t": self.tenant, "s": self.sede, "j": self.job})
-                ).scalars()
-            )
         per_id = {
             p.ordine.occorrenza: p
             for p in pendenti
             if p.fine_finestra > adesso
             and p.inizio_finestra < limite  # le altre: solo la scadenza
-            and p.ordine.occorrenza not in fatte
+            and p.ordine.occorrenza not in self.fatte
         }
         scadenza_proposte = riesame.fine_finestra(riesame.finestra(adesso, minuti), minuti)
         elenco = riesame.da_esaminare(p.ordine for p in per_id.values())
