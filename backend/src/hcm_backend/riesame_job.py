@@ -497,7 +497,8 @@ class Riesame:
                 # le risorse si leggono una volta per finestra, i tempi di viaggio ogni volta: se ne aggiungono di nuovi
                 sede = await caricamento.con_tempi(conn, t, risorse.sede, *chiave, risorse.giri)
                 risorse = dataclasses.replace(risorse, sede=sede)
-            problema = motore_piani.Problema((dati.occorrenza,), risorse, adesso)
+            urgente = dati.occorrenza.urgente  # la stessa ricerca di `urgent-searches` (DEC-131)
+            problema = motore_piani.Problema((dati.occorrenza,), risorse, adesso, urgenza=urgente)
             e = await asyncio.to_thread(motore_piani.risolvi, problema, time.monotonic)
             viaggi.esigi_completi()
             return dati, risorse, contatori, e
@@ -532,8 +533,9 @@ class Riesame:
             dict(e.codici),
             [],
             [],
-            "slot",
+            "urgente" if dati.occorrenza.urgente else "slot",
             e.algoritmo,
+            e.livelli,
         )
         proposte = await ambito.ripeti_su_stallo(lambda: self._registra(corsa, risultato, p, adesso))
         if proposte is not None:

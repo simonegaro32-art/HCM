@@ -28,7 +28,7 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from collections.abc import Collection
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Literal
 
 from hcm_backend import validatore
@@ -122,8 +122,8 @@ _DI_BLOCCO = frozenset(
 def visita_del_blocco(c: CambioProposto) -> Visita:
     """Il blocco confermato come un solo impegno (margini e preparazione gia compresi): dalla prima all'ultima visita
     del giro, che puo averne altre oltre a questa (DEC-119)."""
-    inizio = min([c.inizio, *(f.inizio for f in c.vicine)])
-    fine = max([c.inizio + timedelta(seconds=c.occorrenza.durata_s), *(f.fine for f in c.vicine)])
+    inizio = min(f.inizio for f in (c.fermata, *c.vicine))
+    fine = max(f.fine for f in (c.fermata, *c.vicine))
     return Visita(
         inizio,
         fine,

@@ -35,7 +35,8 @@ regole. Non dichiara mai `OPTIMAL` ne `INFEASIBLE_PROVEN`.
    possiede al giorno; i mancanti sono un AVVISO sullo slot (`dotazioni_mancanti`), mai un'esclusione
    (DEC-76, DEC-105 p.7).
 
-Codici di scarto: quelli di `fattibilita.CODICI` piu `guida_mancante` e `dati_non_disponibili` (DEC-98 p.9).
+Codici di scarto: quelli di `fattibilita.CODICI` piu `guida_mancante` e `dati_non_disponibili` (DEC-98 p.9); solo per
+un'urgenza `ritardo_oltre_soglia` (DEC-129).
 """
 
 # ruff: noqa: E501 (testo lungo)
@@ -50,7 +51,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from hcm_backend import giri, viaggi
+from hcm_backend import giri, ritardi, viaggi
 from hcm_backend.assegnazione_veicoli import Uso, VeicoloCandidato, libero
 from hcm_backend.continuita import continuita
 from hcm_backend.fattibilita import CODICI, SENZA_MARGINE, Margine, Visita, verifica_entro_turno
@@ -81,7 +82,8 @@ ClasseRisultato = Literal[
     "SEARCH_EXHAUSTED_SUBDOMAIN",
     "DATA_UNAVAILABLE",
 ]
-CODICI_SCARTO: tuple[str, ...] = (*CODICI, "guida_mancante", "dati_non_disponibili")
+CODICI_SCARTO: tuple[str, ...] = (*CODICI, "guida_mancante", "dati_non_disponibili", ritardi.CODICE)
+Livello = Literal["territorio", "sede"]
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,8 @@ class SedeDati:
     soglia_rientro_min: int = 60  # parametro `intermediate_return_threshold_minutes` (DEC-63)
     # senza stime ogni viaggio e `DatiNonDisponibili`: chi legge i dati le mette (`caricamento.con_tempi`)
     tempi: viaggi.Tempi = field(default_factory=lambda: viaggi.Tempi("UTC"), compare=False, repr=False)
+    # parametro `urgent_max_delay_minutes` (DEC-129): quanto un'urgenza puo far ritardare le visite dopo di lei
+    ritardo_massimo_min: int = 0
 
 
 @dataclass(frozen=True)
@@ -171,6 +175,11 @@ class Slot:
     blocchi: tuple[uuid.UUID, ...] = ()
     # le altre visite nuove della stessa proposta nello stesso giro (`motore.py`)
     compagne: tuple[giri.Fermata, ...] = ()
+    # solo dalla ricerca urgente (`urgenze.py`): il livello che ha trovato lo slot, le visite che ritarda, e se il giro
+    # e gia partito
+    livello: Livello | None = None
+    impatti: tuple[ritardi.Impatto, ...] = ()
+    in_corso: bool = False
 
     @property
     def operatori(self) -> frozenset[uuid.UUID]:
@@ -287,7 +296,7 @@ def _equipaggio(
     return "guida_mancante"
 
 
-def _punta(codici: Counter[str]) -> str:
+def punta(codici: Counter[str]) -> str:
     """Il codice di scarto dominante (pari merito: ordine di `CODICI_SCARTO`)."""
     return min(codici, key=lambda c: (-codici[c], CODICI_SCARTO.index(c)))
 
@@ -309,12 +318,12 @@ def _possibile(occ: Occorrenza, r: Risorse, t: datetime, fine: datetime) -> str 
             break
         scarti[codice] += 1
     else:
-        return _punta(scarti) if scarti else "qualifica_mancante"
+        return punta(scarti) if scarti else "qualifica_mancante"
     uso = Uso(occ.id, r.sede.id, t - timedelta(minutes=r.sede.preparazione_min), fine)
     return None if any(libero(m.dati, uso) for m in r.mezzi) else "veicolo_indisponibile"
 
 
-def _uscita_sua(occ: Occorrenza, r: Risorse, t: datetime) -> Slot | str:
+def uscita_sua(occ: Occorrenza, r: Risorse, t: datetime) -> Slot | str:
     sede = r.sede
     fine = t + timedelta(seconds=occ.durata_s)
     impedimento = _possibile(occ, r, t, fine)
@@ -345,7 +354,7 @@ def _uscita_sua(occ: Occorrenza, r: Risorse, t: datetime) -> Slot | str:
         else:
             scarti[codice] += 1
     if not fattibili:
-        return _punta(scarti) if scarti else "qualifica_mancante"
+        return punta(scarti) if scarti else "qualifica_mancante"
     crew = _equipaggio(occ.requisiti, fattibili, occ.giorno, occ.preferiti)
     if isinstance(crew, str):
         return crew
@@ -458,21 +467,33 @@ def visita_del_percorso(p: giri.Percorso) -> Visita:
     )
 
 
-def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> tuple[list[Slot], bool]:
-    """Gli inserimenti validi della visita all'orario `t` nei giri confermati e non ancora partiti; vero se per almeno un
-    giro mancava una stima di viaggio, quindi non si sa se la visita ci starebbe."""
+@dataclass(frozen=True)
+class SquadraFuori:
+    """Chi e gia in giro con un mezzo e copre ESATTAMENTE i posti della visita, con i suoi giri confermati."""
+
+    veicolo: uuid.UUID
+    conducente: uuid.UUID
+    equipaggio: frozenset[uuid.UUID]
+    giri: tuple[giri.GiroAttivo, ...]
+    squadra: tuple[OperatoreDati, ...]
+    mezzo: VeicoloCandidato
+    assegnati: tuple[tuple[Posto, uuid.UUID], ...]
+
+
+def squadre_fuori(
+    occ: Occorrenza, r: Risorse, ammesso: Callable[[giri.GiroAttivo], bool]
+) -> list[SquadraFuori]:
+    """Le squadre dei giri `ammesso` a cui la visita si puo aggiungere, per qualifiche, sede e guida."""
     per_id = {o.id: o for o in r.operatori}
     mezzi = {m.id: m.dati for m in r.mezzi}
     n_posti = len(posti(occ.requisiti))
     gruppi: dict[tuple[uuid.UUID, uuid.UUID, frozenset[uuid.UUID]], list[giri.GiroAttivo]] = {}
     for g in r.giri:
-        if g.partenza > adesso and len(g.equipaggio) == n_posti and g.equipaggio <= per_id.keys():
+        if ammesso(g) and len(g.equipaggio) == n_posti and g.equipaggio <= per_id.keys():
             gruppi.setdefault((g.veicolo, g.conducente, g.equipaggio), []).append(g)
-    nuova = giri.Fermata(occ.id, t, occ.durata_s, occ.domicilio)
-    esito: list[Slot] = []
-    ignoti = False
+    esito: list[SquadraFuori] = []
     for (veicolo, conducente, equipaggio), elenco in gruppi.items():
-        squadra = [per_id[o] for o in sorted(equipaggio, key=lambda u: u.int)]
+        squadra = tuple(per_id[o] for o in sorted(equipaggio, key=lambda u: u.int))
         mezzo = mezzi.get(veicolo)
         if mezzo is None or not all(o.nella_sede and o.profilo.attivo for o in squadra):
             continue
@@ -481,7 +502,66 @@ def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> 
             continue
         if not puo_guidare(per_id[conducente].profilo, per_id[conducente].autorizzato_guida):
             continue
-        for basi in giri.basi_possibili(elenco, t):
+        assegnati = sorted(
+            coperti.assegnati.items(), key=lambda kv: (kv[0].qualification_id.int, kv[0].indice)
+        )
+        esito.append(
+            SquadraFuori(veicolo, conducente, equipaggio, tuple(elenco), squadra, mezzo, tuple(assegnati))
+        )
+    return esito
+
+
+def nel_giro(
+    occ: Occorrenza,
+    r: Risorse,
+    q: SquadraFuori,
+    nuova: giri.Fermata,
+    p: giri.Percorso,
+    basi: Sequence[giri.GiroAttivo],
+    costo_prima: int,
+) -> Slot | str:
+    """Lo slot della visita `nuova` nel giro `p`, che sostituisce i giri `basi`; il codice di scarto se la squadra non e in
+    turno o se il giro si sovrappone a un altro impegno."""
+    liberati = [g.intervallo for g in basi]
+    visita = visita_del_percorso(p)
+    for o in q.squadra:
+        codice = verifica_entro_turno(o.segmenti, visita, SENZA_MARGINE, _senza(o.occupazioni, liberati))
+        if codice is not None:
+            return codice
+    stato = dataclasses.replace(q.mezzo, occupazioni=_senza(q.mezzo.occupazioni, liberati))
+    if not libero(stato, Uso(occ.id, r.sede.id, p.partenza, p.rientro)):
+        return "veicolo_indisponibile"
+    i = p.fermate.index(nuova)
+    possedute = [d for o in q.squadra for d in o.dotazioni]
+    return Slot(
+        occorrenza=occ.id,
+        inizio=nuova.inizio,
+        fine=nuova.fine,
+        costo=p.costo(len(q.equipaggio)) - costo_prima,
+        veicolo=q.veicolo,
+        assegnati=q.assegnati,
+        conducente=q.conducente,
+        partenza=p.partenza,
+        rientro=p.rientro,
+        andata_min=p.tratte[i].viaggio_min,
+        ritorno_min=p.tratte[i + 1].viaggio_min,
+        margine_andata_min=p.tratte[i].margine_min,
+        margine_ritorno_min=p.tratte[i + 1].margine_min,
+        continuita=continuita({u: u for u in q.equipaggio}, {u: u for u in occ.preferiti}),
+        dotazioni_mancanti=dotazioni_mancanti(occ.dotazioni, possedute, occ.giorno),
+        vicine=tuple(f for f in p.fermate if f is not nuova),
+        blocchi=tuple(g.id for g in basi),
+    )
+
+
+def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> tuple[list[Slot], bool]:
+    """Gli inserimenti validi della visita all'orario `t` nei giri confermati e non ancora partiti; vero se per almeno un
+    giro mancava una stima di viaggio, quindi non si sa se la visita ci starebbe."""
+    nuova = giri.Fermata(occ.id, t, occ.durata_s, occ.domicilio)
+    esito: list[Slot] = []
+    ignoti = False
+    for q in squadre_fuori(occ, r, lambda g: g.partenza > adesso):
+        for basi in giri.basi_possibili(q.giri, t):
             try:
                 p = giri.unisci(nuova, basi, r.sede)
                 prima = giri.costo_giri(basi, r.sede)
@@ -490,44 +570,9 @@ def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> 
                 continue
             if p is None or p.partenza < adesso:
                 continue
-            liberati = [g.intervallo for g in basi]
-            visita = visita_del_percorso(p)
-            if any(
-                verifica_entro_turno(o.segmenti, visita, SENZA_MARGINE, _senza(o.occupazioni, liberati))
-                for o in squadra
-            ):
-                continue
-            stato = dataclasses.replace(mezzo, occupazioni=_senza(mezzo.occupazioni, liberati))
-            if not libero(stato, Uso(occ.id, r.sede.id, p.partenza, p.rientro)):
-                continue
-            i = p.fermate.index(nuova)
-            possedute = [d for o in squadra for d in o.dotazioni]
-            esito.append(
-                Slot(
-                    occorrenza=occ.id,
-                    inizio=t,
-                    fine=nuova.fine,
-                    costo=p.costo(len(equipaggio)) - prima,
-                    veicolo=veicolo,
-                    assegnati=tuple(
-                        sorted(
-                            coperti.assegnati.items(),
-                            key=lambda kv: (kv[0].qualification_id.int, kv[0].indice),
-                        )
-                    ),
-                    conducente=conducente,
-                    partenza=p.partenza,
-                    rientro=p.rientro,
-                    andata_min=p.tratte[i].viaggio_min,
-                    ritorno_min=p.tratte[i + 1].viaggio_min,
-                    margine_andata_min=p.tratte[i].margine_min,
-                    margine_ritorno_min=p.tratte[i + 1].margine_min,
-                    continuita=continuita({u: u for u in equipaggio}, {u: u for u in occ.preferiti}),
-                    dotazioni_mancanti=dotazioni_mancanti(occ.dotazioni, possedute, occ.giorno),
-                    vicine=tuple(f for f in p.fermate if f is not nuova),
-                    blocchi=tuple(g.id for g in basi),
-                )
-            )
+            s = nel_giro(occ, r, q, nuova, p, basi, prima)
+            if isinstance(s, Slot):
+                esito.append(s)
     return esito, ignoti
 
 
@@ -536,7 +581,7 @@ def candidati(
 ) -> tuple[list[Slot], str | None, bool]:
     """I modi validi di servire la visita all'orario `t`; il codice di scarto dell'uscita sua (None se vale, o se il mezzo
     dovrebbe essere gia partito); vero se per almeno un giro mancava una stima di viaggio."""
-    sua = _uscita_sua(occ, r, t)
+    sua = uscita_sua(occ, r, t)
     trovati, ignoti = _inserimenti(occ, r, t, adesso)
     if isinstance(sua, str):
         return trovati, sua, ignoti

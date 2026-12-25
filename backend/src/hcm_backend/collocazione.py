@@ -80,6 +80,8 @@ def resta(c: CambioProposto, risorse: Risorse, p: Propria) -> Collocazione | Non
     mezzo, se si sovrappone alle altre o se da sola nel suo gruppo (allora e `sola`)."""
     if not p.cambio.vicine or not _stessa_squadra(c, p.cambio):
         return None
+    if c.inizio == p.cambio.inizio:  # lo stesso orario concordato: vale il ritardo gia approvato
+        c = dataclasses.replace(c, ritardo_s=p.cambio.ritardo_s)
     sede = risorse.sede
     tutte = giri.ordina([c.fermata, *p.cambio.vicine])
     if any(i.fine > j.inizio for i, j in pairwise(tutte)):

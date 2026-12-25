@@ -17,6 +17,10 @@ non riscrive le altre proposte (evita attese incrociate fra conferme diverse).
 Le «altre date» (fino a 7 giorni prima o dopo) sono un'informazione della sola risposta del POST: non sono persistite ne
 confermabili in questa ondata (la conferma accetta solo orari dentro la finestra dell'occorrenza).
 
+`POST urgent-searches` (W-URG-001; DEC-129…131; DoR M07 §7) e la stessa ricerca in tre tempi per UNA occorrenza di una
+richiesta urgente: tre proposte per volta, prima quelle sul territorio e poi quelle dalla sede, ciascuna con le visite che
+ritarda (`urgent_impact`). `levels` dice come e finito ogni livello: sta nella sola risposta del POST.
+
 Dati personali: del paziente solo l'identificativo e le coordinate del domicilio corrente (lette dal database,
 mai restituite). Storico, audit, errori e proposte contengono soli codici e UUID.
 """
@@ -28,12 +32,14 @@ import asyncio
 import dataclasses
 import hashlib
 import json
+import math
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from types import MappingProxyType
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -52,10 +58,12 @@ from hcm_backend import (
     identita,
     motore,
     permessi,
+    ritardi,
     rivalutazione,
     sedi,
     slot,
     stime,
+    urgenze,
     viaggi,
 )
 from hcm_backend.realtime import Sessione
@@ -79,6 +87,7 @@ M_RICHIESTA = "richiesta_non_disponibile"
 VALIDITA = timedelta(minutes=15)  # PROVVISORIO (DEC-98 p.10)
 LIMITE_PAGINA = 100
 LIMITE_SERIE = 400
+VISIBILI_URGENTI = 3  # UI-REQ-06: al piu tre scenari insieme, gli altri con il cursore
 # `non_pianificabile` resta pendente: la ricerca e la conferma la accettano (DEC-102 p.3)
 PENDENTI = ("da_pianificare", "non_pianificabile")
 RICHIESTA_APERTA = ("da_pianificare", "parzialmente_pianificata")
@@ -86,11 +95,17 @@ RICHIESTA_APERTA = ("da_pianificare", "parzialmente_pianificata")
 _IDS = ARRAY(PGUUID(as_uuid=True))
 Classe = motore.ClasseEsito
 StatoProposta = Literal["disponibile", "confermata", "superata"]
+Tipo = Literal["slot", "serie", "urgente"]
 
 
 class OccorrenzaNonPianificabile(account.ErroreAccount):
     status = 409
     voce = ("occorrenza_non_pianificabile", "L'occorrenza non e da pianificare")
+
+
+class RichiestaNonUrgente(account.ErroreAccount):
+    status = 409
+    voce = ("richiesta_non_urgente", "La ricerca urgente vale solo per una richiesta urgente")
 
 
 # --- Modelli (nomi unici nel contratto) ------------------------------------------------------------------------
@@ -111,6 +126,15 @@ class RicercaSlotIn(BaseModel):
         if (self.occurrence_id is None) == (self.request_id is None):
             raise ValueError("occorrenza o richiesta, una sola")
         return self
+
+
+class RicercaUrgenteIn(BaseModel):
+    """Corpo di `POST urgent-searches`: UNA occorrenza di una richiesta urgente."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    occurrence_id: uuid.UUID
+    include_alternative_dates: bool = False
 
 
 class PianAssegnazione(BaseModel):
@@ -145,25 +169,52 @@ class PianCambio(BaseModel):
     same_route_occurrence_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
+class PianImpatto(BaseModel):
+    """Una visita gia confermata che la proposta urgente fa cominciare piu tardi. L'orario concordato non cambia.
+    `previous_start`: l'orario previsto finora; `delay_minutes`: il ritardo totale rispetto al concordato, che si confronta
+    con `max_delay_minutes`."""
+
+    visit_id: uuid.UUID
+    agreed_start: datetime
+    previous_start: datetime
+    expected_start: datetime
+    delay_minutes: int
+    max_delay_minutes: int
+
+
+class PianLivello(BaseModel):
+    """Come e finito un livello della ricerca urgente (HCM-06 MAT-018). `complete` falso: il tempo e finito prima di guardare
+    tutti gli orari. `riorganizzazione` non e ancora disponibile e lo dice."""
+
+    level: Literal["territorio", "sede", "riorganizzazione"]
+    outcome: Literal["trovati", "esaurito", "parziale", "dati_mancanti", "non_disponibile"]
+    complete: bool
+    codes: dict[str, int]
+
+
 class PianProposta(BaseModel):
-    """Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma."""
+    """Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma. `search_level`,
+    `urgent_impacts` e `route_in_progress` (il giro e gia partito) solo per una proposta urgente."""
 
     id: uuid.UUID
     run_id: uuid.UUID
     rank: int
-    kind: Literal["slot", "serie"]
+    kind: Tipo
     state: StatoProposta
     feasibility_result: Literal["fattibile"]
     expires_at: datetime
     digest: str
     changes: list[PianCambio]
+    search_level: slot.Livello | None = None
+    urgent_impacts: list[PianImpatto] = Field(default_factory=list)
+    route_in_progress: bool = False
 
 
 class PianPropostaRiga(BaseModel):
     id: uuid.UUID
     run_id: uuid.UUID
     rank: int
-    kind: Literal["slot", "serie"]
+    kind: Tipo
     state: StatoProposta
     expires_at: datetime
     digest: str
@@ -198,7 +249,7 @@ class PianScoperta(BaseModel):
 
 class PianRicerca(BaseModel):
     id: uuid.UUID
-    kind: Literal["slot", "serie"]
+    kind: Tipo
     request_id: uuid.UUID
     result_class: Classe
     diagnostic_codes: list[str]
@@ -207,6 +258,7 @@ class PianRicerca(BaseModel):
     next_cursor: int | None
     alternative_dates: list[PianDataAlternativa]
     uncovered: list[PianScoperta]
+    levels: list[PianLivello] = Field(default_factory=list)
 
 
 # --- Funzioni pure di costruzione -------------------------------------------------------------------------------
@@ -216,8 +268,14 @@ def giorni_blocco(partenza: datetime, rientro: datetime, fuso: str) -> list[date
     return ambito.giorni_toccati(partenza, rientro, fuso)
 
 
-def digest_proposta(pid: uuid.UUID, kind: str, cambi: Sequence[PianCambio], scope: dict[date, int]) -> str:
-    """SHA-256 canonico del contenuto: identificativo, tipo, cambi, assegnazioni e contatori osservati."""
+def digest_proposta(
+    pid: uuid.UUID,
+    kind: str,
+    cambi: Sequence[PianCambio],
+    scope: dict[date, int],
+    impatti: Sequence[PianImpatto] = (),
+) -> str:
+    """SHA-256 canonico del contenuto: identificativo, tipo, cambi, assegnazioni, visite ritardate e contatori osservati."""
     corpo = {
         "id": str(pid),
         "kind": kind,
@@ -243,12 +301,46 @@ def digest_proposta(pid: uuid.UUID, kind: str, cambi: Sequence[PianCambio], scop
             for c in sorted(cambi, key=lambda c: str(c.occurrence_id))
         ],
         "scope": sorted((g.isoformat(), n) for g, n in scope.items()),
+        **(
+            {
+                "i": sorted(
+                    (str(x.visit_id), x.agreed_start.isoformat(), x.expected_start.isoformat())
+                    for x in impatti
+                )
+            }
+            if impatti
+            else {}
+        ),
     }
     return hashlib.sha256(json.dumps(corpo, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def tappe(vicine: Sequence[giri.Fermata]) -> list[PianTappa]:
-    return [PianTappa(visit_id=f.visita, start=f.inizio, end=f.fine) for f in vicine if f.visita is not None]
+    """Le visite vicine con l'orario CONCORDATO, che nessuna proposta cambia."""
+    return [
+        PianTappa(visit_id=f.visita, start=f.concordato, end=f.prevista(f.concordato).fine)
+        for f in vicine
+        if f.visita is not None
+    ]
+
+
+def impatto(
+    visita: uuid.UUID, concordato: datetime, prima: datetime, previsto: datetime, soglia_s: int
+) -> PianImpatto:
+    return PianImpatto(
+        visit_id=visita,
+        agreed_start=concordato,
+        previous_start=prima,
+        expected_start=previsto,
+        delay_minutes=math.ceil((previsto - concordato).total_seconds() / 60),
+        max_delay_minutes=soglia_s // 60,
+    )
+
+
+def impatti_di(s: slot.Slot, sede: slot.SedeDati) -> list[PianImpatto]:
+    return [
+        impatto(x.visita, x.concordato, x.prima, x.previsto, sede.ritardo_massimo_min * 60) for x in s.impatti
+    ]
 
 
 def cambio_da_slot(dati: caricamento.DatiOccorrenza, s: slot.Slot) -> PianCambio:
@@ -302,9 +394,11 @@ def cambio_proposto(
     c: PianCambio,
     attivi: Sequence[giri.GiroAttivo] = (),
     compagne: Sequence[giri.Fermata] = (),
+    previsti: Mapping[uuid.UUID, datetime] = MappingProxyType({}),
 ) -> CambioProposto:
     """La proposta riletta dal database come input del validatore (che NON si fida dei dati del generatore). Le visite
-    vicine si rileggono dai giri `attivi` ADESSO: un giro che non c'e piu lascia il cambio incoerente."""
+    vicine si rileggono dai giri `attivi` ADESSO: un giro che non c'e piu lascia il cambio incoerente. `previsti`: gli
+    orari nuovi delle visite che la proposta urgente ritarda."""
     per_slot = {v: k for k, v in dati.posti_id.items()}
     conducente = next(a.operator_id for a in c.assignments if a.member_role == "conducente")
     return CambioProposto(
@@ -315,7 +409,9 @@ def cambio_proposto(
         conducente=conducente,
         partenza=c.planned_departure,
         rientro=c.planned_return,
-        vicine=giri.ordina(f for g in attivi if g.id in c.joined_block_ids for f in g.fermate),
+        vicine=ritardi.con_previsti(
+            (f for g in attivi if g.id in c.joined_block_ids for f in g.fermate), previsti
+        ),
         blocchi=tuple(c.joined_block_ids),
         compagne=tuple(compagne),
     )
@@ -346,7 +442,10 @@ def stesso_giro(cambi: Sequence[PianCambio]) -> list[PianCambio]:
 
 
 def cambi_scelti(
-    occ: Mapping[uuid.UUID, caricamento.DatiOccorrenza], cambi: Sequence[PianCambio], risorse: slot.Risorse
+    occ: Mapping[uuid.UUID, caricamento.DatiOccorrenza],
+    cambi: Sequence[PianCambio],
+    risorse: slot.Risorse,
+    previsti: Mapping[uuid.UUID, datetime] = MappingProxyType({}),
 ) -> list[CambioProposto]:
     """I cambi SCELTI di una proposta come input del validatore. Se di un giro si confermano solo alcune visite, il giro
     si ricalcola con quelle: parte piu tardi o rientra prima, o si divide in due uscite se conviene passare dalla sede.
@@ -360,7 +459,7 @@ def cambi_scelti(
     esito: list[CambioProposto] = []
     for c in cambi:
         restano = [scelti[i] for i in c.same_route_occurrence_ids if i in scelti]
-        x = cambio_proposto(occ[c.occurrence_id], c, risorse.giri, [fermata(k) for k in restano])
+        x = cambio_proposto(occ[c.occurrence_id], c, risorse.giri, [fermata(k) for k in restano], previsti)
         if len(restano) < len(c.same_route_occurrence_ids):
             x = _giro_ridotto(x, risorse.sede)
         esito.append(x)
@@ -404,8 +503,17 @@ _SCOPE_RIGA = text(
 )
 _PROPOSTA = text(
     "INSERT INTO planning_proposal (id, tenant_id, site_id, run_id, rank, kind, feasibility_result, metric_l, "
-    "expires_at, digest) VALUES (:id, :t, :s, :run, :rank, :k, 'fattibile', :l, :exp, :dg)"
+    "expires_at, digest, search_level) VALUES (:id, :t, :s, :run, :rank, :k, 'fattibile', :l, :exp, :dg, :lv)"
 )
+_IMPATTO = text(
+    "INSERT INTO urgent_impact (tenant_id, site_id, proposal_id, affected_visit_id, agreed_start, previous_start, "
+    "predicted_start, predicted_delay_s, threshold_s) VALUES (:t, :s, :p, :v, :ag, :pr, :st, :rit, :soglia)"
+)
+_IMPATTI = text(
+    "SELECT proposal_id, affected_visit_id, agreed_start, previous_start, predicted_start, threshold_s, id "
+    "FROM urgent_impact WHERE tenant_id = :t AND site_id = :s AND proposal_id = ANY(:ids) "
+    "ORDER BY predicted_start, affected_visit_id"
+).bindparams(bindparam("ids", type_=_IDS))
 _CAMBIO = text(
     "INSERT INTO proposal_change (id, tenant_id, site_id, proposal_id, occurrence_id, proposed_start, duration_s, "
     "vehicle_id, planned_departure, planned_return, joined_block_id, second_joined_block_id) "
@@ -435,12 +543,12 @@ _STATO = (
     "THEN 'superata' ELSE 'disponibile' END"
 )
 _PROPOSTE_DI_CORSA = text(
-    f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest FROM planning_proposal p "
-    "WHERE p.tenant_id = :t AND p.site_id = :s AND p.run_id = :run AND p.rank > :dopo ORDER BY p.rank LIMIT :lim"
+    f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest, p.search_level, "
+    "(SELECT r.reference_at FROM optimization_run r WHERE r.tenant_id = p.tenant_id AND r.id = p.run_id) FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.run_id = :run AND p.rank > :dopo ORDER BY p.rank LIMIT :lim"
 )
 _PROPOSTA_PER_ID = text(
-    f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest FROM planning_proposal p "
-    "WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i AND p.kind <> 'manuale'"  # le anteprime manuali hanno rotte proprie
+    f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest, p.search_level, "
+    "(SELECT r.reference_at FROM optimization_run r WHERE r.tenant_id = p.tenant_id AND r.id = p.run_id) FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i AND p.kind <> 'manuale'"  # le anteprime manuali hanno rotte proprie
 )
 _CAMBI = text(
     "SELECT c.proposal_id, c.id, c.occurrence_id, c.proposed_start, c.duration_s, c.vehicle_id, c.planned_departure, "
@@ -498,8 +606,9 @@ class Risultato:
     codici: dict[str, int]
     scoperte: list[PianScoperta]
     alternative: list[PianDataAlternativa]
-    kind: Literal["slot", "serie"]
+    kind: Tipo
     algoritmo: str
+    livelli: tuple[urgenze.LivelloCercato, ...] = ()
 
 
 def _calcola(
@@ -509,11 +618,13 @@ def _calcola(
     adesso: datetime,
     alternative: bool,
     serie: bool = False,
+    urgenza: bool = False,
 ) -> Risultato:
-    """Calcolo PURO (nessun database): una occorrenza con le sue alternative, oppure la serie tutta insieme."""
+    """Calcolo PURO (nessun database): una occorrenza con le sue alternative, un'urgenza oppure la serie tutta insieme."""
     per_id = {d.occorrenza.id: d for d in dati}
     x = motore.risolvi(
-        motore.Problema(tuple(d.occorrenza for d in dati), risorse, adesso, insieme=serie), time.monotonic
+        motore.Problema(tuple(d.occorrenza for d in dati), risorse, adesso, insieme=serie, urgenza=urgenza),
+        time.monotonic,
     )
     alt: list[PianDataAlternativa] = []
     if not serie and (alternative or not x.piani):
@@ -544,9 +655,30 @@ def _calcola(
             for u in x.scoperte
         ],
         alt,
-        "serie" if serie else "slot",
+        "serie" if serie else "urgente" if urgenza else "slot",
         x.algoritmo,
+        x.livelli,
     )
+
+
+TIPO_CORSA: dict[Tipo, Literal["slot_singolo", "slot_serie", "urgente"]] = {
+    "slot": "slot_singolo",
+    "serie": "slot_serie",
+    "urgente": "urgente",
+}
+
+
+def _livelli(cercati: Sequence[urgenze.LivelloCercato]) -> list[PianLivello]:
+    """I livelli guardati piu quello che non esiste ancora: chi legge sa che cosa NON e stato provato."""
+    if not cercati:
+        return []
+    return [
+        *(
+            PianLivello(level=x.livello, outcome=x.esito, complete=x.completo, codes=dict(x.codici))
+            for x in cercati
+        ),
+        PianLivello(level="riorganizzazione", outcome="non_disponibile", complete=False, codes={}),
+    ]
 
 
 @dataclass(frozen=True)
@@ -556,7 +688,7 @@ class Corsa:
     tenant: uuid.UUID
     sede: uuid.UUID
     richiesta: uuid.UUID
-    tipo: Literal["slot_singolo", "slot_serie", "riesame"]
+    tipo: Literal["slot_singolo", "slot_serie", "urgente", "riesame"]
     elenco: Sequence[caricamento.DatiOccorrenza]
     risorse: slot.Risorse
     contatori: dict[date, int]
@@ -637,7 +769,10 @@ async def registra_corsa(
             scope.setdefault(d.occorrenza.giorno, c.contatori.get(d.occorrenza.giorno, 1))
         for g in sorted(scope):
             await conn.execute(_SCOPE_RIGA, {"t": t, "s": s, "g": g})
-        dg = digest_proposta(pid, r.kind, cambi, scope)
+        # una proposta urgente ha un cambio solo: livello, impatti e giro gia partito sono i suoi
+        primo = coppie[0][1]
+        colpite = impatti_di(primo, c.risorse.sede)
+        dg = digest_proposta(pid, r.kind, cambi, scope, colpite)
         await conn.execute(
             _PROPOSTA,
             {
@@ -650,8 +785,24 @@ async def registra_corsa(
                 "l": metrica,
                 "exp": c.scadenza,
                 "dg": dg,
+                "lv": primo.livello if r.kind == "urgente" else None,
             },
         )
+        for y in primo.impatti:
+            await conn.execute(
+                _IMPATTO,
+                {
+                    "t": t,
+                    "s": s,
+                    "p": pid,
+                    "v": y.visita,
+                    "ag": y.concordato,
+                    "pr": y.prima,
+                    "st": y.previsto,
+                    "rit": y.ritardo_s,
+                    "soglia": c.risorse.sede.ritardo_massimo_min * 60,
+                },
+            )
         for x in cambi:
             cid = uuid.uuid4()
             await conn.execute(
@@ -697,6 +848,9 @@ async def registra_corsa(
                 expires_at=c.scadenza,
                 digest=dg,
                 changes=cambi,
+                search_level=primo.livello if r.kind == "urgente" else None,
+                urgent_impacts=colpite,
+                route_in_progress=primo.in_corso,
             )
         )
     return corsa, proposte
@@ -761,8 +915,13 @@ class ServizioPianificazione:
     # -- ricerca ---------------------------------------------------------------------------------
 
     async def cerca(
-        self, sede: sedi.SedeAttiva, dati: RicercaSlotIn, verifica: Verifica | None = None
+        self,
+        sede: sedi.SedeAttiva,
+        dati: RicercaSlotIn | RicercaUrgenteIn,
+        verifica: Verifica | None = None,
     ) -> PianRicerca:
+        urgenza = isinstance(dati, RicercaUrgenteIn)
+        richiesta_in = None if isinstance(dati, RicercaUrgenteIn) else dati.request_id
         adesso = self.orologio()
         t, s = sede.sessione.tenant_id, sede.site_id
 
@@ -775,7 +934,7 @@ class ServizioPianificazione:
                     ids = [dati.occurrence_id]
                     richiesta = None
                 else:
-                    richiesta = dati.request_id
+                    richiesta = richiesta_in
                     ids = [
                         r[0]
                         for r in await conn.execute(
@@ -793,10 +952,12 @@ class ServizioPianificazione:
                 for d in elenco:
                     if d.stato not in PENDENTI or d.stato_richiesta not in RICHIESTA_APERTA:
                         raise OccorrenzaNonPianificabile(M_NON_PIANIFICABILE, d.occorrenza.id, {s}, CH_SLOT)
+                    if urgenza and not d.occorrenza.urgente:
+                        raise RichiestaNonUrgente("richiesta_non_urgente", d.occorrenza.id, {s}, CH_SLOT)
                 richiesta = elenco[0].richiesta
                 # un giorno in piu: il blocco (viaggio, margini) comincia fuori dalla finestra, come turni e impegni
                 prima = (
-                    0 if dati.request_id is not None else slot.GIORNI_ALTERNATIVI
+                    0 if richiesta_in is not None else slot.GIORNI_ALTERNATIVI
                 )  # le date alternative precedenti
                 inizio = min(d.occorrenza.inizio_finestra for d in elenco) - timedelta(days=prima + 1)
                 fine = max(d.occorrenza.fine_finestra for d in elenco) + timedelta(
@@ -816,7 +977,8 @@ class ServizioPianificazione:
                 altre,
                 adesso,
                 dati.include_alternative_dates,
-                dati.request_id is not None,
+                richiesta_in is not None,
+                urgenza,
             )
             fine_calcolo = max(self.orologio(), avvio)
             viaggi.esigi_completi()
@@ -837,7 +999,7 @@ class ServizioPianificazione:
                     tenant=t,
                     sede=s,
                     richiesta=richiesta,
-                    tipo="slot_singolo" if r.kind == "slot" else "slot_serie",
+                    tipo=TIPO_CORSA[r.kind],
                     elenco=elenco,
                     risorse=risorse,
                     contatori=contatori,
@@ -854,7 +1016,7 @@ class ServizioPianificazione:
             )
             if evento is not None:
                 await self.registro.registra(evento, conn)
-        visibili = proposte[: slot.VISIBILI]
+        quante = VISIBILI_URGENTI if urgenza else slot.VISIBILI
         return PianRicerca(
             id=corsa,
             kind=r.kind,
@@ -862,10 +1024,11 @@ class ServizioPianificazione:
             result_class=r.classe,
             diagnostic_codes=sorted(r.codici),
             reference_at=adesso,
-            proposals=visibili,
-            next_cursor=slot.VISIBILI if len(proposte) > slot.VISIBILI else None,
+            proposals=proposte[:quante],
+            next_cursor=quante if len(proposte) > quante else None,
             alternative_dates=r.alternative,
             uncovered=r.scoperte,
+            levels=_livelli(r.livelli),
         )
 
     async def riprova(
@@ -903,6 +1066,11 @@ class ServizioPianificazione:
             ass.setdefault(cid, []).append(
                 PianAssegnazione(occurrence_role_slot_id=slot_id, operator_id=op, member_role=ruolo)
             )
+        colpite: dict[uuid.UUID, list[PianImpatto]] = {}
+        for p, visita, concordato, prima, previsto, soglia, _ in await conn.execute(
+            _IMPATTI, {"t": t, "s": s, "ids": ids}
+        ):
+            colpite.setdefault(p, []).append(impatto(visita, concordato, prima, previsto, soglia))
         uniti = sorted({b for r in cambi for b in r[8]}, key=str)
         per_giro: dict[uuid.UUID, list[PianTappa]] = {}
         if uniti:
@@ -940,6 +1108,11 @@ class ServizioPianificazione:
                 expires_at=r[5],
                 digest=r[6],
                 changes=stesso_giro(per_prop.get(r[0], [])),
+                search_level=r[7],
+                urgent_impacts=colpite.get(r[0], []),
+                # una proposta urgente parte prima del momento della ricerca solo se il giro era gia partito
+                route_in_progress=r[3] == "urgente"
+                and any(c.planned_departure <= r[8] for c in per_prop.get(r[0], [])),
             )
             for r in righe
         ]
@@ -973,7 +1146,11 @@ class ServizioPianificazione:
             ha_altre = len(righe) > limite
         return PianRicerca(
             id=corsa[0],
-            kind="serie" if corsa[2] == "slot_serie" else "slot",
+            kind="serie"
+            if corsa[2] == "slot_serie"
+            else "urgente"
+            if corsa[2] == "urgente" or any(p.kind == "urgente" for p in proposte)
+            else "slot",
             request_id=corsa[1],
             result_class=corsa[4],
             diagnostic_codes=list(corsa[5]),

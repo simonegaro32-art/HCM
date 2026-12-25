@@ -98,7 +98,7 @@ def _da_sola(
         partenza, rientro = validatore.blocco(c.occorrenza, c.inizio, risorse.sede)
     except viaggi.DatiNonDisponibili:
         return c, collocazione.senza_propria(risorse, propria)
-    sola = dataclasses.replace(c, partenza=partenza, rientro=rientro, vicine=(), blocchi=())
+    sola = dataclasses.replace(c, partenza=partenza, rientro=rientro, vicine=(), blocchi=(), ritardo_s=0)
     x = collocazione.sola(sola, risorse, propria)
     return x.cambio, x.risorse
 

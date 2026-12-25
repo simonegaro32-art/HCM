@@ -80,6 +80,8 @@ class VisRiga(BaseModel):
     assignment_execution_state: Stato
     delivery_state: Stato
     agreed_start: datetime
+    # quando comincia secondo il giro: dopo `agreed_start` solo per il ritardo di un'urgenza, approvato col paziente (DEC-129)
+    expected_start: datetime
     duration_s: int
     operator_ids: list[uuid.UUID]
     version: int
@@ -174,6 +176,7 @@ class VisMiaDettaglio(BaseModel):
     id: uuid.UUID
     site_id: uuid.UUID
     agreed_start: datetime
+    expected_start: datetime  # come in `VisRiga`
     duration_s: int
     confirmation_state: Literal["confermata", "annullata"]
     execution_state: Stato
@@ -210,7 +213,9 @@ _BASE = (
     "WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id LIMIT 1), "
     "COALESCE((SELECT jsonb_agg(jsonb_build_object('id', w.id, 'name', w.last_name || ' ' || w.first_name) ORDER BY w.last_name, w.id) "
     "FROM visit_role_assignment a JOIN operator w ON w.tenant_id = a.tenant_id AND w.id = a.operator_id "
-    "WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id), '[]'::jsonb) "
+    "WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id), '[]'::jsonb), "
+    "GREATEST(g.agreed_start, (SELECT max(st.planned_start) FROM route_stop st WHERE st.tenant_id = v.tenant_id "
+    "AND st.visit_schedule_revision_id = v.current_schedule_revision_id)) "
     "FROM visit v "
     "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
@@ -304,6 +309,7 @@ def _riga(r: Any) -> VisRiga:
         assignment_execution_state=NON_APPLICABILE,
         delivery_state=NON_APPLICABILE,
         agreed_start=r[6],
+        expected_start=r[18],
         duration_s=r[7],
         operator_ids=list(r[9]),
         version=r[8],
@@ -469,6 +475,7 @@ class ServizioVisite:
                 id=r[0],
                 site_id=sede_v,
                 agreed_start=r[6],
+                expected_start=r[18],
                 duration_s=r[7],
                 confirmation_state=r[4],
                 execution_state=NON_APPLICABILE,

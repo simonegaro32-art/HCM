@@ -243,14 +243,18 @@ _MEMBRI_GIRI = text(
     "SELECT route_block_id, operator_id, member_role FROM route_block_member "
     "WHERE tenant_id = :t AND route_block_id = ANY(:ids)"
 ).bindparams(bindparam("ids", type_=_IDS))
-# orario, durata e domicilio dell'ACCORDO di ogni visita del giro, non l'anagrafica di oggi
+# orario, durata e domicilio dell'ACCORDO di ogni visita del giro, non l'anagrafica di oggi; l'orario previsto e quello
+# del giro, che dopo un'urgenza approvata puo venire dopo il concordato (DEC-129)
 _FERMATE_GIRI = text(
     "SELECT DISTINCT a.route_block_id, v.id, v.occurrence_id, v.current_schedule_revision_id, g.agreed_start, "
-    "g.duration_s, n.coordinates[0], n.coordinates[1] FROM visit_role_assignment a "
+    "g.duration_s, n.coordinates[0], n.coordinates[1], GREATEST(f.planned_start, g.agreed_start) "
+    "FROM visit_role_assignment a "
     "JOIN visit v ON v.tenant_id = a.tenant_id AND v.id = a.visit_id "
     "AND v.current_schedule_revision_id = a.visit_schedule_revision_id AND v.lifecycle_state = 'confermata' "
     "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
     "JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
+    "LEFT JOIN route_stop f ON f.tenant_id = a.tenant_id AND f.route_block_id = a.route_block_id "
+    "AND f.visit_schedule_revision_id = a.visit_schedule_revision_id "
     "WHERE a.tenant_id = :t AND a.route_block_id = ANY(:ids)"
 ).bindparams(bindparam("ids", type_=_IDS))
 
@@ -277,9 +281,10 @@ async def carica_giri(
     for b, op, ruolo in await conn.execute(_MEMBRI_GIRI, {"t": tenant, "ids": trovati}):
         membri[b][op] = ruolo
     fermate: dict[uuid.UUID, list[giri.Fermata]] = defaultdict(list)
-    for b, v, o, rv, inizio, durata, x, y in await conn.execute(_FERMATE_GIRI, {"t": tenant, "ids": trovati}):
+    righe_f = await conn.execute(_FERMATE_GIRI, {"t": tenant, "ids": trovati})
+    for b, v, o, rv, concordato, durata, x, y, previsto in righe_f:
         domicilio = viaggi.Punto(float(x), float(y)) if x is not None else None
-        fermate[b].append(giri.Fermata(o, inizio, int(durata), domicilio, v, rv))
+        fermate[b].append(giri.Fermata(o, concordato, int(durata), domicilio, v, rv).prevista(previsto))
     return tuple(
         giri.GiroAttivo(
             id=b,
@@ -311,6 +316,9 @@ async def carica_sede(
         preparazione,
         margine,
         int(soglia),
+        ritardo_massimo_min=int(
+            await parametri.valore_di_sede(conn, tenant, sede, "urgent_max_delay_minutes")
+        ),
     )
 
 

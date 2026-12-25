@@ -323,6 +323,7 @@ async def valuta_visite(
         posti = {slot_id: posto for posto, slot_id in d.posti_id.items()}
         blocco = righe[0][4]
         giro = giri_attivi.get(blocco)
+        fermate = giro.fermate if giro is not None else ()
         cambio = CambioProposto(
             occorrenza=dataclasses.replace(
                 d.occorrenza,
@@ -335,7 +336,8 @@ async def valuta_visite(
             conducente=next(r[2] for r in righe if r[3] == "conducente"),
             partenza=righe[0][6],
             rientro=righe[0][7],
-            vicine=tuple(f for f in giro.fermate if f.visita != vid) if giro is not None else (),
+            vicine=tuple(f for f in fermate if f.visita != vid),
+            ritardo_s=next((f.ritardo_s for f in fermate if f.visita == vid), 0),
         )
         per_operatore = _motivi_operatore(cambio, effettivi, sforati, sospesi)
         base = fattibilita_corrente.valuta(cambio, risorse, sospesi, proprie[blocco])

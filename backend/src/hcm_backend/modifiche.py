@@ -717,7 +717,7 @@ class ServizioModifiche:
                 pianificazione._PROPOSTA,
                 {
                     "id": pid, "t": t, "s": s, "run": corsa, "rank": 1, "k": "manuale",
-                    "l": viaggio, "exp": scadenza, "dg": dg,
+                    "l": viaggio, "exp": scadenza, "dg": dg, "lv": None,
                 },
             )  # fmt: skip
             await conn.execute(
@@ -1024,7 +1024,16 @@ class ServizioModifiche:
                     await conn.execute(_SNAPSHOT_COPIA, {"id": snap, "t": t, "g": riga[3]})
                 await conn.execute(
                     conferma._VERIFICA_DB,
-                    {"id": ver, "t": t, "s": s, "v": visita, "ch": v.channel, "dc": v.declared_at, "by": by},
+                    {
+                        "id": ver,
+                        "t": t,
+                        "s": s,
+                        "v": visita,
+                        "ch": v.channel,
+                        "dc": v.declared_at,
+                        "by": by,
+                        "imp": None,
+                    },
                 )
                 await conn.execute(
                     _ACCORDO,

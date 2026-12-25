@@ -6,8 +6,8 @@ UN equipaggio fissi. Sostituisce il blocco di una sola visita di DEC-98 p.1, che
 
 1. Ogni visita parte appena finita la precedente; il tragitto e quello fra i due domicili, stimato all'istante di
    partenza, con il margine della sede (DEC-63) applicato a OGNI tratta una sola volta. Se si arriva prima dell'orario
-   concordato si aspetta li; se si arriva dopo, il giro non e percorribile (`in_orario` falso). Gli orari delle visite
-   non si spostano MAI.
+   previsto si aspetta li; se si arriva dopo, il giro non e percorribile (`in_orario` falso). L'orario CONCORDATO non si
+   sposta MAI; quello previsto e lo stesso, tranne dopo un'urgenza approvata che lo ritarda (`ritardi.py`, DEC-129).
 2. Rientro intermedio (MAT-013): fra due visite con un vuoto superiore alla soglia della sede
    (`intermediate_return_threshold_minutes`) e il tempo per passare dalla sede, si rientra: sono due giri distinti.
 3. Una visita entra in un giro solo se l'equipaggio la copre ESATTAMENTE (nessun accompagnatore inutile, HCM-06 §6.2):
@@ -42,7 +42,8 @@ ATTESA_LUNGA_MIN = 30  # oltre, ogni minuto di attesa costa il doppio
 
 @dataclass(frozen=True)
 class Fermata:
-    """Una visita dentro un giro: orario concordato e durata non si toccano."""
+    """Una visita dentro un giro. `inizio` e l'orario PREVISTO: quello concordato piu il ritardo gia approvato (quasi
+    sempre zero)."""
 
     occorrenza: uuid.UUID
     inizio: datetime
@@ -51,10 +52,20 @@ class Fermata:
     # solo per una visita gia confermata: la visita e la sua revisione corrente
     visita: uuid.UUID | None = None
     revisione: uuid.UUID | None = None
+    ritardo_s: int = 0
 
     @property
     def fine(self) -> datetime:
         return self.inizio + timedelta(seconds=self.durata_s)
+
+    @property
+    def concordato(self) -> datetime:
+        return self.inizio - timedelta(seconds=self.ritardo_s)
+
+    def prevista(self, inizio: datetime) -> Fermata:
+        """La stessa visita, con lo stesso orario concordato, che si prevede cominci a `inizio`."""
+        ritardo = int((inizio - self.concordato).total_seconds())
+        return dataclasses.replace(self, inizio=inizio, ritardo_s=ritardo)
 
 
 @dataclass(frozen=True)
@@ -125,6 +136,11 @@ def _tratta(da: Fermata, a: Fermata | None, sede: SedeDati) -> Tratta:
     m = sede.tempi.partendo(da.domicilio, arrivo, partenza, (da.occorrenza, estremo))
     g = sede.margine.minuti(m)
     return Tratta(partenza, partenza + timedelta(minutes=m + g), m, g)
+
+
+def arrivo_a(da: Fermata, a: Fermata, sede: SedeDati) -> datetime:
+    """Quando si arriva da `a` ripartendo appena finita `da`, margine compreso."""
+    return _tratta(da, a, sede).arrivo
 
 
 def calcola(fermate: Iterable[Fermata], sede: SedeDati) -> Percorso:
