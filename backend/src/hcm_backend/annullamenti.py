@@ -245,7 +245,7 @@ async def applica(
             sede = await caricamento.con_tempi(
                 conn,
                 t,
-                await caricamento.carica_sede(conn, t, s),
+                await caricamento.carica_sede(conn, t, s, blocca=True),
                 min(g.partenza for g in lasciati),
                 max(g.rientro for g in lasciati),
                 lasciati,

@@ -115,3 +115,14 @@ def test_il_giro_ricorda_dov_era_la_sede(schema: str, app_dsn: str) -> None:
     migrate.run(schema, "downgrade", "0053")
     migrate.run(schema, "upgrade", "head")
     assert ancora() == [12.5]
+    # un giro con una visita dubbia puo esserlo proprio perche la sede si e spostata: niente coordinate inventate
+    with psycopg.connect(schema) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute(
+            "INSERT INTO visit_feasibility_current (tenant_id, site_id, visit_id, evaluated_schedule_revision_id, "
+            "evaluation_state, reason_codes, source_kind) SELECT tenant_id, site_id, visit_id, id, "
+            "'da_verificare', '{blocco_incoerente}', 'riesame' FROM visit_schedule_revision"
+        )
+    migrate.run(schema, "downgrade", "0053")
+    migrate.run(schema, "upgrade", "head")
+    assert ancora() == [None]

@@ -20,7 +20,13 @@ Migrazione: `backend/tests/test_migrazione_0054.py`. Hub: `frontend/test/unit/pi
 
 ## Revisioni
 
-@@REV@@
+Revisione DEC-26 (`domain-architect`): nessun rilievo bloccante, 5 medi e 5 bassi.
+- Corretti con una prova: la migrazione non lega più i minuti vecchi alla sede attuale quando il giro è dubbio; la modifica dentro un giro con una sola tratta mancante risponde 409 e non 500; la ricerca non dice «nessun orario» se non conosce la strada di un giro; la verifica di un conflitto chiede le stime; una regola di riuso nuova non usa le stime vecchie; attesa massima di 20 s per lavoro.
+- Corretto senza una prova dedicata: la sede resta ferma (`FOR SHARE`) mentre si scrive un giro.
+- Precisato in DEC-122: il margine della sede non entra nella scelta dell'ora di partenza.
+- Aggiunte le prove mancanti: risposta a metà, nessun lock tenuto durante la richiesta esterna.
+
+@@REV2@@
 
 ## Residui
 

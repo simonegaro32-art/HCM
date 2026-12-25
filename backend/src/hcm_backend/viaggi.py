@@ -142,7 +142,8 @@ class Tempi:
 
     def arrivando(self, a: Punto | None, b: Punto | None, arrivo: datetime, fra: Estremi) -> int:
         """Da `a` a `b` per essere li ad `arrivo`. La partenza dipende dal viaggio: se cade in un'ora diversa da quella
-        di arrivo si prende la stima maggiore (prudente, due richieste al massimo)."""
+        di arrivo si prende la stima maggiore (due richieste al massimo). Il margine della sede, che anticipa ancora la
+        partenza, qui non conta: e gia tempo in piu sulla tratta."""
         if a is None or b is None:
             raise DatiNonDisponibili
         if a == b:

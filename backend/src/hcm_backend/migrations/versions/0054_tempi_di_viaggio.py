@@ -7,8 +7,9 @@ DEC-122...124; DoR M07 §5).
   fissa il database, cosi scadenza e lettura usano lo stesso orologio.
 - `route_block.anchor_coordinates`: le coordinate della sede quando il giro e stato confermato, copiate dal database. I
   minuti scritti nelle tratte di un giro confermato restano validi per quel giro finche la sede non si sposta: una stima
-  nuova o un servizio fermo non rendono dubbia una visita gia confermata. I giri esistenti prendono le coordinate attuali,
-  le stesse con cui la fattibilita si ricalcolava fino a 0053.
+  nuova o un servizio fermo non rendono dubbia una visita gia confermata. I giri esistenti prendono le coordinate attuali
+  solo se tutte le loro visite risultano fattibili; per gli altri, che possono essere dubbi proprio perche la sede si e
+  spostata, resta NULL e le tratte da e verso la sede si ricalcolano.
 
 Rollback: `downgrade` toglie la tabella e la colonna. Nessun rifiuto: le stime sono ricalcolabili e le coordinate sono una
 copia; minuti, orari e giri confermati restano nelle tabelle di 0047.
@@ -98,7 +99,13 @@ def upgrade() -> None:
             FOR v_t IN SELECT id FROM public.tenant LOOP
                 PERFORM set_config('hcm.tenant_id', v_t::text, true);
                 UPDATE public.route_block b SET anchor_coordinates = s.coordinates
-                FROM public.site s WHERE s.tenant_id = b.tenant_id AND s.id = b.site_id;
+                FROM public.site s WHERE s.tenant_id = b.tenant_id AND s.id = b.site_id
+                AND NOT EXISTS (
+                    SELECT 1 FROM public.visit_schedule_revision v JOIN public.visit_feasibility_current f
+                        ON f.tenant_id = v.tenant_id AND f.visit_id = v.visit_id
+                    WHERE v.tenant_id = b.tenant_id AND v.schedule_revision_id = b.schedule_revision_id
+                    AND f.evaluation_state <> 'fattibile'
+                );
             END LOOP;
             PERFORM set_config('hcm.tenant_id', '', true);
         END

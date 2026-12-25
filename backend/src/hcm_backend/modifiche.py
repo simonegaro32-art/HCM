@@ -959,17 +959,17 @@ class ServizioModifiche:
             propria = self._propria(corrente)
             try:
                 partenza, rientro = validatore.blocco(occ, pc.proposed_start, risorse.sede)
+                scelta = collocazione.ricostruisci(
+                    dataclasses.replace(richiesto, partenza=partenza, rientro=rientro, vicine=(), blocchi=()),
+                    risorse,
+                    adesso,
+                    pc.joined_block_ids,
+                    propria,
+                )
             except viaggi.DatiNonDisponibili as exc:
                 raise conferma.PropostaNonValida(
                     [Violazione(oid, "dati_non_disponibili")], {s}, revalidated
                 ) from exc
-            scelta = collocazione.ricostruisci(
-                dataclasses.replace(richiesto, partenza=partenza, rientro=rientro, vicine=(), blocchi=()),
-                risorse,
-                adesso,
-                pc.joined_block_ids,
-                propria,
-            )
             if scelta is None:  # un giro unito e cambiato dopo l'anteprima
                 raise conferma.PropostaSuperata("proposta_superata", visita, {s}, CH_CONFERMA)
             # partenza e rientro restano quelli dell'anteprima: se il ricalcolo e diverso lo rifiuta il validatore

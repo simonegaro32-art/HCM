@@ -6,7 +6,7 @@ reale, ruolo applicativo, RLS FORCE. Coordinate inventate, dati SINTETICI."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -18,8 +18,18 @@ from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import Amb
 from tests.pian_ambiente import CASA_XY, SEDE_XY, cerca, conferma, conta, coords_sede, mondo
 from tests.pian_ambiente import richiesta_pianificabile as richiesta
-from tests.test_conflitti_api import aperti, cambia_turno, leggi, rimedi, visita
-from tests.test_giri_api import alle, fissa, istante, occorrenza_alle, paziente, proposta, tappe, tre
+from tests.test_conflitti_api import aperti, cambia_turno, leggi, rimedi, verifica_c, visita
+from tests.test_giri_api import (
+    VICINO_XY,
+    alle,
+    fissa,
+    istante,
+    occorrenza_alle,
+    paziente,
+    proposta,
+    tappe,
+    tre,
+)
 from tests.test_modifiche_api import anteprima, applica
 from tests.test_riesame_api import VIGILIA, entra, occorrenze, proposte, pubblicati, riesame_forzato
 from tests.variazioni_ambiente import amb, annulla_visita, az
@@ -35,6 +45,8 @@ class Servizio:
 
     def __init__(self) -> None:
         self.acceso, self.fattore, self.senza_tratta = True, 1, False
+        self.dopo: int | None = None  # si spegne dopo tante chiamate
+        self.durante: Callable[[], None] | None = None
         self.corpi: list[dict[str, Any]] = []
 
     @property
@@ -47,7 +59,9 @@ class Servizio:
 
     async def esegui(self, operazione: str, dati: dict[str, Any]) -> dict[str, Any]:
         self.corpi.append(dati)
-        if not self.acceso:
+        if self.durante is not None:
+            self.durante()
+        if not self.acceso or (self.dopo is not None and len(self.corpi) > self.dopo):
             raise integrazioni.ErroreTransitorioProvider("rete")
         r = await viaggi.MatriceFinta().esegui(operazione, dati)
         for t in r["tratte"]:
@@ -236,8 +250,8 @@ def test_una_stima_nuova_non_rende_dubbia_una_visita_confermata(
     assert dopo["feasibility_state"] == "fattibile" and dopo["route_block"] == giro
     # chi entra nel giro usa la stima nuova solo per le tratte che cambiano: l'andata resta quella concordata
     b = fissa(amb, paziente(amb, m), "11:00")
-    if tappe(amb, m, b) == [a.id, b.id]:
-        assert leggi(amb, m, b)["route_block"]["stops"][0]["travel_min"] == giro["stops"][0]["travel_min"]
+    assert tappe(amb, m, b) == [a.id, b.id]
+    assert leggi(amb, m, b)["route_block"]["stops"][0]["travel_min"] == giro["stops"][0]["travel_min"]
 
 
 def test_se_la_sede_si_sposta_i_minuti_di_prima_non_valgono_piu(
@@ -336,3 +350,114 @@ def test_le_stime_scadute_si_cancellano(amb: Amb, az: Azienda, servizio: Servizi
     assert amb.righe(az, "SELECT count(*) FROM travel_estimate WHERE valid_until <= clock_timestamp()") == [
         (0,)
     ]
+
+
+def scade_la_tratta(amb: Amb, az: Azienda, da: tuple[float, float], a: tuple[float, float]) -> None:
+    """Scade solo la stima fra due punti, in un verso."""
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        n = c.execute(
+            "DELETE FROM travel_estimate WHERE origin_ref = %s AND destination_ref = %s",
+            (stime.impronta(az.id, viaggi.Punto(*da)), stime.impronta(az.id, viaggi.Punto(*a))),
+        ).rowcount
+        assert n > 0
+
+
+def test_modifica_in_un_giro_con_una_sola_tratta_mancante(amb: Amb, az: Azienda, servizio: Servizio) -> None:
+    m, [a, b, c] = tre(amb, az)
+    r = anteprima(amb, m, visit_id=b.id, duration_s=2100)
+    assert r["feasible"] is True, r
+    scade_la_tratta(amb, az, VICINO_XY, CASA_XY)
+    servizio.acceso = False
+    x = applica(amb, m, r, verificata=True)
+    assert x.status_code == 409, x.text
+    assert x.json()["violations"][0]["code"] == "dati_non_disponibili"
+    assert tappe(amb, m, a) == [a.id, b.id, c.id]
+
+
+def test_nessun_orario_si_dice_solo_se_si_conoscono_anche_i_giri(
+    amb: Amb, az: Azienda, servizio: Servizio
+) -> None:
+    """L'operatore e gia fuori: la visita vicina ci sta solo entrando nel suo giro, e la strada fra le case non si sa."""
+    m = mondo(amb, az, operatori=1)
+    lontano = (12.3, 42.0)
+    fissa(amb, paziente(amb, m, lontano), "10:00")
+    occ = occorrenza_alle(amb, paziente(amb, m, (12.31, 42.0)), "10:45")
+    servizio.acceso = False
+    r = cerca(amb, m, occurrence_id=occ).json()
+    assert r["result_class"] == "DATA_UNAVAILABLE" and "dati_non_disponibili" in r["diagnostic_codes"]
+    servizio.acceso = True
+    stime.adattatore_predefinito().circuito.successo()
+    assert cerca(amb, m, occurrence_id=occ).json()["result_class"] == "FEASIBLE"
+
+
+def test_verificare_un_conflitto_chiede_le_stime(amb: Amb, az: Azienda, servizio: Servizio) -> None:
+    m = mondo(amb, az)
+    fissa(amb, m, "10:00")
+    coords_sede(amb, az, m.sede, m.h, (12.2, 42.0))
+    entra(amb, m, VIGILIA)
+    riesame_forzato(amb, m, VIGILIA)
+    [c] = aperti(amb, m)
+    assert c["cause_code"] == "blocco_incoerente"
+    scadono(amb, az)
+    fatte = len(servizio.corpi)
+    r = verifica_c(amb, m, c)
+    assert len(servizio.corpi) > fatte, r.text
+    assert [x["cause_code"] for x in aperti(amb, m)] != ["dati_non_disponibili"]
+
+
+def test_una_regola_di_riuso_nuova_non_usa_le_stime_vecchie(
+    amb: Amb, az: Azienda, servizio: Servizio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az)
+    occ = occorrenza_alle(amb, m, "10:00")
+    proposta(amb, m, occ)
+    monkeypatch.setattr(stime, "REGOLA_RIUSO", "finta-2")
+    servizio.acceso = False
+    assert cerca(amb, m, occurrence_id=occ).json()["result_class"] == "DATA_UNAVAILABLE"
+
+
+def test_una_risposta_a_meta_salva_cio_che_e_arrivato(
+    amb: Amb, az: Azienda, servizio: Servizio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az)
+    occ = occorrenza_alle(amb, m, "10:00", "12:00")
+    monkeypatch.setattr(stime, "TRATTE_PER_CHIAMATA", 1)
+    servizio.dopo = 2
+    assert cerca(amb, m, occurrence_id=occ).json()["result_class"] == "DATA_UNAVAILABLE"
+    assert conta(amb, az, "travel_estimate") == [2]
+    nessun_impegno(amb, az)
+
+
+def test_oltre_l_attesa_massima_non_si_chiede_altro(
+    amb: Amb, az: Azienda, servizio: Servizio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az)
+    occ = occorrenza_alle(amb, m, "10:00", "12:00")
+    monkeypatch.setattr(stime, "ATTESA_MASSIMA_S", 0.0)
+    assert cerca(amb, m, occurrence_id=occ).json()["result_class"] == "DATA_UNAVAILABLE"
+    assert servizio.corpi == []
+
+
+def test_durante_la_richiesta_nessuna_transazione_resta_aperta(
+    amb: Amb, az: Azienda, servizio: Servizio
+) -> None:
+    """Un servizio lento non tiene ferme le agende: mentre risponde, il ruolo applicativo non ha transazioni aperte."""
+    m = mondo(amb, az)
+    occ = occorrenza_alle(amb, m, "10:00")
+    p = proposta(amb, m, occ)
+    scadono(amb, az)
+    aperte: list[int] = []
+
+    def guarda() -> None:
+        with psycopg.connect(amb.owner) as c:
+            riga = c.execute(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' "
+                "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            ).fetchone()
+            assert riga is not None
+            aperte.append(riga[0])
+
+    servizio.durante = guarda
+    assert conferma(amb, m, p).status_code == 200
+    assert aperte and set(aperte) == {0}

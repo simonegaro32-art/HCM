@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
@@ -41,6 +42,7 @@ SERVIZIO = "routes"
 VALIDITA_ORE = 24
 REGOLA_RIUSO = "finta-1"
 POLITICA = Politica(timeout=3.0, tentativi=2)  # chi cerca aspetta la risposta: pochi secondi, non di piu
+ATTESA_MASSIMA_S = 20.0  # per un solo lavoro, dalla prima richiesta: oltre non si chiede altro
 GIRI_MASSIMI = 6
 TRATTE_PER_CHIAMATA = 100
 TRATTE_MASSIME = 6000  # per un solo lavoro; oltre, le altre restano senza stima e l'esito lo dice
@@ -49,7 +51,8 @@ _IDS = ARRAY(PGUUID(as_uuid=True))
 
 _VALIDE = text(
     "SELECT origin_ref, destination_ref, departure_at, nominal_duration_s FROM travel_estimate "
-    "WHERE tenant_id = :t AND site_id = :s AND departure_at BETWEEN :da AND :a AND valid_until > clock_timestamp()"
+    "WHERE tenant_id = :t AND site_id = :s AND departure_at BETWEEN :da AND :a AND valid_until > clock_timestamp() "
+    "AND source = :fonte AND reuse_policy_version = :regola"
 )
 _SALVA = text(
     "INSERT INTO travel_estimate (tenant_id, site_id, origin_ref, destination_ref, departure_at, nominal_duration_s, "
@@ -122,7 +125,15 @@ async def leggi(
 ) -> TempiNoti:
     """I tempi noti per il periodo `[da, a)`: stime non scadute e minuti dei `giri` confermati."""
     righe = await conn.execute(
-        _VALIDE, {"t": tenant, "s": sede, "da": da - MARGINE_PERIODO, "a": a + MARGINE_PERIODO}
+        _VALIDE,
+        {
+            "t": tenant,
+            "s": sede,
+            "da": da - MARGINE_PERIODO,
+            "a": a + MARGINE_PERIODO,
+            "fonte": viaggi.NOME_PROVIDER,
+            "regola": REGOLA_RIUSO,
+        },
     )
     return TempiNoti(
         fuso,
@@ -154,6 +165,7 @@ class Stime:
         chiama `viaggi.esigi_completi()` prima di ogni scrittura definitiva e prima di restituire: un esito calcolato con
         tratte mancanti si butta e si ricomincia."""
         chieste: set[Tratta] = set()
+        scadenza: float | None = None
         for _ in range(GIRI_MASSIMI):
             with viaggi.raccolta() as r:
                 try:
@@ -172,14 +184,21 @@ class Stime:
             if not nuove:
                 break
             chieste.update(nuove)
-            if not await self._chiedi(tenant, sede, r.fuso, nuove):
+            if scadenza is None:
+                scadenza = time.monotonic() + ATTESA_MASSIMA_S
+            if not await self._chiedi(tenant, sede, r.fuso, nuove, scadenza):
                 break
         osservabilita.log().warning("viaggi.stime_mancanti", chieste=len(chieste))
         return await lavoro()
 
-    async def _chiedi(self, tenant: uuid.UUID, sede: uuid.UUID, fuso: str, tratte: Sequence[Tratta]) -> bool:
-        """Chiede e salva. False se il servizio non e utilizzabile: cio che e arrivato prima resta salvato."""
+    async def _chiedi(
+        self, tenant: uuid.UUID, sede: uuid.UUID, fuso: str, tratte: Sequence[Tratta], scadenza: float
+    ) -> bool:
+        """Chiede e salva. False se il servizio non e utilizzabile o il tempo e finito: cio che e arrivato prima resta
+        salvato."""
         for i in range(0, len(tratte), TRATTE_PER_CHIAMATA):
+            if time.monotonic() >= scadenza:
+                return False
             gruppo = tratte[i : i + TRATTE_PER_CHIAMATA]
             corpo = {
                 "fuso": fuso,

@@ -457,8 +457,9 @@ def visita_del_percorso(p: giri.Percorso) -> Visita:
     )
 
 
-def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> list[Slot]:
-    """Gli inserimenti validi della visita all'orario `t` nei giri confermati e non ancora partiti."""
+def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> tuple[list[Slot], bool]:
+    """Gli inserimenti validi della visita all'orario `t` nei giri confermati e non ancora partiti; vero se per almeno un
+    giro mancava una stima di viaggio, quindi non si sa se la visita ci starebbe."""
     per_id = {o.id: o for o in r.operatori}
     mezzi = {m.id: m.dati for m in r.mezzi}
     n_posti = len(posti(occ.requisiti))
@@ -468,6 +469,7 @@ def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> 
             gruppi.setdefault((g.veicolo, g.conducente, g.equipaggio), []).append(g)
     nuova = giri.Fermata(occ.id, t, occ.durata_s, occ.domicilio)
     esito: list[Slot] = []
+    ignoti = False
     for (veicolo, conducente, equipaggio), elenco in gruppi.items():
         squadra = [per_id[o] for o in sorted(equipaggio, key=lambda u: u.int)]
         mezzo = mezzi.get(veicolo)
@@ -482,9 +484,8 @@ def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> 
             try:
                 p = giri.unisci(nuova, basi, r.sede)
                 prima = giri.costo_giri(basi, r.sede)
-            except (
-                viaggi.DatiNonDisponibili
-            ):  # manca una tratta (coordinate o stima): quel giro non si estende
+            except viaggi.DatiNonDisponibili:  # manca una tratta: quel giro non si estende, e si dice
+                ignoti = True
                 continue
             if p is None or p.partenza < adesso:
                 continue
@@ -526,20 +527,24 @@ def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> 
                     blocchi=tuple(g.id for g in basi),
                 )
             )
-    return esito
+    return esito, ignoti
 
 
 def _valuta(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> Slot | str | None:
     """Il candidato meno caro all'orario `t` (REQ-OPT-009), oppure il codice di scarto dell'uscita sua. `None` = orario
-    passato: con quell'uscita il mezzo sarebbe gia dovuto partire (la conferma la rifiuterebbe) e nessun giro la serve."""
+    passato: con quell'uscita il mezzo sarebbe gia dovuto partire (la conferma la rifiuterebbe) e nessun giro la serve.
+    Se nessun candidato vale e per un giro mancava una stima, il codice e `dati_non_disponibili`: non si puo dire che
+    l'orario non sia possibile."""
     sua = _uscita_sua(occ, r, t)
-    candidati = _inserimenti(occ, r, t, adesso)
+    candidati, ignoti = _inserimenti(occ, r, t, adesso)
     if isinstance(sua, Slot):
         if sua.partenza >= adesso:
             candidati.append(sua)
-        elif not candidati:
+        elif not candidati and not ignoti:
             return None
-    return min(candidati, key=_chiave) if candidati else sua
+    if candidati:
+        return min(candidati, key=_chiave)
+    return "dati_non_disponibili" if ignoti else sua
 
 
 def _chiave(s: Slot) -> tuple[int, datetime, int, int, uuid.UUID, tuple[int, ...]]:

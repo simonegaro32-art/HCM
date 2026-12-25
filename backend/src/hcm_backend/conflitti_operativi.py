@@ -320,35 +320,45 @@ class ServizioConflitti:
         verifica: pianificazione.Verifica,
     ) -> OpConflitto:
         t, s = sede.sessione.tenant_id, sede.site_id
-        async with self.transazione(sede.sessione, A_VERIFICA) as conn:
-            adesso = self.orologio()
-            attore = await verifica(conn)
-            self._consentito(attore, s, CH_CONFERMA)
-            c = await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
-            if c.visit_id is not None:  # stesso ordine degli eventi: prima la fattibilita, poi il conflitto
-                await conn.execute(_BLOCCA_FATTIBILITA, {"t": t, "s": s, "v": c.visit_id})
-            c = await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, True)
-            if c.version != versione:
-                raise account.VersioneDiversa("versione_diversa", conflitto, {s}, CH_CONFERMA)
-            if c.state != "aperto":
-                raise ConflittoChiuso("conflitto_chiuso", conflitto, {s}, CH_CONFERMA)
-            in_programma = False
-            if c.visit_id is not None:
-                v = (await rivalutazione.valuta_visite(conn, t, s, [c.visit_id]))[0][c.visit_id]
-                in_programma = v.cambio.rientro > adesso
-                # una visita conclusa non puo piu tornare fattibile: chi l'ha esaminata chiude il conflitto
-                ammessa = not in_programma or conflitti.verifica_ammessa(v.valutazione)
-            else:
-                ammessa = c.cause_code not in conflitti.SCADENZE
-            if not ammessa:
-                raise ConflittoNonRisolto("conflitto_non_risolto", conflitto, {s}, CH_CONFERMA)
-            await conn.execute(_VERIFICA, {"t": t, "s": s, "i": conflitto, "by": attore.account_id})
-            await rivalutazione.annuncia_conflitto(conn, t, s, conflitto, {"stato": "verificato"})
-            if in_programma and c.visit_id is not None:  # la fattibilita appena letta non si perde
-                await rivalutazione.applica(conn, t, s, [c.visit_id], "riesame", conflitto, attore.account_id)
-            evento = account.evento_audit(
-                attore, A_VERIFICA, "consentito", conflitto, [s], "", oggetto=CH_CONFERMA, tipo=TIPO
-            )
-            if evento is not None:
-                await self.registro.registra(evento, conn)
-            return await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
+
+        async def tentativo() -> OpConflitto:
+            async with contesto.transazione_async(self.engine, sede.sessione) as conn:
+                adesso = self.orologio()
+                attore = await verifica(conn)
+                self._consentito(attore, s, CH_CONFERMA)
+                c = await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
+                if (
+                    c.visit_id is not None
+                ):  # stesso ordine degli eventi: prima la fattibilita, poi il conflitto
+                    await conn.execute(_BLOCCA_FATTIBILITA, {"t": t, "s": s, "v": c.visit_id})
+                c = await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, True)
+                if c.version != versione:
+                    raise account.VersioneDiversa("versione_diversa", conflitto, {s}, CH_CONFERMA)
+                if c.state != "aperto":
+                    raise ConflittoChiuso("conflitto_chiuso", conflitto, {s}, CH_CONFERMA)
+                in_programma = False
+                if c.visit_id is not None:
+                    v = (await rivalutazione.valuta_visite(conn, t, s, [c.visit_id]))[0][c.visit_id]
+                    viaggi.esigi_completi()  # nessun rifiuto calcolato senza le stime
+                    in_programma = v.cambio.rientro > adesso
+                    # una visita conclusa non puo piu tornare fattibile: chi l'ha esaminata chiude il conflitto
+                    ammessa = not in_programma or conflitti.verifica_ammessa(v.valutazione)
+                else:
+                    ammessa = c.cause_code not in conflitti.SCADENZE
+                if not ammessa:
+                    raise ConflittoNonRisolto("conflitto_non_risolto", conflitto, {s}, CH_CONFERMA)
+                await conn.execute(_VERIFICA, {"t": t, "s": s, "i": conflitto, "by": attore.account_id})
+                await rivalutazione.annuncia_conflitto(conn, t, s, conflitto, {"stato": "verificato"})
+                if in_programma and c.visit_id is not None:  # la fattibilita appena letta non si perde
+                    await rivalutazione.applica(
+                        conn, t, s, [c.visit_id], "riesame", conflitto, attore.account_id
+                    )
+                evento = account.evento_audit(
+                    attore, A_VERIFICA, "consentito", conflitto, [s], "", oggetto=CH_CONFERMA, tipo=TIPO
+                )
+                if evento is not None:
+                    await self.registro.registra(evento, conn)
+                return await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
+
+        async with account.registra_negazioni(self.registro, sede.sessione, A_VERIFICA, TIPO):
+            return await self.stime.con_stime(t, s, tentativo)

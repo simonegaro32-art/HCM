@@ -46,7 +46,7 @@ from hcm_backend.turni import Segmento
 
 _IDS = ARRAY(PGUUID(as_uuid=True))
 
-_SEDE = text("SELECT timezone, coordinates[0], coordinates[1] FROM site WHERE tenant_id = :t AND id = :s")
+_SEDE = "SELECT timezone, coordinates[0], coordinates[1] FROM site WHERE tenant_id = :t AND id = :s"
 _OCCORRENZE = (
     "SELECT o.id, o.request_id, o.planning_state, o.intended_date, o.window_start, o.window_end, "
     "l.window_mode, l.authorized_duration_s, l.service_revision_id, "
@@ -294,9 +294,13 @@ async def carica_giri(
     )
 
 
-async def carica_sede(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID) -> slot.SedeDati:
-    """Fuso, coordinate e parametri di viaggio della sede."""
-    riga = (await conn.execute(_SEDE, {"t": tenant, "s": sede})).one()
+async def carica_sede(
+    conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, *, blocca: bool = False
+) -> slot.SedeDati:
+    """Fuso, coordinate e parametri di viaggio della sede. Con `blocca` la sede non si sposta fino alla fine della
+    transazione: i minuti calcolati e le coordinate copiate nel giro (0054) parlano dello stesso punto."""
+    istruzione = text(_SEDE + (" FOR SHARE" if blocca else ""))
+    riga = (await conn.execute(istruzione, {"t": tenant, "s": sede})).one()
     margine, preparazione = await _margine(conn, tenant, sede)
     soglia = await parametri.valore_di_sede(conn, tenant, sede, "intermediate_return_threshold_minutes")
     return slot.SedeDati(
@@ -346,7 +350,7 @@ async def carica_risorse(
 ) -> slot.Risorse:
     """Sede, operatori con turno corrente nel periodo (segmenti, qualifiche, dotazioni, occupazioni attive) e
     veicoli della sede (stato, fermi non annullati, occupazioni attive) e giri confermati per `[da, a)`."""
-    dati_sede = await carica_sede(conn, tenant, sede)
+    dati_sede = await carica_sede(conn, tenant, sede, blocca=blocca)
     z = ZoneInfo(dati_sede.fuso)
     g0, g1 = da.astimezone(z).date() - timedelta(days=1), a.astimezone(z).date() + timedelta(days=1)
     blocco = " FOR SHARE OF r" if blocca else ""
