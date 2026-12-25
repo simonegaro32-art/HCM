@@ -54,7 +54,12 @@ TETTO_SECONDI = slot.TETTO_SECONDI  # costruzione, solver e controllo finale ins
 QUOTA_CONTROLLO = 0.1  # parte del tetto che il calcolo non puo usare: serve al validatore
 VISITE_PER_SOLVER = 10  # in un gruppo; oltre, le uscite possibili sono troppe
 FORME_MASSIME = 6_000
+QUOTA_ELENCHI = 0.5  # oltre questa parte del tetto non si comincia a elencare le uscite di un altro gruppo
+SECONDI_A_LETTERALE = 4e-5  # per scrivere il modello del solver e chiederne una prima risposta
 GIRI_A_VUOTO = 40  # tentativi di miglioramento falliti di seguito prima di fermarsi
+VIAGGIO = timedelta(
+    hours=2
+)  # quanto un'uscita puo sporgere dalla finestra, per capire quali giorni e turni tocca
 DISTACCO = timedelta(hours=4)  # visite piu lontane di cosi non possono stare nella stessa uscita
 VICINANZA = timedelta(days=2)
 SEME = 7
@@ -191,7 +196,7 @@ class _Gruppo:
 
 @dataclass(frozen=True)
 class _Preparato:
-    uscite: tuple[Uscita, ...]
+    uscite: tuple[Uscita, ...]  # la soluzione rapida
     finita: bool
     risorse: slot.Risorse  # solo quelle intorno alle date del gruppo
     elenco: Elenco | None  # None: troppe uscite possibili per elencarle tutte
@@ -235,14 +240,16 @@ class _Insieme:
     def __init__(self, p: Problema, orologio: Orologio, tetto_s: float) -> None:
         self.p, self.orologio = p, orologio
         avvio = orologio()
+        self.elenchi = avvio + tetto_s * QUOTA_ELENCHI
         self.fine, self.limite = avvio + tetto_s, avvio + tetto_s * (1 - QUOTA_CONTROLLO)
+        self.parte = self.limite  # quando si ferma il gruppo in corso: mai dopo `limite`
         self.occ = {o.id: o for o in p.occorrenze}
 
     def scaduto(self) -> bool:
-        return self.orologio() > self.limite
+        return self.orologio() > self.parte
 
     def residuo(self) -> float:
-        return self.limite - self.orologio()
+        return self.parte - self.orologio()
 
     # -- gruppi ----------------------------------------------------------------------------------------
 
@@ -252,12 +259,9 @@ class _Insieme:
         fuso = self.p.risorse.sede.fuso
 
         def turni(o: slot.Occorrenza) -> frozenset[tuple[uuid.UUID, object]]:
-            fine = o.fine_finestra + timedelta(seconds=o.durata_s)
-            return frozenset(
-                (x.id, k)
-                for x in self.p.risorse.operatori
-                for k in turni_di(x, o.inizio_finestra, fine, fuso)
-            )
+            da = o.inizio_finestra - VIAGGIO
+            a = o.fine_finestra + timedelta(seconds=o.durata_s) + VIAGGIO
+            return frozenset((x.id, k) for x in self.p.risorse.operatori for k in turni_di(x, da, a, fuso))
 
         elenco: list[list[slot.Occorrenza]] = []
         fine, toccati = None, frozenset[tuple[uuid.UUID, object]]()
@@ -374,20 +378,21 @@ class _Insieme:
 
     # -- un gruppo -----------------------------------------------------------------------------------------
 
-    def _prepara(self, gruppo: list[slot.Occorrenza]) -> _Preparato:
-        """La soluzione rapida e l'elenco delle uscite. Cerca tutte le tratte che serviranno, cosi le stime mancanti di
-        tutti i gruppi si chiedono insieme."""
+    def _rapida(self, gruppo: list[slot.Occorrenza]) -> _Preparato:
         ordine = sorted(gruppo, key=lambda o: (not o.urgente, o.fine_finestra, o.inizio_finestra, o.id))
         r = _ritaglia(self.p.risorse, gruppo)
         uscite, finita = self.costruisci(ordine, r)
-        if not finita:
-            return _Preparato(uscite, False, r, None)
-        if len(gruppo) <= VISITE_PER_SOLVER:
-            elenco = forme(gruppo, r, self.p.adesso, FORME_MASSIME, self.scaduto)
+        return _Preparato(uscite, finita, r, None)
+
+    def _elenca(self, gruppo: list[slot.Occorrenza], x: _Preparato) -> _Preparato:
+        """L'elenco delle uscite possibili, se non sono troppe. Cerca tutte le tratte che serviranno, cosi le stime mancanti
+        di tutti i gruppi si chiedono insieme."""
+        if x.finita and len(gruppo) <= VISITE_PER_SOLVER and not self.scaduto():
+            elenco = forme(gruppo, x.risorse, self.p.adesso, FORME_MASSIME, self.scaduto)
             if elenco.completo and solutore.dimensione(elenco.forme) <= solutore.LETTERALI_MASSIMI:
-                return _Preparato(uscite, True, r, elenco)
+                return replace(x, elenco=elenco)
         self._cerca_tratte(gruppo)
-        return _Preparato(uscite, True, r, None)
+        return x
 
     def _cerca_tratte(self, gruppo: Sequence[slot.Occorrenza]) -> None:
         tempi, fuso = self.p.risorse.sede.tempi, self.p.risorse.sede.fuso
@@ -405,6 +410,10 @@ class _Insieme:
     def _decidi(self, gruppo: list[slot.Occorrenza], x: _Preparato) -> _Gruppo:
         if not x.finita:
             return _Gruppo(x.uscite, "costruzione", tempo_scaduto=True)
+        if len(gruppo) > 1 and x.elenco is not None:
+            serve = solutore.dimensione(x.elenco.forme) * SECONDI_A_LETTERALE
+            if serve > self.residuo():  # il solver non farebbe in tempo nemmeno a cominciare
+                x = replace(x, elenco=None)
         if x.elenco is None:
             migliore, finita = self.migliora(gruppo, x.risorse, x.uscite) if x.uscite else ((), True)
             return _Gruppo(migliore, "ricerca_locale", tempo_scaduto=not finita)
@@ -441,11 +450,19 @@ class _Insieme:
     def risolvi(self) -> Soluzione:
         gruppi = self.gruppi()
         base = self.p.risorse
-        preparati = [self._prepara(g) for g in gruppi]
+        # prima una soluzione per tutti, poi il tempo che resta si divide fra i gruppi per migliorarla
+        preparati = [self._rapida(g) for g in gruppi]
+        self.parte = min(self.limite, self.elenchi)
+        preparati = [self._elenca(g, x) for g, x in zip(gruppi, preparati, strict=True)]
         viaggi.esigi_completi()  # con tratte ancora da chiedere tutto si rifa: inutile ottimizzare ora
-        esiti = [self._decidi(g, x) for g, x in zip(gruppi, preparati, strict=True)]
+        esiti: list[_Gruppo] = []
+        for n, (g, x) in enumerate(zip(gruppi, preparati, strict=True)):
+            ora = self.orologio()
+            self.parte = ora + max(0.0, self.limite - ora) / (len(gruppi) - n)
+            esiti.append(self._decidi(g, x))
+        self.parte = self.limite
         uscite = tuple(u for e in esiti for u in e.uscite)
-        if v := self._problemi(uscite):
+        if v := self._problemi(uscite, base):
             # non dovrebbe succedere: si ricostruisce tutto un gruppo per volta sulle risorse che restano
             _segnala(v, esiti[-1].metodo)
             uscite, esiti = self._ripiega(gruppi, esiti)
@@ -460,8 +477,8 @@ class _Insieme:
             if o.id not in servite
         )
         codici: dict[str, int] = {}
-        for x in scoperte:
-            for k, q in x.codici.items():
+        for fuori in scoperte:
+            for k, q in fuori.codici.items():
                 codici[k] = codici.get(k, 0) + q
         metodi = tuple(dict.fromkeys(e.metodo for e in esiti))
         piani = (Piano(tuple(cambi), metriche(cambi, self.occ)),) if cambi else ()
@@ -470,11 +487,10 @@ class _Insieme:
     def _slot(self, uscite: Sequence[Uscita]) -> list[slot.Slot]:
         return [s for u in uscite for s in slot_di(u, self.occ, self.p.risorse)]
 
-    def _problemi(self, uscite: Sequence[Uscita]) -> set[str]:
+    def _problemi(self, uscite: Sequence[Uscita], r: slot.Risorse) -> set[str]:
         """I motivi per cui la conferma rifiuterebbe queste uscite: il validatore, piu il cambio di mezzo nel turno, che la
         conferma controlla a parte."""
-        r, trovati = self.p.risorse, set[str]()
-        trovati |= {v.codice for v in _violazioni(self._slot(uscite), self.occ, self.p)}
+        trovati = {v.codice for v in _violazioni(self._slot(uscite), self.occ, replace(self.p, risorse=r))}
         per_id, usati = {o.id: o for o in r.operatori}, mezzi_usati(r)
         for u in uscite:
             da, a = u.percorso.partenza, u.percorso.rientro
@@ -493,19 +509,24 @@ class _Insieme:
         tenute: tuple[Uscita, ...] = ()
         nuovi: list[_Gruppo] = []
         for g, e in zip(gruppi, esiti, strict=True):
-            if self.scaduto():
-                nuovi.append(_Gruppo((), e.metodo, tempo_scaduto=True))
-                continue
-            prova, finita = (*tenute, *e.uscite), True
-            if self._problemi(prova):
-                prova, finita = self.costruisci(
-                    sorted(g, key=lambda o: not o.urgente), self.p.risorse, tenute
-                )
-            valida = not self._problemi(prova)
-            if valida:
-                tenute = prova
+            r = _ritaglia(self.p.risorse, g)
+            da, a = (
+                min(o.inizio_finestra for o in g) - VICINANZA,
+                max(o.fine_finestra for o in g) + 2 * VICINANZA,
+            )
+            vicine = tuple(u for u in tenute if u.percorso.partenza < a and da < u.percorso.rientro)
+            prova, finita = (*vicine, *e.uscite), True
+            problemi = self._problemi(prova, r)
+            if problemi and self.scaduto():
+                finita = False
+            elif problemi:
+                prova, finita = self.costruisci(sorted(g, key=lambda o: not o.urgente), r, vicine)
+                problemi = self._problemi(prova, r)
+            if not problemi:
+                tenute = (*(u for u in tenute if u not in vicine), *prova)
+            guasto = e.guasto or (finita and bool(problemi))
             nuovi.append(
-                _Gruppo((), "costruzione", tempo_scaduto=e.tempo_scaduto or not finita, guasto=not valida)
+                _Gruppo((), "costruzione", tempo_scaduto=e.tempo_scaduto or not finita, guasto=guasto)
             )
         return tenute, nuovi
 
@@ -518,12 +539,15 @@ class _Insieme:
         if sola.classe == "DATA_UNAVAILABLE" or sola.scarti.get("dati_non_disponibili"):
             return Scoperta(o.id, "DATA_UNAVAILABLE", sola.scarti)
         if sola.classe in ("TIME_LIMIT_FEASIBLE", "TIME_LIMIT_NO_SOLUTION"):
-            return Scoperta(o.id, "SEARCH_EXHAUSTED_SUBDOMAIN")  # manca solo la spiegazione
+            return Scoperta(o.id, "TIME_LIMIT_NO_SOLUTION")  # non si sa se da sola avrebbe un orario
         if not sola.slot:
             return Scoperta(o.id, "INFEASIBLE_PROVEN", sola.scarti)
         insieme = slot.cerca(o, finale, self.p.adesso, self.orologio, scadenza=self.fine)
-        codici = {"veicolo_indisponibile": insieme.esaminati} if insieme.slot else insieme.scarti
-        return Scoperta(o.id, "SEARCH_EXHAUSTED_SUBDOMAIN", codici)
+        if insieme.slot:  # un orario resterebbe, ma solo con un secondo mezzo nello stesso turno
+            return Scoperta(o.id, "SEARCH_EXHAUSTED_SUBDOMAIN", {"cambio_mezzo": insieme.esaminati})
+        if insieme.classe == "TIME_LIMIT_NO_SOLUTION":
+            return Scoperta(o.id, "TIME_LIMIT_NO_SOLUTION")
+        return Scoperta(o.id, "SEARCH_EXHAUSTED_SUBDOMAIN", insieme.scarti)
 
     @staticmethod
     def _separati(esiti: Sequence[_Gruppo]) -> bool:
@@ -542,6 +566,8 @@ class _Insieme:
             return "OPTIMAL" if provato else "FEASIBLE"
         if "DATA_UNAVAILABLE" in classi:
             return "DATA_UNAVAILABLE"
+        if "TIME_LIMIT_NO_SOLUTION" in classi:
+            return "TIME_LIMIT_NO_SOLUTION"
         return "INFEASIBLE_PROVEN" if classi == {"INFEASIBLE_PROVEN"} else "SEARCH_EXHAUSTED_SUBDOMAIN"
 
 

@@ -17,7 +17,7 @@ import type { EsitoModifica } from "./modApi";
 import type { Bersaglio as BersaglioModifica } from "./modModello";
 import { altriSlot, cercaSlot, proposteDisponibili, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
 import { dataSede, giroProposto, intervallo, oraSede, stessoGiro } from "./pianModello";
-import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, SCADENZA, spiegaEsito, testoErrorePian, testoRiesame, testoScarto } from "./pianTesti";
+import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, NOTA_SERIE_NESSUNA, SCADENZA, spiegaEsito, testoErrorePian, testoRiesame, testoScarto } from "./pianTesti";
 import { dataIt, TESTO_RETE } from "./testi";
 import type { EsitoAnnulla } from "./varApi";
 import { testoMotivoAnnulla } from "./varTesti";
@@ -195,7 +195,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
 
   const bersaglioTesto = vista ? (vista.bersaglio.tipo === "serie" ? "tutta la serie" : `l'occorrenza del ${vista.bersaglio.etichetta}`) : "";
   const conSlot = !!vista && vista.proposte.length > 0;
-  const spiegazione = vista ? spiegaEsito(vista.ricerca.result_class, conSlot, vista.bersaglio.tipo === "serie") : undefined;
+  const spiegazione = vista ? (vista.bersaglio.tipo === "serie" && !conSlot && ["SEARCH_EXHAUSTED_SUBDOMAIN", "INFEASIBLE_PROVEN"].includes(vista.ricerca.result_class) ? NOTA_SERIE_NESSUNA : spiegaEsito(vista.ricerca.result_class, conSlot)) : undefined;
   const alternative: DataAlternativa[] = vista?.ricerca.alternative_dates ?? [];
 
   const fermo = occupato !== null || inInvio;
@@ -297,7 +297,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
               <p><strong>Attenzione:</strong> per queste occorrenze non è stato trovato nessuno slot:</p>
               <ul>
                 {vista.ricerca.uncovered.map((u) => (
-                  <li key={u.occurrence_id}>Occorrenza del {etichettaOcc(u.occurrence_id)}: {spiegaEsito(u.result_class, false, true) ?? "nessuno slot libero"}{Object.keys(u.codes).length ? ` Motivi: ${motiviScarto(u.codes).join("; ")}.` : ""}</li>
+                  <li key={u.occurrence_id}>Occorrenza del {etichettaOcc(u.occurrence_id)}: {spiegaEsito(u.result_class, false, true, u.codes) ?? "nessuno slot libero"}{Object.keys(u.codes).length ? ` Motivi: ${motiviScarto(u.codes).join("; ")}.` : ""}</li>
                 ))}
               </ul>
             </div>

@@ -153,6 +153,8 @@ def scegli(
     # se la soluzione rapida serve gia tutte le visite non c'e niente da dimostrare: di piu non si puo
     livelli += [(-servite, n0 == len(occ), -n0), (costo, False, 0), (pari, False, 0)]
     _suggerisci(m, forme, avvio, fa, a, w)
+    if residuo() <= 0:
+        return None
     if n0 == len(occ):
         m.add(costo >= _costo_minimo(forme, occ))
     s = _solver()

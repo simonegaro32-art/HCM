@@ -66,6 +66,8 @@ class CambioProposto:
     # le altre visite NUOVE della stessa proposta nello stesso giro (DEC-128): hanno un cambio proprio, che deve dire lo
     # stesso giro
     compagne: tuple[giri.Fermata, ...] = ()
+    # il giro proposto non si puo piu fare com'era perche mancano visite non scelte (`pianificazione.cambi_scelti`)
+    giro_da_rifare: bool = False
 
     @property
     def fermata(self) -> giri.Fermata:
@@ -138,7 +140,7 @@ def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]
     codici: list[str] = []
     if partenza < adesso:  # la stessa regola di `slot.cerca`: il mezzo dovrebbe essere gia partito
         codici.append("fuori_finestra")
-    if (c.partenza, c.rientro) != (partenza, rientro) or not p.in_orario:
+    if (c.partenza, c.rientro) != (partenza, rientro) or not p.in_orario or c.giro_da_rifare:
         codici.append("blocco_incoerente")
     if c.blocchi:
         if not _basi_valide(c, r, adesso):

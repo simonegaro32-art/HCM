@@ -161,6 +161,29 @@ def test_conferma_parziale_in_un_giro_confermato(amb: Amb, az: Azienda) -> None:
     assert tappe(amb, m, gia) == [r.json()["visits"][0]["visit_id"], gia.id]
 
 
+def test_conferma_parziale_che_lascia_un_vuoto_lungo_nel_giro_confermato_si_rifiuta(
+    amb: Amb, az: Azienda
+) -> None:
+    """Senza le visite di mezzo il giro confermato avrebbe un'attesa lunga (MAT-013): la ricerca non lo proporrebbe, quindi
+    nemmeno la conferma lo accetta. Nessuna scrittura."""
+    m = mondo(amb, az, operatori=1)
+    gia = fissa(amb, paziente(amb, m), "09:00")
+    rid, _ = richiesta(amb, m, "09:45", "10:30", "11:15")
+    p = insieme(amb, m, rid)["proposals"][0]
+    prima, seconda, ultima = per_ora(p)
+    assert (
+        ultima["same_route_occurrence_ids"] == [prima["occurrence_id"], seconda["occurrence_id"]]
+        and ultima["joined_block_ids"]
+    ), p
+    foto = conta(amb, az, *SCRITTURE)
+    r = conferma(amb, m, p, [ultima["occurrence_id"]])
+    assert r.status_code == 409 and r.json()["code"] == "proposta_non_valida", r.text
+    assert conta(amb, az, *SCRITTURE) == foto and tappe(amb, m, gia) == [gia.id]
+    # la prima da sola invece va bene
+    assert conferma(amb, m, p, [prima["occurrence_id"]]).status_code == 200
+    assert len(tappe(amb, m, gia)) == 2
+
+
 def test_risorse_prese_dopo_la_proposta_nessuna_visita_del_giro_si_conferma(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az, operatori=1)
     rid, _ = richiesta(amb, m, "09:00", "09:45")

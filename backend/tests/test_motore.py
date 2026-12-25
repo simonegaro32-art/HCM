@@ -264,6 +264,54 @@ def test_una_serie_lunga_quanto_ammesso_sta_nel_tetto_vero() -> None:
     assert x.classe in ("OPTIMAL", "TIME_LIMIT_FEASIBLE") and len(_servite(x)) > 100
 
 
+def test_molti_giorni_pieni_prima_si_servono_tutti_poi_si_migliora() -> None:
+    """Il tempo non se lo prendono i primi giorni: con l'orologio vero tutte le visite hanno un orario (DEC-125 p.2)."""
+    giorni = [GIORNO + timedelta(days=k) for k in range(20)]
+    segmenti = tuple(x for g in giorni for x in turno(g, 7, 20))
+    r = risorse(
+        tuple(operatore(100 + k, segmenti=segmenti) for k in range(12)),
+        tuple(mezzo(50 + k, f"M{k}") for k in range(8)),
+    )
+    occ = [
+        occorrenza(
+            1000 * n + k,
+            giorno=g,
+            da=(9 + k, 0),
+            a=(11 + k, 0),
+            domicilio=Punto(12.0 + 0.02 * (k % 3), 42.03),
+        )
+        for n, g in enumerate(giorni, 1)
+        for k in range(6)
+    ]
+    avvio = time.monotonic()
+    x = motore.risolvi(Problema(tuple(occ), r, ADESSO, insieme=True), time.monotonic)
+    assert time.monotonic() - avvio < 2 * motore.TETTO_SECONDI
+    assert len(_servite(x)) == len(occ) and _valido(x, occ, r)
+
+
+def test_due_turni_diversi_nello_stesso_giorno_restano_su_un_mezzo() -> None:
+    """La visita di mezzanotte parte dalla sede il giorno prima: stesso giorno di quella delle 18, quindi stesso gruppo."""
+    domani = GIORNO + timedelta(days=1)
+    turni = (
+        Segmento(locale(GIORNO, 17), locale(GIORNO, 20), "lavoro"),
+        Segmento(locale(GIORNO, 23), locale(domani, 5), "lavoro"),
+    )
+    occ = [occorrenza(1, da=(18, 0), a=(18, 15)), occorrenza(2, giorno=domani, da=(0, 0), a=(0, 15))]
+    r = risorse((operatore(1, segmenti=turni),), (mezzo(50, "A"), mezzo(51, "B")))
+    x = _risolvi(occ, r)
+    assert x.classe == "OPTIMAL" and _servite(x) == {u(1), u(2)}
+    assert len({s.veicolo for s in x.piani[0].cambi}) == 1
+
+
+def test_senza_tempo_per_spiegare_non_si_inventa_un_motivo(monkeypatch: pytest.MonkeyPatch) -> None:
+    r = risorse((operatore(1, (Q2,)),), (mezzo(50, "A"),))
+    monkeypatch.setattr(slot, "cerca", lambda *_a, **_k: slot.Esito("TIME_LIMIT_NO_SOLUTION"))
+    x = _risolvi([occorrenza(1), occorrenza(2)], r)
+    assert x.classe == "TIME_LIMIT_NO_SOLUTION" and {k.classe for k in x.scoperte} == {
+        "TIME_LIMIT_NO_SOLUTION"
+    }
+
+
 def test_una_visita_lunga_oltre_la_notte_non_toglie_le_risorse_all_urgente_del_mattino() -> None:
     domani = GIORNO + timedelta(days=1)
     lungo = (Segmento(locale(GIORNO, 12), locale(domani, 12), "lavoro"),)
@@ -297,7 +345,15 @@ def test_nel_turno_di_notte_resta_sullo_stesso_mezzo_anche_dopo_mezzanotte() -> 
         dataclasses.replace(r, mezzi=r.mezzi[:1]),
     )
     assert z.piani == () and z.classe == "SEARCH_EXHAUSTED_SUBDOMAIN"
-    assert all(k.codici.get("veicolo_indisponibile") for k in z.scoperte)
+    assert all(k.codici.get("cambio_mezzo") for k in z.scoperte)
+
+
+def _scaduto_dopo(vero: Any) -> Any:
+    def problemi(self: Any, *a: Any) -> Any:
+        self.parte = self.limite = -1.0  # il tempo finisce proprio al controllo finale
+        return vero(self, *a)
+
+    return problemi
 
 
 def test_gruppi_che_si_danno_fastidio_si_rifanno_sulle_risorse_rimaste(
@@ -309,6 +365,10 @@ def test_gruppi_che_si_danno_fastidio_si_rifanno_sulle_risorse_rimaste(
     monkeypatch.setattr(motore._Insieme, "gruppi", lambda self: [[o] for o in self.p.occorrenze])
     x = _risolvi([a, b], r)
     assert _servite(x) == {u(1), u(2)} and x.classe == "FEASIBLE" and _valido(x, [a, b], r)
+    # a tempo finito quello buono resta: si perde solo quello che gli da fastidio
+    monkeypatch.setattr(motore._Insieme, "_problemi", _scaduto_dopo(motore._Insieme._problemi))
+    y = _risolvi([a, b], r)
+    assert len(_servite(y)) == 1 and y.classe == "TIME_LIMIT_FEASIBLE" and _valido(y, [a, b], r)
 
 
 def test_solver_senza_tempo_o_guasto_lascia_la_soluzione_rapida_senza_dimostrazione(

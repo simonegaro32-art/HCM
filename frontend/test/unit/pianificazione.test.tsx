@@ -87,6 +87,7 @@ describe("modello e testi", () => {
     expect(spiegaEsito("OPTIMAL", true, true)).toBeUndefined();
     expect(spiegaEsito("INFEASIBLE_PROVEN", false, true)).toMatch(/nemmeno da sola/);
     expect(spiegaEsito("SEARCH_EXHAUSTED_SUBDOMAIN", false, true)).toMatch(/non insieme alle altre/);
+    expect(spiegaEsito("SEARCH_EXHAUSTED_SUBDOMAIN", false, true, { cambio_mezzo: 4 })).toMatch(/cambiasse veicolo.*Cambia a mano/);
     // un guasto non e mai «impossibile»
     expect(spiegaEsito("ERROR", false)).toMatch(/Non vuol dire che non ci siano orari/);
     expect(motiviScarto({ fuori_turno: 2, sovrapposizione: 5 })).toEqual(["gli operatori hanno già un altro impegno (5 orari)", "nessun operatore in turno in quell'orario (2 orari)"]);
@@ -185,6 +186,10 @@ describe("ricerca slot", () => {
   });
 
   test("guasto del calcolo per la serie: lo dice e non parla di impossibilita", async () => {
+    await apri({ pian: { classe: "INFEASIBLE_PROVEN" } });
+    clic("Proponi per la serie");
+    expect(await screen.findByText(/Nessuna visita della serie si può proporre in automatico/)).toBeTruthy();
+    cleanup();
     await apri({ pian: { classe: "ERROR" } });
     clic("Proponi per la serie");
     expect(await screen.findByText(/Attenzione: Il calcolo non è riuscito/)).toBeTruthy();

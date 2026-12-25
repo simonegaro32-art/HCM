@@ -368,15 +368,16 @@ def cambi_scelti(
 
 
 def _giro_ridotto(x: CambioProposto, sede: slot.SedeDati) -> CambioProposto:
-    """Il giro senza le visite non scelte. Se non si puo ricalcolare resta com'era e il validatore lo rifiuta."""
+    """Il giro senza le visite non scelte. Se senza di loro un giro confermato andrebbe diviso
+    (vuoto lungo, MAT-013) la conferma si rifiuta: serve una ricerca nuova."""
     try:
         gruppi = giri.scomponi([x.fermata, *x.vicine, *x.compagne], sede)
         if len(gruppi) > 1 and x.vicine:
-            return x  # il giro confermato si dividerebbe: serve una nuova ricerca
+            return dataclasses.replace(x, giro_da_rifare=True)
         mio = next(g for g in gruppi if x.fermata in g)
         p = giri.calcola(mio, sede)
     except viaggi.DatiNonDisponibili:
-        return x
+        return x  # il validatore ricalcola le stesse tratte e lo dice
     return dataclasses.replace(
         x, partenza=p.partenza, rientro=p.rientro, compagne=tuple(f for f in x.compagne if f in mio)
     )
