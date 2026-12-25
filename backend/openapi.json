@@ -4851,6 +4851,10 @@
       "ManAnteprima": {
         "description": "`id`, `digest` ed `expires_at` solo se l'anteprima si puo confermare. `proposed` nullo: orario fuori dalla\ndisponibilita o coordinate mancanti, quindi nessuna uscita calcolabile (mai un viaggio a zero).",
         "properties": {
+          "address_changed": {
+            "title": "Address Changed",
+            "type": "boolean"
+          },
           "alternatives": {
             "items": {
               "$ref": "#/components/schemas/ManAlternativa"
@@ -5032,6 +5036,7 @@
           "violations",
           "current",
           "proposed",
+          "address_changed",
           "changed_fields",
           "patient_verification_required",
           "missing_equipment",
@@ -11905,6 +11910,10 @@
       "VisitaOccorrenza": {
         "description": "Visita confermata: l'accordo resta tale anche quando la fattibilita di adesso cambia.",
         "properties": {
+          "address_changed": {
+            "title": "Address Changed",
+            "type": "boolean"
+          },
           "agreed_start": {
             "anyOf": [
               {
@@ -11956,7 +11965,8 @@
           "agreed_start",
           "feasibility_state",
           "reason_codes",
-          "evaluated_at"
+          "evaluated_at",
+          "address_changed"
         ],
         "title": "VisitaOccorrenza",
         "type": "object"

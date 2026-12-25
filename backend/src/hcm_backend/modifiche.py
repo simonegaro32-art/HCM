@@ -173,6 +173,7 @@ class ManAnteprima(BaseModel):
     violations: list[str]
     current: PianCambio | None
     proposed: PianCambio | None
+    address_changed: bool
     changed_fields: list[Campo]
     patient_verification_required: bool
     missing_equipment: list[uuid.UUID]
@@ -383,6 +384,7 @@ class _Lettura:
     dati: caricamento.DatiOccorrenza
     corrente: rivalutazione.VisitaValutata | None
     cambio: CambioProposto | None  # None: nessuna uscita calcolabile
+    diverso: bool  # l'anagrafica ha un domicilio diverso da quello dell'accordo
     bloccanti: list[str]  # perche `cambio` manca
     domicilio: uuid.UUID | None  # indirizzo corrente, se l'accordo ci passa
     risorse: Risorse  # senza le occupazioni della visita stessa
@@ -429,7 +431,8 @@ class ServizioModifiche:
         base = corrente.cambio if corrente is not None else None
         occ = base.occorrenza if base is not None else d.occorrenza
         domicilio: uuid.UUID | None = None
-        if dati.use_current_address and await self._domicilio_diverso(conn, t, dati.visit_id, d.indirizzo):
+        diverso = base is not None and await self._domicilio_diverso(conn, t, dati.visit_id, d.indirizzo)
+        if dati.use_current_address and diverso:
             domicilio = d.indirizzo
             occ = dataclasses.replace(occ, domicilio=d.occorrenza.domicilio)
         if dati.duration_s is not None:
@@ -482,6 +485,7 @@ class ServizioModifiche:
             dati=d,
             corrente=corrente,
             cambio=cambio,
+            diverso=diverso,
             bloccanti=bloccanti,
             domicilio=domicilio,
             risorse=risorse,
@@ -566,6 +570,7 @@ class ServizioModifiche:
             violations=codici,
             current=pianificazione.cambio_da_proposto(x.dati, base) if base is not None else None,
             proposed=proposto,
+            address_changed=x.diverso,
             changed_fields=campi,
             patient_verification_required=base is None or bool(DELL_ACCORDO & set(campi)),
             missing_equipment=attrezzature_mancanti(c, x.risorse) if c is not None else [],

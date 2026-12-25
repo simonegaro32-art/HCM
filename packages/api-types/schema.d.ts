@@ -4946,6 +4946,8 @@ export interface components {
          *     disponibilita o coordinate mancanti, quindi nessuna uscita calcolabile (mai un viaggio a zero).
          */
         ManAnteprima: {
+            /** Address Changed */
+            address_changed: boolean;
             /** Alternatives */
             alternatives: components["schemas"]["ManAlternativa"][];
             /**
@@ -7939,6 +7941,8 @@ export interface components {
          * @description Visita confermata: l'accordo resta tale anche quando la fattibilita di adesso cambia.
          */
         VisitaOccorrenza: {
+            /** Address Changed */
+            address_changed: boolean;
             /** Agreed Start */
             agreed_start: string | null;
             /** Evaluated At */

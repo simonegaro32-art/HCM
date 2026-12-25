@@ -49,7 +49,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, permessi, ricorrenze, scadenze, storico
+from hcm_backend import account, audit, contesto, identita, permessi, ricorrenze, scadenze, storico, visite
 from hcm_backend.realtime import Sessione
 
 CH_RICHIESTE = "operativo.richieste.creare"  # PER-022 (D `A*`, A `S`, O `-`)
@@ -332,6 +332,7 @@ class VisitaOccorrenza(BaseModel):
     feasibility_state: Literal["fattibile", "non_fattibile", "da_verificare"]
     reason_codes: list[str]
     evaluated_at: datetime | None
+    address_changed: bool
 
 
 class OccorrenzaUscita(BaseModel):
@@ -520,9 +521,11 @@ _EVENTO = text(
     "VALUES (:t, :r, :s, :azione, :a)"
 )
 _OCCORRENZE = text(
-    "SELECT o.id, l.line_no, o.occurrence_key, o.intended_date, o.window_start, o.window_end, o.planning_state, "
+    "SELECT o.id, l.line_no, o.occurrence_key, o.intended_date, "  # noqa: S608 (frammento costante)
+    "o.window_start, o.window_end, o.planning_state, "
     "q.deadline, e.reason_codes, e.created_at, "
-    "v.id, g.agreed_start, COALESCE(f.evaluation_state, 'da_verificare'), f.reason_codes, f.evaluated_at "
+    "v.id, g.agreed_start, COALESCE(f.evaluation_state, 'da_verificare'), f.reason_codes, f.evaluated_at, "
+    f"{visite.DOMICILIO_CAMBIATO} "
     "FROM occurrence o JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
     "LEFT JOIN LATERAL (SELECT x.reason_codes, x.created_at FROM occurrence_review_outcome x "
@@ -809,6 +812,7 @@ class ServizioRichieste:
             feasibility_state=r[12],
             reason_codes=list(r[13] or []),
             evaluated_at=r[14],
+            address_changed=bool(r[15]),
         )
 
     async def occorrenze(
@@ -828,7 +832,14 @@ class ServizioRichieste:
         righe = (
             await conn.execute(
                 _OCCORRENZE,
-                {"t": attore.tenant_id, "s": sede, "r": richiesta, "cursore": cursore, "limite": limite + 1},
+                {
+                    "t": attore.tenant_id,
+                    "s": sede,
+                    "r": richiesta,
+                    "cursore": cursore,
+                    "limite": limite + 1,
+                    "ora": self.orologio(),
+                },
             )
         ).all()
         pagina = righe[:limite]

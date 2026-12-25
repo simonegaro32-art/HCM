@@ -144,16 +144,20 @@ class VisMiaDettaglio(BaseModel):
     version: int
 
 
+# il domicilio dell'anagrafica e cambiato dopo l'accordo di una visita futura (W-HUB-030): solo una segnalazione.
+# Alias attesi: `g` accordo corrente, `q` richiesta; parametro `ora`
+DOMICILIO_CAMBIATO = (
+    "g.agreed_start > :ora AND EXISTS (SELECT 1 FROM visit_address_snapshot n JOIN patient_address pa "
+    "ON pa.tenant_id = n.tenant_id AND pa.patient_id = q.patient_id AND pa.superseded_at IS NULL "
+    "WHERE n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id AND n.source_address_id IS DISTINCT FROM pa.id)"
+)
 _BASE = (
     "SELECT v.id, v.occurrence_id, o.request_id, q.patient_id, v.lifecycle_state, COALESCE(f.evaluation_state, 'da_verificare'), "
     "g.agreed_start, g.duration_s, v.version, COALESCE((SELECT array_agg(a.operator_id ORDER BY a.operator_id) "
     "FROM visit_role_assignment a WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id), "
     "'{}'), COALESCE(f.reason_codes, ARRAY['non_valutata']), (SELECT count(*) FROM operational_conflict k "
     "WHERE k.tenant_id = v.tenant_id AND k.visit_id = v.id AND k.state = 'aperto'), "
-    # il domicilio dell'anagrafica e cambiato dopo l'accordo di una visita futura (W-HUB-030): solo una segnalazione
-    "g.agreed_start > :ora AND EXISTS (SELECT 1 FROM visit_address_snapshot n JOIN patient_address pa "
-    "ON pa.tenant_id = n.tenant_id AND pa.patient_id = q.patient_id AND pa.superseded_at IS NULL "
-    "WHERE n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id AND n.source_address_id IS DISTINCT FROM pa.id) "
+    f"{DOMICILIO_CAMBIATO} "
     "FROM visit v "
     "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "

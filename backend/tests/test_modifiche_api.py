@@ -509,6 +509,14 @@ def test_hub_030_domicilio_cambiato_visita_invariata_poi_aggiornata_una_alla_vol
     vecchio = nuovo_domicilio(amb, m, "Via Nuova Inventata", (CASA_XY[0] + 0.05, CASA_XY[1]))
     d = leggi(amb, m, v)
     assert d["address_changed"] is True
+    [vo] = [
+        o["visit"]
+        for o in amb.client.get(
+            amb.s(az, m.sede, "requests", d["request_id"], "occurrences"), headers=m.h
+        ).json()["items"]
+    ]
+    assert vo["address_changed"] is True and vo["visit_id"] == v.id
+    assert anteprima(amb, m, visit_id=v.id)["address_changed"] is True
     assert {**d, "address_changed": False} == d0  # visita, accordo e indirizzo restano quelli confermati
     # una modifica che non chiede il domicilio nuovo parte dall'accordo
     fermo = anteprima(amb, m, visit_id=v.id, assignments=posti(v.cambio, altro_operatore(m, v)))
