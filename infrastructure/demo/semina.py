@@ -113,7 +113,12 @@ def main() -> None:
 
     q = {
         c: fai("POST", f"{t}/qualifications", {"code": c, "label": n})["id"]
-        for c, n in (("INF", "Infermiere"), ("OSS", "Operatore sociosanitario"), ("FIS", "Fisioterapista"))
+        for c, n in (
+            ("INF", "Infermiere"),
+            ("OSS", "Operatore sociosanitario"),
+            ("FIS", "Fisioterapista"),
+            ("LOG", "Logopedista"),
+        )
     }
     borse = {
         c: fai("POST", f"{t}/equipment-types", {"code": c, "label": n})["id"]
@@ -124,6 +129,7 @@ def main() -> None:
         ("MED", "Medicazione", 30, {"INF": 1}, ["BORSA"]),
         ("IGI", "Igiene personale", 45, {"OSS": 1}, []),
         ("FIS", "Fisioterapia", 45, {"FIS": 1}, []),
+        ("LOG", "Logopedia", 45, {"LOG": 1}, []),
         ("MOB", "Mobilizzazione a due", 30, {"OSS": 2}, ["SOLLEVA"]),
     ):
         revisione = {
@@ -142,8 +148,9 @@ def main() -> None:
         ("OP2", "Bruno", "Gialli", ["OSS"], ["SOLLEVA"], True),
         ("OP3", "Carla", "Viola", ["OSS"], ["SOLLEVA"], True),
         ("OP4", "Dario", "Bianco", ["FIS"], [], True),
-        ("OP5", "Elena", "Azzurri", ["INF", "OSS"], ["BORSA"], True),
+        ("OP5", "Elena", "Azzurri", ["INF"], ["BORSA"], True),
         ("OP6", "Fabio", "Celeste", ["OSS"], [], False),
+        ("OP7", "Gaia", "Lilla", ["LOG"], [], True),
     ):
         corpo = {"code": codice, "first_name": nome, "last_name": cognome, "driving_eligible": guida}
         o = fai("POST", f"{s}/operators", corpo)["operator"]
@@ -219,18 +226,23 @@ def main() -> None:
         return str(r["id"])
 
     def pianifica(rid: str) -> bool:
-        """Cerca gli slot e conferma il primo, con l'accordo (inventato) del paziente."""
+        """Cerca gli slot e conferma il primo che va bene, con l'accordo (inventato) del paziente."""
         occ = fai("GET", f"{s}/requests/{rid}/occurrences")["items"][0]["id"]
         proposte = fai("POST", f"{s}/planning/slot-searches", {"occurrence_id": occ})["proposals"]
         if not proposte:
             return False
-        p = proposte[0]
-        verifica = {"occurrence_id": occ, "channel": "telefono", "outcome": "accettato"}
-        verifica["declared_at"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
-        corpo = {"selected_occurrence_ids": [occ], "patient_verifications": [verifica]}
-        via = f"{s}/planning/proposals/{p['id']}/confirm"
-        fai("POST", via, corpo, If_Match=f'"{p["digest"]}"', Idempotency_Key=str(uuid.uuid4()))
-        return True
+        for p in proposte:
+            verifica = {"occurrence_id": occ, "channel": "telefono", "outcome": "accettato"}
+            verifica["declared_at"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+            corpo = {"selected_occurrence_ids": [occ], "patient_verifications": [verifica]}
+            via = f"{s}/planning/proposals/{p['id']}/confirm"
+            try:
+                fai("POST", via, corpo, If_Match=f'"{p["digest"]}"', Idempotency_Key=str(uuid.uuid4()))
+                return True
+            except Errore as exc:  # p.es. cambio di veicolo da approvare: vale lo slot successivo
+                if exc.stato not in (409, 422):
+                    raise
+        return False
 
     confermate = 0
     ora = adesso.hour + 2  # le visite di oggi stanno nel futuro; di sera non ce ne sono
@@ -252,10 +264,11 @@ def main() -> None:
 
     # Lasciate da fare per la prova guidata: una ordinaria (UA-01), una ricorrente oltre i turni (UA-02), una
     # urgente e una bozza non ancora inviata.
-    richiesta("Greco", "MED", prossimi[1], "10:00", "14:00")
+    # Prestazioni e giorni scelti perche nessuno cambi veicolo nel turno (servirebbe un'approvazione).
+    richiesta("Greco", "MED", prossimi[2], "10:00", "14:00")
     lunga = {"weekdays": [1, 3, 5], "start_date": (oggi + timedelta(days=1)).isoformat()}
     lunga["end_date"] = (oggi + timedelta(days=28)).isoformat()
-    richiesta("Sartori", "IGI", oggi, "10:00", "14:00", ricorrenza=lunga)
+    richiesta("Sartori", "LOG", oggi, "10:00", "14:00", ricorrenza=lunga)
     richiesta("Costa", "MOB", prossimi[0], "10:00", "15:00", urgente=True)
     richiesta("Rinaldi", "FIS", prossimi[2], "10:00", "14:00", invia=False)
 

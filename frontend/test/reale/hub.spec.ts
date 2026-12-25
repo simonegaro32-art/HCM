@@ -44,7 +44,7 @@ test("UA-01: da una richiesta alla visita confermata, subito in agenda anche per
 
 test("UA-02: serie oltre i turni inseriti, si confermano solo le occorrenze coperte", async ({ browser }) => {
   const page = await entra(browser, "laura.conti");
-  await page.getByRole("button", { name: /^Igiene personale del/ }).first().click();
+  await page.getByRole("button", { name: /^Logopedia del/ }).first().click();
   await expect(page.getByRole("heading", { name: /Richiesta di Sartori Nadia/ })).toBeVisible();
   await page.getByRole("button", { name: "Proponi per la serie" }).click();
   await expect(page.getByText("per queste occorrenze non è stato trovato nessuno slot:")).toBeVisible({ timeout: 30_000 });

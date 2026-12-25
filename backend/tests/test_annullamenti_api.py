@@ -237,7 +237,7 @@ def test_due_annullamenti_insieme_un_solo_effetto(amb: Amb, az: Azienda) -> None
 def test_ca_hub_029_paziente_con_visite_la_conservazione_non_lo_tocca(
     amb: Amb, az: Azienda, retention_dsn: str
 ) -> None:
-    """W-HUB-029, DEC-117: con una regola FINTA scaduta il paziente che ha visite (una confermata, una annullata) resta,
+    """W-HUB-029, DEC-118: con una regola FINTA scaduta il paziente che ha visite (una confermata, una annullata) resta,
     con visite e storia. Nessuna durata vera e nessuna cancellazione finche TBD-13 e aperto."""
     m = mondo(amb, az, giorni=("2030-06-03", "2030-06-05"))
     _, _, occ = serie(amb, m)

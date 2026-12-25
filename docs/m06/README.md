@@ -9,7 +9,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | Milestone | M06 — Richieste e pianificazione ordinaria (HCM-15 §M06, r.163-171; tabella r.439-482) |
 | Prerequisiti | G-M05 firmato il 2026-12-17 |
 | Avvio | 2026-12-17, DoR |
-| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D25 = DEC-91/92 (ondata 2, più DEC-93); D26-D28 e D34 = DEC-94…97 (ondata 3, più DEC-98); D29-D30 = DEC-100/101 (ondata 4, più DEC-102…104); ondata 5 = DEC-105; ondata 6 (D31-D32) = DEC-106…109; D33 nel thread dell'ondata 7 |
+| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D25 = DEC-91/92 (ondata 2, più DEC-93); D26-D28 e D34 = DEC-94…97 (ondata 3, più DEC-98); D29-D30 = DEC-100/101 (ondata 4, più DEC-102…104); ondata 5 = DEC-105; ondata 6 (D31-D32) = DEC-106…109; ondata 7 (D33) = DEC-111…118 |
 | Gate | G-M06 (ondata 7) |
 | Revisione baseline | 1.1 |
 
@@ -19,7 +19,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 |---|---|---|---|
 | 1 | W-REQ-001 Anagrafica minima del paziente | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #138) |
 | 1 | W-REQ-007 Domicilio e accesso | IMPLEMENTED (backend e hub; operatore assegnato con l'ondata 3) | PASS (ci-ok PR #138); CA parziale fino all'ondata 3 |
-| 1 | W-HUB-029 Nessun archivio pazienti attivi/inattivi | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #138); CA parziale fino all'ondata 7 |
+| 1 | W-HUB-029 Nessun archivio pazienti attivi/inattivi | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #138 e #153); applicazione della conservazione in M11 (DEC-118) |
 | 2 | W-REQ-006 Scelta della sede | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); CA parziale fino all'ondata 3 |
 | 2 | W-REQ-003 Prestazioni singole e ricorrenti (record dell'ondata: [W-REQ-003.md](pacchetti/W-REQ-003.md)) | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140) |
 | 2 | W-REQ-008 Richiesta multiprestazione | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #140); esiti distinti della conferma nell'ondata 3 |
@@ -39,7 +39,15 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | 6 | W-HUB-007 Modifica della ricorrenza | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #152) |
 | 6 | W-HUB-024 Termine della ricorrenza | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #152) |
 | 6 | W-HUB-032 Trasferimento fra sedi | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #152) |
-| 7 | W-HUB-002, W-HUB-001, W-HUB-010, W-HUB-015, W-HUB-014, W-HUB-012, W-HUB-018 + G-M06 | NOT_STARTED | NOT_RUN |
+| 7 | W-HUB-002 Calendario e tabella (record dell'ondata: [W-HUB-002.md](pacchetti/W-HUB-002.md)) | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #153) |
+| 7 | W-HUB-001 Pagina iniziale | IMPLEMENTED (backend e hub; mappa in M08) | PASS (ci-ok PR #153) |
+| 7 | W-HUB-010 Bozze personali | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #153) |
+| 7 | W-HUB-011 Presenza in modifica (resto dell'ondata 3) | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #153) |
+| 7 | W-HUB-015 Viste salvate | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #153) |
+| 7 | W-HUB-014 Ricerca | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #153) |
+| 7 | W-HUB-012 Storico | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #153) |
+| 7 | W-HUB-018 Nessun passaggio di consegne | IMPLEMENTED (solo prove) | PASS (ci-ok PR #153) |
+| 7 | G-M06: [report del gate](G-M06_Report_Gate.md) e prova guidata L13 ([guida](L13_Guida_Prova_Hub.md)) | IN_REVIEW | NOT_RUN: L13 e firma del titolare |
 
 ## Come aggiungere un record
 

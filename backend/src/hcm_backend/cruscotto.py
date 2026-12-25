@@ -1,5 +1,5 @@
 """Quadro operativo della sede e ricerca globale (W-HUB-001, W-HUB-014, W-HUB-018; REQ-HUB-001/014/018; CA-HUB-001-01,
-CA-HUB-014-01, CA-HUB-018-01; PER-028, PER-039, PER-021, PER-029, PER-031; HCM-08 API-014; DEC-111, DEC-113, DEC-115).
+CA-HUB-014-01, CA-HUB-018-01; PER-028, PER-039, PER-021, PER-029, PER-031; HCM-08 API-014; DEC-112, DEC-115).
 
 - `GET S/dashboard`: la situazione di OGGI nella sede corrente, uguale per ogni Amministrativo della sede: avvisi aperti,
   visite, occorrenze da pianificare, operatori in turno, mezzi. Nessuna statistica, confronto o misura delle persone

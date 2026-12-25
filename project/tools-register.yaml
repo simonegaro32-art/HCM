@@ -145,7 +145,7 @@ librerie_sviluppo:   # librerie npm di sola prova, registrate anche in project/d
     stato: ADMITTED
     decisione: DEC-65 (2026-12-10)
     licenza: Apache-2.0
-    uso: prove dell'hub in Chromium (L07) in locale e nel job frontend-checks; solo test, non entra nella SPA
+    uso: prove dell'hub in Chromium (L07) in locale e nel job frontend-checks, e contro il server vero nel job hub-reale (DEC-117); solo test, non entra nella SPA
     dati_inviati: nessuno (API simulata con page.route, ogni richiesta verso altri host bloccata); il browser si installa in CI con "npx playwright install --with-deps chromium" (download del browser dal CDN di Playwright, nessun dato inviato)
     limiti: non prova le funzioni native Android; tracce solo in caso di errore (trace retain-on-failure), cartella test-results/ non versionata
     rinnovo_revoca: aggiornamento = nuova PR con versione esatta e lockfile; revoca = togliere la dipendenza, frontend/playwright.config.ts, frontend/test/browser/ e il passo nel job frontend
@@ -164,6 +164,7 @@ ci:
     - {nome: prom/alertmanager, tag: "v0.35.0", digest: "sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c", uso: raccolta degli allarmi, nessun canale esterno (W-ARC-012), licenza: Apache-2.0}
     - {nome: chrislusf/seaweedfs, tag: "4.56", digest: "sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d", uso: storage oggetti S3 per gli allegati (W-ARC-010), licenza: Apache-2.0}
     - {nome: clamav/clamav, tag: "1.5.5", digest: "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56", uso: antivirus degli allegati, servizio separato via rete (W-ARC-010), licenza: GPL-2.0 (servizio separato, non collegato al codice)}
+    - {nome: node, tag: "22.23.5-bookworm-slim", digest: "sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb", uso: "hub della demo locale e del job hub-reale (DEC-117), mai in produzione", licenza: MIT + pacchetti Debian}
     - {nome: python, tag: "3.12-slim-bookworm", digest: "sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64", uso: base immagine backend (W-ARC-013), licenza: PSF-2.0 + pacchetti Debian}
   scanner:
     - nome: gitleaks
