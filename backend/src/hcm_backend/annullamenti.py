@@ -265,10 +265,11 @@ async def in_transazione[T](
     """Una scrittura della sede: attore riletto, permesso, corpo e audit nella stessa transazione, ripetuta su stallo.
     Ogni errore del database diventa un 409 o un 503 con codice, mai un 500."""
     s = sede.site_id
+    sessione = sede.sessione
 
     async def tentativo() -> T:
         try:
-            async with contesto.transazione_async(servizio.engine, sede.sessione) as conn:
+            async with contesto.transazione_async(servizio.engine, sessione) as conn:
                 await conn.execute(text(f"SET LOCAL lock_timeout = '{conferma.LOCK_TIMEOUT}'"))
                 attore = await verifica(conn)
                 if not permessi.consentito(attore, permesso, s):
@@ -289,7 +290,7 @@ async def in_transazione[T](
                 raise
             raise servizio._mappa(exc, s) from exc
 
-    async with account.registra_negazioni(servizio.registro, sede.sessione, azione, tipo):
+    async with account.registra_negazioni(servizio.registro, sessione, azione, tipo):
         try:
             return await ambito.ripeti_su_stallo(tentativo)
         except ambito.ConflittoConcorrente as exc:
