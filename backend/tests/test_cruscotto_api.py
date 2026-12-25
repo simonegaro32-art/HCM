@@ -260,3 +260,11 @@ def test_storico_filtrato_per_paziente_operatore_e_veicolo(amb: Amb, az: Azienda
         "senza PER-021 il filtro per paziente non rivela nulla"
     )
     assert COGNOME not in str(storico(h))
+    # ogni filtro su una persona lascia traccia col solo id (come il filtro per autore)
+    tracce = repr(amb.banco.audit.eventi)
+    assert "eventi_per_operator" in tracce and "eventi_per_patient" in tracce and COGNOME not in tracce
+    # chi lavora in un'altra sede non trova nulla con gli stessi filtri
+    _, altrove = amb.utente(az, A, [az.s2])
+    amb.sede(altrove, az.s2)
+    for filtro in ({"operator_id": v.ops[0]}, {"vehicle_id": v.veicolo}, {"patient_id": str(m.paz)}):
+        assert [e for e in storico(altrove, **filtro)["items"] if e["aggregate_id"] == v.id] == []

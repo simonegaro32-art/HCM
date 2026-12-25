@@ -409,16 +409,55 @@ def test_presenza_informa_scade_e_non_blocca(amb: Amb, az: Azienda) -> None:
     assert presenza(h1, cosa=str(uuid.uuid4())).status_code == 404
     assert presenza(h1, cosa=v.id, tipo="richiesta").status_code == 404
     assert presenza(h1, tipo="paziente").status_code == 422
+    # le righe scadute non restano nemmeno se nessuno riapre lo stesso oggetto; chi rientra riparte da adesso
+    amb.banco.avanza(seconds=91)
+    assert presenza(h2).status_code == 200
+    assert amb.righe(az, "SELECT count(*) FROM edit_presence") == [(1,)]
+    # per una richiesta serve anche PER-022: negato, un id esistente non si distingue da uno inventato
+    richiesta = str(amb.righe(az, "SELECT id FROM service_request")[0][0])
+    assert presenza(h1, cosa=richiesta, tipo="richiesta").status_code == 200
+    a3, h3 = amministrativo(amb, az, m.sede)
+    amb.nega(az, a3, m.d, "operativo.richieste.creare", m.sede)
+    esiti = {presenza(h3, cosa=x, tipo="richiesta").status_code for x in (richiesta, str(uuid.uuid4()))}
+    assert esiti == {403}
+
+
+def test_presenze_scadute_rinnovate_insieme_senza_stallo(amb: Amb, az: Azienda) -> None:
+    m, v = con_visita(amb, az)
+    teste = [amministrativo(amb, az, m.sede)[1] for _ in range(4)]
+    corpo = {"aggregate_type": "visita", "aggregate_id": v.id, "action": "apri"}
+    for _ in range(3):
+        via = threading.Barrier(len(teste))
+        esiti: list[int] = []
+
+        def rinnova(h: dict[str, str], via: threading.Barrier = via, esiti: list[int] = esiti) -> None:
+            via.wait()
+            esiti.append(amb.client.post(url(amb, m, "edit-presence"), headers=h, json=corpo).status_code)
+
+        fili = [threading.Thread(target=rinnova, args=(h,)) for h in teste]
+        for f in fili:
+            f.start()
+        for f in fili:
+            f.join()
+        assert esiti == [200] * len(teste)
+        amb.banco.avanza(seconds=91)
 
 
 def test_continuita_fra_amministrativi_senza_passaggio_di_consegne(amb: Amb, az: Azienda) -> None:
     """CA-HUB-018-01, TV-HUB-018: il secondo Amministrativo trova gli stessi avvisi e lo stesso quadro del primo."""
-    m, _ = con_visita(amb, az)
+    m, v = con_visita(amb, az)
+    fermo = {
+        "starts_at": f"{GIORNO}T00:00:00+02:00",
+        "ends_at": f"{GIORNO}T23:00:00+02:00",
+        "reason_code": "guasto",
+    }
+    r = amb.client.post(url(amb, m, "vehicles", m.veicolo, "unavailability"), headers=m.h, json=fermo)
+    assert r.status_code == 201, r.text
     _, h1 = amministrativo(amb, az, m.sede)
     _, h2 = amministrativo(amb, az, m.sede)
     q1, q2 = (amb.client.get(url(amb, m, "dashboard"), headers=h).json() for h in (h1, h2))
     q1.pop("as_of"), q2.pop("as_of")
-    assert q1 == q2
+    assert q1 == q2 and [x["visit_id"] for x in q1["alerts"]] == [v.id], "la criticita e condivisa"
     percorsi = " ".join(amb.client.get("/openapi.json").json()["paths"]).lower()
     assert "/dashboard" in percorsi, "il controllo non e vuoto"
     for parola in ("handover", "consegn", "takeover", "shift-change"):
@@ -432,16 +471,23 @@ def test_nessun_dato_personale_in_audit_e_storico(amb: Amb, az: Azienda) -> None
     amb.client.post(url(amb, m, "drafts"), headers=m.h, json={"new_request": nuova(m.paz)})
     r = amb.client.get(url(amb, m, "search"), headers=m.h, params={"q": COGNOME})
     assert r.status_code == 200 and COGNOME in r.text
+    assert "hub.ricerca" in repr(amb.banco.audit.eventi), "PER-039: la ricerca si registra, senza il testo"
     assert COGNOME not in repr(amb.banco.audit.eventi)
     assert COGNOME not in str(amb.righe(az, "SELECT before_after_minimal FROM operational_history_event"))
 
 
 def test_anonimizzare_un_account_cancella_i_suoi_dati_dell_hub(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az)
+    rid, _ = richiesta_pianificabile(amb, m)
     a, h = amministrativo(amb, az, m.sede)
     for chi in (h, m.h):
         amb.client.post(url(amb, m, "drafts"), headers=chi, json={"new_request": nuova(m.paz)})
         amb.client.post(url(amb, m, "saved-views"), headers=chi, json=VISTA)
+        u = url(amb, m, "dashboard-preference")
+        pannelli = amb.client.get(u, headers=chi).json()["panels"]
+        assert amb.client.put(u, headers={**chi, **se("0")}, json={"panels": pannelli}).status_code == 200
+        presenza = {"aggregate_type": "richiesta", "aggregate_id": rid, "action": "apri"}
+        assert amb.client.post(url(amb, m, "edit-presence"), headers=chi, json=presenza).status_code == 200
     ver = amb.righe(az, "SELECT version FROM account WHERE id = %s", a)[0][0]
     r = amb.client.post(
         f"/api/v1/tenants/{az.id}/accounts/{a}/anonymize",
@@ -449,6 +495,6 @@ def test_anonimizzare_un_account_cancella_i_suoi_dati_dell_hub(amb: Amb, az: Azi
         json={"reason_code": "richiesta_interessato"},
     )
     assert r.status_code == 200, r.text
-    for t in ("personal_draft", "saved_view"):
+    for t in ("personal_draft", "saved_view", "dashboard_preference", "edit_presence"):
         assert amb.righe(az, f"SELECT account_id FROM {t}") == [(m.d,)], "resta solo cio che e di altri"  # noqa: S608
     svuota_privacy_di_prova(amb.owner)

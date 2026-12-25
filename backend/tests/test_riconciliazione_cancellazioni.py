@@ -118,11 +118,27 @@ def test_dopo_il_ripristino_il_dato_ricompare_e_la_riconciliazione_lo_anonimizza
     assert pa.residui(schema, [dati.username, dati.nome, dati.email])  # il dato cancellato e ricomparso
     assert stato(schema, az, o) == ("attivo", "normale") and attive(schema, az, o) == 2
     assert ca.marcatori(ripristino, az.id) == []  # e il database da solo non ne sa nulla
+    # con la copia tornano anche i suoi dati personali dell'hub (bozze, viste, disposizione, presenza)
+    with come(schema, az.id) as c:
+        chi = {"t": az.id, "s": az.s1, "a": o}
+        for tabella, colonne, valori in (
+            ("personal_draft", "draft_kind, body", "'nuova_richiesta', '{}'"),
+            ("saved_view", "section, label, filter_spec, column_spec, sort_spec", "'visite', 'Mia', '{}', '[]', '{}'"),  # noqa: E501
+            ("dashboard_preference", "layout_spec", "'[]'"),
+            ("edit_presence", "aggregate_type, aggregate_id, opened_at, expires_at", "'visita', %(a)s, now(), now() + interval '1 minute'"),  # noqa: E501
+        ):  # fmt: skip
+            c.execute(
+                f"INSERT INTO {tabella} (tenant_id, site_id, account_id, {colonne}) VALUES (%(t)s, %(s)s, %(a)s, {valori})",  # noqa: E501, S608
+                chi,
+            )
     # la riconciliazione con i marcatori esterni lo riapplica prima di riaprire gli accessi
     esito = ca.riconcilia(ripristino, az.id, esportati)
     assert esito.riapplicati == [o] and esito.gia_a_posto == 0 and esito.assenti == 0
     assert pa.residui(schema, [dati.username, dati.nome, dati.etichetta]) == []  # la parte sincrona
     assert stato(schema, az, o) == ("disattivato", "anonimizzato") and attive(schema, az, o) == 0
+    with come(schema, az.id) as c:
+        for tabella in ("personal_draft", "saved_view", "dashboard_preference", "edit_presence"):
+            assert c.execute(f"SELECT count(*) FROM {tabella}").fetchone() == (0,)  # noqa: S608
     with come(schema, az.id) as c:  # credenziali ancora li (inutilizzabili: account disattivato), come prima
         assert c.execute("SELECT count(*) FROM credential WHERE account_id = %s", (o,)).fetchone() == (1,)
     assert conservazione.completa_anonimizzazioni(retention, az.id) == 1  # il passo di hcm_retention

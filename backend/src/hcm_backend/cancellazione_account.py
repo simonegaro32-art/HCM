@@ -754,6 +754,8 @@ def _applica_sincrono_proprietario(
     if azione == "anonimizza":
         conn.execute(_SESSIONI_ETICHETTE, p)
         conn.execute(_DISPOSITIVI, p)
+        for istruzione in hub_personale.CANCELLA_ACCOUNT:  # tornati con la copia: via come nella richiesta
+            conn.execute(istruzione, {"t": tenant_id, "id": account_id})
         if chiavi:
             conn.execute(_THROTTLE, {"t": tenant_id, "ks": chiavi})
     conn.execute(_TITOLI, p)

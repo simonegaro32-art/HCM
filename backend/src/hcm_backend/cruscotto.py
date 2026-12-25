@@ -345,6 +345,12 @@ class ServizioCruscotto:
             cercate = parole(q)
             if not cercate:
                 raise account.RichiestaNonValida("ricerca_non_valida", None, {s}, CH_RICERCA, "q")
+            # PER-039 chiede l'audit: si registra che la ricerca c'e stata, mai il testo cercato
+            evento = account.evento_audit(
+                attore, A_RICERCA, "consentito", None, {s}, oggetto="ricerca", tipo="sede"
+            )
+            if evento is not None:
+                await self.registro.registra(evento, conn)
             limite = max(1, min(limite, RISULTATI_MASSIMI))
             p: dict[str, Any] = {"t": attore.tenant_id, "s": s, "lim": limite + 1}
             p |= {f"q{i}": _like(w) for i, w in enumerate(cercate)}

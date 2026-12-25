@@ -36,6 +36,7 @@ Verifica = Callable[[AsyncConnection], Awaitable[identita.Attore]]
 CH_PERSONALE = "operativo.viste.salvare"  # PER-040
 CH_CALENDARIO = "operativo.calendario.consultare"  # PER-028
 CH_PAZIENTE = "operativo.paziente.anagrafica"  # PER-021
+CH_RICHIESTE = "operativo.richieste.creare"  # PER-022
 A_BOZZE = "hub.bozze"
 A_VISTE = "hub.viste"
 A_DISPOSIZIONE = "hub.disposizione"
@@ -362,8 +363,7 @@ _DISPOSIZIONE_SALVA = text(
 )
 
 _PRESENZA_SCADUTE = text(
-    "DELETE FROM edit_presence WHERE tenant_id = :t AND site_id = :s AND aggregate_type = :tipo AND aggregate_id = :i "
-    "AND account_id <> :a AND expires_at <= :ora"
+    "DELETE FROM edit_presence WHERE tenant_id = :t AND site_id = :s AND expires_at <= :ora"
 )
 _PRESENZA_CHIUDI = text(
     f"DELETE FROM edit_presence WHERE {_MIO} AND aggregate_type = :tipo AND aggregate_id = :i"
@@ -620,18 +620,21 @@ class ServizioHubPersonale:
     # -- presenza in modifica (W-HUB-011) ----------------------------------------------------------------------------
 
     async def presenza(self, sede: sedi.SedeAttiva, dati: PreRichiesta, verifica: Verifica) -> PreEsito:
-        async with self._apri(sede, A_PRESENZA, dati.aggregate_type, verifica, CH_CALENDARIO) as (conn, _, p):
+        chiave = CH_CALENDARIO if dati.aggregate_type == "visita" else CH_RICHIESTE
+        async with self._apri(sede, A_PRESENZA, dati.aggregate_type, verifica, chiave) as (conn, _, p):
             esiste = _VISITA if dati.aggregate_type == "visita" else _RICHIESTA
             if (
                 await conn.execute(esiste, {"t": p["t"], "s": p["s"], "i": dati.aggregate_id})
             ).first() is None:
-                raise account.NonTrovato(M_OGGETTO, None, {p["s"]}, CH_CALENDARIO)
+                raise account.NonTrovato(M_OGGETTO, None, {p["s"]}, chiave)
             ora = self.orologio()
             q = {**p, "tipo": dati.aggregate_type, "i": dati.aggregate_id, "ora": ora}
             if dati.action == "chiudi":
                 await conn.execute(_PRESENZA_CHIUDI, {k: q[k] for k in ("t", "s", "a", "tipo", "i")})
             else:
-                await conn.execute(_PRESENZA_SCADUTE, q)
+                # una alla volta per sede: chi pulisce le righe scadute degli altri non si incrocia con chi rinnova
+                await conn.execute(_LOCK, {"k": f"hub:presenza:{p['t']}:{p['s']}"})
+                await conn.execute(_PRESENZA_SCADUTE, {k: q[k] for k in ("t", "s", "ora")})
                 await conn.execute(_PRESENZA_APRI, {**q, "scade": ora + DURATA_PRESENZA})
             altri = (await conn.execute(_PRESENZA_ALTRI, q)).all()
             return PreEsito(

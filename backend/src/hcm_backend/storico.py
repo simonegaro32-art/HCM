@@ -507,15 +507,17 @@ class ServizioStorico:
                 if con_nomi
                 else {}
             )
-            if attore_ref is not None:  # ricerca puntuale su una persona: si registra come tale
+            for tipo, di in (("account", attore_ref), ("operator", operatore), ("patient", paziente)):
+                if di is None:  # ricerca puntuale su una persona: si registra come tale, col solo id
+                    continue
                 consultazione = evento_audit(
                     attore,
                     A_CONSULTAZIONE,
                     "consentito",
-                    attore_ref,
+                    di,
                     set(),
-                    oggetto="eventi_per_attore",
-                    tipo="account",
+                    oggetto="eventi_per_attore" if tipo == "account" else f"eventi_per_{tipo}",
+                    tipo=tipo,
                 )
                 if consultazione is not None:
                     await self.registro.registra(consultazione, conn)
