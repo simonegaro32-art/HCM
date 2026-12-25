@@ -110,7 +110,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             {a && <div><dt>Domicilio:</dt> <dd>{a.street} {a.civic}, {a.city}{a.access_notes ? `. Per arrivare: ${a.access_notes}` : ""}</dd></div>}
             {v.cancellation && <div><dt>Annullata il:</dt> <dd>{quandoSede(v.cancellation.cancelled_at, fuso)}. Motivo: {testoMotivo(v.cancellation.reason_code)}</dd></div>}
           </dl>
-          <Giro giro={v.route_block} visita={v.id} fuso={fuso} fermo={inInvio} suApri={(x) => vai({ t: "visita", id: x })} />
+          <Giro giro={v.route_block} visita={v.id} fuso={fuso} fermo={inInvio} annullata={v.cancellation !== null} suApri={(x) => vai({ t: "visita", id: x })} />
           {v.address_changed && viva_ && <p className="messaggio attenzione">Attenzione: il domicilio del paziente è cambiato dopo la conferma. Questa visita vale ancora per quello di prima: per aggiornarla usa «Modifica la visita».</p>}
           {v.open_conflicts > 0 && (
             <div className="messaggio attenzione">

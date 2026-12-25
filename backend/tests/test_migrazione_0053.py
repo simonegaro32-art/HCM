@@ -72,9 +72,10 @@ def libera(c: psycopg.Connection[Any], m: Mondo, v: Visita) -> None:
 
 
 def occupa(
-    c: psycopg.Connection[Any], m: Mondo, tabella: str, risorsa: Any, rev: Any, da: datetime, a: datetime
+    c: psycopg.Connection[Any], m: Mondo, tabella: str, risorsa: Any, rev: Any, da: datetime, a: datetime,
+    viene_da: Visita | None = None,
 ) -> None:  # fmt: skip
-    """Un impegno con il suo blocco; qui si prova il trigger, la completezza del giro (differita) e di 0047."""
+    """Un impegno con il suo blocco, in cui passa la visita `viene_da` (revisione nuova che supera la sua); qui si prova il trigger, la completezza del giro (differita) e di 0047."""
     mezzo = risorsa if tabella == "vehicle_commitment" else m.veicolo
     blocco = uno(
         c,
@@ -82,6 +83,21 @@ def occupa(
         "start_anchor_kind, end_anchor_kind) VALUES (%s, %s, %s, %s, %s, %s, 'sede', 'sede') RETURNING id",
         m.az.id, m.az.s1, rev, mezzo, da, a,
     )[0]  # fmt: skip
+    if viene_da is not None:
+        c.execute(
+            "UPDATE visit_schedule_revision SET state = 'superata' WHERE id = %s", (viene_da.rev_visita,)
+        )
+        nuova = uno(
+            c,
+            "INSERT INTO visit_schedule_revision (tenant_id, site_id, visit_id, schedule_revision_id, agreement_revision_id, "
+            "state, feasibility_at_commit, supersedes_id) VALUES (%s, %s, %s, %s, %s, 'corrente', 'fattibile', %s) RETURNING id",
+            m.az.id, m.az.s1, viene_da.visita, rev, viene_da.accordo, viene_da.rev_visita,
+        )[0]  # fmt: skip
+        c.execute(
+            "INSERT INTO route_stop (tenant_id, site_id, route_block_id, stop_order, kind, visit_schedule_revision_id, planned_arrival) "
+            "VALUES (%s, %s, %s, 2, 'visita', %s, %s)",
+            (m.az.id, m.az.s1, blocco, nuova, INIZIO),
+        )
     if tabella == "operator_commitment":
         c.execute(
             "INSERT INTO route_block_member (tenant_id, site_id, route_block_id, operator_id, member_role) VALUES (%s, %s, %s, %s, 'conducente')",
@@ -165,7 +181,12 @@ def test_occupazione_riportata_solo_dentro_il_tempo_liberato_ora(
     stretto = (PARTENZA + timedelta(minutes=5), RIENTRO)
     with come(app_dsn, m.az.id) as c:  # positivo: stesso tempo o meno, risorsa ferma
         libera(c, m, v)
-        occupa(c, m, tabella, risorsa, revisione(c, m, "ricomposizione"), *stretto)
+        occupa(c, m, tabella, risorsa, revisione(c, m, "ricomposizione"), *stretto, v)
+        c.rollback()
+    with come(app_dsn, m.az.id) as c:  # un giro che non viene da quello liberato non eredita il suo tempo
+        libera(c, m, v)
+        with pytest.raises(psycopg.Error, match="non"):
+            occupa(c, m, tabella, risorsa, revisione(c, m, "ricomposizione"), *stretto)
         c.rollback()
     for causa, periodo in (
         ("modifica", stretto),  # un impegno nuovo resta vietato
@@ -177,7 +198,7 @@ def test_occupazione_riportata_solo_dentro_il_tempo_liberato_ora(
             libera(c, m, v)
             rev = revisione(c, m, causa)
             with pytest.raises(psycopg.Error) as e:
-                occupa(c, m, tabella, risorsa, rev, *periodo)
+                occupa(c, m, tabella, risorsa, rev, *periodo, v)
             assert e.value.sqlstate not in ("23P01", "23503", "42501"), (
                 causa,
                 e.value,
@@ -193,6 +214,7 @@ def test_occupazione_riportata_solo_dentro_il_tempo_liberato_ora(
                 revisione(c, m, "ricomposizione"),
                 RIENTRO,
                 RIENTRO + timedelta(minutes=10),
+                v,
             )
         c.rollback()
 
@@ -216,7 +238,7 @@ def test_occupazione_liberata_in_un_altra_transazione_o_di_un_altra_risorsa_non_
             libera(c, m, v)
             rev = revisione(c, m, "ricomposizione")
             with pytest.raises(psycopg.Error, match="non"):
-                occupa(c, m, tabella, risorsa, rev, PARTENZA, RIENTRO)
+                occupa(c, m, tabella, risorsa, rev, PARTENZA, RIENTRO, v)
             c.rollback()
     with come(
         schema, m.az.id
@@ -229,7 +251,7 @@ def test_occupazione_liberata_in_un_altra_transazione_o_di_un_altra_risorsa_non_
         c.execute("ALTER TABLE vehicle_commitment ENABLE TRIGGER USER")
         c.commit()
     with come(app_dsn, m.az.id) as c, pytest.raises(psycopg.Error):
-        occupa(c, m, "vehicle_commitment", m.veicolo, revisione(c, m, "ricomposizione"), PARTENZA, RIENTRO)
+        occupa(c, m, "vehicle_commitment", m.veicolo, revisione(c, m, "ricomposizione"), PARTENZA, RIENTRO, v)
 
 
 def test_downgrade_rifiutato_con_giri_uniti_e_su_giu_su(schema: str, app_dsn: str, m: Mondo) -> None:

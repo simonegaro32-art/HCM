@@ -1043,6 +1043,8 @@ class ServizioModifiche:
             nuove += await percorso.scrivi_resto(conn, t, s, by, lasciato)
             try:
                 await occupazioni.conferma(conn, t, by, nuove, vecchie)
+            except occupazioni.OccupazioneNonAttiva as exc:
+                raise conferma.PropostaSuperata("proposta_superata", anteprima, {s}, CH_CONFERMA) from exc
             except occupazioni.NonConfermabile as exc:
                 raise conferma.PropostaNonValida([Violazione(oid, exc.codice)], {s}, revalidated) from exc
             except occupazioni.RisorsaNonValida as exc:

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { creaClient } from "../../src/api/client";
 import DettaglioVisita from "../../src/hub/DettaglioVisita";
+import Giro from "../../src/hub/Giro";
 import { testoEvento } from "../../src/hub/testi";
 import Conferma from "../../src/richieste/Conferma";
 import Modifica from "../../src/richieste/Modifica";
@@ -62,6 +63,15 @@ describe("dettaglio della visita", () => {
     expect(r[2]).toContain("tempo di strada non calcolabile");
     expect(r.join()).not.toMatch(/\b0 min/);
   });
+});
+
+test("di una visita annullata si vede il giro di allora, e lo si dice", () => {
+  const giro = {
+    vehicle_id: VEA, planned_departure: "2026-12-21T06:45:00Z", planned_return: "2026-12-21T09:57:00Z", return_travel_min: 12, return_buffer_min: 0,
+    stops: [{ visit_id: VIS, travel_min: 10, buffer_min: 5, arrival: "2026-12-21T07:00:00Z", start: "2026-12-21T07:00:00Z", end: "2026-12-21T07:30:00Z" }],
+  };
+  render(<Giro giro={giro} visita={VIS} fuso="Europe/Rome" fermo={false} annullata suApri={vi.fn()} />);
+  expect(screen.getByRole("table", { name: /^Il giro com'era prima dell'annullamento/ })).toBeTruthy();
 });
 
 describe("proposta e modifica", () => {

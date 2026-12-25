@@ -11,7 +11,8 @@ scrivere l'inserimento di una visita in un giro confermato.
   uscita. Orari, persone e mezzo delle visite rimaste non cambiano.
 - Occupazioni RIPORTATE: togliere una visita da un giro deve restare possibile anche quando il mezzo del giro si e fermato
   o un operatore non e piu operativo (e spesso il motivo per cui la si toglie). In una `ricomposizione`, e solo li, la
-  risorsa puo restare impegnata dentro un intervallo che occupava gia e che si libera nella stessa transazione: nessun
+  risorsa puo restare impegnata dentro un intervallo che occupava gia, liberato dal giro da cui viene una delle visite
+  del giro nuovo (la revisione precedente della visita sta in quel giro) e non prima di questa transazione: nessun
   impegno nuovo su una risorsa indisponibile. La visita resta segnalata dalla rivalutazione.
 
 Rollback (fail closed): `downgrade` rifiuta (55000) se esiste un cambio con giri uniti, una revisione `ricomposizione`, un
@@ -44,6 +45,14 @@ def _riporto(tabella: str, risorsa: str) -> str:
         "                        WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.source_schedule_revision_id\n"
         f"                          AND r.cause = 'ricomposizione' AND c.{risorsa} = NEW.{risorsa} AND NOT c.active\n"
         "                          AND c.deactivated_at >= transaction_timestamp() AND c.occupied_range @> NEW.occupied_range\n"
+        "                          AND EXISTS (\n"
+        "                              SELECT 1 FROM public.route_stop n\n"
+        "                              JOIN public.visit_schedule_revision v ON v.tenant_id = n.tenant_id\n"
+        "                                  AND v.id = n.visit_schedule_revision_id\n"
+        "                              JOIN public.route_stop p ON p.tenant_id = v.tenant_id\n"
+        "                                  AND p.visit_schedule_revision_id = v.supersedes_id\n"
+        "                              WHERE n.tenant_id = NEW.tenant_id AND n.route_block_id = NEW.route_block_id\n"
+        "                                AND p.route_block_id = c.route_block_id)\n"
         "                    ) THEN\n"
         "                        RETURN NEW;  -- impegno riportato, non nuovo\n"
         "                    END IF;"

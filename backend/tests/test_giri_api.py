@@ -5,7 +5,9 @@ Sessioni reali, ruolo applicativo, RLS FORCE. Coordinate inventate, tempi della 
 # ruff: noqa: E501, F811 (righe lunghe nei test; fixture importate)
 from __future__ import annotations
 
+import asyncio
 import copy
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from types import SimpleNamespace
@@ -13,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from hcm_backend import percorso
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import Amb
 from tests.pazienti_ambiente import inserisci_paziente
@@ -337,11 +340,75 @@ def test_annullare_quella_di_mezzo_lascia_le_altre_al_loro_posto(
         d = leggi(amb, m, v)
         assert b.id not in tappe(amb, m, v)
         assert istante(d["agreed_start"]) == istante(alle(ora)) and d["confirmation_state"] == "confermata"
-        assert d["feasibility_state"] == ("non_fattibile" if mezzo_fermo else "fattibile")
+        stato = "non_fattibile" if mezzo_fermo else "fattibile"
+        assert d["feasibility_state"] == stato
+        # lo storico non dice «fattibile» di una visita che non lo era
+        sql = "SELECT visit_id, feasibility_at_commit FROM visit_schedule_revision WHERE state = 'corrente'"
+        assert {str(x[0]): x[1] for x in amb.righe(az, sql)}[v.id] == stato
     assert len(aperti(amb, m)) == (2 if mezzo_fermo else 0)
     assert leggi(amb, m, b)["confirmation_state"] == "annullata"
     # il giro annullato nel mezzo resta scritto com'era, e la visita annullata non occupa piu nessuno
     assert conta(amb, az, "occurrence_cancellation") == [1]
+
+
+@pytest.mark.parametrize("ritardo", [0.0, 0.1, 0.2])
+def test_fermo_e_annullamento_insieme_nessuno_stallo(
+    amb: Amb, az: Azienda, ritardo: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m, [a, b, c] = tre(amb, az)
+    vero = percorso.scrivi_resto
+
+    async def lento(*args: Any) -> Any:  # allarga la finestra fra i lock e la scrittura del giro rimasto
+        await asyncio.sleep(0.4)
+        return await vero(*args)
+
+    monkeypatch.setattr(percorso, "scrivi_resto", lento)
+    versione = leggi(amb, m, b)["version"]
+
+    def fermo() -> Any:
+        time.sleep(ritardo)
+        return blocca_mezzo(amb, m, b.veicolo)
+
+    with ThreadPoolExecutor(2) as p:
+        f, n = p.submit(fermo), p.submit(annulla_visita, amb, m, b.id, versione)
+        assert (f.result().status_code, n.result().status_code) == (201, 200), (
+            f.result().text,
+            n.result().text,
+        )
+    # il fermo e registrato e le due visite rimaste lo sanno, in qualunque ordine siano arrivati
+    assert [leggi(amb, m, v)["feasibility_state"] for v in (a, c)] == ["non_fattibile"] * 2
+    assert len(aperti(amb, m)) == 2
+
+
+def test_conferma_e_annullamento_insieme_sullo_stesso_giro(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az, operatori=1)
+    altro = paziente(amb, m)
+    a = fissa(amb, m, "09:00")
+    p = proposta(amb, altro, occorrenza_alle(amb, altro, "09:45"))
+    assert p["changes"][0]["joined_block_ids"]
+    versione = leggi(amb, m, a)["version"]
+    with ThreadPoolExecutor(2) as pool:
+        x, y = pool.submit(conferma, amb, altro, p), pool.submit(annulla_visita, amb, m, a.id, versione)
+        esiti = (x.result().status_code, y.result().status_code)
+    assert esiti in {(200, 412), (409, 200)}, esiti  # vince uno solo, l'altro ricarica
+    assert len(attivi(amb, m)[1]) == (1 if esiti[0] == 200 else 0)
+
+
+def test_opt_007_il_margine_cambiato_dopo_la_proposta_si_ricontrolla(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    altro = paziente(amb, m)
+    fissa(amb, m, "09:00")
+    p = proposta(amb, altro, occorrenza_alle(amb, altro, "09:45"))
+    margine = amb.client.put(
+        amb.s(m.az, m.sede, "parameters", "travel_buffer_enabled"),
+        headers={**m.h, "If-Match": '"0"'},
+        json={"value": False, "confirm_outside_recommended": True},
+    )
+    assert margine.status_code == 200, margine.text
+    r = conferma(amb, altro, p)
+    assert r.status_code == 409, r.text  # partenza e rientro calcolati con il margine di prima
+    b = fissa(amb, altro, "09:45")
+    assert [t["buffer_min"] for t in leggi(amb, altro, b)["route_block"]["stops"]] == [0, 0]
 
 
 def test_annullare_l_unica_rimasta_libera_tutto(amb: Amb, az: Azienda) -> None:

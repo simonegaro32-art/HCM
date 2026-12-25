@@ -1,16 +1,16 @@
 // Il giro di una visita (W-OPT-007, UI-VIS-01): dalla sede, casa per casa, fino al rientro, con il tempo di strada di ogni
-// tratto. Solo lettura. Delle altre visite del giro si vede l'orario, mai il paziente: per quello si apre la visita.
+// tratto. Solo lettura. Di una visita annullata si vede il giro di allora, e lo si dice. Delle altre visite del giro si vede l'orario, mai il paziente: per quello si apre la visita.
 import { oraSede } from "../richieste/pianModello";
 import type { VisitaDettaglio } from "./api";
 
 const strada = (viaggio: number | null, margine: number | null) =>
   viaggio === null ? "tempo di strada non calcolabile" : `${viaggio} min di strada${margine ? ` più ${margine} di margine` : ""}`;
 
-export default function Giro({ giro, visita, fuso, fermo, suApri }: { giro: VisitaDettaglio["route_block"]; visita: string; fuso: string; fermo: boolean; suApri(id: string): void }) {
+export default function Giro({ giro, visita, fuso, fermo, annullata = false, suApri }: { giro: VisitaDettaglio["route_block"]; visita: string; fuso: string; fermo: boolean; annullata?: boolean; suApri(id: string): void }) {
   const n = giro.stops.length;
   return (
     <table>
-      <caption>Il giro: {n === 1 ? "solo questa visita, con partenza e rientro in sede" : `${n} visite di seguito, con lo stesso veicolo e la stessa squadra`}. I tempi di strada sono stimati.</caption>
+      <caption>{annullata ? "Il giro com'era prima dell'annullamento (le altre visite possono essere cambiate)" : "Il giro"}: {n === 1 ? "solo questa visita, con partenza e rientro in sede" : `${n} visite di seguito, con lo stesso veicolo e la stessa squadra`}. I tempi di strada sono stimati.</caption>
       <thead><tr><th scope="col">Tappa</th><th scope="col">Ora</th><th scope="col">Per arrivarci</th></tr></thead>
       <tbody>
         <tr><th scope="row">Partenza dalla sede</th><td>{oraSede(giro.planned_departure, fuso)}</td><td>Punto di partenza</td></tr>

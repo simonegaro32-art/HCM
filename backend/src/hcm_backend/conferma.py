@@ -637,6 +637,8 @@ class ServizioConferma:
                     await occupazioni.conferma(conn, t, by, nuove, vecchie)
                 except occupazioni.NonConfermabile as exc:
                     raise PropostaNonValida([validatore.Violazione(o, exc.codice)], {s}, revalidated) from exc
+                except occupazioni.OccupazioneNonAttiva as exc:
+                    raise PropostaSuperata("proposta_superata", proposta, {s}, CH_CONFERMA) from exc
                 except occupazioni.RisorsaNonValida as exc:
                     raise PropostaNonValida(
                         [validatore.Violazione(o, "fuori_turno")], {s}, revalidated

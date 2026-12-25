@@ -57,7 +57,9 @@ SUPERA = text(
 _REVISIONE_VICINA = text(
     "INSERT INTO visit_schedule_revision (id, tenant_id, site_id, visit_id, schedule_revision_id, agreement_revision_id, "
     "state, feasibility_at_commit, supersedes_id) SELECT :id, r.tenant_id, r.site_id, r.visit_id, :rev, "
-    "r.agreement_revision_id, 'corrente', :fatt, r.id FROM visit_schedule_revision r WHERE r.tenant_id = :t AND r.id = :i"
+    "r.agreement_revision_id, 'corrente', CASE WHEN :in_orario THEN COALESCE((SELECT c.evaluation_state "
+    "FROM visit_feasibility_current c WHERE c.tenant_id = r.tenant_id AND c.visit_id = r.visit_id), 'da_verificare') "
+    "ELSE 'da_verificare' END, r.id FROM visit_schedule_revision r WHERE r.tenant_id = :t AND r.id = :i"
 )
 _VISITA_VICINA = text("UPDATE visit SET current_schedule_revision_id = :rv WHERE tenant_id = :t AND id = :v")
 _ASSEGNA_VICINA = text(
@@ -155,16 +157,16 @@ async def scrivi_giro(
 async def _sposta(
     conn: AsyncConnection, x: Contesto, blocco: uuid.UUID, f: giri.Fermata, in_orario: bool
 ) -> uuid.UUID:
-    """Una visita gia confermata passa al blocco nuovo: stesso accordo, stesse persone."""
+    """Una visita gia confermata passa al blocco nuovo: stesso accordo, stesse persone. Lo storico conserva la
+    fattibilita che aveva in quel momento, che puo gia essere `non_fattibile` (mezzo fermo)."""
     if f.visita is None or f.revisione is None:
         raise ValueError("visita del giro senza revisione")
     t, revisione = x.tenant, uuid.uuid4()
     await conn.execute(SUPERA, {"t": t, "i": f.revisione})
     await conn.execute(
         _REVISIONE_VICINA,
-        {"id": revisione, "t": t, "rev": x.revisione, "i": f.revisione,
-         "fatt": "fattibile" if in_orario else "da_verificare"},
-    )  # fmt: skip
+        {"id": revisione, "t": t, "rev": x.revisione, "i": f.revisione, "in_orario": in_orario},
+    )
     await conn.execute(_VISITA_VICINA, {"t": t, "v": f.visita, "rv": revisione})
     await conn.execute(_ASSEGNA_VICINA, {"t": t, "i": f.revisione, "rv": revisione, "b": blocco})
     await storico.registra(

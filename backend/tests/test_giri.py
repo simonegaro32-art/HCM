@@ -358,6 +358,18 @@ def test_il_validatore_rifiuta_un_giro_cambiato_sparito_partito_o_con_altra_squa
     assert "blocco_incoerente" in validatore.codici(senza_vicine, r, ADESSO)
 
 
+def test_il_validatore_rifiuta_una_partenza_nuova_gia_passata_anche_se_il_giro_non_e_partito() -> None:
+    r = base()
+    g = giro(700, [fermata(7, 11)], r.sede)
+    r = con_giri(r, g)
+    o = occorrenza(domicilio=VICINO)
+    s = al(o, r, alle(10, 15))
+    assert s is not None and s.blocchi == (g.id,) and s.partenza < g.partenza
+    c = CambioProposto.da_slot(o, s)
+    assert validatore.codici(c, r, s.partenza) == []
+    assert validatore.codici(c, r, s.partenza + timedelta(minutes=1)) == ["fuori_finestra"]
+
+
 def test_il_validatore_vede_un_impegno_altrui_sul_giro_allungato() -> None:
     c, r, _ = _proposta_nel_giro()
     altrui = slot.con_occupazioni(

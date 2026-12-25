@@ -105,6 +105,13 @@ _RICHIESTA_BLOCCO = text(
 _VISITE_BLOCCO = text(
     "SELECT id FROM visit WHERE tenant_id = :t AND site_id = :s AND id = ANY(:ids) ORDER BY id FOR NO KEY UPDATE"
 ).bindparams(bindparam("ids", type_=_IDS))
+# le risorse dei giri che si ricompongono, nello stesso ordine e modo di `caricamento` (operatori, poi veicoli)
+_OPERATORI_BLOCCO = text(
+    "SELECT id FROM operator WHERE tenant_id = :t AND id = ANY(:ids) ORDER BY id FOR SHARE"
+).bindparams(bindparam("ids", type_=_IDS))
+_VEICOLI_BLOCCO = text(
+    "SELECT id FROM vehicle WHERE tenant_id = :t AND id = ANY(:ids) ORDER BY id FOR SHARE"
+).bindparams(bindparam("ids", type_=_IDS))
 _FATTIBILITA_BLOCCO = text(
     "SELECT visit_id FROM visit_feasibility_current WHERE tenant_id = :t AND visit_id = ANY(:ids) ORDER BY visit_id FOR UPDATE"
 ).bindparams(bindparam("ids", type_=_IDS))
@@ -203,15 +210,22 @@ async def applica(
         return
     t, by = attore.tenant_id, attore.account_id
     visite = [v for _, v in occorrenze if v is not None]
-    if visite:  # visita, poi fattibilita: chi la sta rivalutando finisce prima, e i conflitti nuovi si chiudono qui sotto
-        await conn.execute(_VISITE_BLOCCO, {"t": t, "s": s, "ids": visite})
-        await conn.execute(_FATTIBILITA_BLOCCO, {"t": t, "ids": visite})
     blocchi = {b for u in (await uscite(conn, t, s, visite)).values() for b in u.blocchi}
     lasciati = await caricamento.carica_giri(conn, t, s, ids=list(blocchi)) if blocchi else ()
     rimaste = {
         g.id: [f for f in g.fermate if f.visita is not None and f.visita not in set(visite)] for g in lasciati
     }
     altre = [f.visita for r in rimaste.values() for f in r if f.visita is not None]
+    if altre:  # prima le risorse: chi ferma un mezzo o un operatore le blocca prima delle fattibilita (niente stallo)
+        restano = [g for g in lasciati if rimaste[g.id]]
+        operatori = sorted({o for g in restano for o in g.equipaggio}, key=lambda u: u.int)
+        veicoli = sorted({g.veicolo for g in restano}, key=lambda u: u.int)
+        await conn.execute(_OPERATORI_BLOCCO, {"t": t, "ids": operatori})
+        await conn.execute(_VEICOLI_BLOCCO, {"t": t, "ids": veicoli})
+    if visite:  # visite, poi fattibilita: chi le sta rivalutando finisce prima, e i conflitti nuovi si chiudono qui sotto
+        toccate = [*visite, *altre]
+        await conn.execute(_VISITE_BLOCCO, {"t": t, "s": s, "ids": toccate})
+        await conn.execute(_FATTIBILITA_BLOCCO, {"t": t, "ids": toccate})
     await conn.execute(
         _ANNULLA,
         {
@@ -228,7 +242,6 @@ async def applica(
         vecchie = await percorso.occupazioni_dei_blocchi(conn, t, blocchi)
         nuove: list[occupazioni.NuovaOccupazione] = []
         if altre:
-            await percorso.blocca_visite(conn, t, altre)
             sede = await caricamento.carica_sede(conn, t, s)
             resto = [(g, giri.ricomponi(rimaste[g.id], sede, g.intervallo)) for g in lasciati]
             nuove = await percorso.scrivi_resto(conn, t, s, by, resto)
@@ -298,6 +311,13 @@ async def in_transazione[T](
             return esito
         except account.ErroreAccount:
             raise
+        except (
+            occupazioni.NonConfermabile,
+            occupazioni.RisorsaNonValida,
+            occupazioni.OccupazioneNonAttiva,
+        ) as exc:
+            # il giro rimasto non si e potuto ricomporre (cambiato nel frattempo): nulla e scritto, si ricarica e si riprova
+            raise conferma.ConflittoConcorrente("conflitto_concorrente", bersaglio, {s}, permesso) from exc
         except IntegrityError as exc:
             raise servizio._mappa(exc, s) from exc
         except DBAPIError as exc:
