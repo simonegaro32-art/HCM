@@ -15,9 +15,9 @@ import { testoProblema } from "../veicoli/testi";
 
 type Schermata = { t: "elenco" } | { t: "nuovo" } | { t: "dettaglio"; id: string };
 
-export default function Veicoli({ client, suNegato }: { client: Client; suNegato?: (() => void) | undefined }) {
+export default function Veicoli({ client, suNegato, iniziale }: { client: Client; suNegato?: (() => void) | undefined; /** Scheda da aprire subito. */ iniziale?: string | undefined }) {
   const { tenantId, sede, sessioneScaduta, sedeNonValida } = useSede();
-  const [schermata, setSchermata] = useState<Schermata>({ t: "elenco" });
+  const [schermata, setSchermata] = useState<Schermata>(iniziale ? { t: "dettaglio", id: iniziale } : { t: "elenco" });
   const [negato, setNegato] = useState(false);
   const [aggiornato, setAggiornato] = useState(0);
   const suNegatoRef = useRef(suNegato);

@@ -20,9 +20,9 @@ import Richieste from "../trasferimenti/Richieste";
 
 type Schermata = { t: "elenco" } | { t: "nuovo" } | { t: "dettaglio"; id: string } | { t: "richieste" };
 
-export default function Operatori({ client, suNegato }: { client: Client; suNegato?: (() => void) | undefined }) {
+export default function Operatori({ client, suNegato, iniziale }: { client: Client; suNegato?: (() => void) | undefined; /** Scheda da aprire subito. */ iniziale?: string | undefined }) {
   const { tenantId, sede, sessioneScaduta, sedeNonValida } = useSede();
-  const [schermata, setSchermata] = useState<Schermata>({ t: "elenco" });
+  const [schermata, setSchermata] = useState<Schermata>(iniziale ? { t: "dettaglio", id: iniziale } : { t: "elenco" });
   const [negato, setNegato] = useState(false);
   const [qualifiche, setQualifiche] = useState<Voce[]>([]);
   const [prestazioni, setPrestazioni] = useState<Prestazione[]>([]);

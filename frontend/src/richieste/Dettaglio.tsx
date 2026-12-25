@@ -8,6 +8,7 @@ import { quandoSede } from "../trasferimenti/ora";
 import { controllaDuplicati, inviaPerPianificazione, leggiOccorrenze, leggiRichiesta, modificaRichiesta, type EsitoDuplicati, type Occorrenza, type RichiestaDettaglio, type RigaUscita } from "./api";
 import { CampoR } from "./campi";
 import type { ContestoRichieste } from "./contesto";
+import Presenza from "../hub/Presenza";
 import Serie from "./Serie";
 import type { Azione } from "./serieModello";
 import Trasferisci from "./Trasferisci";
@@ -301,6 +302,7 @@ export default function Dettaglio({ ctx, id, esordio, suTorna, suTrasferita }: {
           </ul>
         </section>
       )}
+      {pannello && attiva && <Presenza luogo={ctx} fuso={fuso} tipo="richiesta" id={r.id} />}
       {pannello?.t === "serie" && attiva && <Serie key={pannello.n} ctx={ctx} riga={pannello.riga} azione={pannello.azione} suInvio={setComando} suFatto={(e, t) => void dopoSerie(e, t)} suChiudi={chiudiPannello} />}
 
       {r.state !== "bozza" && (

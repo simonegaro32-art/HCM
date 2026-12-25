@@ -14,11 +14,11 @@ import Nuova from "../richieste/Nuova";
 import Trasferimenti from "../richieste/Trasferimenti";
 import { testoProblema } from "../richieste/testi";
 
-type Schermata = { t: "elenco" } | { t: "nuova" } | { t: "trasferimenti" } | { t: "dettaglio"; id: string; esordio?: string };
+type Schermata = { t: "elenco" } | { t: "nuova"; bozza?: string } | { t: "trasferimenti" } | { t: "dettaglio"; id: string; esordio?: string };
 
-export default function Richieste({ client, suNegato, richiestaIniziale }: { client: Client; suNegato?: (() => void) | undefined; /** Richiesta da aprire subito (arrivo dai conflitti operativi). */ richiestaIniziale?: string | undefined }) {
+export default function Richieste({ client, suNegato, richiestaIniziale, bozzaIniziale }: { client: Client; suNegato?: (() => void) | undefined; /** Richiesta da aprire subito (arrivo dai conflitti operativi). */ richiestaIniziale?: string | undefined; /** Bozza personale di nuova richiesta da riprendere subito. */ bozzaIniziale?: string | undefined }) {
   const { tenantId, sede, sessioneScaduta, sedeNonValida } = useSede();
-  const [schermata, setSchermata] = useState<Schermata>(richiestaIniziale ? { t: "dettaglio", id: richiestaIniziale } : { t: "elenco" });
+  const [schermata, setSchermata] = useState<Schermata>(richiestaIniziale ? { t: "dettaglio", id: richiestaIniziale } : bozzaIniziale ? { t: "nuova", bozza: bozzaIniziale } : { t: "elenco" });
   const [negato, setNegato] = useState(false);
   /** Esito mostrato sopra l'elenco: la richiesta trasferita da qui non si vede piu. */
   const [avviso, setAvviso] = useState<string | undefined>();
@@ -61,7 +61,7 @@ export default function Richieste({ client, suNegato, richiestaIniziale }: { cli
       {schermata.t === "elenco" && <Messaggio testo={avviso} tipo="ok" />}
       {schermata.t === "elenco" && <Elenco ctx={ctx} suApri={(id) => vai({ t: "dettaglio", id })} suNuova={() => vai({ t: "nuova" })} suTrasferimenti={() => vai({ t: "trasferimenti" })} />}
       {schermata.t === "trasferimenti" && <Trasferimenti ctx={ctx} suTorna={torna} suApri={(id, esordio) => vai(esordio ? { t: "dettaglio", id, esordio } : { t: "dettaglio", id })} />}
-      {schermata.t === "nuova" && <Nuova ctx={ctx} suTorna={torna} suApri={(id, esordio) => vai({ t: "dettaglio", id, esordio })} />}
+      {schermata.t === "nuova" && <Nuova ctx={ctx} bozzaIniziale={schermata.bozza} suTorna={torna} suApri={(id, esordio) => vai({ t: "dettaglio", id, esordio })} />}
       {schermata.t === "dettaglio" && <Dettaglio key={schermata.id} ctx={ctx} id={schermata.id} esordio={schermata.esordio} suTorna={torna} suTrasferita={(nome) => { setAvviso(`Fatto: richiesta trasferita a ${nome}. La pianificherà quella sede dopo averla presa in carico.`); torna(); }} />}
     </section>
   );

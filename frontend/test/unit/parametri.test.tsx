@@ -349,7 +349,7 @@ test("raggiungibile dalla shell: voce «Parametri» nella navigazione della sede
   const m = monta(gestori);
   cleanup();
   const client = m.client;
-  render(<ProviderSede value={m.contesto}><Lavoro client={client} /></ProviderSede>);
+  render(<ProviderSede value={m.contesto}><Lavoro client={client} vai={() => undefined} /></ProviderSede>);
   fireEvent.click(screen.getByRole("button", { name: "Parametri" }));
   expect((await screen.findByRole("heading", { name: "Parametri", level: 2 })).textContent).toBe("Parametri");
   await voce("Margine di viaggio in percentuale");

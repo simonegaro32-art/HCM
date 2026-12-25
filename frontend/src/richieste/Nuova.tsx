@@ -6,7 +6,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { elencoPrestazioni, elencoVoci } from "../cataloghi/api";
 import { Messaggio, Selezione } from "../componenti/moduli";
-import { elencoPazienti, type PazienteRiga } from "../pazienti/api";
+import { elencoPazienti, leggiPaziente, type PazienteRiga } from "../pazienti/api";
 import { oggiSede } from "../veicoli/calendario";
 import { creaGestoreChiave, creaRichiesta } from "./api";
 import { CampoR, ErroreCampo } from "./campi";
@@ -14,10 +14,13 @@ import type { ContestoRichieste } from "./contesto";
 import { bozzaVuota, costruisciCorpo, MAX_RIGHE, rigaVuota, type BozzaRichiesta, type BozzaRiga, type Errori } from "./modello";
 import RigaForm, { type Catalogo } from "./RigaForm";
 import { PRIORITA, TESTO_RETE } from "./testi";
+import { leggiBozza } from "../hub/api";
+import StatoBozza from "../hub/StatoBozza";
+import { useBozza } from "../hub/useBozza";
 
 type Caricamento = "carico" | "ok" | "errore";
 
-export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste; suTorna(): void; suApri(id: string, esordio: string): void }) {
+export default function Nuova({ ctx, bozzaIniziale, suTorna, suApri }: { ctx: ContestoRichieste; /** Bozza personale da riprendere. */ bozzaIniziale?: string | undefined; suTorna(): void; suApri(id: string, esordio: string): void }) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const uid = useId();
   const [b, setB] = useState<BozzaRichiesta>(bozzaVuota);
@@ -25,7 +28,13 @@ export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste
   const [cat, setCat] = useState<Caricamento>("carico");
   const [errCat, setErrCat] = useState<string | undefined>();
   const [pazienti, setPazienti] = useState<PazienteRiga[]>([]);
-  const [scelto, setScelto] = useState<PazienteRiga | null>(null);
+  const [scelto, setScelto] = useState<Pick<PazienteRiga, "id" | "first_name" | "last_name"> | null>(null);
+  const [ripresa, setRipresa] = useState<"carico" | "ok" | "errore">(bozzaIniziale ? "carico" : "ok");
+  const [errRipresa, setErrRipresa] = useState<string | undefined>();
+  const salvataggio = useBozza({ client, tenantId, siteId });
+  const { cambia: salvaDopo, riprendi: riprendiBozza } = salvataggio;
+  /** Contenuto gia salvato sul server (o il modulo vuoto): non si scrive finche non cambia. */
+  const salvato = useRef<BozzaRichiesta | null>(null);
   const [testoRicerca, setTestoRicerca] = useState("");
   const [errPaz, setErrPaz] = useState<string | undefined>();
   const [cercando, setCercando] = useState(false);
@@ -42,6 +51,42 @@ export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste
   const oggi = useMemo(() => oggiSede(Date.now(), fuso), [fuso]);
 
   useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; }; }, []);
+
+  // Si riprende una bozza: modulo com'era e paziente riletto dal server (il nome non sta nella bozza).
+  useEffect(() => {
+    if (!bozzaIniziale) return;
+    const c = new AbortController();
+    const l = { client, tenantId, siteId };
+    void (async () => {
+      const e = await leggiBozza(l, bozzaIniziale, c.signal);
+      if (c.signal.aborted) return;
+      if (e.tipo !== "ok" || !e.dati.new_request) {
+        if (e.tipo !== "ok") fallimentoRef.current(e, "La lettura della bozza");
+        setErrRipresa("Errore: la bozza non è stata letta. Torna indietro e riprova: il modulo qui sotto è vuoto.");
+        return setRipresa("errore");
+      }
+      const n = e.dati.new_request;
+      let paziente = n.paziente;
+      if (paziente) {
+        const p = await leggiPaziente(client, tenantId, siteId, paziente, c.signal);
+        if (c.signal.aborted) return;
+        if (p.tipo === "ok") setScelto(p.dati);
+        else { paziente = ""; setErrRipresa("Attenzione: il paziente della bozza non è più disponibile. Sceglilo di nuovo."); }
+      }
+      const b2 = { ...n, paziente };
+      prossimaRiga.current = Math.max(...b2.righe.map((x) => x.k)) + 1;
+      salvato.current = b2;
+      riprendiBozza(e.dati);
+      setB(b2);
+      setRipresa("ok");
+    })().catch(() => undefined);
+    return () => c.abort();
+  }, [client, tenantId, siteId, bozzaIniziale, riprendiBozza]);
+  useEffect(() => {
+    if (ripresa !== "ok") return;
+    salvato.current ??= b;
+    if (salvato.current !== b) salvaDopo({ new_request: b });
+  }, [b, ripresa, salvaDopo]);
 
   // Catalogo (prestazioni, qualifiche, attrezzature): solo voci attive; una prestazione senza revisione corrente non si sceglie.
   useEffect(() => {
@@ -110,6 +155,7 @@ export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste
       return setErrore(e.tipo === "rete" ? "Attenzione: server non raggiungibile. Non sappiamo se la bozza è stata salvata: riprova con lo stesso pulsante, non si crea un doppione." : fallimento(e, "Il salvataggio della bozza"));
     }
     chiavi.azzera();
+    void salvataggio.elimina(); // la richiesta esiste: la bozza personale non serve piu
     suApri(e.dati.id, "Fatto: bozza salvata. Controlla le righe e poi inviala per la pianificazione.");
   }
 
@@ -118,10 +164,13 @@ export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste
       <h3 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Nuova richiesta</h3>
       <p>La richiesta viene salvata come bozza. La sede è quella attiva. Dalla bozza potrai inviarla alla pianificazione.</p>
       <Messaggio testo={errore} />
+      <Messaggio testo={errRipresa} />
+      {ripresa === "carico" && <p role="status">Caricamento della bozza…</p>}
+      <StatoBozza stato={salvataggio.stato} fuso={fuso} />
       {cat === "carico" && <p role="status">Caricamento del catalogo…</p>}
       <Messaggio testo={errCat} />
 
-      <fieldset className="sezione" disabled={invio}>
+      <fieldset className="sezione" disabled={invio || ripresa === "carico"}>
         <legend>Paziente</legend>
         {scelto ? (
           <p>Paziente scelto: <strong>{scelto.last_name} {scelto.first_name}</strong>{" "}
@@ -155,7 +204,7 @@ export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste
         <ErroreCampo id={`${uid}-paz-errore`} testo={errori["paziente"]} />
       </fieldset>
 
-      <fieldset className="sezione" disabled={invio}>
+      <fieldset className="sezione" disabled={invio || ripresa === "carico"}>
         <legend>Priorità e scadenza</legend>
         <Selezione id={`${uid}-pri`} etichetta="Priorità" valore={b.priorita} suCambio={(v) => setB((x) => ({ ...x, priorita: v === "urgente" ? "urgente" : "ordinaria" }))} opzioni={PRIORITA.map((p) => ({ valore: p.valore, testo: p.testo }))} aiuto="Un'urgenza non sposta mai visite già confermate." />
         <CampoR id={`${uid}-scad`} etichetta="Scadenza" tipo="datetime-local" facoltativo valore={b.scadenza} suCambio={(v) => setB((x) => ({ ...x, scadenza: v }))} errore={errori["scadenza"]} aiuto="Data e ora della sede, nel futuro." />
@@ -165,7 +214,7 @@ export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste
         <>
           {b.righe.map((r, i) => (
             <RigaForm
-              key={r.k} numero={i + 1} riga={r} catalogo={catalogo} errori={errori} oggi={oggi} disabilitato={invio}
+              key={r.k} numero={i + 1} riga={r} catalogo={catalogo} errori={errori} oggi={oggi} disabilitato={invio || ripresa === "carico"}
               suCambio={cambiaRiga} puoTogliere={b.righe.length > 1} suTogli={() => setB((x) => ({ ...x, righe: x.righe.filter((y) => y.k !== r.k) }))}
             />
           ))}
@@ -176,7 +225,7 @@ export default function Nuova({ ctx, suTorna, suApri }: { ctx: ContestoRichieste
         </>
       )}
       <div className="azioni">
-        <button type="submit" className="primaria" disabled={invio || cat !== "ok"}>{invio ? "Salvataggio in corso…" : "Salva la bozza"}</button>
+        <button type="submit" className="primaria" disabled={invio || cat !== "ok" || ripresa === "carico"}>{invio ? "Salvataggio in corso…" : "Salva la bozza"}</button>
         <button type="button" disabled={invio} onClick={suTorna}>Annulla</button>
       </div>
     </form>

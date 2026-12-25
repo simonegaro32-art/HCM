@@ -90,3 +90,27 @@ th.numero, td.numero { text-align: right; font-variant-numeric: tabular-nums; }
 .anteprima { border: 2px solid var(--colore-accento); border-radius: var(--raggio); padding: var(--spazio-4) var(--spazio-6); margin: var(--spazio-4) 0; background: var(--colore-superficie); }
 .anteprima h5, .anteprima h6 { font-size: 1rem; margin: 0 0 var(--spazio-2); }
 .anteprima fieldset .campo input[type="checkbox"] { margin-right: var(--spazio-2); }
+
+/* Hub amministrativo (ondata 7 di M06): pagina iniziale, calendario e tabella delle visite */
+nav.pagine { flex-wrap: wrap; }
+.avvisi { background: var(--colore-superficie); border: var(--bordo); border-radius: var(--raggio); padding: var(--spazio-4) var(--spazio-6); margin: var(--spazio-4) 0; }
+.avvisi-aperti { background: var(--colore-attenzione-sfondo); border: 2px solid var(--colore-attenzione); }
+.quadro { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--spazio-4); margin-bottom: var(--spazio-6); }
+.pannello { background: var(--colore-superficie); border: var(--bordo); border-radius: var(--raggio); padding: var(--spazio-4) var(--spazio-6); overflow-x: auto; }
+.pannello-largo { grid-column: 1 / -1; }
+.avvisi h3, .pannello h3 { font-size: 1.05rem; margin: 0 0 var(--spazio-2); }
+.avvisi ul, .pannello ul { margin: 0 0 var(--spazio-3); padding-left: var(--spazio-4); }
+.pannello table { margin-bottom: 0; }
+.calendario { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(11rem, 1fr); gap: var(--spazio-2); overflow-x: auto; margin-bottom: var(--spazio-6); }
+.calendario-colonna { border: var(--bordo); border-radius: var(--raggio); background: var(--colore-superficie); padding: var(--spazio-2); }
+.calendario-colonna h4 { margin: 0 0 var(--spazio-2); padding-bottom: var(--spazio-1); border-bottom: var(--bordo); font-size: 1rem; }
+.calendario-colonna ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--spazio-2); }
+button.visita { width: 100%; display: grid; gap: var(--spazio-1); text-align: left; padding: var(--spazio-2); font-variant-numeric: var(--font-numeri); overflow-wrap: anywhere; }
+button.visita[aria-pressed="true"] { outline: 3px solid var(--colore-accento); }
+button.visita-problema { background: var(--colore-attenzione-sfondo); color: var(--colore-attenzione); border-color: var(--colore-attenzione); }
+button.visita-annullata { border-style: dashed; color: var(--colore-testo-secondario); }
+.scorrevole { overflow-x: auto; margin-bottom: var(--spazio-4); }
+tr.riga-scelta { background: var(--colore-ok-sfondo); }
+summary { cursor: pointer; min-height: 2.5rem; padding: var(--spazio-2) 0; font-weight: var(--peso-forte); }
+@media (max-width: 60rem) { .quadro { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 48rem) { .calendario { grid-auto-flow: row; } }

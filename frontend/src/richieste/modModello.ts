@@ -45,6 +45,24 @@ export function riporta(bozza: BozzaModifica, vecchio: Cambio, nuovo: Cambio, fu
 /** La squadra e stata toccata (si manda intera). */
 export const squadraToccata = (b: BozzaModifica, base: BozzaModifica) => b.conducente !== base.conducente || Object.entries(b.operatori).some(([k, x]) => base.operatori[k] !== x);
 
+/** Nella bozza personale vanno solo i campi toccati: vuoto = come nella visita. Cosi riprenderla non annulla il lavoro altrui. */
+export const daSalvare = (b: BozzaModifica, base: BozzaModifica): BozzaModifica => ({
+  inizio: b.inizio === base.inizio ? "" : b.inizio,
+  minuti: b.minuti === base.minuti ? "" : b.minuti,
+  veicolo: b.veicolo === base.veicolo ? "" : b.veicolo,
+  operatori: Object.fromEntries(Object.entries(b.operatori).filter(([k, x]) => base.operatori[k] !== x)),
+  conducente: b.conducente === base.conducente ? "" : b.conducente,
+  domicilio: b.domicilio,
+});
+export const daRiprendere = (d: BozzaModifica, base: BozzaModifica): BozzaModifica => ({
+  inizio: d.inizio || base.inizio,
+  minuti: d.minuti || base.minuti,
+  veicolo: d.veicolo || base.veicolo,
+  operatori: Object.fromEntries(Object.entries(base.operatori).map(([k, x]) => [k, d.operatori[k] || x])),
+  conducente: d.conducente && d.conducente in base.operatori ? d.conducente : base.conducente,
+  domicilio: d.domicilio,
+});
+
 export type Errori = Partial<Record<"inizio" | "minuti" | "operatori", string>>;
 export type CorpoPronto = { ok: true; corpo: CorpoAnteprima } | { ok: false; errori: Errori };
 
