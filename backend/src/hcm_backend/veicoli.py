@@ -665,7 +665,39 @@ class ServizioVeicoli:
             if cambia_stato:
                 await self._scrivi_evento(conn, attore, veicolo, "stato_cambiato", stato=stato)
             await self._audit(conn, attore, A_MODIFICA, veicolo, sede)
+            if cambia_stato:
+                await self._rivaluta(
+                    conn,
+                    attore,
+                    sede,
+                    "stato_veicolo",
+                    veicolo,
+                    veicolo,
+                    self.orologio(),
+                    None,
+                    stato == "attivo",
+                )
         return await self._dettaglio(conn, attore, sede, veicolo)
+
+    async def _rivaluta(
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        sede: uuid.UUID,
+        origine: str,
+        riferimento: uuid.UUID,
+        veicolo: uuid.UUID,
+        da: datetime,
+        a: datetime | None,
+        ripristino: bool,
+    ) -> None:
+        """Fattibilita delle visite confermate che usano il mezzo (W-VIS-002, W-VEH-008), nella stessa
+        transazione: nessuna visita si cancella e nessun mezzo si cambia da solo."""
+        from hcm_backend import rivalutazione  # ciclo: rivalutazione usa questo modulo
+
+        await rivalutazione.veicolo_cambiato(
+            conn, attore, sede, origine, riferimento, self.orologio(), veicolo, da, a, ripristino
+        )
 
     async def crea_indisponibilita(
         self,
@@ -705,6 +737,7 @@ class ServizioVeicoli:
         await self._scrivi_evento(conn, attore, veicolo, "indisponibilita_registrata", blocco=nuovo)
         motivo = INIZIO_DA_ADESSO if dati.starts_at is not None and inizio > dati.starts_at else ""
         await self._audit(conn, attore, A_INDISPONIBILITA_CREA, veicolo, sede, motivo)
+        await self._rivaluta(conn, attore, sede, "fermo_veicolo", nuovo, veicolo, inizio, dati.ends_at, False)
         riga = (await conn.execute(_BLOCCO_PER_ID, {"t": attore.tenant_id, "v": veicolo, "i": nuovo})).one()
         return _blocco(riga, adesso)
 
@@ -752,5 +785,6 @@ class ServizioVeicoli:
         azione: AzioneEvento = "indisponibilita_annullata" if annulla else "indisponibilita_terminata"
         await self._scrivi_evento(conn, attore, veicolo, azione, blocco=blocco)
         await self._audit(conn, attore, A_INDISPONIBILITA_TERMINA, veicolo, sede)
+        await self._rivaluta(conn, attore, sede, "fermo_veicolo", blocco, veicolo, da, a, True)
         dopo = (await conn.execute(_BLOCCO_PER_ID, {"t": attore.tenant_id, "v": veicolo, "i": blocco})).one()
         return _blocco(dopo, adesso)

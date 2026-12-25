@@ -4343,7 +4343,7 @@
         "type": "object"
       },
       "Impatto": {
-        "description": "Elemento impattato dalla sospensione (visite da riassegnare: M06). Solo riferimenti opachi.",
+        "description": "Elemento impattato dal cambio di stato (visite non fattibili, W-VIS-001). Solo riferimenti opachi.",
         "properties": {
           "riferimento_id": {
             "format": "uuid",
@@ -6022,6 +6022,351 @@
           "version"
         ],
         "title": "Onboarding",
+        "type": "object"
+      },
+      "OpConflitto": {
+        "properties": {
+          "agreed_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreed Start"
+          },
+          "cause_code": {
+            "enum": [
+              "fuori_turno",
+              "in_pausa",
+              "rientro_oltre_turno",
+              "qualifica_mancante",
+              "veicolo_indisponibile",
+              "sovrapposizione",
+              "ricomposizione_fuori_sede",
+              "professionista_assente",
+              "non_sincronizzati",
+              "rientro_non_in_sede",
+              "cambio_non_approvato",
+              "non_consentito_fuori_sede",
+              "da_approvare",
+              "guida_mancante",
+              "dati_non_disponibili",
+              "fuori_finestra",
+              "blocco_incoerente",
+              "fermo_dopo_conferma",
+              "trasferimento_dopo_conferma",
+              "turno_cambiato",
+              "account_sospeso",
+              "oltre_turno",
+              "scadenza_a_rischio",
+              "scadenza_superata"
+            ],
+            "title": "Cause Code",
+            "type": "string"
+          },
+          "detected_at": {
+            "format": "date-time",
+            "title": "Detected At",
+            "type": "string"
+          },
+          "feasibility_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fattibile",
+                  "non_fattibile",
+                  "da_verificare"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feasibility State"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "occurrences": {
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "operator_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator Id"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "resolution_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rivalutazione",
+                  "conferma",
+                  "annullamento",
+                  "verifica_amministrativa"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Code"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By"
+          },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "aperto",
+              "risolto",
+              "verificato"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "vehicle_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Id"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "visit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Id"
+          }
+        },
+        "required": [
+          "id",
+          "visit_id",
+          "occurrence_id",
+          "request_id",
+          "operator_id",
+          "vehicle_id",
+          "cause_code",
+          "reason_codes",
+          "source_kind",
+          "state",
+          "occurrences",
+          "detected_at",
+          "last_seen_at",
+          "resolved_at",
+          "resolved_by",
+          "resolution_code",
+          "feasibility_state",
+          "agreed_start",
+          "version"
+        ],
+        "title": "OpConflitto",
+        "type": "object"
+      },
+      "OpElencoConflitti": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpConflitto"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "open_count": {
+            "title": "Open Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "open_count",
+          "as_of"
+        ],
+        "title": "OpElencoConflitti",
+        "type": "object"
+      },
+      "OpRimedi": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "conflict_id": {
+            "format": "uuid",
+            "title": "Conflict Id",
+            "type": "string"
+          },
+          "feasibility_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fattibile",
+                  "non_fattibile",
+                  "da_verificare"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feasibility State"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "remedies": {
+            "items": {
+              "$ref": "#/components/schemas/OpRimedio"
+            },
+            "title": "Remedies",
+            "type": "array"
+          }
+        },
+        "required": [
+          "conflict_id",
+          "feasibility_state",
+          "reason_codes",
+          "remedies",
+          "as_of"
+        ],
+        "title": "OpRimedi",
+        "type": "object"
+      },
+      "OpRimedio": {
+        "description": "Anteprima verificata adesso: non salvata e non applicabile (ondata 5).",
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/PianCambio"
+          },
+          "kind": {
+            "enum": [
+              "veicolo",
+              "operatore",
+              "slot"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "change"
+        ],
+        "title": "OpRimedio",
         "type": "object"
       },
       "OperatoreCreato": {
@@ -10446,6 +10791,13 @@
             "title": "Execution State",
             "type": "string"
           },
+          "feasibility_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Feasibility Reasons",
+            "type": "array"
+          },
           "feasibility_state": {
             "enum": [
               "fattibile",
@@ -10464,6 +10816,10 @@
             "format": "uuid",
             "title": "Occurrence Id",
             "type": "string"
+          },
+          "open_conflicts": {
+            "title": "Open Conflicts",
+            "type": "integer"
           },
           "operator_ids": {
             "items": {
@@ -10513,6 +10869,8 @@
           "patient_id",
           "confirmation_state",
           "feasibility_state",
+          "feasibility_reasons",
+          "open_conflicts",
           "execution_state",
           "assignment_execution_state",
           "delivery_state",
@@ -10830,6 +11188,13 @@
             "title": "Execution State",
             "type": "string"
           },
+          "feasibility_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Feasibility Reasons",
+            "type": "array"
+          },
           "feasibility_state": {
             "enum": [
               "fattibile",
@@ -10848,6 +11213,10 @@
             "format": "uuid",
             "title": "Occurrence Id",
             "type": "string"
+          },
+          "open_conflicts": {
+            "title": "Open Conflicts",
+            "type": "integer"
           },
           "operator_ids": {
             "items": {
@@ -10879,6 +11248,8 @@
           "patient_id",
           "confirmation_state",
           "feasibility_state",
+          "feasibility_reasons",
+          "open_conflicts",
           "execution_state",
           "assignment_execution_state",
           "delivery_state",
@@ -27134,6 +27505,533 @@
         "summary": "Pazienti Indirizzi",
         "tags": [
           "pazienti"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts": {
+      "get": {
+        "description": "Conflitti operativi della SEDE CORRENTE, dal piu recente (predefinito: solo quelli aperti).",
+        "operationId": "conflitti_elenco",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "aperto",
+                    "risolto",
+                    "verificato"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "tutti",
+                  "type": "string"
+                }
+              ],
+              "default": "aperto",
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cause",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "fuori_turno",
+                    "in_pausa",
+                    "rientro_oltre_turno",
+                    "qualifica_mancante",
+                    "veicolo_indisponibile",
+                    "sovrapposizione",
+                    "ricomposizione_fuori_sede",
+                    "professionista_assente",
+                    "non_sincronizzati",
+                    "rientro_non_in_sede",
+                    "cambio_non_approvato",
+                    "non_consentito_fuori_sede",
+                    "da_approvare",
+                    "guida_mancante",
+                    "dati_non_disponibili",
+                    "fuori_finestra",
+                    "blocco_incoerente",
+                    "fermo_dopo_conferma",
+                    "trasferimento_dopo_conferma",
+                    "turno_cambiato",
+                    "account_sospeso",
+                    "oltre_turno",
+                    "scadenza_a_rischio",
+                    "scadenza_superata"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cause"
+            }
+          },
+          {
+            "in": "query",
+            "name": "visit_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Visit Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpElencoConflitti"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Conflitti Elenco",
+        "tags": [
+          "pianificazione"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/search-remedies": {
+      "post": {
+        "description": "Fino a tre rimedi verificati adesso, solo in anteprima: nessuna scrittura, la scelta resta a chi\napprova. Nessun rimedio: lista vuota con i motivi.",
+        "operationId": "conflitti_cerca_rimedi",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conflict_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conflict Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpRimedi"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Conflitti Cerca Rimedi",
+        "tags": [
+          "pianificazione"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/verify": {
+      "post": {
+        "description": "Verifica amministrativa (`If-Match` = versione). Visita ancora non fattibile o scadenza: 409\n`conflitto_non_risolto`. Non cambia la visita.",
+        "operationId": "conflitti_verifica",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conflict_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conflict Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpConflitto"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Conflitti Verifica",
+        "tags": [
+          "pianificazione"
         ]
       }
     },

@@ -41,7 +41,18 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, ambito, audit, caricamento, contesto, identita, permessi, sedi, slot
+from hcm_backend import (
+    account,
+    ambito,
+    audit,
+    caricamento,
+    contesto,
+    identita,
+    permessi,
+    rivalutazione,
+    sedi,
+    slot,
+)
 from hcm_backend.realtime import Sessione
 from hcm_backend.validatore import CambioProposto
 
@@ -220,6 +231,27 @@ def cambio_da_slot(dati: caricamento.DatiOccorrenza, s: slot.Slot) -> PianCambio
                 member_role="conducente" if o == s.conducente else "passeggero",
             )
             for p, o in s.assegnati
+        ],
+    )
+
+
+def cambio_da_proposto(dati: caricamento.DatiOccorrenza, c: CambioProposto) -> PianCambio:
+    """L'inverso di `cambio_proposto`: un cambio verificato (un rimedio) nella forma del contratto."""
+    return PianCambio(
+        occurrence_id=c.occorrenza.id,
+        proposed_start=c.inizio,
+        proposed_end=c.inizio + timedelta(seconds=c.occorrenza.durata_s),
+        duration_s=c.occorrenza.durata_s,
+        vehicle_id=c.veicolo,
+        planned_departure=c.partenza,
+        planned_return=c.rientro,
+        assignments=[
+            PianAssegnazione(
+                occurrence_role_slot_id=dati.posti_id[p],
+                operator_id=o,
+                member_role="conducente" if o == c.conducente else "passeggero",
+            )
+            for p, o in c.assegnati
         ],
     )
 
@@ -463,11 +495,14 @@ class ServizioPianificazione:
                 ):
                     raise OccorrenzaNonPianificabile(M_NON_PIANIFICABILE, d.occorrenza.id, {s}, CH_SLOT)
             richiesta = elenco[0].richiesta
-            inizio = min(d.occorrenza.inizio_finestra for d in elenco)
+            # un giorno prima: il blocco (viaggio, margini) comincia fuori dalla finestra, come turni e impegni
+            inizio = min(d.occorrenza.inizio_finestra for d in elenco) - timedelta(days=1)
             fine = max(d.occorrenza.fine_finestra for d in elenco) + timedelta(
                 days=slot.GIORNI_ALTERNATIVI + 1
             )
-            risorse = await caricamento.carica_risorse(conn, t, s, inizio, fine)
+            risorse = await rivalutazione.risorse_proponibili(
+                conn, t, await caricamento.carica_risorse(conn, t, s, inizio, fine), inizio, fine
+            )
             altre = await caricamento.date_altre_occorrenze(conn, t, s, elenco)
             z = risorse.sede.fuso
             contatori = {

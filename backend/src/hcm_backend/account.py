@@ -334,7 +334,7 @@ class MotivoStato(BaseModel):
 
 
 class Impatto(BaseModel):
-    """Elemento impattato dalla sospensione (visite da riassegnare: M06). Solo riferimenti opachi."""
+    """Elemento impattato dal cambio di stato (visite non fattibili, W-VIS-001). Solo riferimenti opachi."""
 
     tipo: str = Field(max_length=40)
     riferimento_id: uuid.UUID
@@ -398,7 +398,8 @@ class EsitoStato(BaseModel):
 
 
 class AnalisiImpattiSospensione(Protocol):
-    """Aggancio per le visite impattate (M06). Eseguita nella stessa transazione dello stato."""
+    """Aggancio per le visite impattate (`rivalutazione.ImpattiSospensione`). Eseguita nella stessa
+    transazione dello stato, dopo la sua scrittura, per sospensione, disattivazione e riattivazione."""
 
     async def analizza(
         self, conn: AsyncConnection, tenant_id: uuid.UUID, account_id: uuid.UUID
@@ -406,7 +407,7 @@ class AnalisiImpattiSospensione(Protocol):
 
 
 class NessunaVisita:
-    """Predefinita finche le visite non esistono (M06): nessun impatto."""
+    """Predefinita senza pianificazione (prove isolate): nessun impatto."""
 
     async def analizza(
         self, conn: AsyncConnection, tenant_id: uuid.UUID, account_id: uuid.UUID
@@ -1125,7 +1126,7 @@ class ServizioAccount:
             nota = motivo.reason_note if motivo else None
             await self._evento(conn, attore, b.id, b.stato, nuovo, codice, nota, adesso)
             impatti: list[Impatto] = []
-            if riduce:
+            if riduce or azione is Azione.RIATTIVA:  # riattivare puo rendere di nuovo fattibili le visite
                 try:
                     impatti = list(await self.impatti.analizza(conn, attore.tenant_id, b.id))
                 except Exception as exc:  # annulla tutta la transazione: nulla cambia, nulla si cancella

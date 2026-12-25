@@ -60,7 +60,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, idoneita, permessi, sedi
+from hcm_backend import account, audit, contesto, identita, idoneita, permessi, rivalutazione, sedi
 from hcm_backend.operatori import CH_OPERATORI
 from hcm_backend.realtime import Sessione
 
@@ -704,6 +704,9 @@ class ServizioTrasferimenti:
         await self._evento(
             conn, attore, "trasferimento_assegnato", nuova, int(riga_ass[11]), sede, destinazione
         )
+        await rivalutazione.trasferimento_cambiato(
+            conn, attore, sede, (sede, destinazione), nuova, adesso, operatore, inizio, dati.ends_at
+        )
         return _assegnazione(riga_ass, adesso), await self._account(conn, attore, operatore)
 
     async def termina(
@@ -748,6 +751,18 @@ class ServizioTrasferimenti:
             int(dopo[11]),
             letta[2],
             letta[3],
+        )
+        await rivalutazione.trasferimento_cambiato(
+            conn,
+            attore,
+            sede,
+            (letta[2], letta[3]),
+            assegnazione,
+            adesso,
+            operatore,
+            riga[4],
+            riga[5],
+            letta[2],
         )
         return _assegnazione(dopo, adesso), await self._account(conn, attore, operatore)
 
@@ -930,6 +945,9 @@ class ServizioTrasferimenti:
         )
         await self._evento(
             conn, attore, "trasferimento_assegnato", nuova, int(riga_ass[11]), riga[1], riga[2]
+        )
+        await rivalutazione.trasferimento_cambiato(
+            conn, attore, sede, (riga[1], riga[2]), nuova, adesso, operatore, inizio, riga[6]
         )
         esito = EsitoAccettazione(
             request=_richiesta(dopo, adesso), assignment=_assegnazione(riga_ass, adesso)
