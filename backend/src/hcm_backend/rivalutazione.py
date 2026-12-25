@@ -240,6 +240,21 @@ async def sedi_effettive(
     return {op: intervalli_effettivi(p, trasferimenti[op], (da, a), sede) for op, p in principali.items()}
 
 
+async def motivi_operatore(
+    conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, cambio: CambioProposto
+) -> dict[uuid.UUID, frozenset[str]]:
+    """Motivi che dipendono dagli operatori di un cambio PROPOSTO e che il validatore non conosce (account sospeso,
+    trasferimento, sforamento): gli stessi della fattibilita corrente."""
+    ids = [o for _, o in cambio.assegnati]
+    da, a = cambio.partenza, cambio.rientro
+    sospesi = await sospesi_fra(conn, tenant, ids)
+    effettivi = await sedi_effettive(conn, tenant, sede, ids, da, a)
+    sforati: dict[uuid.UUID, list[Intervallo]] = defaultdict(list)
+    for op, prevista, reale in await conn.execute(_SFORAMENTI, {"t": tenant, "ids": ids, "da": da, "a": a}):
+        sforati[op].append((prevista, reale))
+    return _motivi_operatore(cambio, effettivi, sforati, sospesi)
+
+
 async def risorse_proponibili(
     conn: AsyncConnection,
     tenant: uuid.UUID,

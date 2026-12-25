@@ -9,11 +9,11 @@ work_key: M06-ondata-4   # W-VIS-001 -> W-VIS-002 -> W-LIF-003 -> W-LIF-004 -> W
 milestone: M06
 baseline_commit: afbb16a        # main dopo PR #149
 branch: claude/project-thread-d46dz5
-pr: "#147 (piano), #148 (0049), #149 (conflitti, rimedi, verifica) UNITE; PR3 (riesame, scadenze, hub UI-VIS-11, questo HANDOFF) da unire con ci-ok verde"
+pr: "#147 (piano), #148 (0049), #149 (conflitti, rimedi, verifica) UNITE; #150 (riesame, scadenze, hub UI-VIS-11) UNITE"
 requirements: [REQ-VIS-001, REQ-VIS-002, REQ-LIF-003, REQ-LIF-004, REQ-LIF-005]
 acceptance: [CA-VIS-001-01, CA-VIS-002-01, CA-LIF-003-01, CA-LIF-004-01, CA-LIF-005-01]
 implementation_state: IMPLEMENTED
-verification_state: IN_REVIEW       # ci-ok verde della PR #149; PR3 in attesa di ci-ok
+verification_state: PASS            # ci-ok verde della PR #150
 changed_files: [backend/src/hcm_backend/riesame_job.py, backend/src/hcm_backend/jobs.py, backend/src/hcm_backend/pianificazione.py, backend/src/hcm_backend/richieste.py, backend/src/hcm_backend/conflitti_operativi.py, backend/src/hcm_backend/rivalutazione.py, backend/tests/, frontend/src/conflitti/, frontend/src/pagine/Conflitti.tsx, frontend/src/richieste/, docs/DECISIONI.md, docs/m06/]
 last_verified_commit: 4ca2fb0       # ci-ok verde della PR #149
 checks:
@@ -30,7 +30,7 @@ uso:
   run_ci: non misurate
   limite_raggiunto: no
   token: non misurati
-next_action: "Unire la PR3 dell'ondata 4 con ci-ok verde se ancora aperta. Poi ondata 5 di M06 in un THREAD NUOVO: W-HUB-009, W-HUB-003, W-REQ-009, W-HUB-005, W-HUB-030 (modifiche assistite delle visite, qui si applicano anche i rimedi dell'ondata 4). Preparare prima il piano tecnico nella DoR con domain-architect. Leggere HANDOFF, DECISIONI (DEC-94…104), docs/m06/README.md e la DoR §4.2 e §8."
+next_action: "Ondata 5 di M06 IN CORSO sul branch claude/project-thread-c1iis1 (piano: DoR M06 §9, DEC-105): W-HUB-009, W-HUB-003, W-REQ-009, W-HUB-005, W-HUB-030 (modifiche assistite delle visite, qui si applicano anche i rimedi dell'ondata 4). PR1 = migrazione 0050 e server; PR2 = hub, rimedi applicabili, record. Leggere HANDOFF, DECISIONI (DEC-94…104), docs/m06/README.md e la DoR §4.2 e §8."
 ```
 
 ## Stato M01

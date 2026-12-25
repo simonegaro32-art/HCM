@@ -59,6 +59,7 @@ class VisRiga(BaseModel):
     feasibility_state: Fattibilita
     feasibility_reasons: list[str]
     open_conflicts: int
+    address_changed: bool
     execution_state: Stato
     assignment_execution_state: Stato
     delivery_state: Stato
@@ -111,6 +112,8 @@ class VisRevisione(BaseModel):
     schedule_revision_id: uuid.UUID
     revision_no: int
     state: Literal["corrente", "superata"]
+    cause: Literal["conferma", "modifica"]
+    reason_code: str | None
 
 
 class VisDettaglio(VisRiga):
@@ -146,7 +149,11 @@ _BASE = (
     "g.agreed_start, g.duration_s, v.version, COALESCE((SELECT array_agg(a.operator_id ORDER BY a.operator_id) "
     "FROM visit_role_assignment a WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id), "
     "'{}'), COALESCE(f.reason_codes, ARRAY['non_valutata']), (SELECT count(*) FROM operational_conflict k "
-    "WHERE k.tenant_id = v.tenant_id AND k.visit_id = v.id AND k.state = 'aperto') "
+    "WHERE k.tenant_id = v.tenant_id AND k.visit_id = v.id AND k.state = 'aperto'), "
+    # il domicilio dell'anagrafica e cambiato dopo l'accordo di una visita futura (W-HUB-030): solo una segnalazione
+    "g.agreed_start > :ora AND EXISTS (SELECT 1 FROM visit_address_snapshot n JOIN patient_address pa "
+    "ON pa.tenant_id = n.tenant_id AND pa.patient_id = q.patient_id AND pa.superseded_at IS NULL "
+    "WHERE n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id AND n.source_address_id IS DISTINCT FROM pa.id) "
     "FROM visit v "
     "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
@@ -187,7 +194,7 @@ _ASSEGNAZIONI = text(
     "WHERE v.tenant_id = :t AND v.id = :i ORDER BY a.occurrence_role_slot_id"
 )
 _REVISIONI = text(
-    "SELECT r.schedule_revision_id, s.revision_no, r.state FROM visit_schedule_revision r "
+    "SELECT r.schedule_revision_id, s.revision_no, r.state, s.cause, s.reason_code FROM visit_schedule_revision r "
     "JOIN schedule_revision s ON s.tenant_id = r.tenant_id AND s.id = r.schedule_revision_id "
     "WHERE r.tenant_id = :t AND r.visit_id = :i ORDER BY s.revision_no"
 )
@@ -209,6 +216,7 @@ def _riga(r: Any) -> VisRiga:
         feasibility_state=r[5],
         feasibility_reasons=list(r[10]),
         open_conflicts=r[11],
+        address_changed=r[12],
         execution_state=NON_APPLICABILE,
         assignment_execution_state=NON_APPLICABILE,
         delivery_state=NON_APPLICABILE,
@@ -261,7 +269,16 @@ class ServizioVisite:
             limite = max(1, min(limite, LIMITE_PAGINA))
             righe = (
                 await conn.execute(
-                    _ELENCO, {"t": t, "s": s, "da": inizio, "a": fine, "cursore": cursore, "lim": limite + 1}
+                    _ELENCO,
+                    {
+                        "t": t,
+                        "s": s,
+                        "da": inizio,
+                        "a": fine,
+                        "cursore": cursore,
+                        "lim": limite + 1,
+                        "ora": adesso,
+                    },
                 )
             ).all()
             pagina = righe[:limite]
@@ -276,7 +293,9 @@ class ServizioVisite:
         async with self.scrittura(sede.sessione, A_DETTAGLIO) as conn:
             attore = await sedi.verifica_in(conn, sede, self.orologio())
             self._consentito(attore, s)
-            r = (await conn.execute(_PER_ID, {"t": t, "s": s, "i": visita})).one_or_none()
+            r = (
+                await conn.execute(_PER_ID, {"t": t, "s": s, "i": visita, "ora": self.orologio()})
+            ).one_or_none()
             if r is None:  # altra sede, altra azienda o inesistente: la stessa risposta
                 raise account.NonTrovato(M_NON_TROVATA, None, {s}, CH_CALENDARIO)
             d = (await conn.execute(_DETTAGLIO, {"t": t, "i": visita})).one()
@@ -299,7 +318,10 @@ class ServizioVisite:
                     for x in ass
                 ],
                 revisions=[
-                    VisRevisione(schedule_revision_id=x[0], revision_no=x[1], state=x[2]) for x in rev
+                    VisRevisione(
+                        schedule_revision_id=x[0], revision_no=x[1], state=x[2], cause=x[3], reason_code=x[4]
+                    )
+                    for x in rev
                 ],
                 address=indirizzo,
             )
@@ -317,7 +339,9 @@ class ServizioVisite:
             sede_v = (await conn.execute(_SEDE_VISITA, {"t": t, "i": visita})).scalar_one_or_none()
             if op is None or sede_v is None or not permessi.consentito(attore, CH_AGENDA, sede_v):
                 raise account.NonTrovato(M_NON_TROVATA, None, None, CH_AGENDA)
-            r = (await conn.execute(_PER_ID_MIA, {"t": t, "i": visita, "op": op[0]})).one_or_none()
+            r = (
+                await conn.execute(_PER_ID_MIA, {"t": t, "i": visita, "op": op[0], "ora": self.orologio()})
+            ).one_or_none()
             if r is None:
                 raise account.NonTrovato(M_NON_TROVATA, None, {sede_v}, CH_AGENDA)
             d = (await conn.execute(_DETTAGLIO, {"t": t, "i": visita})).one()

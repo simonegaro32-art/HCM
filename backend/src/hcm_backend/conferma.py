@@ -46,6 +46,7 @@ import hashlib
 import json
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -64,14 +65,15 @@ from hcm_backend import (
     identita,
     occupazioni,
     osservabilita,
+    percorso,
     permessi,
     pianificazione,
     richieste,
     rivalutazione,
     sedi,
+    slot,
     storico,
     validatore,
-    viaggi,
 )
 
 CH_CONFERMA = "operativo.piano.confermare"  # PER-024 (D `A*`, A `C`, O `-`)
@@ -222,7 +224,7 @@ _STATO_PROPOSTA = text(
     f"SELECT {pianificazione._STATO} FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i"
 )
 _PROPOSTA = text(
-    "SELECT id, digest, state, expires_at FROM planning_proposal WHERE tenant_id = :t AND site_id = :s AND id = :i "
+    "SELECT id, digest, state, expires_at, kind FROM planning_proposal WHERE tenant_id = :t AND site_id = :s AND id = :i "
     "FOR UPDATE"
 )
 _CAMBI = text(
@@ -254,14 +256,6 @@ _REVISIONE = text(
     "INSERT INTO schedule_revision (tenant_id, site_id, cause, source_proposal_id, approved_by) "
     "VALUES (:t, :s, 'conferma', :p, :by) RETURNING id, revision_no"
 )
-_BLOCCO = text(
-    "INSERT INTO route_block (id, tenant_id, site_id, schedule_revision_id, vehicle_id, planned_departure, "
-    "planned_return, start_anchor_kind, end_anchor_kind) VALUES (:id, :t, :s, :rev, :v, :pd, :pr, 'sede', 'sede')"
-)
-_MEMBRO = text(
-    "INSERT INTO route_block_member (tenant_id, site_id, route_block_id, operator_id, member_role) "
-    "VALUES (:t, :s, :b, :o, :r)"
-)
 _VISITA = text(
     "INSERT INTO visit (id, tenant_id, site_id, occurrence_id, current_agreement_id, current_schedule_revision_id) "
     "VALUES (:id, :t, :s, :o, :ag, :rv)"
@@ -286,19 +280,6 @@ _REV_VISITA = text(
     "INSERT INTO visit_schedule_revision (id, tenant_id, site_id, visit_id, schedule_revision_id, "
     "agreement_revision_id, state, feasibility_at_commit) VALUES (:id, :t, :s, :v, :rev, :ag, 'corrente', 'fattibile')"
 )
-_FERMATA = text(
-    "INSERT INTO route_stop (id, tenant_id, site_id, route_block_id, stop_order, kind, visit_schedule_revision_id, "
-    "planned_arrival, planned_start, planned_departure) VALUES (:id, :t, :s, :b, :n, :k, :vr, :ar, :st, :dp)"
-)
-_TRATTA = text(
-    "INSERT INTO route_leg (tenant_id, site_id, route_block_id, from_stop_id, to_stop_id, planned_departure, "
-    "planned_arrival, nominal_travel_s, buffer_s, travel_source) "
-    "VALUES (:t, :s, :b, :da, :a, :pd, :pa, :nom, :buf, 'matrice_finta')"
-)
-_ASSEGNA = text(
-    "INSERT INTO visit_role_assignment (tenant_id, site_id, visit_id, visit_schedule_revision_id, occurrence_id, "
-    "occurrence_role_slot_id, operator_id, route_block_id) VALUES (:t, :s, :v, :vr, :o, :slot, :op, :b)"
-)
 _PROPOSTA_CONFERMATA = text(
     "UPDATE planning_proposal SET state = 'confermata' WHERE tenant_id = :t AND site_id = :s AND id = :i"
 )
@@ -321,9 +302,17 @@ _OUTBOX = text(
 )
 
 
-def impronta_corpo(sede: uuid.UUID, proposta: uuid.UUID, digest: str, dati: ConfRichiesta) -> str:
-    """SHA-256 canonico di sede, proposta, digest atteso, selezione e verifiche (ordinate)."""
-    corpo = {
+# Controllo in piu per una proposta `manuale` (W-HUB-009, `modifiche.py`), sotto gli stessi lock e dopo il validatore.
+ControlloManuale = Callable[[AsyncConnection, validatore.CambioProposto, slot.Risorse, bool], Awaitable[None]]
+
+
+def impronta_corpo(
+    sede: uuid.UUID, proposta: uuid.UUID, digest: str, dati: ConfRichiesta, approvazione: bool | None = None
+) -> str:
+    """SHA-256 canonico di sede, proposta, digest atteso, selezione e verifiche (ordinate). `approvazione` = cambio di
+    mezzo approvato, solo per una proposta manuale."""
+    corpo: dict[str, Any] = {} if approvazione is None else {"mezzo": approvazione}
+    corpo |= {
         "s": str(sede),
         "p": str(proposta),
         "d": digest,
@@ -381,15 +370,20 @@ class ServizioConferma:
         chiave: uuid.UUID,
         dati: ConfRichiesta,
         verifica: pianificazione.Verifica | None = None,
+        controllo: ControlloManuale | None = None,
+        approvazione: bool | None = None,
     ) -> tuple[ConfEsito, bool]:
-        """Restituisce (esito, replica)."""
+        """Restituisce (esito, replica). `controllo` SOLO per le proposte manuali: ogni tipo ha la sua rotta e una
+        proposta dell'altro tipo e un 404 (nessuna conferma manuale senza i suoi controlli)."""
         s = sede.site_id
         verifiche = self._forma(s, dati)
-        h = impronta_corpo(s, proposta, digest, dati)
+        h = impronta_corpo(s, proposta, digest, dati, approvazione)
 
         async def tentativo() -> tuple[ConfEsito, bool]:
             try:
-                return await self._transazione(sede, proposta, digest, chiave, dati, verifiche, h, verifica)
+                return await self._transazione(
+                    sede, proposta, digest, chiave, dati, verifiche, h, verifica, controllo
+                )
             except account.ErroreAccount:
                 raise
             except IntegrityError as exc:
@@ -435,6 +429,7 @@ class ServizioConferma:
         verifiche: dict[uuid.UUID, ConfVerifica],
         h: str,
         verifica: pianificazione.Verifica | None = None,
+        controllo: ControlloManuale | None = None,
     ) -> tuple[ConfEsito, bool]:
         t, s = sede.sessione.tenant_id, sede.site_id
         sessione = sede.sessione
@@ -456,7 +451,9 @@ class ServizioConferma:
                 ):
                     raise VerificaPazienteFuoriFinestra(s)
             riga = (await conn.execute(_PROPOSTA, {"t": t, "s": s, "i": proposta})).one_or_none()
-            if riga is None:  # altra sede, altra azienda o inesistente: la stessa risposta
+            if riga is None or (riga[4] == "manuale") != (
+                controllo is not None
+            ):  # altra sede, altra azienda, altro tipo
                 raise account.NonTrovato(M_PROPOSTA, None, {s}, CH_CONFERMA)
             replica = await self._replica(conn, attore, s, chiave, h)  # due invii con la stessa chiave: qui
             if replica is not None:
@@ -540,6 +537,11 @@ class ServizioConferma:
             )
             if violazioni:
                 raise PropostaNonValida(violazioni, {s}, revalidated)
+            if controllo is not None:
+                for o in ordinati:
+                    await controllo(
+                        conn, pianificazione.cambio_proposto(occ[o], pcambi[o]), risorse, revalidated
+                    )
             # --- scritture ---------------------------------------------------------------------------
             by = attore.account_id
             rev, numero = (await conn.execute(_REVISIONE, {"t": t, "s": s, "p": proposta, "by": by})).one()
@@ -551,22 +553,7 @@ class ServizioConferma:
             for o in ordinati:
                 c, d = pcambi[o], occ[o]
                 visita, accordo, snap, ver, rv_id, blocco = (uuid.uuid4() for _ in range(6))
-                await conn.execute(
-                    _BLOCCO,
-                    {
-                        "id": blocco,
-                        "t": t,
-                        "s": s,
-                        "rev": rev,
-                        "v": c.vehicle_id,
-                        "pd": c.planned_departure,
-                        "pr": c.planned_return,
-                    },
-                )
-                for a in sorted(c.assignments, key=lambda a: str(a.operator_id)):
-                    await conn.execute(
-                        _MEMBRO, {"t": t, "s": s, "b": blocco, "o": a.operator_id, "r": a.member_role}
-                    )
+                await percorso.scrivi_blocco(conn, t, s, rev, blocco, c)
                 await conn.execute(
                     _VISITA, {"id": visita, "t": t, "s": s, "o": o, "ag": accordo, "rv": rv_id}
                 )
@@ -596,76 +583,10 @@ class ServizioConferma:
                 await conn.execute(
                     _REV_VISITA, {"id": rv_id, "t": t, "s": s, "v": visita, "rev": rev, "ag": accordo}
                 )
-                f1, f2, f3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-                for fid, n, k, vr, arr, st, dp in (
-                    (f1, 1, "sede", None, c.planned_departure, None, None),
-                    (f2, 2, "visita", rv_id, c.proposed_start, c.proposed_start, c.proposed_end),
-                    (f3, 3, "sede", None, c.planned_return, None, None),
-                ):
-                    await conn.execute(
-                        _FERMATA,
-                        {
-                            "id": fid,
-                            "t": t,
-                            "s": s,
-                            "b": blocco,
-                            "n": n,
-                            "k": k,
-                            "vr": vr,
-                            "ar": arr,
-                            "st": st,
-                            "dp": dp,
-                        },
-                    )
-                sede_dati = risorse.sede
-                andata = viaggi.minuti(
-                    sede_dati.coordinate, d.occorrenza.domicilio, c.proposed_start, sede_dati.fuso
+                await percorso.scrivi_fermate(
+                    conn, t, s, blocco, rv_id, visita, c, risorse.sede, d.occorrenza.domicilio
                 )
-                ritorno = viaggi.minuti(
-                    d.occorrenza.domicilio, sede_dati.coordinate, c.proposed_end, sede_dati.fuso
-                )
-                for f_da, f_a, pd, pa, nom, buf in (
-                    (f1, f2, c.planned_departure, c.proposed_start, andata, sede_dati.margine.minuti(andata)),
-                    (f2, f3, c.proposed_end, c.planned_return, ritorno, sede_dati.margine.minuti(ritorno)),
-                ):
-                    await conn.execute(
-                        _TRATTA,
-                        {
-                            "t": t,
-                            "s": s,
-                            "b": blocco,
-                            "da": f_da,
-                            "a": f_a,
-                            "pd": pd,
-                            "pa": pa,
-                            "nom": nom * 60,
-                            "buf": buf * 60,
-                        },
-                    )
-                for a in c.assignments:
-                    await conn.execute(
-                        _ASSEGNA,
-                        {
-                            "t": t,
-                            "s": s,
-                            "v": visita,
-                            "vr": rv_id,
-                            "o": o,
-                            "slot": a.occurrence_role_slot_id,
-                            "op": a.operator_id,
-                            "b": blocco,
-                        },
-                    )
-                nuove = [
-                    occupazioni.NuovaOccupazione(
-                        "operatore", a.operator_id, s, c.planned_departure, c.planned_return, blocco, rev
-                    )
-                    for a in c.assignments
-                ] + [
-                    occupazioni.NuovaOccupazione(
-                        "veicolo", c.vehicle_id, s, c.planned_departure, c.planned_return, blocco, rev
-                    )
-                ]
+                nuove = percorso.occupazioni_nuove(s, rev, blocco, c)
                 try:
                     await occupazioni.conferma(conn, t, by, nuove)
                 except occupazioni.NonConfermabile as exc:

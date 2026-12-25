@@ -25,6 +25,8 @@ TABELLE_IN_ORDINE = (
     "visit_feasibility_current",
     "planning_review_request",
     "proposal_acceptance",
+    "proposal_change_assignment",
+    "proposal_change",  # da 0050 cita visita e revisione
     "operator_commitment",
     "vehicle_commitment",
     "visit_role_assignment",
@@ -39,8 +41,6 @@ TABELLE_IN_ORDINE = (
     "visit_address_snapshot",
     "schedule_revision",
     "proposal_scope",
-    "proposal_change_assignment",
-    "proposal_change",
     "planning_proposal",
     "optimization_run",
     "planning_scope_revision",

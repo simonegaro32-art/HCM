@@ -59,6 +59,7 @@ from hcm_backend import (
     jobs,
     marchio,
     metriche,
+    modifiche,
     onboarding,
     operatori,
     osservabilita,
@@ -2628,6 +2629,57 @@ def create_app(
         digest = conferma.digest_da_if_match(if_match)
         esito, replica = await conferma_o_503().conferma(
             sede, proposal_id, digest, chiave, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        if replica:
+            response.headers["Idempotent-Replayed"] = "true"
+        return esito
+
+    # --- Modifica assistita di UNA visita e assegnazione manuale (W-HUB-009, W-HUB-003, W-REQ-009, W-HUB-030;
+    # PER-023, PER-024; DEC-105). Nessuna rotta accetta piu visite insieme (W-HUB-005). ---
+
+    def modifiche_o_503() -> modifiche.ServizioModifiche:
+        return modifiche.ServizioModifiche(conferma_o_503())
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/manual-previews",
+        response_model=modifiche.ManAnteprima,
+        tags=["pianificazione"],
+        operation_id="pianificazione_anteprima_manuale",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def pianificazione_anteprima_manuale(
+        dati: modifiche.ManAnteprimaIn, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> modifiche.ManAnteprima:
+        """Anteprima di una modifica: effetti, violazioni, risorse compatibili e fino a tre alternative.
+        Non applica nulla. `id` ed ETag (digest) solo se si puo confermare."""
+        p = await modifiche_o_503().anteprima(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        if p.digest is not None:
+            response.headers["ETag"] = f'"{p.digest}"'
+        return p
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/manual-previews/{preview_id}/confirm",
+        response_model=modifiche.ManEsito,
+        tags=["pianificazione"],
+        operation_id="pianificazione_anteprima_manuale_conferma",
+        responses=ERRORI_PIANIFICAZIONE,
+    )
+    async def pianificazione_anteprima_manuale_conferma(
+        preview_id: uuid.UUID,
+        dati: modifiche.ManConferma,
+        response: Response,
+        idempotency_key: str | None = Header(default=None),
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> modifiche.ManEsito:
+        """Conferma ATOMICA dopo la rivalidazione sotto lock: risorse vecchie liberate e nuove occupate
+        insieme. Nessuna violazione si puo forzare (409 `proposta_non_valida`)."""
+        chiave = richieste.chiave_idempotenza(idempotency_key)
+        digest = conferma.digest_da_if_match(if_match)
+        esito, replica = await modifiche_o_503().conferma(
+            sede, preview_id, digest, chiave, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
         )
         if replica:
             response.headers["Idempotent-Replayed"] = "true"

@@ -2194,6 +2194,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/manual-previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pianificazione Anteprima Manuale
+         * @description Anteprima di una modifica: effetti, violazioni, risorse compatibili e fino a tre alternative.
+         *     Non applica nulla. `id` ed ETag (digest) solo se si puo confermare.
+         */
+        post: operations["pianificazione_anteprima_manuale"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/manual-previews/{preview_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pianificazione Anteprima Manuale Conferma
+         * @description Conferma ATOMICA dopo la rivalidazione sotto lock: risorse vecchie liberate e nuove occupate
+         *     insieme. Nessuna violazione si puo forzare (409 `proposta_non_valida`).
+         */
+        post: operations["pianificazione_anteprima_manuale_conferma"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals": {
         parameters: {
             query?: never;
@@ -4889,6 +4931,182 @@ export interface components {
              */
             vehicle_id: string;
         };
+        /** ManAlternativa */
+        ManAlternativa: {
+            change: components["schemas"]["PianCambio"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "veicolo" | "operatore" | "slot";
+        };
+        /**
+         * ManAnteprima
+         * @description `id`, `digest` ed `expires_at` solo se l'anteprima si puo confermare. `proposed` nullo: orario fuori dalla
+         *     disponibilita o coordinate mancanti, quindi nessuna uscita calcolabile (mai un viaggio a zero).
+         */
+        ManAnteprima: {
+            /** Alternatives */
+            alternatives: components["schemas"]["ManAlternativa"][];
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Changed Fields */
+            changed_fields: ("start" | "duration" | "vehicle" | "operators" | "address" | "travel")[];
+            /** Compatible Operators */
+            compatible_operators: components["schemas"]["ManCompatibili"][];
+            /** Compatible Vehicle Ids */
+            compatible_vehicle_ids: string[];
+            current: components["schemas"]["PianCambio"] | null;
+            /** Digest */
+            digest: string | null;
+            /** Driver Ids */
+            driver_ids: string[];
+            /** Expires At */
+            expires_at: string | null;
+            /** Feasible */
+            feasible: boolean;
+            /** Id */
+            id: string | null;
+            /** Missing Equipment */
+            missing_equipment: string[];
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /** Patient Verification Required */
+            patient_verification_required: boolean;
+            proposed: components["schemas"]["PianCambio"] | null;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Vehicle Changes */
+            vehicle_changes: components["schemas"]["ManCambioMezzo"][];
+            /** Violations */
+            violations: string[];
+            /** Visit Id */
+            visit_id: string | null;
+            /**
+             * Window End
+             * Format: date-time
+             */
+            window_end: string;
+            /**
+             * Window Start
+             * Format: date-time
+             */
+            window_start: string;
+        };
+        /**
+         * ManAnteprimaIn
+         * @description UNA visita confermata (solo i campi da cambiare) oppure UNA occorrenza da pianificare (assegnazione completa).
+         *     Nessun elenco di visite: la modifica massiva non esiste (CA-HUB-005-01).
+         */
+        ManAnteprimaIn: {
+            /** Assignments */
+            assignments?: components["schemas"]["PianAssegnazione"][] | null;
+            /** Duration S */
+            duration_s?: number | null;
+            /** Occurrence Id */
+            occurrence_id?: string | null;
+            /** Start */
+            start?: string | null;
+            /**
+             * Use Current Address
+             * @default false
+             */
+            use_current_address: boolean;
+            /** Vehicle Id */
+            vehicle_id?: string | null;
+            /** Visit Id */
+            visit_id?: string | null;
+        };
+        /**
+         * ManCambioMezzo
+         * @description L'operatore usa un altro mezzo in un'altra uscita dello stesso turno: il cambio avviene in sede.
+         */
+        ManCambioMezzo: {
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /**
+             * Other Departure
+             * Format: date-time
+             */
+            other_departure: string;
+            /**
+             * Other Return
+             * Format: date-time
+             */
+            other_return: string;
+            /**
+             * Other Vehicle Id
+             * Format: uuid
+             */
+            other_vehicle_id: string;
+        };
+        /**
+         * ManCompatibili
+         * @description Chi puo occupare il posto e quale mezzo e libero per l'uscita proposta (UI-VIS-03).
+         */
+        ManCompatibili: {
+            /**
+             * Occurrence Role Slot Id
+             * Format: uuid
+             */
+            occurrence_role_slot_id: string;
+            /** Operator Ids */
+            operator_ids: string[];
+        };
+        /**
+         * ManConferma
+         * @description `reason_code` obbligatorio per una visita, assente per un'occorrenza. `patient_verification` obbligatoria se
+         *     cambia l'accordo (o per un'occorrenza), altrimenti assente.
+         */
+        ManConferma: {
+            /**
+             * Approve Vehicle Change
+             * @default false
+             */
+            approve_vehicle_change: boolean;
+            patient_verification?: components["schemas"]["ConfVerifica"] | null;
+            /** Reason Code */
+            reason_code?: ("richiesta_paziente" | "indisponibilita_risorsa" | "esigenza_operativa" | "correzione_dati" | "altro") | null;
+        };
+        /** ManEsito */
+        ManEsito: {
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /**
+             * Preview Id
+             * Format: uuid
+             */
+            preview_id: string;
+            /** Revalidated */
+            revalidated: boolean;
+            /** Revision No */
+            revision_no: number;
+            /**
+             * Schedule Revision Id
+             * Format: uuid
+             */
+            schedule_revision_id: string;
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
+        };
         /**
          * Marchio
          * @description Marchio dell'azienda. `display_name`: nome da mostrare (quello scelto, altrimenti `registry_name`).
@@ -7422,6 +7640,8 @@ export interface components {
         /** VisDettaglio */
         VisDettaglio: {
             address: components["schemas"]["VisIndirizzo"] | null;
+            /** Address Changed */
+            address_changed: boolean;
             /**
              * Agreed Start
              * Format: date-time
@@ -7593,6 +7813,13 @@ export interface components {
         };
         /** VisRevisione */
         VisRevisione: {
+            /**
+             * Cause
+             * @enum {string}
+             */
+            cause: "conferma" | "modifica";
+            /** Reason Code */
+            reason_code: string | null;
             /** Revision No */
             revision_no: number;
             /**
@@ -7608,6 +7835,8 @@ export interface components {
         };
         /** VisRiga */
         VisRiga: {
+            /** Address Changed */
+            address_changed: boolean;
             /**
              * Agreed Start
              * Format: date-time
@@ -17956,6 +18185,193 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pianificazione_anteprima_manuale: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManAnteprimaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManAnteprima"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfProblema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pianificazione_anteprima_manuale_conferma: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+                "if-match"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                preview_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManConferma"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfProblema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description If-Match obbligatorio */
