@@ -18,6 +18,9 @@ licenze_ammesse = [
   "0BSD",            # Zero-Clause BSD, permissiva senza obblighi (modello Expo del progetto Android, W-ARC-004)
   "Unlicense",       # dominio pubblico, approvata OSI (big-integer, stream-buffers: strumenti di build Android)
   "CC-BY-4.0",       # solo dati con attribuzione, non codice (caniuse-lite: tabelle di compatibilità per la build)
+  # Permissive approvate OSI, senza costi, di parti incluse in numpy (via OR-Tools, W-ARC-006, DEC-126):
+  "Zlib",            # licenza di zlib, permissiva
+  "CC0-1.0",         # dominio pubblico
 ]
 
 # Soglia OpenSSF Scorecard (0-10) sotto la quale serve eccezione_scorecard (scripts/check_supply_chain.py).
@@ -42,6 +45,7 @@ ambito = "dev"
 funzione = "Test dell'harness e dei controlli RLS"
 alternative = "unittest (stdlib), meno espressivo"
 approvazione = "bootstrap (H0, DEC-05)"
+eccezione_scorecard = "Punteggio 7.9 in CI il 2026-12-25 fino alle 20:50 UTC, poi assente dal servizio Scorecard (404 anche al rilancio, dalle 21:07 UTC); solo per le prove; da togliere quando il punteggio torna"
 
 [[pacchetto]]
 nome = "psycopg"
@@ -1058,3 +1062,69 @@ ambito = "runtime"
 funzione = "Pila di schermate con transizioni native"
 alternative = "@react-navigation/stack (JS, meno prestazioni)"
 approvazione = "W-ARC-004, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "ortools"
+versione = "9.15.6755"
+repository = "github.com/google/or-tools"
+licenza = "Apache-2.0"
+ambito = "runtime"
+funzione = "Solver CP-SAT del motore di ottimizzazione, solo in backend/src/hcm_backend/solutore.py"
+alternative = "ricerca locale del motore (senza dimostrazione dell'ottimo), HiGHS (MIT, senza intervalli)"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+eccezione_scorecard = "Scorecard 4.1 (2026-12-25): solver indicato dalla baseline (REQ-ARC-006), progetto Google attivo; versione e impronta fissate nel lockfile, isolato in un solo modulo che non riceve nomi ne indirizzi; senza di lui il motore usa la ricerca locale"
+
+[[pacchetto]]
+nome = "protobuf"
+versione = "6.33.6"
+repository = "github.com/protocolbuffers/protobuf"
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Indiretta di ortools: formato del modello"
+alternative = "nessuna: richiesta da ortools"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+
+[[pacchetto]]
+nome = "numpy"
+versione = "2.5.5"
+repository = "github.com/numpy/numpy-release"
+firmata = true
+licenza = "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"
+ambito = "runtime"
+funzione = "Indiretta di ortools: vettori"
+alternative = "nessuna: richiesta da ortools"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+eccezione_scorecard = "Il repository che pubblica i pacchetti (numpy/numpy-release) non e nella scansione di Scorecard; provenienza verificata con la firma; indiretta di ortools"
+
+[[pacchetto]]
+nome = "pandas"
+versione = "3.1.1"
+repository = "github.com/pandas-dev/pandas"
+firmata = true
+licenza = "BSD-3-Clause"
+ambito = "runtime"
+funzione = "Indiretta di ortools: tabelle"
+alternative = "nessuna: richiesta da ortools"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+
+[[pacchetto]]
+nome = "absl-py"
+versione = "2.5.1"
+repository = "github.com/abseil/abseil-py"
+firmata = true
+licenza = "Apache-2.0"
+ambito = "runtime"
+funzione = "Indiretta di ortools: opzioni e registro"
+alternative = "nessuna: richiesta da ortools"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"
+
+[[pacchetto]]
+nome = "immutabledict"
+versione = "4.3.1"
+repository = "github.com/corenting/immutabledict"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Indiretta di ortools: dizionari immutabili"
+alternative = "nessuna: richiesta da ortools"
+approvazione = "W-ARC-006 (DEC-126, delega del titolare DEC-20)"

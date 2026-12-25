@@ -80,7 +80,7 @@ _OCCUPAZIONI_VECCHIE = text(
 
 @dataclass(frozen=True)
 class VisitaNuova:
-    """La visita per cui si scrive il giro: la sua revisione la crea il chiamante. `posti` = (posto, operatore)."""
+    """Una visita per cui si scrive il giro: la sua revisione la crea il chiamante. `posti` = (posto, operatore)."""
 
     occorrenza: uuid.UUID
     visita: uuid.UUID
@@ -106,12 +106,13 @@ async def scrivi_giro(
     veicolo: uuid.UUID,
     equipaggio: Collection[uuid.UUID],
     conducente: uuid.UUID,
-    nuova: VisitaNuova | None = None,
+    nuove: Sequence[VisitaNuova] = (),
 ) -> list[NuovaOccupazione]:
     """Blocco, membri, fermate, tratte e assegnazioni. Restituisce le occupazioni da prendere (un'unica chiamata a
     `occupazioni.conferma` del chiamante le scambia con quelle dei giri sostituiti)."""
     viaggi.esigi_completi()
     t, s, blocco = x.tenant, x.sede, uuid.uuid4()
+    per_occorrenza = {n.occorrenza: n for n in nuove}
     base = {"t": t, "s": s, "b": blocco}
     await conn.execute(
         _BLOCCO,
@@ -125,7 +126,8 @@ async def scrivi_giro(
     riga = {**base, "k": "sede", "vr": None, "st": None, "dp": None}
     await conn.execute(_FERMATA, {**riga, "id": tappe[0], "n": 1, "ar": p.partenza})
     for i, f in enumerate(p.fermate, start=1):
-        if nuova is not None and f.occorrenza == nuova.occorrenza:
+        nuova = per_occorrenza.get(f.occorrenza)
+        if nuova is not None:
             revisione = nuova.revisione
             for posto, op in nuova.posti:
                 await conn.execute(

@@ -10,7 +10,8 @@ margini (`fattibilita.Margine`), turno e sovrapposizioni dell'operatore (`fattib
 (`idoneita.verifica_conferma`), conducente (`idoneita.puo_guidare`), mezzo (`assegnazione_veicoli.libero`), blocchi
 (`equipaggi.verifica_blocchi`) e visita congiunta (`equipaggi.verifica_visita_congiunta`). Una proposta falsificata
 (blocco diverso dal ricalcolo, posto scoperto, operatore fuori turno, mezzo gia occupato, due cambi che si
-sovrappongono, un giro in cui una tratta non arriva in orario o che nel frattempo e cambiato) produce una violazione per occorrenza con un CODICE fisso; la conferma rifiuta tutto se ce n'e una.
+sovrappongono, un giro in cui una tratta non arriva in orario o che nel frattempo e cambiato, due visite nuove dello
+stesso giro che non lo raccontano uguale) produce una violazione per occorrenza con un CODICE fisso; la conferma rifiuta tutto se ce n'e una.
 
 Codici: quelli di D14 (`fattibilita.CODICI`), `guida_mancante`, `dati_non_disponibili` (DEC-98 p.9) e, provvisori come
 gli altri, `fuori_finestra` (istante fuori dalla griglia, dalla finestra o nel passato) e `blocco_incoerente` (partenza
@@ -62,6 +63,11 @@ class CambioProposto:
     # sostituisce (vuoto per una visita gia confermata, che si valuta com'e)
     vicine: tuple[giri.Fermata, ...] = ()
     blocchi: tuple[uuid.UUID, ...] = ()
+    # le altre visite NUOVE della stessa proposta nello stesso giro (DEC-128): hanno un cambio proprio, che deve dire lo
+    # stesso giro
+    compagne: tuple[giri.Fermata, ...] = ()
+    # il giro proposto non si puo piu fare com'era perche mancano visite non scelte (`pianificazione.cambi_scelti`)
+    giro_da_rifare: bool = False
 
     @property
     def fermata(self) -> giri.Fermata:
@@ -81,6 +87,7 @@ class CambioProposto:
             s.rientro,
             s.vicine,
             s.blocchi,
+            s.compagne,
         )
 
 
@@ -92,7 +99,7 @@ class Violazione:
 
 def percorso(c: CambioProposto, sede: SedeDati) -> giri.Percorso:
     """Il giro della visita ricalcolato da capo; `DatiNonDisponibili` senza coordinate."""
-    return giri.calcola([c.fermata, *c.vicine], sede)
+    return giri.calcola([c.fermata, *c.vicine, *c.compagne], sede)
 
 
 def blocco(occ: Occorrenza, inizio: datetime, sede: SedeDati) -> tuple[datetime, datetime]:
@@ -133,7 +140,7 @@ def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]
     codici: list[str] = []
     if partenza < adesso:  # la stessa regola di `slot.cerca`: il mezzo dovrebbe essere gia partito
         codici.append("fuori_finestra")
-    if (c.partenza, c.rientro) != (partenza, rientro) or not p.in_orario:
+    if (c.partenza, c.rientro) != (partenza, rientro) or not p.in_orario or c.giro_da_rifare:
         codici.append("blocco_incoerente")
     if c.blocchi:
         if not _basi_valide(c, r, adesso):
@@ -184,6 +191,30 @@ def codici(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]:
     return _codici_cambio(c, r, adesso)
 
 
+def _giri_nuovi(cambi: Sequence[CambioProposto]) -> tuple[list[tuple[CambioProposto, ...]], set[uuid.UUID]]:
+    """I cambi raccolti per giro, e le occorrenze il cui giro non e raccontato allo stesso modo da tutte le sue visite."""
+    per_id = {c.occorrenza.id: c for c in cambi}
+    gruppi: dict[frozenset[uuid.UUID], tuple[CambioProposto, ...]] = {}
+    incoerenti: set[uuid.UUID] = set()
+    for c in cambi:
+        insieme = frozenset({c.occorrenza.id, *(f.occorrenza for f in c.compagne)})
+        membri = tuple(per_id[i] for i in sorted(insieme, key=lambda u: u.int) if i in per_id)
+        dette = giri.ordina([c.fermata, *c.compagne])
+        if len(membri) != len(insieme) or any(
+            giri.ordina([x.fermata, *x.compagne]) != dette
+            or (x.veicolo, x.conducente, x.partenza, x.rientro)
+            != (c.veicolo, c.conducente, c.partenza, c.rientro)
+            or {o for _, o in x.assegnati} != {o for _, o in c.assegnati}
+            or (set(x.blocchi), giri.ordina(x.vicine)) != (set(c.blocchi), giri.ordina(c.vicine))
+            for x in membri
+        ):
+            incoerenti.add(c.occorrenza.id)
+            gruppi[frozenset({c.occorrenza.id})] = (c,)
+        else:
+            gruppi[insieme] = membri
+    return list(gruppi.values()), incoerenti
+
+
 def verifica(cambi: Sequence[CambioProposto], risorse: Risorse, adesso: datetime) -> list[Violazione]:
     """Violazioni (una per occorrenza e codice, in ordine stabile); vuoto = proposta valida."""
     if len({c.occorrenza.id for c in cambi}) != len(cambi):
@@ -191,7 +222,10 @@ def verifica(cambi: Sequence[CambioProposto], risorse: Risorse, adesso: datetime
     esito: list[Violazione] = []
     for c in sorted(cambi, key=lambda c: (c.occorrenza.giorno, c.inizio, c.occorrenza.id)):
         esito.extend(Violazione(c.occorrenza.id, k) for k in _codici_cambio(c, risorse, adesso))
-    # fra i cambi della stessa proposta: stesso mezzo o stesso operatore in blocchi che si sovrappongono
+    # fra i giri della stessa proposta: stesso mezzo o stesso operatore in blocchi che si sovrappongono
+    gruppi, incoerenti = _giri_nuovi(cambi)
+    esito.extend(Violazione(o, "blocco_incoerente") for o in sorted(incoerenti, key=lambda u: u.int))
+    membri = {g[0].occorrenza.id: [c.occorrenza.id for c in g] for g in gruppi}
     blocchi = [
         Blocco(
             c.occorrenza.id,
@@ -203,12 +237,12 @@ def verifica(cambi: Sequence[CambioProposto], risorse: Risorse, adesso: datetime
             risorse.sede.id,
             risorse.sede.id,
         )
-        for c in cambi
+        for c, *_ in gruppi
         if c.partenza < c.rientro
     ]
     for vb in verifica_blocchi(blocchi):
         if vb.codice == "sovrapposizione":
-            esito.extend(Violazione(b, "sovrapposizione") for b in vb.blocchi)
+            esito.extend(Violazione(o, "sovrapposizione") for b in vb.blocchi for o in membri[b])
     visti: set[tuple[uuid.UUID, str]] = set()
     unico: list[Violazione] = []
     for v in esito:

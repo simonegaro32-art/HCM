@@ -10,7 +10,7 @@ import Conferma from "../../src/richieste/Conferma";
 import Modifica from "../../src/richieste/Modifica";
 import { stessoAccordo } from "../../src/richieste/modModello";
 import type { Proposta } from "../../src/richieste/pianApi";
-import { stessoGiro } from "../../src/richieste/pianModello";
+import { giroProposto, stessoGiro } from "../../src/richieste/pianModello";
 import { json, sedeA, TENANT } from "./servitore";
 import { creaHub, evento, visita, type OpzioniHub } from "./servitoreHub";
 import { accordo, creaServitoreModifiche, NOMI, VEA, VIS } from "./servitoreModifiche";
@@ -92,6 +92,23 @@ describe("proposta e modifica", () => {
     const p: Proposta = { id: TERZA, run_id: ALTRA, rank: 1, kind: "slot", state: "disponibile", feasibility_result: "fattibile", expires_at: "2026-12-14T09:15:00Z", digest: "a".repeat(64), changes: [accordo({ other_stops: TAPPE })] };
     render(<Conferma ctx={{ client: creaClient("http://api.prova", vi.fn()), tenantId: TENANT, siteId: sedeA.id, fuso: "Europe/Rome", fallimento: () => "", suNegato: () => undefined }} proposta={p} etichetta={() => "21/12/2026"} nomiOperatori={NOMI.operatori} nomiVeicoli={{ [VEA]: "MEZZO-1" }} suAggiornata={vi.fn()} suConfermata={vi.fn()} suChiudi={vi.fn()} />);
     expect(screen.getByText("Nello stesso giro di 2 visite già confermate (08:00–08:30, 10:15–10:45): orario e squadra già confermati non cambiano.")).toBeTruthy();
+  });
+
+  test("piu visite nuove nello stesso giro: si dice con quali, e che il giro si ricalcola se se ne conferma una parte", () => {
+    const n1 = accordo({ occurrence_id: VIS, same_route_occurrence_ids: [ALTRA] });
+    const n2 = accordo({ occurrence_id: ALTRA, same_route_occurrence_ids: [VIS], proposed_start: "2026-12-21T08:15:00Z", proposed_end: "2026-12-21T08:45:00Z" });
+    expect(giroProposto(accordo(), [n1, n2], "Europe/Rome")).toBeUndefined();
+    expect(giroProposto(n1, [n1, n2], "Europe/Rome")).toBe("Nello stesso giro di un'altra visita di questa proposta (09:15–09:45)");
+    const n3 = accordo({ occurrence_id: VIS, same_route_occurrence_ids: [TERZA, ALTRA] });
+    expect(giroProposto(n3, [n3, accordo({ occurrence_id: TERZA, proposed_start: "2026-12-21T10:00:00Z", proposed_end: "2026-12-21T10:30:00Z" }), n2], "Europe/Rome")).toBe("Nello stesso giro di altre 2 visite di questa proposta (09:15–09:45, 11:00–11:30)");
+    const p: Proposta = { id: TERZA, run_id: ALTRA, rank: 1, kind: "serie", state: "disponibile", feasibility_result: "fattibile", expires_at: "2026-12-14T09:15:00Z", digest: "a".repeat(64), changes: [n1, n2] };
+    render(<Conferma ctx={{ client: creaClient("http://api.prova", vi.fn()), tenantId: TENANT, siteId: sedeA.id, fuso: "Europe/Rome", fallimento: () => "", suNegato: () => undefined }} proposta={p} etichetta={(id) => (id === VIS ? "prima" : "seconda")} nomiOperatori={NOMI.operatori} nomiVeicoli={{ [VEA]: "MEZZO-1" }} suAggiornata={vi.fn()} suConfermata={vi.fn()} suChiudi={vi.fn()} />);
+    const spunta = (n: string) => screen.getByLabelText(`Conferma l'occorrenza del ${n}`) as HTMLInputElement;
+    for (const n of ["prima", "seconda"]) if (!spunta(n).checked) fireEvent.click(spunta(n));
+    expect(screen.getAllByText(/di questa proposta/)).toHaveLength(2);
+    expect(screen.queryByText(/il giro si ricalcola/)).toBeNull();
+    fireEvent.click(spunta("seconda"));
+    expect(screen.getAllByText(/il giro si ricalcola con quelle che confermi/)).toHaveLength(1);
   });
 
   test("modifica: quante altre visite cambiano giro, prima di confermare", async () => {

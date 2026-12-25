@@ -59,6 +59,7 @@ from hcm_backend import (
     stime,
     viaggi,
 )
+from hcm_backend import motore as motore_piani
 from hcm_backend.db import async_url
 
 TIPO = "pianificazione.riesame"
@@ -476,7 +477,7 @@ class Riesame:
         adesso = self.orologio()
 
         async def lettura_e_calcolo() -> (
-            tuple[caricamento.DatiOccorrenza, slot.Risorse, dict[Any, int], slot.Esito] | None
+            tuple[caricamento.DatiOccorrenza, slot.Risorse, dict[Any, int], motore_piani.Soluzione] | None
         ):
             async with contesto.transazione_async(self.engine_rr, t) as conn:
                 dati = (await caricamento.carica_occorrenze(conn, t, s, [o])).get(o)
@@ -496,7 +497,8 @@ class Riesame:
                 # le risorse si leggono una volta per finestra, i tempi di viaggio ogni volta: se ne aggiungono di nuovi
                 sede = await caricamento.con_tempi(conn, t, risorse.sede, *chiave, risorse.giri)
                 risorse = dataclasses.replace(risorse, sede=sede)
-            e = await asyncio.to_thread(slot.cerca, dati.occorrenza, risorse, adesso, time.monotonic)
+            problema = motore_piani.Problema((dati.occorrenza,), risorse, adesso)
+            e = await asyncio.to_thread(motore_piani.risolvi, problema, time.monotonic)
             viaggi.esigi_completi()
             return dati, risorse, contatori, e
 
@@ -504,9 +506,11 @@ class Riesame:
         if trovata is None:
             return
         dati, risorse, contatori, e = trovata
-        if not e.slot and e.esaminati == 0 and e.classe == "SEARCH_EXHAUSTED_SUBDOMAIN":
+        if e.classe == "ERROR":  # difetto tecnico: conta fra i guasti, non fra i motivi di attesa
+            raise RuntimeError("motore: nessun piano valido")
+        if not e.piani and e.esaminati == 0 and e.classe == "SEARCH_EXHAUSTED_SUBDOMAIN":
             return  # nessun orario ancora possibile nella finestra: resta la scadenza, non un esito senza motivo
-        scelti = e.slot[: riesame.PROPOSTE_PER_OCCORRENZA]
+        scelti = e.piani[: riesame.PROPOSTE_PER_OCCORRENZA]
         corsa = pianificazione.Corsa(
             tenant=t,
             sede=s,
@@ -522,7 +526,14 @@ class Riesame:
             job=self.job,
         )
         risultato = pianificazione.Risultato(
-            e.classe, [(dati, x) for x in scelti], [x.costo for x in scelti], dict(e.scarti), [], [], "slot"
+            e.classe,
+            [[(dati, s) for s in x.cambi] for x in scelti],
+            [x.metriche.costo for x in scelti],
+            dict(e.codici),
+            [],
+            [],
+            "slot",
+            e.algoritmo,
         )
         proposte = await ambito.ripeti_su_stallo(lambda: self._registra(corsa, risultato, p, adesso))
         if proposte is not None:

@@ -3,8 +3,8 @@ MAT-017; DEC-63, DEC-93 p.5, DEC-94 (D26), DEC-98; DoR M06 §7.3).
 
 Regole PURE, senza database, orologio ne rete: ricevono dati gia letti, l'istante `adesso` e un `orologio`
 monotono INIETTATI (la prova usa un orologio finto). Nessuna scrittura, nessun nome di persona (solo UUID).
-Semplice e deterministico: non e un ottimizzatore (OR-Tools e di M07) e non dichiara mai `OPTIMAL` ne
-`INFEASIBLE_PROVEN`.
+Semplice e deterministico: esamina UNA occorrenza; piu occorrenze insieme le decide `motore.py`, che usa queste stesse
+regole. Non dichiara mai `OPTIMAL` ne `INFEASIBLE_PROVEN`.
 
 1. Griglia di 15 minuti nell'ORA LOCALE della sede dentro la finestra assoluta dell'occorrenza. Modo `inizio`:
    l'arrivo `t` cade in `[ws, we)`; modo `servizio`: `t >= ws` e `t + durata <= we`. Un'ora locale inesistente
@@ -26,14 +26,12 @@ Semplice e deterministico: non e un ottimizzatore (OR-Tools e di M07) e non dich
 6. Date alternative: le piu vicine prima, da un giorno a 7 giorni di distanza (PROVVISORIO), sia prima (mai nel
    passato) sia dopo (REQ-OPT-005, MT-15), saltando le date che hanno gia un'altra occorrenza della stessa
    riga e quelle con finestra inesistente.
-7. Tetto di 5 secondi (PROVVISORIO) controllato FRA un orario e l'altro con l'orologio iniettato; per la serie e
-   per le date alternative e UNA scadenza condivisa da tutte le ricerche, non 5 s per ciascuna: oltre il tetto
+7. Tetto di 5 secondi (PROVVISORIO) controllato FRA un orario e l'altro con l'orologio iniettato; per le date
+   alternative e UNA scadenza condivisa da tutte le ricerche, non 5 s per ciascuna: oltre il tetto
    si chiude con `TIME_LIMIT_FEASIBLE` (qualche slot) o `TIME_LIMIT_NO_SOLUTION`. Un esame completo senza slot e
    `SEARCH_EXHAUSTED_SUBDOMAIN` con i CODICI di scarto e i loro conteggi. Coordinate di sede o domicilio assenti, o
    nessuno slot e almeno un orario senza stima di viaggio valida: `DATA_UNAVAILABLE`, mai un viaggio a zero.
-8. Serie: per ogni occorrenza in ordine di data il miglior slot; la scelta occupa operatori e mezzo per le
-   successive; le scoperte restano con i loro codici (mai un'occorrenza saltata in silenzio).
-9. Dotazioni della visita (DEC-93 p.5, condivise dall'equipaggio): un tipo e coperto se ALMENO UN membro lo
+8. Dotazioni della visita (DEC-93 p.5, condivise dall'equipaggio): un tipo e coperto se ALMENO UN membro lo
    possiede al giorno; i mancanti sono un AVVISO sullo slot (`dotazioni_mancanti`), mai un'esclusione
    (DEC-76, DEC-105 p.7).
 
@@ -142,6 +140,7 @@ class Occorrenza:
     dotazioni: tuple[uuid.UUID, ...] = ()
     domicilio: viaggi.Punto | None = None
     preferiti: frozenset[uuid.UUID] = frozenset()  # operatori di riferimento (continuita)
+    urgente: bool = False  # priorita della richiesta: viene prima nella gerarchia (MAT-014)
 
     def __post_init__(self) -> None:
         if not self.inizio_finestra < self.fine_finestra or self.durata_s < 1:
@@ -170,6 +169,8 @@ class Slot:
     # inserimento in un giro: le altre visite del giro e i blocchi confermati che il giro nuovo sostituisce
     vicine: tuple[giri.Fermata, ...] = ()
     blocchi: tuple[uuid.UUID, ...] = ()
+    # le altre visite nuove della stessa proposta nello stesso giro (`motore.py`)
+    compagne: tuple[giri.Fermata, ...] = ()
 
     @property
     def operatori(self) -> frozenset[uuid.UUID]:
@@ -530,21 +531,29 @@ def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> 
     return esito, ignoti
 
 
+def candidati(
+    occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime
+) -> tuple[list[Slot], str | None, bool]:
+    """I modi validi di servire la visita all'orario `t`; il codice di scarto dell'uscita sua (None se vale, o se il mezzo
+    dovrebbe essere gia partito); vero se per almeno un giro mancava una stima di viaggio."""
+    sua = _uscita_sua(occ, r, t)
+    trovati, ignoti = _inserimenti(occ, r, t, adesso)
+    if isinstance(sua, str):
+        return trovati, sua, ignoti
+    if sua.partenza >= adesso:
+        trovati.append(sua)
+    return trovati, None, ignoti
+
+
 def _valuta(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> Slot | str | None:
     """Il candidato meno caro all'orario `t` (REQ-OPT-009), oppure il codice di scarto dell'uscita sua. `None` = orario
     passato: con quell'uscita il mezzo sarebbe gia dovuto partire (la conferma la rifiuterebbe) e nessun giro la serve.
     Se nessun candidato vale e per un giro mancava una stima, il codice e `dati_non_disponibili`: non si puo dire che
     l'orario non sia possibile."""
-    sua = _uscita_sua(occ, r, t)
-    candidati, ignoti = _inserimenti(occ, r, t, adesso)
-    if isinstance(sua, Slot):
-        if sua.partenza >= adesso:
-            candidati.append(sua)
-        elif not candidati and not ignoti:
-            return None
-    if candidati:
-        return min(candidati, key=_chiave)
-    return "dati_non_disponibili" if ignoti else sua
+    trovati, scarto, ignoti = candidati(occ, r, t, adesso)
+    if trovati:
+        return min(trovati, key=_chiave)
+    return "dati_non_disponibili" if ignoti else scarto
 
 
 def _chiave(s: Slot) -> tuple[int, datetime, int, int, uuid.UUID, tuple[int, ...]]:
@@ -568,7 +577,7 @@ def cerca(
     scadenza: float | None = None,
 ) -> Esito:
     """Slot dell'occorrenza (singola). `adesso` e `orologio` sono iniettati; il tetto si controlla fra orari.
-    `scadenza` e un istante ASSOLUTO dell'orologio iniettato: chi chiama piu ricerche (serie, date alternative) ne
+    `scadenza` e un istante ASSOLUTO dell'orologio iniettato: chi chiama piu ricerche (motore, date alternative) ne
     calcola una sola e la passa a tutte, cosi il tetto vale per l'insieme e non per ogni chiamata. Senza
     `scadenza` vale `orologio() + tetto_s` dall'avvio di questa ricerca."""
     sede = risorse.sede
@@ -647,42 +656,3 @@ def date_alternative(
         if e.slot:
             esito.append(DataAlternativa(g, e))
     return esito
-
-
-@dataclass(frozen=True)
-class SceltaSerie:
-    occorrenza: uuid.UUID
-    slot: Slot | None
-    codici: Mapping[str, int] = field(default_factory=dict)
-    classe: ClasseRisultato = "FEASIBLE"
-
-
-def serie(
-    occorrenze: Iterable[Occorrenza],
-    risorse: Risorse,
-    adesso: datetime,
-    orologio: Callable[[], float],
-    tetto_s: float = TETTO_SECONDI,
-) -> list[SceltaSerie]:
-    """Modalita serie: il miglior slot per ogni occorrenza in ordine di data; ogni scelta occupa operatori e mezzo
-    per le successive. Le scoperte restano nell'elenco con i codici di scarto."""
-    corrente = risorse
-    esito: list[SceltaSerie] = []
-    scadenza = orologio() + tetto_s  # UNA scadenza per tutta la serie; oltre, le occorrenze restano scoperte
-    for occ in sorted(occorrenze, key=lambda o: (o.giorno, o.inizio_finestra, o.id)):
-        e = cerca(occ, corrente, adesso, orologio, scadenza=scadenza)
-        if not e.slot:
-            esito.append(SceltaSerie(occ.id, None, e.scarti, e.classe))
-            continue
-        scelto = e.slot[0]
-        esito.append(SceltaSerie(occ.id, scelto, {}, e.classe))
-        corrente = occupa(corrente, scelto)
-    return esito
-
-
-def occupa(risorse: Risorse, s: Slot) -> Risorse:
-    """Le risorse dopo aver scelto lo slot: gli operatori e il mezzo hanno l'intervallo del blocco occupato. Un giro
-    esteso resta occupato com'era e non si estende piu: nella stessa proposta ogni giro confermato si usa al piu una
-    volta, cosi le altre scelte valgono anche se questa non si conferma."""
-    risorse = dataclasses.replace(risorse, giri=tuple(g for g in risorse.giri if g.id not in s.blocchi))
-    return con_occupazioni(risorse, s.veicolo, s.operatori, [(s.partenza, s.rientro)])

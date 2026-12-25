@@ -1045,7 +1045,7 @@ class ServizioModifiche:
                 dopo.veicolo,
                 [o for _, o in dopo.assegnati],
                 dopo.conducente,
-                percorso.VisitaNuova(oid, visita, rv_id, pianificazione.posti_assegnati(pc)),
+                [percorso.VisitaNuova(oid, visita, rv_id, pianificazione.posti_assegnati(pc))],
             )
             lasciato = [(g, scelta.resto) for g in risorse.giri if g.id == corrente.blocco]
             nuove += await percorso.scrivi_resto(conn, t, s, by, lasciato)

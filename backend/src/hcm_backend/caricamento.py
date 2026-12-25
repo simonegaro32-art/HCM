@@ -56,7 +56,7 @@ _OCCORRENZE = (
     "a.coordinates[0], a.coordinates[1], l.id, "
     # la finestra dell'OCCORRENZA (puo essere stata spostata, DEC-107), in minuti dalla mezzanotte locale
     "extract(epoch FROM (o.window_start AT TIME ZONE s.timezone) - o.intended_date) / 60, "
-    "extract(epoch FROM (o.window_end AT TIME ZONE s.timezone) - o.intended_date) / 60 "
+    "extract(epoch FROM (o.window_end AT TIME ZONE s.timezone) - o.intended_date) / 60, r.priority "
     "FROM occurrence o "
     "JOIN request_line l ON l.tenant_id = o.tenant_id AND l.request_id = o.request_id AND l.id = o.request_line_id "
     "JOIN service_request r ON r.tenant_id = o.tenant_id AND r.id = o.request_id "
@@ -158,6 +158,7 @@ async def carica_occorrenze(
             dotazioni=tuple(sorted(dotazioni[oid], key=lambda u: u.int)),
             domicilio=domicilio,
             preferiti=frozenset(preferiti[oid]),
+            urgente=r[17] == "urgente",
         )
         esito[oid] = DatiOccorrenza(
             occorrenza=occ,

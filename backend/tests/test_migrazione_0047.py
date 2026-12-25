@@ -556,11 +556,13 @@ def test_contatore_di_ambito_solo_piu_uno_unico_per_sede_e_giorno(
             c.execute("UPDATE planning_scope_revision SET site_id = site_id")
 
 
-def _proposta(c: psycopg.Connection[Any], m: Mondo, classe: str = "FEASIBLE") -> tuple[uuid.UUID, uuid.UUID]:
+def _proposta(
+    c: psycopg.Connection[Any], m: Mondo, classe: str = "FEASIBLE", tipo: str = "slot_singolo"
+) -> tuple[uuid.UUID, uuid.UUID]:
     run: Any = c.execute(
         "INSERT INTO optimization_run (tenant_id, site_id, request_id, run_kind, reference_at, input_digest, algorithm_version, result_class, diagnostic_codes, started_at, finished_at, created_by) "
-        "SELECT %s, %s, id, 'slot_singolo', now(), %s, 'slot-1', %s, '{}', now(), now(), %s FROM service_request LIMIT 1 RETURNING id",
-        (m.az.id, m.az.s1, "a" * 64, classe, m.ua),
+        "SELECT %s, %s, id, %s, now(), %s, 'slot-1', %s, '{}', now(), now(), %s FROM service_request LIMIT 1 RETURNING id",
+        (m.az.id, m.az.s1, tipo, "a" * 64, classe, m.ua),
     ).fetchone()
     prop: Any = c.execute(
         "INSERT INTO planning_proposal (tenant_id, site_id, run_id, rank, kind, feasibility_result, metric_l, expires_at, digest) VALUES (%s, %s, %s, 1, 'slot', 'fattibile', 19, now() + interval '15 minutes', %s) RETURNING id",
@@ -574,7 +576,7 @@ def test_esecuzione_e_proposta_classi_chiuse_stato_a_senso_unico_ricevuta_idempo
 ) -> None:
     m.occorrenza()
     with come(app_dsn, m.az.id) as c:
-        for classe in ("OPTIMAL", "INFEASIBLE_PROVEN", "ERRORE"):
+        for classe in ("INFEASIBLE", "OTTIMO", "ERRORE"):  # i nomi veri di 0055 in test_migrazione_0055
             with pytest.raises(psycopg.errors.CheckViolation):
                 _proposta(c, m, classe)
             c.rollback()

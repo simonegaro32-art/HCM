@@ -84,6 +84,12 @@ describe("modello e testi", () => {
     expect(spiegaEsito("SEARCH_EXHAUSTED_SUBDOMAIN", false)).toMatch(/nessuno è libero/);
     expect(spiegaEsito("SEARCH_EXHAUSTED_SUBDOMAIN", true)).toBeUndefined();
     expect(spiegaEsito("FEASIBLE", true)).toBeUndefined();
+    expect(spiegaEsito("OPTIMAL", true, true)).toBeUndefined();
+    expect(spiegaEsito("INFEASIBLE_PROVEN", false, true)).toMatch(/nemmeno da sola/);
+    expect(spiegaEsito("SEARCH_EXHAUSTED_SUBDOMAIN", false, true)).toMatch(/non insieme alle altre/);
+    expect(spiegaEsito("SEARCH_EXHAUSTED_SUBDOMAIN", false, true, { cambio_mezzo: 4 })).toMatch(/cambiasse veicolo.*Cambia a mano/);
+    // un guasto non e mai «impossibile»
+    expect(spiegaEsito("ERROR", false)).toMatch(/Non vuol dire che non ci siano orari/);
     expect(motiviScarto({ fuori_turno: 2, sovrapposizione: 5 })).toEqual(["gli operatori hanno già un altro impegno (5 orari)", "nessun operatore in turno in quell'orario (2 orari)"]);
   });
 
@@ -176,6 +182,18 @@ describe("ricerca slot", () => {
     expect(s.chiamate.find((c) => c.percorso.endsWith("/slot-searches"))!.corpo).toEqual({ request_id: R2, include_alternative_dates: false });
     expect(screen.getByText("Proposta per la serie: 3 occorrenze")).toBeTruthy();
     expect(screen.getByText(/gli operatori hanno già un altro impegno \(3 orari\); nessun operatore in turno/)).toBeTruthy();
+    expect(screen.getByText(/non insieme alle altre visite proposte/)).toBeTruthy();
+  });
+
+  test("guasto del calcolo per la serie: lo dice e non parla di impossibilita", async () => {
+    await apri({ pian: { classe: "INFEASIBLE_PROVEN" } });
+    clic("Proponi per la serie");
+    expect(await screen.findByText(/Nessuna visita della serie si può proporre in automatico/)).toBeTruthy();
+    cleanup();
+    await apri({ pian: { classe: "ERROR" } });
+    clic("Proponi per la serie");
+    expect(await screen.findByText(/Attenzione: Il calcolo non è riuscito/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Anteprima e conferma/ })).toBeNull();
   });
 
   test("errori: 403 e rete spiegati, nessun dato in console o storage", async () => {

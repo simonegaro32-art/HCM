@@ -45,7 +45,7 @@ export interface OpzioniRichieste {
   sedi?: unknown[];
 }
 export interface OpzioniPian {
-  classe?: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE";
+  classe?: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE" | "OPTIMAL" | "INFEASIBLE_PROVEN" | "ERROR";
   slot?: number;
   codici?: string[];
   alternative?: { service_date: string; first_start: string; slots_count: number }[];
@@ -256,7 +256,7 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
       if (!ric) return problema(404, "risorsa_non_disponibile");
       const corsa = `e1000000-0000-4000-8000-${String(corse.size + 1).padStart(12, "0")}`;
       const classe = pv.classe ?? "FEASIBLE";
-      const nessuno = classe === "DATA_UNAVAILABLE" || classe === "TIME_LIMIT_NO_SOLUTION" || classe === "SEARCH_EXHAUSTED_SUBDOMAIN";
+      const nessuno = classe === "DATA_UNAVAILABLE" || classe === "TIME_LIMIT_NO_SOLUTION" || classe === "SEARCH_EXHAUSTED_SUBDOMAIN" || classe === "INFEASIBLE_PROVEN" || classe === "ERROR";
       const kind = c.request_id ? "serie" : "slot";
       const lista: PropostaFinta[] = [];
       if (!nessuno && kind === "serie") lista.push(nuovaProposta(corsa, 1, "serie", ric.occ.map((o, i) => cambio(o.id, o.intended_date, i))));

@@ -130,12 +130,15 @@ def test_due_cambi_della_stessa_proposta_non_si_sovrappongono() -> None:
         o2, dataclasses.replace(s1, occorrenza=o2.id)
     )  # stesso istante, stesso operatore e mezzo
     assert _codici([c1, c2], r) == {(1, "sovrapposizione"), (2, "sovrapposizione")}
-    larghe = [dataclasses.replace(o, fine_finestra=o.fine_finestra + timedelta(hours=3)) for o in (o1, o2)]
-    seconda = slot.serie(larghe, r, ADESSO, OrologioFinto())
-    cambi = [CambioProposto.da_slot(o, x.slot) for o, x in zip(larghe, seconda, strict=True) if x.slot]
-    assert (
-        len(cambi) == 2 and _codici(cambi, r) == set()
-    )  # positivo: la serie genera cambi che non si sovrappongono
+    s3 = slot.cerca(
+        dataclasses.replace(o2, fine_finestra=o2.fine_finestra + timedelta(hours=3)),
+        r,
+        ADESSO,
+        OrologioFinto(),
+    ).slot[-1]
+    largo = dataclasses.replace(o2, fine_finestra=o2.fine_finestra + timedelta(hours=3))
+    assert s3.partenza >= s1.rientro
+    assert _codici([c1, CambioProposto.da_slot(largo, s3)], r) == set()  # positivo: una dopo l'altra
 
 
 def test_equipaggio_comune_valido_e_occorrenze_duplicate_rifiutate() -> None:

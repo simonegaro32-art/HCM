@@ -83,11 +83,12 @@ async def uscite_del_turno(
 
 
 def uscite_proposte(c: CambioProposto, altri: Sequence[CambioProposto]) -> list[Uscita]:
-    """Le uscite dello stesso giorno nella STESSA proposta (una serie puo avere piu occorrenze al giorno)."""
+    """Le ALTRE uscite dello stesso giorno nella stessa proposta: le visite dello stesso giro sono un'uscita sola."""
+    insieme = {c.occorrenza.id, *(f.occorrenza for f in c.compagne)}
     return [
         Uscita(op, x.occorrenza.id, x.veicolo, x.partenza, x.rientro)
         for x in altri
-        if x.occorrenza.id != c.occorrenza.id and x.occorrenza.giorno == c.occorrenza.giorno
+        if x.occorrenza.id not in insieme and x.occorrenza.giorno == c.occorrenza.giorno
         for _, op in x.assegnati
     ]
 

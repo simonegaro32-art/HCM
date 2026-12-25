@@ -66,8 +66,8 @@ strumenti_integrati:   # inclusi in Claude Code, nessuna installazione (DEC-21)
 mcp: []   # nessun server MCP ammesso
 
 subagent:
-  ammessi: [domain-architect, backend-data, frontend-mobile]   # frontend-mobile anticipato a M03, domain-architect anche revisore (DEC-26)
-  candidati: [optimization (M06)]
+  ammessi: [domain-architect, backend-data, frontend-mobile, optimization]   # frontend-mobile anticipato a M03, domain-architect anche revisore (DEC-26); optimization da M07 (DEC-97)
+  candidati: []
   revisori_esterni:   # DEC-39: copia di 5 agenti di pr-review-toolkit, sola lettura
     stato: ADMITTED
     agenti: [code-reviewer, silent-failure-hunter, pr-test-analyzer, type-design-analyzer, comment-analyzer]
