@@ -33,10 +33,19 @@ def test_esiti_nuovi_ammessi_e_gli_altri_no(schema: str, app_dsn: str) -> None:
     m.occorrenza()
     with come(app_dsn, m.az.id) as c:
         for classe in (*NUOVE, "FEASIBLE", "TIME_LIMIT_NO_SOLUTION"):
-            _proposta(c, m, classe)
+            _proposta(c, m, classe, "slot_serie")
+        _proposta(c, m, "ERROR")
         c.commit()
-        with pytest.raises(psycopg.errors.CheckViolation):
-            _proposta(c, m, "INFEASIBLE")
+        # una visita sola non dimostra nulla: gli esiti dimostrati valgono solo per una ricerca su piu visite
+        for classe, tipo in (
+            ("INFEASIBLE", "slot_serie"),
+            ("OPTIMAL", "slot_singolo"),
+            ("INFEASIBLE_PROVEN", "slot_singolo"),
+        ):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                _proposta(c, m, classe, tipo)
+            c.rollback()
+            c.execute("SELECT set_config('hcm.tenant_id', %s, false)", (str(m.az.id),))
     _pulisci(schema)
 
 
@@ -45,7 +54,7 @@ def test_downgrade_fail_closed_e_ritorno(schema: str, app_dsn: str, classe: str)
     m = Mondo(schema, app_dsn)
     m.occorrenza()
     with come(app_dsn, m.az.id) as c:
-        _proposta(c, m, classe)
+        _proposta(c, m, classe, "slot_serie")
         c.commit()
     with pytest.raises(Exception, match="downgrade 0055 rifiutato"):
         migrate.run(schema, "downgrade", "0054")
@@ -61,6 +70,6 @@ def test_downgrade_fail_closed_e_ritorno(schema: str, app_dsn: str, classe: str)
         _proposta(c, n, "FEASIBLE")
         c.commit()
         with pytest.raises(psycopg.errors.CheckViolation):
-            _proposta(c, n, classe)
+            _proposta(c, n, classe, "slot_serie")
     migrate.run(schema, "upgrade", "head")
     _pulisci(schema)

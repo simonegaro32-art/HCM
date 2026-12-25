@@ -2,7 +2,8 @@
 
 `optimization_run.result_class` ammette anche `OPTIMAL` (ottimo dimostrato), `INFEASIBLE_PROVEN` (impossibilita
 dimostrata) ed `ERROR` (difetto tecnico, mai un'impossibilita). `occurrence_review_outcome` resta com'e: il riesame guarda
-una visita per volta e non dimostra ne l'uno ne l'altra.
+una visita per volta e non dimostra ne l'uno ne l'altra. Per lo stesso motivo un secondo vincolo ammette i due esiti
+dimostrati solo per una ricerca su piu visite (`slot_serie`).
 
 Rollback (fail closed): `downgrade` rifiuta (55000) se una corsa ha uno dei tre esiti (azienda per azienda): non si
 riscrive cio che il motore ha dichiarato. Altrimenti ripristina il vincolo di 0047.
@@ -24,6 +25,7 @@ depends_on = None
 PRIMA = "'FEASIBLE', 'TIME_LIMIT_FEASIBLE', 'TIME_LIMIT_NO_SOLUTION', 'SEARCH_EXHAUSTED_SUBDOMAIN', 'DATA_UNAVAILABLE'"
 NUOVE = "'OPTIMAL', 'INFEASIBLE_PROVEN', 'ERROR'"
 VINCOLO = "optimization_run_result_class_check"
+DIMOSTRATI = "optimization_run_dimostrati_solo_insieme"
 
 
 def _classi(valori: str) -> None:
@@ -33,6 +35,10 @@ def _classi(valori: str) -> None:
 
 def upgrade() -> None:
     _classi(f"{PRIMA}, {NUOVE}")
+    op.execute(
+        f"ALTER TABLE optimization_run ADD CONSTRAINT {DIMOSTRATI} "
+        "CHECK (result_class NOT IN ('OPTIMAL', 'INFEASIBLE_PROVEN') OR run_kind = 'slot_serie')"
+    )
 
 
 def downgrade() -> None:
@@ -55,4 +61,5 @@ def downgrade() -> None:
         $$
         """
     )
+    op.execute(f"ALTER TABLE optimization_run DROP CONSTRAINT {DIMOSTRATI}")
     _classi(PRIMA)
