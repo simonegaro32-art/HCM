@@ -84,7 +84,9 @@ SOSTITUZIONI = {
             "AND OLD.state IN ('da_pianificare', 'parzialmente_pianificata') "
             "AND NEW.state IN ('parzialmente_pianificata', 'pianificata'))",
             f"AND OLD.state IN {APERTA} "
-            "AND NEW.state IN ('da_pianificare', 'parzialmente_pianificata', 'pianificata', 'annullata'))",
+            "AND NEW.state IN ('da_pianificare', 'parzialmente_pianificata', 'pianificata', 'annullata') "
+            "AND (NEW.state <> 'annullata' OR NOT EXISTS (SELECT 1 FROM public.occurrence o WHERE o.tenant_id = NEW.tenant_id "
+            "AND o.request_id = NEW.id AND o.planning_state <> 'annullata')))",
         ),
     ],
     "occurrence_invarianti": [
@@ -558,6 +560,9 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'request_transfer: si trasferisce solo una richiesta della sede senza visite confermate'
                     USING ERRCODE = '23514';
             END IF;
+            -- «non pianificabile» valeva per le risorse della sede di partenza
+            UPDATE public.occurrence SET planning_state = 'da_pianificare'
+            WHERE tenant_id = NEW.tenant_id AND request_id = NEW.request_id AND planning_state = 'non_pianificabile';
             RETURN NULL;
         END
         """,

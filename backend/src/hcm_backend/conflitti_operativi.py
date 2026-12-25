@@ -253,7 +253,11 @@ class ServizioConflitti:
                     remedies=[],
                     as_of=adesso,
                 )
-            dati = (await caricamento.carica_occorrenze(conn, t, s, [c.occurrence_id]))[c.occurrence_id]
+            trovate = await caricamento.carica_occorrenze(conn, t, s, [c.occurrence_id])
+            dati = trovate.get(c.occurrence_id)
+            # annullata, confermata o passata a un'altra sede: non c'e piu nulla da riparare qui
+            if dati is None or (c.visit_id is None and dati.stato not in pianificazione.PENDENTI):
+                raise ConflittoChiuso("conflitto_chiuso", conflitto, {s}, CH_SLOT)
             v: rivalutazione.VisitaValutata | None = None
             if c.visit_id is not None:
                 v = (await rivalutazione.valuta_visite(conn, t, s, [c.visit_id]))[0][c.visit_id]

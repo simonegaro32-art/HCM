@@ -154,6 +154,7 @@
   "tests/test_turni_import_regole.py": 1,
   "tests/test_turni_regole.py": 1,
   "tests/test_validatore.py": 1,
+  "tests/test_variazioni_corse_api.py": 22,
   "tests/test_veicoli_api.py": 17,
   "tests/test_veicoli_impatti.py": 1,
   "tests/test_version.py": 1,

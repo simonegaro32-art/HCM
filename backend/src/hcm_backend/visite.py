@@ -198,6 +198,11 @@ _INDIRIZZO = text(
     "SELECT street, civic, city, postal_code, floor, lift, parking, intercom, access_notes, contact_name, contact_phone "
     "FROM visit_address_snapshot WHERE tenant_id = :t AND id = :i"
 )
+# una visita annullata puo appartenere a una richiesta poi passata a un'altra sede, che ha portato con se l'accesso (DEC-108)
+_ACCESSO_PAZIENTE = text(
+    "SELECT EXISTS (SELECT 1 FROM patient_site_access WHERE tenant_id = :t AND site_id = :s AND patient_id = :p "
+    "AND revoked_at IS NULL)"
+)
 _ASSEGNAZIONI = text(
     "SELECT a.occurrence_role_slot_id, a.operator_id, m.member_role, b.vehicle_id, b.planned_departure, b.planned_return "
     "FROM visit v JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
@@ -232,7 +237,7 @@ def _riga(r: Any) -> VisRiga:
         feasibility_state=r[5],
         feasibility_reasons=list(r[10]),
         open_conflicts=r[11],
-        address_changed=r[12],
+        address_changed=bool(r[12]) and r[4] == "confermata",  # annullata: nulla da aggiornare
         execution_state=NON_APPLICABILE,
         assignment_execution_state=NON_APPLICABILE,
         delivery_state=NON_APPLICABILE,
@@ -268,6 +273,10 @@ class ServizioVisite:
     def _consentito(attore: identita.Attore, sede: uuid.UUID) -> None:
         if not permessi.consentito(attore, CH_CALENDARIO, sede):
             raise account.NonConsentito("permesso_negato", None, {sede}, CH_CALENDARIO)
+
+    @staticmethod
+    async def _accesso(conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, paziente: uuid.UUID) -> bool:
+        return bool((await conn.execute(_ACCESSO_PAZIENTE, {"t": t, "s": s, "p": paziente})).scalar_one())
 
     async def elenco(
         self, sede: sedi.SedeAttiva, *, da: date, a: date, cursore: uuid.UUID | None, limite: int
@@ -319,7 +328,7 @@ class ServizioVisite:
             rev = (await conn.execute(_REVISIONI, {"t": t, "i": visita})).all()
             ann = (await conn.execute(_ANNULLAMENTO, {"t": t, "i": visita})).one_or_none()
             indirizzo = None
-            if permessi.consentito(attore, CH_PAZIENTE, s):
+            if permessi.consentito(attore, CH_PAZIENTE, s) and await self._accesso(conn, t, s, r[3]):
                 indirizzo = _indirizzo((await conn.execute(_INDIRIZZO, {"t": t, "i": d[7]})).one())
             return VisDettaglio(
                 **_riga(r).model_dump(),
@@ -365,6 +374,8 @@ class ServizioVisite:
                 await conn.execute(_PER_ID_MIA, {"t": t, "i": visita, "op": op[0], "ora": self.orologio()})
             ).one_or_none()
             if r is None:
+                raise account.NonTrovato(M_NON_TROVATA, None, {sede_v}, CH_AGENDA)
+            if not await self._accesso(conn, t, sede_v, r[3]):
                 raise account.NonTrovato(M_NON_TROVATA, None, {sede_v}, CH_AGENDA)
             d = (await conn.execute(_DETTAGLIO, {"t": t, "i": visita})).one()
             ass = (await conn.execute(_ASSEGNAZIONI, {"t": t, "i": visita})).all()

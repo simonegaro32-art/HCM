@@ -562,7 +562,12 @@ _OCCORRENZE = text(
     "FROM occurrence o JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
     "LEFT JOIN LATERAL (SELECT x.reason_codes, x.created_at FROM occurrence_review_outcome x "
-    "WHERE x.tenant_id = o.tenant_id AND x.occurrence_id = o.id ORDER BY x.created_at DESC LIMIT 1) e ON true "
+    "WHERE x.tenant_id = o.tenant_id AND x.occurrence_id = o.id AND x.site_id = o.site_id "
+    # l'esito vale per le risorse e per la finestra di allora: non dopo un passaggio di sede o uno spostamento
+    "AND NOT EXISTS (SELECT 1 FROM request_transfer y WHERE y.tenant_id = o.tenant_id AND y.request_id = o.request_id "
+    "AND y.transferred_at > x.created_at) AND NOT EXISTS (SELECT 1 FROM occurrence_change z "
+    "WHERE z.tenant_id = o.tenant_id AND z.occurrence_id = o.id AND z.changed_at > x.created_at) "
+    "ORDER BY x.created_at DESC LIMIT 1) e ON true "
     "LEFT JOIN occurrence_cancellation n ON n.tenant_id = o.tenant_id AND n.occurrence_id = o.id "
     "LEFT JOIN visit v ON v.tenant_id = o.tenant_id AND v.occurrence_id = o.id AND v.lifecycle_state = 'confermata' "
     "LEFT JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id "

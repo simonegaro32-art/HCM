@@ -59,7 +59,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from hcm_backend import account, audit, contesto, identita, permessi
@@ -469,6 +469,9 @@ def _blocco_sede(attore: identita.Attore, sede: uuid.UUID) -> dict[str, str]:
     return {"chiave": f"trasferimenti:{attore.tenant_id}:{sede}"}
 
 
+TENTATIVI_FONTI = 3
+
+
 class ServizioChecklist:
     def __init__(
         self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
@@ -781,6 +784,26 @@ class ServizioChecklist:
         await conn.execute(_BLOCCA, {"chiave": f"checklist:{t}:{operatore}:{sede}:{g}"})
         await conn.execute(_CHECKLIST_CREA, {"t": t, "s": sede, "o": operatore, "g": g})
         cid = (await conn.execute(_CHECKLIST, {"t": t, "o": operatore, "s": sede, "g": g})).scalar_one()
+        for rimasti in range(TENTATIVI_FONTI - 1, -1, -1):
+            try:
+                async with conn.begin_nested():
+                    return cid, await self._allinea_voci(conn, attore, sede, operatore, g, cid)
+            except DBAPIError as exc:
+                # una visita annullata o cambiata fra la lettura delle fonti e la scrittura: si rilegge
+                if getattr(exc.orig, "sqlstate", None) != "23514" or not rimasti:
+                    raise
+        raise AssertionError("irraggiungibile")
+
+    async def _allinea_voci(
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        sede: uuid.UUID,
+        operatore: uuid.UUID,
+        g: date,
+        cid: uuid.UUID,
+    ) -> list[VoceComposta]:
+        t = attore.tenant_id
         fonti = (await self._fonti(conn, attore, sede, g, [operatore]))[operatore]
         for tipo in fonti.origini:
             await conn.execute(_VOCE_CREA, {"t": t, "c": cid, "tipo": tipo})
@@ -807,7 +830,7 @@ class ServizioChecklist:
             await conn.execute(
                 _ORIGINE_CREA, {"t": t, "i": stati[tipo_v].item_id, "k": kv, "m": rif, "o": occ}
             )
-        return cid, componi(fonti, stati)
+        return componi(fonti, stati)
 
     async def mia_del_giorno(self, sessione: Sessione, giorno: date | None) -> ChecklistDelGiorno:
         async with self.scrittura(sessione, A_GIORNO) as conn:

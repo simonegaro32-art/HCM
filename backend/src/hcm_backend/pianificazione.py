@@ -605,6 +605,20 @@ async def registra_corsa(
     return corsa, proposte
 
 
+_RICHIESTA_ANCORA_QUI = text(
+    "SELECT 1 FROM service_request WHERE tenant_id = :t AND site_id = :s AND id = :r FOR KEY SHARE"
+)
+
+
+async def richiesta_ancora_qui(
+    conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, richiesta: uuid.UUID
+) -> None:
+    """Prima di scrivere cio che si e calcolato fuori dalla transazione: la richiesta puo essere passata a un'altra
+    sede nel frattempo (DEC-108). Il blocco la tiene ferma fino al commit; altrove vale il 404 uniforme."""
+    if (await conn.execute(_RICHIESTA_ANCORA_QUI, {"t": t, "s": s, "r": richiesta})).first() is None:
+        raise account.NonTrovato(M_OCCORRENZA, None, {s}, CH_SLOT)
+
+
 class ServizioPianificazione:
     def __init__(
         self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
@@ -689,6 +703,7 @@ class ServizioPianificazione:
         async with self.scrittura(sede.sessione, A_RICERCA) as conn:
             attore = await sedi.verifica_in(conn, sede, self.orologio())
             self._consentito(attore, s)
+            await richiesta_ancora_qui(conn, t, s, richiesta)
             corsa, proposte = await registra_corsa(
                 conn,
                 Corsa(

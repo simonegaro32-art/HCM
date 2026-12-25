@@ -110,6 +110,14 @@ _CONFLITTI_SCADENZA = text(
     "SELECT id, dedup_key, occurrence_id, cause_code FROM operational_conflict WHERE tenant_id = :t AND site_id = :s "
     "AND state = 'aperto' AND cause_code IN ('scadenza_a_rischio', 'scadenza_superata') ORDER BY id"
 )
+# chi annulla, conferma o trasferisce tiene la richiesta: prima il blocco, poi (altra istruzione) lo stato di adesso
+_BLOCCA_RICHIESTE = text(
+    "SELECT q.id FROM service_request q WHERE q.tenant_id = :t AND q.id IN (SELECT o.request_id FROM occurrence o "
+    "WHERE o.tenant_id = :t AND o.id = ANY(:ids)) ORDER BY q.id FOR SHARE"
+).bindparams(bindparam("ids", type_=_IDS))
+_ANCORA_APERTE = text(f"SELECT o.id {_APERTE} AND o.id = ANY(:ids)").bindparams(
+    bindparam("ids", type_=_IDS)
+)
 _VISITE_FUTURE = text(
     "SELECT v.id FROM visit v "
     "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
@@ -360,6 +368,16 @@ class Riesame:
                 )
                 for r in righe
             ]
+            await conn.execute(_BLOCCA_RICHIESTE, {"t": t, "ids": [p.ordine.occorrenza for p in pendenti]})
+            ancora = set(
+                (
+                    await conn.execute(
+                        _ANCORA_APERTE,
+                        {"t": t, "s": self.sede, "ids": [p.ordine.occorrenza for p in pendenti]},
+                    )
+                ).scalars()
+            )
+            pendenti = [p for p in pendenti if p.ordine.occorrenza in ancora]
             attuali = {
                 p.ordine.occorrenza: scadenze.causa(scadenze.stato(p.scadenza, adesso)) for p in pendenti
             }
