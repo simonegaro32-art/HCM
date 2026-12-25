@@ -131,7 +131,7 @@ def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]
         return ["dati_non_disponibili"]
     visita, partenza, rientro = visita_del_percorso(p), p.partenza, p.rientro
     codici: list[str] = []
-    if partenza < adesso:  # la stessa regola della ricerca: il mezzo dovrebbe essere gia partito
+    if partenza < adesso:  # la stessa regola di `slot.cerca`: il mezzo dovrebbe essere gia partito
         codici.append("fuori_finestra")
     if (c.partenza, c.rientro) != (partenza, rientro) or not p.in_orario:
         codici.append("blocco_incoerente")

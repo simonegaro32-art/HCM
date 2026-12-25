@@ -26,7 +26,8 @@ Revisione DEC-26 (`domain-architect`): nessun rilievo bloccante, 2 medi e 5 bass
 - Corretto senza una prova dedicata: errori delle occupazioni tradotti in 409 (nessun percorso noto ci arriva).
 - Motivato: visite non più annullabili dalla partenza del giro (DEC-119 p.11, residuo).
 
-@@CODE@@
+`code-reviewer`: 1 rilievo importante e 2 minori, corretti. Ricerca e conferma ora scartano le stesse partenze già passate; a parità di costo vince sempre l'uscita separata, anche con un operatore preferito nel giro.
+Non eseguiti come revisioni a sé: security-review, silent-failure-hunter, pr-test-analyzer, type-design-analyzer (temi affidati alle due revisioni sopra).
 
 ## Residui
 

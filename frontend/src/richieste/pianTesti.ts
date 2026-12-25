@@ -23,6 +23,7 @@ const SCARTO: Record<string, string> = {
   sovrapposizione: "gli operatori hanno già un altro impegno",
   guida_mancante: "nessun operatore abilitato alla guida",
   dati_non_disponibili: "mancano i dati del viaggio",
+  fuori_finestra: "il veicolo sarebbe già dovuto partire o l'orario è fuori dalla finestra richiesta",
 };
 export const testoScarto = (codice: string) => SCARTO[codice] ?? "motivo non previsto";
 /** Elenco dei motivi con quante volte ricorrono, dal piu frequente. */

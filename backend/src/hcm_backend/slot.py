@@ -497,12 +497,16 @@ def _inserimenti(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> 
     return esito
 
 
-def _valuta(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> Slot | str:
-    """Il candidato meno caro all'orario `t` (REQ-OPT-009), oppure il codice di scarto dell'uscita sua."""
+def _valuta(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> Slot | str | None:
+    """Il candidato meno caro all'orario `t` (REQ-OPT-009), oppure il codice di scarto dell'uscita sua. `None` = orario
+    passato: con quell'uscita il mezzo sarebbe gia dovuto partire (la conferma la rifiuterebbe) e nessun giro la serve."""
     sua = _uscita_sua(occ, r, t)
     candidati = _inserimenti(occ, r, t, adesso)
-    if not isinstance(sua, str):
-        candidati.append(sua)
+    if isinstance(sua, Slot):
+        if sua.partenza >= adesso:
+            candidati.append(sua)
+        elif not candidati:
+            return None
     return min(candidati, key=_chiave) if candidati else sua
 
 
@@ -511,8 +515,8 @@ def _chiave(s: Slot) -> tuple[int, datetime, int, int, uuid.UUID, tuple[int, ...
     return (
         s.costo,
         s.inizio,
-        -s.continuita,
         len(s.blocchi),
+        -s.continuita,
         s.veicolo,
         tuple(sorted(o.int for o in s.operatori)),
     )
@@ -545,8 +549,10 @@ def cerca(
         if orologio() > scadenza:
             tempo_scaduto = True
             break
-        esaminati += 1
         esito = _valuta(occ, risorse, t, adesso)
+        if esito is None:
+            continue
+        esaminati += 1
         if isinstance(esito, str):
             scarti[esito] += 1
         else:

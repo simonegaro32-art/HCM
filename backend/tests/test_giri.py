@@ -370,6 +370,28 @@ def test_il_validatore_rifiuta_una_partenza_nuova_gia_passata_anche_se_il_giro_n
     assert validatore.codici(c, r, s.partenza + timedelta(minutes=1)) == ["fuori_finestra"]
 
 
+def test_ricerca_e_conferma_scartano_le_stesse_partenze_passate() -> None:
+    r = base()
+    o = occorrenza()
+    primo = min(slot.cerca(o, r, ADESSO, OrologioFinto()).slot, key=lambda s: s.inizio)
+    for adesso in (primo.partenza, primo.partenza + timedelta(minutes=1), primo.inizio):
+        trovati = slot.cerca(o, r, adesso, OrologioFinto())
+        assert trovati.slot and all(
+            validatore.codici(CambioProposto.da_slot(o, s), r, adesso) == [] for s in trovati.slot
+        )
+        # l'orario c'e finche il mezzo puo ancora partire; dopo non conta neppure fra quelli esaminati
+        assert (primo.inizio in {s.inizio for s in trovati.slot}) == (adesso == primo.partenza)
+        assert trovati.scarti == {}
+
+
+def test_a_parita_di_costo_l_uscita_sua_anche_con_un_preferito_nel_giro() -> None:
+    r = base(ops=(1, 2), mezzi=(50, 51))
+    s = al(occorrenza(domicilio=VICINO), r, alle(10))
+    assert s is not None
+    nel_giro = dataclasses.replace(s, blocchi=(u(700),), continuita=1)
+    assert min([nel_giro, s], key=slot._chiave) is s
+
+
 def test_il_validatore_vede_un_impegno_altrui_sul_giro_allungato() -> None:
     c, r, _ = _proposta_nel_giro()
     altrui = slot.con_occupazioni(
