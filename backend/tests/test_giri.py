@@ -316,20 +316,6 @@ def test_qualifica_e_guida_valgono_anche_nel_giro() -> None:
     assert not slot.cerca(occorrenza(), fermo, ADESSO, OrologioFinto()).slot
 
 
-def test_nella_serie_un_giro_si_allunga_una_volta_sola() -> None:
-    r = base(ops=(1, 2), mezzi=(50, 51))
-    g = giro(700, [fermata(7, 10)], r.sede)
-    r = con_giri(r, g)
-    occ = [occorrenza(n, domicilio=VICINO, da=(10, 0), a=(12, 0)) for n in (1, 2)]
-    scelte = [x.slot for x in slot.serie(occ, r, ADESSO, OrologioFinto())]
-    assert all(s is not None for s in scelte)
-    assert [len(s.blocchi) for s in scelte if s is not None] == [1, 0]
-    cambi = [CambioProposto.da_slot(o, s) for o, s in zip(occ, scelte, strict=True) if s is not None]
-    assert validatore.verifica(cambi, r, ADESSO) == []
-    for c in cambi:  # vale anche confermandone una sola
-        assert validatore.verifica([c], r, ADESSO) == []
-
-
 # --- validatore ----------------------------------------------------------------------------------------------------------------
 
 

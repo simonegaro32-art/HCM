@@ -113,6 +113,11 @@ def ordina(fermate: Iterable[Fermata]) -> tuple[Fermata, ...]:
     return tuple(sorted(fermate, key=lambda f: (f.inizio, f.occorrenza)))
 
 
+def arrivo(da: Fermata, viaggio_min: int, sede: SedeDati) -> datetime:
+    """Quando si arriva ripartendo appena finita `da`, con il margine della sede."""
+    return da.fine + timedelta(minutes=viaggio_min + sede.margine.minuti(viaggio_min))
+
+
 def _tratta(da: Fermata, a: Fermata | None, sede: SedeDati) -> Tratta:
     """Si riparte appena finita la visita `da`; `a` None = si torna in sede."""
     partenza = da.fine

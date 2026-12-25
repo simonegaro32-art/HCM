@@ -543,20 +543,24 @@ class ServizioConferma:
                 if occ[o].stato_richiesta not in pianificazione.RICHIESTA_APERTA:
                     raise PropostaSuperata("proposta_superata", proposta, {s}, CH_CONFERMA)
             ordinati = sorted(sel, key=lambda o: (occ[o].occorrenza.giorno, per_occ[o][2], o))
-            pcambi = {
-                o: pianificazione.PianCambio(
-                    occurrence_id=o,
-                    proposed_start=per_occ[o][2],
-                    proposed_end=per_occ[o][2] + timedelta(seconds=per_occ[o][3]),
-                    duration_s=per_occ[o][3],
-                    vehicle_id=per_occ[o][4],
-                    planned_departure=per_occ[o][5],
-                    planned_return=per_occ[o][6],
-                    assignments=ass.get(per_occ[o][0], []),
-                    joined_block_ids=per_occ[o][7],
-                )
-                for o in sel
-            }
+            # tutta la proposta, per sapere quali visite stanno nello stesso giro; si confermano solo quelle scelte
+            completa = pianificazione.stesso_giro(
+                [
+                    pianificazione.PianCambio(
+                        occurrence_id=c[1],
+                        proposed_start=c[2],
+                        proposed_end=c[2] + timedelta(seconds=c[3]),
+                        duration_s=c[3],
+                        vehicle_id=c[4],
+                        planned_departure=c[5],
+                        planned_return=c[6],
+                        assignments=ass.get(c[0], []),
+                        joined_block_ids=c[7],
+                    )
+                    for c in cambi
+                ]
+            )
+            pcambi = {c.occurrence_id: c for c in completa if c.occurrence_id in set(sel)}
             if any(not any(a.member_role == "conducente" for a in c.assignments) for c in pcambi.values()):
                 raise SelezioneNonValida(s, "selected_occurrence_ids")
             risorse = await caricamento.carica_risorse(
@@ -567,7 +571,7 @@ class ServizioConferma:
                 max(c.planned_return for c in pcambi.values()),
                 blocca=True,
             )
-            proposti = [pianificazione.cambio_proposto(occ[o], pcambi[o], risorse.giri) for o in ordinati]
+            proposti = pianificazione.cambi_scelti(occ, [pcambi[o] for o in ordinati], risorse)
             violazioni = validatore.verifica(proposti, risorse, adesso)
             viaggi.esigi_completi()
             if violazioni:
@@ -589,11 +593,12 @@ class ServizioConferma:
             contesto_giri = percorso.Contesto(t, s, by, rev, int(numero))
             visite: list[tuple[uuid.UUID, uuid.UUID]] = []
             # visite del giro gia confermate: hanno un giro nuovo, la loro fattibilita si rivaluta (DEC-119)
-            da_verificare = [f.visita for x in proposti for f in x.vicine if f.visita is not None]
+            da_verificare = sorted({f.visita for x in proposti for f in x.vicine if f.visita is not None})
             await percorso.blocca_visite(conn, t, da_verificare)
             sospesi = await rivalutazione.sospesi_bloccati(
                 conn, t, {a.operator_id for c in pcambi.values() for a in c.assignments}
             )
+            da_scrivere: dict[uuid.UUID, percorso.VisitaNuova] = {}
             for x in proposti:
                 o = x.occorrenza.id
                 c, d = pcambi[o], occ[o]
@@ -627,6 +632,14 @@ class ServizioConferma:
                 await conn.execute(
                     _REV_VISITA, {"id": rv_id, "t": t, "s": s, "v": visita, "rev": rev, "ag": accordo}
                 )
+                da_scrivere[o] = percorso.VisitaNuova(o, visita, rv_id, pianificazione.posti_assegnati(c))
+                visite.append((o, visita))
+            # un giro per volta, anche quando porta piu visite nuove
+            for x in proposti:
+                insieme = [x.occorrenza.id, *(f.occorrenza for f in x.compagne)]
+                if any(o not in da_scrivere for o in insieme):
+                    continue  # gia scritto con un'altra visita dello stesso giro
+                scritte = [da_scrivere.pop(o) for o in insieme]
                 nuove = await percorso.scrivi_giro(
                     conn,
                     contesto_giri,
@@ -634,8 +647,9 @@ class ServizioConferma:
                     x.veicolo,
                     [op for _, op in x.assegnati],
                     x.conducente,
-                    percorso.VisitaNuova(o, visita, rv_id, pianificazione.posti_assegnati(c)),
+                    scritte,
                 )
+                o = x.occorrenza.id
                 try:
                     vecchie = await percorso.occupazioni_dei_blocchi(conn, t, x.blocchi)
                     await occupazioni.conferma(conn, t, by, nuove, vecchie)
@@ -647,11 +661,11 @@ class ServizioConferma:
                     raise PropostaNonValida(
                         [validatore.Violazione(o, "fuori_turno")], {s}, revalidated
                     ) from exc
-                if any(a.operator_id in sospesi for a in c.assignments):
-                    da_verificare.append(visita)  # confermata, ma mai dichiarata fattibile (DEC-103)
-                else:
-                    await rivalutazione.segna_fattibile(conn, t, s, visita, rv_id)
-                visite.append((o, visita))
+                for n in scritte:
+                    if any(op in sospesi for _, op in n.posti):
+                        da_verificare.append(n.visita)  # confermata, ma mai dichiarata fattibile (DEC-103)
+                    else:
+                        await rivalutazione.segna_fattibile(conn, t, s, n.visita, n.revisione)
             await conn.execute(_INCREMENTA, {"t": t, "s": s, "g": sorted(giorni)})
             await conn.execute(_PROPOSTA_CONFERMATA, {"t": t, "s": s, "i": proposta})
             await conn.execute(

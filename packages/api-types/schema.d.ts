@@ -6790,7 +6790,8 @@ export interface components {
         /**
          * PianCambio
          * @description `planned_departure` e `planned_return` sono dell'intero giro. `joined_block_ids`: i giri confermati che il giro
-         *     proposto sostituisce; `other_stops`: le loro visite, in ordine di orario (vuoto = un'uscita sua).
+         *     proposto sostituisce; `other_stops`: le loro visite, in ordine di orario. `same_route_occurrence_ids`: le altre
+         *     occorrenze della STESSA proposta servite nello stesso giro (tutto vuoto = un'uscita sua).
          */
         PianCambio: {
             /** Assignments */
@@ -6826,6 +6827,8 @@ export interface components {
              * Format: date-time
              */
             proposed_start: string;
+            /** Same Route Occurrence Ids */
+            same_route_occurrence_ids?: string[];
             /**
              * Vehicle Id
              * Format: uuid
@@ -6969,7 +6972,7 @@ export interface components {
              * Result Class
              * @enum {string}
              */
-            result_class: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE";
+            result_class: "OPTIMAL" | "FEASIBLE" | "INFEASIBLE_PROVEN" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE" | "ERROR";
             /** Uncovered */
             uncovered: components["schemas"]["PianScoperta"][];
         };
@@ -7006,7 +7009,7 @@ export interface components {
              * Result Class
              * @enum {string}
              */
-            result_class: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE";
+            result_class: "OPTIMAL" | "FEASIBLE" | "INFEASIBLE_PROVEN" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE" | "ERROR";
         };
         /**
          * PianTappa

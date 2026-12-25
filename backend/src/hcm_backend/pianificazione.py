@@ -5,7 +5,7 @@ Rotte `S` (`/tenants/{t}/sites/{s}/planning/...`): guardia di sede (ambito 404 u
 leggere), PER-023 sulla sede (deny compreso) per OGNI rotta, `verifica_in` nella propria transazione.
 
 `POST slot-searches` e SINCRONA e in tre tempi (DoR §7.4): lettura BREVE in REPEATABLE READ (occorrenze, risorse,
-contatori di ambito); calcolo con `slot.py` FUORI dalla transazione (nessun lock tenuto durante il calcolo); scrittura
+contatori di ambito); calcolo con `motore.py` FUORI dalla transazione (nessun lock tenuto durante il calcolo); scrittura
 BREVE di `optimization_run`, `planning_proposal` e figli. La ricerca NON cambia lo stato di nessuna occorrenza
 (DEC-98 p.6) e non scrive occupazioni: la proposta e solo una proiezione. Le proposte sono IMMUTABILI: il `digest`
 (SHA-256 del contenuto, dell'identificativo e dei contatori osservati) e l'ETag e l'`If-Match` della conferma.
@@ -25,11 +25,12 @@ mai restituite). Storico, audit, errori e proposte contengono soli codici e UUID
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import json
 import time
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -49,6 +50,7 @@ from hcm_backend import (
     contesto,
     giri,
     identita,
+    motore,
     permessi,
     rivalutazione,
     sedi,
@@ -76,20 +78,13 @@ M_NON_PIANIFICABILE = "occorrenza_non_pianificabile"
 M_RICHIESTA = "richiesta_non_disponibile"
 VALIDITA = timedelta(minutes=15)  # PROVVISORIO (DEC-98 p.10)
 LIMITE_PAGINA = 100
-ALGORITMO = "slot-2"
 LIMITE_SERIE = 400
 # `non_pianificabile` resta pendente: la ricerca e la conferma la accettano (DEC-102 p.3)
 PENDENTI = ("da_pianificare", "non_pianificabile")
 RICHIESTA_APERTA = ("da_pianificare", "parzialmente_pianificata")
 
 _IDS = ARRAY(PGUUID(as_uuid=True))
-Classe = Literal[
-    "FEASIBLE",
-    "TIME_LIMIT_FEASIBLE",
-    "TIME_LIMIT_NO_SOLUTION",
-    "SEARCH_EXHAUSTED_SUBDOMAIN",
-    "DATA_UNAVAILABLE",
-]
+Classe = motore.ClasseEsito
 StatoProposta = Literal["disponibile", "confermata", "superata"]
 
 
@@ -134,7 +129,8 @@ class PianTappa(BaseModel):
 
 class PianCambio(BaseModel):
     """`planned_departure` e `planned_return` sono dell'intero giro. `joined_block_ids`: i giri confermati che il giro
-    proposto sostituisce; `other_stops`: le loro visite, in ordine di orario (vuoto = un'uscita sua)."""
+    proposto sostituisce; `other_stops`: le loro visite, in ordine di orario. `same_route_occurrence_ids`: le altre
+    occorrenze della STESSA proposta servite nello stesso giro (tutto vuoto = un'uscita sua)."""
 
     occurrence_id: uuid.UUID
     proposed_start: datetime
@@ -146,6 +142,7 @@ class PianCambio(BaseModel):
     assignments: list[PianAssegnazione]
     joined_block_ids: list[uuid.UUID] = Field(default_factory=list, max_length=2)
     other_stops: list[PianTappa] = Field(default_factory=list)
+    same_route_occurrence_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
 class PianProposta(BaseModel):
@@ -237,6 +234,11 @@ def digest_proposta(pid: uuid.UUID, kind: str, cambi: Sequence[PianCambio], scop
                 ),
                 # solo per un inserimento in un giro: l'impronta di un'uscita sua non cambia
                 **({"g": [str(b) for b in c.joined_block_ids]} if c.joined_block_ids else {}),
+                **(
+                    {"c": sorted(map(str, c.same_route_occurrence_ids))}
+                    if c.same_route_occurrence_ids
+                    else {}
+                ),
             }
             for c in sorted(cambi, key=lambda c: str(c.occurrence_id))
         ],
@@ -268,6 +270,7 @@ def cambio_da_slot(dati: caricamento.DatiOccorrenza, s: slot.Slot) -> PianCambio
         ],
         joined_block_ids=list(s.blocchi),
         other_stops=tappe(s.vicine),
+        same_route_occurrence_ids=[f.occorrenza for f in s.compagne],
     )
 
 
@@ -295,7 +298,10 @@ def cambio_da_proposto(dati: caricamento.DatiOccorrenza, c: CambioProposto) -> P
 
 
 def cambio_proposto(
-    dati: caricamento.DatiOccorrenza, c: PianCambio, attivi: Sequence[giri.GiroAttivo] = ()
+    dati: caricamento.DatiOccorrenza,
+    c: PianCambio,
+    attivi: Sequence[giri.GiroAttivo] = (),
+    compagne: Sequence[giri.Fermata] = (),
 ) -> CambioProposto:
     """La proposta riletta dal database come input del validatore (che NON si fida dei dati del generatore). Le visite
     vicine si rileggono dai giri `attivi` ADESSO: un giro che non c'e piu lascia il cambio incoerente."""
@@ -311,6 +317,68 @@ def cambio_proposto(
         rientro=c.planned_return,
         vicine=giri.ordina(f for g in attivi if g.id in c.joined_block_ids for f in g.fermate),
         blocchi=tuple(c.joined_block_ids),
+        compagne=tuple(compagne),
+    )
+
+
+def stesso_giro(cambi: Sequence[PianCambio]) -> list[PianCambio]:
+    """I cambi di UNA proposta con `same_route_occurrence_ids` riempito. Il database non ha una colonna per dirlo: due
+    visite sono nello stesso giro se hanno lo stesso mezzo, la stessa partenza e lo stesso rientro, perche un mezzo non
+    puo fare due uscite insieme."""
+    gruppi: dict[tuple[uuid.UUID, datetime, datetime], list[PianCambio]] = {}
+    for c in cambi:
+        gruppi.setdefault((c.vehicle_id, c.planned_departure, c.planned_return), []).append(c)
+    return [
+        c.model_copy(
+            update={
+                "same_route_occurrence_ids": [
+                    x.occurrence_id
+                    for x in sorted(
+                        gruppi[c.vehicle_id, c.planned_departure, c.planned_return],
+                        key=lambda x: (x.proposed_start, x.occurrence_id),
+                    )
+                    if x.occurrence_id != c.occurrence_id
+                ]
+            }
+        )
+        for c in cambi
+    ]
+
+
+def cambi_scelti(
+    occ: Mapping[uuid.UUID, caricamento.DatiOccorrenza], cambi: Sequence[PianCambio], risorse: slot.Risorse
+) -> list[CambioProposto]:
+    """I cambi SCELTI di una proposta come input del validatore. Se di un giro si confermano solo alcune visite, il giro
+    si ricalcola con quelle: parte piu tardi o rientra prima, o si divide in due uscite se conviene passare dalla sede.
+    Persone, mezzo e orari delle visite scelte restano quelli della proposta."""
+    scelti = {c.occurrence_id: c for c in cambi}
+
+    def fermata(c: PianCambio) -> giri.Fermata:
+        o = occ[c.occurrence_id].occorrenza
+        return giri.Fermata(o.id, c.proposed_start, o.durata_s, o.domicilio)
+
+    esito: list[CambioProposto] = []
+    for c in cambi:
+        restano = [scelti[i] for i in c.same_route_occurrence_ids if i in scelti]
+        x = cambio_proposto(occ[c.occurrence_id], c, risorse.giri, [fermata(k) for k in restano])
+        if len(restano) < len(c.same_route_occurrence_ids):
+            x = _giro_ridotto(x, risorse.sede)
+        esito.append(x)
+    return esito
+
+
+def _giro_ridotto(x: CambioProposto, sede: slot.SedeDati) -> CambioProposto:
+    """Il giro senza le visite non scelte. Se non si puo ricalcolare resta com'era e il validatore lo rifiuta."""
+    try:
+        gruppi = giri.scomponi([x.fermata, *x.vicine, *x.compagne], sede)
+        if len(gruppi) > 1 and x.vicine:
+            return x  # il giro confermato si dividerebbe: serve una nuova ricerca
+        mio = next(g for g in gruppi if x.fermata in g)
+        p = giri.calcola(mio, sede)
+    except viaggi.DatiNonDisponibili:
+        return x
+    return dataclasses.replace(
+        x, partenza=p.partenza, rientro=p.rientro, compagne=tuple(f for f in x.compagne if f in mio)
     )
 
 
@@ -424,12 +492,13 @@ def _stato_proposta(valore: str) -> StatoProposta:
 @dataclass
 class Risultato:
     classe: Classe
-    cambi: list[tuple[caricamento.DatiOccorrenza, slot.Slot]]
+    piani: list[list[tuple[caricamento.DatiOccorrenza, slot.Slot]]]  # una proposta per piano, in ordine
     metriche: list[int]
     codici: dict[str, int]
     scoperte: list[PianScoperta]
     alternative: list[PianDataAlternativa]
     kind: Literal["slot", "serie"]
+    algoritmo: str
 
 
 def _calcola(
@@ -440,65 +509,42 @@ def _calcola(
     alternative: bool,
     serie: bool = False,
 ) -> Risultato:
-    """Calcolo PURO (nessun database): ricerca singola o serie, con il tetto di 5 s e l'orologio monotono."""
-    if not serie:
-        d = dati[0]
-        e = slot.cerca(d.occorrenza, risorse, adesso, time.monotonic)
-        alt: list[PianDataAlternativa] = []
-        if alternative or not e.slot:
-            for da in slot.date_alternative(
-                d.occorrenza,
-                d.finestra_locale,
-                risorse.sede.fuso,
-                altre_date.get(d.occorrenza.id, frozenset()),
-                lambda g: risorse,
-                adesso,
-                time.monotonic,
-            ):
-                alt.append(
-                    PianDataAlternativa(
-                        service_date=da.giorno,
-                        first_start=da.esito.slot[0].inizio,
-                        slots_count=len(da.esito.slot),
-                    )
-                )
-        visibili = e.slot
-        return Risultato(
-            e.classe,
-            [(d, s) for s in visibili],
-            [s.costo for s in visibili],
-            dict(e.scarti),
-            [],
-            alt,
-            "slot",
-        )
+    """Calcolo PURO (nessun database): una occorrenza con le sue alternative, oppure la serie tutta insieme."""
     per_id = {d.occorrenza.id: d for d in dati}
-    scelte = slot.serie([d.occorrenza for d in dati], risorse, adesso, time.monotonic)
-    coperte = [(per_id[x.occorrenza], x.slot) for x in scelte if x.slot is not None]
-    scoperte = [
-        PianScoperta(occurrence_id=x.occorrenza, result_class=x.classe, codes=dict(x.codici))
-        for x in scelte
-        if x.slot is None
-    ]
-    classi = {x.classe for x in scelte}
-    if coperte:
-        classe: Classe = (
-            "TIME_LIMIT_FEASIBLE"
-            if classi & {"TIME_LIMIT_FEASIBLE", "TIME_LIMIT_NO_SOLUTION"}
-            else "FEASIBLE"
-        )
-    elif "DATA_UNAVAILABLE" in classi:
-        classe = "DATA_UNAVAILABLE"
-    elif "TIME_LIMIT_NO_SOLUTION" in classi:
-        classe = "TIME_LIMIT_NO_SOLUTION"
-    else:
-        classe = "SEARCH_EXHAUSTED_SUBDOMAIN"
-    codici: dict[str, int] = {}
-    for x in scoperte:
-        for k, n in x.codes.items():
-            codici[k] = codici.get(k, 0) + n
+    x = motore.risolvi(
+        motore.Problema(tuple(d.occorrenza for d in dati), risorse, adesso, insieme=serie), time.monotonic
+    )
+    alt: list[PianDataAlternativa] = []
+    if not serie and (alternative or not x.piani):
+        d = dati[0]
+        for da in slot.date_alternative(
+            d.occorrenza,
+            d.finestra_locale,
+            risorse.sede.fuso,
+            altre_date.get(d.occorrenza.id, frozenset()),
+            lambda g: risorse,
+            adesso,
+            time.monotonic,
+        ):
+            alt.append(
+                PianDataAlternativa(
+                    service_date=da.giorno,
+                    first_start=da.esito.slot[0].inizio,
+                    slots_count=len(da.esito.slot),
+                )
+            )
     return Risultato(
-        classe, coperte, [sum(s.costo for _, s in coperte)] if coperte else [], codici, scoperte, [], "serie"
+        x.classe,
+        [[(per_id[s.occorrenza], s) for s in p.cambi] for p in x.piani],
+        [p.metriche.costo for p in x.piani],
+        dict(x.codici),
+        [
+            PianScoperta(occurrence_id=u.occorrenza, result_class=u.classe, codes=dict(u.codici))
+            for u in x.scoperte
+        ],
+        alt,
+        "serie" if serie else "slot",
+        x.algoritmo,
     )
 
 
@@ -555,11 +601,6 @@ async def registra_corsa(
     """Scrive `optimization_run`, le proposte e i loro figli. Nessuna visita, nessuna occupazione."""
     t, s, z = c.tenant, c.sede, c.risorse.sede.fuso
     corsa = uuid.uuid4()
-    gruppi: list[tuple[list[tuple[caricamento.DatiOccorrenza, slot.Slot]], int]]
-    if r.kind == "slot":
-        gruppi = [([x], m) for x, m in zip(r.cambi, r.metriche, strict=True)]
-    else:
-        gruppi = [(r.cambi, r.metriche[0])] if r.cambi else []
     proposte: list[PianProposta] = []
     await conn.execute(
         _RUN,
@@ -571,7 +612,7 @@ async def registra_corsa(
             "k": c.tipo,
             "ref": c.adesso,
             "dg": _impronta(c),
-            "alg": ALGORITMO,
+            "alg": r.algoritmo,
             "cls": r.classe,
             "cod": sorted(r.codici),
             "i": c.avvio,
@@ -580,7 +621,7 @@ async def registra_corsa(
             "job": c.job,
         },
     )
-    for rank, (coppie, metrica) in enumerate(gruppi, start=1):
+    for rank, (coppie, metrica) in enumerate(zip(r.piani, r.metriche, strict=True), start=1):
         pid = uuid.uuid4()
         cambi = [cambio_da_slot(d, sl) for d, sl in coppie]
         scope: dict[date, int] = {}
@@ -897,7 +938,7 @@ class ServizioPianificazione:
                 feasibility_result="fattibile",
                 expires_at=r[5],
                 digest=r[6],
-                changes=per_prop.get(r[0], []),
+                changes=stesso_giro(per_prop.get(r[0], [])),
             )
             for r in righe
         ]
