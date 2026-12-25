@@ -93,6 +93,16 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}/confirm",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}",
+    # M06 onda 7: pagina iniziale, ricerca, dati personali dell'hub, storia della visita
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/dashboard",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/search",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/dashboard-preference",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/drafts",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/drafts/{draft_id}",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/saved-views",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/saved-views/{view_id}",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/edit-presence",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/history",
 )
 
 
@@ -247,6 +257,21 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/planning/proposals/{{proposal_id}}/confirm", "POST"),
         (f"{base}/visits", "GET"),
         (f"{base}/visits/{{visit_id}}", "GET"),
+        (f"{base}/dashboard", "GET"),
+        (f"{base}/search", "GET"),
+        (f"{base}/dashboard-preference", "GET"),
+        (f"{base}/dashboard-preference", "PUT"),
+        (f"{base}/drafts", "GET"),
+        (f"{base}/drafts", "POST"),
+        (f"{base}/drafts/{{draft_id}}", "GET"),
+        (f"{base}/drafts/{{draft_id}}", "PATCH"),
+        (f"{base}/drafts/{{draft_id}}", "DELETE"),
+        (f"{base}/saved-views", "GET"),
+        (f"{base}/saved-views", "POST"),
+        (f"{base}/saved-views/{{view_id}}", "PATCH"),
+        (f"{base}/saved-views/{{view_id}}", "DELETE"),
+        (f"{base}/edit-presence", "POST"),
+        (f"{base}/visits/{{visit_id}}/history", "GET"),
     }
     assert difetti(app) == []
 

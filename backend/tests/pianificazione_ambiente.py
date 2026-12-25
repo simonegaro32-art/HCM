@@ -20,6 +20,10 @@ from typing import Any
 import psycopg
 
 TABELLE_IN_ORDINE = (
+    "personal_draft",  # 0052: cita visite, sedi e account
+    "saved_view",
+    "dashboard_preference",
+    "edit_presence",
     "occurrence_review_outcome",
     "operational_conflict",
     "visit_feasibility_current",
