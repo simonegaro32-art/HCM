@@ -224,6 +224,27 @@ def cambio_da_slot(dati: caricamento.DatiOccorrenza, s: slot.Slot) -> PianCambio
     )
 
 
+def cambio_da_proposto(dati: caricamento.DatiOccorrenza, c: CambioProposto) -> PianCambio:
+    """L'inverso di `cambio_proposto`: un cambio verificato (un rimedio) nella forma del contratto."""
+    return PianCambio(
+        occurrence_id=c.occorrenza.id,
+        proposed_start=c.inizio,
+        proposed_end=c.inizio + timedelta(seconds=c.occorrenza.durata_s),
+        duration_s=c.occorrenza.durata_s,
+        vehicle_id=c.veicolo,
+        planned_departure=c.partenza,
+        planned_return=c.rientro,
+        assignments=[
+            PianAssegnazione(
+                occurrence_role_slot_id=dati.posti_id[p],
+                operator_id=o,
+                member_role="conducente" if o == c.conducente else "passeggero",
+            )
+            for p, o in c.assegnati
+        ],
+    )
+
+
 def cambio_proposto(dati: caricamento.DatiOccorrenza, c: PianCambio) -> CambioProposto:
     """La proposta riletta dal database come input del validatore (che NON si fida dei dati del generatore)."""
     per_slot = {v: k for k, v in dati.posti_id.items()}

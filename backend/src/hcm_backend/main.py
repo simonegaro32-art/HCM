@@ -49,6 +49,7 @@ from hcm_backend import (
     cataloghi,
     checklist,
     conferma,
+    conflitti_operativi,
     conservazione,
     contesto,
     db,
@@ -70,6 +71,7 @@ from hcm_backend import (
     realtime,
     recupero,
     richieste,
+    rivalutazione,
     sedi,
     sessioni,
     sessioni_altrui,
@@ -321,7 +323,11 @@ def create_app(
     )
     cache_locale = cache.CacheLocale()  # cache selettiva locale (W-ARC-011), invalidata per azienda
     servizio_account = (
-        account.ServizioAccount(engine, registro, impatti, orologio) if engine is not None else None
+        account.ServizioAccount(
+            engine, registro, impatti or rivalutazione.ImpattiSospensione(orologio), orologio
+        )
+        if engine is not None
+        else None
     )
     servizio_permessi = (
         permessi_servizio.ServizioPermessi(servizio_account) if servizio_account is not None else None
@@ -357,6 +363,9 @@ def create_app(
         conferma.ServizioConferma(servizio_pianificazione) if servizio_pianificazione is not None else None
     )
     servizio_visite = visite.ServizioVisite(engine, registro, orologio) if engine is not None else None
+    servizio_conflitti = (
+        conflitti_operativi.ServizioConflitti(engine, registro, orologio) if engine is not None else None
+    )
     servizio_rientri = (
         veicoli_rientri.ServizioRientri(engine, registro, orologio) if engine is not None else None
     )
@@ -2476,6 +2485,11 @@ def create_app(
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
         return servizio_conferma
 
+    def conflitti_o_503() -> conflitti_operativi.ServizioConflitti:
+        if servizio_conflitti is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_conflitti
+
     def visite_o_503() -> visite.ServizioVisite:
         if servizio_visite is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
@@ -2488,6 +2502,9 @@ def create_app(
 
     def erroripian(*codici: int) -> dict[int | str, dict[str, Any]]:
         return {k: v for k, v in ERRORI_PIANIFICAZIONE.items() if k in codici}
+
+    def erroriconf(*codici: int) -> dict[int | str, dict[str, Any]]:
+        return {k: v for k, v in ERRORI_ACCOUNT.items() if k in codici}
 
     @app.post(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches",
@@ -2582,6 +2599,65 @@ def create_app(
         if replica:
             response.headers["Idempotent-Replayed"] = "true"
         return esito
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts",
+        response_model=conflitti_operativi.OpElencoConflitti,
+        tags=["pianificazione"],
+        operation_id="conflitti_elenco",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def conflitti_elenco(
+        state: conflitti_operativi.Stato | Literal["tutti"] = "aperto",
+        cause: conflitti_operativi.Causa | None = None,
+        visit_id: uuid.UUID | None = None,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=conflitti_operativi.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> conflitti_operativi.OpElencoConflitti:
+        """Conflitti operativi della SEDE CORRENTE, dal piu recente (predefinito: solo quelli aperti)."""
+        return await conflitti_o_503().elenco(
+            sede,
+            stato=None if state == "tutti" else state,
+            causa=cause,
+            visita=visit_id,
+            cursore=cursor,
+            limite=limit,
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/search-remedies",
+        response_model=conflitti_operativi.OpRimedi,
+        tags=["pianificazione"],
+        operation_id="conflitti_cerca_rimedi",
+        responses=erroriconf(401, 403, 404, 409, 503),
+    )
+    async def conflitti_cerca_rimedi(
+        conflict_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> conflitti_operativi.OpRimedi:
+        """Fino a tre rimedi verificati adesso, solo in anteprima: nessuna scrittura, la scelta resta a chi
+        approva. Nessun rimedio: lista vuota con i motivi."""
+        return await conflitti_o_503().rimedi(sede, conflict_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/verify",
+        response_model=conflitti_operativi.OpConflitto,
+        tags=["pianificazione"],
+        operation_id="conflitti_verifica",
+        responses=erroriconf(401, 403, 404, 409, 412, 428, 503),
+    )
+    async def conflitti_verifica(
+        conflict_id: uuid.UUID,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> conflitti_operativi.OpConflitto:
+        """Verifica amministrativa (`If-Match` = versione). Visita ancora non fattibile o scadenza: 409
+        `conflitto_non_risolto`. Non cambia la visita."""
+        versione = account.versione_da_if_match(if_match)
+        c = await conflitti_o_503().verifica(sede, conflict_id, versione)
+        con_etag_numero(response, c.version)
+        return c
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",

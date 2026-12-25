@@ -67,6 +67,7 @@ from hcm_backend import (
     permessi,
     pianificazione,
     richieste,
+    rivalutazione,
     sedi,
     storico,
     validatore,
@@ -669,6 +670,7 @@ class ServizioConferma:
                     raise PropostaNonValida(
                         [validatore.Violazione(o, "fuori_turno")], {s}, revalidated
                     ) from exc
+                await rivalutazione.segna_fattibile(conn, t, s, visita, rv_id)
                 visite.append((o, visita))
             await conn.execute(_INCREMENTA, {"t": t, "s": s, "g": sorted(giorni)})
             await conn.execute(_PROPOSTA_CONFERMATA, {"t": t, "s": s, "i": proposta})

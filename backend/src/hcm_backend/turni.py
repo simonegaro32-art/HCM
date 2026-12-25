@@ -593,6 +593,23 @@ class ServizioTurni:
             raise RevisioneSuperata(M_REVISIONE_SUPERATA, operatore, {sede}, CH_TURNI) from exc
         return uuid.UUID(str(nuova))
 
+    async def _rivaluta(
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        sede: uuid.UUID,
+        revisione: uuid.UUID,
+        fuso: zoneinfo.ZoneInfo,
+        operatore: uuid.UUID,
+        giorno: date,
+    ) -> None:
+        """Fattibilita delle visite confermate toccate dal turno (W-VIS-001), nella stessa transazione."""
+        from hcm_backend import rivalutazione  # ciclo: rivalutazione usa questo modulo
+
+        await rivalutazione.turni_cambiati(
+            conn, attore, sede, "turno_manuale", revisione, self.orologio(), fuso, [(operatore, giorno)]
+        )
+
     async def crea(
         self, conn: AsyncConnection, attore: identita.Attore, sede: uuid.UUID, dati: NuovoTurno
     ) -> Turno:
@@ -611,6 +628,7 @@ class ServizioTurni:
             raise TurnoEsistente(M_TURNO_ESISTENTE, dati.operator_id, {sede}, CH_TURNI)
         nuova = await self._scrivi(conn, attore, sede, dati.operator_id, dati.service_date, 1, None, segmenti)
         await self._audit(conn, attore, A_CREA, nuova, sede)
+        await self._rivaluta(conn, attore, sede, nuova, fuso, dati.operator_id, dati.service_date)
         return await self._leggi(conn, attore, sede, nuova, fuso)
 
     async def modifica(
@@ -644,4 +662,5 @@ class ServizioTurni:
             conn, attore, sede, attuale[1], attuale[3], int(attuale[4]) + 1, revisione, segmenti
         )
         await self._audit(conn, attore, A_MODIFICA, nuova, sede)
+        await self._rivaluta(conn, attore, sede, nuova, fuso, attuale[1], attuale[3])
         return await self._leggi(conn, attore, sede, nuova, fuso)

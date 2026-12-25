@@ -50,7 +50,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, contesto, identita, sedi, xlsx
+from hcm_backend import account, contesto, identita, rivalutazione, sedi, xlsx
 from hcm_backend.turni import (
     CH_TURNI,
     FINESTRA_MASSIMA,
@@ -812,5 +812,16 @@ class ServizioImportTurni:
             )
         await conn.execute(_TOGLI_RIGHE, {"t": attore.tenant_id, "i": lotto_id})
         await self._audit(conn, attore, A_CONFERMA, lotto_id, sede)
+        # il turno reale si registra sempre; le visite incompatibili restano confermate, segnalate (W-VIS-001)
+        await rivalutazione.turni_cambiati(
+            conn,
+            attore,
+            sede,
+            "import_turni",
+            lotto_id,
+            self.orologio(),
+            fuso,
+            [(v[0], v[1]) for v in variazioni],
+        )
         lotto = (await conn.execute(_LOTTO, {"t": attore.tenant_id, "s": sede, "i": lotto_id})).one()
         return await self._risposta(conn, attore, lotto, fuso, None)

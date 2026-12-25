@@ -74,6 +74,9 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     # M06 onda 3 PR2: pianificazione, conferma, calendario visite
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches/{search_id}",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/search-remedies",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/verify",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}/confirm",
@@ -214,6 +217,9 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/shift-imports/{{import_id}}/confirm", "POST"),
         (f"{base}/planning/slot-searches", "POST"),
         (f"{base}/planning/slot-searches/{{search_id}}", "GET"),
+        (f"{base}/planning/conflicts", "GET"),  # W-VIS-001
+        (f"{base}/planning/conflicts/{{conflict_id}}/search-remedies", "POST"),
+        (f"{base}/planning/conflicts/{{conflict_id}}/verify", "POST"),
         (f"{base}/planning/proposals", "GET"),
         (f"{base}/planning/proposals/{{proposal_id}}", "GET"),
         (f"{base}/planning/proposals/{{proposal_id}}/confirm", "POST"),

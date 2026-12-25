@@ -26,7 +26,7 @@ from hcm_backend import slot, validatore
 from hcm_backend.assegnazione_veicoli import Uso, libero
 from hcm_backend.conflitti import CAUSE_DI_OPERATORE, CAUSE_DI_VEICOLO
 from hcm_backend.fattibilita_corrente import escludi_proprie
-from hcm_backend.slot import Intervallo, Risorse
+from hcm_backend.slot import Intervallo, Occorrenza, Risorse
 from hcm_backend.validatore import CambioProposto
 from hcm_backend.veicoli_impatti import MASSIMO_ALTERNATIVE, Impegno, StatoVeicolo, veicoli_alternativi
 
@@ -73,14 +73,13 @@ def _per_operatore(c: CambioProposto, r: Risorse, adesso: datetime) -> list[Rime
     return esito
 
 
-def _per_slot(
-    c: CambioProposto, r: Risorse, adesso: datetime, orologio: Callable[[], float]
+def per_occorrenza(
+    occ: Occorrenza, r: Risorse, adesso: datetime, orologio: Callable[[], float]
 ) -> list[Rimedio]:
-    trovati = slot.cerca(c.occorrenza, r, adesso, orologio).slot
+    """I primi slot verificati dell'occorrenza: per una pendente in scadenza (nessuna visita) o in mancanza di altro."""
+    trovati = slot.cerca(occ, r, adesso, orologio).slot
     return [
-        Rimedio("slot", x)
-        for x in (CambioProposto.da_slot(c.occorrenza, s) for s in trovati)
-        if _valido(x, r, adesso)
+        Rimedio("slot", x) for x in (CambioProposto.da_slot(occ, s) for s in trovati) if _valido(x, r, adesso)
     ][:MASSIMO_RIMEDI]
 
 
@@ -100,8 +99,8 @@ def proponi(
     if not esito and any(m in CAUSE_DI_OPERATORE for m in motivi):
         esito = _per_operatore(corrente, r, adesso)
     if not esito:
-        esito = _per_slot(corrente, r, adesso, orologio)
+        esito = per_occorrenza(corrente.occorrenza, r, adesso, orologio)
     return esito[:MASSIMO_RIMEDI]
 
 
-__all__ = ["MASSIMO_RIMEDI", "Rimedio", "proponi"]
+__all__ = ["MASSIMO_RIMEDI", "Rimedio", "per_occorrenza", "proponi"]

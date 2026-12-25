@@ -58,7 +58,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, identita, permessi
+from hcm_backend import account, identita, permessi, rivalutazione
 from hcm_backend.turni import (
     _ASSEGNAZIONI,
     _BLOCCA,
@@ -333,6 +333,10 @@ class ServizioSforamenti:
                 raise account.TransizioneNonValida(M_STATO, None, {sede}, CH_OPERATORI) from exc
             return self._ripetuto(gia, sede, operatore, dati)  # stesso invio in parallelo
         await self._audit(conn, attore, A_REGISTRA, riga[0], sede)
+        # il conflitto si segnala anche se nessuna visita futura e toccata (CA-STA-006-01)
+        await rivalutazione.sforamento_registrato(
+            conn, attore, sede, riga[0], adesso, operatore, esito.fine_prevista or confini[0], quando
+        )
         return _pubblico(riga)
 
     @staticmethod

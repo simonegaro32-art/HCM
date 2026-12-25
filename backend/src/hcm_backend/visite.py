@@ -10,8 +10,8 @@ API-013, API-016; DEC-96; DoR M06 §7.4).
   della visita; ogni altro caso (visita di un collega, di un'altra sede o azienda, inesistente) e un 404 uniforme.
   Campi operativi (orario concordato, durata, indirizzo e accesso, squadra); nessuna nota interna, nessun nome di
   paziente, nessun margine di viaggio (API-013, API-016).
-- Stati distinti (API-013): `confirmation_state` (confermata), `feasibility_state` (alla conferma; la fattibilita
-  corrente e dell'ondata 4); `execution_state`, `assignment_execution_state`, `delivery_state` =
+- Stati distinti (API-013): `confirmation_state` (confermata), `feasibility_state` (fattibilita CORRENTE con i suoi
+  motivi e il numero di conflitti aperti, W-VIS-001/002: cambia senza toccare la conferma); `execution_state`, `assignment_execution_state`, `delivery_state` =
   `non_applicabile` fino a M08.
 
 Solo UUID, codici e i campi di indirizzo richiesti: mai nel log, nell'audit o nello storico.
@@ -57,6 +57,8 @@ class VisRiga(BaseModel):
     patient_id: uuid.UUID
     confirmation_state: Literal["confermata", "annullata"]
     feasibility_state: Fattibilita
+    feasibility_reasons: list[str]
+    open_conflicts: int
     execution_state: Stato
     assignment_execution_state: Stato
     delivery_state: Stato
@@ -140,15 +142,17 @@ class VisMiaDettaglio(BaseModel):
 
 
 _BASE = (
-    "SELECT v.id, v.occurrence_id, o.request_id, q.patient_id, v.lifecycle_state, vr.feasibility_at_commit, "
+    "SELECT v.id, v.occurrence_id, o.request_id, q.patient_id, v.lifecycle_state, COALESCE(f.evaluation_state, 'da_verificare'), "
     "g.agreed_start, g.duration_s, v.version, COALESCE((SELECT array_agg(a.operator_id ORDER BY a.operator_id) "
     "FROM visit_role_assignment a WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id), "
-    "'{}') "
+    "'{}'), COALESCE(f.reason_codes, ARRAY['non_valutata']), (SELECT count(*) FROM operational_conflict k "
+    "WHERE k.tenant_id = v.tenant_id AND k.visit_id = v.id AND k.state = 'aperto') "
     "FROM visit v "
     "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
     "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id AND g.id = v.current_agreement_id "
     "JOIN visit_schedule_revision vr ON vr.tenant_id = v.tenant_id AND vr.visit_id = v.id AND vr.id = v.current_schedule_revision_id "
+    "LEFT JOIN visit_feasibility_current f ON f.tenant_id = v.tenant_id AND f.visit_id = v.id "
 )
 _ELENCO = text(
     _BASE + "WHERE v.tenant_id = :t AND v.site_id = :s AND g.agreed_start >= :da AND g.agreed_start < :a "
@@ -203,6 +207,8 @@ def _riga(r: Any) -> VisRiga:
         patient_id=r[3],
         confirmation_state=r[4],
         feasibility_state=r[5],
+        feasibility_reasons=list(r[10]),
+        open_conflicts=r[11],
         execution_state=NON_APPLICABILE,
         assignment_execution_state=NON_APPLICABILE,
         delivery_state=NON_APPLICABILE,
