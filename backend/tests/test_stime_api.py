@@ -452,8 +452,8 @@ def test_durante_la_richiesta_nessuna_transazione_resta_aperta(
     def guarda() -> None:
         with psycopg.connect(amb.owner) as c:
             riga = c.execute(
-                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' "
-                "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+                "AND xact_start IS NOT NULL AND pid <> pg_backend_pid()"
             ).fetchone()
             assert riga is not None
             aperte.append(riga[0])
@@ -461,3 +461,32 @@ def test_durante_la_richiesta_nessuna_transazione_resta_aperta(
     servizio.durante = guarda
     assert conferma(amb, m, p).status_code == 200
     assert aperte and set(aperte) == {0}
+
+
+def test_spostare_a_mano_in_un_altro_giro_con_la_strada_ignota(
+    amb: Amb, az: Azienda, servizio: Servizio
+) -> None:
+    """La visita ci sta solo entrando nel giro di un'altra: senza la strada fra le due case il motivo e quello, non «mezzo
+    occupato» ne «proposta superata»."""
+    m = mondo(amb, az, operatori=1)
+    lontano, vicino = (12.3, 42.0), (12.31, 42.0)
+    b = fissa(amb, paziente(amb, m, vicino), "10:45", "15:00")
+    r = anteprima(amb, m, visit_id=b.id, start=alle("14:00"))
+    assert applica(amb, m, r, verificata=True).status_code == 200
+    a = fissa(amb, paziente(amb, m, lontano), "10:00")
+    assert tappe(amb, m, a) == [a.id]
+    r = anteprima(amb, m, visit_id=b.id, start=alle("10:45"))
+    assert r["feasible"] is True, r
+
+    scade_la_tratta(amb, az, lontano, vicino)
+    servizio.acceso = False
+    x = applica(amb, m, r, verificata=True)
+    assert (x.status_code, x.json()["code"]) == (409, "proposta_non_valida"), x.text
+    assert x.json()["violations"][0]["code"] == "dati_non_disponibili"
+    y = anteprima(amb, m, visit_id=b.id, start=alle("10:45"))
+    assert y["feasible"] is False and y["violations"] == ["dati_non_disponibili"]
+
+    servizio.acceso = True
+    stime.adattatore_predefinito().circuito.successo()
+    assert applica(amb, m, r, verificata=True).status_code == 200
+    assert tappe(amb, m, a) == [a.id, b.id]

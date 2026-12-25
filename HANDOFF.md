@@ -1,36 +1,36 @@
 # HANDOFF — stato di ripresa
 
 Unica fonte di stato del bootstrap insieme alle issue/PR GitHub. Aggiornata con la skill `hcm-handoff`.
-Ultimo aggiornamento: 2026-12-25 (Roma), fine dell'ondata 1 di M07. **G-M06 NON è firmato**: il titolare prova la demo e poi decide; M07 è partita prima su sua richiesta.
-Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…121). Record di M07: `docs/m07/README.md`; DoR e ondate: `docs/m07/01_DoR_M07.md`. Gate aperto di M06: `docs/m06/G-M06_Report_Gate.md` e guida `docs/m06/L13_Guida_Prova_Hub.md`.
+Ultimo aggiornamento: 2026-12-25 (Roma), fine dell'ondata 2 di M07. **G-M06 NON è firmato**: il titolare prova la demo e poi decide; M07 è partita prima su sua richiesta.
+Decisioni e deroghe alla baseline: `docs/DECISIONI.md` (DEC-01…124). Record di M07: `docs/m07/README.md`; DoR e ondate: `docs/m07/01_DoR_M07.md`. Gate aperto di M06: `docs/m06/G-M06_Report_Gate.md` e guida `docs/m06/L13_Guida_Prova_Hub.md`.
 
 ```yaml
-work_key: M07-ondata-1   # giri con più visite
+work_key: M07-ondata-2   # tempi di viaggio dietro l'adattatore
 milestone: M07
-baseline_commit: ea079e3   # main dopo PR #153
-branch: claude/project-thread-5k6w07
-pr: "PR dell'ondata 1 di M07 dal branch qui sopra (server, migrazione 0053, hub, demo, documenti): vale come chiusura solo se unita"
-requirements: [REQ-OPT-005, REQ-OPT-007, REQ-OPT-008, REQ-OPT-009, REQ-OPT-010]
-acceptance: [CA-OPT-007-01, CA-OPT-008-01, CA-OPT-009-01, CA-OPT-010-01]   # CA-OPT-005-01 solo per la parte ordinaria; residui nel record W-OPT-007
+baseline_commit: d4dc530   # main dopo PR #154
+branch: claude/project-thread-x7f9m5
+pr: "PR dell'ondata 2 di M07 dal branch qui sopra (server, migrazione 0054, testi dell'hub, documenti): vale come chiusura solo se unita"
+requirements: [REQ-OPT-013, REQ-OPT-016]
+acceptance: [CA-OPT-016-01]   # CA-OPT-013-01 solo per il calcolo (navigazione: W-APP-004); residui nel record W-OPT-013
 implementation_state: IMPLEMENTED
 verification_state: PASS            # ci-ok verde della PR (condizione per unirla); G-M06: L13 NOT_RUN, firma assente
-changed_files: [backend/src/hcm_backend/, backend/tests/, frontend/src/, frontend/test/, packages/api-types/, infrastructure/demo/semina.py, scripts/ci/durate_test_backend.json, docs/DECISIONI.md, docs/m06/L13_Guida_Prova_Hub.md, docs/m07/]
+changed_files: [backend/src/hcm_backend/, backend/tests/, frontend/src/, frontend/test/unit/, scripts/ci/durate_test_backend.json, docs/DECISIONI.md, docs/m07/]
 last_verified_commit: null       # vedi ci-ok della PR
 checks:
-  executed: ["Server: test dei giri, dell'oracolo, della migrazione 0053 e di tutti i file che toccano slot, conferma, modifica, annullamento, serie, conflitti e riesame; la suite completa la esegue la CI", "Hub: 460 test unitari, 22 Playwright simulati, 7 contro il server vero (prima delle correzioni di revisione; poi in CI)", "Revisione DEC-26 e code-reviewer: rilievi corretti o motivati nel record", "ruff, mypy, harness, baseline"]
-  not_run: ["L13 col titolare e demo su un Mac vero", "contrasto AA e audit WCAG (UX-TBD-12)", "security-review, silent-failure-hunter, pr-test-analyzer e type-design-analyzer: temi affidati a domain-architect e code-reviewer"]
+  executed: ["Server: regole pure, oracoli, stime, migrazione 0054 e i file che toccano slot, conferma, modifica, annullamento, serie, conflitti, riesame e trasferimenti; la suite completa la esegue la CI", "Hub: 460 test unitari", "Revisione DEC-26 e code-reviewer: rilievi corretti o dichiarati nel record", "ruff, mypy, harness, baseline"]
+  not_run: ["L13 col titolare e demo su un Mac vero", "demo ricostruita dopo la migrazione 0054 (il compose lo prova la CI)", "contrasto AA e audit WCAG (UX-TBD-12)", "security-review, silent-failure-hunter, pr-test-analyzer e type-design-analyzer: temi affidati a domain-architect e code-reviewer"]
   failed: []
 blocking_tbd: []
 open_decisions: ["Avvisare la sede di destinazione quando arriva una richiesta trasferita (oggi la vede ricaricando l'elenco)", "Elenchi dei motivi provvisori di annullamento e trasferimento (DEC-106, DEC-108)", "Ricerca dei rimedi: dire quando si ferma al tetto di 5 s", "Conservazione di tec_job, optimization_run ed esiti del riesame (DEC-104)", "Spostare un'occorrenza su una data alternativa (oggi solo indicativa, DEC-99 p.5)", "PER-024 controllato dopo la validazione del corpo (DEC-99 p.9)", "Storico degli eventi paziente leggibile con PER-028 senza PER-021 (dall'ondata 1)", "Date nel passato non rifiutate per richieste e ricorrenze", "Valori provvisori di DEC-93 p.6, DEC-98 p.10 e DEC-99", "Export dei pazienti (M06 o M10) e audit delle letture dell'anagrafica", "Residui M05: valori provvisori, CON-04 senza valore, rettifica sforamenti (M08), pulizia anteprime import (TBD-11/12)"]
-residui_harness: ["Nei thread cloud hook e permission di .claude/settings.json non girano e l'isolamento worktree dei subagent e negato: creare il worktree a mano (git worktree add) e passarne il percorso; nel worktree esportare PYTHONPATH=<worktree>/backend/src in ogni comando", "backend-checks diviso in 3 job (DEC-87, DEC-110); ripartizione in scripts/ci/ripartisci_test_backend.py pesata con le durate misurate di scripts/ci/durate_test_backend.json (rimisurate il 25/12: 2790 s in tutto; le macchine della CI vanno da 0,75 a 1,15 volte questi tempi, quindi da DEC-110 le parti sono 3)", "Demo locale: scripts/demo.sh; prove hub-reale con scripts/ci/hub_reale.sh; nel container cloud le immagini Docker si costruiscono solo passando proxy e CA alla build, poi HCM_DEMO_SENZA_COSTRUIRE=1", "android-build: EMISSINGSIGNATUREKEY (DEC-68): rilanciare i job falliti a run finito", "dependency-registry: a volte manca il punteggio Scorecard (servizio esterno), rilanciare il job","compose-integration: exit 255 esterno, un rilancio basta", "Versione di testa delle migrazioni: backend/tests/versione_testa.py (ora 0053)", "test locali: PostgreSQL usa e getta come utente postgres sulla porta 5433, HCM_PG_ADMIN_DSN=postgresql://postgres@localhost:5433/postgres; venv con python3.12 e backend/requirements-dev.lock; due pytest in parallelo solo su cluster PostgreSQL diversi (porte diverse); Chromium del container: HCM_CHROMIUM=/opt/pw-browsers/chromium", "TV-CFG-006: nessun nome con plan, piano, module, feature, latitude, longitude, posizione", "Schemi OpenAPI: nomi di modelli Pydantic unici"]
+residui_harness: ["Nei thread cloud hook e permission di .claude/settings.json non girano e l'isolamento worktree dei subagent e negato: creare il worktree a mano (git worktree add) e passarne il percorso; nel worktree esportare PYTHONPATH=<worktree>/backend/src in ogni comando", "backend-checks diviso in 3 job (DEC-87, DEC-110); ripartizione in scripts/ci/ripartisci_test_backend.py pesata con le durate misurate di scripts/ci/durate_test_backend.json (rimisurate il 25/12: 2790 s in tutto; le macchine della CI vanno da 0,75 a 1,15 volte questi tempi, quindi da DEC-110 le parti sono 3)", "Demo locale: scripts/demo.sh; prove hub-reale con scripts/ci/hub_reale.sh; nel container cloud le immagini Docker si costruiscono solo passando proxy e CA alla build, poi HCM_DEMO_SENZA_COSTRUIRE=1", "android-build: EMISSINGSIGNATUREKEY (DEC-68): rilanciare i job falliti a run finito", "dependency-registry: a volte manca il punteggio Scorecard (servizio esterno), rilanciare il job","compose-integration: exit 255 esterno, un rilancio basta", "Versione di testa delle migrazioni: backend/tests/versione_testa.py (ora 0054)", "test locali: PostgreSQL usa e getta come utente postgres sulla porta 5433, HCM_PG_ADMIN_DSN=postgresql://postgres@localhost:5433/postgres; venv con python3.12 e backend/requirements-dev.lock; due pytest in parallelo solo su cluster PostgreSQL diversi (porte diverse); Chromium del container: HCM_CHROMIUM=/opt/pw-browsers/chromium", "TV-CFG-006: nessun nome con plan, piano, module, feature, latitude, longitude, posizione", "Schemi OpenAPI: nomi di modelli Pydantic unici"]
 deadlines: []
 uso:
   modello: claude-opus-5-6
-  sessioni: 1 (thread «Sviluppare M07 ondata 1», 25/12; subagent domain-architect e code-reviewer)
+  sessioni: 1 (thread «Sviluppare M07 ondata 2 tempi di viaggio», 25/12; subagent domain-architect e code-reviewer)
   run_ci: non misurate
   limite_raggiunto: no
   token: non misurati
-next_action: "Due strade indipendenti. (1) Titolare: prova L13 (docs/m06/L13_Guida_Prova_Hub.md) e firma G-M06; i problemi trovati si correggono, poi esiti e firma si registrano con una PR. (2) Agente, in un thread NUOVO: ondata 2 di M07 (W-OPT-013, W-OPT-016: tempi di viaggio dietro l'adattatore) da hcm-plan e docs/m07/01_DoR_M07.md §2. Google e ogni servizio a consumo solo se lo decide il titolare (TBD-25)."
+next_action: "Due strade indipendenti. (1) Titolare: prova L13 (docs/m06/L13_Guida_Prova_Hub.md) e firma G-M06; i problemi trovati si correggono, poi esiti e firma si registrano con una PR. (2) Agente, in un thread NUOVO: ondata 3 di M07 (motore: W-OPT-001, 003, 004, 015, W-ARC-006, 018; subagent optimization, DEC-97) da hcm-plan e docs/m07/01_DoR_M07.md §2. Il fornitore vero dei tempi di viaggio (Google o altri, a consumo) lo decide il titolare (TBD-25); fino ad allora resta la matrice finta."
 ```
 
 ## Stato M01
