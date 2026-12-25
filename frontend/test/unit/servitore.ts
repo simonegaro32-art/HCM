@@ -1,6 +1,7 @@
 // Server finto dell'hub (fetch finto, nessuna rete): risponde come il contratto OpenAPI e registra le chiamate.
 import { vi } from "vitest";
 import type { components } from "@hcm/api-types";
+import { creaHub } from "./servitoreHub";
 
 type Sede = components["schemas"]["SedePubblica"];
 type Profilo = components["schemas"]["ProfiloPubblico"];
@@ -35,6 +36,7 @@ export const problema = (stato: number, code: string) =>
 export function creaServitore(opzioni: Opzioni) {
   const stato = { autenticato: opzioni.autenticato ?? false, contesto: opzioni.contesto ?? null, totp: opzioni.totpAttivo ?? false, email: opzioni.emailVerificata ?? false };
   const chiamate: { metodo: string; percorso: string; corpo?: unknown }[] = [];
+  const hub = creaHub(); // pagina iniziale di una sede vuota
   const operatore = opzioni.ruolo === "O";
   const profilo = (): Profilo => ({
     account_id: "22222222-2222-4222-8222-222222222222",
@@ -88,7 +90,7 @@ export function creaServitore(opzioni: Opzioni) {
       const nome = opzioni.sedi.find((s) => s.id === stato.contesto)?.name ?? "nessuna";
       return json(200, { eventi: [{ event_id: "1", event_type: `evento-${nome}`, aggregate_id: "a", aggregate_version: 1, occurred_at: "x", kind: "event" }], cursore: 1, completo: true });
     }
-    return problema(404, "non_trovato");
+    return (await hub.risposta(r)) ?? problema(404, "non_trovato");
   });
   return { fetchFinto, chiamate, stato, conteggio: (metodo: string, percorso: string) => chiamate.filter((c) => c.metodo === metodo && c.percorso === percorso).length };
 }

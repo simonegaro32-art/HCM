@@ -1,0 +1,144 @@
+// Dettaglio di una visita dal calendario (UI-VIS-01, UI-VIS-09): dati di adesso, problemi aperti, storia e i due comandi
+// gia esistenti, «Modifica» (con anteprima) e «Annulla la visita». Nessuna scorciatoia: passano dalle stesse regole.
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Messaggio } from "../componenti/moduli";
+import type { Nomi } from "../conflitti/api";
+import { testoCausa } from "../conflitti/testi";
+import Annulla from "../richieste/Annulla";
+import type { ContestoRichieste } from "../richieste/contesto";
+import Modifica from "../richieste/Modifica";
+import { oraSede } from "../richieste/pianModello";
+import { testoPriorita } from "../richieste/testi";
+import { quandoSede } from "../trasferimenti/ora";
+import { leggiStoria, leggiVisita, type Evento, type VisitaDettaglio } from "./api";
+import type { ContestoHub, Vai } from "./contesto";
+import Storia from "./Storia";
+import { SENZA_PAZIENTE, STATO_VISITA, testoFattibilita, testoMotivo } from "./testi";
+
+export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, suCambiata, suLetta, suInvio }: {
+  ctx: ContestoHub; id: string; nomi: Nomi; /** Apre subito la modifica e riprende questa bozza. */ bozza?: string | undefined; vai: Vai;
+  suChiudi(): void; suCambiata(): void; suLetta?(inizio: string): void; suInvio?(attivo: boolean): void;
+}) {
+  const { client, tenantId, siteId, fuso, fallimento } = ctx;
+  const uid = useId();
+  const [v, setV] = useState<VisitaDettaglio | null>(null);
+  const [errore, setErrore] = useState<string | undefined>();
+  const [fatto, setFatto] = useState<string | undefined>();
+  const [carico, setCarico] = useState(true);
+  const [eventi, setEventi] = useState<Evento[]>([]);
+  const [etichette, setEtichette] = useState<Record<string, string>>({});
+  const [seguente, setSeguente] = useState<string | null>(null);
+  const [errStoria, setErrStoria] = useState<string | undefined>();
+  const [leggoStoria, setLeggoStoria] = useState(true);
+  const [pannello, setPannello] = useState<{ t: "modifica" | "annulla"; n: number; bozza?: string | undefined } | null>(bozza ? { t: "modifica", n: 0, bozza } : null);
+  const [inInvio, setStatoInvio] = useState(false);
+  const setInInvio = (x: boolean) => { setStatoInvio(x); suInvio?.(x); };
+  const viva = useRef(true);
+  const titolo = useRef<HTMLHeadingElement>(null);
+  const suLettaRef = useRef(suLetta);
+  suLettaRef.current = suLetta;
+  const l = useRef(ctx);
+  l.current = ctx;
+  useEffect(() => { viva.current = true; return () => { viva.current = false; }; }, []);
+  const letta = v !== null;
+  useEffect(() => { if (letta && !bozza) titolo.current?.focus(); }, [letta, bozza]);
+
+  const storia = useCallback(async (cursore?: string, segnale?: AbortSignal) => {
+    setLeggoStoria(true);
+    const e = await leggiStoria(l.current, id, cursore, segnale);
+    if (!viva.current || segnale?.aborted) return;
+    setLeggoStoria(false);
+    if (e.tipo !== "ok") return setErrStoria(l.current.fallimento(e, "La lettura della storia"));
+    setErrStoria(undefined);
+    setEventi((x) => (cursore ? [...x, ...e.dati.items.filter((n) => !x.some((y) => y.id === n.id))] : e.dati.items));
+    setEtichette((x) => (cursore ? { ...x, ...e.dati.labels } : (e.dati.labels ?? {})));
+    setSeguente(e.dati.next_cursor);
+  }, [id]);
+  const leggi = useCallback(async (segnale?: AbortSignal) => {
+    const e = await leggiVisita(l.current, id, segnale);
+    if (!viva.current || segnale?.aborted) return;
+    setCarico(false);
+    if (e.tipo !== "ok") {
+      if (e.tipo === "problema" && (e.problema.stato === 404 || e.problema.stato === 403)) { setV(null); setEventi([]); setPannello(null); }
+      return setErrore(l.current.fallimento(e, "La lettura della visita"));
+    }
+    setErrore(undefined);
+    setV(e.dati);
+    suLettaRef.current?.(e.dati.agreed_start);
+    await storia(undefined, segnale);
+  }, [id, storia]);
+  useEffect(() => {
+    const c = new AbortController();
+    void leggi(c.signal).catch(() => undefined);
+    return () => c.abort();
+  }, [leggi]);
+
+  function dopo(testo: string) {
+    setPannello(null);
+    setFatto(testo);
+    titolo.current?.focus();
+    suCambiata();
+    void leggi();
+  }
+  const chiudiPannello = (rileggi: boolean) => { setPannello(null); titolo.current?.focus(); if (rileggi) { suCambiata(); void leggi(); } };
+  const apri = (t: "modifica" | "annulla") => { setFatto(undefined); setPannello((x) => ({ t, n: (x?.n ?? 0) + 1 })); };
+  const ctxR: ContestoRichieste = { client, tenantId, siteId, fuso, fallimento, suNegato: () => undefined };
+  const viva_ = v?.confirmation_state === "confermata";
+  const a = v?.address;
+  return (
+    <section className="anteprima" aria-labelledby={`${uid}-t`}>
+      <h3 id={`${uid}-t`} tabIndex={-1} ref={titolo}>{v ? `Visita del ${quandoSede(v.agreed_start, fuso)}, ${v.patient_name ?? SENZA_PAZIENTE}` : "Visita"}</h3>
+      <div className="azioni sezione">
+        <button type="button" disabled={inInvio} onClick={suChiudi}>Chiudi la visita</button>
+        {v && <button type="button" disabled={inInvio} onClick={() => vai({ t: "richiesta", id: v.request_id })}>Apri la richiesta</button>}
+        {v && <button type="button" disabled={inInvio} onClick={() => vai({ t: "paziente", id: v.patient_id })}>Apri il paziente</button>}
+      </div>
+      <Messaggio testo={fatto} tipo="ok" />
+      <Messaggio testo={errore} />
+      {carico && <p role="status">Caricamento della visita…</p>}
+      {v && (
+        <>
+          <dl className="riepilogo">
+            <div><dt>Prestazione:</dt> <dd>{v.service_name}</dd></div>
+            <div><dt>Orario concordato:</dt> <dd>{oraSede(v.agreed_start, fuso)}–{oraSede(new Date(Date.parse(v.agreed_start) + v.duration_s * 1000).toISOString(), fuso)} ({Math.round(v.duration_s / 60)} min)</dd></div>
+            <div><dt>Stato:</dt> <dd>{STATO_VISITA[v.confirmation_state]}</dd></div>
+            <div><dt>Fattibilità:</dt> <dd>{testoFattibilita(v)}</dd></div>
+            <div><dt>Priorità:</dt> <dd>{v.priority === "urgente" ? "Urgente (!)" : testoPriorita(v.priority)}</dd></div>
+            <div><dt>Operatori:</dt> <dd>{v.operators.map((o) => `${o.name}${v.assignments.some((x) => x.operator_id === o.id && x.member_role === "conducente") ? " (guida)" : ""}`).join(", ")}</dd></div>
+            <div><dt>Veicolo:</dt> <dd>{v.vehicle?.code ?? "Non visibile"}</dd></div>
+            <div><dt>Viaggio stimato:</dt> <dd>partenza dalla sede {oraSede(v.route_block.planned_departure, fuso)}, rientro {oraSede(v.route_block.planned_return, fuso)}</dd></div>
+            {a && <div><dt>Domicilio:</dt> <dd>{a.street} {a.civic}, {a.city}{a.access_notes ? `. Per arrivare: ${a.access_notes}` : ""}</dd></div>}
+            {v.cancellation && <div><dt>Annullata il:</dt> <dd>{quandoSede(v.cancellation.cancelled_at, fuso)}. Motivo: {testoMotivo(v.cancellation.reason_code)}</dd></div>}
+          </dl>
+          {v.address_changed && viva_ && <p className="messaggio attenzione">Attenzione: il domicilio del paziente è cambiato dopo la conferma. Questa visita vale ancora per quello di prima: per aggiornarla usa «Modifica la visita».</p>}
+          {v.open_conflicts > 0 && (
+            <div className="messaggio attenzione">
+              <p>Attenzione: {v.open_conflicts === 1 ? "c'è un problema aperto" : `ci sono ${v.open_conflicts} problemi aperti`} su questa visita{v.feasibility_reasons.length ? `: ${v.feasibility_reasons.map(testoCausa).join(", ")}` : ""}.</p>
+              <button type="button" onClick={() => vai({ t: "conflitti" })}>Vedi i conflitti operativi</button>
+            </div>
+          )}
+          {viva_ && !pannello && (
+            <div className="azioni sezione">
+              <button type="button" onClick={() => apri("modifica")}>Modifica la visita</button>
+              <button type="button" className="pericolo" onClick={() => apri("annulla")}>Annulla la visita</button>
+            </div>
+          )}
+          {viva_ && pannello?.t === "modifica" && (
+            <Modifica key={pannello.n} ctx={ctxR} bersaglio={{ visitId: v.id }} versione={v.version} riprendi={pannello.bozza} etichetta={quandoSede(v.agreed_start, fuso)} nomi={nomi} suInvio={setInInvio}
+              suConfermata={(e) => dopo(`Fatto: visita modificata (revisione n. ${e.revision_no} del calendario).`)} suChiudi={chiudiPannello} />
+          )}
+          {viva_ && pannello?.t === "annulla" && (
+            <Annulla key={pannello.n} ctx={ctxR} requestId={v.request_id} bersaglio={{ visita: v.id, versione: v.version }} etichetta={quandoSede(v.agreed_start, fuso)} suInvio={setInInvio}
+              suFatto={() => dopo("Fatto: visita annullata. Operatori e veicolo sono di nuovo liberi.")} suChiudi={chiudiPannello} />
+          )}
+          <h4>Storia della visita</h4>
+          <Messaggio testo={errStoria} />
+          {leggoStoria && eventi.length === 0 && <p role="status">Caricamento della storia…</p>}
+          {!leggoStoria && !errStoria && eventi.length === 0 && <p>Nessun evento registrato.</p>}
+          {eventi.length > 0 && <Storia eventi={eventi} nomi={etichette} fuso={fuso} didascalia="Che cosa è successo, dal più recente. Non si può modificare." />}
+          {seguente && <button type="button" disabled={leggoStoria} onClick={() => void storia(seguente)}>{leggoStoria ? "Caricamento…" : "Mostra gli eventi precedenti"}</button>}
+        </>
+      )}
+    </section>
+  );
+}

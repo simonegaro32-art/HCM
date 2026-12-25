@@ -2,10 +2,16 @@
 import { lazy, Suspense, useState } from "react";
 import { useSede } from "../contesto/sede";
 import type { Client } from "../api/client";
+import type { Meta, Vai } from "../hub/contesto";
 
 // Ogni pagina e un pezzo separato del bundle, scaricato solo quando serve.
 const Eventi = lazy(() => import("../pagine/Eventi"));
 const Parametri = lazy(() => import("../pagine/Parametri"));
+const Quadro = lazy(() => import("../hub/Quadro"));
+const Visite = lazy(() => import("../hub/Visite"));
+const Cerca = lazy(() => import("../hub/Cerca"));
+const StoricoSede = lazy(() => import("../hub/StoricoSede"));
+const Bozze = lazy(() => import("../hub/Bozze"));
 
 function Appunto() {
   const ctx = useSede();
@@ -20,29 +26,37 @@ function Appunto() {
   );
 }
 
-export default function Lavoro({ client, paginaIniziale }: { client: Client; paginaIniziale?: "parametri" | undefined }) {
-  const [pagina, setPagina] = useState<"appunto" | "eventi" | "parametri">(paginaIniziale ?? "appunto");
-  const voce = (id: typeof pagina, nome: string) => (
-    <button type="button" aria-current={pagina === id ? "page" : undefined} onClick={() => setPagina(id)}>{nome}</button>
-  );
+type Pagina = "inizio" | "visite" | "cerca" | "storico" | "bozze" | "eventi" | "parametri";
+const PAGINE: { id: Pagina; nome: string }[] = [
+  { id: "inizio", nome: "Inizio" }, { id: "visite", nome: "Visite" }, { id: "cerca", nome: "Cerca" }, { id: "storico", nome: "Storico" },
+  { id: "bozze", nome: "Bozze" }, { id: "eventi", nome: "Eventi" }, { id: "parametri", nome: "Parametri" },
+];
+
+export default function Lavoro({ client, paginaIniziale, vai }: { client: Client; paginaIniziale?: "parametri" | undefined; /** Destinazioni fuori da quest'area. */ vai(m: Exclude<Meta, { t: "visita" }>): void }) {
+  const [pagina, setPagina] = useState<Pagina>(paginaIniziale ?? "inizio");
+  const [visita, setVisita] = useState<{ id: string; bozza?: string | undefined; n: number } | undefined>();
+  const [inInvio, setInInvio] = useState(false); // una conferma e in viaggio: cambiando pagina se ne perderebbe l'esito
+  const apri = (p: Pagina) => { setVisita(undefined); setPagina(p); };
+  const naviga: Vai = (m) => {
+    if (m.t !== "visita") return vai(m);
+    setVisita((x) => ({ id: m.id, bozza: m.bozza, n: (x?.n ?? 0) + 1 }));
+    setPagina("visite");
+  };
   return (
     <>
       <nav className="pagine" aria-label="Pagine della sede">
-        {voce("appunto", "Appunto")}
-        {voce("eventi", "Eventi")}
-        {voce("parametri", "Parametri")}
+        {PAGINE.map((p) => <button key={p.id} type="button" aria-current={pagina === p.id ? "page" : undefined} disabled={inInvio} onClick={() => apri(p.id)}>{p.nome}</button>)}
       </nav>
-      {pagina === "appunto" && <Appunto />}
-      {pagina === "eventi" && (
-        <Suspense fallback={<p>Caricamento pagina…</p>}>
-          <Eventi client={client} />
-        </Suspense>
-      )}
-      {pagina === "parametri" && (
-        <Suspense fallback={<p>Caricamento pagina…</p>}>
-          <Parametri client={client} />
-        </Suspense>
-      )}
+      <Suspense fallback={<p>Caricamento pagina…</p>}>
+        {pagina === "inizio" && <Quadro client={client} vai={naviga} />}
+        {pagina === "visite" && <Visite key={visita?.n ?? 0} client={client} vai={naviga} iniziale={visita} suInvio={setInInvio} />}
+        {pagina === "cerca" && <Cerca client={client} vai={naviga} />}
+        {pagina === "storico" && <StoricoSede client={client} />}
+        {pagina === "bozze" && <Bozze client={client} vai={naviga} />}
+        {pagina === "eventi" && <Eventi client={client} />}
+        {pagina === "parametri" && <Parametri client={client} />}
+      </Suspense>
+      {pagina === "inizio" && <Appunto />}
     </>
   );
 }

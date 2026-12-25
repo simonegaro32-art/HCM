@@ -1,0 +1,137 @@
+// Scenari di accettazione del titolare (UA-01, UA-02, UA-05, UA-12) e pagine dell'hub, contro API e PostgreSQL veri.
+// Automatizzano i passi della guida L13: non sostituiscono la prova guidata, che resta del titolare.
+import { expect, test, type Page } from "@playwright/test";
+import { apriVisita, codiceTotp, entra, pagina, password } from "./aiuti";
+
+async function verificaPaziente(page: Page) {
+  await page.getByLabel(/^Canale della verifica/).first().selectOption({ label: "Telefono" });
+  await page.getByLabel(/^Esito della verifica/).first().selectOption("accettato");
+  await page.getByRole("button", { name: /^Usa l'ora attuale per/ }).first().click();
+}
+
+test("pagina iniziale: conflitto in evidenza, visite di oggi, da pianificare e risorse", async ({ browser }) => {
+  const page = await entra(browser, "laura.conti");
+  await expect(page.getByRole("heading", { name: /^Da sistemare \(\d+ conflitt/ })).toBeVisible();
+  await expect(page.getByText("Veicolo fermato dopo la conferma").first()).toBeVisible();
+  await expect(page.getByText(/di cui urgenti/)).toBeVisible();
+  await expect(page.getByRole("button", { name: /Neri Anna/ })).toBeVisible();
+});
+
+test("UA-01: da una richiesta alla visita confermata, subito in agenda anche per la collega", async ({ browser }) => {
+  const laura = await entra(browser, "laura.conti");
+  await laura.getByRole("button", { name: /^Medicazione del/ }).first().click();
+  await expect(laura.getByRole("heading", { name: /Richiesta di Greco Aldo/ })).toBeVisible();
+  await laura.getByRole("button", { name: /^Cerca slot per il/ }).click();
+  const slot = laura.getByRole("button", { name: /^Anteprima e conferma dello slot/ });
+  await expect(slot).toHaveCount(5);
+  await slot.first().click();
+  const anteprima = laura.getByRole("region", { name: /^Anteprima e conferma della proposta/ });
+  await expect(anteprima.getByText(/Veicolo (PANDA|DOBLO)-\d\. Equipaggio: /)).toBeVisible();
+
+  // Senza la verifica col paziente non parte nulla.
+  await anteprima.getByRole("button", { name: "Conferma le visite" }).click();
+  await expect(anteprima.getByRole("alert").first()).toBeVisible();
+  await verificaPaziente(laura);
+  await anteprima.getByRole("button", { name: "Conferma le visite" }).click();
+  await expect(laura.getByText("Fatto: il server ha confermato 1 visita.")).toBeVisible();
+
+  const marco = await entra(browser, "marco.riva");
+  await pagina(marco, "Cerca");
+  await marco.getByLabel("Che cosa cerchi").fill("Greco");
+  await marco.getByRole("search", { name: "Ricerca nella sede" }).getByRole("button", { name: "Cerca" }).click();
+  await expect(marco.getByRole("region", { name: "Visite" }).getByText(/Medicazione, confermata/)).toBeVisible();
+});
+
+test("UA-02: serie oltre i turni inseriti, si confermano solo le occorrenze coperte", async ({ browser }) => {
+  const page = await entra(browser, "laura.conti");
+  await page.getByRole("button", { name: /^Logopedia del/ }).first().click();
+  await expect(page.getByRole("heading", { name: /Richiesta di Sartori Nadia/ })).toBeVisible();
+  await page.getByRole("button", { name: "Proponi per la serie" }).click();
+  await expect(page.getByText("per queste occorrenze non è stato trovato nessuno slot:")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Anteprima e conferma della serie" }).click();
+  await verificaPaziente(page);
+  await page.getByRole("button", { name: "Copia la prima verifica sulle altre spuntate" }).click();
+  await page.getByRole("button", { name: "Conferma le visite" }).click();
+  await expect(page.getByText(/Fatto: il server ha confermato \d+ visite\./)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: /^Cerca slot per il/ }).first()).toBeVisible(); // le altre restano in attesa
+});
+
+test("UA-05: due amministrativi sulla stessa visita, conflitto leggibile e nessuna sovrascrittura", async ({ browser }) => {
+  const [laura, marco] = [await entra(browser, "laura.conti"), await entra(browser, "marco.riva")];
+  for (const p of [laura, marco]) {
+    await (await apriVisita(p, "Costa")).getByRole("button", { name: "Modifica la visita" }).click();
+    await expect(p.getByRole("heading", { name: /^Modifica della visita/ })).toBeVisible();
+  }
+  // Ognuno prepara la sua modifica: durata più corta (sempre fattibile), stessa visita.
+  for (const [p, minuti] of [[laura, "25"], [marco, "20"]] as const) {
+    await p.getByLabel("Durata in minuti").fill(minuti);
+    await p.getByRole("button", { name: "Calcola l'anteprima" }).click();
+    await expect(p.getByRole("heading", { name: "Anteprima: si può fare" })).toBeVisible();
+    await p.getByLabel("Motivo della modifica").selectOption({ index: 1 });
+    await p.getByLabel("Come hai sentito il paziente").selectOption({ label: "Telefono" });
+    await p.getByLabel("Risposta del paziente").selectOption("accettato");
+    await p.getByRole("button", { name: "Usa l'ora attuale" }).click();
+  }
+  await expect(marco.getByText(/Laura Conti/).first()).toBeVisible({ timeout: 35_000 }); // presenza della collega
+  await laura.getByRole("button", { name: "Conferma la modifica" }).click();
+  await expect(laura.getByText(/Fatto: visita modificata/)).toBeVisible();
+  await marco.getByRole("button", { name: "Conferma la modifica" }).click();
+  await expect(marco.getByRole("alert").first()).toBeVisible();
+  await expect(marco.getByText(/Fatto: visita modificata/)).toHaveCount(0);
+
+  // Vale la modifica di Laura; la bozza di Marco e ancora sua e segnala che la visita e cambiata.
+  const vista = await apriVisita(await entra(browser, "laura.conti"), "Costa");
+  await expect(vista.getByText(/\(25 min\)/)).toBeVisible();
+  await pagina(marco, "Bozze");
+  await expect(marco.getByRole("button", { name: /^Riprendi: / })).toHaveCount(1);
+  await pagina(laura, "Bozze");
+  await expect(laura.getByRole("button", { name: /^Riprendi: / })).toHaveCount(0);
+});
+
+test("viste salvate e storico: la vista resta dopo un nuovo accesso, lo storico mostra chi ha fatto cosa", async ({ browser }) => {
+  const page = await entra(browser, "marco.riva");
+  await pagina(page, "Visite");
+  await page.getByRole("group", { name: "Filtri" }).getByLabel("Stato").selectOption({ label: "Tutte" });
+  await page.getByRole("button", { name: "Salva come nuova vista" }).click();
+  await page.getByLabel("Nome della vista").fill("Tutti gli stati");
+  await page.getByRole("form", { name: "Dati della vista" }).getByRole("button", { name: /Salva/ }).click();
+  await expect(page.getByLabel("Vista", { exact: true })).toContainText("Tutti gli stati");
+  const ancora = await entra(browser, "marco.riva");
+  await pagina(ancora, "Visite");
+  await expect(ancora.getByLabel("Vista", { exact: true })).toContainText("Tutti gli stati");
+  await pagina(ancora, "Storico");
+  await expect(ancora.getByRole("table").getByText("Laura Conti").first()).toBeVisible();
+});
+
+test("UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i dati delle altre", async ({ browser }) => {
+  const gestore = await (await browser.newContext()).newPage();
+  await gestore.goto("/#/piattaforma");
+  await gestore.getByLabel("Nome utente").fill("gestore");
+  await gestore.getByLabel("Password", { exact: true }).fill(password());
+  await gestore.getByRole("button", { name: "Accedi alla piattaforma" }).click();
+  await gestore.getByLabel("Codice di verifica").fill(codiceTotp());
+  await gestore.getByRole("button", { name: "Verifica codice" }).click();
+  await expect(gestore.getByRole("heading", { name: "Crea una nuova azienda" })).toBeVisible();
+  await gestore.getByLabel("Codice azienda").fill("nuova");
+  await gestore.getByLabel("Nome dell'azienda").fill("Assistenza Nuova");
+  await gestore.getByLabel("Codice della sede").fill("MI");
+  await gestore.getByLabel("Nome della sede").fill("Milano");
+  await gestore.getByLabel("Nome utente della Direzione").fill("dirigente");
+  await gestore.getByLabel("Nome visualizzato della Direzione").fill("Dora Dirigente");
+  await gestore.getByRole("button", { name: "Crea azienda e scarica il PDF" }).click();
+  const temporanea = await gestore.getByRole("dialog").or(gestore.getByRole("alertdialog")).or(gestore.getByRole("region", { name: "Credenziali del primo accesso" })).locator("code").first().innerText();
+
+  const d = await (await browser.newContext()).newPage();
+  await d.goto("/");
+  await d.getByLabel("Codice azienda").fill("nuova");
+  await d.getByLabel("Nome utente").fill("dirigente");
+  await d.getByLabel("Password", { exact: true }).fill(temporanea);
+  await d.getByRole("button", { name: "Accedi" }).click();
+  await d.getByLabel("Nuova password", { exact: true }).fill(password());
+  await d.getByLabel("Ripeti la nuova password").fill(password());
+  await d.getByRole("button", { name: "Salva nuova password" }).click();
+  await expect(d.getByText("Assistenza Nuova").first()).toBeVisible();
+  await d.getByRole("button", { name: "Pazienti", exact: true }).click();
+  await expect(d.getByRole("heading", { name: "Pazienti" }).first()).toBeVisible();
+  await expect(d.getByText("Bianchi")).toHaveCount(0);
+});

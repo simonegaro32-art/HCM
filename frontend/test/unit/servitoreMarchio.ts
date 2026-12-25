@@ -1,5 +1,6 @@
 // Server finto del marchio (W-CFG-005): risponde come il contratto (If-Match = version, 412/428, 422, 403, ETag del logo).
 import { vi } from "vitest";
+import { creaHub } from "./servitoreHub";
 import { json, problema, TENANT } from "./servitore";
 
 export const REGISTRO = "Azienda Prova";
@@ -21,6 +22,7 @@ export interface OpzioniMarchio {
 const hash = (b: Uint8Array) => Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
 
 export function creaServitoreMarchio(opz: OpzioniMarchio = {}) {
+  const hub = creaHub();
   const base = `/api/v1/tenants/${TENANT}/branding`;
   const st = { nome: opz.nome ?? null, logo: opz.logo ?? null, version: opz.nome || opz.logo ? 1 : 0 };
   const chiamate: { metodo: string; percorso: string; ifMatch: string | null; corpo?: unknown; tipo?: string | null; byte?: number }[] = [];
@@ -70,7 +72,7 @@ export function creaServitoreMarchio(opz: OpzioniMarchio = {}) {
 
   const fetchFinto = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const r = input instanceof Request ? input : new Request(input, init);
-    return (await gestisci(r)) ?? problema(404, "non_trovato");
+    return (await gestisci(r)) ?? (await hub.risposta(r)) ?? problema(404, "non_trovato");
   });
   return { fetchFinto, gestisci, stato: st, chiamate };
 }

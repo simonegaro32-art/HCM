@@ -32,12 +32,13 @@ Regole:
   nell'audit di sicurezza; le altre letture non generano eventi.
 """
 
-# ruff: noqa: S608 (SQL composto solo da frammenti costanti; ogni valore e un parametro)
+# ruff: noqa: E501, S608 (SQL composto solo da frammenti costanti; ogni valore e un parametro)
 from __future__ import annotations
 
 import json
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal, get_args
 
@@ -59,6 +60,7 @@ from hcm_backend.account import (
 )
 from hcm_backend.identita import OPERATORE, Attore
 from hcm_backend.realtime import Sessione
+from hcm_backend.sedi import SedeAttiva, verifica_in
 from hcm_backend.sicurezza import (
     CURSORE,
     LIMITE_PAGINA,
@@ -70,6 +72,7 @@ from hcm_backend.sicurezza import (
 CH_STORICO = "operativo.calendario.consultare"  # PER-028
 CH_RETTIFICA = "operativo.visita.rettificare"  # PER-027
 CH_RICHIESTE = "operativo.richieste.creare"  # PER-022 (eventi `richiesta`, DEC-93)
+CH_PAZIENTE = "operativo.paziente.anagrafica"  # PER-021 (nomi dei pazienti e filtro per paziente, DEC-116)
 A_CONSULTAZIONE = "storico.consultazione"
 A_RETTIFICA = "storico.rettifica"
 TipoAggregato = Literal[
@@ -87,6 +90,7 @@ CODICE = r"^[a-z][a-z0-9_.]{2,63}$"
 _VALORE = re.compile(r"^[a-z0-9][a-z0-9_.:-]{0,99}$")
 _CHIAVE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _CODICE = re.compile(CODICE)
+_UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 
 _INSERISCI = text(
     "INSERT INTO operational_history_event (tenant_id, site_id, aggregate_type, aggregate_id, event_type, "
@@ -124,6 +128,10 @@ class EventoStoricoPubblico(BaseModel):
 class PaginaStorico(BaseModel):
     items: list[EventoStoricoPubblico]
     next_cursor: str | None
+    # Solo su richiesta (`labels=true`) o nella storia di una visita: id -> nome leggibile di operatori, mezzi, account e
+    # soggetti citati negli eventi (W-HUB-012). Un id assente non ha un
+    # nome mostrabile a chi legge: i pazienti compaiono solo con PER-021 e con l'accesso della sede.
+    labels: dict[str, str]
 
 
 class RichiestaRettifica(BaseModel):
@@ -192,6 +200,70 @@ def _motivo_conflitto(exc: IntegrityError) -> str | None:
     if sqlstate == "23514" and vincolo == VINCOLO_NON_RETTIFICABILE:
         return "evento_non_rettificabile"
     return None
+
+
+# --- Lettura per l'hub (W-HUB-012; DEC-116): filtri per risorsa e nomi -------------------------------------------------
+
+_VISITE_CON = (
+    "(aggregate_type = 'visita' AND aggregate_id IN (SELECT vr.visit_id FROM visit_schedule_revision vr "
+    "JOIN visit_role_assignment a ON a.tenant_id = vr.tenant_id AND a.visit_schedule_revision_id = vr.id {legame} "
+    "WHERE vr.tenant_id = :t AND {cosa}))"
+)
+F_OPERATORE = _VISITE_CON.format(legame="", cosa="a.operator_id = :operatore")
+F_VEICOLO = _VISITE_CON.format(
+    legame="JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id",
+    cosa="b.vehicle_id = :veicolo",
+)
+# il paziente si cerca solo nelle sedi con PER-021 che hanno ancora accesso alla sua anagrafica
+F_PAZIENTE = (
+    "(site_id IN (SELECT x.site_id FROM patient_site_access x WHERE x.tenant_id = :t AND x.patient_id = :paziente "
+    "AND x.revoked_at IS NULL AND x.site_id = ANY(:sedi_pazienti)) AND ("
+    "(aggregate_type = 'paziente' AND aggregate_id = :paziente) OR (aggregate_type = 'richiesta' AND aggregate_id IN "
+    "(SELECT q.id FROM service_request q WHERE q.tenant_id = :t AND q.patient_id = :paziente)) OR (aggregate_type = 'visita' "
+    "AND aggregate_id IN (SELECT v.id FROM visit v JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
+    "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
+    "WHERE v.tenant_id = :t AND q.patient_id = :paziente))))"
+)
+_NOME_PAZIENTE = (
+    "(SELECT p.last_name || ' ' || p.first_name FROM patient p JOIN patient_site_access x ON x.tenant_id = p.tenant_id "
+    "AND x.patient_id = p.id AND x.revoked_at IS NULL AND x.site_id = {sede} AND x.site_id = ANY(:sedi_pazienti) "
+    "WHERE p.tenant_id = :t AND p.id = {paziente})"
+)
+_NOMI = text(
+    "SELECT id::text, last_name || ' ' || first_name FROM operator WHERE tenant_id = :t AND id = ANY(:ids) "
+    "UNION ALL SELECT id::text, code FROM vehicle WHERE tenant_id = :t AND id = ANY(:ids) "
+    "UNION ALL SELECT id::text, display_name FROM account WHERE tenant_id = :t AND id = ANY(:ids) "
+    "UNION ALL SELECT v.id::text, concat_ws(', ', "
+    + _NOME_PAZIENTE.format(sede="v.site_id", paziente="q.patient_id")
+    + ", c.name) FROM visit v JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
+    "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
+    "JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id "
+    "JOIN service_catalog c ON c.tenant_id = l.tenant_id AND c.id = l.service_id "
+    "WHERE v.tenant_id = :t AND v.id = ANY(:ids) "
+    "UNION ALL SELECT q.id::text, "
+    + _NOME_PAZIENTE.format(sede="q.site_id", paziente="q.patient_id")
+    + " FROM service_request q WHERE q.tenant_id = :t AND q.id = ANY(:ids) "
+    "UNION ALL SELECT p.id::text, p.last_name || ' ' || p.first_name FROM patient p WHERE p.tenant_id = :t AND p.id = ANY(:ids) "
+    "AND EXISTS (SELECT 1 FROM patient_site_access x WHERE x.tenant_id = p.tenant_id AND x.patient_id = p.id "
+    "AND x.revoked_at IS NULL AND x.site_id = ANY(:sedi_pazienti))"
+)
+
+
+async def nomi(
+    conn: AsyncConnection, tenant_id: uuid.UUID, righe: Sequence[Any], sedi_pazienti: list[uuid.UUID]
+) -> dict[str, str]:
+    """I nomi leggibili degli id citati in una pagina di eventi (una sola lettura)."""
+    ids: set[uuid.UUID] = set()
+    for r in righe:
+        ids |= {r.aggregate_id, r.actor_account_id}
+        for lato in (r.before_after_minimal or {}).values():
+            for valore in (lato or {}).values():
+                if _UUID.fullmatch(valore):
+                    ids.add(uuid.UUID(valore))
+    if not ids:
+        return {}
+    trovati = await conn.execute(_NOMI, {"t": tenant_id, "ids": sorted(ids), "sedi_pazienti": sedi_pazienti})
+    return {r[0]: r[1] for r in trovati.all() if r[1]}
 
 
 async def registra(
@@ -367,6 +439,10 @@ class ServizioStorico:
         attore_ref: uuid.UUID | None,
         cursore: str | None,
         limite: int,
+        paziente: uuid.UUID | None = None,
+        operatore: uuid.UUID | None = None,
+        veicolo: uuid.UUID | None = None,
+        con_nomi: bool = False,
     ) -> PaginaStorico:
         limite = max(1, min(limite, LIMITE_PAGINA))
         async with (
@@ -392,6 +468,17 @@ class ServizioStorico:
             con_richieste = (s for s in sedi if permessi.consentito(attore, CH_RICHIESTE, s))
             parametri["sedi_richieste"] = sorted(con_richieste)
             clausole.append("(aggregate_type <> 'richiesta' OR site_id = ANY(:sedi_richieste))")
+            parametri["sedi_pazienti"] = sorted(
+                s for s in sedi if permessi.consentito(attore, CH_PAZIENTE, s)
+            )
+            for nome, clausola, risorsa in (
+                ("paziente", F_PAZIENTE, paziente),
+                ("operatore", F_OPERATORE, operatore),
+                ("veicolo", F_VEICOLO, veicolo),
+            ):
+                if risorsa is not None:
+                    clausole.append(clausola)
+                    parametri[nome] = risorsa
             for nome, colonna, valore in (
                 ("sede", "site_id", sede),
                 ("tipo", "aggregate_type", tipo_aggregato),
@@ -415,15 +502,22 @@ class ServizioStorico:
                     parametri,
                 )
             ).all()
-            if attore_ref is not None:  # ricerca puntuale su una persona: si registra come tale
+            etichette = (
+                await nomi(conn, attore.tenant_id, righe[:limite], parametri["sedi_pazienti"])
+                if con_nomi
+                else {}
+            )
+            for tipo, di in (("account", attore_ref), ("operator", operatore), ("patient", paziente)):
+                if di is None:  # ricerca puntuale su una persona: si registra come tale, col solo id
+                    continue
                 consultazione = evento_audit(
                     attore,
                     A_CONSULTAZIONE,
                     "consentito",
-                    attore_ref,
+                    di,
                     set(),
-                    oggetto="eventi_per_attore",
-                    tipo="account",
+                    oggetto="eventi_per_attore" if tipo == "account" else f"eventi_per_{tipo}",
+                    tipo=tipo,
                 )
                 if consultazione is not None:
                     await self.registro.registra(consultazione, conn)
@@ -433,6 +527,50 @@ class ServizioStorico:
             next_cursor=(
                 codifica_cursore(pagina[-1].occurred_at, pagina[-1].id) if len(righe) > limite else None
             ),
+            labels=etichette,
+        )
+
+    async def di_visita(
+        self, sede: SedeAttiva, visita: uuid.UUID, cursore: str | None, limite: int
+    ) -> PaginaStorico:
+        """La storia intera di UNA visita della sede corrente, dal piu recente (nessun periodo da indicare)."""
+        limite = max(1, min(limite, LIMITE_PAGINA))
+        sessione = sede.sessione
+        async with (
+            registra_negazioni(self.registro, sessione, A_CONSULTAZIONE, "visit"),
+            contesto.transazione_async(self.engine, sessione) as conn,
+        ):
+            attore = await verifica_in(conn, sede, self.orologio())
+            s = sede.site_id
+            if not permessi.consentito(attore, CH_STORICO, s):
+                raise NonConsentito("permesso_negato", None, {s}, CH_STORICO)
+            p: dict[str, Any] = {"t": attore.tenant_id, "s": s, "v": visita, "limite": limite + 1}
+            esiste = text("SELECT 1 FROM visit WHERE tenant_id = :t AND site_id = :s AND id = :v")
+            if (await conn.execute(esiste, {k: p[k] for k in ("t", "s", "v")})).first() is None:
+                raise NonTrovato("visita_non_disponibile", None, {s}, CH_STORICO)
+            dopo = ""
+            if cursore is not None:
+                p["c_ora"], p["c_id"] = decodifica_cursore(cursore)
+                dopo = "AND (occurred_at, id) < (:c_ora, :c_id) "
+            righe = (
+                await conn.execute(
+                    text(
+                        f"SELECT {_COLONNE} FROM operational_history_event WHERE tenant_id = :t AND site_id = :s "
+                        f"AND aggregate_type = 'visita' AND aggregate_id = :v {dopo}"
+                        "ORDER BY occurred_at DESC, id DESC LIMIT :limite"
+                    ),
+                    p,
+                )
+            ).all()
+            pagina = righe[:limite]
+            vede = [s] if permessi.consentito(attore, CH_PAZIENTE, s) else []
+            etichette = await nomi(conn, attore.tenant_id, pagina, vede)
+        return PaginaStorico(
+            items=[EventoStoricoPubblico(**r._mapping) for r in pagina],
+            next_cursor=(
+                codifica_cursore(pagina[-1].occurred_at, pagina[-1].id) if len(righe) > limite else None
+            ),
+            labels=etichette,
         )
 
 

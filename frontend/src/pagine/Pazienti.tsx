@@ -15,9 +15,9 @@ import { testoProblema } from "../pazienti/testi";
 
 type Schermata = { t: "elenco" } | { t: "nuovo" } | { t: "dettaglio"; id: string; esordio?: string };
 
-export default function Pazienti({ client, suNegato }: { client: Client; suNegato?: (() => void) | undefined }) {
+export default function Pazienti({ client, suNegato, iniziale }: { client: Client; suNegato?: (() => void) | undefined; /** Scheda da aprire subito. */ iniziale?: string | undefined }) {
   const { tenantId, sede, sessioneScaduta, sedeNonValida } = useSede();
-  const [schermata, setSchermata] = useState<Schermata>({ t: "elenco" });
+  const [schermata, setSchermata] = useState<Schermata>(iniziale ? { t: "dettaglio", id: iniziale } : { t: "elenco" });
   const [negato, setNegato] = useState(false);
   const suNegatoRef = useRef(suNegato);
   suNegatoRef.current = suNegato;

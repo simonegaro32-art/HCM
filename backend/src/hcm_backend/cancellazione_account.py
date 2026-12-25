@@ -61,7 +61,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from hcm_backend import autenticazione, contesto, identita, osservabilita, permessi, recupero
+from hcm_backend import autenticazione, contesto, hub_personale, identita, osservabilita, permessi, recupero
 from hcm_backend.account import (
     _BLOCCA_DIREZIONI,
     _PER_ID,
@@ -586,6 +586,10 @@ class ServizioCancellazioneAccount:
         if azione == "anonimizza":
             await conn.execute(_SESSIONI_ETICHETTE, p)
             await conn.execute(_DISPOSITIVI, p)
+            for (
+                istruzione
+            ) in hub_personale.CANCELLA_ACCOUNT:  # bozze, viste, disposizione, presenza (DEC-113)
+                await conn.execute(istruzione, {"t": tenant_id, "id": account_id})
             if chiavi:
                 await conn.execute(_THROTTLE, {"t": tenant_id, "ks": chiavi})
         await conn.execute(_TITOLI, p)
@@ -750,6 +754,8 @@ def _applica_sincrono_proprietario(
     if azione == "anonimizza":
         conn.execute(_SESSIONI_ETICHETTE, p)
         conn.execute(_DISPOSITIVI, p)
+        for istruzione in hub_personale.CANCELLA_ACCOUNT:  # tornati con la copia: via come nella richiesta
+            conn.execute(istruzione, {"t": tenant_id, "id": account_id})
         if chiavi:
             conn.execute(_THROTTLE, {"t": tenant_id, "ks": chiavi})
     conn.execute(_TITOLI, p)

@@ -53,9 +53,11 @@ from hcm_backend import (
     conflitti_operativi,
     conservazione,
     contesto,
+    cruscotto,
     db,
     dispositivi_altrui,
     errori,
+    hub_personale,
     identita,
     jobs,
     marchio,
@@ -197,6 +199,21 @@ AZIONI_AUDIT = {
     "pianificazione_proposta_conferma": conferma.A_CONFERMA,
     "visite_elenco": visite.A_ELENCO,
     "visite_dettaglio": visite.A_DETTAGLIO,
+    "visite_storia": storico.A_CONSULTAZIONE,
+    "hub_quadro": cruscotto.A_QUADRO,
+    "hub_ricerca": cruscotto.A_RICERCA,
+    "hub_disposizione": hub_personale.A_DISPOSIZIONE,
+    "hub_disposizione_salva": hub_personale.A_DISPOSIZIONE,
+    "hub_bozze_elenco": hub_personale.A_BOZZE,
+    "hub_bozze_crea": hub_personale.A_BOZZE,
+    "hub_bozze_dettaglio": hub_personale.A_BOZZE,
+    "hub_bozze_salva": hub_personale.A_BOZZE,
+    "hub_bozze_elimina": hub_personale.A_BOZZE,
+    "hub_viste_elenco": hub_personale.A_VISTE,
+    "hub_viste_crea": hub_personale.A_VISTE,
+    "hub_viste_modifica": hub_personale.A_VISTE,
+    "hub_viste_elimina": hub_personale.A_VISTE,
+    "hub_presenza": hub_personale.A_PRESENZA,
     "veicoli_elenco": veicoli.A_ELENCO,
     "veicoli_crea": veicoli.A_CREA,
     "veicoli_dettaglio": veicoli.A_DETTAGLIO,
@@ -369,6 +386,12 @@ def create_app(
         conferma.ServizioConferma(servizio_pianificazione) if servizio_pianificazione is not None else None
     )
     servizio_visite = visite.ServizioVisite(engine, registro, orologio) if engine is not None else None
+    servizio_cruscotto = (
+        cruscotto.ServizioCruscotto(engine, registro, orologio) if engine is not None else None
+    )
+    servizio_personale = (
+        hub_personale.ServizioHubPersonale(engine, registro, orologio) if engine is not None else None
+    )
     servizio_conflitti = (
         conflitti_operativi.ServizioConflitti(engine, registro, orologio) if engine is not None else None
     )
@@ -600,6 +623,18 @@ def create_app(
                                         "schema": {"type": "string"},
                                     }
                                 }
+                            )
+            elif any(x in percorso for x in ("/drafts", "/saved-views", "/dashboard-preference")):
+                # W-HUB-001/010/015: If-Match obbligatorio in modifica, ETag = versione
+                for metodo, op in operazioni.items():
+                    for p in op.get("parameters", []):
+                        if p["in"] == "header" and p["name"] == "if-match":
+                            p["required"] = True
+                    elenco = metodo == "get" and percorso.endswith(("/drafts", "/saved-views"))
+                    for codice in ("200", "201"):
+                        if codice in op["responses"] and not elenco:
+                            op["responses"][codice].setdefault("headers", {}).update(
+                                {"ETag": {"description": "Versione", "schema": {"type": "string"}}}
                             )
             elif "/recurrences/" in percorso or percorso.endswith("/visits/{visit_id}/cancel"):
                 # W-HUB-007/008/024: If-Match (digest dell'anteprima o versione) sempre obbligatorio
@@ -2789,6 +2824,264 @@ def create_app(
         con_etag_numero(response, d.version)
         return d
 
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/history",
+        response_model=storico.PaginaStorico,
+        tags=["visite"],
+        operation_id="visite_storia",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def visite_storia(
+        visit_id: uuid.UUID,
+        cursor: Annotated[str | None, Query(pattern=storico.CURSORE)] = None,
+        limit: int = Query(default=50, ge=1, le=storico.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> storico.PaginaStorico:
+        """Storia della visita (conferma, modifiche con prima e dopo, annullamento, rettifiche), dal piu
+        recente. Sola lettura: nessuna rotta la modifica (W-HUB-012)."""
+        return await storico_o_503().di_visita(sede, visit_id, cursor, limit)
+
+    # --- Pagina iniziale, ricerca e dati personali dell'hub (W-HUB-001, 010, 011, 014, 015, 018; PER-028,
+    # PER-039, PER-040; DEC-112..115). Bozze, viste e disposizione sono dell'autore nella sede: nessuna rotta
+    # le mostra, le condivide o le passa a un altro account. ---
+
+    def cruscotto_o_503() -> cruscotto.ServizioCruscotto:
+        if servizio_cruscotto is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_cruscotto
+
+    def personale_o_503() -> hub_personale.ServizioHubPersonale:
+        if servizio_personale is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_personale
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/dashboard",
+        response_model=cruscotto.CruQuadro,
+        tags=["hub"],
+        operation_id="hub_quadro",
+        responses=erroriconf(401, 403, 404, 409, 503),
+    )
+    async def hub_quadro(sede: sedi.SedeAttiva = guardia_sede) -> cruscotto.CruQuadro:
+        """Quadro operativo di oggi nella sede corrente, uguale per ogni Amministrativo. Gli avvisi aperti ci
+        sono sempre, qualunque sia la disposizione salvata. Nessuna statistica e nessuna misura di persone."""
+        return await cruscotto_o_503().quadro(sede)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/search",
+        response_model=cruscotto.RicEsito,
+        tags=["hub"],
+        operation_id="hub_ricerca",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def hub_ricerca(
+        q: Annotated[str, Query(min_length=2, max_length=80)],
+        limit: int = Query(default=cruscotto.RISULTATI, ge=1, le=cruscotto.RISULTATI_MASSIMI),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> cruscotto.RicEsito:
+        """Ricerca testuale semplice nella sede corrente: pazienti, visite, operatori e veicoli, ciascuno solo
+        se l'account puo consultarlo (`null` altrimenti). Nessun suggerimento automatico."""
+        return await cruscotto_o_503().cerca(sede, q, limit)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/dashboard-preference",
+        response_model=hub_personale.CruDisposizioneUscita,
+        tags=["hub"],
+        operation_id="hub_disposizione",
+        responses=erroriconf(401, 403, 404, 409, 503),
+    )
+    async def hub_disposizione(
+        response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> hub_personale.CruDisposizioneUscita:
+        """Disposizione dei riquadri dell'autore in questa sede; ETag = versione (0 = mai salvata)."""
+        d = await personale_o_503().disposizione(sede)
+        con_etag_numero(response, d.version)
+        return d
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/dashboard-preference",
+        response_model=hub_personale.CruDisposizioneUscita,
+        tags=["hub"],
+        operation_id="hub_disposizione_salva",
+        responses=erroriconf(401, 403, 404, 409, 412, 422, 428, 503),
+    )
+    async def hub_disposizione_salva(
+        dati: hub_personale.CruDisposizione,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> hub_personale.CruDisposizioneUscita:
+        """Salva ordine, visibilita e larghezza dei riquadri (`If-Match` = versione, 0 la prima volta)."""
+        versione = account.versione_da_if_match(if_match)
+        d = await personale_o_503().salva_disposizione(
+            sede, versione, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        con_etag_numero(response, d.version)
+        return d
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/drafts",
+        response_model=hub_personale.BozElenco,
+        tags=["hub"],
+        operation_id="hub_bozze_elenco",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def hub_bozze_elenco(
+        visit_id: uuid.UUID | None = None, sede: sedi.SedeAttiva = guardia_sede
+    ) -> hub_personale.BozElenco:
+        """Le bozze dell'autore in questa sede, dalla piu recente. `stale` = la visita e cambiata dopo."""
+        return await personale_o_503().bozze(sede, visit_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/drafts",
+        response_model=hub_personale.BozDettaglio,
+        status_code=status.HTTP_201_CREATED,
+        tags=["hub"],
+        operation_id="hub_bozze_crea",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def hub_bozze_crea(
+        dati: hub_personale.BozCrea, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> hub_personale.BozDettaglio:
+        """Salva una bozza personale. Non riserva risorse e non cambia nulla nella pianificazione."""
+        b = await personale_o_503().crea_bozza(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        con_etag_numero(response, b.version)
+        return b
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/drafts/{draft_id}",
+        response_model=hub_personale.BozDettaglio,
+        tags=["hub"],
+        operation_id="hub_bozze_dettaglio",
+        responses=erroriconf(401, 403, 404, 409, 503),
+    )
+    async def hub_bozze_dettaglio(
+        draft_id: uuid.UUID, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> hub_personale.BozDettaglio:
+        """Una bozza dell'autore, per riprenderla. Di un altro account: 404."""
+        b = await personale_o_503().bozza(sede, draft_id)
+        con_etag_numero(response, b.version)
+        return b
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/drafts/{draft_id}",
+        response_model=hub_personale.BozDettaglio,
+        tags=["hub"],
+        operation_id="hub_bozze_salva",
+        responses=erroriconf(401, 403, 404, 409, 412, 422, 428, 503),
+    )
+    async def hub_bozze_salva(
+        draft_id: uuid.UUID,
+        dati: hub_personale.BozSalva,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> hub_personale.BozDettaglio:
+        """Aggiorna la bozza (`If-Match` = versione della bozza)."""
+        versione = account.versione_da_if_match(if_match)
+        b = await personale_o_503().salva_bozza(
+            sede, draft_id, versione, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        con_etag_numero(response, b.version)
+        return b
+
+    @app.delete(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/drafts/{draft_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["hub"],
+        operation_id="hub_bozze_elimina",
+        responses=erroriconf(401, 403, 404, 409, 503),
+    )
+    async def hub_bozze_elimina(draft_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede) -> None:
+        """Scarta una bozza dell'autore."""
+        await personale_o_503().elimina_bozza(
+            sede, draft_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/saved-views",
+        response_model=hub_personale.VisteElenco,
+        tags=["hub"],
+        operation_id="hub_viste_elenco",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def hub_viste_elenco(
+        section: Literal["visite"] = "visite", sede: sedi.SedeAttiva = guardia_sede
+    ) -> hub_personale.VisteElenco:
+        """Le viste salvate dell'autore in questa sede."""
+        return await personale_o_503().viste(sede, section)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/saved-views",
+        response_model=hub_personale.VistaSalvata,
+        status_code=status.HTTP_201_CREATED,
+        tags=["hub"],
+        operation_id="hub_viste_crea",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def hub_viste_crea(
+        dati: hub_personale.VistaCrea, response: Response, sede: sedi.SedeAttiva = guardia_sede
+    ) -> hub_personale.VistaSalvata:
+        """Salva (o duplica) una vista: filtri con date relative o fisse, colonne e ordine."""
+        v = await personale_o_503().crea_vista(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        con_etag_numero(response, v.version)
+        return v
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/saved-views/{view_id}",
+        response_model=hub_personale.VistaSalvata,
+        tags=["hub"],
+        operation_id="hub_viste_modifica",
+        responses=erroriconf(401, 403, 404, 409, 412, 422, 428, 503),
+    )
+    async def hub_viste_modifica(
+        view_id: uuid.UUID,
+        dati: hub_personale.VistaModifica,
+        response: Response,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> hub_personale.VistaSalvata:
+        """Rinomina o cambia una vista (`If-Match` = versione); una sola predefinita per autore e sede."""
+        versione = account.versione_da_if_match(if_match)
+        v = await personale_o_503().modifica_vista(
+            sede, view_id, versione, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        con_etag_numero(response, v.version)
+        return v
+
+    @app.delete(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/saved-views/{view_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["hub"],
+        operation_id="hub_viste_elimina",
+        responses=erroriconf(401, 403, 404, 409, 503),
+    )
+    async def hub_viste_elimina(view_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede) -> None:
+        """Elimina una vista dell'autore."""
+        await personale_o_503().elimina_vista(
+            sede, view_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/edit-presence",
+        response_model=hub_personale.PreEsito,
+        tags=["hub"],
+        operation_id="hub_presenza",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def hub_presenza(
+        dati: hub_personale.PreRichiesta, sede: sedi.SedeAttiva = guardia_sede
+    ) -> hub_personale.PreEsito:
+        """Dice agli altri che si sta modificando una visita o una richiesta e restituisce chi altro lo sta
+        facendo. Solo informativo: non blocca nessuno e scade da solo (W-HUB-011)."""
+        return await personale_o_503().presenza(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
     # --- Annullamento, ricorrenze e trasferimento delle richieste (W-HUB-008, W-HUB-007, W-HUB-024,
     # W-HUB-032; PER-025, PER-022, PER-038; DEC-106..108). Nessuna rotta cerca slot o crea proposte. ---
 
@@ -4340,12 +4633,18 @@ def create_app(
         aggregate_id: uuid.UUID | None = None,
         event_type: Annotated[str | None, Query(pattern=storico.CODICE)] = None,
         actor_ref: uuid.UUID | None = None,
+        patient_id: uuid.UUID | None = None,
+        operator_id: uuid.UUID | None = None,
+        vehicle_id: uuid.UUID | None = None,
+        labels: bool = False,
         cursor: Annotated[str | None, Query(pattern=storico.CURSORE)] = None,
         limit: int = Query(default=50, ge=1, le=storico.LIMITE_PAGINA),
         sessione: realtime.Sessione = identita_tenant,
     ) -> storico.PaginaStorico:
         """Storico operativo delle sedi dell'attore (Direzione e Amministrativo; l'Operatore no): periodo
-        obbligatorio (massimo 31 giorni), filtri per sede, aggregato, evento e attore, paginazione a chiave.
+        obbligatorio (massimo 31 giorni), filtri per sede, aggregato, evento, attore, paziente, operatore e
+        veicolo, paginazione a chiave. `labels=true` aggiunge i nomi degli id citati (i
+        pazienti solo con PER-021).
         Non e l'audit di sicurezza. Una sede fuori ambito non rivela nulla (pagina vuota)."""
         return await storico_o_503().elenco(
             sessione,
@@ -4358,6 +4657,10 @@ def create_app(
             attore_ref=actor_ref,
             cursore=cursor,
             limite=limit,
+            paziente=patient_id,
+            operatore=operator_id,
+            veicolo=vehicle_id,
+            con_nomi=labels,
         )
 
     # Rettifica (W-HIS-001; PER-027): l'unica scrittura sullo storico da parte di un utente. Nessuna rotta

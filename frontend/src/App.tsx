@@ -14,6 +14,7 @@ import { leggiMarchio, type Marchio } from "./marchio/api";
 import { useLogoUrl } from "./marchio/useLogo";
 import { leggiOnboarding } from "./onboarding/api";
 import { elencoConflitti } from "./conflitti/api";
+import type { Meta } from "./hub/contesto";
 import type { Destinazione } from "./pagine/Onboarding";
 
 // Pagine di amministrazione (UI-ADM-01, 02, 04): pezzi separati del bundle, scaricati solo quando servono.
@@ -70,7 +71,8 @@ export default function App({ client: dato }: { client?: Client }) {
   // Conflitti operativi (W-VIS-001): voce nascosta dopo un 403; accanto, il numero di conflitti aperti detto dal server.
   const [senzaConflitti, setSenzaConflitti] = useState<string | undefined>();
   const [apertiConflitti, setApertiConflitti] = useState<{ sede: string; n: number } | undefined>();
-  const [richiestaDaAprire, setRichiestaDaAprire] = useState<{ sede: string; id: string } | undefined>();
+  /** Scheda da aprire arrivando da un'altra pagina (mai nell'indirizzo del browser). */
+  const [daAprire, setDaAprire] = useState<{ sede: string; t: Exclude<Meta["t"], "visita">; id: string } | undefined>();
   const [senzaChecklist, setSenzaChecklist] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.turni.importare` (403 sui turni): la voce si nasconde.
   const [senzaTurni, setSenzaTurni] = useState<string | undefined>();
@@ -101,7 +103,7 @@ export default function App({ client: dato }: { client?: Client }) {
       setSenzaRichieste(undefined);
       setSenzaConflitti(undefined);
       setApertiConflitti(undefined);
-      setRichiestaDaAprire(undefined);
+      setDaAprire(undefined);
       setSenzaTurni(undefined);
       setAvviso(messaggio);
       setFase("accesso");
@@ -310,6 +312,14 @@ export default function App({ client: dato }: { client?: Client }) {
   // Solo per mostrare o nascondere le voci di menu: i permessi veri li decide il server a ogni richiesta (403).
   const gestore = profilo.role === "direzione" || profilo.role === "amministrativo";
   const direzione = profilo.role === "direzione";
+  const scheda = (t: Meta["t"]) => (daAprire && daAprire.sede === attiva?.id && daAprire.t === t ? daAprire.id : undefined);
+  const chiave = (t: Meta["t"]) => `${attiva?.id ?? ""}-${scheda(t) ?? ""}`;
+  const VISTA_DI = { nuova: "richieste", richiesta: "richieste", richieste: "richieste", paziente: "pazienti", operatore: "operatori", veicolo: "veicoli", conflitti: "conflitti" } as const;
+  function vaiDaLavoro(m: Exclude<Meta, { t: "visita" }>) {
+    const id = "id" in m ? m.id : "bozza" in m ? m.bozza : undefined;
+    setDaAprire(attiva && id ? { sede: attiva.id, t: m.t, id } : undefined);
+    setVista(VISTA_DI[m.t]);
+  }
   const testoSede = attiva ? `${attiva.name} (${attiva.code})` : sedi.length === 0 ? "nessuna sede nel tuo ambito" : "da scegliere";
   return (
     <>
@@ -335,16 +345,16 @@ export default function App({ client: dato }: { client?: Client }) {
           <button type="button" aria-current={vista === "cataloghi" ? "page" : undefined} onClick={() => setVista("cataloghi")}>Cataloghi</button>
         )}
         {gestore && attiva && (senzaOperatori !== attiva.id || vista === "operatori") && (
-          <button type="button" aria-current={vista === "operatori" ? "page" : undefined} onClick={() => setVista("operatori")}>Operatori</button>
+          <button type="button" aria-current={vista === "operatori" ? "page" : undefined} onClick={() => { setDaAprire(undefined); setVista("operatori"); }}>Operatori</button>
         )}
         {gestore && attiva && (senzaVeicoli !== attiva.id || vista === "veicoli") && (
-          <button type="button" aria-current={vista === "veicoli" ? "page" : undefined} onClick={() => setVista("veicoli")}>Veicoli</button>
+          <button type="button" aria-current={vista === "veicoli" ? "page" : undefined} onClick={() => { setDaAprire(undefined); setVista("veicoli"); }}>Veicoli</button>
         )}
         {gestore && attiva && (senzaPazienti !== attiva.id || vista === "pazienti") && (
-          <button type="button" aria-current={vista === "pazienti" ? "page" : undefined} onClick={() => setVista("pazienti")}>Pazienti</button>
+          <button type="button" aria-current={vista === "pazienti" ? "page" : undefined} onClick={() => { setDaAprire(undefined); setVista("pazienti"); }}>Pazienti</button>
         )}
         {gestore && attiva && (senzaRichieste !== attiva.id || vista === "richieste") && (
-          <button type="button" aria-current={vista === "richieste" ? "page" : undefined} onClick={() => { setRichiestaDaAprire(undefined); setVista("richieste"); }}>Richieste</button>
+          <button type="button" aria-current={vista === "richieste" ? "page" : undefined} onClick={() => { setDaAprire(undefined); setVista("richieste"); }}>Richieste</button>
         )}
         {gestore && attiva && (senzaConflitti !== attiva.id || vista === "conflitti") && (
           <button type="button" aria-current={vista === "conflitti" ? "page" : undefined} onClick={() => setVista("conflitti")}>Conflitti operativi{apertiConflitti?.sede === attiva.id && apertiConflitti.n > 0 ? ` (${apertiConflitti.n} ${apertiConflitti.n === 1 ? "aperto" : "aperti"})` : ""}</button>
@@ -400,7 +410,7 @@ export default function App({ client: dato }: { client?: Client }) {
           contesto ? (
             <ProviderSede value={contesto}>
               <Suspense fallback={<p>Caricamento pagina…</p>}>
-                <OperatoriPagina key={contesto.sede.id} client={client} suNegato={() => setSenzaOperatori(contesto.sede.id)} />
+                <OperatoriPagina key={chiave("operatore")} iniziale={scheda("operatore")} client={client} suNegato={() => setSenzaOperatori(contesto.sede.id)} />
               </Suspense>
             </ProviderSede>
           ) : (
@@ -410,7 +420,7 @@ export default function App({ client: dato }: { client?: Client }) {
           contesto ? (
             <ProviderSede value={contesto}>
               <Suspense fallback={<p>Caricamento pagina…</p>}>
-                <VeicoliPagina key={contesto.sede.id} client={client} suNegato={() => setSenzaVeicoli(contesto.sede.id)} />
+                <VeicoliPagina key={chiave("veicolo")} iniziale={scheda("veicolo")} client={client} suNegato={() => setSenzaVeicoli(contesto.sede.id)} />
               </Suspense>
             </ProviderSede>
           ) : (
@@ -420,7 +430,7 @@ export default function App({ client: dato }: { client?: Client }) {
           contesto ? (
             <ProviderSede value={contesto}>
               <Suspense fallback={<p>Caricamento pagina…</p>}>
-                <PazientiPagina key={contesto.sede.id} client={client} suNegato={() => setSenzaPazienti(contesto.sede.id)} />
+                <PazientiPagina key={chiave("paziente")} iniziale={scheda("paziente")} client={client} suNegato={() => setSenzaPazienti(contesto.sede.id)} />
               </Suspense>
             </ProviderSede>
           ) : (
@@ -430,7 +440,7 @@ export default function App({ client: dato }: { client?: Client }) {
           contesto ? (
             <ProviderSede value={contesto}>
               <Suspense fallback={<p>Caricamento pagina…</p>}>
-                <RichiestePagina key={`${contesto.sede.id}-${richiestaDaAprire?.id ?? ""}`} client={client} richiestaIniziale={richiestaDaAprire?.sede === contesto.sede.id ? richiestaDaAprire.id : undefined} suNegato={() => setSenzaRichieste(contesto.sede.id)} />
+                <RichiestePagina key={`${chiave("richiesta")}-${scheda("nuova") ?? ""}`} client={client} richiestaIniziale={scheda("richiesta")} bozzaIniziale={scheda("nuova")} suNegato={() => setSenzaRichieste(contesto.sede.id)} />
               </Suspense>
             </ProviderSede>
           ) : (
@@ -445,7 +455,7 @@ export default function App({ client: dato }: { client?: Client }) {
                   client={client}
                   suNegato={() => setSenzaConflitti(contesto.sede.id)}
                   suAperti={(n) => setApertiConflitti({ sede: contesto.sede.id, n })}
-                  suApriRichiesta={(id) => { setRichiestaDaAprire({ sede: contesto.sede.id, id }); setVista("richieste"); }}
+                  suApriRichiesta={(id) => { setDaAprire({ sede: contesto.sede.id, t: "richiesta", id }); setVista("richieste"); }}
                 />
               </Suspense>
             </ProviderSede>
@@ -500,7 +510,7 @@ export default function App({ client: dato }: { client?: Client }) {
           />
         ) : contesto ? (
           <ProviderSede value={contesto}>
-            <Lavoro key={contesto.sede.id} client={client} paginaIniziale={paginaLavoro} />
+            <Lavoro key={contesto.sede.id} client={client} paginaIniziale={paginaLavoro} vai={vaiDaLavoro} />
           </ProviderSede>
         ) : (
           <p>Nessuna sede selezionabile con questo accesso.</p>

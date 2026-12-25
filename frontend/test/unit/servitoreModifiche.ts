@@ -4,15 +4,10 @@ import { vi } from "vitest";
 import type { Anteprima, CorpoAnteprima, CorpoModifica } from "../../src/richieste/modApi";
 import type { Cambio } from "../../src/richieste/pianApi";
 import { json, problema, sedeA, TENANT } from "./servitore";
+import { creaHub, visita, type OpzioniHub } from "./servitoreHub";
 
-export const VIS = "f2000000-0000-4000-8000-000000000001";
-export const OCC = "f0000000-0000-4000-8000-000000000001";
-export const POSTO = "c1000000-0000-4000-8000-000000000001";
-export const OPA = "a1000000-0000-4000-8000-000000000001";
-export const OPB = "a1000000-0000-4000-8000-000000000002";
-export const VEA = "b1000000-0000-4000-8000-000000000001";
-export const VEB = "b1000000-0000-4000-8000-000000000002";
-export const NOMI = { operatori: { [OPA]: "Anna Neri", [OPB]: "Bruno Gialli" }, veicoli: { [VEA]: "MEZZO-1", [VEB]: "MEZZO-2" } };
+import { NOMI, OCC, OPA, OPB, POSTO, VEA, VEB, VIS } from "./datiVisite";
+export { NOMI, OCC, OPA, OPB, POSTO, VEA, VEB, VIS };
 
 export const accordo = (over: Partial<Cambio> = {}): Cambio => ({
   occurrence_id: OCC, proposed_start: "2026-12-21T08:00:00Z", proposed_end: "2026-12-21T08:30:00Z", duration_s: 1800, vehicle_id: VEA,
@@ -30,6 +25,8 @@ export interface OpzioniModifiche {
   /** Accordo attuale della visita: una funzione, per simulare un collega che la cambia. */
   attuale?: () => Cambio;
   doppioCambio?: boolean;
+  /** Bozze, presenza e lettura della visita (server finto dell'hub). */
+  hub?: OpzioniHub;
   forzaConferma?: (() => Response | Promise<Response>)[];
   forzaAnteprima?: (() => Response | Promise<Response>)[];
 }
@@ -40,6 +37,7 @@ export function creaServitoreModifiche(opz: OpzioniModifiche = {}) {
   const conferme: { id: string; corpo: CorpoModifica; chiave: string | null; ifMatch: string | null }[] = [];
   const viste = new Map<string, Anteprima>();
   let n = 0;
+  const hub = creaHub({ visite: [visita()], ...opz.hub });
   const fetchFinto = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const r = input instanceof Request ? input : new Request(input, init);
     const percorso = new URL(r.url).pathname;
@@ -74,6 +72,8 @@ export function creaServitoreModifiche(opz: OpzioniModifiche = {}) {
       return json(200, a);
     }
     const m = new RegExp(`^${base}/([^/]+)/confirm$`).exec(percorso);
+    const dellHub = m ? undefined : await hub.risposta(r);
+    if (dellHub) return dellHub;
     if (!m) return json(200, percorso.includes("/equipment") ? { items: [] } : { items: [], next_cursor: null });
     const corpo = (await r.json()) as CorpoModifica;
     conferme.push({ id: m[1]!, corpo, chiave: r.headers.get("idempotency-key"), ifMatch: r.headers.get("if-match") });

@@ -1,4 +1,5 @@
 // Server finto dell'onboarding (W-CFG-010): risponde come il contratto (If-Match = version, 412/428, 409, 403, ETag).
+import { creaHub } from "./servitoreHub";
 import { vi } from "vitest";
 import { problema, TENANT } from "./servitore";
 
@@ -21,6 +22,7 @@ export interface OpzioniOnboarding {
 }
 
 export function creaServitoreOnboarding(opz: OpzioniOnboarding = {}) {
+  const hub = creaHub();
   const base = `/api/v1/tenants/${TENANT}/onboarding`;
   const st = {
     passo: opz.passo ?? "azienda", qualifica: opz.qualifica ?? false, operatore: opz.operatore ?? true, veicolo: opz.veicolo ?? true, prestazione: opz.prestazione ?? false,
@@ -80,7 +82,7 @@ export function creaServitoreOnboarding(opz: OpzioniOnboarding = {}) {
 
   const fetchFinto = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const r = input instanceof Request ? input : new Request(input, init);
-    return (await gestisci(r)) ?? problema(404, "non_trovato");
+    return (await gestisci(r)) ?? (await hub.risposta(r)) ?? problema(404, "non_trovato");
   });
   return { fetchFinto, gestisci, stato: st, chiamate };
 }

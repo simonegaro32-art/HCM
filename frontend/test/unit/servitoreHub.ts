@@ -1,0 +1,118 @@
+// Server finto dell'hub amministrativo: pagina iniziale, visite, storia, ricerca, bozze, viste e presenza. Con stato, versioni e
+// If-Match come il server vero. Dati sintetici, nessuna rete. Senza opzioni e una sede vuota: gli altri server finti lo usano
+// per rispondere alle chiamate che ogni pagina di lavoro fa comunque.
+import type { components } from "@hcm/api-types";
+import { NOMI, OPA, POSTO, VEA, VEB, VIS } from "./datiVisite";
+
+type S = components["schemas"];
+export type Visita = S["VisRiga"];
+export const RIC = "e0000000-0000-4000-8000-000000000002";
+export const PAZ = "90000000-0000-4000-8000-000000000001";
+export const IO = "22222222-2222-4222-8222-222222222222";
+
+const json = (stato: number, corpo: unknown) => new Response(JSON.stringify(corpo), { status: stato, headers: { "Content-Type": "application/json" } });
+const problema = (stato: number, code: string) => json(stato, { type: "about:blank", title: code, status: stato, code, correlation_id: "c-1" });
+
+export const visita = (over: Partial<Visita> = {}): Visita => ({
+  id: VIS, occurrence_id: "f0000000-0000-4000-8000-000000000001", request_id: RIC, patient_id: PAZ, patient_name: "Rosa Bianchi", service_name: "Medicazione", priority: "ordinaria",
+  agreed_start: "2026-12-21T08:00:00Z", duration_s: 1800, confirmation_state: "confermata", feasibility_state: "fattibile", feasibility_reasons: [], open_conflicts: 0, address_changed: false,
+  assignment_execution_state: "non_applicabile", execution_state: "non_applicabile", delivery_state: "non_applicabile", operator_ids: [OPA], operators: [{ id: OPA, name: "Anna Neri" }], vehicle: { id: VEA, code: "MEZZO-1" }, version: 1, ...over,
+});
+export const evento = (over: Partial<S["EventoStoricoPubblico"]> = {}): S["EventoStoricoPubblico"] => ({
+  id: "d1000000-0000-4000-8000-000000000001", site_id: "aaaaaaaa-0000-4000-8000-00000000000a", aggregate_type: "visita", aggregate_id: VIS, event_type: "visita.modificata", occurred_at: "2026-12-14T09:00:00Z",
+  actor_account_id: IO, reason_code: "richiesta_paziente", correlation_id: "c", corrects_event_id: null, before_after_minimal: { before: { inizio: "2026-12-21t07:00z", veicolo: VEA }, after: { inizio: "2026-12-21t08:00z", veicolo: VEB } }, ...over,
+} as S["EventoStoricoPubblico"]);
+
+export interface OpzioniHub {
+  visite?: Visita[];
+  quadro?: Partial<S["CruQuadro"]>;
+  storia?: S["EventoStoricoPubblico"][];
+  ricerca?: S["RicEsito"];
+  bozze?: S["BozDettaglio"][];
+  viste?: S["VistaSalvata"][];
+  altri?: S["PreAltro"][];
+  /** Risposte forzate, consumate in ordine: chiave "METODO /coda". */
+  forza?: Record<string, (() => Response | Promise<Response>)[]>;
+}
+
+export function creaHub(opz: OpzioniHub = {}) {
+  const bozze = opz.bozze ?? [];
+  const viste = opz.viste ?? [];
+  let disposizione: S["CruDisposizioneUscita"] = { panels: [], version: 0 };
+  const chiamate: { metodo: string; coda: string; query: URLSearchParams; corpo?: Record<string, unknown>; ifMatch: string | null }[] = [];
+  let n = 0;
+  const id = () => `ee000000-0000-4000-8000-${String((n += 1)).padStart(12, "0")}`;
+  const TS = "2026-12-14T09:05:00Z";
+  const voce = ({ new_request: _a, visit_change: _b, ...v }: S["BozDettaglio"]) => v;
+
+  /** undefined: la rotta non e dell'hub. */
+  async function risposta(r: Request): Promise<Response | undefined> {
+    const u = new URL(r.url);
+    const m = /\/(?:sites\/[^/]+\/)?(dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history)(\/.*)?$/.exec(u.pathname);
+    if (!m) return undefined;
+    const coda = `/${m[1]}${m[2] ?? ""}`;
+    const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? ((await r.clone().json()) as Record<string, unknown>) : undefined;
+    const ifMatch = r.headers.get("if-match");
+    chiamate.push({ metodo: r.method, coda, query: u.searchParams, ifMatch, ...(corpo ? { corpo } : {}) });
+    const forzata = opz.forza?.[`${r.method} ${coda}`]?.shift();
+    if (forzata) return forzata();
+    const figlio = m[2]?.slice(1);
+    if (m[1] === "dashboard") return json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 0, not_feasible: 0, to_check: 0 }, to_schedule: { total: 0, urgent: 0, items: [] }, operators: [], vehicles: [], ...opz.quadro });
+    if (m[1] === "dashboard-preference") {
+      if (r.method === "GET") return json(200, disposizione);
+      if (ifMatch !== `"${disposizione.version}"`) return problema(412, "versione_superata");
+      disposizione = { panels: corpo!["panels"] as S["CruRiquadro"][], version: disposizione.version + 1 };
+      return json(200, disposizione);
+    }
+    if (m[1] === "visits") {
+      const tutte = opz.visite ?? [];
+      if (!figlio) return json(200, { items: tutte, next_cursor: null, as_of: "2026-12-14T09:00:00Z" });
+      if (figlio.endsWith("/history")) return json(200, { items: opz.storia ?? [], next_cursor: null, labels: { [IO]: "Utente Prova", [VEA]: "MEZZO-1", [VEB]: "MEZZO-2", [VIS]: "Rosa Bianchi" } });
+      const v = tutte.find((x) => x.id === figlio);
+      if (!v) return problema(404, "visita_non_disponibile");
+      return json(200, {
+        ...v, agreement_revision_no: 1, confirmed_at: TS, service_revision_id: id(), cancellation: null, revisions: [], verification: { channel: "telefono", outcome: "accettato", declared_at: TS, verified_by: IO },
+        address: { street: "Via Prova", civic: "1", city: "Roma", postal_code: null, access_notes: null, contact_name: null, contact_phone: null, floor: null, intercom: null, lift: null, parking: null },
+        assignments: v.operator_ids.map((o, i) => ({ occurrence_role_slot_id: POSTO, operator_id: o, member_role: i ? "passeggero" : "conducente" })),
+        route_block: { vehicle_id: VEA, planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z" },
+      });
+    }
+    if (m[1] === "search") return json(200, opz.ricerca ?? { patients: { items: [], has_more: false }, visits: { items: [], has_more: false }, operators: { items: [], has_more: false }, vehicles: { items: [], has_more: false } });
+    if (m[1] === "edit-presence") return json(200, { others: corpo!["action"] === "apri" ? (opz.altri ?? []) : [], expires_in_s: 90 });
+    if (m[1] === "operational-history") return json(200, { items: opz.storia ?? [], next_cursor: null, labels: { [IO]: "Utente Prova", [VIS]: "Rosa Bianchi", ...NOMI.veicoli } });
+    if (m[1] === "drafts") {
+      if (!figlio && r.method === "GET") {
+        const di = u.searchParams.get("visit_id");
+        return json(200, { items: bozze.filter((b) => !di || b.visit_id === di).map(voce) });
+      }
+      if (r.method === "POST") {
+        const nv = (corpo!["visit_id"] as string | undefined) ?? null;
+        if (nv && bozze.some((b) => b.visit_id === nv)) return problema(409, "bozza_gia_presente");
+        const b = { id: id(), kind: nv ? "modifica_visita" : "nuova_richiesta", visit_id: nv, request_id: null, base_version: (corpo!["base_version"] as number) ?? null, patient_name: null, agreed_start: null, stale: false, created_at: TS, updated_at: TS, version: 1, new_request: corpo!["new_request"] ?? null, visit_change: corpo!["visit_change"] ?? null } as S["BozDettaglio"];
+        bozze.push(b);
+        return json(201, b);
+      }
+      const i = bozze.findIndex((b) => b.id === figlio);
+      if (i < 0) return problema(404, "bozza_non_disponibile");
+      if (r.method === "GET") return json(200, bozze[i]);
+      if (r.method === "DELETE") { bozze.splice(i, 1); return new Response(null, { status: 204 }); }
+      if (ifMatch !== `"${bozze[i]!.version}"`) return problema(412, "versione_superata");
+      bozze[i] = { ...bozze[i]!, ...corpo, version: bozze[i]!.version + 1 } as S["BozDettaglio"];
+      return json(200, bozze[i]);
+    }
+    if (!figlio && r.method === "GET") return json(200, { items: viste });
+    if (r.method === "POST") {
+      if (viste.some((v) => v.label === corpo!["label"])) return problema(409, "vista_nome_usato");
+      const v = { ...corpo, id: id(), version: 1 } as unknown as S["VistaSalvata"];
+      viste.push(v);
+      return json(201, v);
+    }
+    const i = viste.findIndex((v) => v.id === figlio);
+    if (i < 0) return problema(404, "vista_non_disponibile");
+    if (r.method === "DELETE") { viste.splice(i, 1); return new Response(null, { status: 204 }); }
+    if (ifMatch !== `"${viste[i]!.version}"`) return problema(412, "versione_superata");
+    viste[i] = { ...viste[i]!, ...corpo, version: viste[i]!.version + 1 } as S["VistaSalvata"];
+    return json(200, viste[i]);
+  }
+  return { risposta, chiamate, bozze, viste, disposizione: () => disposizione };
+}

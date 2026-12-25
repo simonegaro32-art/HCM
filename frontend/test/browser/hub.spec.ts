@@ -3,6 +3,7 @@
 // con password temporanea mostrata una volta; tastiera e focus; nessun dato in localStorage o sessionStorage.
 import { expect, test, type Page } from "@playwright/test";
 import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
+import { visita } from "../unit/servitoreHub";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
 
@@ -138,11 +139,12 @@ test("tastiera: Tab raggiunge i controlli principali e il focus e visibile", asy
   await api.pronto;
   await page.goto("/");
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Personalizza i riquadri" })).toBeVisible(); // la pagina iniziale si carica dopo la testata
 
   const nomi: string[] = [];
   const contorni: string[] = [];
-  // Limite di sicurezza del giro: cresce con le voci del menu (Turni, W-STA-005; Richieste, W-REQ-003).
-  for (let i = 0; i < 18; i++) {
+  // Limite di sicurezza del giro: cresce con le voci del menu (Turni, W-STA-005; Richieste, W-REQ-003; hub amministrativo, W-HUB-001).
+  for (let i = 0; i < 40; i++) {
     await page.keyboard.press("Tab");
     const info = await page.evaluate(() => {
       const e = document.activeElement as HTMLElement;
@@ -154,7 +156,7 @@ test("tastiera: Tab raggiunge i controlli principali e il focus e visibile", asy
     nomi.push(info.nome);
     contorni.push(info.contorno);
   }
-  for (const atteso of ["Account", "Il mio account", "Esci", "Appunto", "Eventi", "Parametri"]) {
+  for (const atteso of ["Account", "Il mio account", "Esci", "Inizio", "Visite", "Cerca", "Storico", "Bozze", "Eventi", "Parametri", "Personalizza i riquadri"]) {
     expect(nomi, `Tab deve raggiungere «${atteso}»`).toContain(atteso);
   }
   contorni.forEach((c, i) => expect(c, `contorno di «${nomi[i]}»`).toMatch(/^solid 3px$/));
@@ -730,6 +732,35 @@ test("annullamento, termine della ricorrenza e trasferimento solo con la tastier
   await expect(page.getByText(/^Fatto: richiesta trasferita a Sede Beta/)).toBeVisible();
   await expect(page.getByText("Giulia Bianchi")).toHaveCount(0);
   expect(scritture().map((c) => c.percorso.split("/").at(-1))).toEqual(["cancel", "preview-change", "terminate", "transfer"]);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("visite e ricerca solo da tastiera: il titolo della visita riceve il focus, alla chiusura si torna all'elenco", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: { visite: [visita({ agreed_start: new Date().toISOString() })] } });
+  await api.pronto;
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Pagine della sede" });
+  await expect(page.getByRole("heading", { name: /Oggi in sede/ })).toBeVisible();
+  await nav.getByRole("button", { name: "Visite", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const apri = page.getByRole("table").getByRole("button").first();
+  await expect(apri).toBeVisible();
+  await apri.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: /^Visita del/ })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Chiudi la visita" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: /^Visita del/ })).toHaveCount(0);
+  await expect(page.locator(":focus")).toHaveCount(1); // il focus non si perde
+
+  await nav.getByRole("button", { name: "Cerca", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Che cosa cerchi").focus();
+  await page.keyboard.type("a");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Scrivi almeno 2 caratteri.")).toBeVisible();
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });

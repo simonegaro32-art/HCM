@@ -50,11 +50,27 @@ Stato = Literal["non_applicabile"]
 Fattibilita = Literal["fattibile", "non_fattibile", "da_verificare"]
 
 
+class VisMezzo(BaseModel):
+    id: uuid.UUID
+    code: str
+
+
+class VisOperatore(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
 class VisRiga(BaseModel):
     id: uuid.UUID
     occurrence_id: uuid.UUID
     request_id: uuid.UUID
     patient_id: uuid.UUID
+    # solo con PER-021 e con l'accesso della sede al paziente (W-HUB-002, DEC-111)
+    patient_name: str | None
+    service_name: str
+    priority: Literal["ordinaria", "urgente"]
+    vehicle: VisMezzo | None
+    operators: list[VisOperatore]
     confirmation_state: Literal["confermata", "annullata"]
     feasibility_state: Fattibilita
     feasibility_reasons: list[str]
@@ -165,7 +181,19 @@ _BASE = (
     "FROM visit_role_assignment a WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id), "
     "'{}'), COALESCE(f.reason_codes, ARRAY['non_valutata']), (SELECT count(*) FROM operational_conflict k "
     "WHERE k.tenant_id = v.tenant_id AND k.visit_id = v.id AND k.state = 'aperto'), "
-    f"{DOMICILIO_CAMBIATO} "
+    f"{DOMICILIO_CAMBIATO}, "
+    "CASE WHEN CAST(:paz AS boolean) AND EXISTS (SELECT 1 FROM patient_site_access x WHERE x.tenant_id = v.tenant_id "
+    "AND x.site_id = v.site_id AND x.patient_id = q.patient_id AND x.revoked_at IS NULL) THEN (SELECT p.last_name || ' ' || p.first_name "
+    "FROM patient p WHERE p.tenant_id = q.tenant_id AND p.id = q.patient_id) END, "
+    "(SELECT c.name FROM request_line l JOIN service_catalog c ON c.tenant_id = l.tenant_id AND c.id = l.service_id "
+    "WHERE l.tenant_id = o.tenant_id AND l.id = o.request_line_id), q.priority, "
+    "(SELECT jsonb_build_object('id', m.id, 'code', m.code) FROM visit_role_assignment a "
+    "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
+    "JOIN vehicle m ON m.tenant_id = b.tenant_id AND m.id = b.vehicle_id "
+    "WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id LIMIT 1), "
+    "COALESCE((SELECT jsonb_agg(jsonb_build_object('id', w.id, 'name', w.last_name || ' ' || w.first_name) ORDER BY w.last_name, w.id) "
+    "FROM visit_role_assignment a JOIN operator w ON w.tenant_id = a.tenant_id AND w.id = a.operator_id "
+    "WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id), '[]'::jsonb) "
     "FROM visit v "
     "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
@@ -233,6 +261,11 @@ def _riga(r: Any) -> VisRiga:
         occurrence_id=r[1],
         request_id=r[2],
         patient_id=r[3],
+        patient_name=r[13],
+        service_name=r[14],
+        priority=r[15],
+        vehicle=r[16],
+        operators=r[17],
         confirmation_state=r[4],
         feasibility_state=r[5],
         feasibility_reasons=list(r[10]),
@@ -303,6 +336,7 @@ class ServizioVisite:
                         "cursore": cursore,
                         "lim": limite + 1,
                         "ora": adesso,
+                        "paz": permessi.consentito(attore, CH_PAZIENTE, s),
                     },
                 )
             ).all()
@@ -318,8 +352,11 @@ class ServizioVisite:
         async with self.scrittura(sede.sessione, A_DETTAGLIO) as conn:
             attore = await sedi.verifica_in(conn, sede, self.orologio())
             self._consentito(attore, s)
+            vede = permessi.consentito(attore, CH_PAZIENTE, s)
             r = (
-                await conn.execute(_PER_ID, {"t": t, "s": s, "i": visita, "ora": self.orologio()})
+                await conn.execute(
+                    _PER_ID, {"t": t, "s": s, "i": visita, "ora": self.orologio(), "paz": vede}
+                )
             ).one_or_none()
             if r is None:  # altra sede, altra azienda o inesistente: la stessa risposta
                 raise account.NonTrovato(M_NON_TROVATA, None, {s}, CH_CALENDARIO)
@@ -328,7 +365,7 @@ class ServizioVisite:
             rev = (await conn.execute(_REVISIONI, {"t": t, "i": visita})).all()
             ann = (await conn.execute(_ANNULLAMENTO, {"t": t, "i": visita})).one_or_none()
             indirizzo = None
-            if permessi.consentito(attore, CH_PAZIENTE, s) and await self._accesso(conn, t, s, r[3]):
+            if vede and await self._accesso(conn, t, s, r[3]):
                 indirizzo = _indirizzo((await conn.execute(_INDIRIZZO, {"t": t, "i": d[7]})).one())
             return VisDettaglio(
                 **_riga(r).model_dump(),
@@ -371,7 +408,10 @@ class ServizioVisite:
             if op is None or sede_v is None or not permessi.consentito(attore, CH_AGENDA, sede_v):
                 raise account.NonTrovato(M_NON_TROVATA, None, None, CH_AGENDA)
             r = (
-                await conn.execute(_PER_ID_MIA, {"t": t, "i": visita, "op": op[0], "ora": self.orologio()})
+                await conn.execute(
+                    _PER_ID_MIA,
+                    {"t": t, "i": visita, "op": op[0], "ora": self.orologio(), "paz": False},
+                )
             ).one_or_none()
             if r is None:
                 raise account.NonTrovato(M_NON_TROVATA, None, {sede_v}, CH_AGENDA)

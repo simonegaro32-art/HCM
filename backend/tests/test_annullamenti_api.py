@@ -10,8 +10,11 @@ from datetime import datetime, timedelta
 from importlib import import_module
 
 import pytest
+from sqlalchemy import create_engine
 
-from hcm_backend import annullamenti
+from hcm_backend import annullamenti, conservazione
+from hcm_backend.db import sync_url
+from tests import conservazione_ambiente as cons
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import A, Amb, O
 from tests.pian_ambiente import GIORNO, cerca, conferma, conta, mondo, se
@@ -229,3 +232,28 @@ def test_due_annullamenti_insieme_un_solo_effetto(amb: Amb, az: Azienda) -> None
     assert esiti == [200, 409]
     assert conta(amb, az, "occurrence_cancellation") == [1] and outbox(amb, m).count("visita_annullata") == 1
     assert GIORNO == LUN
+
+
+def test_ca_hub_029_paziente_con_visite_la_conservazione_non_lo_tocca(
+    amb: Amb, az: Azienda, retention_dsn: str
+) -> None:
+    """W-HUB-029, DEC-118: con una regola FINTA scaduta il paziente che ha visite (una confermata, una annullata) resta,
+    con visite e storia. Nessuna durata vera e nessuna cancellazione finche TBD-13 e aperto."""
+    m = mondo(amb, az, giorni=("2030-06-03", "2030-06-05"))
+    _, _, occ = serie(amb, m)
+    v, altra = conferma_occ(amb, m, occ[0]["id"]), conferma_occ(amb, m, occ[1]["id"])
+    assert annulla_visita(amb, m, v.id).status_code == 200
+    tabelle = ("patient", "patient_address", "patient_event", "visit", "service_request")
+    foto = conta(amb, az, *tabelle)
+    cons.regola(amb.owner, az.id, "paziente", "cancella", giorni=1)
+    motore = create_engine(sync_url(retention_dsn), hide_parameters=True)
+    try:
+        esito = conservazione.applica(motore, az.id, cons.ORA + timedelta(days=3650))
+    finally:
+        motore.dispose()
+    assert (esito.per_categoria["paziente"].cancellati, esito.per_categoria["paziente"].anonimizzati) == (
+        0,
+        0,
+    )
+    assert conta(amb, az, *tabelle) == foto
+    assert leggi(amb, m, altra)["confirmation_state"] == "confermata"

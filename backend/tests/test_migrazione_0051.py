@@ -216,6 +216,7 @@ def test_downgrade_rifiuta_con_dati_e_su_giu_su(schema: str, app_dsn: str, m: Mo
     assert versione(schema) == VERSIONE_TESTA
     _pulisci(schema)
     svuota_pazienti_di_prova(schema)
+    migrate.run(schema, "downgrade", "0051")  # le migrazioni successive hanno la propria prova
     testa = impronta()
     migrate.run(schema, "downgrade", "0050")
     prima = impronta()

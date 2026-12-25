@@ -13,13 +13,17 @@ import { CampoR, ErroreCampo } from "./campi";
 import type { ContestoRichieste } from "./contesto";
 import { chiediAnteprima, confermaModifica, type Anteprima, type CorpoModifica, type EsitoModifica, type MotivoModifica } from "./modApi";
 import { aOraLocale } from "./modello";
-import { bozzaDa, corpoAnteprima, minuti, riporta, squadraToccata, stessoAccordo, type Bersaglio, type BozzaModifica, type Errori } from "./modModello";
+import { bozzaDa, corpoAnteprima, minuti, riporta, squadraToccata, stessoAccordo, daSalvare, daRiprendere, type Bersaglio, type BozzaModifica, type Errori } from "./modModello";
 import { AVVISO_ANTEPRIMA, CAMPO, GIA_CONFERMATA, MOTIVI, TESTO_INCERTO, testoBlocco, testoErroreModifica } from "./modTesti";
 import type { Cambio } from "./pianApi";
 import { erroreVerifica, intervallo, oraSede, verificaVuota, type BozzaVerifica } from "./pianModello";
 import { CANALI, ESITI } from "./pianTesti";
 import { TESTO_RETE } from "./testi";
-import { daOraLocale } from "../trasferimenti/ora";
+import { elencoBozze, leggiBozza, leggiVisita, type BozzaDettaglio } from "../hub/api";
+import Presenza from "../hub/Presenza";
+import StatoBozza from "../hub/StatoBozza";
+import { useBozza } from "../hub/useBozza";
+import { daOraLocale, quandoSede } from "../trasferimenti/ora";
 
 export interface PropsModifica {
   ctx: Pick<ContestoRichieste, "client" | "tenantId" | "siteId" | "fuso" | "fallimento">;
@@ -37,6 +41,10 @@ export interface PropsModifica {
   suInvio?(attivo: boolean): void;
   /** La pagina ha un'altra operazione in corso che chiuderebbe questo pannello: la conferma aspetta. */
   bloccata?: boolean;
+  /** Versione della visita che la pagina ha letto (serve alla bozza); se manca si legge qui. */
+  versione?: number | undefined;
+  /** Bozza personale da riprendere subito (arrivo dalla pagina «Bozze»). */
+  riprendi?: string | undefined;
 }
 
 /** Un'approvazione per ogni cambio mostrato, anche se lo stesso veicolo torna due volte nel turno. */
@@ -44,7 +52,7 @@ const chiaveCambio = (c: Anteprima["vehicle_changes"][number]) => `${c.operator_
 /** Che cosa ha accettato il paziente: se cambia, serve una verifica nuova. */
 const accordoDi = (a: Anteprima) => `${a.proposed?.proposed_start ?? ""}|${a.proposed?.duration_s ?? ""}|${String(a.changed_fields.includes("address"))}`;
 
-export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nomi, suConfermata, suChiudi, suInvio, bloccata }: PropsModifica) {
+export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nomi, suConfermata, suChiudi, suInvio, bloccata, versione, riprendi }: PropsModifica) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const uid = useId();
   const visita = "visitId" in bersaglio;
@@ -80,6 +88,66 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
   const fallimentoRef = useRef(fallimento);
   fallimentoRef.current = fallimento;
   useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; suInvioRef.current?.(false); }; }, []);
+
+  // Bozza personale (W-HUB-010), solo per una visita: si salvano i soli campi toccati. Se ce n'e gia una, prima si sceglie
+  // se riprenderla o scartarla; fino ad allora non si salva nulla, per non sovrascriverla.
+  const salvataggio = useBozza({ client, tenantId, siteId });
+  const [trovata, setTrovata] = useState<BozzaDettaglio | null>(null);
+  const [salvabile, setSalvabile] = useState(false);
+  const [errBozza, setErrBozza] = useState<string | undefined>();
+  const versioneBase = useRef<number | null>(versione ?? null);
+  const toccata = useRef(false);
+  const idVisita = "visitId" in bersaglio ? bersaglio.visitId : null;
+  useEffect(() => {
+    if (!idVisita) return;
+    const c = new AbortController();
+    const l = { client, tenantId, siteId };
+    void (async () => {
+      const [e, v] = await Promise.all([elencoBozze(l, idVisita, c.signal), versioneBase.current === null ? leggiVisita(l, idVisita, c.signal) : null]);
+      if (c.signal.aborted) return;
+      if (v?.tipo === "ok") versioneBase.current = v.dati.version;
+      if (e.tipo !== "ok" || versioneBase.current === null) return setErrBozza("Attenzione: le bozze non sono disponibili adesso. Quello che scrivi qui non viene salvato finché non confermi.");
+      const mia = e.dati.items.find((x) => x.id === riprendi) ?? e.dati.items[0];
+      if (!mia) return setSalvabile(true);
+      const d = await leggiBozza(l, mia.id, c.signal);
+      if (c.signal.aborted) return;
+      if (d.tipo === "ok") setTrovata(d.dati);
+      else setErrBozza("Attenzione: la tua bozza di questa visita non è stata letta. Quello che scrivi qui non viene salvato finché non confermi.");
+    })().catch(() => undefined);
+    return () => c.abort();
+  }, [client, tenantId, siteId, idVisita, riprendi]);
+  function riprendiBozza(d: BozzaDettaglio) {
+    if (!base || !d.visit_change || occupato) return;
+    const b = daRiprendere(d.visit_change, bozzaDa(base, fuso));
+    salvataggio.riprendi(d);
+    setTrovata(null);
+    setSalvabile(true);
+    if (d.stale) setErrBozza("Attenzione: la visita è cambiata dopo questa bozza. Sono rimaste solo le tue modifiche: controlla l'anteprima prima di confermare.");
+    setBozza(b);
+    setVecchia(true);
+    void calcola(b, base);
+  }
+  async function scartaBozza(d: BozzaDettaglio) {
+    salvataggio.riprendi(d);
+    if (!(await salvataggio.elimina())) { if (viva.current) setErrBozza("Errore: la bozza non è stata scartata. Riprova."); return; }
+    if (!viva.current) return;
+    setTrovata(null);
+    salvataggio.riparti();
+    setErrBozza(undefined);
+    setSalvabile(true);
+  }
+  // arrivo da «Bozze»: chi ha premuto «Riprendi» ha gia scelto
+  const ripresa = useRef(false);
+  useEffect(() => {
+    if (!riprendi || ripresa.current || trovata?.id !== riprendi || !base || !bozza || occupato) return;
+    ripresa.current = true;
+    riprendiBozza(trovata);
+  });
+  const { cambia: salvaDopo } = salvataggio;
+  useEffect(() => {
+    if (!salvabile || !toccata.current || !idVisita || !bozza || !base || versioneBase.current === null) return;
+    salvaDopo({ visit_id: idVisita, base_version: versioneBase.current, visit_change: daSalvare(bozza, bozzaDa(base, fuso)) });
+  }, [bozza, base, salvabile, idVisita, fuso, salvaDopo]);
 
   const spiega = (e: Exclude<Awaited<ReturnType<typeof chiediAnteprima>>, { tipo: "ok" }>, azione: string) => {
     if (e.tipo === "rete") return TESTO_RETE(azione);
@@ -167,6 +235,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
   }, [client, tenantId, mancanti]);
 
   const cambia = (parte: Partial<BozzaModifica>) => {
+    toccata.current = true;
     setBozza((b) => b && { ...b, ...parte });
     setVecchia(true);
     setErrori({});
@@ -180,6 +249,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
   function usa(c: Cambio) {
     if (occupato || !base) return;
     const b = bozzaDa(c, fuso, bozza?.domicilio);
+    toccata.current = true;
     setBozza(b);
     setVecchia(true);
     void calcola(b, base);
@@ -213,7 +283,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
     setOccupato("conferma");
     suInvio?.(true);
     const e = await confermaModifica(client, tenantId, siteId, p.id, p.digest, corpo, chiave);
-    if (e.tipo === "ok") { suInvio?.(false); return suConfermata(e.dati); } // sempre, anche se questo pannello non c'e piu
+    if (e.tipo === "ok") { suInvio?.(false); void salvataggio.elimina(); return suConfermata(e.dati); } // sempre, anche se questo pannello non c'e piu
     if (!viva.current) { if (e.tipo === "scaduta") fallimentoRef.current(e, "La conferma"); return; }
     setOccupato(null);
     // Rete persa o errore del server: puo essere stata salvata. Resta tutto bloccato, il nuovo invio usa la stessa chiave.
@@ -266,6 +336,18 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
       <Messaggio testo={errore} />
       {violazioni.length > 0 && <ul>{violazioni.map((v) => <li key={v}>{testoBlocco(v)}</li>)}</ul>}
       {cambiata && <p role="status" className="messaggio attenzione">Attenzione: qualcun altro ha cambiato questa visita mentre la modificavi. Controlla «Adesso» e «Dopo»: sono rimaste solo le tue modifiche.</p>}
+      {idVisita && <Presenza luogo={{ client, tenantId, siteId }} fuso={fuso} tipo="visita" id={idVisita} />}
+      {trovata && bozza && !(riprendi === trovata.id && !ripresa.current) && (
+        <div className="messaggio attenzione" role="group" aria-label="Bozza da riprendere">
+          <p>Hai una bozza di questa modifica, salvata il {quandoSede(trovata.updated_at, fuso)}{trovata.stale ? ". Attenzione: dopo la bozza la visita è cambiata" : ""}. Finché non scegli, quello che scrivi non viene salvato.</p>
+          <div className="azioni">
+            <button type="button" disabled={fermo} onClick={() => riprendiBozza(trovata)}>Riprendi la bozza</button>
+            <button type="button" disabled={fermo} onClick={() => void scartaBozza(trovata)}>Scarta la bozza</button>
+          </div>
+        </div>
+      )}
+      {errBozza && <p role="status" className="messaggio attenzione">{errBozza}</p>}
+      <StatoBozza stato={salvataggio.stato} fuso={fuso} />
       {!bozza && fermo && <p role="status">Lettura della visita in corso…</p>}
       {!bozza && !fermo && <div className="azioni sezione"><button type="button" onClick={avvia}>Riprova</button></div>}
 

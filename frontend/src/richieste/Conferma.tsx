@@ -18,6 +18,7 @@ export interface PropsConferma {
   /** Nome leggibile di una occorrenza (data e prestazione). */
   etichetta(occorrenzaId: string, cambio?: Cambio): string;
   nomiOperatori: Record<string, string>;
+  nomiVeicoli: Record<string, string>;
   suAggiornata(p: Proposta): void;
   suConfermata(esito: EsitoConferma, p: Proposta): void;
   suChiudi(): void;
@@ -29,7 +30,7 @@ export interface PropsConferma {
 
 const RUOLO = { conducente: "conducente", passeggero: "passeggero" } as const;
 
-export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, suAggiornata, suConfermata, suChiudi, suInvio, suGiaConfermata }: PropsConferma) {
+export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, nomiVeicoli, suAggiornata, suConfermata, suChiudi, suInvio, suGiaConfermata }: PropsConferma) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const uid = useId();
   const [p, setP] = useState<Proposta>(proposta);
@@ -177,7 +178,7 @@ export default function Conferma({ ctx, proposta, etichetta, nomiOperatori, suAg
               <fieldset key={id} disabled={invio || !confermabile}>
                 <legend>Occorrenza del {nome}</legend>
                 <p>{intervallo(c, fuso)} · durata {minutiDurata(c)} min · partenza dalla sede {new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(c.planned_departure))}, rientro {new Intl.DateTimeFormat("it-IT", { timeStyle: "short", timeZone: fuso }).format(new Date(c.planned_return))}</p>
-                <p>Veicolo {c.vehicle_id.slice(0, 8)}. Equipaggio: {c.assignments.map((a) => `${nomeOp(a.operator_id)} (${RUOLO[a.member_role]})`).join(", ") || "nessuno"}.</p>
+                <p>Veicolo {nomiVeicoli[c.vehicle_id] ?? "non leggibile"}. Equipaggio: {c.assignments.map((a) => `${nomeOp(a.operator_id)} (${RUOLO[a.member_role]})`).join(", ") || "nessuno"}.</p>
                 <div className="campo">
                   <input id={`${uid}-s${i}`} type="checkbox" checked={sel} onChange={(ev) => spunta(id, ev.target.checked)} />
                   <label htmlFor={`${uid}-s${i}`}>Conferma l'occorrenza del {nome}</label>
