@@ -30,7 +30,7 @@ from tests.account_ambiente import Azienda, azienda_nuova
 from tests.auth_ambiente import CHIAVE_TICKET, CHIAVE_TOTP, Banco
 from tests.cataloghi_ambiente import svuota_cataloghi_di_prova
 from tests.operatori_ambiente import svuota_operatori_di_prova
-from tests.parametri_ambiente import A, Amb, D, O, svuota_parametri_di_prova
+from tests.parametri_ambiente import A, Amb, O, svuota_parametri_di_prova
 from tests.pazienti_ambiente import SENTINELLE, svuota_pazienti_di_prova
 from tests.pian_ambiente import (
     GIORNO,
@@ -195,7 +195,7 @@ def test_vis_001_import_incompatibile_non_annulla_la_confermata_e_la_segnala(amb
     imp = carica(amb, az, m.h, m.sede, file([codice, GIORNO, "17:30", "18:00", "lavoro"]), g, g)
     assert imp.status_code in (200, 201), imp.text
     r = conferma_import(amb, az, m.h, m.sede, imp.json(), rimozioni=True)
-    assert r.status_code == 200 and r.json()["state"] == "confermato", r.text  # il turno reale si registra
+    assert r.status_code == 200 and r.json()["status"] == "confermato", r.text  # il turno reale si registra
     assert impronta(amb, az) == prima  # nessuna colonna di visita, accordo, squadra, blocco o occupazione
     d = leggi(amb, m, v)
     assert (d["confirmation_state"], d["feasibility_state"]) == ("confermata", "non_fattibile")
@@ -289,22 +289,10 @@ def test_sc_03_25_parametro_cambiato_visita_invariata_e_da_verificare_al_primo_e
     m = mondo(amb, az)
     v = visita(amb, m)
     prima = impronta(amb, az)
-    with psycopg.connect(amb.owner) as c:  # valore di sede diverso da quello della conferma
-        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
-        colonne = {
-            r[0]
-            for r in c.execute(
-                "SELECT column_name FROM information_schema.columns WHERE table_name = 'setting_revision'"
-            )
-        }
-    assert colonne, "tabella dei parametri assente"
-    r = amb.client.get(amb.s(az, m.sede, "settings"), headers=m.h)
-    assert r.status_code == 200, r.text
-    corrente = next(p for p in r.json()["items"] if p["key"] == "vehicle_preparation_minutes")
     p = amb.client.put(
-        amb.s(az, m.sede, "settings", "vehicle_preparation_minutes"),
-        headers={**m.h, "If-Match": f'"{corrente["revision"]}"'},
-        json={"value": 25},
+        amb.s(az, m.sede, "parameters", "vehicle_preparation_minutes"),
+        headers={**m.h, "If-Match": '"0"'},
+        json={"value": 25, "confirm_outside_recommended": True},
     )
     assert p.status_code == 200, p.text
     assert impronta(amb, az) == prima
@@ -408,7 +396,7 @@ def test_vis_002_mezzo_non_attivo_e_fermo_che_non_tocca_la_visita(amb: Amb, az: 
     p = amb.client.patch(
         amb.s(az, m.sede, "vehicles", v.veicolo),
         headers={**m.h, "If-Match": r.headers["ETag"]},
-        json={"status": "fuori_servizio"},
+        json={"status": "non_attivo"},
     )
     assert p.status_code == 200, p.text
     [c] = aperti(amb, m)
@@ -573,7 +561,7 @@ def test_int_16_conflitti_due_aziende_due_sedi_e_permessi(amb: Amb, az: Azienda)
                 amb.s(chi.az, chi.sede, "planning", "conflicts", c["id"], azione),
                 headers={**chi.h, "If-Match": '"1"'},
             )
-            assert r.status_code == 404 and r.json()["code"] == "conflitto_non_disponibile", r.text
+            assert r.status_code == 404 and r.json()["code"] == "risorsa_non_disponibile", r.text
     # l'evento in una sede non tocca il contatore delle altre
     assert (revisione(amb, az, az.s1), revisione(amb, az, az.s2), revisione(amb, altra, mb.sede)) == (1, 0, 0)
     # Operatore: 403 prima di leggere, anche con un id inesistente
@@ -587,7 +575,7 @@ def test_int_16_conflitti_due_aziende_due_sedi_e_permessi(amb: Amb, az: Azienda)
     a, ha = amb.utente(az, A, [m.sede])
     amb.sede(ha, m.sede)
     assert amb.client.get(base, headers=ha).status_code == 200
-    amb.nega(az, m.h, a, "operativo.piano.confermare", m.sede)
+    amb.nega(az, a, m.d, "operativo.piano.confermare", m.sede)
     r = amb.client.post(f"{base}/{c['id']}/verify", headers={**ha, "If-Match": '"1"'})
     assert r.status_code == 403, r.text
     assert aperti(amb, m)[0]["state"] == "aperto"

@@ -2637,7 +2637,9 @@ def create_app(
     ) -> conflitti_operativi.OpRimedi:
         """Fino a tre rimedi verificati adesso, solo in anteprima: nessuna scrittura, la scelta resta a chi
         approva. Nessun rimedio: lista vuota con i motivi."""
-        return await conflitti_o_503().rimedi(sede, conflict_id)
+        return await conflitti_o_503().rimedi(
+            sede, conflict_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
 
     @app.post(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/verify",
@@ -2655,7 +2657,9 @@ def create_app(
         """Verifica amministrativa (`If-Match` = versione). Visita ancora non fattibile o scadenza: 409
         `conflitto_non_risolto`. Non cambia la visita."""
         versione = account.versione_da_if_match(if_match)
-        c = await conflitti_o_503().verifica(sede, conflict_id, versione)
+        c = await conflitti_o_503().verifica(
+            sede, conflict_id, versione, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
         con_etag_numero(response, c.version)
         return c
 

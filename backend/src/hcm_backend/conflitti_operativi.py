@@ -263,12 +263,14 @@ class ServizioConflitti:
             raise account.NonTrovato(M_NON_TROVATO, None, {s}, chiave)
         return _riga(r)
 
-    async def rimedi(self, sede: sedi.SedeAttiva, conflitto: uuid.UUID) -> OpRimedi:
+    async def rimedi(
+        self, sede: sedi.SedeAttiva, conflitto: uuid.UUID, verifica: pianificazione.Verifica
+    ) -> OpRimedi:
         """Lettura breve, poi calcolo fuori dalla transazione (al piu il tetto di 5 s della ricerca)."""
         t, s = sede.sessione.tenant_id, sede.site_id
         async with self.transazione(sede.sessione, A_RIMEDI) as conn:
             adesso = self.orologio()
-            attore = await sedi.verifica_in(conn, sede, adesso)
+            attore = await verifica(conn)
             self._consentito(attore, s, CH_SLOT)
             c = await self._conflitto(conn, t, s, conflitto, CH_SLOT, False)
             if c.state != "aperto":
@@ -317,10 +319,16 @@ class ServizioConflitti:
             as_of=adesso,
         )
 
-    async def verifica(self, sede: sedi.SedeAttiva, conflitto: uuid.UUID, versione: int) -> OpConflitto:
+    async def verifica(
+        self,
+        sede: sedi.SedeAttiva,
+        conflitto: uuid.UUID,
+        versione: int,
+        verifica: pianificazione.Verifica,
+    ) -> OpConflitto:
         t, s = sede.sessione.tenant_id, sede.site_id
         async with self.transazione(sede.sessione, A_VERIFICA) as conn:
-            attore = await sedi.verifica_in(conn, sede, self.orologio())
+            attore = await verifica(conn)
             self._consentito(attore, s, CH_CONFERMA)
             c = await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
             if c.visit_id is not None:  # stesso ordine degli eventi: prima la fattibilita, poi il conflitto
