@@ -115,9 +115,7 @@ _BLOCCA_RICHIESTE = text(
     "SELECT q.id FROM service_request q WHERE q.tenant_id = :t AND q.id IN (SELECT o.request_id FROM occurrence o "
     "WHERE o.tenant_id = :t AND o.id = ANY(:ids)) ORDER BY q.id FOR SHARE"
 ).bindparams(bindparam("ids", type_=_IDS))
-_ANCORA_APERTE = text(f"SELECT o.id {_APERTE} AND o.id = ANY(:ids)").bindparams(
-    bindparam("ids", type_=_IDS)
-)
+_ANCORA_APERTE = text(f"SELECT o.id {_APERTE} AND o.id = ANY(:ids)").bindparams(bindparam("ids", type_=_IDS))
 _VISITE_FUTURE = text(
     "SELECT v.id FROM visit v "
     "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "

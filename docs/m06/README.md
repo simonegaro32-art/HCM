@@ -9,7 +9,7 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | Milestone | M06 — Richieste e pianificazione ordinaria (HCM-15 §M06, r.163-171; tabella r.439-482) |
 | Prerequisiti | G-M05 firmato il 2026-12-17 |
 | Avvio | 2026-12-17, DoR |
-| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D25 = DEC-91/92 (ondata 2, più DEC-93); D26-D28 e D34 = DEC-94…97 (ondata 3, più DEC-98); D29-D30 = DEC-100/101 (ondata 4, più DEC-102…104); ondata 5 = DEC-105; D31-D33 nei thread delle ondate |
+| Decisioni | D20-D23 = DEC-87…90 (consigliate, delega del titolare); D24-D25 = DEC-91/92 (ondata 2, più DEC-93); D26-D28 e D34 = DEC-94…97 (ondata 3, più DEC-98); D29-D30 = DEC-100/101 (ondata 4, più DEC-102…104); ondata 5 = DEC-105; ondata 6 (D31-D32) = DEC-106…109; D33 nel thread dell'ondata 7 |
 | Gate | G-M06 (ondata 7) |
 | Revisione baseline | 1.1 |
 
@@ -32,10 +32,13 @@ Questo file è l'**indice** di M06: piani, evidenze, prove, revisioni e residui 
 | 4 | W-VIS-001, W-VIS-002, W-LIF-003, W-LIF-004, W-LIF-005 (record dell'ondata: [W-VIS-001.md](pacchetti/W-VIS-001.md)) | IMPLEMENTED (PR #148, #149 backend; PR #150 riesame e hub; DEC-100…104) | PASS (ci-ok PR #150) |
 | 5 | W-HUB-009 Modifica assistita (record dell'ondata: [W-HUB-009.md](pacchetti/W-HUB-009.md)) | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #151) |
 | 5 | W-HUB-003 Effetti prima della conferma | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #151) |
-| 5 | W-REQ-009 Modifica dopo la conferma | IMPLEMENTED in parte (durata; cancellazione nell'ondata 6) | PASS (ci-ok PR #151); CA parziale fino all'ondata 6 |
+| 5 | W-REQ-009 Modifica dopo la conferma | IMPLEMENTED in parte (durata; cancellazione con l'ondata 6; attrezzatura aggiunta non ammessa) | PASS (ci-ok PR #151 e #152); CA parziale, vedi [W-HUB-008.md](pacchetti/W-HUB-008.md) |
 | 5 | W-HUB-005 Nessuna azione massiva | IMPLEMENTED in parte (proposta su più visite in M07) | PASS (ci-ok PR #151); CA parziale fino a M07 |
 | 5 | W-HUB-030 Cambio di domicilio | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #151) |
-| 6 | W-HUB-008, W-HUB-007, W-HUB-024, W-HUB-032 | NOT_STARTED | NOT_RUN |
+| 6 | W-HUB-008 Cancellazione con motivo (record dell'ondata: [W-HUB-008.md](pacchetti/W-HUB-008.md)) | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #152) |
+| 6 | W-HUB-007 Modifica della ricorrenza | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #152) |
+| 6 | W-HUB-024 Termine della ricorrenza | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #152) |
+| 6 | W-HUB-032 Trasferimento fra sedi | IMPLEMENTED (backend e hub) | PASS (ci-ok PR #152) |
 | 7 | W-HUB-002, W-HUB-001, W-HUB-010, W-HUB-015, W-HUB-014, W-HUB-012, W-HUB-018 + G-M06 | NOT_STARTED | NOT_RUN |
 
 ## Come aggiungere un record

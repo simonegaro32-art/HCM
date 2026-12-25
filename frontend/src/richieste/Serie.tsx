@@ -12,13 +12,13 @@ import { oraSede } from "./pianModello";
 import { bozzaSerie, corpoSerie, domaniSede, type Azione, type BozzaSerie, type ErroriSerie } from "./serieModello";
 import { dataIt, GIORNI, TESTO_RETE, testoGiorni } from "./testi";
 import { anteprimaSerie, applicaSerie, terminaSerie, type AnteprimaSerie, type CorpoAnteprimaSerie, type EsitoSerie, type MotivoAnnulla } from "./varApi";
-import { MOTIVI_ANNULLA, SALTATA, testoErroreVar, TESTO_INCERTO, TESTO_FORSE_FATTO, dopoSilenzio } from "./varTesti";
+import { MOTIVI_ANNULLA, SALTATA, testoComando, testoErroreVar, TESTO_INCERTO } from "./varTesti";
 
 const TITOLO: Record<Azione["tipo"], string> = { occorrenza: "Sposta una sola occorrenza", futuro: "Cambia la ricorrenza da una data in avanti", termine: "Termina la ricorrenza" };
 const VERBO: Record<Azione["tipo"], string> = { occorrenza: "Conferma lo spostamento", futuro: "Conferma la nuova ricorrenza", termine: "Conferma il termine della ricorrenza" };
 
-export default function Serie({ ctx, riga, azione, suFatto, suChiudi }: {
-  ctx: ContestoRichieste; riga: RigaUscita; azione: Azione; suFatto(e: EsitoSerie, azione: Azione["tipo"]): void; suChiudi(rileggi: boolean): void;
+export default function Serie({ ctx, riga, azione, suFatto, suChiudi, suInvio }: {
+  ctx: ContestoRichieste; riga: RigaUscita; azione: Azione; suFatto(e: EsitoSerie, azione: Azione["tipo"]): void; suChiudi(rileggi: boolean): void; suInvio(attivo: boolean): void;
 }) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const uid = useId();
@@ -37,7 +37,9 @@ export default function Serie({ ctx, riga, azione, suFatto, suChiudi }: {
   const inCorso = useRef(false);
   const titolo = useRef<HTMLHeadingElement>(null);
   const titoloP = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; }; }, []);
+  const suInvioRef = useRef(suInvio);
+  suInvioRef.current = suInvio;
+  useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; suInvioRef.current(false); }; }, []);
   useEffect(() => { if (vista) titoloP.current?.focus(); }, [vista]);
 
   const cambia = (parte: Partial<BozzaSerie>) => { setB((x) => ({ ...x, ...parte })); setVista(null); setErrori({}); };
@@ -74,19 +76,21 @@ export default function Serie({ ctx, riga, azione, suFatto, suChiudi }: {
     }
     inCorso.current = true;
     setOccupato("conferma");
+    suInvio(true);
     setErrore(undefined);
     const { p, corpo } = vista;
     const e = corpo.termination
       ? await terminaSerie(client, tenantId, siteId, id, p.digest, corpo.termination.from_date, motivo as MotivoAnnulla)
       : await applicaSerie(client, tenantId, siteId, id, p.digest, corpo.occurrence ? { occurrence: corpo.occurrence } : { future: corpo.future! });
     inCorso.current = false;
+    suInvio(false);
     if (e.tipo === "ok") { suFatto(e.dati, azione.tipo); return; }
     if (!viva.current) return;
     setOccupato(null);
     setRileggere(true);
     if (e.tipo === "rete") { setIncerto(true); setErrore(TESTO_INCERTO); return; }
     const testo = fallimento(e, "La conferma");
-    if (incerto && e.tipo === "problema" && dopoSilenzio(e.problema)) { setErrore(TESTO_FORSE_FATTO); return; }
+    if (incerto && e.tipo === "problema") { setErrore(testoComando(e.problema, "Il comando", true)); return; } // campi fermi: si ripete o si chiude
     setIncerto(false);
     setVista(null); // l'anteprima vista non vale piu: se ne calcola un'altra
     setErrore(e.tipo === "problema" ? (e.problema.stato === 412 ? "Errore: nel frattempo la ricorrenza o le sue visite sono cambiate. Nulla è stato applicato: calcola di nuovo l'anteprima." : testoErroreVar(e.problema, "Il comando")) : testo);

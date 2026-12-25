@@ -8,7 +8,7 @@ import Richieste from "../../src/pagine/Richieste";
 import { bozzaSerie, corpoSerie, domaniSede } from "../../src/richieste/serieModello";
 import { MOTIVI_ANNULLA, testoErroreVar, testoMotivoAnnulla } from "../../src/richieste/varTesti";
 import type { RigaUscita } from "../../src/richieste/api";
-import { problema, sedeA, sedeB, TENANT } from "./servitore";
+import { json, problema, sedeA, sedeB, TENANT } from "./servitore";
 import { creaServitoreRichieste, R2, RIC, TRS, type OpzioniRichieste } from "./servitoreRichieste";
 
 beforeEach(() => { for (const m of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, m).mockImplementation(() => undefined); });
@@ -222,10 +222,77 @@ describe("trasferimento fra sedi", () => {
     const s = monta({ inArrivo: true, forza: { [`POST ${S}/request-transfers/${TRS}/claim`]: () => problema(409, "trasferimento_gia_preso") } });
     fireEvent.click(await screen.findByRole("button", { name: "Richieste passate fra sedi" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Prendi in carico/ }));
-    expect(await screen.findByText(/un collega l'ha già presa in carico/)).toBeTruthy();
+    expect(await screen.findByText(/risulta già presa in carico/)).toBeTruthy();
     expect(s.chiamate.filter((c) => c.percorso.endsWith("/request-transfers"))).toHaveLength(2);
     scrivi("Quali vedere", "out");
     expect(await screen.findByRole("table", { name: /Richieste cedute/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Prendi|^Apri/ })).toBeNull();
+  });
+});
+
+describe("risposte perse e comandi in corso", () => {
+  const mercoledi = async () => {
+    clic(/^Sposta l'occorrenza del 23\/12\/2026/);
+    scrivi("Nuova data", "2026-12-24");
+    clic("Calcola l'anteprima");
+    fireEvent.click(await screen.findByRole("button", { name: "Conferma lo spostamento" }));
+  };
+
+  test("ricorrenza: dopo un silenzio un 422 «nessuna variazione» non dice che nulla e cambiato; un 503 resta incerto", async () => {
+    const risposte = [() => { throw new TypeError("rete"); }, () => problema(503, "non_disponibile"), () => problema(422, "richiesta_non_valida")];
+    const s = await apri({ forza: { [`POST ${S}/recurrences/${RIC}/apply-change`]: () => risposte.shift()!() } });
+    await mercoledi();
+    expect(await screen.findByText(/Non sappiamo se il comando è arrivato/)).toBeTruthy();
+    clic("Conferma lo spostamento");
+    await waitFor(() => expect(risposte).toHaveLength(1));
+    expect(await screen.findByText(/Non sappiamo se il comando è arrivato/)).toBeTruthy();
+    clic("Conferma lo spostamento");
+    expect(await screen.findByText(/il primo comando potrebbe essere già arrivato/)).toBeTruthy();
+    expect(screen.queryByText(/Nulla è/)).toBeNull();
+    expect(scritture(s).filter((c) => c.dove.endsWith("/apply-change"))).toHaveLength(3);
+  });
+
+  test("durante un comando gli altri pannelli non si aprono; dopo, le proposte vecchie spariscono", async () => {
+    let libera: (r: Response) => void = () => undefined;
+    const attesa = new Promise<Response>((r) => { libera = r; });
+    await apri({ forza: { [`POST ${S}/recurrences/${RIC}/apply-change`]: () => attesa as unknown as Response } });
+    clic(/^Cerca slot per il 23\/12\/2026/);
+    await screen.findByRole("heading", { name: /^Risultato della ricerca/ });
+    await mercoledi();
+    await waitFor(() => expect((screen.getByRole("button", { name: /^Termina la ricorrenza/ }) as HTMLButtonElement).disabled).toBe(true));
+    for (const n of [/^Annulla l'occorrenza del 21/, /^Sposta l'occorrenza del 21/, "Trasferisci a un'altra sede", "Salva priorità e scadenza"]) expect((screen.getByRole("button", { name: n }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/^Fatto/)).toBeNull();
+    libera(json(200, { recurrence_id: RIC, request_id: R2, request_state: "da_pianificare", added: 0, cancelled: 0, cancelled_visits: 0 }));
+    expect(await screen.findByText("Fatto: occorrenza spostata. Le altre non sono cambiate.")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /^Risultato della ricerca/ })).toBeNull();
+    expect((screen.getByRole("button", { name: /^Termina la ricorrenza/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("trasferimento arrivato ma senza risposta: chiudendo, i dati della richiesta non restano a video", async () => {
+    const s = await apri({ forza: { [`POST ${S}/requests/${R2}/transfer`]: () => { throw new TypeError("rete"); } } });
+    clic("Trasferisci a un'altra sede");
+    fireEvent.change(await screen.findByLabelText("Sede di destinazione"), { target: { value: sedeB.id } });
+    scrivi("Motivo del trasferimento", "altro");
+    clic("Conferma il trasferimento");
+    await screen.findByText(/Non sappiamo se il comando è arrivato/);
+    s.richieste.splice(s.richieste.findIndex((x) => x.id === R2), 1); // era arrivato
+    clic("Chiudi senza trasferire");
+    expect(await screen.findByText(/la richiesta non è più in questa sede/)).toBeTruthy();
+    expect(screen.queryByText(/Marco Verdi/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Cerca slot|Trasferisci/ })).toBeNull();
+  });
+
+  test("presa in carico senza risposta: si rilegge e si dice com'e andata", async () => {
+    const s = await apri({ inArrivo: true, forza: { [`POST ${S}/request-transfers/${TRS}/claim`]: () => { s.richieste.find((x) => x.id === R2)!.pending_transfer_id = null; throw new TypeError("rete"); } } });
+    clic("Prendi in carico");
+    expect(await screen.findByText(/risulta presa in carico: ora si può pianificare/)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Proponi per la serie" })).toBeTruthy();
+  });
+
+  test("«Aggiorna le occorrenze» chiude il pannello di annullamento con la versione vecchia", async () => {
+    await apri();
+    clic(/^Annulla l'occorrenza del 21\/12\/2026/);
+    clic("Aggiorna le occorrenze");
+    expect(screen.queryByRole("heading", { name: /^Annulla l'occorrenza/ })).toBeNull();
   });
 });

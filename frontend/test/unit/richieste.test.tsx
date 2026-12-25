@@ -498,7 +498,7 @@ test("404 uniforme sul dettaglio: messaggio senza dati, ritorno all'elenco", asy
   await screen.findByText("Marco Verdi");
   s.fetchFinto.mockImplementation(async () => problema(404, "risorsa_non_disponibile"));
   fireEvent.click(screen.getAllByRole("button", { name: /^Apri la richiesta/ })[0]!);
-  const msg = await screen.findByText(/richiesta o paziente non trovati/i);
+  const msg = await screen.findByText(/la richiesta non è più in questa sede/i);
   expect(msg.textContent).not.toMatch(/Verdi|Bianchi/);
   clic("Torna all'elenco");
   expect(s.suNegato).not.toHaveBeenCalled();

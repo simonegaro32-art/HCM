@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Messaggio, Selezione } from "../componenti/moduli";
 import type { ContestoRichieste } from "./contesto";
 import { annullaOccorrenza, annullaVisita, type EsitoAnnulla, type MotivoAnnulla } from "./varApi";
-import { MOTIVI_ANNULLA, testoErroreVar, TESTO_INCERTO, TESTO_FORSE_FATTO, dopoSilenzio } from "./varTesti";
+import { MOTIVI_ANNULLA, testoComando, TESTO_INCERTO } from "./varTesti";
 
 export type BersaglioAnnulla = { visita: string; versione: number } | { occorrenza: string; versione: number };
 
@@ -50,7 +50,7 @@ export default function Annulla({ ctx, requestId, bersaglio, etichetta, suFatto,
     setInvio(false);
     setRileggere(true);
     const testo = e.tipo === "rete" ? TESTO_INCERTO : fallimento(e, "L'annullamento");
-    setErrore(e.tipo !== "problema" ? testo : silenzio.current && dopoSilenzio(e.problema) ? TESTO_FORSE_FATTO : testoErroreVar(e.problema, "L'annullamento"));
+    setErrore(e.tipo !== "problema" ? testo : testoComando(e.problema, "L'annullamento", silenzio.current));
     if (e.tipo === "rete") silenzio.current = true;
   }
 

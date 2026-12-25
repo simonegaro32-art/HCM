@@ -19,10 +19,11 @@ export default function Trasferimenti({ ctx, suApri, suTorna }: { ctx: ContestoR
   const [occupato, setOccupato] = useState<string | null>(null);
   const giro = useRef(0);
   const inCorso = useRef(false);
+  const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
   const fallimentoRef = useRef(fallimento);
   fallimentoRef.current = fallimento;
-  useEffect(() => { titolo.current?.focus(); return () => { giro.current += 1; }; }, []);
+  useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; giro.current += 1; }; }, []);
 
   const leggi = useCallback(async (cursore?: string) => {
     const mio = ++giro.current;
@@ -45,10 +46,9 @@ export default function Trasferimenti({ ctx, suApri, suTorna }: { ctx: ContestoR
     inCorso.current = true;
     setOccupato(t.id);
     setErrore(undefined);
-    const mio = giro.current;
     const e = await prendiInCarico(client, tenantId, siteId, t.id);
     inCorso.current = false;
-    if (mio !== giro.current) return;
+    if (!viva.current) return;
     setOccupato(null);
     if (e.tipo === "ok") { suApri(t.request_id, "Fatto: richiesta presa in carico. Ora la puoi pianificare."); return; }
     const testo = e.tipo === "rete" ? TESTO_INCERTO : fallimento(e, "La presa in carico");
@@ -61,7 +61,7 @@ export default function Trasferimenti({ ctx, suApri, suTorna }: { ctx: ContestoR
       <h3 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Richieste passate fra sedi</h3>
       <div className="azioni sezione"><button type="button" onClick={suTorna}>Torna all'elenco</button></div>
       <form className="filtri" role="search" aria-label="Filtro dei trasferimenti" onSubmit={(e) => e.preventDefault()}>
-        <Selezione id={`${uid}-v`} etichetta="Quali vedere" valore={verso} suCambio={(v) => setVerso(v === "out" ? "out" : "in")} opzioni={[{ valore: "in", testo: "Arrivate da altre sedi" }, { valore: "out", testo: "Cedute ad altre sedi" }]} />
+        <fieldset disabled={occupato !== null} className="sezione"><Selezione id={`${uid}-v`} etichetta="Quali vedere" valore={verso} suCambio={(v) => setVerso(v === "out" ? "out" : "in")} opzioni={[{ valore: "in", testo: "Arrivate da altre sedi" }, { valore: "out", testo: "Cedute ad altre sedi" }]} /></fieldset>
       </form>
       <Messaggio testo={errore} />
       {caricamento === "carico" && <p role="status">Caricamento dei trasferimenti…</p>}

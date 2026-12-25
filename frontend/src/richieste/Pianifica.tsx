@@ -30,6 +30,9 @@ export interface PropsPianifica {
   requestId: string;
   /** Sola lettura: richiesta annullata oppure arrivata da un'altra sede e non ancora presa in carico. */
   ferma: boolean;
+  /** Un comando di un altro pannello della pagina e in corso: qui si aspetta. */
+  bloccata: boolean;
+  suInvio(attivo: boolean): void;
   /** Righe con una ricorrenza che si puo ancora cambiare: solo le loro occorrenze in attesa si spostano. */
   righe: RigaUscita[];
   suSposta(riga: RigaUscita, o: Occorrenza): void;
@@ -75,7 +78,7 @@ function StatoOccorrenza({ o, fuso }: { o: Occorrenza; fuso: string }) {
   );
 }
 
-export default function Pianifica({ ctx, requestId, ferma, righe, suSposta, suAnnullata, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suModificata, suGiaConfermata, suAggiorna }: PropsPianifica) {
+export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, righe, suSposta, suAnnullata, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suModificata, suGiaConfermata, suAggiorna }: PropsPianifica) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const [vista, setVista] = useState<Vista | null>(null);
   const [occupato, setOccupato] = useState<string | null>(null);
@@ -83,7 +86,9 @@ export default function Pianifica({ ctx, requestId, ferma, righe, suSposta, suAn
   const [pronte, setPronte] = useState<{ id: string; etichetta: string; proposte: Proposta[] } | null>(null);
   const [avviso, setAvviso] = useState<string | undefined>();
   const [scelta, setScelta] = useState<Proposta | null>(null);
-  const [inInvio, setInInvio] = useState(false);
+  const [invioQui, setInvioQui] = useState(false);
+  const inInvio = invioQui || bloccata;
+  const setInInvio = (v: boolean) => { setInvioQui(v); suInvio(v); };
   const [nomi, setNomi] = useState<Nomi>({ operatori: {}, veicoli: {} });
   const [aMano, setAMano] = useState<{ bersaglio: BersaglioModifica; da?: Cambio; domicilio?: boolean; etichetta: string; n?: number } | null>(null);
   const [annullo, setAnnullo] = useState<{ bersaglio: BersaglioAnnulla; etichetta: string; n: number } | null>(null);
@@ -207,7 +212,7 @@ export default function Pianifica({ ctx, requestId, ferma, righe, suSposta, suAn
           <div className="azioni sezione">
             {inAttesa && <button type="button" disabled={occupato !== null || inInvio} onClick={() => void cerca({ tipo: "serie" }, false)}>{occupato === "serie" ? "Ricerca in corso…" : "Proponi per la serie"}</button>}
             {inAttesa && <button type="button" disabled={occupato !== null || inInvio} onClick={() => void riesamina()}>{occupato === "riesame" ? "Invio in corso…" : "Riesamina"}</button>}
-            <button type="button" disabled={occupato !== null || inInvio} onClick={suAggiorna}>Aggiorna le occorrenze</button>
+            <button type="button" disabled={occupato !== null || inInvio} onClick={() => { setAnnullo(null); suAggiorna(); }}>Aggiorna le occorrenze</button>
           </div>
           <table>
             <caption>Occorrenze della richiesta, per data.</caption>

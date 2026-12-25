@@ -73,6 +73,14 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/{import_id}",  # GET
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports/{import_id}/confirm",  # POST
     # M06 onda 3 PR2: pianificazione, conferma, calendario visite
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/apply-change",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/preview-change",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/terminate",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/request-transfers",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/request-transfers/{transfer_id}/claim",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/occurrences/{occurrence_id}/cancel",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/transfer",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/cancel",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/manual-previews",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/manual-previews/{preview_id}/confirm",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches",
@@ -219,6 +227,14 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/shift-imports/template", "GET"),
         (f"{base}/shift-imports/{{import_id}}", "GET"),
         (f"{base}/shift-imports/{{import_id}}/confirm", "POST"),
+        (f"{base}/recurrences/{{recurrence_id}}/apply-change", "POST"),  # W-HUB-008, 007, 024, 032
+        (f"{base}/recurrences/{{recurrence_id}}/preview-change", "POST"),
+        (f"{base}/recurrences/{{recurrence_id}}/terminate", "POST"),
+        (f"{base}/request-transfers", "GET"),
+        (f"{base}/request-transfers/{{transfer_id}}/claim", "POST"),
+        (f"{base}/requests/{{request_id}}/occurrences/{{occurrence_id}}/cancel", "POST"),
+        (f"{base}/requests/{{request_id}}/transfer", "POST"),
+        (f"{base}/visits/{{visit_id}}/cancel", "POST"),
         (f"{base}/planning/manual-previews", "POST"),
         (f"{base}/planning/manual-previews/{{preview_id}}/confirm", "POST"),
         (f"{base}/planning/slot-searches", "POST"),

@@ -6,10 +6,10 @@ import { Messaggio, Selezione } from "../componenti/moduli";
 import { elencoSediAzienda } from "../sedi/api";
 import type { ContestoRichieste } from "./contesto";
 import { trasferisciRichiesta, type MotivoTrasferimento } from "./varApi";
-import { MOTIVI_TRASFERISCI, testoErroreVar, TESTO_INCERTO, TESTO_FORSE_FATTO, dopoSilenzio } from "./varTesti";
+import { MOTIVI_TRASFERISCI, testoComando, TESTO_INCERTO } from "./varTesti";
 
-export default function Trasferisci({ ctx, requestId, versione, suFatto, suChiudi }: {
-  ctx: ContestoRichieste; requestId: string; versione: number; suFatto(nomeSede: string): void; suChiudi(rileggi: boolean): void;
+export default function Trasferisci({ ctx, requestId, versione, suFatto, suChiudi, suInvio }: {
+  ctx: ContestoRichieste; requestId: string; versione: number; suFatto(nomeSede: string): void; suChiudi(rileggi: boolean): void; suInvio(attivo: boolean): void;
 }) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const uid = useId();
@@ -24,7 +24,9 @@ export default function Trasferisci({ ctx, requestId, versione, suFatto, suChiud
   const viva = useRef(true);
   const inCorso = useRef(false);
   const titolo = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; }; }, []);
+  const suInvioRef = useRef(suInvio);
+  suInvioRef.current = suInvio;
+  useEffect(() => { viva.current = true; titolo.current?.focus(); return () => { viva.current = false; suInvioRef.current(false); }; }, []);
   useEffect(() => {
     const c = new AbortController();
     void elencoSediAzienda(client, tenantId, c.signal).then((e) => {
@@ -43,15 +45,17 @@ export default function Trasferisci({ ctx, requestId, versione, suFatto, suChiud
     }
     inCorso.current = true;
     setInvio(true);
+    suInvio(true);
     setErrore(undefined);
     const e = await trasferisciRichiesta(client, tenantId, siteId, requestId, versione, sede, motivo);
     inCorso.current = false;
+    suInvio(false);
     if (!viva.current) return;
     setInvio(false);
     if (e.tipo === "ok") { suFatto(Array.isArray(sedi) ? (sedi.find((s) => s.id === sede)?.name ?? "l'altra sede") : "l'altra sede"); return; }
     setRileggere(true);
     const testo = e.tipo === "rete" ? TESTO_INCERTO : fallimento(e, "Il trasferimento");
-    setErrore(e.tipo !== "problema" ? testo : silenzio.current && dopoSilenzio(e.problema) ? TESTO_FORSE_FATTO : testoErroreVar(e.problema, "Il trasferimento"));
+    setErrore(e.tipo !== "problema" ? testo : testoComando(e.problema, "Il trasferimento", silenzio.current));
     if (e.tipo === "rete") silenzio.current = true;
   }
 

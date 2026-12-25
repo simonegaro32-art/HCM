@@ -133,7 +133,8 @@ def test_annullata_mentre_il_riesame_apre_le_scadenze_nessun_conflitto_orfano(
     rid, occ = richiesta_pianificabile(amb, m)
     ora = datetime(2030, 6, 3, 1, 0, tzinfo=UTC)
     entra(amb, m, ora)
-    veraX
+    vera = scadenze.scadenza
+    fatto: list[int] = []
 
     def durante(*a: Any) -> Any:
         if not fatto:

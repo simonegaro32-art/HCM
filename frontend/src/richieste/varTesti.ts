@@ -37,7 +37,6 @@ const PER_CODICE: Record<string, string> = {
   ricorrenza_non_modificabile: "questa ricorrenza non si può cambiare in questo momento: la richiesta è ancora una bozza.",
   trasferimento_in_attesa: "la richiesta è arrivata da un'altra sede: prima prendila in carico.",
   richiesta_non_trasferibile: "si trasferisce solo una richiesta senza visite confermate e non annullata.",
-  trasferimento_gia_preso: "un collega l'ha già presa in carico.",
   conflitto_concorrente: "un'altra operazione sta usando gli stessi dati. Riprova tra poco.",
   data_non_ammessa: "la data non va bene. Un cambio da una data in avanti e il termine partono almeno da domani; una singola occorrenza non si sposta nel passato.",
   data_gia_presente: "in quel giorno c'è già un'altra occorrenza di questa ricorrenza.",
@@ -50,6 +49,7 @@ const PER_CODICE: Record<string, string> = {
 /** In tutti questi casi il server non ha cambiato nulla: lo si dice. */
 export function testoErroreVar(p: Problema, azione: string): string {
   if (p.stato === 403) return "Errore: il tuo accesso non consente questa operazione su questa sede.";
+  if (p.code === "trasferimento_gia_preso") return "Attenzione: la richiesta risulta già presa in carico.";
   const t = p.campi.map((c) => PER_CODICE[c.codice]).find(Boolean) ?? PER_CODICE[p.code];
   if (t) return `Errore: ${t} Nulla è cambiato.`;
   if (p.stato === 422) {
@@ -65,6 +65,10 @@ export function testoErroreVar(p: Problema, azione: string): string {
 export { TESTO_RETE };
 /** Un comando senza risposta potrebbe essere arrivato: mai dire che nulla e cambiato. */
 export const TESTO_INCERTO = "Attenzione: il server non ha risposto. Non sappiamo se il comando è arrivato. Puoi ripeterlo (non ha un secondo effetto) oppure chiudere: la pagina rilegge i dati dal server.";
-/** Risposta a un comando ripetuto dopo un silenzio: il rifiuto puo voler dire che il primo invio era arrivato. */
-export const dopoSilenzio = (p: Problema) => [404, 409, 412].includes(p.stato);
 export const TESTO_FORSE_FATTO = "Attenzione: il primo comando potrebbe essere già arrivato. Chiudi: la pagina rilegge i dati dal server e vedi com'è andata.";
+/** Risposta a un comando. `silenzio`: un invio precedente e rimasto senza risposta, quindi un rifiuto puo voler dire che
+ * quello era arrivato e non si puo dire che nulla e cambiato. */
+export function testoComando(p: Problema, azione: string, silenzio: boolean): string {
+  if (!silenzio || p.stato === 403) return testoErroreVar(p, azione);
+  return p.stato >= 500 ? TESTO_INCERTO : TESTO_FORSE_FATTO;
+}

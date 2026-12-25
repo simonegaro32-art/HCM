@@ -12,7 +12,7 @@ import Serie from "./Serie";
 import type { Azione } from "./serieModello";
 import Trasferisci from "./Trasferisci";
 import { prendiInCarico, type EsitoAnnulla, type EsitoSerie } from "./varApi";
-import { testoErroreVar, TESTO_INCERTO } from "./varTesti";
+import { testoErroreVar } from "./varTesti";
 import { aOraLocale } from "./modello";
 import Pianifica from "./Pianifica";
 import type { EsitoModifica } from "./modApi";
@@ -46,6 +46,10 @@ export default function Dettaglio({ ctx, id, esordio, suTorna, suTrasferita }: {
   /** Pannello aperto: una variazione della ricorrenza (di una riga) o il trasferimento. */
   const [pannello, setPannello] = useState<{ t: "serie"; riga: RigaUscita; azione: Azione; n: number } | { t: "trasferisci" } | null>(null);
   const aperture = useRef(0);
+  /** Un comando definitivo e in corso in un pannello: nessun altro pannello si apre o si chiude finche non risponde. */
+  const [comando, setComando] = useState(false);
+  /** Cambia a ogni variazione riuscita: proposte e pannelli della pianificazione ripartono da capo. */
+  const [variazioni, setVariazioni] = useState(0);
   const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
   const fallimentoRef = useRef(fallimento);
@@ -84,11 +88,15 @@ export default function Dettaglio({ ctx, id, esordio, suTorna, suTrasferita }: {
       setConferma(null);
       if (e.dati.state !== "bozza") await leggiOcc(undefined, segnale);
       else { setOcc([]); setOccSeg(null); }
-    } else {
-      if (e.tipo === "problema" && e.problema.stato === 403) suNegatoRef.current();
-      setErrore(e.tipo === "rete" ? TESTO_RETE("Il caricamento") : fallimentoRef.current(e, "Il caricamento"));
-      setCaricamento("errore");
+      return e.dati;
     }
+    if (e.tipo === "problema" && e.problema.stato === 403) suNegatoRef.current();
+    const testo = e.tipo === "rete" ? TESTO_RETE("Il caricamento") : fallimentoRef.current(e, "Il caricamento");
+    const via = e.tipo === "problema" && e.problema.stato === 404;
+    if (e.tipo === "problema" && (via || e.problema.stato === 403)) { setR(null); setOcc([]); setOccSeg(null); setPannello(null); setFatto(undefined); } // niente dati vecchi a video
+    setErrore(via ? "Attenzione: la richiesta non è più in questa sede. Se è stata trasferita, la trovi in «Richieste passate fra sedi»." : testo);
+    setCaricamento("errore");
+    return undefined;
   }, [client, tenantId, siteId, id, applica, leggiOcc]);
 
   useEffect(() => {
@@ -183,6 +191,7 @@ export default function Dettaglio({ ctx, id, esordio, suTorna, suTrasferita }: {
   const n = (q: number, una: string, tante: string) => `${q} ${q === 1 ? una : tante}`;
   async function dopoVariazione(testo: string) {
     setPannello(null);
+    setVariazioni((x) => x + 1);
     setErrore(undefined);
     setFatto(testo);
     titolo.current?.focus();
@@ -206,9 +215,11 @@ export default function Dettaglio({ ctx, id, esordio, suTorna, suTrasferita }: {
     if (!viva.current) return;
     setInvio(false);
     if (e.tipo === "ok") return dopoVariazione("Fatto: richiesta presa in carico. Ora la puoi pianificare.");
-    const testo = e.tipo === "rete" ? TESTO_INCERTO : fallimento(e, "La presa in carico");
-    setRicaricare(true);
-    setErrore(e.tipo === "problema" ? testoErroreVar(e.problema, "La presa in carico") : testo);
+    const testo = e.tipo === "rete" ? undefined : fallimento(e, "La presa in carico");
+    const adesso = await ricarica(); // un silenzio o un rifiuto possono voler dire che e gia presa: si guarda com'e andata
+    if (!viva.current) return;
+    if (adesso && adesso.pending_transfer_id === null) setFatto("La richiesta risulta presa in carico: ora si può pianificare.");
+    else if (adesso) setErrore(e.tipo === "problema" ? testoErroreVar(e.problema, "La presa in carico") : e.tipo === "rete" ? TESTO_RETE("La presa in carico") : testo);
   }
 
   if (caricamento === "carico") return <p role="status">Caricamento della richiesta…</p>;
@@ -282,37 +293,37 @@ export default function Dettaglio({ ctx, id, esordio, suTorna, suTrasferita }: {
               <li key={l.line_no}>
                 {l.service_name} (riga {l.line_no}): {quandoRiga(l)}
                 <div className="azioni">
-                  <button type="button" aria-label={`Cambia da una data in avanti, riga ${l.line_no}`} onClick={() => apriSerie(l, { tipo: "futuro" })}>Cambia da una data in avanti</button>
-                  <button type="button" aria-label={`Termina la ricorrenza, riga ${l.line_no}`} onClick={() => apriSerie(l, { tipo: "termine" })}>Termina la ricorrenza</button>
+                  <button type="button" aria-label={`Cambia da una data in avanti, riga ${l.line_no}`} disabled={comando} onClick={() => apriSerie(l, { tipo: "futuro" })}>Cambia da una data in avanti</button>
+                  <button type="button" aria-label={`Termina la ricorrenza, riga ${l.line_no}`} disabled={comando} onClick={() => apriSerie(l, { tipo: "termine" })}>Termina la ricorrenza</button>
                 </div>
               </li>
             ))}
           </ul>
         </section>
       )}
-      {pannello?.t === "serie" && attiva && <Serie key={pannello.n} ctx={ctx} riga={pannello.riga} azione={pannello.azione} suFatto={(e, t) => void dopoSerie(e, t)} suChiudi={chiudiPannello} />}
+      {pannello?.t === "serie" && attiva && <Serie key={pannello.n} ctx={ctx} riga={pannello.riga} azione={pannello.azione} suInvio={setComando} suFatto={(e, t) => void dopoSerie(e, t)} suChiudi={chiudiPannello} />}
 
       {r.state !== "bozza" && (
         <>
-          <Pianifica ctx={ctx} requestId={r.id} ferma={!attiva} righe={serieVive} suSposta={(l, o) => apriSerie(l, { tipo: "occorrenza", occorrenza: o })} suAnnullata={(e) => void dopoAnnullo(e)} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suModificata={(e, v) => void dopoModifica(e, v)} suGiaConfermata={() => void ricarica()} suAggiorna={() => { setFatto(undefined); void ricarica(); }} />
+          <Pianifica key={`${variazioni}-${attiva}`} bloccata={comando} suInvio={setComando} ctx={ctx} requestId={r.id} ferma={!attiva} righe={serieVive} suSposta={(l, o) => apriSerie(l, { tipo: "occorrenza", occorrenza: o })} suAnnullata={(e) => void dopoAnnullo(e)} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suModificata={(e, v) => void dopoModifica(e, v)} suGiaConfermata={() => void ricarica()} suAggiorna={() => { setFatto(undefined); void ricarica(); }} />
         </>
       )}
 
       {attiva && <form className="modulo sezione" onSubmit={(ev) => void salva(ev)} aria-labelledby={`${uid}-m`} noValidate>
         <h4 id={`${uid}-m`}>Priorità e scadenza</h4>
-        <fieldset disabled={invio} className="sezione">
+        <fieldset disabled={invio || comando} className="sezione">
           <Selezione id={`${uid}-pri`} etichetta="Priorità" valore={priorita} suCambio={(v) => setPriorita(v === "urgente" ? "urgente" : "ordinaria")} opzioni={PRIORITA.map((p) => ({ valore: p.valore, testo: p.testo }))} aiuto="Un'urgenza non sposta mai visite già confermate." />
           <CampoR id={`${uid}-scad`} etichetta="Scadenza" tipo="datetime-local" facoltativo valore={scadenza} suCambio={setScadenza} errore={errScad} aiuto="Data e ora della sede, nel futuro. Vuoto = nessuna scadenza." />
         </fieldset>
-        <div className="azioni"><button type="submit" disabled={invio}>Salva priorità e scadenza</button></div>
+        <div className="azioni"><button type="submit" disabled={invio || comando}>Salva priorità e scadenza</button></div>
       </form>}
 
       {attiva && (r.state === "bozza" || r.state === "da_pianificare") && (
         <section className="sezione" aria-labelledby={`${uid}-x`}>
           <h4 id={`${uid}-x`}>Passaggio a un'altra sede</h4>
           {pannello?.t === "trasferisci"
-            ? <Trasferisci key={r.version} ctx={ctx} requestId={r.id} versione={r.version} suFatto={suTrasferita} suChiudi={chiudiPannello} />
-            : <div className="azioni"><button type="button" disabled={invio} onClick={() => { setFatto(undefined); setPannello({ t: "trasferisci" }); }}>Trasferisci a un'altra sede</button></div>}
+            ? <Trasferisci key={r.version} ctx={ctx} requestId={r.id} versione={r.version} suInvio={setComando} suFatto={suTrasferita} suChiudi={chiudiPannello} />
+            : <div className="azioni"><button type="button" disabled={invio || comando} onClick={() => { setFatto(undefined); setPannello({ t: "trasferisci" }); }}>Trasferisci a un'altra sede</button></div>}
         </section>
       )}
 
