@@ -320,9 +320,10 @@ class ServizioConflitti:
         verifica: pianificazione.Verifica,
     ) -> OpConflitto:
         t, s = sede.sessione.tenant_id, sede.site_id
+        sessione = sede.sessione
 
         async def tentativo() -> OpConflitto:
-            async with contesto.transazione_async(self.engine, sede.sessione) as conn:
+            async with contesto.transazione_async(self.engine, sessione) as conn:
                 adesso = self.orologio()
                 attore = await verifica(conn)
                 self._consentito(attore, s, CH_CONFERMA)
@@ -360,5 +361,5 @@ class ServizioConflitti:
                     await self.registro.registra(evento, conn)
                 return await self._conflitto(conn, t, s, conflitto, CH_CONFERMA, False)
 
-        async with account.registra_negazioni(self.registro, sede.sessione, A_VERIFICA, TIPO):
+        async with account.registra_negazioni(self.registro, sessione, A_VERIFICA, TIPO):
             return await self.stime.con_stime(t, s, tentativo)
