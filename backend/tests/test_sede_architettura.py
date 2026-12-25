@@ -84,6 +84,7 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/manual-previews",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/manual-previews/{preview_id}/confirm",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/urgent-searches",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches/{search_id}",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/search-remedies",
@@ -248,6 +249,7 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/planning/manual-previews", "POST"),
         (f"{base}/planning/manual-previews/{{preview_id}}/confirm", "POST"),
         (f"{base}/planning/slot-searches", "POST"),
+        (f"{base}/planning/urgent-searches", "POST"),
         (f"{base}/planning/slot-searches/{{search_id}}", "GET"),
         (f"{base}/planning/conflicts", "GET"),  # W-VIS-001
         (f"{base}/planning/conflicts/{{conflict_id}}/search-remedies", "POST"),

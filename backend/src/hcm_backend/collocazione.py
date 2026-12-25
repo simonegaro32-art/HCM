@@ -21,7 +21,7 @@ from itertools import pairwise
 
 from hcm_backend import giri, validatore, viaggi
 from hcm_backend.fattibilita_corrente import escludi_proprie
-from hcm_backend.slot import Intervallo, Risorse, con_occupazioni
+from hcm_backend.slot import Intervallo, Risorse, SedeDati, con_occupazioni
 from hcm_backend.validatore import CambioProposto
 
 
@@ -61,6 +61,16 @@ def _lascia(
     return con_occupazioni(altrui, prima.veicolo, equipaggio, intervalli), resto
 
 
+def _col_ritardo(c: CambioProposto, sede: SedeDati, p: Propria | None) -> CambioProposto:
+    """Con lo stesso orario concordato resta il ritardo gia approvato (DEC-130 p.4): il paziente aspetta la visita a
+    quell'ora anche se cambiano il mezzo, la squadra o il giro."""
+    if p is None or not p.cambio.ritardo_s or c.inizio != p.cambio.inizio:
+        return c
+    c = dataclasses.replace(c, ritardo_s=p.cambio.ritardo_s)
+    x = validatore.percorso(c, sede)
+    return dataclasses.replace(c, partenza=x.partenza, rientro=x.rientro)
+
+
 def sola(c: CambioProposto, risorse: Risorse, p: Propria | None = None) -> Collocazione:
     """Un'uscita sua. `c` ha gia partenza e rientro dell'uscita sua, senza vicine."""
     r, resto = _lascia(senza_propria(risorse, p), p, p.cambio.vicine if p is not None else ())
@@ -80,8 +90,6 @@ def resta(c: CambioProposto, risorse: Risorse, p: Propria) -> Collocazione | Non
     mezzo, se si sovrappone alle altre o se da sola nel suo gruppo (allora e `sola`)."""
     if not p.cambio.vicine or not _stessa_squadra(c, p.cambio):
         return None
-    if c.inizio == p.cambio.inizio:  # lo stesso orario concordato: vale il ritardo gia approvato
-        c = dataclasses.replace(c, ritardo_s=p.cambio.ritardo_s)
     sede = risorse.sede
     tutte = giri.ordina([c.fermata, *p.cambio.vicine])
     if any(i.fine > j.inizio for i, j in pairwise(tutte)):
@@ -134,6 +142,7 @@ def scegli(
     """La collocazione scelta e quella dell'uscita sua. Se nessuna e valida si restituisce quella nel proprio giro, o in
     mancanza l'uscita sua, con le sue violazioni. `DatiNonDisponibili` se nessuna e valida e di un giro non si conosce la
     strada: non si puo dire che la visita non ci stia."""
+    c = _col_ritardo(c, risorse.sede, p)
     da_sola = sola(c, risorse, p)
     sede = risorse.sede
     persone = len(c.assegnati)
@@ -141,7 +150,7 @@ def scegli(
         (validatore.percorso(c, sede).costo(persone), 0, da_sola)
     ]
     ignoti = False
-    for basi in giri.basi_possibili(_compatibili(c, da_sola.risorse, adesso), c.inizio):
+    for basi in giri.basi_possibili(_compatibili(c, da_sola.risorse, adesso), c.fermata.inizio):
         try:
             unita = _unita(da_sola, basi)
         except viaggi.DatiNonDisponibili:
@@ -168,6 +177,7 @@ def ricostruisci(
     p: Propria | None = None,
 ) -> Collocazione | None:
     """La collocazione dell'anteprima, dai soli giri uniti. None se nel frattempo e cambiato uno di quei giri."""
+    c = _col_ritardo(c, risorse.sede, p)
     if not uniti:
         return sola(c, risorse, p)
     if p is not None and tuple(uniti) == (p.giro,):

@@ -37,7 +37,7 @@ proposta confermata non e una conferma finche non e scritta nella stessa transaz
 
 Urgenze (W-URG-002; MAT-020; DEC-132): una proposta urgente che ritarda visite gia confermate si conferma solo con una
 verifica accettata per OGNUNA di quelle visite (`affected_visit_verifications`), raccolta dopo l'ultima verifica di quella
-visita. Mancante: 422 `verifica_paziente_mancante`; non accettata: 422 `verifica_paziente_negativa`; di troppo: 422
+visita e dopo la prima proposta con quell'orario. Mancante: 422 `verifica_paziente_mancante`; non accettata: 422 `verifica_paziente_negativa`; di troppo: 422
 `selezione_non_valida`. Resta una sola transazione: o l'urgenza con tutti i ritardi approvati, o niente. L'orario concordato
 delle visite ritardate non cambia; cambia quello previsto nel giro. Storico: `visita.ritardo_approvato`.
 
@@ -298,6 +298,13 @@ _ULTIME_VERIFICHE = text(
     "SELECT visit_id, max(declared_at) FROM appointment_change_verification WHERE tenant_id = :t "
     "AND visit_id = ANY(:ids) GROUP BY visit_id"
 ).bindparams(bindparam("ids", type_=_IDS))
+# da quando qualcuno poteva dire al paziente QUESTO orario: la prima proposta che lo conteneva (una ricerca rifatta puo
+# ridare lo stesso). Al minuto: l'hub scrive l'ora della telefonata senza secondi
+_ORARIO_NOTO_DA = text(
+    "SELECT i.affected_visit_id, date_trunc('minute', min(j.created_at)) FROM urgent_impact i JOIN urgent_impact j "
+    "ON j.tenant_id = i.tenant_id AND j.affected_visit_id = i.affected_visit_id AND j.agreed_start = i.agreed_start "
+    "AND j.predicted_start = i.predicted_start WHERE i.tenant_id = :t AND i.proposal_id = :p GROUP BY 1"
+)
 _ACCORDO = text(
     "INSERT INTO visit_agreement_revision (id, tenant_id, site_id, visit_id, revision_no, agreed_start, duration_s, "
     "service_revision_id, address_snapshot_id, patient_verification_id, confirmed_by) "
@@ -461,6 +468,7 @@ class ServizioConferma:
             (r[0], r[1])
             for r in await conn.execute(_ULTIME_VERIFICHE, {"t": t, "ids": [r[1] for r in righe]})
         )
+        noto_da = dict((r[0], r[1]) for r in await conn.execute(_ORARIO_NOTO_DA, {"t": t, "p": proposta}))
         esito: list[_Ritardo] = []
         for _, visita, concordato, prima, previsto, _, impatto in righe:
             v = verifiche.get(visita)
@@ -468,10 +476,11 @@ class ServizioConferma:
                 raise VerificaPazienteMancante(s, C_RITARDI)
             if v.outcome != "accettato":
                 raise VerificaPazienteNegativa(s, C_RITARDI)
-            # quella dell'accordo o di un ritardo precedente non parla di questo orario
+            # quella dell'accordo, di un ritardo precedente o di un'altra proposta non parla di questo orario
             if (
                 not ora_db - VERIFICA_PASSATO <= v.declared_at <= ora_db + VERIFICA_FUTURO
                 or v.declared_at <= ultime[visita]
+                or v.declared_at < noto_da[visita]
             ):
                 raise VerificaPazienteFuoriFinestra(s, C_RITARDI)
             esito.append(_Ritardo(impatto, visita, concordato, prima, previsto, v))

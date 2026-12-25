@@ -69,6 +69,8 @@ def upgrade() -> None:
             CONSTRAINT urgent_impact_piu_tardi CHECK (agreed_start <= previous_start AND previous_start < predicted_start),
             CONSTRAINT urgent_impact_ritardo CHECK (extract(epoch FROM predicted_start - agreed_start) = predicted_delay_s),
             CONSTRAINT urgent_impact_entro_soglia CHECK (predicted_delay_s <= threshold_s),
+            -- il massimo del parametro `urgent_max_delay_minutes`: nessuna soglia lo supera, nemmeno per errore
+            CONSTRAINT urgent_impact_soglia CHECK (threshold_s BETWEEN 300 AND 3600),
             CONSTRAINT urgent_impact_tenant_id_id_key UNIQUE (tenant_id, id),
             CONSTRAINT urgent_impact_visita_key UNIQUE (tenant_id, affected_visit_id, id),
             CONSTRAINT urgent_impact_una_per_visita_key UNIQUE (tenant_id, proposal_id, affected_visit_id),
@@ -191,6 +193,11 @@ def upgrade() -> None:
         $$
         """
     )
+    # l'orario previsto accanto a quello concordato, per ogni visita in elenco
+    op.execute(
+        "CREATE INDEX route_stop_revisione_idx ON route_stop (tenant_id, visit_schedule_revision_id) "
+        "WHERE visit_schedule_revision_id IS NOT NULL"
+    )
     op.execute(
         f"CREATE CONSTRAINT TRIGGER {FERMATA_IN_RITARDO} AFTER INSERT ON route_stop "
         "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.visit_schedule_revision_id IS NOT NULL) "
@@ -221,6 +228,7 @@ def downgrade() -> None:
         $$
         """
     )
+    op.execute("DROP INDEX route_stop_revisione_idx")
     op.execute(f"DROP TRIGGER {FERMATA_IN_RITARDO} ON route_stop")
     op.execute("DROP TRIGGER proposal_acceptance_impatti ON proposal_acceptance")
     op.execute("ALTER TABLE appointment_change_verification DROP COLUMN urgent_impact_id")

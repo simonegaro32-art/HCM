@@ -105,6 +105,7 @@ def test_impatto_entro_la_soglia_coerente_e_di_sola_aggiunta(m: Mondo, app_dsn: 
             (dalla_sede, {}),  # dalla sede nessuno ritarda
             (p, {"minuti": 31}),
             (p, {"ritardo_s": 60}),
+            (p, {"minuti": 61, "soglia_min": 61}),  # il tetto di 60 minuti non e solo nel codice
             (p, {"prima": INIZIO + 20 * MIN}),  # non e piu tardi di prima
             (p, {"prima": INIZIO - MIN}),
         ]

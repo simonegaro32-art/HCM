@@ -25,6 +25,7 @@ const SCARTO: Record<string, string> = {
   guida_mancante: "nessun operatore abilitato alla guida",
   dati_non_disponibili: "tempi di viaggio non disponibili",
   ritardo_oltre_soglia: "una visita già confermata ritarderebbe più del massimo consentito",
+  blocco_incoerente: "la squadra è già partita e da allora sono cambiati i tempi di strada o di preparazione",
   fuori_finestra: "il veicolo sarebbe già dovuto partire o l'orario è fuori dalla finestra richiesta",
 };
 export const testoScarto = (codice: string) => SCARTO[codice] ?? "motivo non previsto";
@@ -96,7 +97,7 @@ export const testoViolazione = (codice: string) => VIOLAZIONE[codice] ?? "non è
 const PER_422: Record<string, string> = {
   verifica_paziente_mancante: "Manca la verifica col paziente per almeno una visita, nuova o ritardata.",
   verifica_paziente_negativa: "Un paziente non ha accettato: togli la sua occorrenza dalla selezione o, se è una visita ritardata, scegli un'altra proposta.",
-  verifica_paziente_fuori_finestra: "L'ora di una verifica è fuori dalla finestra ammessa: al massimo 72 ore fa e non nel futuro. Per una visita ritardata deve venire dopo l'ultima volta che il paziente ha confermato l'orario.",
+  verifica_paziente_fuori_finestra: "L'ora di una verifica è fuori dalla finestra ammessa: al massimo 72 ore fa e non nel futuro. Per una visita ritardata il paziente va sentito dopo aver visto la proposta con il nuovo orario.",
   selezione_non_valida: "La selezione non corrisponde alla proposta: aggiorna la proposta e riprova.",
 };
 

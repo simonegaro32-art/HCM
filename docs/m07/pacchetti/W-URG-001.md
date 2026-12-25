@@ -22,11 +22,19 @@ Una richiesta ordinaria non ritarda mai nessuno, come prima.
 
 ## Revisioni
 
-@@REV@@
+Revisione DEC-26 (`domain-architect`): nessun rilievo bloccante, 2 medi e 8 bassi.
+- Corretti con una prova: cambiando mezzo o squadra a una visita ritardata il ritardo approvato spariva in silenzio; valeva una telefonata fatta prima di conoscere il nuovo orario; una modifica accettava una telefonata più vecchia di quella del ritardo; il motivo era sbagliato quando un parametro cambia dopo la partenza; il massimo di 60 minuti ora è anche nel database.
+- Corretto senza una prova dedicata: un indice per leggere l'orario previsto negli elenchi.
+- Precisati nelle decisioni: tempo della ricerca (DEC-131) e finestra del paziente (DEC-129).
+- Dichiarato fra i residui: il ritardo non passa al giro successivo.
+
+@@REV2@@
 
 ## Residui
 
 - la squadra già in giro va avvisata a voce: notifiche e presa visione sono di M08; l'hub lo ricorda prima e dopo la conferma;
+- il ritardo si ferma al giro in cui entra l'urgenza: se farebbe tardare anche il giro successivo della stessa squadra, quella posizione si scarta (MAT-019, con la riorganizzazione dell'ondata 6);
+- se margini o tempi di strada cambiano dopo la partenza, in quel giro non si inserisce più nulla e l'hub dice perché;
 - la posizione delle squadre è quella del piano, non quella reale (M08);
 - dopo la partenza le visite del giro, compresa l'urgenza appena inserita, non si modificano né si annullano dall'hub (DEC-119 p.11, M08);
 - la riorganizzazione di altre visite è dell'ondata 6: l'hub dice che non è disponibile;

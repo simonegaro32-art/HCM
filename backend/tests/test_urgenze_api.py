@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
+import psycopg
 import pytest
 
 from tests.account_ambiente import Azienda, azienda_nuova
@@ -87,7 +88,7 @@ def stretto(amb: Amb, az: Azienda, **mondo_: Any) -> SimpleNamespace:
     10:00. Per farla, quella delle 10:15 comincia piu tardi."""
     m = mondo(amb, az, **{"operatori": 1, **mondo_})
     altro = paziente(amb, m)
-    a, b = fissa(amb, m, "09:00"), fissa(amb, m, "10:15")
+    a, b = fissa(amb, m, "09:00"), fissa(amb, m, "10:15", "12:00")
     return SimpleNamespace(m=m, altro=altro, a=a, b=b, occ=occorrenza(amb, altro, "09:45", "10:00"))
 
 
@@ -285,6 +286,64 @@ def test_dopo_un_ritardo_le_altre_modifiche_del_giro_funzionano(amb: Amb, az: Az
     d = leggi(amb, m, w.b)
     assert d["expected_start"] == previsto and istante(d["agreed_start"]) == istante(alle("10:15"))
     assert aperti(amb, m) == [] and d["feasibility_state"] == "fattibile"
+
+
+def test_il_ritardo_approvato_resta_cambiando_mezzo_o_annullando_l_urgenza(amb: Amb, az: Azienda) -> None:
+    """Prima il ritardo spariva in silenzio: la squadra arrivava all'orario vecchio, il paziente aspettava quello nuovo."""
+    w = stretto(amb, az, veicoli=2)
+    m, b = w.m, w.b
+    r = conferma(amb, m, proposta_ritardante(amb, m, w.occ), [sentito(b.id)])
+    assert r.status_code == 200, r.text
+    x = SimpleNamespace(id=r.json()["visits"][0]["visit_id"])
+    previsto = leggi(amb, m, b)["expected_start"]
+    for y in (x, w.a):
+        assert annulla_visita(amb, m, y.id, leggi(amb, m, y)["version"]).status_code == 200
+    assert tappe(amb, m, b) == [b.id]
+    # da sola nel giro: nessuna modifica = nessuna differenza
+    fermo = anteprima(amb, m, visit_id=b.id)
+    assert fermo["changed_fields"] == [], fermo
+    mezzi = [str(r[0]) for r in amb.righe(az, "SELECT id FROM vehicle WHERE tenant_id = %s", az.id)]
+    p = anteprima(amb, m, visit_id=b.id, vehicle_id=next(v for v in mezzi if v != b.veicolo))
+    assert p["feasible"] is True and p["changed_fields"] == ["vehicle"], p
+    assert applica(amb, m, p).status_code == 200
+    d = leggi(amb, m, b)
+    assert d["expected_start"] == previsto and d["agreed_start"] != previsto
+    # un altro orario concordato chiude il ritardo, ma con una telefonata nuova
+    p = anteprima(amb, m, visit_id=b.id, start=alle("10:30"))
+    assert p["patient_verification_required"] is True
+    assert applica(amb, m, p, verificata=True).status_code == 200
+    d = leggi(amb, m, b)
+    assert d["expected_start"] == d["agreed_start"] and istante(d["agreed_start"]) == istante(alle("10:30"))
+
+
+def test_la_telefonata_deve_venire_dopo_la_proposta_con_quell_orario(amb: Amb, az: Azienda) -> None:
+    w = stretto(amb, az)
+    m = w.m
+    # la visita e stata concordata da tempo: solo la proposta e recente
+    with psycopg.connect(amb.owner) as c:
+        c.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        c.execute("ALTER TABLE appointment_change_verification DISABLE TRIGGER USER")
+        c.execute("UPDATE appointment_change_verification SET declared_at = declared_at - interval '1 day'")
+        c.execute("ALTER TABLE appointment_change_verification ENABLE TRIGGER USER")
+    p = proposta_ritardante(amb, m, w.occ)
+    presto = (ora_db() - timedelta(minutes=5)).isoformat()
+    r = conferma(amb, m, p, [sentito(w.b.id, declared_at=presto)])
+    assert r.status_code == 422 and r.json()["code"] == "verifica_paziente_fuori_finestra", r.text
+    assert conferma(amb, m, p, [sentito(w.b.id)]).status_code == 200
+
+
+def test_parametri_cambiati_dopo_la_partenza_dicono_il_motivo_vero(amb: Amb, az: Azienda) -> None:
+    w = stretto(amb, az)
+    m = w.m
+    adesso(amb, m, istante(alle("09:10")))
+    r = amb.client.put(
+        amb.s(az, m.sede, "parameters", "vehicle_preparation_minutes"),
+        headers={**m.h, "If-Match": '"0"'},
+        json={"value": 5},
+    )
+    assert r.status_code == 200, r.text
+    territorio = urgente(amb, m, w.occ).json()["levels"][0]
+    assert territorio["outcome"] == "esaurito" and "blocco_incoerente" in territorio["codes"]
 
 
 def test_int_005_il_riesame_periodico_cerca_un_urgenza_con_gli_stessi_livelli(

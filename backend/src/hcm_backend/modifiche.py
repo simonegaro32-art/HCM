@@ -262,10 +262,6 @@ _SNAPSHOT_COPIA = text(
     "FROM visit_agreement_revision g JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
     "WHERE g.tenant_id = :t AND g.id = :g"
 )
-_VERIFICA_PRECEDENTE = text(
-    "SELECT a.declared_at FROM visit_agreement_revision g JOIN appointment_change_verification a "
-    "ON a.tenant_id = g.tenant_id AND a.id = g.patient_verification_id WHERE g.tenant_id = :t AND g.id = :g"
-)
 # il domicilio scelto resta quello corrente fino al commit (un cambio di anagrafica concorrente aspetta)
 _DOMICILIO_CORRENTE = text(
     "SELECT 1 FROM patient_address WHERE tenant_id = :t AND id = :i AND superseded_at IS NULL FOR SHARE"
@@ -987,10 +983,12 @@ class ServizioModifiche:
                 ora_db = (await conn.execute(conferma._ORA_DB)).scalar_one()
                 if not ora_db - timedelta(hours=72) <= v.declared_at <= ora_db + timedelta(minutes=5):
                     raise conferma.VerificaPazienteFuoriFinestra(s, "patient_verification")
-                precedente = (await conn.execute(_VERIFICA_PRECEDENTE, {"t": t, "g": riga[3]})).scalar_one()
+                precedente = (
+                    await conn.execute(conferma._ULTIME_VERIFICHE, {"t": t, "ids": [visita]})
+                ).one()[1]
                 if (
                     v.declared_at <= precedente
-                ):  # e la telefonata dell'accordo di prima, non di questa modifica
+                ):  # e la telefonata dell'accordo o del ritardo di prima, non di questa modifica
                     raise conferma.VerificaPazienteFuoriFinestra(s, "patient_verification")
             cambi_mezzo = await self._controlla(
                 conn,

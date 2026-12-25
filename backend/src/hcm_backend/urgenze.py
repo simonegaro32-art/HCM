@@ -109,7 +109,7 @@ def _inserisci(
         return None
     if partito:
         if p.partenza != min(g.partenza for g in basi):
-            return None
+            return "blocco_incoerente"  # margini o tempi di strada cambiati dopo la partenza: il giro non si rifa
     elif p.partenza < adesso:
         return None
     s = slot.nel_giro(occ, r, q, nuova, p, basi, giri.costo_giri(basi, sede))

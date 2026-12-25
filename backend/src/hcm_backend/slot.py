@@ -82,7 +82,13 @@ ClasseRisultato = Literal[
     "SEARCH_EXHAUSTED_SUBDOMAIN",
     "DATA_UNAVAILABLE",
 ]
-CODICI_SCARTO: tuple[str, ...] = (*CODICI, "guida_mancante", "dati_non_disponibili", ritardi.CODICE)
+CODICI_SCARTO: tuple[str, ...] = (
+    *CODICI,
+    "guida_mancante",
+    "dati_non_disponibili",
+    ritardi.CODICE,
+    "blocco_incoerente",
+)
 Livello = Literal["territorio", "sede"]
 
 
