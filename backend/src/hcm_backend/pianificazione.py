@@ -319,7 +319,8 @@ _CORSA = text(
 _STATO = (
     "CASE WHEN p.state <> 'disponibile' THEN p.state WHEN p.expires_at < :now OR EXISTS ("
     "SELECT 1 FROM proposal_change c JOIN occurrence o ON o.tenant_id = c.tenant_id AND o.id = c.occurrence_id "
-    "WHERE c.tenant_id = p.tenant_id AND c.proposal_id = p.id AND o.planning_state = 'confermata') "
+    "WHERE c.tenant_id = p.tenant_id AND c.proposal_id = p.id "
+    "AND (o.planning_state IN ('confermata', 'annullata') OR o.site_id <> p.site_id)) "
     "THEN 'superata' ELSE 'disponibile' END"
 )
 _PROPOSTE_DI_CORSA = text(
@@ -355,10 +356,14 @@ _OCC_DI_PROPOSTE = text(
     "SELECT proposal_id, occurrence_id FROM proposal_change WHERE tenant_id = :t AND site_id = :s "
     "AND proposal_id = ANY(:ids) ORDER BY proposal_id, occurrence_id"
 ).bindparams(bindparam("ids", type_=_IDS))
-_STATO_RICHIESTA = text("SELECT state FROM service_request WHERE tenant_id = :t AND site_id = :s AND id = :r")
+_STATO_RICHIESTA = text(
+    "SELECT CASE WHEN EXISTS (SELECT 1 FROM request_transfer x WHERE x.tenant_id = r.tenant_id AND x.request_id = r.id "
+    "AND x.state = 'in_attesa') THEN 'da_prendere_in_carico' ELSE r.state END "
+    "FROM service_request r WHERE r.tenant_id = :t AND r.site_id = :s AND r.id = :r"
+)
 _PENDENTI = text(
     "SELECT o.id FROM occurrence o WHERE o.tenant_id = :t AND o.site_id = :s AND o.request_id = :r "
-    "AND o.planning_state <> 'confermata' ORDER BY o.intended_date, o.id LIMIT :lim"
+    "AND o.planning_state IN ('da_pianificare', 'non_pianificabile') ORDER BY o.intended_date, o.id LIMIT :lim"
 )
 
 
@@ -600,6 +605,20 @@ async def registra_corsa(
     return corsa, proposte
 
 
+_RICHIESTA_ANCORA_QUI = text(
+    "SELECT 1 FROM service_request WHERE tenant_id = :t AND site_id = :s AND id = :r FOR KEY SHARE"
+)
+
+
+async def richiesta_ancora_qui(
+    conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, richiesta: uuid.UUID
+) -> None:
+    """Prima di scrivere cio che si e calcolato fuori dalla transazione: la richiesta puo essere passata a un'altra
+    sede nel frattempo (DEC-108). Il blocco la tiene ferma fino al commit; altrove vale il 404 uniforme."""
+    if (await conn.execute(_RICHIESTA_ANCORA_QUI, {"t": t, "s": s, "r": richiesta})).first() is None:
+        raise account.NonTrovato(M_OCCORRENZA, None, {s}, CH_SLOT)
+
+
 class ServizioPianificazione:
     def __init__(
         self, engine: AsyncEngine, registro: audit.RegistroAudit, orologio: account.Orologio
@@ -684,6 +703,7 @@ class ServizioPianificazione:
         async with self.scrittura(sede.sessione, A_RICERCA) as conn:
             attore = await sedi.verifica_in(conn, sede, self.orologio())
             self._consentito(attore, s)
+            await richiesta_ancora_qui(conn, t, s, richiesta)
             corsa, proposte = await registra_corsa(
                 conn,
                 Corsa(

@@ -20,6 +20,7 @@ const ORIGINE: Record<string, string> = {
   standard_operatore: "dotazione dell'operatore",
   standard_sede: "checklist della sede",
   manuale: "extra del giorno",
+  visita: "visita del giorno",
 };
 const PER_CODICE: Record<string, string> = {
   dotazione_non_disponibile: "il tipo di dotazione non è più attivo nei cataloghi. Ricarica la pagina.",

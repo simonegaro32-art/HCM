@@ -80,8 +80,8 @@ LIMITE_POSTI_RICHIESTA = 2000  # PROVVISORIO (DEC-93): occorrenze x posti totali
 LIMITE_POSTI_OCCORRENZA = 100  # = CHECK su `occurrence_role_slot.slot_no`
 M_OLTRE_LIMITE = "richiesta_oltre_limite"
 Priorita = Literal["ordinaria", "urgente"]
-StatoRichiesta = Literal["bozza", "da_pianificare", "parzialmente_pianificata", "pianificata"]
-StatoOccorrenza = Literal["da_pianificare", "non_pianificabile", "confermata"]
+StatoRichiesta = Literal["bozza", "da_pianificare", "parzialmente_pianificata", "pianificata", "annullata"]
+StatoOccorrenza = Literal["da_pianificare", "non_pianificabile", "confermata", "annullata"]
 Modo = Literal["inizio", "servizio"]
 _ORA = re.compile(r"^(?:([01][0-9]|2[0-3]):([0-5][0-9])|(24):(00))$")
 _CHIAVE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -92,6 +92,12 @@ class ChiaveRiutilizzata(account.ErroreAccount):
 
     status = 409
     voce = ("chiave_riutilizzata", "Chiave di idempotenza gia usata con un corpo diverso")
+
+
+class TrasferimentoInAttesa(account.ConflittoRisorsa):
+    """La richiesta e arrivata da un'altra sede e nessuno l'ha ancora presa in carico (DEC-108)."""
+
+    voce = ("trasferimento_in_attesa", "La richiesta trasferita va prima presa in carico")
 
 
 class RichiestaConDate(account.RichiestaNonValida):
@@ -261,6 +267,10 @@ class ModificaRichiesta(BaseModel):
 
 
 class RicorrenzaUscita(BaseModel):
+    """Revisione CORRENTE della regola. `ended_from`: dal quel giorno la serie e terminata (DEC-107)."""
+
+    id: uuid.UUID
+    ended_from: date | None
     weekdays: list[int]
     start_date: date
     end_date: date | None
@@ -299,6 +309,9 @@ class RichiestaRiga(BaseModel):
     state: StatoRichiesta
     version: int
     lines_count: int
+    pending_transfer_id: uuid.UUID | None = Field(
+        default=None, description="Trasferimento da prendere in carico: fino ad allora non si pianifica."
+    )
 
 
 class RichiestaDettaglio(RichiestaRiga):
@@ -333,6 +346,16 @@ class VisitaOccorrenza(BaseModel):
     reason_codes: list[str]
     evaluated_at: datetime | None
     address_changed: bool
+    version: int = Field(description="`If-Match` dell'annullamento della visita.")
+
+
+class Annullamento(BaseModel):
+    """Perche e quando un'occorrenza (con la sua visita, se c'era) e stata annullata."""
+
+    reason_code: str
+    scope: Literal["singola", "termine", "modifica"]
+    cancelled_at: datetime
+    visit_id: uuid.UUID | None
 
 
 class OccorrenzaUscita(BaseModel):
@@ -354,6 +377,8 @@ class OccorrenzaUscita(BaseModel):
     visit: VisitaOccorrenza | None = Field(
         default=None, description="Solo se confermata e con PER-028 sulla sede."
     )
+    version: int = Field(description="`If-Match` dell'annullamento di un'occorrenza non confermata.")
+    cancellation: Annullamento | None = None
     role_slots: list[PostoOccorrenza]
     equipment: list[DotazioneOccorrenza]
 
@@ -397,16 +422,20 @@ _NOME_PAZIENTE = (
     "AND a.revoked_at IS NULL))"
 )
 _N_RIGHE = "(SELECT count(*) FROM request_line l WHERE l.tenant_id = r.tenant_id AND l.request_id = r.id)"
+_TRASFERIMENTO = (
+    "(SELECT x.id FROM request_transfer x WHERE x.tenant_id = r.tenant_id AND x.request_id = r.id "
+    "AND x.state = 'in_attesa')"
+)
 _PER_ID = text(
-    f"SELECT {_COLONNE}, {_NOME_PAZIENTE}, {_N_RIGHE} FROM service_request r "  # noqa: S608
+    f"SELECT {_COLONNE}, {_NOME_PAZIENTE}, {_N_RIGHE}, {_TRASFERIMENTO} FROM service_request r "  # noqa: S608
     "WHERE r.tenant_id = :t AND r.site_id = :s AND r.id = :i"
 )
 _PER_ID_BLOCCO = text(
-    f"SELECT {_COLONNE}, NULL, 0 FROM service_request r "  # noqa: S608
+    f"SELECT {_COLONNE}, NULL, 0, {_TRASFERIMENTO} FROM service_request r "  # noqa: S608
     "WHERE r.tenant_id = :t AND r.site_id = :s AND r.id = :i FOR UPDATE OF r"
 )
 _ELENCO = (
-    f"SELECT {_COLONNE}, {_NOME_PAZIENTE}, {_N_RIGHE} FROM service_request r "  # noqa: S608
+    f"SELECT {_COLONNE}, {_NOME_PAZIENTE}, {_N_RIGHE}, {_TRASFERIMENTO} FROM service_request r "  # noqa: S608
     "WHERE r.tenant_id = :t AND r.site_id = :s "
     "AND (CAST(:cursore AS uuid) IS NULL OR (r.intake_at, r.id) < (SELECT c.intake_at, c.id "
     "FROM service_request c WHERE c.tenant_id = :t AND c.site_id = :s AND c.id = CAST(:cursore AS uuid))) "
@@ -417,12 +446,15 @@ _ELENCO = (
 )
 _RIGHE = text(
     "SELECT l.id, l.line_no, l.kind, l.requested_date, l.service_id, l.service_revision_id, c.name, "
-    "l.authorized_duration_s, l.window_start_min, l.window_end_min, l.window_mode, "
+    "l.authorized_duration_s, COALESCE(v.window_start_min, l.window_start_min), "
+    "COALESCE(v.window_end_min, l.window_end_min), l.window_mode, "
     "v.weekdays, v.start_date, v.end_date, v.occurrence_count, "
-    "(SELECT count(*) FROM occurrence o WHERE o.tenant_id = l.tenant_id AND o.request_line_id = l.id) "
+    "(SELECT count(*) FROM occurrence o WHERE o.tenant_id = l.tenant_id AND o.request_line_id = l.id "
+    "AND o.planning_state <> 'annullata'), u.id, w.from_date "
     "FROM request_line l JOIN service_catalog c ON c.tenant_id = l.tenant_id AND c.id = l.service_id "
     "LEFT JOIN recurrence_rule u ON u.tenant_id = l.tenant_id AND u.request_line_id = l.id "
     "LEFT JOIN recurrence_revision v ON v.tenant_id = u.tenant_id AND v.id = u.current_revision_id "
+    "LEFT JOIN recurrence_termination w ON w.tenant_id = u.tenant_id AND w.rule_id = u.id "
     "WHERE l.tenant_id = :t AND l.request_id = :r ORDER BY l.line_no"
 )
 _EXTRA = text(
@@ -525,11 +557,18 @@ _OCCORRENZE = text(
     "o.window_start, o.window_end, o.planning_state, "
     "q.deadline, e.reason_codes, e.created_at, "
     "v.id, g.agreed_start, COALESCE(f.evaluation_state, 'da_verificare'), f.reason_codes, f.evaluated_at, "
-    f"{visite.DOMICILIO_CAMBIATO} "
+    f"{visite.DOMICILIO_CAMBIATO}, "
+    "o.version, v.version, n.reason_code, n.scope, n.cancelled_at, n.visit_id "
     "FROM occurrence o JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
     "LEFT JOIN LATERAL (SELECT x.reason_codes, x.created_at FROM occurrence_review_outcome x "
-    "WHERE x.tenant_id = o.tenant_id AND x.occurrence_id = o.id ORDER BY x.created_at DESC LIMIT 1) e ON true "
+    "WHERE x.tenant_id = o.tenant_id AND x.occurrence_id = o.id AND x.site_id = o.site_id "
+    # l'esito vale per le risorse e per la finestra di allora: non dopo un passaggio di sede o uno spostamento
+    "AND NOT EXISTS (SELECT 1 FROM request_transfer y WHERE y.tenant_id = o.tenant_id AND y.request_id = o.request_id "
+    "AND y.transferred_at > x.created_at) AND NOT EXISTS (SELECT 1 FROM occurrence_change z "
+    "WHERE z.tenant_id = o.tenant_id AND z.occurrence_id = o.id AND z.changed_at > x.created_at) "
+    "ORDER BY x.created_at DESC LIMIT 1) e ON true "
+    "LEFT JOIN occurrence_cancellation n ON n.tenant_id = o.tenant_id AND n.occurrence_id = o.id "
     "LEFT JOIN visit v ON v.tenant_id = o.tenant_id AND v.occurrence_id = o.id AND v.lifecycle_state = 'confermata' "
     "LEFT JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id "
     "AND g.id = v.current_agreement_id "
@@ -551,9 +590,19 @@ _DOTAZIONI = text(
     "WHERE e.tenant_id = :t AND e.occurrence_id = ANY(:ids) ORDER BY e.occurrence_id, e.origin, "
     "e.equipment_type_id"
 )
+# dopo la bozza contano le occorrenze vere: date spostate, serie modificate e annullamenti (DEC-106, DEC-107)
+_DATE_REALI = (
+    "(SELECT array_agg(o.intended_date) FROM occurrence o WHERE o.tenant_id = l.tenant_id "
+    "AND o.request_line_id = l.id AND o.planning_state <> 'annullata')"
+)
+_MIE_DATE = text(
+    f"SELECT l.id, q.state, {_DATE_REALI} FROM request_line l "  # noqa: S608
+    "JOIN service_request q ON q.tenant_id = l.tenant_id AND q.id = l.request_id "
+    "WHERE l.tenant_id = :t AND l.request_id = :r"
+)
 _ALTRE_RIGHE = text(
-    "SELECT l.request_id, l.line_no, l.service_id, l.kind, l.requested_date, v.weekdays, v.start_date, "
-    "v.end_date, v.occurrence_count FROM request_line l "
+    "SELECT l.request_id, l.line_no, l.service_id, l.kind, l.requested_date, v.weekdays, v.start_date, "  # noqa: S608
+    f"v.end_date, v.occurrence_count, q.state, {_DATE_REALI} FROM request_line l "
     "JOIN service_request q ON q.tenant_id = l.tenant_id AND q.id = l.request_id "
     "LEFT JOIN recurrence_rule u ON u.tenant_id = l.tenant_id AND u.request_line_id = l.id "
     "LEFT JOIN recurrence_revision v ON v.tenant_id = u.tenant_id AND v.id = u.current_revision_id "
@@ -616,6 +665,90 @@ async def registra_evento(
         before=before,
         after=after,
     )
+
+
+async def inserisci_occorrenze(
+    conn: AsyncConnection,
+    t: uuid.UUID,
+    sede: uuid.UUID,
+    richiesta: uuid.UUID,
+    riga: uuid.UUID,
+    id_rev: uuid.UUID | None,
+    revisione_prestazione: uuid.UUID,
+    previste: Sequence[ricorrenze.OccorrenzaPrevista],
+) -> None:
+    """Occorrenze di UNA riga con posti da catalogo piu extra (anche per una nuova revisione della regola, `serie.py`)."""
+    ruoli = (await conn.execute(_RUOLI_CATALOGO, {"t": t, "v": revisione_prestazione})).all()
+    dotazioni = (await conn.execute(_DOTAZIONI_CATALOGO, {"t": t, "v": revisione_prestazione})).all()
+    extra = (await conn.execute(_EXTRA_RIGA, {"t": t, "l": riga})).all()
+    posti = ricorrenze.posti(
+        [(r[1], r[2]) for r in ruoli],
+        [(e[1], e[3]) for e in extra if e[0] == "posto"],
+    )
+    # inserimento IN BLOCCO (unnest): una istruzione per tabella e per riga, non una per occorrenza
+    create = {
+        str(k): i
+        for i, k in (
+            await conn.execute(
+                _INSERISCI_OCCORRENZE,
+                {
+                    "t": t,
+                    "s": sede,
+                    "r": richiesta,
+                    "l": riga,
+                    "v": id_rev,
+                    "chiavi": [o.chiave for o in previste],
+                    "date": [o.data for o in previste],
+                    "inizi": [o.inizio for o in previste],
+                    "fini": [o.fine for o in previste],
+                },
+            )
+        ).all()
+    }  # chiave -> id; le gia generate (chiave stabile) non tornano: nulla da duplicare
+    nuove = [i for i in (create.get(o.chiave) for o in previste) if i is not None]
+    if not nuove:
+        return
+    if posti:
+        await conn.execute(
+            _INSERISCI_POSTI,
+            {
+                "t": t,
+                "occorrenze": [i for i in nuove for _ in posti],
+                "numeri": [p.numero for _ in nuove for p in posti],
+                "qualifiche": [p.qualifica for _ in nuove for p in posti],
+                "origini": [p.origine for _ in nuove for p in posti],
+            },
+        )
+    dot_occ: list[uuid.UUID] = []
+    dot_tipo: list[uuid.UUID] = []
+    dot_posto: list[uuid.UUID | None] = []
+    dot_origine: list[str] = []
+    for oid in nuove:
+        # DEC-93 p.5 (decisione del titolare del 2026-12-18): la dotazione di catalogo e
+        # dell'intera visita, condivisa dall'equipaggio, anche se il catalogo la lega a una
+        # qualifica: nessun posto (role_slot_id NULL) e una sola riga per tipo
+        for tipo in dict.fromkeys(d[0] for d in dotazioni):
+            dot_occ.append(oid)
+            dot_tipo.append(tipo)
+            dot_posto.append(None)
+            dot_origine.append(ricorrenze.ORIGINE_CATALOGO)
+        for e in extra:
+            if e[0] == "dotazione":
+                dot_occ.append(oid)
+                dot_tipo.append(e[2])
+                dot_posto.append(None)
+                dot_origine.append(ricorrenze.ORIGINE_AGGIUNTIVO)
+    if dot_occ:
+        await conn.execute(
+            _INSERISCI_DOTAZIONI,
+            {
+                "t": t,
+                "occorrenze": dot_occ,
+                "tipi": dot_tipo,
+                "posti": dot_posto,
+                "origini": dot_origine,
+            },
+        )
 
 
 class ServizioRichieste:
@@ -701,6 +834,7 @@ class ServizioRichieste:
             state=r[5],
             version=r[6],
             lines_count=r[9],
+            pending_transfer_id=r[10],
         )
 
     async def _dettaglio(
@@ -715,7 +849,12 @@ class ServizioRichieste:
                 None
                 if x[11] is None
                 else RicorrenzaUscita(
-                    weekdays=sorted(x[11]), start_date=x[12], end_date=x[13], occurrence_count=x[14]
+                    id=x[16],
+                    ended_from=x[17],
+                    weekdays=sorted(x[11]),
+                    start_date=x[12],
+                    end_date=x[13],
+                    occurrence_count=x[14],
                 )
             )
             linee.append(
@@ -792,7 +931,7 @@ class ServizioRichieste:
 
     def _pendenza(self, r: Any) -> dict[str, Any]:
         """Motivi dell'ultimo riesame e scadenza di un'occorrenza ancora da confermare (DEC-101)."""
-        if r[6] == "confermata":
+        if r[6] in ("confermata", "annullata"):
             return {}
         limite = scadenze.scadenza(r[5], r[7])
         return {
@@ -813,6 +952,15 @@ class ServizioRichieste:
             reason_codes=list(r[13] or []),
             evaluated_at=r[14],
             address_changed=bool(r[15]),
+            version=r[17],
+        )
+
+    @staticmethod
+    def _annullamento(r: Any, calendario: bool) -> Annullamento | None:
+        if r[18] is None:
+            return None
+        return Annullamento(
+            reason_code=r[18], scope=r[19], cancelled_at=r[20], visit_id=r[21] if calendario else None
         )
 
     async def occorrenze(
@@ -859,6 +1007,8 @@ class ServizioRichieste:
                     planning_state=r[6],
                     **self._pendenza(r),
                     visit=self._visita(r) if calendario else None,
+                    version=r[16],
+                    cancellation=self._annullamento(r, calendario),
                     role_slots=[
                         PostoOccorrenza(slot_no=p[2], qualification_id=p[3], origin=p[4])
                         for p in posti
@@ -898,10 +1048,15 @@ class ServizioRichieste:
             )
         ).all()
         n_riga = {x[0]: x[1] for x in numeri}
+        reali = {
+            x[0]: list(x[2] or [])
+            for x in await conn.execute(_MIE_DATE, {"t": attore.tenant_id, "r": richiesta})
+            if x[1] != "bozza"
+        }
         for m in mie:
             date_mie[m[0]] = (
                 n_riga[m[0]],
-                _date_tolleranti(m[1], m[2], m[10], m[11], m[12], m[13]),
+                reali[m[0]] if m[0] in reali else _date_tolleranti(m[1], m[2], m[10], m[11], m[12], m[13]),
             )
         if not per_riga:
             return EsitoDuplicati(duplicates=[], truncated=False)
@@ -920,7 +1075,9 @@ class ServizioRichieste:
         ).all()
         trovati: set[tuple[date, str, int, int]] = set()
         for a in altre:
-            date_altra = set(_date_tolleranti(a[3], a[4], a[5], a[6], a[7], a[8]))
+            date_altra = set(
+                _date_tolleranti(a[3], a[4], a[5], a[6], a[7], a[8]) if a[9] == "bozza" else a[10] or []
+            )
             for riga_id, (numero, date_riga) in date_mie.items():
                 if per_riga[riga_id] != a[2]:
                     continue
@@ -1219,77 +1376,7 @@ class ServizioRichieste:
                 raise account.RichiestaNonValida(exc.codice, None, {sede}, CH_RICHIESTE, "lines") from exc
             except ricorrenze.FinestraRifiutata as exc:
                 raise RichiestaConDate(exc.codice, {sede}, exc.date) from exc
-            ruoli = (await conn.execute(_RUOLI_CATALOGO, {"t": t, "v": x[3]})).all()
-            dotazioni = (await conn.execute(_DOTAZIONI_CATALOGO, {"t": t, "v": x[3]})).all()
-            extra = (await conn.execute(_EXTRA_RIGA, {"t": t, "l": x[0]})).all()
-            posti = ricorrenze.posti(
-                [(r[1], r[2]) for r in ruoli],
-                [(e[1], e[3]) for e in extra if e[0] == "posto"],
-            )
-            # inserimento IN BLOCCO (unnest): una istruzione per tabella e per riga, non una per occorrenza
-            create = {
-                str(k): i
-                for i, k in (
-                    await conn.execute(
-                        _INSERISCI_OCCORRENZE,
-                        {
-                            "t": t,
-                            "s": sede,
-                            "r": richiesta,
-                            "l": x[0],
-                            "v": id_rev,
-                            "chiavi": [o.chiave for o in previste],
-                            "date": [o.data for o in previste],
-                            "inizi": [o.inizio for o in previste],
-                            "fini": [o.fine for o in previste],
-                        },
-                    )
-                ).all()
-            }  # chiave -> id; le gia generate (chiave stabile) non tornano: nulla da duplicare
-            nuove = [i for i in (create.get(o.chiave) for o in previste) if i is not None]
-            if not nuove:
-                continue
-            if posti:
-                await conn.execute(
-                    _INSERISCI_POSTI,
-                    {
-                        "t": t,
-                        "occorrenze": [i for i in nuove for _ in posti],
-                        "numeri": [p.numero for _ in nuove for p in posti],
-                        "qualifiche": [p.qualifica for _ in nuove for p in posti],
-                        "origini": [p.origine for _ in nuove for p in posti],
-                    },
-                )
-            dot_occ: list[uuid.UUID] = []
-            dot_tipo: list[uuid.UUID] = []
-            dot_posto: list[uuid.UUID | None] = []
-            dot_origine: list[str] = []
-            for oid in nuove:
-                # DEC-93 p.5 (decisione del titolare del 2026-12-18): la dotazione di catalogo e
-                # dell'intera visita, condivisa dall'equipaggio, anche se il catalogo la lega a una
-                # qualifica: nessun posto (role_slot_id NULL) e una sola riga per tipo
-                for tipo in dict.fromkeys(d[0] for d in dotazioni):
-                    dot_occ.append(oid)
-                    dot_tipo.append(tipo)
-                    dot_posto.append(None)
-                    dot_origine.append(ricorrenze.ORIGINE_CATALOGO)
-                for e in extra:
-                    if e[0] == "dotazione":
-                        dot_occ.append(oid)
-                        dot_tipo.append(e[2])
-                        dot_posto.append(None)
-                        dot_origine.append(ricorrenze.ORIGINE_AGGIUNTIVO)
-            if dot_occ:
-                await conn.execute(
-                    _INSERISCI_DOTAZIONI,
-                    {
-                        "t": t,
-                        "occorrenze": dot_occ,
-                        "tipi": dot_tipo,
-                        "posti": dot_posto,
-                        "origini": dot_origine,
-                    },
-                )
+            await inserisci_occorrenze(conn, t, sede, richiesta, x[0], id_rev, x[3], previste)
 
     async def modifica(
         self,
@@ -1306,6 +1393,8 @@ class ServizioRichieste:
         attuale = await self._riga(conn, attore, sede, richiesta, blocca=True)
         if int(attuale[6]) != versione:
             raise account.VersioneDiversa("versione_diversa", richiesta, {sede}, CH_RICHIESTE)
+        if attuale[10] is not None:
+            raise TrasferimentoInAttesa("trasferimento_in_attesa", richiesta, {sede}, CH_RICHIESTE)
         priorita = attuale[2] if dati.priority is None else dati.priority
         scadenza = dati.deadline if "deadline" in dati.model_fields_set else attuale[4]
         passa = dati.state == "da_pianificare" and attuale[5] == "bozza"

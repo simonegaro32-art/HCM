@@ -48,11 +48,18 @@ _IDS = ARRAY(PGUUID(as_uuid=True))
 _SEDE = text("SELECT timezone, coordinates[0], coordinates[1] FROM site WHERE tenant_id = :t AND id = :s")
 _OCCORRENZE = (
     "SELECT o.id, o.request_id, o.planning_state, o.intended_date, o.window_start, o.window_end, "
-    "l.window_mode, l.authorized_duration_s, l.service_revision_id, r.state, r.patient_id, a.id, "
-    "a.coordinates[0], a.coordinates[1], l.id, l.window_start_min, l.window_end_min "
+    "l.window_mode, l.authorized_duration_s, l.service_revision_id, "
+    # trasferita e non ancora presa in carico: nessuno la puo pianificare (DEC-108)
+    "CASE WHEN EXISTS (SELECT 1 FROM request_transfer x WHERE x.tenant_id = r.tenant_id AND x.request_id = r.id "
+    "AND x.state = 'in_attesa') THEN 'da_prendere_in_carico' ELSE r.state END, r.patient_id, a.id, "
+    "a.coordinates[0], a.coordinates[1], l.id, "
+    # la finestra dell'OCCORRENZA (puo essere stata spostata, DEC-107), in minuti dalla mezzanotte locale
+    "extract(epoch FROM (o.window_start AT TIME ZONE s.timezone) - o.intended_date) / 60, "
+    "extract(epoch FROM (o.window_end AT TIME ZONE s.timezone) - o.intended_date) / 60 "
     "FROM occurrence o "
     "JOIN request_line l ON l.tenant_id = o.tenant_id AND l.request_id = o.request_id AND l.id = o.request_line_id "
     "JOIN service_request r ON r.tenant_id = o.tenant_id AND r.id = o.request_id "
+    "JOIN site s ON s.tenant_id = o.tenant_id AND s.id = o.site_id "
     "LEFT JOIN patient_address a ON a.tenant_id = r.tenant_id AND a.patient_id = r.patient_id "
     "AND a.superseded_at IS NULL "
     "WHERE o.tenant_id = :t AND o.site_id = :s AND o.id = ANY(:ids) ORDER BY o.intended_date, o.id"
@@ -75,7 +82,7 @@ _PREFERITI = text(
 ).bindparams(bindparam("ids", type_=_IDS))
 _ALTRE_DATE = text(
     "SELECT o.request_line_id, o.intended_date FROM occurrence o WHERE o.tenant_id = :t AND o.site_id = :s "
-    "AND o.request_line_id = ANY(:righe) AND NOT (o.id = ANY(:ids))"
+    "AND o.request_line_id = ANY(:righe) AND o.planning_state <> 'annullata' AND NOT (o.id = ANY(:ids))"
 ).bindparams(bindparam("righe", type_=_IDS), bindparam("ids", type_=_IDS))
 
 

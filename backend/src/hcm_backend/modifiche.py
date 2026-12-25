@@ -602,6 +602,7 @@ class ServizioModifiche:
             attore = await sedi.verifica_in(conn, sede, self.orologio())
             if not permessi.consentito(attore, CH_SLOT, s):
                 raise account.NonConsentito("permesso_negato", None, {s}, CH_SLOT)
+            await pianificazione.richiesta_ancora_qui(conn, t, s, x.dati.richiesta)
             await conn.execute(
                 pianificazione._RUN,
                 {

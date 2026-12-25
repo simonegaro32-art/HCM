@@ -116,7 +116,15 @@ class VisRevisione(BaseModel):
     reason_code: str | None
 
 
+class VisAnnullamento(BaseModel):
+    reason_code: str
+    scope: Literal["singola", "termine"]
+    cancelled_at: datetime
+    cancelled_by: uuid.UUID
+
+
 class VisDettaglio(VisRiga):
+    cancellation: VisAnnullamento | None
     agreement_revision_no: int
     service_revision_id: uuid.UUID
     confirmed_at: datetime
@@ -190,6 +198,11 @@ _INDIRIZZO = text(
     "SELECT street, civic, city, postal_code, floor, lift, parking, intercom, access_notes, contact_name, contact_phone "
     "FROM visit_address_snapshot WHERE tenant_id = :t AND id = :i"
 )
+# una visita annullata puo appartenere a una richiesta poi passata a un'altra sede, che ha portato con se l'accesso (DEC-108)
+_ACCESSO_PAZIENTE = text(
+    "SELECT EXISTS (SELECT 1 FROM patient_site_access WHERE tenant_id = :t AND site_id = :s AND patient_id = :p "
+    "AND revoked_at IS NULL)"
+)
 _ASSEGNAZIONI = text(
     "SELECT a.occurrence_role_slot_id, a.operator_id, m.member_role, b.vehicle_id, b.planned_departure, b.planned_return "
     "FROM visit v JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
@@ -201,6 +214,10 @@ _REVISIONI = text(
     "SELECT r.schedule_revision_id, s.revision_no, r.state, s.cause, s.reason_code FROM visit_schedule_revision r "
     "JOIN schedule_revision s ON s.tenant_id = r.tenant_id AND s.id = r.schedule_revision_id "
     "WHERE r.tenant_id = :t AND r.visit_id = :i ORDER BY s.revision_no"
+)
+_ANNULLAMENTO = text(
+    "SELECT reason_code, scope, cancelled_at, cancelled_by FROM occurrence_cancellation "
+    "WHERE tenant_id = :t AND visit_id = :i"
 )
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
 _OPERATORE = text(
@@ -220,7 +237,7 @@ def _riga(r: Any) -> VisRiga:
         feasibility_state=r[5],
         feasibility_reasons=list(r[10]),
         open_conflicts=r[11],
-        address_changed=r[12],
+        address_changed=bool(r[12]) and r[4] == "confermata",  # annullata: nulla da aggiornare
         execution_state=NON_APPLICABILE,
         assignment_execution_state=NON_APPLICABILE,
         delivery_state=NON_APPLICABILE,
@@ -256,6 +273,10 @@ class ServizioVisite:
     def _consentito(attore: identita.Attore, sede: uuid.UUID) -> None:
         if not permessi.consentito(attore, CH_CALENDARIO, sede):
             raise account.NonConsentito("permesso_negato", None, {sede}, CH_CALENDARIO)
+
+    @staticmethod
+    async def _accesso(conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, paziente: uuid.UUID) -> bool:
+        return bool((await conn.execute(_ACCESSO_PAZIENTE, {"t": t, "s": s, "p": paziente})).scalar_one())
 
     async def elenco(
         self, sede: sedi.SedeAttiva, *, da: date, a: date, cursore: uuid.UUID | None, limite: int
@@ -305,11 +326,17 @@ class ServizioVisite:
             d = (await conn.execute(_DETTAGLIO, {"t": t, "i": visita})).one()
             ass = (await conn.execute(_ASSEGNAZIONI, {"t": t, "i": visita})).all()
             rev = (await conn.execute(_REVISIONI, {"t": t, "i": visita})).all()
+            ann = (await conn.execute(_ANNULLAMENTO, {"t": t, "i": visita})).one_or_none()
             indirizzo = None
-            if permessi.consentito(attore, CH_PAZIENTE, s):
+            if permessi.consentito(attore, CH_PAZIENTE, s) and await self._accesso(conn, t, s, r[3]):
                 indirizzo = _indirizzo((await conn.execute(_INDIRIZZO, {"t": t, "i": d[7]})).one())
             return VisDettaglio(
                 **_riga(r).model_dump(),
+                cancellation=None
+                if ann is None
+                else VisAnnullamento(
+                    reason_code=ann[0], scope=ann[1], cancelled_at=ann[2], cancelled_by=ann[3]
+                ),
                 agreement_revision_no=d[0],
                 service_revision_id=d[1],
                 confirmed_at=d[2],
@@ -347,6 +374,8 @@ class ServizioVisite:
                 await conn.execute(_PER_ID_MIA, {"t": t, "i": visita, "op": op[0], "ora": self.orologio()})
             ).one_or_none()
             if r is None:
+                raise account.NonTrovato(M_NON_TROVATA, None, {sede_v}, CH_AGENDA)
+            if not await self._accesso(conn, t, sede_v, r[3]):
                 raise account.NonTrovato(M_NON_TROVATA, None, {sede_v}, CH_AGENDA)
             d = (await conn.execute(_DETTAGLIO, {"t": t, "i": visita})).one()
             ass = (await conn.execute(_ASSEGNAZIONI, {"t": t, "i": visita})).all()

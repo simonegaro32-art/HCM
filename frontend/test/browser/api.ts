@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import type { Page, Route } from "@playwright/test";
 
+export const RICORRENZA = "ab000000-0000-4000-8000-000000000001";
 export const TENANT = "11111111-1111-4111-8111-111111111111";
 export const sedeA = { id: "aaaaaaaa-0000-4000-8000-00000000000a", code: "SA", name: "Sede Alfa", timezone: "Europe/Rome" };
 export const sedeB = { id: "bbbbbbbb-0000-4000-8000-00000000000b", code: "SB", name: "Sede Beta", timezone: "Europe/Rome" };
@@ -104,6 +105,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
     return p;
   };
   const rqId = () => richiesteServizio.at(-1)?.id ?? "e0000000-0000-4000-8000-000000000100";
+  const annullate = new Set<number>();
   const richiesteServizio: { id: string; patient_id: string; patient_display: string; priority: string; deadline: string | null; state: string; version: number; lines: { line_no: number; requested_date: string | null; service_name: string; recurrence: unknown }[] }[] = [];
   const ricevuteRq = new Map<string, { impronta: string; id: string }>();
   const operatori: { id: string; code: string; first_name: string; last_name: string; main_site_id: string; status: string; status_reason_code: null; driving_eligible: boolean; account_id: null; qualifications: { qualification_id: string; code: string; label: string; valid_from: string }[]; equipment: never[]; missing_equipment: never[]; version: number }[] = [];
@@ -317,11 +319,19 @@ export function simulaApi(page: Page, opz: Opzioni) {
       pian.ricevute.set(k, esito);
       return json(route, 200, esito);
     }
+    // Ricorrenze (ondata 6): anteprima con digest fisso, applicata solo con lo stesso digest.
+    if (percorso.startsWith(`${radice}/sites/${stato.contesto}/recurrences/${RICORRENZA}/`)) {
+      const esito = { recurrence_id: RICORRENZA, request_id: richiesteServizio[0]!.id };
+      if (percorso.endsWith("/preview-change")) return json(route, 200, { ...esito, kind: "termine", digest: "c".repeat(64), from_date: "2026-12-28", added: [], removed: [{ occurrence_id: "f0000000-0000-4000-8000-000000000002", service_date: "2026-12-28", window_start: "2026-12-28T07:00:00Z", window_end: "2026-12-28T11:00:00Z" }], kept: 0, confirmed_visits: [], skipped_dates: [], as_of: ISO });
+      if (r.headers()["if-match"] !== `"${"c".repeat(64)}"`) return problema(route, 412, "versione_diversa");
+      annullate.add(2);
+      return json(route, 200, { ...esito, request_state: "da_pianificare", added: 0, cancelled: 1, cancelled_visits: 0 });
+    }
     // Richieste di servizio (W-REQ-003): Idempotency-Key obbligatoria con ricevuta, If-Match = version, duplicate-check, occorrenze.
     const baseRq = `${radice}/sites/${stato.contesto}/requests`;
     if (percorso === baseRq || percorso.startsWith(`${baseRq}/`)) {
       const vista = (q: (typeof richiesteServizio)[number]) => ({ id: q.id, patient_id: q.patient_id, patient_display: q.patient_display, priority: q.priority, intake_at: ISO, deadline: q.deadline, state: q.state, version: q.version, lines_count: q.lines.length });
-      const dett = (q: (typeof richiesteServizio)[number]) => ({ ...vista(q), created_at: ISO, lines: q.lines });
+      const dett = (q: (typeof richiesteServizio)[number]) => ({ ...vista(q), created_at: ISO, pending_transfer_id: null, lines: q.lines });
       if (chiave === `GET ${baseRq}`) {
         const q = new URL(r.url()).searchParams;
         return json(route, 200, { items: richiesteServizio.filter((x) => (!q.get("state") || x.state === q.get("state")) && (!q.get("priority") || x.priority === q.get("priority"))).map(vista), next_cursor: null, as_of: ISO });
@@ -339,7 +349,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
           id: `e0000000-0000-4000-8000-00000000010${richiesteServizio.length}`, patient_id: pz.id, patient_display: `${pz.first_name} ${pz.last_name}`, priority: c.priority ?? "ordinaria", deadline: null as string | null, state: "bozza", version: 1,
           lines: c.lines.map((l, i) => ({
             line_no: i + 1, kind: l.recurrence ? "ricorrente" : "singola", requested_date: l.requested_date ?? null, service_id: l.service_id, service_revision_id: "d0000000-0000-4000-8000-000000000001", service_name: "Medicazione", authorized_duration_s: 1800,
-            window: l.window, recurrence: l.recurrence ? { end_date: null, occurrence_count: null, ...l.recurrence } : null, extra_roles: [], extra_equipment: [], occurrences: l.recurrence ? (l.recurrence.occurrence_count ?? 3) : 1,
+            window: l.window, recurrence: l.recurrence ? { id: RICORRENZA, ended_from: null, end_date: null, occurrence_count: null, ...l.recurrence } : null, extra_roles: [], extra_equipment: [], occurrences: l.recurrence ? (l.recurrence.occurrence_count ?? 3) : 1,
           })),
         };
         richiesteServizio.push(nuova);
@@ -351,7 +361,17 @@ export function simulaApi(page: Page, opz: Opzioni) {
       if (percorso.endsWith("/duplicate-check")) return json(route, 200, { duplicates: opz.prestazioni && richiesteServizio.length > 1 ? [{ request_id: richiesteServizio[0]!.id, line_no: 1, date: "2026-12-21" }] : [], truncated: false });
       if (percorso.endsWith("/occurrences")) {
         const d = rq.lines.flatMap((l) => (l.requested_date ? [l.requested_date] : ["2026-12-21", "2026-12-23", "2026-12-28"]).map((x) => ({ l, x })));
-        return json(route, 200, { items: rq.state === "da_pianificare" ? d.map(({ l, x }, i) => ({ id: `f0000000-0000-4000-8000-00000000000${i}`, line_no: l.line_no, occurrence_key: `s:${x}`, intended_date: x, window_start: `${x}T07:00:00Z`, window_end: `${x}T11:00:00Z`, planning_state: "da_pianificare", role_slots: [], equipment: [] })).filter((o) => !pian.confermate.has(o.id)) : [], next_cursor: null });
+        return json(route, 200, { items: rq.state === "da_pianificare" ? d.map(({ l, x }, i) => ({ id: `f0000000-0000-4000-8000-00000000000${i}`, line_no: l.line_no, occurrence_key: `s:${x}`, intended_date: x, window_start: `${x}T07:00:00Z`, window_end: `${x}T11:00:00Z`, planning_state: annullate.has(i) ? "annullata" : "da_pianificare", version: 1, cancellation: annullate.has(i) ? { reason_code: "richiesta_paziente", scope: "singola", cancelled_at: ISO, visit_id: null } : null, role_slots: [], equipment: [] })).filter((o) => !pian.confermate.has(o.id)) : [], next_cursor: null });
+      }
+      const annulla = /\/occurrences\/f0000000-0000-4000-8000-00000000000(\d)\/cancel$/.exec(percorso);
+      if (annulla) {
+        if (r.headers()["if-match"] !== '"1"') return problema(route, 412, "versione_diversa");
+        annullate.add(Number(annulla[1]));
+        return json(route, 200, { occurrence_id: `f0000000-0000-4000-8000-00000000000${annulla[1]}`, visit_id: null, request_id: rq.id, state: "annullata", reason_code: (corpo as { reason_code: string }).reason_code, request_state: rq.state });
+      }
+      if (percorso.endsWith("/transfer")) {
+        richiesteServizio.splice(richiesteServizio.indexOf(rq), 1);
+        return json(route, 200, { id: "ac000000-0000-4000-8000-000000000001", request_id: rq.id, from_site_id: stato.contesto, ...(corpo as object), state: "in_attesa", transferred_at: ISO, claimed_at: null });
       }
       if (metodo === "GET") return json(route, 200, dett(rq));
       if (metodo === "PATCH") {

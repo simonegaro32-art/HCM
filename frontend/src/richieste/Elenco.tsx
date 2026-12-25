@@ -9,7 +9,7 @@ import { PRIORITA, SENZA_NOME, STATI, TESTO_RETE, testoPriorita, testoStato } fr
 
 type Caricamento = "carico" | "ok" | "errore";
 
-export default function Elenco({ ctx, suApri, suNuova }: { ctx: ContestoRichieste; suApri(id: string): void; suNuova(): void }) {
+export default function Elenco({ ctx, suApri, suNuova, suTrasferimenti }: { ctx: ContestoRichieste; suApri(id: string): void; suNuova(): void; suTrasferimenti(): void }) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const id = useId();
   const [stato, setStato] = useState<"" | Stato>("");
@@ -81,7 +81,7 @@ export default function Elenco({ ctx, suApri, suNuova }: { ctx: ContestoRichiest
         <Selezione id={`${id}-pri`} etichetta="Priorità" valore={priorita} suCambio={(v) => setPriorita(v === "ordinaria" || v === "urgente" ? v : "")} vuota="Tutte le priorità" opzioni={PRIORITA.map((s) => ({ valore: s.valore, testo: s.testo }))} />
         <div className="azioni"><button type="button" disabled={!filtrato} onClick={() => { setStato(""); setPriorita(""); }}>Togli i filtri</button></div>
       </form>
-      <div className="azioni sezione"><button type="button" className="primaria" onClick={suNuova}>Nuova richiesta</button></div>
+      <div className="azioni sezione"><button type="button" className="primaria" onClick={suNuova}>Nuova richiesta</button> <button type="button" onClick={suTrasferimenti}>Richieste passate fra sedi</button></div>
       <Messaggio testo={errore} />
       {caricamento === "carico" && <p role="status">Caricamento delle richieste…</p>}
       {caricamento === "ok" && righe.length === 0 && (

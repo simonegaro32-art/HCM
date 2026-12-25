@@ -41,6 +41,7 @@ from starlette.concurrency import run_in_threadpool
 from hcm_backend import (
     __version__,
     account,
+    annullamenti,
     audit,
     autenticazione,
     blocco_legale,
@@ -76,6 +77,7 @@ from hcm_backend import (
     riesame_job,
     rivalutazione,
     sedi,
+    serie,
     sessioni,
     sessioni_altrui,
     sforamenti,
@@ -84,6 +86,7 @@ from hcm_backend import (
     titolo_offline,
     totp,
     trasferimenti,
+    trasferimento_richieste,
     turni,
     turni_formati,
     turni_import,
@@ -598,6 +601,12 @@ def create_app(
                                     }
                                 }
                             )
+            elif "/recurrences/" in percorso or percorso.endswith("/visits/{visit_id}/cancel"):
+                # W-HUB-007/008/024: If-Match (digest dell'anteprima o versione) sempre obbligatorio
+                for op in operazioni.values():
+                    for p in op.get("parameters", []):
+                        if p["in"] == "header" and p["name"] == "if-match":
+                            p["required"] = True
             elif "/vehicles" in percorso:  # W-VEH-002: If-Match obbligatorio sul PATCH, ETag = versione
                 for metodo, op in operazioni.items():
                     for p in op.get("parameters", []):
@@ -2779,6 +2788,176 @@ def create_app(
         d = await visite_o_503().dettaglio(sede, visit_id)
         con_etag_numero(response, d.version)
         return d
+
+    # --- Annullamento, ricorrenze e trasferimento delle richieste (W-HUB-008, W-HUB-007, W-HUB-024,
+    # W-HUB-032; PER-025, PER-022, PER-038; DEC-106..108). Nessuna rotta cerca slot o crea proposte. ---
+
+    ERRORI_VARIAZIONI: dict[int | str, dict[str, Any]] = {
+        k: v for k, v in ERRORI_ACCOUNT.items() if k in (401, 403, 404, 409, 412, 422, 428, 503)
+    }
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/cancel",
+        response_model=annullamenti.AnnEsito,
+        tags=["visite"],
+        operation_id="visite_annulla",
+        responses=ERRORI_VARIAZIONI,
+    )
+    async def visite_annulla(
+        visit_id: uuid.UUID,
+        dati: annullamenti.AnnRichiesta,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> annullamenti.AnnEsito:
+        """Annulla UNA visita confermata non ancora partita, col motivo (`If-Match` = versione della
+        visita). Definitivo: libera le risorse e chiude i conflitti; non propone ne sposta altro."""
+        versione = account.versione_da_if_match(if_match)
+        return await annullamenti.ServizioAnnullamenti(conferma_o_503()).visita(
+            sede, visit_id, versione, dati.reason_code, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/occurrences/{occurrence_id}/cancel",
+        response_model=annullamenti.AnnEsito,
+        tags=["richieste"],
+        operation_id="richieste_occorrenza_annulla",
+        responses=ERRORI_VARIAZIONI,
+    )
+    async def richieste_occorrenza_annulla(
+        request_id: uuid.UUID,
+        occurrence_id: uuid.UUID,
+        dati: annullamenti.AnnRichiesta,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> annullamenti.AnnEsito:
+        """Annulla UNA occorrenza non ancora confermata, col motivo (`If-Match` = versione
+        dell'occorrenza). Le altre occorrenze e la regola non cambiano. Confermata: 409, si annulla la
+        visita."""
+        versione = account.versione_da_if_match(if_match)
+        return await annullamenti.ServizioAnnullamenti(conferma_o_503()).occorrenza(
+            sede,
+            request_id,
+            occurrence_id,
+            versione,
+            dati.reason_code,
+            lambda conn: sedi.verifica_in(conn, sede, orologio()),
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/preview-change",
+        response_model=serie.SerAnteprima,
+        tags=["richieste"],
+        operation_id="ricorrenze_anteprima",
+        responses={k: v for k, v in ERRORI_VARIAZIONI.items() if k not in (412, 428)},
+    )
+    async def ricorrenze_anteprima(
+        recurrence_id: uuid.UUID,
+        dati: serie.SerAnteprimaIn,
+        response: Response,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> serie.SerAnteprima:
+        """Effetti di una modifica o del termine della ricorrenza, senza scrivere: occorrenze nuove, tolte
+        e uguali, visite confermate toccate o preservate, date saltate. ETag = `digest`."""
+        a = await serie.ServizioSerie(conferma_o_503()).anteprima(
+            sede, recurrence_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        response.headers["ETag"] = f'"{a.digest}"'
+        return a
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/apply-change",
+        response_model=serie.SerEsito,
+        tags=["richieste"],
+        operation_id="ricorrenze_modifica",
+        responses=ERRORI_VARIAZIONI,
+    )
+    async def ricorrenze_modifica(
+        recurrence_id: uuid.UUID,
+        dati: serie.SerCambio,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> serie.SerEsito:
+        """Applica la modifica vista nell'anteprima (`If-Match` = `digest`, 412 se qualcosa e cambiato). Le
+        visite confermate restano come sono."""
+        digest = conferma.digest_da_if_match(if_match)
+        return await serie.ServizioSerie(conferma_o_503()).applica(
+            sede, recurrence_id, dati, digest, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/terminate",
+        response_model=serie.SerEsito,
+        tags=["richieste"],
+        operation_id="ricorrenze_termina",
+        responses=ERRORI_VARIAZIONI,
+    )
+    async def ricorrenze_termina(
+        recurrence_id: uuid.UUID,
+        dati: serie.SerTermine,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> serie.SerEsito:
+        """Termina la ricorrenza da una data futura, col motivo (`If-Match` = `digest` dell'anteprima).
+        Definitivo: annulla anche le visite confermate da quella data, elencate nell'anteprima."""
+        digest = conferma.digest_da_if_match(if_match)
+        return await serie.ServizioSerie(conferma_o_503()).termina(
+            sede, recurrence_id, dati, digest, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/transfer",
+        response_model=trasferimento_richieste.TrsEsito,
+        tags=["richieste"],
+        operation_id="richieste_trasferisci",
+        responses=ERRORI_VARIAZIONI,
+    )
+    async def richieste_trasferisci(
+        request_id: uuid.UUID,
+        dati: trasferimento_richieste.TrsRichiesta,
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> trasferimento_richieste.TrsEsito:
+        """Passa la richiesta a un'altra sede della stessa azienda (`If-Match` = versione). Con una visita
+        confermata: 409. La destinazione la deve prendere in carico."""
+        versione = account.versione_da_if_match(if_match)
+        return await trasferimento_richieste.ServizioTrasferimentoRichieste(conferma_o_503()).trasferisci(
+            sede, request_id, versione, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/request-transfers",
+        response_model=trasferimento_richieste.TrsElenco,
+        tags=["richieste"],
+        operation_id="richieste_trasferimenti",
+        responses={k: v for k, v in ERRORI_VARIAZIONI.items() if k not in (412, 428)},
+    )
+    async def richieste_trasferimenti(
+        direction: Literal["in", "out"] = "in",
+        state: trasferimento_richieste.TrsStato | None = None,
+        cursor: uuid.UUID | None = None,
+        limit: int = Query(default=50, ge=1, le=trasferimento_richieste.LIMITE_PAGINA),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> trasferimento_richieste.TrsElenco:
+        """Arrivi (`in`) o partenze (`out`) della sede corrente, dal piu recente. Nessun dato del paziente."""
+        return await trasferimento_richieste.ServizioTrasferimentoRichieste(conferma_o_503()).elenco(
+            sede, direction, state, cursor, limit, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/request-transfers/{transfer_id}/claim",
+        response_model=trasferimento_richieste.TrsEsito,
+        tags=["richieste"],
+        operation_id="richieste_prendi_in_carico",
+        responses={k: v for k, v in ERRORI_VARIAZIONI.items() if k not in (412, 428)},
+    )
+    async def richieste_prendi_in_carico(
+        transfer_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> trasferimento_richieste.TrsEsito:
+        """La sede di destinazione prende in carico la richiesta arrivata, una volta sola: da qui si
+        pianifica."""
+        return await trasferimento_richieste.ServizioTrasferimentoRichieste(conferma_o_503()).prendi(
+            sede, transfer_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
 
     # --- Veicoli: anagrafica e calendario (W-VEH-002; HCM-08 r.122-124). Rotte `S`: guardia di sede,
     # permesso `operativo.risorse.gestire` (PER-031) sulla sede, scritture con `verifica_in` nella propria

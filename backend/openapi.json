@@ -139,6 +139,131 @@
         "title": "AccountPubblico",
         "type": "object"
       },
+      "AnnEsito": {
+        "properties": {
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "reason_code": {
+            "enum": [
+              "richiesta_paziente",
+              "errore_inserimento",
+              "decisione_aziendale",
+              "altro"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "request_state": {
+            "enum": [
+              "bozza",
+              "da_pianificare",
+              "parzialmente_pianificata",
+              "pianificata",
+              "annullata"
+            ],
+            "title": "Request State",
+            "type": "string"
+          },
+          "state": {
+            "const": "annullata",
+            "title": "State",
+            "type": "string"
+          },
+          "visit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Id"
+          }
+        },
+        "required": [
+          "occurrence_id",
+          "visit_id",
+          "request_id",
+          "state",
+          "reason_code",
+          "request_state"
+        ],
+        "title": "AnnEsito",
+        "type": "object"
+      },
+      "AnnRichiesta": {
+        "additionalProperties": false,
+        "properties": {
+          "reason_code": {
+            "enum": [
+              "richiesta_paziente",
+              "errore_inserimento",
+              "decisione_aziendale",
+              "altro"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason_code"
+        ],
+        "title": "AnnRichiesta",
+        "type": "object"
+      },
+      "Annullamento": {
+        "description": "Perche e quando un'occorrenza (con la sua visita, se c'era) e stata annullata.",
+        "properties": {
+          "cancelled_at": {
+            "format": "date-time",
+            "title": "Cancelled At",
+            "type": "string"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "singola",
+              "termine",
+              "modifica"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "visit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Id"
+          }
+        },
+        "required": [
+          "reason_code",
+          "scope",
+          "cancelled_at",
+          "visit_id"
+        ],
+        "title": "Annullamento",
+        "type": "object"
+      },
       "AnteprimaAzione": {
         "description": "Anteprima monouso, senza effetti sull'account: valida fino a `expires_at`, solo per chi la chiese.",
         "properties": {
@@ -6349,6 +6474,16 @@
       },
       "OccorrenzaUscita": {
         "properties": {
+          "cancellation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Annullamento"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "deadline_at": {
             "anyOf": [
               {
@@ -6427,7 +6562,8 @@
             "enum": [
               "da_pianificare",
               "non_pianificabile",
-              "confermata"
+              "confermata",
+              "annullata"
             ],
             "title": "Planning State",
             "type": "string"
@@ -6438,6 +6574,11 @@
             },
             "title": "Role Slots",
             "type": "array"
+          },
+          "version": {
+            "description": "`If-Match` dell'annullamento di un'occorrenza non confermata.",
+            "title": "Version",
+            "type": "integer"
           },
           "visit": {
             "anyOf": [
@@ -6469,6 +6610,7 @@
           "window_start",
           "window_end",
           "planning_state",
+          "version",
           "role_slots",
           "equipment"
         ],
@@ -8909,6 +9051,19 @@
             "title": "Patient Id",
             "type": "string"
           },
+          "pending_transfer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trasferimento da prendere in carico: fino ad allora non si pianifica.",
+            "title": "Pending Transfer Id"
+          },
           "priority": {
             "enum": [
               "ordinaria",
@@ -8922,7 +9077,8 @@
               "bozza",
               "da_pianificare",
               "parzialmente_pianificata",
-              "pianificata"
+              "pianificata",
+              "annullata"
             ],
             "title": "State",
             "type": "string"
@@ -9528,6 +9684,19 @@
             "title": "Patient Id",
             "type": "string"
           },
+          "pending_transfer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Trasferimento da prendere in carico: fino ad allora non si pianifica.",
+            "title": "Pending Transfer Id"
+          },
           "priority": {
             "enum": [
               "ordinaria",
@@ -9541,7 +9710,8 @@
               "bozza",
               "da_pianificare",
               "parzialmente_pianificata",
-              "pianificata"
+              "pianificata",
+              "annullata"
             ],
             "title": "State",
             "type": "string"
@@ -9807,6 +9977,7 @@
         "type": "object"
       },
       "RicorrenzaUscita": {
+        "description": "Revisione CORRENTE della regola. `ended_from`: dal quel giorno la serie e terminata (DEC-107).",
         "properties": {
           "end_date": {
             "anyOf": [
@@ -9819,6 +9990,23 @@
               }
             ],
             "title": "End Date"
+          },
+          "ended_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended From"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
           },
           "occurrence_count": {
             "anyOf": [
@@ -9845,6 +10033,8 @@
           }
         },
         "required": [
+          "id",
+          "ended_from",
           "weekdays",
           "start_date",
           "end_date",
@@ -10353,6 +10543,451 @@
           "local_end"
         ],
         "title": "SegmentoPubblico",
+        "type": "object"
+      },
+      "SerAnteprima": {
+        "description": "Effetti della variazione, calcolati adesso. `digest` = `If-Match` di `apply-change` o `terminate`.",
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/SerVoce"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "confirmed_visits": {
+            "items": {
+              "$ref": "#/components/schemas/SerVisita"
+            },
+            "title": "Confirmed Visits",
+            "type": "array"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "from_date": {
+            "format": "date",
+            "title": "From Date",
+            "type": "string"
+          },
+          "kept": {
+            "description": "Occorrenze in attesa che restano com'erano",
+            "title": "Kept",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "occorrenza",
+              "futuro",
+              "termine"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "recurrence_id": {
+            "format": "uuid",
+            "title": "Recurrence Id",
+            "type": "string"
+          },
+          "removed": {
+            "items": {
+              "$ref": "#/components/schemas/SerVoce"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "skipped_dates": {
+            "items": {
+              "$ref": "#/components/schemas/SerSaltata"
+            },
+            "title": "Skipped Dates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recurrence_id",
+          "request_id",
+          "kind",
+          "digest",
+          "from_date",
+          "added",
+          "removed",
+          "kept",
+          "confirmed_visits",
+          "skipped_dates",
+          "as_of"
+        ],
+        "title": "SerAnteprima",
+        "type": "object"
+      },
+      "SerAnteprimaIn": {
+        "additionalProperties": false,
+        "properties": {
+          "future": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SerFuturo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SerOccorrenza"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SerTermineIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "SerAnteprimaIn",
+        "type": "object"
+      },
+      "SerCambio": {
+        "additionalProperties": false,
+        "properties": {
+          "future": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SerFuturo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SerOccorrenza"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "SerCambio",
+        "type": "object"
+      },
+      "SerEsito": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "cancelled_visits": {
+            "title": "Cancelled Visits",
+            "type": "integer"
+          },
+          "recurrence_id": {
+            "format": "uuid",
+            "title": "Recurrence Id",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "request_state": {
+            "enum": [
+              "bozza",
+              "da_pianificare",
+              "parzialmente_pianificata",
+              "pianificata",
+              "annullata"
+            ],
+            "title": "Request State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recurrence_id",
+          "request_id",
+          "request_state",
+          "added",
+          "cancelled",
+          "cancelled_visits"
+        ],
+        "title": "SerEsito",
+        "type": "object"
+      },
+      "SerFinestra": {
+        "additionalProperties": false,
+        "description": "Finestra oraria LOCALE della sede, sulla griglia di 15 minuti (`24:00` solo come fine).",
+        "properties": {
+          "end": {
+            "title": "End",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "SerFinestra",
+        "type": "object"
+      },
+      "SerFuturo": {
+        "additionalProperties": false,
+        "description": "Regola nuova da `from_date` in avanti, con UNA e una sola tra `end_date` e `occurrence_count`.",
+        "properties": {
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "from_date": {
+            "format": "date",
+            "title": "From Date",
+            "type": "string"
+          },
+          "occurrence_count": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Count"
+          },
+          "weekdays": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Weekdays",
+            "type": "array"
+          },
+          "window": {
+            "$ref": "#/components/schemas/SerFinestra"
+          }
+        },
+        "required": [
+          "from_date",
+          "weekdays",
+          "window"
+        ],
+        "title": "SerFuturo",
+        "type": "object"
+      },
+      "SerOccorrenza": {
+        "additionalProperties": false,
+        "properties": {
+          "new_date": {
+            "format": "date",
+            "title": "New Date",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "window": {
+            "$ref": "#/components/schemas/SerFinestra"
+          }
+        },
+        "required": [
+          "occurrence_id",
+          "new_date",
+          "window"
+        ],
+        "title": "SerOccorrenza",
+        "type": "object"
+      },
+      "SerSaltata": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "visita_confermata",
+              "gia_annullata",
+              "gia_spostata"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_date",
+          "reason"
+        ],
+        "title": "SerSaltata",
+        "type": "object"
+      },
+      "SerTermine": {
+        "additionalProperties": false,
+        "properties": {
+          "from_date": {
+            "format": "date",
+            "title": "From Date",
+            "type": "string"
+          },
+          "reason_code": {
+            "enum": [
+              "richiesta_paziente",
+              "errore_inserimento",
+              "decisione_aziendale",
+              "altro"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_date",
+          "reason_code"
+        ],
+        "title": "SerTermine",
+        "type": "object"
+      },
+      "SerTermineIn": {
+        "additionalProperties": false,
+        "properties": {
+          "from_date": {
+            "format": "date",
+            "title": "From Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_date"
+        ],
+        "title": "SerTermineIn",
+        "type": "object"
+      },
+      "SerVisita": {
+        "description": "Visita confermata dalla data in avanti. `agreed_start` solo con PER-028. `outcome`: `resta` (modifica, o mezzo gia\ndovuto partire) oppure `si_annulla` (termine).",
+        "properties": {
+          "agreed_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreed Start"
+          },
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "resta",
+              "si_annulla"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "occurrence_id",
+          "service_date",
+          "agreed_start",
+          "outcome"
+        ],
+        "title": "SerVisita",
+        "type": "object"
+      },
+      "SerVoce": {
+        "description": "`occurrence_id` nullo: occorrenza che nascerebbe.",
+        "properties": {
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          },
+          "window_end": {
+            "format": "date-time",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "format": "date-time",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "occurrence_id",
+          "service_date",
+          "window_start",
+          "window_end"
+        ],
+        "title": "SerVoce",
         "type": "object"
       },
       "SessioneAccount": {
@@ -10901,6 +11536,250 @@
         "title": "TitoloPubblico",
         "type": "object"
       },
+      "TrsElenco": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TrsRiga"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "as_of"
+        ],
+        "title": "TrsElenco",
+        "type": "object"
+      },
+      "TrsEsito": {
+        "properties": {
+          "claimed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          },
+          "from_site_id": {
+            "format": "uuid",
+            "title": "From Site Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason_code": {
+            "enum": [
+              "competenza_territoriale",
+              "carico_di_lavoro",
+              "errore_di_sede",
+              "altro"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "in_attesa",
+              "presa_in_carico"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "to_site_id": {
+            "format": "uuid",
+            "title": "To Site Id",
+            "type": "string"
+          },
+          "transferred_at": {
+            "format": "date-time",
+            "title": "Transferred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "request_id",
+          "from_site_id",
+          "to_site_id",
+          "reason_code",
+          "state",
+          "transferred_at",
+          "claimed_at"
+        ],
+        "title": "TrsEsito",
+        "type": "object"
+      },
+      "TrsRichiesta": {
+        "additionalProperties": false,
+        "properties": {
+          "reason_code": {
+            "enum": [
+              "competenza_territoriale",
+              "carico_di_lavoro",
+              "errore_di_sede",
+              "altro"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "to_site_id": {
+            "format": "uuid",
+            "title": "To Site Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to_site_id",
+          "reason_code"
+        ],
+        "title": "TrsRichiesta",
+        "type": "object"
+      },
+      "TrsRiga": {
+        "properties": {
+          "claimed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          },
+          "deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo negli arrivi.",
+            "title": "Deadline"
+          },
+          "from_site_id": {
+            "format": "uuid",
+            "title": "From Site Id",
+            "type": "string"
+          },
+          "from_site_name": {
+            "title": "From Site Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ordinaria",
+                  "urgente"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo negli arrivi: la richiesta e di questa sede.",
+            "title": "Priority"
+          },
+          "reason_code": {
+            "enum": [
+              "competenza_territoriale",
+              "carico_di_lavoro",
+              "errore_di_sede",
+              "altro"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "in_attesa",
+              "presa_in_carico"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "to_site_id": {
+            "format": "uuid",
+            "title": "To Site Id",
+            "type": "string"
+          },
+          "to_site_name": {
+            "title": "To Site Name",
+            "type": "string"
+          },
+          "transferred_at": {
+            "format": "date-time",
+            "title": "Transferred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "request_id",
+          "from_site_id",
+          "to_site_id",
+          "reason_code",
+          "state",
+          "transferred_at",
+          "claimed_at",
+          "from_site_name",
+          "to_site_name",
+          "priority",
+          "deadline"
+        ],
+        "title": "TrsRiga",
+        "type": "object"
+      },
       "Turno": {
         "properties": {
           "created_at": {
@@ -11255,6 +12134,40 @@
         "title": "VeicoloPubblico",
         "type": "object"
       },
+      "VisAnnullamento": {
+        "properties": {
+          "cancelled_at": {
+            "format": "date-time",
+            "title": "Cancelled At",
+            "type": "string"
+          },
+          "cancelled_by": {
+            "format": "uuid",
+            "title": "Cancelled By",
+            "type": "string"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "singola",
+              "termine"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason_code",
+          "scope",
+          "cancelled_at",
+          "cancelled_by"
+        ],
+        "title": "VisAnnullamento",
+        "type": "object"
+      },
       "VisAssegnazione": {
         "properties": {
           "member_role": {
@@ -11346,6 +12259,16 @@
             },
             "title": "Assignments",
             "type": "array"
+          },
+          "cancellation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisAnnullamento"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "confirmation_state": {
             "enum": [
@@ -11462,6 +12385,7 @@
           "duration_s",
           "operator_ids",
           "version",
+          "cancellation",
           "agreement_revision_no",
           "service_revision_id",
           "confirmed_at",
@@ -11954,6 +12878,11 @@
             "title": "Reason Codes",
             "type": "array"
           },
+          "version": {
+            "description": "`If-Match` dell'annullamento della visita.",
+            "title": "Version",
+            "type": "integer"
+          },
           "visit_id": {
             "format": "uuid",
             "title": "Visit Id",
@@ -11966,7 +12895,8 @@
           "feasibility_state",
           "reason_codes",
           "evaluated_at",
-          "address_changed"
+          "address_changed",
+          "version"
         ],
         "title": "VisitaOccorrenza",
         "type": "object"
@@ -12167,12 +13097,13 @@
             "title": "Last Checked At"
           },
           "origins": {
-            "description": "Perche la voce c'e: dotazione propria, checklist della sede, extra",
+            "description": "Perche la voce c'e: dotazione propria, checklist della sede, extra, visita del giorno",
             "items": {
               "enum": [
                 "standard_operatore",
                 "standard_sede",
-                "manuale"
+                "manuale",
+                "visita"
               ],
               "type": "string"
             },
@@ -12356,7 +13287,8 @@
               "enum": [
                 "standard_operatore",
                 "standard_sede",
-                "manuale"
+                "manuale",
+                "visita"
               ],
               "type": "string"
             },
@@ -29820,6 +30752,811 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/apply-change": {
+      "post": {
+        "description": "Applica la modifica vista nell'anteprima (`If-Match` = `digest`, 412 se qualcosa e cambiato). Le\nvisite confermate restano come sono.",
+        "operationId": "ricorrenze_modifica",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recurrence_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recurrence Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SerCambio"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SerEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Ricorrenze Modifica",
+        "tags": [
+          "richieste"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/preview-change": {
+      "post": {
+        "description": "Effetti di una modifica o del termine della ricorrenza, senza scrivere: occorrenze nuove, tolte\ne uguali, visite confermate toccate o preservate, date saltate. ETag = `digest`.",
+        "operationId": "ricorrenze_anteprima",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recurrence_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recurrence Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SerAnteprimaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SerAnteprima"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Ricorrenze Anteprima",
+        "tags": [
+          "richieste"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/terminate": {
+      "post": {
+        "description": "Termina la ricorrenza da una data futura, col motivo (`If-Match` = `digest` dell'anteprima).\nDefinitivo: annulla anche le visite confermate da quella data, elencate nell'anteprima.",
+        "operationId": "ricorrenze_termina",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recurrence_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recurrence Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SerTermine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SerEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Ricorrenze Termina",
+        "tags": [
+          "richieste"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/request-transfers": {
+      "get": {
+        "description": "Arrivi (`in`) o partenze (`out`) della sede corrente, dal piu recente. Nessun dato del paziente.",
+        "operationId": "richieste_trasferimenti",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "direction",
+            "required": false,
+            "schema": {
+              "default": "in",
+              "enum": [
+                "in",
+                "out"
+              ],
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "in_attesa",
+                    "presa_in_carico"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrsElenco"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Richieste Trasferimenti",
+        "tags": [
+          "richieste"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/request-transfers/{transfer_id}/claim": {
+      "post": {
+        "description": "La sede di destinazione prende in carico la richiesta arrivata, una volta sola: da qui si\npianifica.",
+        "operationId": "richieste_prendi_in_carico",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrsEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Richieste Prendi In Carico",
+        "tags": [
+          "richieste"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests": {
       "get": {
         "description": "Richieste della SEDE CORRENTE, dalla piu recente (pagina al piu 100, cursore = id).",
@@ -29856,7 +31593,8 @@
                     "bozza",
                     "da_pianificare",
                     "parzialmente_pianificata",
-                    "pianificata"
+                    "pianificata",
+                    "annullata"
                   ],
                   "type": "string"
                 },
@@ -30799,6 +32537,192 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/occurrences/{occurrence_id}/cancel": {
+      "post": {
+        "description": "Annulla UNA occorrenza non ancora confermata, col motivo (`If-Match` = versione\ndell'occorrenza). Le altre occorrenze e la regola non cambiano. Confermata: 409, si annulla la\nvisita.",
+        "operationId": "richieste_occorrenza_annulla",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "occurrence_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Occurrence Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnRichiesta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Richieste Occorrenza Annulla",
+        "tags": [
+          "richieste"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/retry-planning": {
       "post": {
         "description": "Chiede il riesame della sede (W-LIF-003): asincrono, deduplicato, non conferma nulla.",
@@ -30926,6 +32850,182 @@
         "summary": "Pianificazione Riprova",
         "tags": [
           "pianificazione"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/transfer": {
+      "post": {
+        "description": "Passa la richiesta a un'altra sede della stessa azienda (`If-Match` = versione). Con una visita\nconfermata: 409. La destinazione la deve prendere in carico.",
+        "operationId": "richieste_trasferisci",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrsRichiesta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrsEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Richieste Trasferisci",
+        "tags": [
+          "richieste"
         ]
       }
     },
@@ -34696,6 +36796,182 @@
           }
         },
         "summary": "Visite Dettaglio",
+        "tags": [
+          "visite"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/cancel": {
+      "post": {
+        "description": "Annulla UNA visita confermata non ancora partita, col motivo (`If-Match` = versione della\nvisita). Definitivo: libera le risorse e chiude i conflitti; non propone ne sposta altro.",
+        "operationId": "visite_annulla",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "visit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Visit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnRichiesta"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Visite Annulla",
         "tags": [
           "visite"
         ]

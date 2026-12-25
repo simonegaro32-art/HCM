@@ -97,18 +97,25 @@ _RIESAMINATA = text(
 )
 _APERTE = (
     "FROM occurrence o JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
-    "WHERE o.tenant_id = :t AND o.site_id = :s AND o.planning_state <> 'confermata' "
+    "WHERE o.tenant_id = :t AND o.site_id = :s AND o.planning_state IN ('da_pianificare', 'non_pianificabile') "
     "AND q.state IN ('da_pianificare', 'parzialmente_pianificata')"
 )
 _PENDENTI = text(
     "SELECT o.id, q.priority, q.deadline, o.window_start, o.window_end, o.intended_date, "
     "(SELECT max(e.created_at) FROM occurrence_review_outcome e WHERE e.tenant_id = o.tenant_id "
-    f"AND e.occurrence_id = o.id) {_APERTE} ORDER BY o.id"
+    "AND e.occurrence_id = o.id), EXISTS (SELECT 1 FROM request_transfer x WHERE x.tenant_id = o.tenant_id "
+    f"AND x.request_id = o.request_id AND x.state = 'in_attesa') {_APERTE} ORDER BY o.id"
 )
 _CONFLITTI_SCADENZA = text(
     "SELECT id, dedup_key, occurrence_id, cause_code FROM operational_conflict WHERE tenant_id = :t AND site_id = :s "
     "AND state = 'aperto' AND cause_code IN ('scadenza_a_rischio', 'scadenza_superata') ORDER BY id"
 )
+# chi annulla, conferma o trasferisce tiene la richiesta: prima il blocco, poi (altra istruzione) lo stato di adesso
+_BLOCCA_RICHIESTE = text(
+    "SELECT q.id FROM service_request q WHERE q.tenant_id = :t AND q.id IN (SELECT o.request_id FROM occurrence o "
+    "WHERE o.tenant_id = :t AND o.id = ANY(:ids)) ORDER BY q.id FOR SHARE"
+).bindparams(bindparam("ids", type_=_IDS))
+_ANCORA_APERTE = text(f"SELECT o.id {_APERTE} AND o.id = ANY(:ids)").bindparams(bindparam("ids", type_=_IDS))
 _VISITE_FUTURE = text(
     "SELECT v.id FROM visit v "
     "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
@@ -125,7 +132,7 @@ _ESITO = text(
 _SEDI = text(
     "SELECT s.id FROM site s WHERE s.tenant_id = :t AND ("
     "EXISTS (SELECT 1 FROM occurrence o JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
-    "WHERE o.tenant_id = s.tenant_id AND o.site_id = s.id AND o.planning_state <> 'confermata' "
+    "WHERE o.tenant_id = s.tenant_id AND o.site_id = s.id AND o.planning_state IN ('da_pianificare', 'non_pianificabile') "
     "AND q.state IN ('da_pianificare', 'parzialmente_pianificata')) "
     "OR EXISTS (SELECT 1 FROM route_block b WHERE b.tenant_id = s.tenant_id AND b.site_id = s.id AND b.planned_return > :da) "
     "OR EXISTS (SELECT 1 FROM operational_conflict c WHERE c.tenant_id = s.tenant_id AND c.site_id = s.id "
@@ -244,6 +251,9 @@ class _Pendente:
     inizio_finestra: datetime
     fine_finestra: datetime
     scadenza: datetime
+    in_trasferimento: (
+        bool  # solo la scadenza: non si cercano slot finche nessuno la prende in carico (DEC-108)
+    )
 
 
 @dataclass
@@ -352,9 +362,20 @@ class Riesame:
                     r[3],
                     r[4],
                     scadenze.scadenza(r[4], r[2]),
+                    bool(r[7]),
                 )
                 for r in righe
             ]
+            await conn.execute(_BLOCCA_RICHIESTE, {"t": t, "ids": [p.ordine.occorrenza for p in pendenti]})
+            ancora = set(
+                (
+                    await conn.execute(
+                        _ANCORA_APERTE,
+                        {"t": t, "s": self.sede, "ids": [p.ordine.occorrenza for p in pendenti]},
+                    )
+                ).scalars()
+            )
+            pendenti = [p for p in pendenti if p.ordine.occorrenza in ancora]
             attuali = {
                 p.ordine.occorrenza: scadenze.causa(scadenze.stato(p.scadenza, adesso)) for p in pendenti
             }
@@ -427,6 +448,7 @@ class Riesame:
             p.ordine.occorrenza: p
             for p in pendenti
             if p.fine_finestra > adesso
+            and not p.in_trasferimento
             and p.inizio_finestra < limite  # le altre: solo la scadenza
             and p.ordine.occorrenza not in self.fatte
         }

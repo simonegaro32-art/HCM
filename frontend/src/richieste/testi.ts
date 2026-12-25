@@ -2,11 +2,12 @@
 // e senza riportare nome, telefono o indirizzo del paziente (UI-PR-05).
 import type { Problema } from "../operatori/api";
 
-export const STATI: { valore: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata"; testo: string }[] = [
+export const STATI: { valore: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata" | "annullata"; testo: string }[] = [
   { valore: "bozza", testo: "Bozza" },
   { valore: "da_pianificare", testo: "Da pianificare" },
   { valore: "parzialmente_pianificata", testo: "Pianificata in parte" },
   { valore: "pianificata", testo: "Pianificata" },
+  { valore: "annullata", testo: "Annullata" },
 ];
 export const PRIORITA: { valore: "ordinaria" | "urgente"; testo: string }[] = [
   { valore: "ordinaria", testo: "Ordinaria" },
@@ -27,7 +28,7 @@ export const testoGiorni = (g: number[]) => g.slice().sort((a, b) => a - b).map(
 export const testoModo = (m: string) => (m === "inizio" ? "l'arrivo cade nella finestra" : "tutta la prestazione sta nella finestra");
 
 export const SENZA_NOME = "Nome non visibile con il tuo accesso";
-export const AVVISO_PIANIFICAZIONE = "Dopo l'invio righe e ricorrenze non si modificano più. Le occorrenze risultano «da pianificare»: nessuna proposta e nessuna conferma di visita parte da qui.";
+export const AVVISO_PIANIFICAZIONE = "Dopo l'invio le prestazioni non si modificano più; di una ricorrenza si cambiano solo date e orari. Le occorrenze risultano «da pianificare»: nessuna proposta e nessuna conferma di visita parte da qui.";
 export const AVVISO_DUPLICATI = "Esiste già una richiesta per lo stesso paziente, la stessa prestazione e la stessa data. È solo un avviso: puoi inviare lo stesso, se la richiesta è voluta.";
 export const AVVISO_PIU_DUPLICATI = "L'elenco dei possibili duplicati è stato accorciato: ce ne possono essere altri.";
 export const TESTO_RETE = (azione: string) => `Attenzione: server non raggiungibile. ${azione} non è stato eseguito: riprova tra poco.`;
@@ -70,6 +71,7 @@ export function testoProblema(p: Problema, azione: string): string {
   if (p.stato === 403) return "Errore: il tuo accesso non consente questa operazione su questa sede.";
   if (p.stato === 412) return "Errore: qualcuno ha modificato la richiesta nel frattempo. Ricarica la richiesta e riprova.";
   if (p.stato === 428) return "Errore: manca la versione della richiesta. Ricarica la pagina e riprova.";
+  if (p.stato === 409 && p.code === "trasferimento_in_attesa") return "Errore: la richiesta è arrivata da un'altra sede: prima prendila in carico.";
   if (p.stato === 409 && p.code === "chiave_riutilizzata") return "Errore: questo invio non coincide con uno precedente già registrato. Ricarica l'elenco per vedere se la richiesta esiste, poi riprova.";
   if (p.stato === 409) return "Errore: lo stato è cambiato nel frattempo. Ricarica la richiesta e riprova.";
   if (p.stato === 404) return "Errore: richiesta o paziente non trovati in questa sede. Torna all'elenco e controlla.";

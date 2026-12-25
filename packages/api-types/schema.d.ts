@@ -2340,6 +2340,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/apply-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ricorrenze Modifica
+         * @description Applica la modifica vista nell'anteprima (`If-Match` = `digest`, 412 se qualcosa e cambiato). Le
+         *     visite confermate restano come sono.
+         */
+        post: operations["ricorrenze_modifica"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/preview-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ricorrenze Anteprima
+         * @description Effetti di una modifica o del termine della ricorrenza, senza scrivere: occorrenze nuove, tolte
+         *     e uguali, visite confermate toccate o preservate, date saltate. ETag = `digest`.
+         */
+        post: operations["ricorrenze_anteprima"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/recurrences/{recurrence_id}/terminate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ricorrenze Termina
+         * @description Termina la ricorrenza da una data futura, col motivo (`If-Match` = `digest` dell'anteprima).
+         *     Definitivo: annulla anche le visite confermate da quella data, elencate nell'anteprima.
+         */
+        post: operations["ricorrenze_termina"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/request-transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Richieste Trasferimenti
+         * @description Arrivi (`in`) o partenze (`out`) della sede corrente, dal piu recente. Nessun dato del paziente.
+         */
+        get: operations["richieste_trasferimenti"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/request-transfers/{transfer_id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Richieste Prendi In Carico
+         * @description La sede di destinazione prende in carico la richiesta arrivata, una volta sola: da qui si
+         *     pianifica.
+         */
+        post: operations["richieste_prendi_in_carico"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests": {
         parameters: {
             query?: never;
@@ -2432,6 +2536,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/occurrences/{occurrence_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Richieste Occorrenza Annulla
+         * @description Annulla UNA occorrenza non ancora confermata, col motivo (`If-Match` = versione
+         *     dell'occorrenza). Le altre occorrenze e la regola non cambiano. Confermata: 409, si annulla la
+         *     visita.
+         */
+        post: operations["richieste_occorrenza_annulla"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/retry-planning": {
         parameters: {
             query?: never;
@@ -2446,6 +2572,27 @@ export interface paths {
          * @description Chiede il riesame della sede (W-LIF-003): asincrono, deduplicato, non conferma nulla.
          */
         post: operations["pianificazione_riprova"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Richieste Trasferisci
+         * @description Passa la richiesta a un'altra sede della stessa azienda (`If-Match` = versione). Con una visita
+         *     confermata: 409. La destinazione la deve prendere in carico.
+         */
+        post: operations["richieste_trasferisci"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2869,6 +3016,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Visite Annulla
+         * @description Annulla UNA visita confermata non ancora partita, col motivo (`If-Match` = versione della
+         *     visita). Definitivo: libera le risorse e chiude i conflitti; non propone ne sposta altro.
+         */
+        post: operations["visite_annulla"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -2973,6 +3141,64 @@ export interface components {
             username: string;
             /** Version */
             version: number;
+        };
+        /** AnnEsito */
+        AnnEsito: {
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "richiesta_paziente" | "errore_inserimento" | "decisione_aziendale" | "altro";
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Request State
+             * @enum {string}
+             */
+            request_state: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata" | "annullata";
+            /**
+             * State
+             * @constant
+             */
+            state: "annullata";
+            /** Visit Id */
+            visit_id: string | null;
+        };
+        /** AnnRichiesta */
+        AnnRichiesta: {
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "richiesta_paziente" | "errore_inserimento" | "decisione_aziendale" | "altro";
+        };
+        /**
+         * Annullamento
+         * @description Perche e quando un'occorrenza (con la sua visita, se c'era) e stata annullata.
+         */
+        Annullamento: {
+            /**
+             * Cancelled At
+             * Format: date-time
+             */
+            cancelled_at: string;
+            /** Reason Code */
+            reason_code: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "singola" | "termine" | "modifica";
+            /** Visit Id */
+            visit_id: string | null;
         };
         /**
          * AnteprimaAzione
@@ -5510,6 +5736,7 @@ export interface components {
         };
         /** OccorrenzaUscita */
         OccorrenzaUscita: {
+            cancellation?: components["schemas"]["Annullamento"] | null;
             /**
              * Deadline At
              * @description Prima fra fine finestra e scadenza della richiesta; nulla se confermata.
@@ -5544,9 +5771,14 @@ export interface components {
              * Planning State
              * @enum {string}
              */
-            planning_state: "da_pianificare" | "non_pianificabile" | "confermata";
+            planning_state: "da_pianificare" | "non_pianificabile" | "confermata" | "annullata";
             /** Role Slots */
             role_slots: components["schemas"]["PostoOccorrenza"][];
+            /**
+             * Version
+             * @description `If-Match` dell'annullamento di un'occorrenza non confermata.
+             */
+            version: number;
             /** @description Solo se confermata e con PER-028 sulla sede. */
             visit?: components["schemas"]["VisitaOccorrenza"] | null;
             /**
@@ -6563,6 +6795,11 @@ export interface components {
              */
             patient_id: string;
             /**
+             * Pending Transfer Id
+             * @description Trasferimento da prendere in carico: fino ad allora non si pianifica.
+             */
+            pending_transfer_id?: string | null;
+            /**
              * Priority
              * @enum {string}
              */
@@ -6571,7 +6808,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata";
+            state: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata" | "annullata";
             /** Version */
             version: number;
         };
@@ -6828,6 +7065,11 @@ export interface components {
              */
             patient_id: string;
             /**
+             * Pending Transfer Id
+             * @description Trasferimento da prendere in carico: fino ad allora non si pianifica.
+             */
+            pending_transfer_id?: string | null;
+            /**
              * Priority
              * @enum {string}
              */
@@ -6836,7 +7078,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata";
+            state: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata" | "annullata";
             /** Version */
             version: number;
         };
@@ -6925,10 +7167,20 @@ export interface components {
             /** Weekdays */
             weekdays: number[];
         };
-        /** RicorrenzaUscita */
+        /**
+         * RicorrenzaUscita
+         * @description Revisione CORRENTE della regola. `ended_from`: dal quel giorno la serie e terminata (DEC-107).
+         */
         RicorrenzaUscita: {
             /** End Date */
             end_date: string | null;
+            /** Ended From */
+            ended_from: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Occurrence Count */
             occurrence_count: number | null;
             /**
@@ -7180,6 +7432,210 @@ export interface components {
              * Format: date-time
              */
             starts_at: string;
+        };
+        /**
+         * SerAnteprima
+         * @description Effetti della variazione, calcolati adesso. `digest` = `If-Match` di `apply-change` o `terminate`.
+         */
+        SerAnteprima: {
+            /** Added */
+            added: components["schemas"]["SerVoce"][];
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Confirmed Visits */
+            confirmed_visits: components["schemas"]["SerVisita"][];
+            /** Digest */
+            digest: string;
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+            /**
+             * Kept
+             * @description Occorrenze in attesa che restano com'erano
+             */
+            kept: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "occorrenza" | "futuro" | "termine";
+            /**
+             * Recurrence Id
+             * Format: uuid
+             */
+            recurrence_id: string;
+            /** Removed */
+            removed: components["schemas"]["SerVoce"][];
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /** Skipped Dates */
+            skipped_dates: components["schemas"]["SerSaltata"][];
+        };
+        /** SerAnteprimaIn */
+        SerAnteprimaIn: {
+            future?: components["schemas"]["SerFuturo"] | null;
+            occurrence?: components["schemas"]["SerOccorrenza"] | null;
+            termination?: components["schemas"]["SerTermineIn"] | null;
+        };
+        /** SerCambio */
+        SerCambio: {
+            future?: components["schemas"]["SerFuturo"] | null;
+            occurrence?: components["schemas"]["SerOccorrenza"] | null;
+        };
+        /** SerEsito */
+        SerEsito: {
+            /** Added */
+            added: number;
+            /** Cancelled */
+            cancelled: number;
+            /** Cancelled Visits */
+            cancelled_visits: number;
+            /**
+             * Recurrence Id
+             * Format: uuid
+             */
+            recurrence_id: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Request State
+             * @enum {string}
+             */
+            request_state: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata" | "annullata";
+        };
+        /**
+         * SerFinestra
+         * @description Finestra oraria LOCALE della sede, sulla griglia di 15 minuti (`24:00` solo come fine).
+         */
+        SerFinestra: {
+            /** End */
+            end: string;
+            /** Start */
+            start: string;
+        };
+        /**
+         * SerFuturo
+         * @description Regola nuova da `from_date` in avanti, con UNA e una sola tra `end_date` e `occurrence_count`.
+         */
+        SerFuturo: {
+            /** End Date */
+            end_date?: string | null;
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+            /** Occurrence Count */
+            occurrence_count?: number | null;
+            /** Weekdays */
+            weekdays: number[];
+            window: components["schemas"]["SerFinestra"];
+        };
+        /** SerOccorrenza */
+        SerOccorrenza: {
+            /**
+             * New Date
+             * Format: date
+             */
+            new_date: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            window: components["schemas"]["SerFinestra"];
+        };
+        /** SerSaltata */
+        SerSaltata: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "visita_confermata" | "gia_annullata" | "gia_spostata";
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+        };
+        /** SerTermine */
+        SerTermine: {
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "richiesta_paziente" | "errore_inserimento" | "decisione_aziendale" | "altro";
+        };
+        /** SerTermineIn */
+        SerTermineIn: {
+            /**
+             * From Date
+             * Format: date
+             */
+            from_date: string;
+        };
+        /**
+         * SerVisita
+         * @description Visita confermata dalla data in avanti. `agreed_start` solo con PER-028. `outcome`: `resta` (modifica, o mezzo gia
+         *     dovuto partire) oppure `si_annulla` (termine).
+         */
+        SerVisita: {
+            /** Agreed Start */
+            agreed_start: string | null;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "resta" | "si_annulla";
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+        };
+        /**
+         * SerVoce
+         * @description `occurrence_id` nullo: occorrenza che nascerebbe.
+         */
+        SerVoce: {
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /**
+             * Window End
+             * Format: date-time
+             */
+            window_end: string;
+            /**
+             * Window Start
+             * Format: date-time
+             */
+            window_start: string;
         };
         /**
          * SessioneAccount
@@ -7458,6 +7914,125 @@ export interface components {
              */
             site_id: string;
         };
+        /** TrsElenco */
+        TrsElenco: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["TrsRiga"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** TrsEsito */
+        TrsEsito: {
+            /** Claimed At */
+            claimed_at: string | null;
+            /**
+             * From Site Id
+             * Format: uuid
+             */
+            from_site_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "competenza_territoriale" | "carico_di_lavoro" | "errore_di_sede" | "altro";
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_attesa" | "presa_in_carico";
+            /**
+             * To Site Id
+             * Format: uuid
+             */
+            to_site_id: string;
+            /**
+             * Transferred At
+             * Format: date-time
+             */
+            transferred_at: string;
+        };
+        /** TrsRichiesta */
+        TrsRichiesta: {
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "competenza_territoriale" | "carico_di_lavoro" | "errore_di_sede" | "altro";
+            /**
+             * To Site Id
+             * Format: uuid
+             */
+            to_site_id: string;
+        };
+        /** TrsRiga */
+        TrsRiga: {
+            /** Claimed At */
+            claimed_at: string | null;
+            /**
+             * Deadline
+             * @description Solo negli arrivi.
+             */
+            deadline: string | null;
+            /**
+             * From Site Id
+             * Format: uuid
+             */
+            from_site_id: string;
+            /** From Site Name */
+            from_site_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Priority
+             * @description Solo negli arrivi: la richiesta e di questa sede.
+             */
+            priority: ("ordinaria" | "urgente") | null;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "competenza_territoriale" | "carico_di_lavoro" | "errore_di_sede" | "altro";
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_attesa" | "presa_in_carico";
+            /**
+             * To Site Id
+             * Format: uuid
+             */
+            to_site_id: string;
+            /** To Site Name */
+            to_site_name: string;
+            /**
+             * Transferred At
+             * Format: date-time
+             */
+            transferred_at: string;
+        };
         /** Turno */
         Turno: {
             /**
@@ -7616,6 +8191,26 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** VisAnnullamento */
+        VisAnnullamento: {
+            /**
+             * Cancelled At
+             * Format: date-time
+             */
+            cancelled_at: string;
+            /**
+             * Cancelled By
+             * Format: uuid
+             */
+            cancelled_by: string;
+            /** Reason Code */
+            reason_code: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "singola" | "termine";
+        };
         /** VisAssegnazione */
         VisAssegnazione: {
             /**
@@ -7671,6 +8266,7 @@ export interface components {
             assignment_execution_state: "non_applicabile";
             /** Assignments */
             assignments: components["schemas"]["VisAssegnazione"][];
+            cancellation: components["schemas"]["VisAnnullamento"] | null;
             /**
              * Confirmation State
              * @enum {string}
@@ -7955,6 +8551,11 @@ export interface components {
             /** Reason Codes */
             reason_codes: string[];
             /**
+             * Version
+             * @description `If-Match` dell'annullamento della visita.
+             */
+            version: number;
+            /**
              * Visit Id
              * Format: uuid
              */
@@ -8049,9 +8650,9 @@ export interface components {
             last_checked_at: string | null;
             /**
              * Origins
-             * @description Perche la voce c'e: dotazione propria, checklist della sede, extra
+             * @description Perche la voce c'e: dotazione propria, checklist della sede, extra, visita del giorno
              */
-            origins: ("standard_operatore" | "standard_sede" | "manuale")[];
+            origins: ("standard_operatore" | "standard_sede" | "manuale" | "visita")[];
             /** Revision */
             revision: number;
             /**
@@ -8127,7 +8728,7 @@ export interface components {
             /** Last Checked At */
             last_checked_at: string | null;
             /** Origins */
-            origins: ("standard_operatore" | "standard_sede" | "manuale")[];
+            origins: ("standard_operatore" | "standard_sede" | "manuale" | "visita")[];
             /** Revision */
             revision: number;
             /**
@@ -18845,10 +19446,464 @@ export interface operations {
             };
         };
     };
+    ricorrenze_modifica: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                recurrence_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SerCambio"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SerEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    ricorrenze_anteprima: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                recurrence_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SerAnteprimaIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SerAnteprima"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    ricorrenze_termina: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                recurrence_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SerTermine"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SerEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    richieste_trasferimenti: {
+        parameters: {
+            query?: {
+                direction?: "in" | "out";
+                state?: ("in_attesa" | "presa_in_carico") | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrsElenco"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    richieste_prendi_in_carico: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                transfer_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrsEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     richieste_elenco: {
         parameters: {
             query?: {
-                state?: ("bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata") | null;
+                state?: ("bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata" | "annullata") | null;
                 priority?: ("ordinaria" | "urgente") | null;
                 patient_id?: string | null;
                 cursor?: string | null;
@@ -19375,6 +20430,110 @@ export interface operations {
             };
         };
     };
+    richieste_occorrenza_annulla: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                request_id: string;
+                occurrence_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnRichiesta"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     pianificazione_riprova: {
         parameters: {
             query?: never;
@@ -19442,6 +20601,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    richieste_trasferisci: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                request_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrsRichiesta"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrsEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */
@@ -21531,6 +22793,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    visite_annulla: {
+        parameters: {
+            query?: never;
+            header: {
+                "if-match": string | null;
+                authorization?: string | null;
+            };
+            path: {
+                visit_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnRichiesta"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

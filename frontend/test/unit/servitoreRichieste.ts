@@ -4,7 +4,7 @@
 // inventati, nessuna rete.
 import { vi } from "vitest";
 import { canonico } from "../../src/richieste/api";
-import { json, problema, sedeA, TENANT } from "./servitore";
+import { json, problema, sedeA, sedeB, TENANT } from "./servitore";
 import { creaServitoreCataloghi, ID as CAT } from "./servitoreCataloghi";
 import { creaServitorePazienti, P1, P2 } from "./servitorePazienti";
 
@@ -12,12 +12,14 @@ export const ADESSO = "2026-12-14T09:00:00Z";
 export { CAT, P1, P2 };
 export const R1 = "e0000000-0000-4000-8000-000000000001";
 export const R2 = "e0000000-0000-4000-8000-000000000002";
+export const RIC = "ab000000-0000-4000-8000-000000000001";
+export const TRS = "ac000000-0000-4000-8000-000000000001";
 export const R3 = "e0000000-0000-4000-8000-000000000003";
 
 type Corpo = Record<string, unknown>;
 interface Riga { line_no: number; kind: string; requested_date: string | null; service_id: string; service_revision_id: string; service_name: string; authorized_duration_s: number; window: { start: string; end: string; mode: string }; recurrence: Corpo | null; extra_roles: { qualification_id: string; count: number }[]; extra_equipment: { equipment_type_id: string }[]; occurrences: number }
-interface Occ { id: string; line_no: number; occurrence_key: string; intended_date: string; window_start: string; window_end: string; planning_state: string; role_slots: unknown[]; equipment: unknown[]; pending_reasons?: string[]; deadline_at?: string | null; deadline_state?: string | null; last_reviewed_at?: string | null; visit?: unknown }
-interface Ric { id: string; patient_id: string; patient_display: string | null; priority: string; intake_at: string; deadline: string | null; state: string; version: number; created_at: string; lines: Riga[]; occ: Occ[] }
+interface Occ { id: string; line_no: number; occurrence_key: string; intended_date: string; window_start: string; window_end: string; planning_state: string; role_slots: unknown[]; equipment: unknown[]; pending_reasons?: string[]; deadline_at?: string | null; deadline_state?: string | null; last_reviewed_at?: string | null; visit?: unknown; version?: number; cancellation?: unknown }
+interface Ric { id: string; patient_id: string; patient_display: string | null; priority: string; intake_at: string; deadline: string | null; state: string; version: number; created_at: string; pending_transfer_id?: string | null; lines: Riga[]; occ: Occ[] }
 
 export interface OpzioniRichieste {
   vuoto?: boolean;
@@ -34,6 +36,13 @@ export interface OpzioniRichieste {
   occorrenza?: (i: number) => Partial<Occ>;
   statoRichiesta?: string;
   riesame?: { new: boolean; state: string };
+  /** Richiesta arrivata da un'altra sede e non ancora presa in carico. */
+  inArrivo?: boolean;
+  /** Regola terminata da questa data. */
+  terminata?: string;
+  /** Anteprima di una variazione della ricorrenza (parti che cambiano). */
+  anteprimaSerie?: Corpo;
+  sedi?: unknown[];
 }
 export interface OpzioniPian {
   classe?: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE";
@@ -77,7 +86,7 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
   const nomi: Record<string, string> = { [P1]: "Giulia Bianchi", [P2]: "Marco Verdi" };
   const richieste: Ric[] = opz.vuoto ? [] : [
     { id: R1, patient_id: P1, patient_display: "Giulia Bianchi", priority: "ordinaria", intake_at: "2026-12-14T08:30:00Z", deadline: null, state: "bozza", version: 1, created_at: ADESSO, lines: [riga(1)], occ: [] },
-    { id: R2, patient_id: P2, patient_display: "Marco Verdi", priority: "urgente", intake_at: "2026-12-13T08:30:00Z", deadline: "2026-12-30T09:00:00Z", state: "da_pianificare", version: 2, created_at: ADESSO, lines: [riga(1, { kind: "ricorrente", requested_date: null, recurrence: { weekdays: [1, 3], start_date: "2026-12-21", end_date: null, occurrence_count: 3 }, occurrences: 3 })], occ: [] },
+    { id: R2, patient_id: P2, patient_display: "Marco Verdi", priority: "urgente", intake_at: "2026-12-13T08:30:00Z", deadline: "2026-12-30T09:00:00Z", state: "da_pianificare", version: 2, created_at: ADESSO, lines: [riga(1, { kind: "ricorrente", requested_date: null, recurrence: { id: RIC, ended_from: opz.terminata ?? null, weekdays: [1, 3], start_date: "2026-12-21", end_date: null, occurrence_count: 3 }, occurrences: 3 })], occ: [], pending_transfer_id: opz.inArrivo ? TRS : null },
     { id: R3, patient_id: P1, patient_display: "Giulia Bianchi", priority: "ordinaria", intake_at: "2026-12-12T08:30:00Z", deadline: null, state: "bozza", version: 1, created_at: ADESSO, lines: [riga(1)], occ: [] },
   ];
   for (const r of richieste) if (r.state === "da_pianificare") { genera(r); r.state = opz.statoRichiesta ?? r.state; }
@@ -106,11 +115,11 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
   function genera(r: Ric) {
     r.occ = r.lines.flatMap((l) => (l.recurrence ? date(l.recurrence as never) : [l.requested_date ?? ""]).map((d, i) => ({
       id: `f0000000-0000-4000-8000-${String(r.lines.indexOf(l) * 1000 + i + 1).padStart(12, "0")}`, line_no: l.line_no, occurrence_key: `s:${d}`, intended_date: d,
-      window_start: `${d}T07:00:00Z`, window_end: `${d}T11:00:00Z`, planning_state: "da_pianificare", role_slots: [{ slot_no: 1, qualification_id: CAT.inf, origin: "catalogo" }], equipment: [], ...opz.occorrenza?.(i),
+      window_start: `${d}T07:00:00Z`, window_end: `${d}T11:00:00Z`, planning_state: "da_pianificare", role_slots: [{ slot_no: 1, qualification_id: CAT.inf, origin: "catalogo" }], equipment: [], version: 1, cancellation: null, ...opz.occorrenza?.(i),
     })));
   }
   const vista = (r: Ric) => ({ id: r.id, patient_id: r.patient_id, patient_display: opz.senzaNomi ? null : r.patient_display, priority: r.priority, intake_at: r.intake_at, deadline: r.deadline, state: r.state, version: r.version, lines_count: r.lines.length });
-  const dettaglio = (r: Ric) => ({ ...vista(r), created_at: r.created_at, lines: r.lines });
+  const dettaglio = (r: Ric) => ({ ...vista(r), created_at: r.created_at, pending_transfer_id: r.pending_transfer_id ?? null, lines: r.lines });
   const versione = (q: Request) => { const h = q.headers.get("if-match"); return h === null ? ("manca" as const) : Number(h.replace(/"/g, "")); };
   const non422 = (codice: string, campo = "lines", date?: string[]) => json(422, { type: "urn:hcm:errore:richiesta_non_valida", title: "Richiesta non valida", status: 422, code: "richiesta_non_valida", correlation_id: "c-1", field_errors: [{ field: campo, code: codice }], ...(date ? { dates: date } : {}) });
 
@@ -120,6 +129,10 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
     const percorso = url.pathname;
     const basePian = `/api/v1/tenants/${TENANT}/sites/${sedeA.id}/planning`;
     if (percorso.startsWith(basePian)) return pianificazione(r, url, percorso.slice(basePian.length));
+    const S = `/api/v1/tenants/${TENANT}/sites/${sedeA.id}`;
+    if (percorso === `/api/v1/tenants/${TENANT}/sites`) return json(200, { items: opz.sedi ?? [sedeA, sedeB] });
+    const var_ = percorso.startsWith(`${S}/recurrences/`) || percorso.startsWith(`${S}/request-transfers`) || percorso.startsWith(`${S}/visits/`) || (percorso.startsWith(base) && /\/(cancel|transfer)$/.test(percorso));
+    if (var_) return variazioni(r, url, percorso.slice(S.length));
     if (!percorso.startsWith(base)) {
       if (percorso.includes("/patients")) return pazienti.fetchFinto(r);
       return cataloghi.fetchFinto(r);
@@ -158,7 +171,7 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
         id: `e0000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}`, patient_id: c.patient_id, patient_display: nomi[c.patient_id]!, priority: c.priority ?? "ordinaria", intake_at: ADESSO, deadline: c.deadline ?? null, state: "bozza", version: 1, created_at: ADESSO, occ: [],
         lines: c.lines.map((l, i) => riga(i + 1, {
           service_id: l.service_id, requested_date: l.requested_date ?? null, kind: l.recurrence ? "ricorrente" : "singola", window: l.window, authorized_duration_s: l.authorized_duration_s ?? 1800,
-          recurrence: l.recurrence ? { end_date: null, occurrence_count: null, ...l.recurrence } : null, extra_roles: (l.extra_roles ?? []).map((x) => ({ qualification_id: x.qualification_id, count: x.count ?? 1 })), extra_equipment: l.extra_equipment ?? [],
+          recurrence: l.recurrence ? { id: RIC, ended_from: null, end_date: null, occurrence_count: null, ...l.recurrence } : null, extra_roles: (l.extra_roles ?? []).map((x) => ({ qualification_id: x.qualification_id, count: x.count ?? 1 })), extra_equipment: l.extra_equipment ?? [],
           occurrences: l.recurrence ? date(l.recurrence as never).length : 1,
         })),
       };
@@ -187,6 +200,44 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
     }
     return problema(404, "risorsa_non_disponibile");
   });
+
+  const trasferimento = { id: TRS, request_id: R2, from_site_id: sedeB.id, to_site_id: sedeA.id, from_site_name: sedeB.name, to_site_name: sedeA.name, reason_code: "carico_di_lavoro", state: "in_attesa", transferred_at: ADESSO, claimed_at: null as string | null, priority: "urgente", deadline: null };
+  /** Annullamenti, ricorrenze e trasferimenti (ondata 6): If-Match obbligatorio, digest = "a" ripetuto. */
+  async function variazioni(r: Request, url: URL, resto: string): Promise<Response> {
+    const corpo = r.method === "POST" ? ((await r.clone().json().catch(() => undefined)) as Corpo | undefined) : undefined;
+    chiamate.push({ metodo: r.method, percorso: url.pathname, ifMatch: r.headers.get("if-match"), chiave: null, query: url.search, ...(corpo ? { corpo } : {}) });
+    const forzata = opz.forza?.[`${r.method} ${url.pathname}`];
+    if (forzata) return forzata();
+    if (resto === "/request-transfers") return json(200, { items: url.searchParams.get("direction") === "out" ? [{ ...trasferimento, id: "ac000000-0000-4000-8000-000000000002", from_site_name: sedeA.name, to_site_name: sedeB.name, priority: null }] : opz.inArrivo ? [trasferimento] : [], next_cursor: null, as_of: ADESSO });
+    const q = richieste.find((x) => x.id === R2)!;
+    if (resto === `/request-transfers/${TRS}/claim`) {
+      if (trasferimento.state !== "in_attesa") return problema(409, "trasferimento_gia_preso");
+      Object.assign(trasferimento, { state: "presa_in_carico", claimed_at: ADESSO });
+      q.pending_transfer_id = null;
+      return json(200, trasferimento);
+    }
+    const anteprima = resto.endsWith("/preview-change");
+    if (!anteprima && !r.headers.get("if-match")) return problema(428, "precondizione_richiesta");
+    if (resto.endsWith("/cancel")) {
+      const o = q.occ.find((x) => resto.includes(x.id) || resto.includes(String((x.visit as { visit_id?: string } | null)?.visit_id)))!;
+      const versione = (o.visit as { version?: number } | null)?.version ?? o.version;
+      if (r.headers.get("if-match") !== `"${versione}"`) return problema(412, "versione_diversa");
+      const visita = (o.visit as { visit_id?: string } | null)?.visit_id ?? null;
+      Object.assign(o, { planning_state: "annullata", visit: null, version: 9, cancellation: { reason_code: corpo!.reason_code, scope: "singola", cancelled_at: ADESSO, visit_id: visita } });
+      if (q.occ.every((x) => x.planning_state === "annullata")) q.state = "annullata";
+      return json(200, { occurrence_id: o.id, visit_id: visita, request_id: q.id, state: "annullata", reason_code: corpo!.reason_code, request_state: q.state });
+    }
+    if (resto.endsWith("/transfer")) {
+      richieste.splice(richieste.indexOf(q), 1);
+      return json(200, { ...trasferimento, from_site_id: sedeA.id, to_site_id: corpo!.to_site_id });
+    }
+    if (anteprima) {
+      const kind = corpo!.occurrence ? "occorrenza" : corpo!.future ? "futuro" : "termine";
+      return json(200, { recurrence_id: RIC, request_id: q.id, kind, digest: "a".repeat(64), from_date: "2026-12-23", added: [], removed: [], kept: 0, confirmed_visits: [], skipped_dates: [], as_of: ADESSO, ...opz.anteprimaSerie });
+    }
+    if (r.headers.get("if-match") !== `"${"a".repeat(64)}"`) return problema(412, "versione_diversa");
+    return json(200, { recurrence_id: RIC, request_id: q.id, request_state: q.state, added: 2, cancelled: 1, cancelled_visits: resto.endsWith("/terminate") ? 1 : 0 });
+  }
 
   async function pianificazione(r: Request, url: URL, resto: string): Promise<Response> {
     const corpo = r.method === "POST" ? ((await r.clone().json().catch(() => undefined)) as Corpo | undefined) : undefined;

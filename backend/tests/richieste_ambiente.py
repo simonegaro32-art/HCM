@@ -20,6 +20,9 @@ PERMESSO_RICHIESTE = "operativo.richieste.creare"
 TABELLE_IN_ORDINE = (
     "request_command_receipt",
     "request_event",
+    "request_transfer",  # 0051
+    "occurrence_change",
+    "recurrence_termination",
     "occurrence_equipment_requirement",
     "occurrence_role_slot",
     "occurrence",
@@ -36,7 +39,9 @@ def svuota_richieste_di_prova(owner_dsn: str) -> None:
     with psycopg.connect(owner_dsn) as conn:
         if not conn.execute("SELECT to_regclass('request_event')").fetchone()[0]:  # type: ignore[index]
             return
-        for tabella in (*TABELLE_IN_ORDINE, "operational_history_event"):
+        # quelle di 0051 mancano dopo un rollback parziale
+        tabelle = [t for t in TABELLE_IN_ORDINE if conn.execute("SELECT to_regclass(%s)", (t,)).fetchone()[0]]  # type: ignore[index]
+        for tabella in (*tabelle, "operational_history_event"):
             if tabella == "operational_history_event":
                 conn.execute(
                     "ALTER TABLE operational_history_event DISABLE TRIGGER operational_history_event_no_delete"
@@ -47,10 +52,10 @@ def svuota_richieste_di_prova(owner_dsn: str) -> None:
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
             conn.execute("DELETE FROM operational_history_event WHERE aggregate_type = 'richiesta'")
             conn.execute("UPDATE recurrence_rule SET current_revision_id = NULL")
-            for tabella in TABELLE_IN_ORDINE:
+            for tabella in tabelle:
                 conn.execute(f"DELETE FROM {tabella}")  # noqa: S608
         conn.commit()  # gli eventi dei vincoli differiti si esauriscono prima di riattivare i trigger
-        for tabella in (*TABELLE_IN_ORDINE, "operational_history_event"):
+        for tabella in (*tabelle, "operational_history_event"):
             if tabella == "operational_history_event":
                 conn.execute(
                     "ALTER TABLE operational_history_event ENABLE TRIGGER operational_history_event_no_delete"

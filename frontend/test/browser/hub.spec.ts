@@ -2,7 +2,7 @@
 // password al primo accesso e scelta sede; parametri (fuori dal consigliato, ripristino); elenco e creazione account
 // con password temporanea mostrata una volta; tastiera e focus; nessun dato in localStorage o sessionStorage.
 import { expect, test, type Page } from "@playwright/test";
-import { PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
+import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
 
@@ -554,15 +554,19 @@ test("sedi: la Direzione crea una sede e la ritrova nell'elenco; il menu Sedi e 
 
 // --- Pianificazione (W-HUB-006, UI-REQ-05/07) ---
 
-async function apriRichiestaDaPianificare(page: Page) {
-  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, prestazioni: true });
+async function apriRichiestaDaPianificare(page: Page, sedi = [sedeA]) {
+  const api = simulaApi(page, { sedi, autenticato: true, prestazioni: true });
   await api.pronto;
   api.pazienti.push({ id: "c0000000-0000-4000-8000-000000000101", first_name: "Giulia", last_name: "Bianchi", phone: "3331112222", version: 1 });
   api.richiesteServizio.push({
     id: "e0000000-0000-4000-8000-000000000100", patient_id: "c0000000-0000-4000-8000-000000000101", patient_display: "Giulia Bianchi", priority: "ordinaria", deadline: null, state: "da_pianificare", version: 2,
-    lines: [{ line_no: 1, kind: "ricorrente", requested_date: null, service_id: "c0000000-0000-4000-8000-000000000001", service_revision_id: "d0000000-0000-4000-8000-000000000001", service_name: "Medicazione", authorized_duration_s: 1800, window: { start: "08:00", end: "12:00", mode: "inizio" }, recurrence: { weekdays: [1, 3], start_date: "2026-12-21", end_date: null, occurrence_count: 3 }, extra_roles: [], extra_equipment: [], occurrences: 3 }] as never,
+    lines: [{ line_no: 1, kind: "ricorrente", requested_date: null, service_id: "c0000000-0000-4000-8000-000000000001", service_revision_id: "d0000000-0000-4000-8000-000000000001", service_name: "Medicazione", authorized_duration_s: 1800, window: { start: "08:00", end: "12:00", mode: "inizio" }, recurrence: { id: RICORRENZA, ended_from: null, weekdays: [1, 3], start_date: "2026-12-21", end_date: null, occurrence_count: 3 }, extra_roles: [], extra_equipment: [], occurrences: 3 }] as never,
   });
   await page.goto("/");
+  if (sedi.length > 1) {
+    await page.getByLabel("Sede Alfa (SA)").check();
+    await page.getByRole("button", { name: "Conferma sede Sede Alfa" }).click();
+  }
   await expect(page.getByText("Sede Alfa (SA)")).toBeVisible();
   await page.getByRole("button", { name: "Richieste", exact: true }).click();
   await page.getByRole("button", { name: /^Apri la richiesta/ }).click();
@@ -693,6 +697,39 @@ test("modifica assistita: dal rimedio del conflitto alla conferma, solo con la t
   await expect(page.getByText(/Nessun conflitto aperto in questa sede/)).toBeVisible();
   expect(api.chiamate.filter((c) => c.percorso.endsWith("/confirm")).map((c) => c.corpo)).toEqual([{ reason_code: "indisponibilita_risorsa", patient_verification: null, approved_vehicle_changes: [] }]);
   expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("annullamento, termine della ricorrenza e trasferimento solo con la tastiera; nulla cambia prima della conferma", async ({ page }) => {
+  const api = await apriRichiestaDaPianificare(page, [sedeA, sedeB]);
+  const premi = async (nome: string | RegExp) => { await page.getByRole("button", { name: nome }).focus(); await page.keyboard.press("Enter"); };
+  const scritture = () => api.chiamate.filter((c) => c.metodo === "POST" && /cancel$|recurrences|transfer$/.test(c.percorso));
+  await premi(/^Annulla l'occorrenza del 21\/12\/2026/);
+  await expect(page.getByRole("heading", { name: /^Annulla l'occorrenza del 21\/12\/2026/ })).toBeFocused();
+  await premi("Conferma l'annullamento dell'occorrenza");
+  await expect(page.getByLabel("Motivo dell'annullamento")).toBeFocused();
+  expect(scritture()).toEqual([]);
+  await page.getByLabel("Motivo dell'annullamento").selectOption({ label: "Lo chiede il paziente" });
+  await premi("Conferma l'annullamento dell'occorrenza");
+  await expect(page.getByText("Fatto: occorrenza annullata.")).toBeVisible();
+  await expect(page.getByRole("row", { name: /21\/12\/2026.*Annullata il.*Motivo: lo chiede il paziente/ })).toBeVisible();
+
+  await premi(/^Termina la ricorrenza/);
+  await page.getByLabel("Prima data senza più visite").fill("2026-12-28");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Che cosa succede se confermi" })).toBeFocused();
+  await page.getByLabel("Motivo del termine").selectOption({ label: "Altro" });
+  await premi("Conferma il termine della ricorrenza");
+  await expect(page.getByText(/^Fatto: ricorrenza terminata\. 1 occorrenza annullata\./)).toBeVisible();
+
+  await premi("Trasferisci a un'altra sede");
+  await page.getByLabel("Sede di destinazione").selectOption({ label: "Sede Beta (SB)" });
+  await page.getByLabel("Motivo del trasferimento").selectOption({ label: "Altro" });
+  await premi("Conferma il trasferimento");
+  await expect(page.getByText(/^Fatto: richiesta trasferita a Sede Beta/)).toBeVisible();
+  await expect(page.getByText("Giulia Bianchi")).toHaveCount(0);
+  expect(scritture().map((c) => c.percorso.split("/").at(-1))).toEqual(["cancel", "preview-change", "terminate", "transfer"]);
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });
