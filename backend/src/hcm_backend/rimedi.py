@@ -1,0 +1,107 @@
+# ruff: noqa: E501 (testo lungo)
+"""Rimedi proposti per una visita non fattibile (W-LIF-003, W-VIS-002; CA-LIF-003-01, CA-VEH-008-01; DEC-102 p.5;
+DoR M06 §8.3).
+
+Regola PURA, senza database, orologio ne rete (`adesso` e `orologio` iniettati). Fino a TRE rimedi, ciascuno
+VERIFICATO col validatore della conferma (`validatore.verifica`: una proposta che il validatore rifiuta non esce mai).
+Sono anteprime: non si salvano e non si applicano (ondata 5). Nessuna terza alternativa forzata: con due rimedi
+fattibili se ne mostrano due.
+
+- motivo di mezzo (`veicolo_indisponibile`, `fermo_dopo_conferma`): `veicoli_alternativi` (stessa sede, disponibili
+  per tutto il blocco, ordine per codice), poi verificate;
+- motivo di operatore: sostituti idonei, un operatore alla volta al posto di uno degli assegnati (stesso posto);
+- nessun rimedio mirato (o motivo di altro tipo): i primi slot di `slot.cerca`, verificati.
+Le `risorse` non contengono le occupazioni della visita stessa (`fattibilita_corrente.escludi_proprie`, per identita: `proprie`)."""
+
+from __future__ import annotations
+
+import dataclasses
+import uuid
+from collections.abc import Callable, Collection
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+from hcm_backend import slot, validatore
+from hcm_backend.assegnazione_veicoli import Uso, libero
+from hcm_backend.conflitti import CAUSE_DI_OPERATORE, CAUSE_DI_VEICOLO
+from hcm_backend.fattibilita_corrente import escludi_proprie
+from hcm_backend.slot import Intervallo, Risorse
+from hcm_backend.validatore import CambioProposto
+from hcm_backend.veicoli_impatti import MASSIMO_ALTERNATIVE, Impegno, StatoVeicolo, veicoli_alternativi
+
+MASSIMO_RIMEDI = MASSIMO_ALTERNATIVE  # 3
+TipoRimedio = Literal["veicolo", "operatore", "slot"]
+
+
+@dataclass(frozen=True)
+class Rimedio:
+    tipo: TipoRimedio
+    cambio: CambioProposto
+
+
+def _valido(c: CambioProposto, r: Risorse, adesso: datetime) -> bool:
+    return not validatore.verifica([c], r, adesso)
+
+
+def _per_veicolo(c: CambioProposto, r: Risorse, adesso: datetime) -> list[Rimedio]:
+    uso = Uso(c.occorrenza.id, r.sede.id, c.partenza, c.rientro)
+    candidati = {
+        m.id: StatoVeicolo(m.dati.codice, m.dati.stato, m.dati.blocchi)
+        for m in r.mezzi
+        if m.id == c.veicolo or libero(m.dati, uso)
+    }
+    ids = veicoli_alternativi(Impegno(c.occorrenza.id, c.partenza, c.rientro, True), candidati, c.veicolo)
+    scelti = (dataclasses.replace(c, veicolo=v) for v in ids)
+    return [Rimedio("veicolo", x) for x in scelti if _valido(x, r, adesso)][:MASSIMO_RIMEDI]
+
+
+def _per_operatore(c: CambioProposto, r: Risorse, adesso: datetime) -> list[Rimedio]:
+    assegnati = {o for _, o in c.assegnati}
+    esito: list[Rimedio] = []
+    for sostituto in sorted((o.id for o in r.operatori if o.id not in assegnati), key=lambda u: u.int):
+        for i, (posto, vecchio) in enumerate(c.assegnati):
+            nuovi = (*c.assegnati[:i], (posto, sostituto), *c.assegnati[i + 1 :])
+            x = dataclasses.replace(
+                c, assegnati=nuovi, conducente=sostituto if vecchio == c.conducente else c.conducente
+            )
+            if _valido(x, r, adesso):
+                esito.append(Rimedio("operatore", x))
+                break
+        if len(esito) == MASSIMO_RIMEDI:
+            break
+    return esito
+
+
+def _per_slot(
+    c: CambioProposto, r: Risorse, adesso: datetime, orologio: Callable[[], float]
+) -> list[Rimedio]:
+    trovati = slot.cerca(c.occorrenza, r, adesso, orologio).slot
+    return [
+        Rimedio("slot", x)
+        for x in (CambioProposto.da_slot(c.occorrenza, s) for s in trovati)
+        if _valido(x, r, adesso)
+    ][:MASSIMO_RIMEDI]
+
+
+def proponi(
+    corrente: CambioProposto,
+    motivi: Collection[str],
+    risorse: Risorse,
+    adesso: datetime,
+    orologio: Callable[[], float],
+    proprie: Collection[tuple[uuid.UUID, Intervallo]] = (),
+) -> list[Rimedio]:
+    """Fino a 3 rimedi verificati, in ordine stabile. Lista vuota = risorse insufficienti (resta la motivazione)."""
+    r = escludi_proprie(risorse, proprie)
+    esito: list[Rimedio] = []
+    if any(m in CAUSE_DI_VEICOLO for m in motivi):
+        esito = _per_veicolo(corrente, r, adesso)
+    if not esito and any(m in CAUSE_DI_OPERATORE for m in motivi):
+        esito = _per_operatore(corrente, r, adesso)
+    if not esito:
+        esito = _per_slot(corrente, r, adesso, orologio)
+    return esito[:MASSIMO_RIMEDI]
+
+
+__all__ = ["MASSIMO_RIMEDI", "Rimedio", "proponi"]

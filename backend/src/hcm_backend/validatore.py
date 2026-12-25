@@ -123,6 +123,12 @@ def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]
     return list(dict.fromkeys(codici))
 
 
+def codici(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]:
+    """Codici di violazione di UN cambio, senza i controlli fra cambi: la stessa ricostruzione di `verifica`, riusata
+    dalla fattibilita corrente e dai rimedi (nessuna logica duplicata)."""
+    return _codici_cambio(c, r, adesso)
+
+
 def verifica(cambi: Sequence[CambioProposto], risorse: Risorse, adesso: datetime) -> list[Violazione]:
     """Violazioni (una per occorrenza e codice, in ordine stabile); vuoto = proposta valida."""
     if len({c.occorrenza.id for c in cambi}) != len(cambi):
