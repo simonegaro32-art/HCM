@@ -2132,6 +2132,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conflitti Elenco
+         * @description Conflitti operativi della SEDE CORRENTE, dal piu recente (predefinito: solo quelli aperti).
+         */
+        get: operations["conflitti_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/search-remedies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conflitti Cerca Rimedi
+         * @description Fino a tre rimedi verificati adesso, solo in anteprima: nessuna scrittura, la scelta resta a chi
+         *     approva. Nessun rimedio: lista vuota con i motivi.
+         */
+        post: operations["conflitti_cerca_rimedi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Conflitti Verifica
+         * @description Verifica amministrativa (`If-Match` = versione). Visita ancora non fattibile o scadenza: 409
+         *     `conflitto_non_risolto`. Non cambia la visita.
+         */
+        post: operations["conflitti_verifica"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals": {
         parameters: {
             query?: never;
@@ -4612,7 +4674,7 @@ export interface components {
         };
         /**
          * Impatto
-         * @description Elemento impattato dalla sospensione (visite da riassegnare: M06). Solo riferimenti opachi.
+         * @description Elemento impattato dal cambio di stato (visite non fattibili, W-VIS-001). Solo riferimenti opachi.
          */
         Impatto: {
             /**
@@ -5258,6 +5320,107 @@ export interface components {
             steps: components["schemas"]["PassoOnboarding"][];
             /** Version */
             version: number;
+        };
+        /** OpConflitto */
+        OpConflitto: {
+            /** Agreed Start */
+            agreed_start: string | null;
+            /**
+             * Cause Code
+             * @enum {string}
+             */
+            cause_code: "fuori_turno" | "in_pausa" | "rientro_oltre_turno" | "qualifica_mancante" | "veicolo_indisponibile" | "sovrapposizione" | "ricomposizione_fuori_sede" | "professionista_assente" | "non_sincronizzati" | "rientro_non_in_sede" | "cambio_non_approvato" | "non_consentito_fuori_sede" | "da_approvare" | "guida_mancante" | "dati_non_disponibili" | "fuori_finestra" | "blocco_incoerente" | "fermo_dopo_conferma" | "trasferimento_dopo_conferma" | "turno_cambiato" | "account_sospeso" | "oltre_turno" | "scadenza_a_rischio" | "scadenza_superata";
+            /**
+             * Detected At
+             * Format: date-time
+             */
+            detected_at: string;
+            /** Feasibility State */
+            feasibility_state: ("fattibile" | "non_fattibile" | "da_verificare") | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /** Occurrences */
+            occurrences: number;
+            /** Operator Id */
+            operator_id: string | null;
+            /** Reason Codes */
+            reason_codes: string[];
+            /** Request Id */
+            request_id: string | null;
+            /** Resolution Code */
+            resolution_code: ("rivalutazione" | "conferma" | "annullamento" | "verifica_amministrativa") | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Resolved By */
+            resolved_by: string | null;
+            /** Source Kind */
+            source_kind: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "aperto" | "risolto" | "verificato";
+            /** Vehicle Id */
+            vehicle_id: string | null;
+            /** Version */
+            version: number;
+            /** Visit Id */
+            visit_id: string | null;
+        };
+        /** OpElencoConflitti */
+        OpElencoConflitti: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["OpConflitto"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Open Count */
+            open_count: number;
+        };
+        /** OpRimedi */
+        OpRimedi: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Conflict Id
+             * Format: uuid
+             */
+            conflict_id: string;
+            /** Feasibility State */
+            feasibility_state: ("fattibile" | "non_fattibile" | "da_verificare") | null;
+            /** Reason Codes */
+            reason_codes: string[];
+            /** Remedies */
+            remedies: components["schemas"]["OpRimedio"][];
+        };
+        /**
+         * OpRimedio
+         * @description Anteprima verificata adesso: non salvata e non applicabile (ondata 5).
+         */
+        OpRimedio: {
+            change: components["schemas"]["PianCambio"];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "veicolo" | "operatore" | "slot";
         };
         /**
          * OperatoreCreato
@@ -7241,6 +7404,8 @@ export interface components {
              * @constant
              */
             execution_state: "non_applicabile";
+            /** Feasibility Reasons */
+            feasibility_reasons: string[];
             /**
              * Feasibility State
              * @enum {string}
@@ -7256,6 +7421,8 @@ export interface components {
              * Format: uuid
              */
             occurrence_id: string;
+            /** Open Conflicts */
+            open_conflicts: number;
             /** Operator Ids */
             operator_ids: string[];
             /**
@@ -7414,6 +7581,8 @@ export interface components {
              * @constant
              */
             execution_state: "non_applicabile";
+            /** Feasibility Reasons */
+            feasibility_reasons: string[];
             /**
              * Feasibility State
              * @enum {string}
@@ -7429,6 +7598,8 @@ export interface components {
              * Format: uuid
              */
             occurrence_id: string;
+            /** Open Conflicts */
+            open_conflicts: number;
             /** Operator Ids */
             operator_ids: string[];
             /**
@@ -17454,6 +17625,270 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    conflitti_elenco: {
+        parameters: {
+            query?: {
+                state?: ("aperto" | "risolto" | "verificato") | "tutti";
+                cause?: ("fuori_turno" | "in_pausa" | "rientro_oltre_turno" | "qualifica_mancante" | "veicolo_indisponibile" | "sovrapposizione" | "ricomposizione_fuori_sede" | "professionista_assente" | "non_sincronizzati" | "rientro_non_in_sede" | "cambio_non_approvato" | "non_consentito_fuori_sede" | "da_approvare" | "guida_mancante" | "dati_non_disponibili" | "fuori_finestra" | "blocco_incoerente" | "fermo_dopo_conferma" | "trasferimento_dopo_conferma" | "turno_cambiato" | "account_sospeso" | "oltre_turno" | "scadenza_a_rischio" | "scadenza_superata") | null;
+                visit_id?: string | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpElencoConflitti"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    conflitti_cerca_rimedi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                conflict_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpRimedi"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    conflitti_verifica: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                conflict_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpConflitto"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */
