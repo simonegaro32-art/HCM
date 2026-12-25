@@ -63,7 +63,7 @@ test("catalogo: ogni chiave del contratto ha etichetta e spiegazione; chiave ign
   const dir = dirname(fileURLToPath(import.meta.url));
   const sorgente = readFileSync(join(dir, "..", "..", "..", "backend", "src", "hcm_backend", "parametri.py"), "utf8");
   const chiavi = [...sorgente.matchAll(/Definizione\(\s*"([a-z0-9_]+)"/g)].map((m) => m[1] as string);
-  expect(chiavi.length).toBe(11);
+  expect(chiavi.length).toBe(12);
   for (const k of chiavi) {
     const e = ETICHETTE[k];
     expect(e, k).toBeTruthy();

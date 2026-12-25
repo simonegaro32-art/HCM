@@ -27,6 +27,7 @@ ATTESO = {
     "plan_check_prestart_time": ("time", "time_of_day", "07:00", "05:00", "10:00"),
     "vehicle_preparation_minutes": ("integer", "minutes", 0, 0, 60),
     "pending_review_minutes": ("integer", "minutes", 30, 5, 240),
+    "urgent_max_delay_minutes": ("integer", "minutes", 30, 5, 60),  # W-URG-001, DEC-129
 }
 
 
@@ -35,8 +36,12 @@ def test_valori_iniziali_e_limiti_sono_quelli_provvisori_del_piano() -> None:
     assert all(d.versione == 1 for d in DEFINIZIONI.values())
 
 
-def test_massimo_urgente_e_nessun_parametro_per_operatore_o_vincolo_duro_sono_esclusi() -> None:
-    assert not [k for k in DEFINIZIONI if "urgent" in k or "operator" in k or "hard" in k]  # TBD-01, M06
+def test_nessun_parametro_per_operatore_o_vincolo_duro_e_un_solo_massimo_urgente_con_un_tetto() -> None:
+    assert not [k for k in DEFINIZIONI if "operator" in k or "hard" in k]
+    # il massimo urgente mancava fino a W-URG-001 (DEC-129): ce n'e uno solo e nessuna azienda supera il tetto
+    assert [k for k in DEFINIZIONI if "urgent" in k] == ["urgent_max_delay_minutes"]
+    with pytest.raises(ValueError, match="fuori_limiti"):
+        DEFINIZIONI["urgent_max_delay_minutes"].valida(61)
 
 
 def test_ogni_valore_iniziale_rispetta_la_propria_definizione_e_i_limiti_sono_ammessi() -> None:
@@ -137,6 +142,7 @@ CONSIGLIATI = {
     "plan_check_prestart_time": ("06:00", "08:00"),
     "vehicle_preparation_minutes": (0, 15),
     "pending_review_minutes": (15, 60),
+    "urgent_max_delay_minutes": (15, 45),
 }
 
 

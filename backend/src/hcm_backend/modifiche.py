@@ -178,6 +178,8 @@ class ManAnteprima(BaseModel):
     violations: list[str]
     current: PianCambio | None
     proposed: PianCambio | None
+    # dopo la modifica la visita comincia comunque piu tardi dell'orario concordato (ritardo gia approvato, DEC-130)
+    expected_start: datetime | None = None
     address_changed: bool
     changed_fields: list[Campo]
     patient_verification_required: bool
@@ -261,10 +263,6 @@ _SNAPSHOT_COPIA = text(
     "n.geocode_quality, n.contact_name, n.contact_phone, n.floor, n.lift, n.parking, n.intercom, n.access_notes "
     "FROM visit_agreement_revision g JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
     "WHERE g.tenant_id = :t AND g.id = :g"
-)
-_VERIFICA_PRECEDENTE = text(
-    "SELECT a.declared_at FROM visit_agreement_revision g JOIN appointment_change_verification a "
-    "ON a.tenant_id = g.tenant_id AND a.id = g.patient_verification_id WHERE g.tenant_id = :t AND g.id = :g"
 )
 # il domicilio scelto resta quello corrente fino al commit (un cambio di anagrafica concorrente aspetta)
 _DOMICILIO_CORRENTE = text(
@@ -662,6 +660,7 @@ class ServizioModifiche:
             violations=codici,
             current=pianificazione.cambio_da_proposto(x.dati, base) if base is not None else None,
             proposed=proposto,
+            expected_start=c.fermata.inizio if c is not None and c.ritardo_s else None,
             address_changed=x.diverso,
             changed_fields=campi,
             patient_verification_required=base is None or bool(DELL_ACCORDO & set(campi)),
@@ -717,7 +716,7 @@ class ServizioModifiche:
                 pianificazione._PROPOSTA,
                 {
                     "id": pid, "t": t, "s": s, "run": corsa, "rank": 1, "k": "manuale",
-                    "l": viaggio, "exp": scadenza, "dg": dg,
+                    "l": viaggio, "exp": scadenza, "dg": dg, "lv": None,
                 },
             )  # fmt: skip
             await conn.execute(
@@ -987,10 +986,12 @@ class ServizioModifiche:
                 ora_db = (await conn.execute(conferma._ORA_DB)).scalar_one()
                 if not ora_db - timedelta(hours=72) <= v.declared_at <= ora_db + timedelta(minutes=5):
                     raise conferma.VerificaPazienteFuoriFinestra(s, "patient_verification")
-                precedente = (await conn.execute(_VERIFICA_PRECEDENTE, {"t": t, "g": riga[3]})).scalar_one()
+                precedente = (
+                    await conn.execute(conferma._ULTIME_VERIFICHE, {"t": t, "ids": [visita]})
+                ).one()[1]
                 if (
                     v.declared_at <= precedente
-                ):  # e la telefonata dell'accordo di prima, non di questa modifica
+                ):  # e la telefonata dell'accordo o del ritardo di prima, non di questa modifica
                     raise conferma.VerificaPazienteFuoriFinestra(s, "patient_verification")
             cambi_mezzo = await self._controlla(
                 conn,
@@ -1024,7 +1025,16 @@ class ServizioModifiche:
                     await conn.execute(_SNAPSHOT_COPIA, {"id": snap, "t": t, "g": riga[3]})
                 await conn.execute(
                     conferma._VERIFICA_DB,
-                    {"id": ver, "t": t, "s": s, "v": visita, "ch": v.channel, "dc": v.declared_at, "by": by},
+                    {
+                        "id": ver,
+                        "t": t,
+                        "s": s,
+                        "v": visita,
+                        "ch": v.channel,
+                        "dc": v.declared_at,
+                        "by": by,
+                        "imp": None,
+                    },
                 )
                 await conn.execute(
                     _ACCORDO,

@@ -1673,6 +1673,11 @@
             "title": "Revision No",
             "type": "integer"
           },
+          "route_in_progress": {
+            "default": false,
+            "title": "Route In Progress",
+            "type": "boolean"
+          },
           "schedule_revision_id": {
             "format": "uuid",
             "title": "Schedule Revision Id",
@@ -1758,6 +1763,14 @@
       "ConfRichiesta": {
         "additionalProperties": false,
         "properties": {
+          "affected_visit_verifications": {
+            "items": {
+              "$ref": "#/components/schemas/ConfVerificaRitardo"
+            },
+            "maxItems": 20,
+            "title": "Affected Visit Verifications",
+            "type": "array"
+          },
           "patient_verifications": {
             "items": {
               "$ref": "#/components/schemas/ConfVerifica"
@@ -1824,6 +1837,48 @@
           "declared_at"
         ],
         "title": "ConfVerifica",
+        "type": "object"
+      },
+      "ConfVerificaRitardo": {
+        "additionalProperties": false,
+        "description": "Verifica col paziente di UNA visita gia confermata che un'urgenza ritarda: ha sentito il nuovo orario previsto.",
+        "properties": {
+          "channel": {
+            "enum": [
+              "telefono",
+              "di_persona",
+              "altro"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "declared_at": {
+            "format": "date-time",
+            "title": "Declared At",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "accettato",
+              "rifiutato",
+              "non_raggiunto"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "channel",
+          "outcome",
+          "declared_at"
+        ],
+        "title": "ConfVerificaRitardo",
         "type": "object"
       },
       "ConfViolazione": {
@@ -6052,6 +6107,18 @@
             "title": "Driver Ids",
             "type": "array"
           },
+          "expected_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Start"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -8996,8 +9063,95 @@
         "title": "PianElencoProposte",
         "type": "object"
       },
+      "PianImpatto": {
+        "description": "Una visita gia confermata che la proposta urgente fa cominciare piu tardi. L'orario concordato non cambia.\n`previous_start`: l'orario previsto finora; `delay_minutes`: il ritardo totale rispetto al concordato, che si confronta\ncon `max_delay_minutes`.",
+        "properties": {
+          "agreed_start": {
+            "format": "date-time",
+            "title": "Agreed Start",
+            "type": "string"
+          },
+          "delay_minutes": {
+            "title": "Delay Minutes",
+            "type": "integer"
+          },
+          "expected_start": {
+            "format": "date-time",
+            "title": "Expected Start",
+            "type": "string"
+          },
+          "max_delay_minutes": {
+            "title": "Max Delay Minutes",
+            "type": "integer"
+          },
+          "previous_start": {
+            "format": "date-time",
+            "title": "Previous Start",
+            "type": "string"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "agreed_start",
+          "previous_start",
+          "expected_start",
+          "delay_minutes",
+          "max_delay_minutes"
+        ],
+        "title": "PianImpatto",
+        "type": "object"
+      },
+      "PianLivello": {
+        "description": "Come e finito un livello della ricerca urgente (HCM-06 MAT-018). `complete` falso: il tempo e finito prima di guardare\ntutti gli orari. `riorganizzazione` non e ancora disponibile e lo dice.",
+        "properties": {
+          "codes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Codes",
+            "type": "object"
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "level": {
+            "enum": [
+              "territorio",
+              "sede",
+              "riorganizzazione"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "trovati",
+              "esaurito",
+              "parziale",
+              "dati_mancanti",
+              "non_disponibile"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "outcome",
+          "complete",
+          "codes"
+        ],
+        "title": "PianLivello",
+        "type": "object"
+      },
       "PianProposta": {
-        "description": "Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma.",
+        "description": "Proposta: nessun costo, nessuna metrica. `digest` = ETag e `If-Match` della conferma. `search_level`,\n`urgent_impacts` e `route_in_progress` (adesso il giro e gia partito) solo per una proposta urgente.",
         "properties": {
           "changes": {
             "items": {
@@ -9028,7 +9182,8 @@
           "kind": {
             "enum": [
               "slot",
-              "serie"
+              "serie",
+              "urgente"
             ],
             "title": "Kind",
             "type": "string"
@@ -9037,10 +9192,30 @@
             "title": "Rank",
             "type": "integer"
           },
+          "route_in_progress": {
+            "default": false,
+            "title": "Route In Progress",
+            "type": "boolean"
+          },
           "run_id": {
             "format": "uuid",
             "title": "Run Id",
             "type": "string"
+          },
+          "search_level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "territorio",
+                  "sede"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Level"
           },
           "state": {
             "enum": [
@@ -9050,6 +9225,13 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "urgent_impacts": {
+            "items": {
+              "$ref": "#/components/schemas/PianImpatto"
+            },
+            "title": "Urgent Impacts",
+            "type": "array"
           }
         },
         "required": [
@@ -9085,7 +9267,8 @@
           "kind": {
             "enum": [
               "slot",
-              "serie"
+              "serie",
+              "urgente"
             ],
             "title": "Kind",
             "type": "string"
@@ -9154,10 +9337,18 @@
           "kind": {
             "enum": [
               "slot",
-              "serie"
+              "serie",
+              "urgente"
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/PianLivello"
+            },
+            "title": "Levels",
+            "type": "array"
           },
           "next_cursor": {
             "anyOf": [
@@ -10274,6 +10465,27 @@
           }
         },
         "title": "RicercaSlotIn",
+        "type": "object"
+      },
+      "RicercaUrgenteIn": {
+        "additionalProperties": false,
+        "description": "Corpo di `POST urgent-searches`: UNA occorrenza di una richiesta urgente.",
+        "properties": {
+          "include_alternative_dates": {
+            "default": false,
+            "title": "Include Alternative Dates",
+            "type": "boolean"
+          },
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "occurrence_id"
+        ],
+        "title": "RicercaUrgenteIn",
         "type": "object"
       },
       "RichiestaAnteprima": {
@@ -13773,6 +13985,11 @@
             "title": "Execution State",
             "type": "string"
           },
+          "expected_start": {
+            "format": "date-time",
+            "title": "Expected Start",
+            "type": "string"
+          },
           "feasibility_reasons": {
             "items": {
               "type": "string"
@@ -13903,6 +14120,7 @@
           "assignment_execution_state",
           "delivery_state",
           "agreed_start",
+          "expected_start",
           "duration_s",
           "operator_ids",
           "version",
@@ -14130,6 +14348,11 @@
             "title": "Execution State",
             "type": "string"
           },
+          "expected_start": {
+            "format": "date-time",
+            "title": "Expected Start",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -14161,6 +14384,7 @@
           "id",
           "site_id",
           "agreed_start",
+          "expected_start",
           "duration_s",
           "confirmation_state",
           "execution_state",
@@ -14281,6 +14505,11 @@
             "title": "Execution State",
             "type": "string"
           },
+          "expected_start": {
+            "format": "date-time",
+            "title": "Expected Start",
+            "type": "string"
+          },
           "feasibility_reasons": {
             "items": {
               "type": "string"
@@ -14393,6 +14622,7 @@
           "assignment_execution_state",
           "delivery_state",
           "agreed_start",
+          "expected_start",
           "duration_s",
           "operator_ids",
           "version"
@@ -34068,6 +34298,136 @@
           }
         },
         "summary": "Pianificazione Ricerca Leggi",
+        "tags": [
+          "pianificazione"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/urgent-searches": {
+      "post": {
+        "description": "Ricerca SINCRONA per un'occorrenza di una richiesta urgente: prima le squadre sul territorio,\nanche con un ritardo ammesso delle visite successive, poi la sede. Tre proposte per volta; le altre\ncon `GET slot-searches/{id}`. Nessuna visita si sposta senza conferma. Se la richiesta non e urgente:\n409 `richiesta_non_urgente`.",
+        "operationId": "pianificazione_ricerca_urgente",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RicercaUrgenteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PianRicerca"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Pianificazione Ricerca Urgente",
         "tags": [
           "pianificazione"
         ]

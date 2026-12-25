@@ -185,6 +185,14 @@ describe("pannello", () => {
     expect((screen.getByLabelText("Risposta del paziente") as HTMLSelectElement).value).toBe("");
   });
 
+  test("ritardo gia approvato che resta: si dice l'ora vera, non solo quella concordata", async () => {
+    monta({ prevista: "2026-12-21T09:20:00Z" });
+    await screen.findByLabelText("Veicolo");
+    scegli("Veicolo", VEB);
+    await calcola();
+    expect(screen.getByText(/la visita comincerà alle 10:20, più tardi dell'orario concordato/)).toBeTruthy();
+  });
+
   test("rimedio non calcolato per rete persa: la prima anteprima non si puo confermare; si ricalcola col rimedio", async () => {
     // dati di viaggio cambiati: la prima lettura sarebbe confermabile da sola
     const prima: Anteprima = {
@@ -313,7 +321,7 @@ test("Conflitti: un rimedio si usa passando dall'anteprima e dalla conferma; poi
 
 test("Richieste: «Modifica», «Aggiorna il domicilio» e «Cambia a mano» aprono il pannello giusto; dopo la conferma si rilegge", async () => {
   const visita = { visit_id: VIS, agreed_start: "2026-12-21T08:00:00Z", feasibility_state: "fattibile", reason_codes: [], evaluated_at: "2026-12-14T09:00:00Z", address_changed: true };
-  const a = creaServitoreRichieste({ statoRichiesta: "parzialmente_pianificata", occorrenza: (i) => (i === 0 ? { planning_state: "confermata", visit: visita } : {}) });
+  const a = creaServitoreRichieste({ priorita: "ordinaria", statoRichiesta: "parzialmente_pianificata", occorrenza: (i) => (i === 0 ? { planning_state: "confermata", visit: visita } : {}) });
   const b = creaServitoreModifiche({ domicilioCambiato: true });
   const f = async (i: RequestInfo | URL, init?: RequestInit) => {
     const r = i instanceof Request ? i : new Request(i, init);

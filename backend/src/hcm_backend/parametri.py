@@ -6,7 +6,9 @@ di una sede toglie l'override (nuova revisione di reset, lo storico resta); non 
 
 Definizioni (HCM-07 r.68 «allowlist codificata»): chiave, tipo, unita, limiti, valore iniziale e versione sono
 nel codice, non in una tabella. Solo i parametri di REQ-CFG-002: nessun parametro per singolo operatore,
-nessun vincolo duro o di sicurezza. «Massimo urgente» e ESCLUSO (TBD-01, M06).
+nessun vincolo duro o di sicurezza. «Massimo urgente» (`urgent_max_delay_minutes`, W-URG-001, DEC-129): di
+quanto un'urgenza puo ritardare una visita gia confermata. Il massimo ammesso, 60 minuti, e nel codice:
+nessuna azienda lo supera (TBD-01 resta aperto sul valore).
 
 VALORI INIZIALI (TBD-18, D8 b) confermata dal titolare: DEC-63; da calibrare in M06): valori iniziali e
 limiti ammessi qui sotto NON sono valori consolidati della baseline (HCM-03 14.1 li rimanda a TBD-18; solo il
@@ -158,6 +160,8 @@ _DEFINIZIONI = (
     Definizione("travel_buffer_max_minutes", "integer", "minutes", 20, 0, 60, 10, 30),
     Definizione("intermediate_return_threshold_minutes", "integer", "minutes", 60, 15, 240, 30, 120),
     Definizione("delay_tolerance_minutes", "integer", "minutes", 15, 5, 60, 10, 30),
+    # Quanto un'urgenza puo far ritardare le visite dopo di lei (DEC-129): PROVVISORIO, il valore e di TBD-01.
+    Definizione("urgent_max_delay_minutes", "integer", "minutes", 30, 5, 60, 15, 45),
     Definizione("gps_stale_minutes", "integer", "minutes", 10, 2, 60, 5, 15),
     # Il solo orario consolidato (HCM-03 14.1: «ore 16 come riferimento»); i limiti sono provvisori.
     Definizione("plan_check_d1_time", "time", "time_of_day", "16:00", "12:00", "20:00", "14:00", "18:00"),

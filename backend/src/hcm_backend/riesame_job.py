@@ -47,7 +47,6 @@ from hcm_backend import (
     caricamento,
     conflitti,
     contesto,
-    fattibilita_corrente,
     jobs,
     osservabilita,
     parametri,
@@ -497,7 +496,8 @@ class Riesame:
                 # le risorse si leggono una volta per finestra, i tempi di viaggio ogni volta: se ne aggiungono di nuovi
                 sede = await caricamento.con_tempi(conn, t, risorse.sede, *chiave, risorse.giri)
                 risorse = dataclasses.replace(risorse, sede=sede)
-            problema = motore_piani.Problema((dati.occorrenza,), risorse, adesso)
+            urgente = dati.occorrenza.urgente  # la stessa ricerca di `urgent-searches` (DEC-131)
+            problema = motore_piani.Problema((dati.occorrenza,), risorse, adesso, urgenza=urgente)
             e = await asyncio.to_thread(motore_piani.risolvi, problema, time.monotonic)
             viaggi.esigi_completi()
             return dati, risorse, contatori, e
@@ -532,8 +532,9 @@ class Riesame:
             dict(e.codici),
             [],
             [],
-            "slot",
+            "urgente" if dati.occorrenza.urgente else "slot",
             e.algoritmo,
+            e.livelli,
         )
         proposte = await ambito.ripeti_su_stallo(lambda: self._registra(corsa, risultato, p, adesso))
         if proposte is not None:
@@ -559,9 +560,7 @@ class Riesame:
                     "run": run,
                     "cls": risultato.classe,
                     # con almeno uno slot gli scarti degli altri orari non sono motivi di attesa
-                    "motivi": []
-                    if proposte
-                    else sorted(set(risultato.codici) & set(fattibilita_corrente.MOTIVI)),
+                    "motivi": [] if proposte else riesame.motivi_attesa(risultato.codici),
                     "scad": scadenze.stato(p.scadenza, adesso),
                 },
             )

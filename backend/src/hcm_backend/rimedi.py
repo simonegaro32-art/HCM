@@ -95,7 +95,8 @@ def _da_sola(
     if not c.vicine:
         return c, collocazione.senza_propria(risorse, propria)
     try:
-        partenza, rientro = validatore.blocco(c.occorrenza, c.inizio, risorse.sede)
+        # all'orario previsto, che dopo un'urgenza approvata puo venire dopo il concordato
+        partenza, rientro = validatore.blocco(c.occorrenza, c.fermata.inizio, risorse.sede)
     except viaggi.DatiNonDisponibili:
         return c, collocazione.senza_propria(risorse, propria)
     sola = dataclasses.replace(c, partenza=partenza, rientro=rientro, vicine=(), blocchi=())

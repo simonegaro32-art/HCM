@@ -404,6 +404,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
               })}</tbody>
             </table>
           )}
+          {p.expected_start && <p className="messaggio attenzione">Attenzione: la visita comincerà alle {oraSede(p.expected_start, fuso)}, più tardi dell'orario concordato, per un ritardo già accettato dal paziente. Se lo senti, digli questo orario.</p>}
           {p.affected_visit_ids.length > 0 && <p>Si aggiorna anche il giro di {p.affected_visit_ids.length === 1 ? "un'altra visita" : `altre ${p.affected_visit_ids.length} visite`}: orario e squadra restano gli stessi, cambiano solo i tragitti.</p>}
           {mancanti > 0 && <p className="messaggio attenzione">Attenzione: nessuno della squadra ha {mancanti === 1 ? "questa attrezzatura" : "queste attrezzature"}: {p.missing_equipment.map((x) => attrezzature[x] ?? "attrezzatura del catalogo").join(", ")}. Puoi confermare lo stesso, ma va portata.</p>}
           {p.alternatives.length > 0 && (

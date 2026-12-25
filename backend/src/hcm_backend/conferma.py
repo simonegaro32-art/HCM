@@ -35,6 +35,12 @@ Conferma parziale (DEC-98 p.5): tutto o niente SULLA SELEZIONE, con i codici per
 selezionate restano da pianificare (SC-03-08) e la proposta, usata, non si riusa: serve una nuova ricerca. La
 proposta confermata non e una conferma finche non e scritta nella stessa transazione (W-LIF-001).
 
+Urgenze (W-URG-002; MAT-020; DEC-132): una proposta urgente che ritarda visite gia confermate si conferma solo con una
+verifica accettata per OGNUNA di quelle visite (`affected_visit_verifications`), raccolta dopo l'ultima verifica di quella
+visita e dopo la prima proposta con quell'orario. Mancante: 422 `verifica_paziente_mancante`; non accettata: 422 `verifica_paziente_negativa`; di troppo: 422
+`selezione_non_valida`. Resta una sola transazione: o l'urgenza con tutti i ritardi approvati, o niente. L'orario concordato
+delle visite ritardate non cambia; cambia quello previsto nel giro. Storico: `visita.ritardo_approvato`.
+
 Dati personali: l'indirizzo passa dal database allo snapshot senza transitare dal Python; storico, audit, outbox,
 errori e log contengono soli codici e UUID.
 """
@@ -44,9 +50,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -179,10 +187,22 @@ class ConfVerifica(BaseModel):
     declared_at: datetime
 
 
+class ConfVerificaRitardo(BaseModel):
+    """Verifica col paziente di UNA visita gia confermata che un'urgenza ritarda: ha sentito il nuovo orario previsto."""
+
+    model_config = ConfigDict(extra="forbid")
+    visit_id: uuid.UUID
+    channel: Literal["telefono", "di_persona", "altro"]
+    outcome: Literal["accettato", "rifiutato", "non_raggiunto"]
+    declared_at: datetime
+
+
 class ConfRichiesta(BaseModel):
     model_config = ConfigDict(extra="forbid")
     selected_occurrence_ids: list[uuid.UUID] = Field(min_length=1, max_length=400)
     patient_verifications: list[ConfVerifica] = Field(max_length=400)
+    # solo per una proposta urgente: una per ogni voce di `urgent_impacts`
+    affected_visit_verifications: list[ConfVerificaRitardo] = Field(default_factory=list, max_length=20)
 
 
 class ConfVisita(BaseModel):
@@ -196,6 +216,8 @@ class ConfEsito(BaseModel):
     revision_no: int
     revalidated: bool
     visits: list[ConfVisita]
+    # la visita e entrata in un giro gia partito: la squadra va avvisata a voce
+    route_in_progress: bool = False
 
 
 class ConfViolazione(BaseModel):
@@ -272,7 +294,18 @@ _SNAPSHOT = text(
 )
 _VERIFICA_DB = text(
     "INSERT INTO appointment_change_verification (id, tenant_id, site_id, visit_id, channel, outcome, declared_at, "
-    "patient_contact_verified_by) VALUES (:id, :t, :s, :v, :ch, 'accettato', :dc, :by)"
+    "patient_contact_verified_by, urgent_impact_id) VALUES (:id, :t, :s, :v, :ch, 'accettato', :dc, :by, :imp)"
+)
+_ULTIME_VERIFICHE = text(
+    "SELECT visit_id, max(declared_at) FROM appointment_change_verification WHERE tenant_id = :t "
+    "AND visit_id = ANY(:ids) GROUP BY visit_id"
+).bindparams(bindparam("ids", type_=_IDS))
+# da quando qualcuno poteva dire al paziente QUESTO orario: la prima proposta che lo conteneva (una ricerca rifatta puo
+# ridare lo stesso). Al minuto: l'hub scrive l'ora della telefonata senza secondi
+_ORARIO_NOTO_DA = text(
+    "SELECT i.affected_visit_id, date_trunc('minute', min(j.created_at)) FROM urgent_impact i JOIN urgent_impact j "
+    "ON j.tenant_id = i.tenant_id AND j.affected_visit_id = i.affected_visit_id AND j.agreed_start = i.agreed_start "
+    "AND j.predicted_start = i.predicted_start WHERE i.tenant_id = :t AND i.proposal_id = :p GROUP BY 1"
 )
 _ACCORDO = text(
     "INSERT INTO visit_agreement_revision (id, tenant_id, site_id, visit_id, revision_no, agreed_start, duration_s, "
@@ -296,6 +329,12 @@ _VISITE_DI_REVISIONE = text(
     "AND r.visit_id = v.id WHERE v.tenant_id = :t AND v.site_id = :s AND r.schedule_revision_id = :rev "
     "AND EXISTS (SELECT 1 FROM proposal_change c WHERE c.tenant_id = v.tenant_id AND c.proposal_id = :p "
     "AND c.occurrence_id = v.occurrence_id) ORDER BY v.occurrence_id"
+)
+# solo un'urgenza entra in un giro gia partito
+_IN_GIRO_PARTITO = text(
+    "SELECT EXISTS (SELECT 1 FROM planning_proposal p JOIN proposal_change c ON c.tenant_id = p.tenant_id "
+    "AND c.proposal_id = p.id WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :p AND p.kind = 'urgente' "
+    "AND c.joined_block_id IS NOT NULL AND c.planned_departure <= :now)"
 )
 _NUMERO_REV = text(
     "SELECT revision_no FROM schedule_revision WHERE tenant_id = :t AND site_id = :s AND id = :i"
@@ -330,6 +369,11 @@ def impronta_corpo(
             for v in dati.patient_verifications
         ),
     }
+    if dati.affected_visit_verifications:
+        corpo["rit"] = sorted(
+            (str(v.visit_id), v.channel, v.outcome, v.declared_at.astimezone(UTC).isoformat())
+            for v in dati.affected_visit_verifications
+        )
     return hashlib.sha256(json.dumps(corpo, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -357,6 +401,31 @@ async def registra_cambi_mezzo(
         )
 
 
+C_RITARDI = "affected_visit_verifications"
+VERIFICA_PASSATO, VERIFICA_FUTURO = timedelta(hours=72), timedelta(minutes=5)
+
+
+@dataclass(frozen=True)
+class _Ritardo:
+    """Una visita ritardata dalla proposta, con la verifica che lo approva."""
+
+    impatto: uuid.UUID
+    visita: uuid.UUID
+    concordato: datetime
+    prima: datetime
+    previsto: datetime
+    verifica: ConfVerificaRitardo
+
+    @property
+    def minuti(self) -> int:
+        return math.ceil((self.previsto - self.concordato).total_seconds() / 60)
+
+
+def _codice_ora(istante: datetime) -> str:
+    """Un istante come codice dello storico (solo minuscole, cifre e `-:`)."""
+    return istante.astimezone(UTC).strftime("%Y-%m-%dt%H:%M:%Sz")
+
+
 class ServizioConferma:
     def __init__(self, base: pianificazione.ServizioPianificazione) -> None:
         self.base = base
@@ -379,7 +448,75 @@ class ServizioConferma:
         for o in sel:
             if per_occ[o].outcome != "accettato":
                 raise VerificaPazienteNegativa(sede)
+        ritardate = dati.affected_visit_verifications
+        if len({v.visit_id for v in ritardate}) != len(ritardate) or any(
+            v.declared_at.tzinfo is None for v in ritardate
+        ):
+            raise SelezioneNonValida(sede, C_RITARDI)
         return per_occ
+
+    @staticmethod
+    async def _impatti(
+        conn: AsyncConnection,
+        t: uuid.UUID,
+        s: uuid.UUID,
+        proposta: uuid.UUID,
+        dati: ConfRichiesta,
+        ora_db: datetime,
+    ) -> list[_Ritardo]:
+        """Le visite che la proposta ritarda, ognuna con la sua verifica accettata. Sotto i lock di ambito
+        dei loro giorni: nessun altro puo ritardarle nel frattempo."""
+        righe = (await conn.execute(pianificazione._IMPATTI, {"t": t, "s": s, "ids": [proposta]})).all()
+        verifiche = {v.visit_id: v for v in dati.affected_visit_verifications}
+        if verifiche.keys() - {r[1] for r in righe}:
+            raise SelezioneNonValida(s, C_RITARDI)
+        if not righe:
+            return []
+        ultime = dict(
+            (r[0], r[1])
+            for r in await conn.execute(_ULTIME_VERIFICHE, {"t": t, "ids": [r[1] for r in righe]})
+        )
+        noto_da = dict((r[0], r[1]) for r in await conn.execute(_ORARIO_NOTO_DA, {"t": t, "p": proposta}))
+        esito: list[_Ritardo] = []
+        for _, visita, concordato, prima, previsto, _, impatto in righe:
+            v = verifiche.get(visita)
+            if v is None:
+                raise VerificaPazienteMancante(s, C_RITARDI)
+            if v.outcome != "accettato":
+                raise VerificaPazienteNegativa(s, C_RITARDI)
+            # quella dell'accordo, di un ritardo precedente o di un'altra proposta non parla di questo orario
+            if (
+                not ora_db - VERIFICA_PASSATO <= v.declared_at <= ora_db + VERIFICA_FUTURO
+                or v.declared_at <= ultime[visita]
+                or v.declared_at < noto_da[visita]
+            ):
+                raise VerificaPazienteFuoriFinestra(s, C_RITARDI)
+            esito.append(_Ritardo(impatto, visita, concordato, prima, previsto, v))
+        return esito
+
+    @staticmethod
+    async def _approva_ritardi(
+        conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, by: uuid.UUID, ritardate: Sequence[_Ritardo]
+    ) -> None:
+        """La verifica di ogni visita ritardata e il suo evento nello storico. L'orario nuovo lo scrive il giro."""
+        for x in ritardate:
+            v = x.verifica
+            await conn.execute(
+                _VERIFICA_DB,
+                {"id": uuid.uuid4(), "t": t, "s": s, "v": x.visita, "ch": v.channel, "dc": v.declared_at, "by": by,
+                 "imp": x.impatto},
+            )  # fmt: skip
+            await storico.registra(
+                conn,
+                tenant_id=t,
+                site_id=s,
+                aggregate_type="visita",
+                aggregate_id=x.visita,
+                event_type="visita.ritardo_approvato",
+                actor_account_id=by,
+                before={"previsto": _codice_ora(x.prima)},
+                after={"previsto": _codice_ora(x.previsto), "ritardo_minuti": str(x.minuti)},
+            )
 
     async def _esito(
         self, conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, proposta: uuid.UUID, rev: uuid.UUID, rv: bool
@@ -392,6 +529,13 @@ class ServizioConferma:
             revision_no=int(numero),
             revalidated=rv,
             visits=[ConfVisita(occurrence_id=o, visit_id=v) for o, v in visite],
+            route_in_progress=bool(
+                (
+                    await conn.execute(
+                        _IN_GIRO_PARTITO, {"t": t, "s": s, "p": proposta, "now": self.orologio()}
+                    )
+                ).scalar_one()
+            ),
         )
 
     async def conferma(
@@ -480,9 +624,7 @@ class ServizioConferma:
                 await conn.execute(_ORA_DB)
             ).scalar_one()  # dopo la replica: un retry legittimo la riceve
             for v in verifiche.values():
-                if v.declared_at > ora_db + timedelta(minutes=5) or v.declared_at < ora_db - timedelta(
-                    hours=72
-                ):
+                if not ora_db - VERIFICA_PASSATO <= v.declared_at <= ora_db + VERIFICA_FUTURO:
                     raise VerificaPazienteFuoriFinestra(s)
             riga = (await conn.execute(_PROPOSTA, {"t": t, "s": s, "i": proposta})).one_or_none()
             if riga is None or (riga[4] == "manuale") != (
@@ -571,7 +713,10 @@ class ServizioConferma:
                 max(c.planned_return for c in pcambi.values()),
                 blocca=True,
             )
-            proposti = pianificazione.cambi_scelti(occ, [pcambi[o] for o in ordinati], risorse)
+            ritardate = await self._impatti(conn, t, s, proposta, dati, ora_db)
+            proposti = pianificazione.cambi_scelti(
+                occ, [pcambi[o] for o in ordinati], risorse, {x.visita: x.previsto for x in ritardate}
+            )
             violazioni = validatore.verifica(proposti, risorse, adesso)
             viaggi.esigi_completi()
             if violazioni:
@@ -595,6 +740,7 @@ class ServizioConferma:
             # visite del giro gia confermate: hanno un giro nuovo, la loro fattibilita si rivaluta (DEC-119)
             da_verificare = sorted({f.visita for x in proposti for f in x.vicine if f.visita is not None})
             await percorso.blocca_visite(conn, t, da_verificare)
+            await self._approva_ritardi(conn, t, s, by, ritardate)
             sospesi = await rivalutazione.sospesi_bloccati(
                 conn, t, {a.operator_id for c in pcambi.values() for a in c.assignments}
             )
@@ -612,7 +758,16 @@ class ServizioConferma:
                 v = verifiche[o]
                 await conn.execute(
                     _VERIFICA_DB,
-                    {"id": ver, "t": t, "s": s, "v": visita, "ch": v.channel, "dc": v.declared_at, "by": by},
+                    {
+                        "id": ver,
+                        "t": t,
+                        "s": s,
+                        "v": visita,
+                        "ch": v.channel,
+                        "dc": v.declared_at,
+                        "by": by,
+                        "imp": None,
+                    },
                 )
                 await conn.execute(
                     _ACCORDO,
@@ -720,6 +875,8 @@ class ServizioConferma:
                 revision_no=int(numero),
                 revalidated=revalidated,
                 visits=[ConfVisita(occurrence_id=o, visit_id=v) for o, v in sorted(visite)],
+                route_in_progress=riga[4] == "urgente"
+                and any(pianificazione.giro_partito(c, self.orologio()) for c in pcambi.values()),
             )
         return esito, False
 

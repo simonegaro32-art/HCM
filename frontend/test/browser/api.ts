@@ -304,6 +304,17 @@ export function simulaApi(page: Page, opz: Opzioni) {
         pian.corse.set(corsa, lista);
         return json(route, 200, { id: corsa, kind: c.request_id ? "serie" : "slot", request_id: rqId(), result_class: "FEASIBLE", diagnostic_codes: [], reference_at: ISO, proposals: lista.slice(0, 5), next_cursor: lista.length > 5 ? 5 : null, alternative_dates: c.include_alternative_dates ? pian.alternative : [], uncovered: [] });
       }
+      // Urgenza (W-URG-001): una proposta sul territorio che ritarda una visita gia confermata.
+      if (resto === "/urgent-searches" && metodo === "POST") {
+        const c = corpo as { occurrence_id: string };
+        const corsa = `e1000000-0000-4000-8000-00000000000${pian.corse.size + 1}`;
+        const p = Object.assign(mkProposta(corsa, 1, "slot", [{ occurrence_id: c.occurrence_id, proposed_start: "2026-12-21T08:45:00Z", proposed_end: "2026-12-21T09:15:00Z", duration_s: 1800, vehicle_id: "b1000000-0000-4000-8000-000000000001", planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T10:10:00Z", assignments: [{ occurrence_role_slot_id: "c1000000-0000-4000-8000-000000000001", operator_id: "a1000000-0000-4000-8000-000000000001", member_role: "conducente" }], other_stops: [{ visit_id: CONFLITTO.visit_id, start: "2026-12-21T09:15:00Z", end: "2026-12-21T09:45:00Z" }] }] as never), {
+          kind: "urgente", search_level: "territorio", route_in_progress: true, urgent_impacts: [{ visit_id: CONFLITTO.visit_id, agreed_start: "2026-12-21T09:15:00Z", previous_start: "2026-12-21T09:15:00Z", expected_start: "2026-12-21T09:23:00Z", delay_minutes: 8, max_delay_minutes: 30 }],
+        });
+        pian.corse.set(corsa, [p]);
+        const livelli = [{ level: "territorio", outcome: "trovati", complete: true, codes: {} }, { level: "sede", outcome: "esaurito", complete: true, codes: { veicolo_indisponibile: 4 } }, { level: "riorganizzazione", outcome: "non_disponibile", complete: false, codes: {} }];
+        return json(route, 200, { id: corsa, kind: "urgente", request_id: rqId(), result_class: "FEASIBLE", diagnostic_codes: [], reference_at: ISO, proposals: [p], next_cursor: null, alternative_dates: [], uncovered: [], levels: livelli });
+      }
       const ms = /^\/slot-searches\/([^/]+)$/.exec(resto);
       if (ms && metodo === "GET") {
         const lista = pian.corse.get(ms[1]!) ?? [];
@@ -321,7 +332,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
       if (prec) return json(route, 200, prec);
       if (r.headers()["if-match"] !== `"${prop.digest}"`) return problema(route, 412, "versione_diversa");
       if (c.patient_verifications.length !== c.selected_occurrence_ids.length) return problema(route, 422, "richiesta_non_valida");
-      const esito = { proposal_id: prop.id, schedule_revision_id: "f1000000-0000-4000-8000-000000000001", revision_no: 1, revalidated: false, visits: c.selected_occurrence_ids.map((o, i) => ({ occurrence_id: o, visit_id: `f2000000-0000-4000-8000-00000000000${i}` })) };
+      const esito = { proposal_id: prop.id, schedule_revision_id: "f1000000-0000-4000-8000-000000000001", revision_no: 1, revalidated: false, route_in_progress: (prop as { kind?: string }).kind === "urgente", visits: c.selected_occurrence_ids.map((o, i) => ({ occurrence_id: o, visit_id: `f2000000-0000-4000-8000-00000000000${i}` })) };
       for (const o of c.selected_occurrence_ids) pian.confermate.add(o);
       pian.ricevute.set(k, esito);
       return json(route, 200, esito);

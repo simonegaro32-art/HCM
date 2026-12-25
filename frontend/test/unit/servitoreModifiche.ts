@@ -23,6 +23,8 @@ export interface OpzioniModifiche {
   attrezzature?: string[];
   /** Altre visite dello stesso giro toccate dalla modifica. */
   coinvolte?: string[];
+  /** Ora prevista dopo la modifica, se c'e un ritardo gia approvato. */
+  prevista?: string;
   /** Giro proposto: le altre visite gia confermate. */
   altreTappe?: Cambio["other_stops"];
   alternative?: Anteprima["alternatives"];
@@ -67,7 +69,7 @@ export function creaServitoreModifiche(opz: OpzioniModifiche = {}) {
       const a: Anteprima = {
         id: ok ? `d2000000-0000-4000-8000-${String(n).padStart(12, "0")}` : null, digest: ok ? String(n).padStart(64, "0") : null, expires_at: ok ? "2026-12-14T09:15:00Z" : null,
         visit_id: c.visit_id ?? null, occurrence_id: OCC, request_id: "e0000000-0000-4000-8000-000000000002", window_start: "2026-12-21T07:00:00Z", window_end: "2026-12-21T11:00:00Z",
-        feasible: violazioni.length === 0, violations: violazioni, current: prima, proposed: dopo, address_changed: opz.domicilioCambiato ?? false, changed_fields: campi,
+        feasible: violazioni.length === 0, violations: violazioni, current: prima, proposed: dopo, expected_start: opz.prevista ?? null, address_changed: opz.domicilioCambiato ?? false, changed_fields: campi,
         patient_verification_required: !visita || campi.some((x) => ["start", "duration", "address"].includes(x)), missing_equipment: opz.attrezzature ?? [],
         vehicle_changes: opz.cambioMezzo && dopo.vehicle_id === VEB ? [{ operator_id: OPA, other_vehicle_id: VEA, other_departure: "2026-12-21T10:00:00Z", other_return: "2026-12-21T11:00:00Z" }, ...(opz.doppioCambio ? [{ operator_id: OPA, other_vehicle_id: VEA, other_departure: "2026-12-21T06:00:00Z", other_return: "2026-12-21T07:00:00Z" }] : [])] : [],
         alternatives: violazioni.length ? (opz.alternative ?? []) : [], compatible_vehicle_ids: [VEA, VEB], compatible_operators: [{ occurrence_role_slot_id: POSTO, operator_ids: [OPA, OPB] }], driver_ids: [OPA, OPB], affected_visit_ids: opz.coinvolte ?? [], as_of: "2026-12-14T09:00:00Z",

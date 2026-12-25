@@ -25,7 +25,7 @@ const ADESSO = Date.parse("2026-12-14T09:00:00Z");
 const cambio = (o: string, inizio: string) => ({ occurrence_id: o, proposed_start: inizio, proposed_end: inizio.replace("T08", "T09"), duration_s: 1800, vehicle_id: "b1000000-0000-4000-8000-000000000001", planned_departure: inizio, planned_return: inizio, assignments: [] });
 
 async function apri(opz: OpzioniRichieste = {}) {
-  const s = creaServitoreRichieste(opz);
+  const s = creaServitoreRichieste({ priorita: "ordinaria", ...opz });
   const contesto: ContestoSede = { tenantId: TENANT, accountId: "22222222-2222-4222-8222-222222222222", sede: sedeA, leggiBozza: () => "", scriviBozza: () => undefined, sessioneScaduta: vi.fn(), sedeNonValida: vi.fn() };
   render(<ProviderSede value={contesto}><Richieste client={creaClient("http://api.prova", s.fetchFinto)} suNegato={vi.fn()} /></ProviderSede>);
   const riga = (await screen.findAllByText("Marco Verdi"))[0]!.closest("tr") as HTMLElement;
@@ -118,6 +118,8 @@ describe("api", () => {
     const altri = await altriSlot(client, TENANT, sedeA.id, r.dati.id, r.dati.next_cursor!);
     expect(altri.tipo === "ok" && altri.dati.proposals.length).toBe(2);
     expect(s.chiamate.at(-1)!.query).toBe("?cursor=5&limit=5");
+    await altriSlot(client, TENANT, sedeA.id, r.dati.id, r.dati.next_cursor!, 3); // per un'urgenza
+    expect(s.chiamate.at(-1)!.query).toBe("?cursor=5&limit=3");
     const p = r.dati.proposals[0]!;
     const c = await confermaProposta(client, TENANT, sedeA.id, p.id, p.digest, { selected_occurrence_ids: [O1], patient_verifications: [{ occurrence_id: O1, channel: "telefono", outcome: "accettato", declared_at: "2026-12-14T09:50:00Z" }] }, "11111111-1111-4111-8111-111111111111");
     expect(c.tipo).toBe("ok");

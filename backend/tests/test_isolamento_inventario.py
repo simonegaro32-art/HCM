@@ -96,6 +96,7 @@ ATTESE = {
     "proposal_change_assignment",
     "proposal_scope",
     "proposal_acceptance",
+    "urgent_impact",  # W-URG-002 (0056)
     "visit_feasibility_current",  # W-VIS-001 (0049)
     "operational_conflict",
     "occurrence_review_outcome",

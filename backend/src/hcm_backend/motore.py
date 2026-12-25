@@ -8,7 +8,8 @@ Ordine di preferenza, mai compensabile (MAT-014): urgenti servite, visite servit
 completa l'orario piu presto. I vincoli duri non sono un costo: una soluzione che ne viola uno non esiste.
 
 Il metodo lo sceglie il motore e chi lo usa non lo vede (REQ-OPT-004):
-- una occorrenza: `enumerazione` di tutti gli orari (`slot.cerca`), con le alternative in ordine di costo;
+- una occorrenza: `enumerazione` di tutti gli orari (`slot.cerca`), con le alternative in ordine di costo; se e un'urgenza,
+  per livelli dal territorio alla sede (`urgenze.cerca`);
 - piu occorrenze: si dividono in gruppi che non dovrebbero darsi fastidio (giorni e turni diversi). Per ogni gruppo una soluzione
   rapida, una visita per volta al costo minore (`costruzione`). Se tutte le uscite possibili si possono elencare
   (`uscite.forme`) decide il solver (`cp_sat`), che ne dimostra l'ottimo; altrimenti si migliora la soluzione rapida
@@ -35,7 +36,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
-from hcm_backend import giri, osservabilita, slot, solutore, validatore, viaggi
+from hcm_backend import giri, osservabilita, slot, solutore, urgenze, validatore, viaggi
 from hcm_backend.uscite import (
     Elenco,
     Uscita,
@@ -86,8 +87,12 @@ class Problema:
     risorse: slot.Risorse
     adesso: datetime
     insieme: bool = False
+    # con `insieme` falso: ricerca per livelli dal territorio alla sede, con i ritardi ammessi (`urgenze.py`)
+    urgenza: bool = False
 
     def __post_init__(self) -> None:
+        if self.urgenza and self.insieme:
+            raise ValueError("un'urgenza si cerca da sola")
         if len({o.id for o in self.occorrenze}) != len(self.occorrenze):
             raise ValueError("occorrenze duplicate")
         if not self.insieme and len(self.occorrenze) != 1:
@@ -134,6 +139,7 @@ class Soluzione:
     codici: Mapping[str, int] = field(default_factory=dict)
     esaminati: int = 0
     metodi: tuple[Metodo, ...] = ()
+    livelli: tuple[urgenze.LivelloCercato, ...] = ()  # solo per un'urgenza
 
     @property
     def algoritmo(self) -> str:
@@ -171,7 +177,9 @@ def _segnala(codici: set[str], metodo: Metodo) -> None:
 
 def _una(p: Problema, orologio: Orologio, tetto_s: float) -> Soluzione:
     occ = {o.id: o for o in p.occorrenze}
-    e = slot.cerca(p.occorrenze[0], p.risorse, p.adesso, orologio, tetto_s * (1 - QUOTA_CONTROLLO))
+    cerca = urgenze.cerca if p.urgenza else slot.cerca
+    e = cerca(p.occorrenze[0], p.risorse, p.adesso, orologio, tetto_s * (1 - QUOTA_CONTROLLO))
+    livelli = e.livelli if isinstance(e, urgenze.EsitoUrgente) else ()
     piani = []
     for s in e.slot:
         if v := _violazioni([s], occ, p):
@@ -179,7 +187,7 @@ def _una(p: Problema, orologio: Orologio, tetto_s: float) -> Soluzione:
         else:
             piani.append(Piano((s,), metriche([s], occ)))
     classe: ClasseEsito = "ERROR" if e.slot and not piani else e.classe
-    return Soluzione(classe, tuple(piani), (), e.scarti, e.esaminati, ("enumerazione",))
+    return Soluzione(classe, tuple(piani), (), e.scarti, e.esaminati, ("enumerazione",), livelli)
 
 
 @dataclass(frozen=True)

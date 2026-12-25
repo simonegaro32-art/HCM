@@ -14,8 +14,8 @@ sovrappongono, un giro in cui una tratta non arriva in orario o che nel frattemp
 stesso giro che non lo raccontano uguale) produce una violazione per occorrenza con un CODICE fisso; la conferma rifiuta tutto se ce n'e una.
 
 Codici: quelli di D14 (`fattibilita.CODICI`), `guida_mancante`, `dati_non_disponibili` (DEC-98 p.9) e, provvisori come
-gli altri, `fuori_finestra` (istante fuori dalla griglia, dalla finestra o nel passato) e `blocco_incoerente` (partenza
-o rientro diversi dal ricalcolo); piu i codici di visita congiunta di DEC-84. Solo UUID e codici: nessun dato personale.
+gli altri, `fuori_finestra` (istante fuori dalla griglia, dalla finestra o nel passato), `blocco_incoerente` (partenza
+o rientro diversi dal ricalcolo) e `ritardo_oltre_soglia` (un'urgenza ritarda troppo le altre visite, DEC-129); piu i codici di visita congiunta di DEC-84. Solo UUID e codici: nessun dato personale.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from hcm_backend import giri, viaggi
+from hcm_backend import giri, ritardi, viaggi
 from hcm_backend.assegnazione_veicoli import Uso, libero
 from hcm_backend.equipaggi import (
     Blocco,
@@ -66,14 +66,16 @@ class CambioProposto:
     # le altre visite NUOVE della stessa proposta nello stesso giro (DEC-128): hanno un cambio proprio, che deve dire lo
     # stesso giro
     compagne: tuple[giri.Fermata, ...] = ()
+    # ritardo gia approvato di QUESTA visita, se e confermata (DEC-129): `inizio` resta l'orario concordato
+    ritardo_s: int = 0
     # il giro proposto non si puo piu fare com'era perche mancano visite non scelte (`pianificazione.cambi_scelti`)
     giro_da_rifare: bool = False
 
     @property
     def fermata(self) -> giri.Fermata:
-        return giri.Fermata(
-            self.occorrenza.id, self.inizio, self.occorrenza.durata_s, self.occorrenza.domicilio
-        )
+        o = self.occorrenza
+        previsto = self.inizio + timedelta(seconds=self.ritardo_s)
+        return giri.Fermata(o.id, previsto, o.durata_s, o.domicilio, ritardo_s=self.ritardo_s)
 
     @classmethod
     def da_slot(cls, occorrenza: Occorrenza, s: Slot) -> CambioProposto:
@@ -108,21 +110,55 @@ def blocco(occ: Occorrenza, inizio: datetime, sede: SedeDati) -> tuple[datetime,
     return p.partenza, p.rientro
 
 
-def _basi_valide(c: CambioProposto, r: Risorse, adesso: datetime) -> bool:
-    """I giri da sostituire esistono ancora, non sono partiti, hanno lo stesso mezzo e la stessa squadra e contengono
-    esattamente le visite `vicine`: un giro cambiato nel frattempo ha un altro identificativo."""
-    basi = [g for g in r.giri if g.id in c.blocchi]
+def _basi_valide(c: CambioProposto, basi: Sequence[giri.GiroAttivo]) -> bool:
+    """I giri da sostituire esistono ancora, hanno lo stesso mezzo e la stessa squadra e contengono esattamente le visite
+    `vicine`: un giro cambiato nel frattempo ha un altro identificativo. Gli orari previsti li controlla `_ritardi`."""
+    ora = sorted((f for g in basi for f in g.fermate), key=lambda f: f.occorrenza)
+    dette = sorted(c.vicine, key=lambda f: f.occorrenza)
     return (
         len(basi) == len(set(c.blocchi)) == len(c.blocchi)
         and all(
-            g.partenza > adesso
-            and g.veicolo == c.veicolo
+            g.veicolo == c.veicolo
             and g.conducente == c.conducente
             and g.equipaggio == {o for _, o in c.assegnati}
             for g in basi
         )
-        and giri.ordina(f for g in basi for f in g.fermate) == giri.ordina(c.vicine)
+        and len(ora) == len(dette)
+        and all(ritardi.stessa_visita(a, b) for a, b in zip(ora, dette, strict=True))
     )
+
+
+def _ritardi(c: CambioProposto, basi: Sequence[giri.GiroAttivo], sede: SedeDati) -> str | None:
+    """Le visite dei giri `basi` restano all'orario previsto, oppure (solo per un'urgenza) quelle DOPO di lei cominciano
+    piu tardi, di quanto serve e non oltre la soglia. Il ritardo si ricalcola da capo."""
+    ora = giri.ordina(f for g in basi for f in g.fermate)
+    dette = giri.ordina(c.vicine)
+    if ora == dette:
+        return None
+    if not c.occorrenza.urgente or c.compagne:
+        return "blocco_incoerente"
+    nuova = c.fermata
+    posto = {f.occorrenza for f in dette if f.inizio < nuova.inizio}
+    prima = [f for f in ora if f.occorrenza in posto]
+    attese = ritardi.inserisci(nuova, prima, [f for f in ora if f.occorrenza not in posto], sede)
+    if attese is None or attese != (
+        *(f for f in dette if f.occorrenza in posto),
+        nuova,
+        *(f for f in dette if f.occorrenza not in posto),
+    ):
+        return "blocco_incoerente"
+    return None if ritardi.ammessi(attese, sede.ritardo_massimo_min) else ritardi.CODICE
+
+
+def _gia_partito(
+    c: CambioProposto, basi: Sequence[giri.GiroAttivo], partenza: datetime, adesso: datetime
+) -> bool:
+    """Un'urgenza si aggiunge a un giro gia partito solo se la squadra e ancora alla visita precedente e la partenza,
+    che e passata, resta quella."""
+    if not c.occorrenza.urgente or not basi:
+        return False
+    prima = [f for f in giri.ordina(c.vicine) if f.inizio < c.inizio]
+    return partenza == min(g.partenza for g in basi) and ritardi.raggiungibile(prima, adesso)
 
 
 def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]:
@@ -131,20 +167,23 @@ def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]
         occ.inizio_finestra, occ.fine_finestra, occ.durata_s, occ.modalita, sede.fuso
     ):
         return ["fuori_finestra"]
-    fine = c.inizio + timedelta(seconds=occ.durata_s)
     try:
         p = percorso(c, sede)
     except viaggi.DatiNonDisponibili:
         return ["dati_non_disponibili"]
     visita, partenza, rientro = visita_del_percorso(p), p.partenza, p.rientro
     codici: list[str] = []
-    if partenza < adesso:  # la stessa regola di `slot.cerca`: il mezzo dovrebbe essere gia partito
-        codici.append("fuori_finestra")
+    basi = [g for g in r.giri if g.id in c.blocchi]
+    partite = any(g.partenza <= adesso for g in basi)
+    # la stessa regola di `slot.cerca` e `urgenze.cerca`: il mezzo dovrebbe essere gia partito
+    if (partenza < adesso or partite) and not (partite and _gia_partito(c, basi, partenza, adesso)):
+        codici.append("blocco_incoerente" if partite else "fuori_finestra")
     if (c.partenza, c.rientro) != (partenza, rientro) or not p.in_orario or c.giro_da_rifare:
         codici.append("blocco_incoerente")
     if c.blocchi:
-        if not _basi_valide(c, r, adesso):
-            codici.append("blocco_incoerente")
+        ritardo = _ritardi(c, basi, sede) if _basi_valide(c, basi) else "blocco_incoerente"
+        if ritardo is not None:
+            codici.append(ritardo)
         r = senza_giri(r, c.blocchi)
     per_id: dict[uuid.UUID, OperatoreDati] = {o.id: o for o in r.operatori}
     scelti = [o for _, o in c.assegnati]
@@ -179,7 +218,11 @@ def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]
     if len(scelti) >= 2:
         blocco = Blocco(occ.id, sede.id, c.veicolo, frozenset(scelti), partenza, rientro, sede.id, sede.id)
         congiunta = VisitaCongiunta(
-            occ.id, c.inizio, fine, frozenset(scelti), tuple(Presenza(o, occ.id, c.inizio) for o in scelti)
+            occ.id,
+            c.fermata.inizio,
+            c.fermata.fine,
+            frozenset(scelti),
+            tuple(Presenza(o, occ.id, c.fermata.inizio) for o in scelti),
         )
         codici.extend(verifica_visita_congiunta(congiunta, [blocco]).codici)
     return list(dict.fromkeys(codici))

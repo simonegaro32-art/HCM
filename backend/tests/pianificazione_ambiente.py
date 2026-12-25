@@ -40,9 +40,10 @@ TABELLE_IN_ORDINE = (
     "route_block",
     "visit_schedule_revision",
     "occurrence_cancellation",
-    "visit",
     "visit_agreement_revision",
     "appointment_change_verification",
+    "urgent_impact",  # 0056: cita la visita
+    "visit",
     "visit_address_snapshot",
     "schedule_revision",
     "proposal_scope",

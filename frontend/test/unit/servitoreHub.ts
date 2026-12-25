@@ -16,7 +16,7 @@ const problema = (stato: number, code: string) => json(stato, { type: "about:bla
 export const visita = (over: Partial<Visita> = {}): Visita => ({
   id: VIS, occurrence_id: "f0000000-0000-4000-8000-000000000001", request_id: RIC, patient_id: PAZ, patient_name: "Rosa Bianchi", service_name: "Medicazione", priority: "ordinaria",
   agreed_start: "2026-12-21T08:00:00Z", duration_s: 1800, confirmation_state: "confermata", feasibility_state: "fattibile", feasibility_reasons: [], open_conflicts: 0, address_changed: false,
-  assignment_execution_state: "non_applicabile", execution_state: "non_applicabile", delivery_state: "non_applicabile", operator_ids: [OPA], operators: [{ id: OPA, name: "Anna Neri" }], vehicle: { id: VEA, code: "MEZZO-1" }, version: 1, ...over,
+  assignment_execution_state: "non_applicabile", execution_state: "non_applicabile", delivery_state: "non_applicabile", operator_ids: [OPA], operators: [{ id: OPA, name: "Anna Neri" }], vehicle: { id: VEA, code: "MEZZO-1" }, version: 1, expected_start: over.agreed_start ?? "2026-12-21T08:00:00Z", ...over,
 });
 export const evento = (over: Partial<S["EventoStoricoPubblico"]> = {}): S["EventoStoricoPubblico"] => ({
   id: "d1000000-0000-4000-8000-000000000001", site_id: "aaaaaaaa-0000-4000-8000-00000000000a", aggregate_type: "visita", aggregate_id: VIS, event_type: "visita.modificata", occurred_at: "2026-12-14T09:00:00Z",

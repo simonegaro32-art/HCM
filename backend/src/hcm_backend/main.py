@@ -2601,6 +2601,24 @@ def create_app(
             sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
         )
 
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/urgent-searches",
+        response_model=pianificazione.PianRicerca,
+        tags=["pianificazione"],
+        operation_id="pianificazione_ricerca_urgente",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def pianificazione_ricerca_urgente(
+        dati: pianificazione.RicercaUrgenteIn, sede: sedi.SedeAttiva = guardia_sede
+    ) -> pianificazione.PianRicerca:
+        """Ricerca SINCRONA per un'occorrenza di una richiesta urgente: prima le squadre sul territorio,
+        anche con un ritardo ammesso delle visite successive, poi la sede. Tre proposte per volta; le altre
+        con `GET slot-searches/{id}`. Nessuna visita si sposta senza conferma. Se la richiesta non e urgente:
+        409 `richiesta_non_urgente`."""
+        return await pianificazione_o_503().cerca(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches/{search_id}",
         response_model=pianificazione.PianRicerca,

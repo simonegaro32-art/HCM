@@ -1,6 +1,6 @@
 // Testi della pianificazione: italiano semplice, senza codici tecnici. Gli errori dicono cosa e successo e cosa fare.
 import type { Problema } from "../operatori/api";
-import type { Canale, ClasseRisultato, EsitoVerifica } from "./pianApi";
+import type { Canale, ClasseRisultato, EsitoVerifica, LivelloCercato } from "./pianApi";
 
 export const CANALI: { valore: Canale; testo: string }[] = [
   { valore: "telefono", testo: "Telefono" },
@@ -22,8 +22,11 @@ const SCARTO: Record<string, string> = {
   veicolo_indisponibile: "nessun veicolo libero",
   sovrapposizione: "gli operatori hanno già un altro impegno",
   cambio_mezzo: "un operatore dovrebbe cambiare veicolo nel turno",
+  cambio_non_approvato: "un operatore dovrebbe cambiare veicolo nel turno e serve la tua approvazione",
   guida_mancante: "nessun operatore abilitato alla guida",
   dati_non_disponibili: "tempi di viaggio non disponibili",
+  ritardo_oltre_soglia: "una visita già confermata ritarderebbe più del massimo consentito",
+  blocco_incoerente: "la squadra è già partita e da allora sono cambiati i tempi di strada o di preparazione",
   fuori_finestra: "il veicolo sarebbe già dovuto partire o l'orario è fuori dalla finestra richiesta",
 };
 export const testoScarto = (codice: string) => SCARTO[codice] ?? "motivo non previsto";
@@ -42,6 +45,27 @@ export const NOTA_CAMBIO_MEZZO = "Un orario ci sarebbe, ma solo se un operatore 
 export const NOTA_SERIE_NESSUNA = "Nessuna visita della serie si può proporre in automatico. Qui sotto trovi il motivo per ogni occorrenza.";
 export const NOTA_IMPOSSIBILE = "Nessun orario possibile nella finestra, nemmeno da sola: con i turni, i veicoli e le qualifiche di adesso questa visita non si può fare in quel giorno.";
 export const NOTA_ERRORE = "Il calcolo non è riuscito per un problema del sistema. Non vuol dire che non ci siano orari: cerca di nuovo. Se succede ancora, avvisa chi gestisce il sistema.";
+
+export const NOTA_URGENTE_ESAURITA = "Nessun orario possibile nella finestra, nemmeno ritardando le visite già confermate fino al massimo consentito. La richiesta resta in attesa e il sistema la riesamina da solo.";
+
+const LIVELLO: Record<LivelloCercato["level"], string> = {
+  territorio: "Squadre che hanno già un giro quel giorno",
+  sede: "Partenza apposta dalla sede",
+  riorganizzazione: "Spostare altre visite",
+};
+/** Dove si e cercato per un'urgenza e com'e finita, in una frase. */
+export function testoLivello(l: LivelloCercato): string {
+  const motivi = motiviScarto(l.codes);
+  const perche = motivi.length ? `. Orari scartati: ${motivi.join("; ")}` : "";
+  const tempo = l.complete ? "" : ", ma il tempo è finito prima di guardarli tutti";
+  if (l.outcome === "non_disponibile") return `${LIVELLO[l.level]}: il sistema non lo fa ancora. Se serve, sposta tu una visita e cerca di nuovo.`;
+  if (l.outcome === "trovati") return `${LIVELLO[l.level]}: trovati degli orari${tempo}.`;
+  if (l.outcome === "dati_mancanti") return `${LIVELLO[l.level]}: non è stato possibile calcolare il viaggio.`;
+  if (l.outcome === "parziale") return `${LIVELLO[l.level]}: nessun orario trovato${tempo}. Cerca di nuovo.`;
+  return `${LIVELLO[l.level]}: nessun orario possibile${perche}.`;
+}
+export const DA_DOVE: Record<"territorio" | "sede", string> = { territorio: "Una squadra che ha già un giro quel giorno", sede: "Una squadra che parte apposta dalla sede" };
+export const GIRO_PARTITO = "Questa squadra è già in giro: dopo la conferma avvisala tu, il sistema non la chiama.";
 
 /** Spiegazione dell'esito di una ricerca; vuota se ci sono slot e l'esito e pieno. `insieme`: occorrenza rimasta fuori
  * da una proposta per la serie, dove a togliere gli orari sono le altre visite. */
@@ -72,9 +96,9 @@ const VIOLAZIONE: Record<string, string> = { ...Object.fromEntries(Object.entrie
 export const testoViolazione = (codice: string) => VIOLAZIONE[codice] ?? "non è più possibile con lo stato attuale del calendario";
 
 const PER_422: Record<string, string> = {
-  verifica_paziente_mancante: "Manca la verifica col paziente per almeno una occorrenza spuntata.",
-  verifica_paziente_negativa: "Il paziente non ha accettato una delle occorrenze spuntate: toglila dalla selezione.",
-  verifica_paziente_fuori_finestra: "L'ora di una verifica è fuori dalla finestra ammessa: al massimo 72 ore fa e non nel futuro.",
+  verifica_paziente_mancante: "Manca la verifica col paziente per almeno una visita, nuova o ritardata.",
+  verifica_paziente_negativa: "Un paziente non ha accettato: togli la sua occorrenza dalla selezione o, se è una visita ritardata, scegli un'altra proposta.",
+  verifica_paziente_fuori_finestra: "L'ora di una verifica è fuori dalla finestra ammessa: al massimo 72 ore fa e non nel futuro. Per una visita ritardata il paziente va sentito dopo aver visto la proposta con il nuovo orario.",
   selezione_non_valida: "La selezione non corrisponde alla proposta: aggiorna la proposta e riprova.",
 };
 
@@ -91,6 +115,7 @@ export function testoErrorePian(p: Problema, azione: string): string {
     if (p.code === "occorrenza_gia_confermata") return "Errore: una occorrenza è già stata confermata con un'altra proposta. Nessuna visita è stata creata: aggiorna la richiesta.";
     if (p.code === "occorrenza_non_pianificabile") return "Errore: una occorrenza non è più da pianificare. Nessuna visita è stata creata: aggiorna la richiesta.";
     if (p.code === "cambio_mezzo_da_approvare") return "Errore: con questa proposta un operatore cambierebbe veicolo durante il turno e serve la tua approvazione. Nessuna visita è stata creata: chiudi l'anteprima, cerca gli slot di quella sola data e usa «Cambia a mano»: lì puoi scegliere un altro veicolo o approvare il cambio.";
+    if (p.code === "richiesta_non_urgente") return "Errore: questa richiesta non è più urgente. Aggiorna la richiesta e cerca di nuovo.";
     if (p.code === "conflitto_concorrente") return "Errore: un'altra conferma sta usando le stesse risorse. Nessuna visita è stata creata: riprova tra poco.";
     if (p.code === "chiave_riutilizzata") return "Errore: questo invio non coincide con uno precedente già registrato. Usa «Aggiorna proposta» e riprova.";
     return "Errore: lo stato è cambiato nel frattempo. Nessuna visita è stata creata: usa «Aggiorna proposta».";

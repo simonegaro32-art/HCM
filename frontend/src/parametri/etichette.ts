@@ -51,6 +51,10 @@ export const ETICHETTE: Readonly<Record<string, Etichetta>> = {
     etichetta: "Intervallo di riesame delle richieste in sospeso",
     spiegazione: "Ogni quanti minuti si riesaminano le richieste ancora in sospeso, oltre al riesame automatico dopo ogni evento e a quello manuale.",
   },
+  urgent_max_delay_minutes: {
+    etichetta: "Ritardo massimo per un'urgenza",
+    spiegazione: "Di quanti minuti, al massimo, un'urgenza può far cominciare più tardi una visita già confermata. Ogni ritardo va prima concordato con il paziente.",
+  },
 };
 
 export interface Descrizione extends Etichetta {

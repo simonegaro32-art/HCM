@@ -1,7 +1,7 @@
 // Modello dell'anteprima e conferma (UI-REQ-07): bozza della verifica col paziente per occorrenza, controlli locali
 // (solo comodita: il server e autoritativo e rifiuta comunque) e corpo di `POST proposals/{id}/confirm`.
 import { daOraLocale } from "../trasferimenti/ora";
-import type { Cambio, Canale, CorpoConferma, EsitoVerifica, Verifica } from "./pianApi";
+import type { Cambio, Canale, CorpoConferma, EsitoVerifica, Impatto, Verifica, VerificaRitardo } from "./pianApi";
 
 export const FINESTRA_PASSATO_MS = 72 * 3600 * 1000;
 export const FINESTRA_FUTURO_MS = 5 * 60 * 1000;
@@ -11,11 +11,14 @@ export const verificaVuota = (): BozzaVerifica => ({ canale: "", esito: "", quan
 export type Bozze = Record<string, BozzaVerifica>;
 export type ErrorePerOccorrenza = Record<string, string>;
 
+const NON_ACCETTATA = "Il paziente non ha accettato questa data: togli la spunta, la visita non si può confermare.";
+const RITARDO_NON_ACCETTATO = "Senza il sì di questo paziente la proposta non si può confermare: chiudi l'anteprima e scegline un'altra.";
+
 /** Controllo di una verifica: il testo dell'errore, o `undefined` se va bene. */
-export function erroreVerifica(v: BozzaVerifica | undefined, fuso: string, adesso: number): string | undefined {
+export function erroreVerifica(v: BozzaVerifica | undefined, fuso: string, adesso: number, negata = NON_ACCETTATA): string | undefined {
   if (!v || !v.canale) return "Scegli il canale della verifica col paziente.";
   if (!v.esito) return "Scegli l'esito della verifica col paziente.";
-  if (v.esito !== "accettato") return "Il paziente non ha accettato questa data: togli la spunta, la visita non si può confermare.";
+  if (v.esito !== "accettato") return negata;
   const o = daOraLocale(v.quando, fuso);
   if (o.tipo !== "ok") return o.motivo === "inesistente" ? "Questa ora non esiste nel giorno scelto (cambio dell'ora legale)." : "Scrivi data e ora in cui hai sentito il paziente.";
   if (o.istante > adesso + FINESTRA_FUTURO_MS) return "L'ora della verifica è nel futuro: scrivi quando hai sentito il paziente.";
@@ -25,8 +28,9 @@ export function erroreVerifica(v: BozzaVerifica | undefined, fuso: string, adess
 
 export type CorpoPronto = { ok: true; corpo: CorpoConferma } | { ok: false; errori: ErrorePerOccorrenza; generale?: string };
 
-/** Corpo della conferma per le occorrenze spuntate: una verifica per ciascuna, in ordine stabile (la stessa selezione da lo stesso corpo). */
-export function costruisciConferma(cambi: Cambio[], selezione: ReadonlySet<string>, bozze: Bozze, fuso: string, adesso: number): CorpoPronto {
+/** Corpo della conferma per le occorrenze spuntate: una verifica per ciascuna e una per ogni visita ritardata (bozza ed
+ * errore stanno sotto l'id della visita), in ordine stabile (la stessa selezione da lo stesso corpo). */
+export function costruisciConferma(cambi: Cambio[], selezione: ReadonlySet<string>, bozze: Bozze, fuso: string, adesso: number, impatti: Impatto[] = []): CorpoPronto {
   const scelte = cambi.filter((c) => selezione.has(c.occurrence_id)).sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : a.proposed_start > b.proposed_start ? 1 : a.occurrence_id < b.occurrence_id ? -1 : 1));
   if (scelte.length === 0) return { ok: false, errori: {}, generale: "Spunta almeno una occorrenza da confermare." };
   const errori: ErrorePerOccorrenza = {};
@@ -38,8 +42,16 @@ export function costruisciConferma(cambi: Cambio[], selezione: ReadonlySet<strin
     const o = daOraLocale(b.quando, fuso);
     if (o.tipo === "ok" && b.canale && b.esito) verifiche.push({ occurrence_id: c.occurrence_id, channel: b.canale, outcome: b.esito, declared_at: o.iso });
   }
+  const ritardi: VerificaRitardo[] = [];
+  for (const i of impatti) {
+    const b = bozze[i.visit_id];
+    const e = erroreVerifica(b, fuso, adesso, RITARDO_NON_ACCETTATO);
+    if (e || !b) { errori[i.visit_id] = e ?? "Manca la verifica col paziente."; continue; }
+    const o = daOraLocale(b.quando, fuso);
+    if (o.tipo === "ok" && b.canale && b.esito) ritardi.push({ visit_id: i.visit_id, channel: b.canale, outcome: b.esito, declared_at: o.iso });
+  }
   if (Object.keys(errori).length) return { ok: false, errori };
-  return { ok: true, corpo: { selected_occurrence_ids: scelte.map((c) => c.occurrence_id), patient_verifications: verifiche } };
+  return { ok: true, corpo: { selected_occurrence_ids: scelte.map((c) => c.occurrence_id), patient_verifications: verifiche, ...(ritardi.length ? { affected_visit_verifications: ritardi } : {}) } };
 }
 
 /** Dopo «Aggiorna proposta»: la selezione resta solo per le occorrenze ancora presenti nella proposta nuova. */
@@ -53,6 +65,15 @@ export const dataSede = (iso: string, fuso: string) => FMT_DATA(fuso).format(new
 export const oraSede = (iso: string, fuso: string) => FMT_ORA(fuso).format(new Date(iso));
 /** «GG/MM/AAAA, HH:MM–HH:MM» dell'intervallo di un cambio. */
 export const intervallo = (c: Pick<Cambio, "proposed_start" | "proposed_end">, fuso: string) => `${dataSede(c.proposed_start, fuso)}, ${oraSede(c.proposed_start, fuso)}–${oraSede(c.proposed_end, fuso)}`;
+const minuti = (n: number) => `${n} ${n === 1 ? "minuto" : "minuti"}`;
+/** Che cosa cambia per una visita ritardata da un'urgenza: sempre rispetto all'orario concordato. */
+export const testoImpatto = (i: Pick<Impatto, "agreed_start" | "expected_start" | "delay_minutes">, fuso: string) =>
+  `La visita già confermata delle ${oraSede(i.agreed_start, fuso)} comincerebbe alle ${oraSede(i.expected_start, fuso)}, ${minuti(i.delay_minutes)} dopo l'orario concordato`;
+/** Il ritardo approvato di una visita confermata; `undefined` se comincia all'orario concordato. */
+export function ritardoPrevisto(v: { agreed_start: string; expected_start: string }, fuso: string): { ora: string; minuti: string } | undefined {
+  const ms = Date.parse(v.expected_start) - Date.parse(v.agreed_start);
+  return ms > 0 ? { ora: oraSede(v.expected_start, fuso), minuti: minuti(Math.ceil(ms / 60_000)) } : undefined;
+}
 export const minutiDurata = (c: Pick<Cambio, "duration_s">) => Math.round(c.duration_s / 60);
 /** Le visite gia confermate dello stesso giro, in parole; `undefined` se la visita ha un'uscita tutta sua. */
 export function stessoGiro(c: Pick<Cambio, "other_stops">, fuso: string): string | undefined {

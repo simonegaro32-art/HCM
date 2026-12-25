@@ -307,14 +307,14 @@ export default function Dettaglio({ ctx, id, esordio, suTorna, suTrasferita }: {
 
       {r.state !== "bozza" && (
         <>
-          <Pianifica key={`${variazioni}-${attiva}`} bloccata={comando} suInvio={setComando} ctx={ctx} requestId={r.id} ferma={!attiva} righe={serieVive} suSposta={(l, o) => apriSerie(l, { tipo: "occorrenza", occorrenza: o })} suAnnullata={(e) => void dopoAnnullo(e)} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suModificata={(e, v) => void dopoModifica(e, v)} suGiaConfermata={() => void ricarica()} suAggiorna={() => { setFatto(undefined); void ricarica(); }} />
+          <Pianifica key={`${variazioni}-${attiva}`} bloccata={comando} suInvio={setComando} ctx={ctx} requestId={r.id} urgente={r.priority === "urgente"} ferma={!attiva} righe={serieVive} suSposta={(l, o) => apriSerie(l, { tipo: "occorrenza", occorrenza: o })} suAnnullata={(e) => void dopoAnnullo(e)} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suModificata={(e, v) => void dopoModifica(e, v)} suGiaConfermata={() => void ricarica()} suAggiorna={() => { setFatto(undefined); void ricarica(); }} />
         </>
       )}
 
       {attiva && <form className="modulo sezione" onSubmit={(ev) => void salva(ev)} aria-labelledby={`${uid}-m`} noValidate>
         <h4 id={`${uid}-m`}>Priorità e scadenza</h4>
         <fieldset disabled={invio || comando} className="sezione">
-          <Selezione id={`${uid}-pri`} etichetta="Priorità" valore={priorita} suCambio={(v) => setPriorita(v === "urgente" ? "urgente" : "ordinaria")} opzioni={PRIORITA.map((p) => ({ valore: p.valore, testo: p.testo }))} aiuto="Un'urgenza non sposta mai visite già confermate." />
+          <Selezione id={`${uid}-pri`} etichetta="Priorità" valore={priorita} suCambio={(v) => setPriorita(v === "urgente" ? "urgente" : "ordinaria")} opzioni={PRIORITA.map((p) => ({ valore: p.valore, testo: p.testo }))} aiuto="Un'urgenza può far cominciare un po' più tardi una visita già confermata, ma solo se il suo paziente accetta." />
           <CampoR id={`${uid}-scad`} etichetta="Scadenza" tipo="datetime-local" facoltativo valore={scadenza} suCambio={setScadenza} errore={errScad} aiuto="Data e ora della sede, nel futuro. Vuoto = nessuna scadenza." />
         </fieldset>
         <div className="azioni"><button type="submit" disabled={invio || comando}>Salva priorità e scadenza</button></div>
