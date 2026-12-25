@@ -5742,6 +5742,8 @@ export interface components {
         ManAnteprima: {
             /** Address Changed */
             address_changed: boolean;
+            /** Affected Visit Ids */
+            affected_visit_ids: string[];
             /** Alternatives */
             alternatives: components["schemas"]["ManAlternativa"][];
             /**
@@ -6785,17 +6787,25 @@ export interface components {
              */
             operator_id: string;
         };
-        /** PianCambio */
+        /**
+         * PianCambio
+         * @description `planned_departure` e `planned_return` sono dell'intero giro. `joined_block_ids`: i giri confermati che il giro
+         *     proposto sostituisce; `other_stops`: le loro visite, in ordine di orario (vuoto = un'uscita sua).
+         */
         PianCambio: {
             /** Assignments */
             assignments: components["schemas"]["PianAssegnazione"][];
             /** Duration S */
             duration_s: number;
+            /** Joined Block Ids */
+            joined_block_ids?: string[];
             /**
              * Occurrence Id
              * Format: uuid
              */
             occurrence_id: string;
+            /** Other Stops */
+            other_stops?: components["schemas"]["PianTappa"][];
             /**
              * Planned Departure
              * Format: date-time
@@ -6997,6 +7007,27 @@ export interface components {
              * @enum {string}
              */
             result_class: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE";
+        };
+        /**
+         * PianTappa
+         * @description Una visita gia confermata dello stesso giro: orario e persone restano quelli.
+         */
+        PianTappa: {
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
         };
         /** PostoAggiuntivo */
         PostoAggiuntivo: {
@@ -8956,7 +8987,11 @@ export interface components {
              */
             operator_id: string;
         };
-        /** VisBlocco */
+        /**
+         * VisBlocco
+         * @description Il giro: sede, visite in ordine di orario, sede. `return_travel_min` e `return_buffer_min` sono dell'ultimo
+         *     tragitto; i minuti sono nulli se il percorso non e calcolabile (mai zero).
+         */
         VisBlocco: {
             /**
              * Planned Departure
@@ -8968,6 +9003,12 @@ export interface components {
              * Format: date-time
              */
             planned_return: string;
+            /** Return Buffer Min */
+            return_buffer_min: number | null;
+            /** Return Travel Min */
+            return_travel_min: number | null;
+            /** Stops */
+            stops: components["schemas"]["VisTappa"][];
             /**
              * Vehicle Id
              * Format: uuid
@@ -9187,7 +9228,7 @@ export interface components {
              * Cause
              * @enum {string}
              */
-            cause: "conferma" | "modifica";
+            cause: "conferma" | "modifica" | "ricomposizione";
             /** Reason Code */
             reason_code: string | null;
             /** Revision No */
@@ -9279,6 +9320,36 @@ export interface components {
             vehicle: components["schemas"]["VisMezzo"] | null;
             /** Version */
             version: number;
+        };
+        /**
+         * VisTappa
+         * @description Una visita del giro, con il tragitto che la precede (dalla sede o dalla visita prima).
+         */
+        VisTappa: {
+            /**
+             * Arrival
+             * Format: date-time
+             */
+            arrival: string;
+            /** Buffer Min */
+            buffer_min: number | null;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /** Travel Min */
+            travel_min: number | null;
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
         };
         /** VisVerifica */
         VisVerifica: {

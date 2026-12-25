@@ -19,7 +19,7 @@ from tests.parametri_ambiente import Amb
 from tests.pian_ambiente import cerca, conta, mondo, richiesta_pianificabile
 from tests.test_checklist_api import mia
 from tests.test_checklist_visite_api import scena  # noqa: F401
-from tests.test_conflitti_api import aperti
+from tests.test_conflitti_api import aperti, leggi
 from tests.test_riesame_api import VIGILIA, entra, riesamina
 from tests.test_trasferimento_richieste_api import destinazione, prendi, trasferisci
 from tests.variazioni_ambiente import (
@@ -152,12 +152,14 @@ def test_visita_annullata_mentre_si_apre_la_checklist_nessun_errore(
 ) -> None:
     vere = checklist.ServizioChecklist._fonti
     fatto: list[int | None] = []
+    prima = scena.visite[0]
+    versione = leggi(amb, scena, prima)["version"]
 
     async def lente(self: Any, *a: Any) -> Any:
         r = await vere(self, *a)
         if not fatto:
             fatto.append(None)
-            fatto[0] = (await asyncio.to_thread(annulla_visita, amb, scena, scena.visite[0].id)).status_code
+            fatto[0] = (await asyncio.to_thread(annulla_visita, amb, scena, prima.id, versione)).status_code
         return r
 
     monkeypatch.setattr(checklist.ServizioChecklist, "_fonti", lente)

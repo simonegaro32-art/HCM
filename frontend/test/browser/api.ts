@@ -280,7 +280,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
         const cambiato = c.vehicle_id !== undefined && c.vehicle_id !== veicoli[0];
         return json(route, 200, {
           id: cambiato ? ANTEPRIMA : null, digest: cambiato ? "a".repeat(64) : null, expires_at: cambiato ? "2026-12-14T09:15:00Z" : null, visit_id: c.visit_id, occurrence_id: CONFLITTO.occurrence_id, request_id: rqId(),
-          window_start: "2026-12-21T07:00:00Z", window_end: "2026-12-21T11:00:00Z", feasible: cambiato, violations: cambiato ? [] : ["veicolo_indisponibile"], current: piano(veicoli[0]!), proposed: piano(c.vehicle_id ?? veicoli[0]!), address_changed: false,
+          window_start: "2026-12-21T07:00:00Z", window_end: "2026-12-21T11:00:00Z", feasible: cambiato, violations: cambiato ? [] : ["veicolo_indisponibile"], current: piano(veicoli[0]!), proposed: piano(c.vehicle_id ?? veicoli[0]!), affected_visit_ids: [], address_changed: false,
           changed_fields: cambiato ? ["vehicle"] : [], patient_verification_required: false, missing_equipment: [], vehicle_changes: [], alternatives: [], compatible_vehicle_ids: [veicoli[1]],
           compatible_operators: [{ occurrence_role_slot_id: "c1000000-0000-4000-8000-000000000001", operator_ids: ["a1000000-0000-4000-8000-000000000001"] }], driver_ids: ["a1000000-0000-4000-8000-000000000001"], as_of: ISO,
         });

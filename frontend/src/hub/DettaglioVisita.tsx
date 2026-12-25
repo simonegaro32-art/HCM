@@ -12,6 +12,7 @@ import { testoPriorita } from "../richieste/testi";
 import { quandoSede } from "../trasferimenti/ora";
 import { leggiStoria, leggiVisita, type Evento, type VisitaDettaglio } from "./api";
 import type { ContestoHub, Vai } from "./contesto";
+import Giro from "./Giro";
 import Storia from "./Storia";
 import { SENZA_PAZIENTE, STATO_VISITA, testoFattibilita, testoMotivo } from "./testi";
 
@@ -106,10 +107,10 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             <div><dt>Priorità:</dt> <dd>{v.priority === "urgente" ? "Urgente (!)" : testoPriorita(v.priority)}</dd></div>
             <div><dt>Operatori:</dt> <dd>{v.operators.map((o) => `${o.name}${v.assignments.some((x) => x.operator_id === o.id && x.member_role === "conducente") ? " (guida)" : ""}`).join(", ")}</dd></div>
             <div><dt>Veicolo:</dt> <dd>{v.vehicle?.code ?? "Non visibile"}</dd></div>
-            <div><dt>Viaggio stimato:</dt> <dd>partenza dalla sede {oraSede(v.route_block.planned_departure, fuso)}, rientro {oraSede(v.route_block.planned_return, fuso)}</dd></div>
             {a && <div><dt>Domicilio:</dt> <dd>{a.street} {a.civic}, {a.city}{a.access_notes ? `. Per arrivare: ${a.access_notes}` : ""}</dd></div>}
             {v.cancellation && <div><dt>Annullata il:</dt> <dd>{quandoSede(v.cancellation.cancelled_at, fuso)}. Motivo: {testoMotivo(v.cancellation.reason_code)}</dd></div>}
           </dl>
+          <Giro giro={v.route_block} visita={v.id} fuso={fuso} fermo={inInvio} suApri={(x) => vai({ t: "visita", id: x })} />
           {v.address_changed && viva_ && <p className="messaggio attenzione">Attenzione: il domicilio del paziente è cambiato dopo la conferma. Questa visita vale ancora per quello di prima: per aggiornarla usa «Modifica la visita».</p>}
           {v.open_conflicts > 0 && (
             <div className="messaggio attenzione">

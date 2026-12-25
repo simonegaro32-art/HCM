@@ -54,3 +54,10 @@ export const oraSede = (iso: string, fuso: string) => FMT_ORA(fuso).format(new D
 /** «GG/MM/AAAA, HH:MM–HH:MM» dell'intervallo di un cambio. */
 export const intervallo = (c: Pick<Cambio, "proposed_start" | "proposed_end">, fuso: string) => `${dataSede(c.proposed_start, fuso)}, ${oraSede(c.proposed_start, fuso)}–${oraSede(c.proposed_end, fuso)}`;
 export const minutiDurata = (c: Pick<Cambio, "duration_s">) => Math.round(c.duration_s / 60);
+/** Le visite gia confermate dello stesso giro, in parole; `undefined` se la visita ha un'uscita tutta sua. */
+export function stessoGiro(c: Pick<Cambio, "other_stops">, fuso: string): string | undefined {
+  const altre = c.other_stops ?? [];
+  if (altre.length === 0) return undefined;
+  const orari = altre.map((t) => `${oraSede(t.start, fuso)}–${oraSede(t.end, fuso)}`).join(", ");
+  return altre.length === 1 ? `Nello stesso giro della visita già confermata delle ${orari}` : `Nello stesso giro di ${altre.length} visite già confermate (${orari})`;
+}

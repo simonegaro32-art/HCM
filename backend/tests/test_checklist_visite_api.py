@@ -16,6 +16,7 @@ from tests.parametri_ambiente import Amb, D, O
 from tests.pian_ambiente import GIORNO, collega_operatore, mondo, richiesta_pianificabile
 from tests.richieste_ambiente import riga
 from tests.test_checklist_api import mia, spunta
+from tests.test_conflitti_api import leggi
 from tests.variazioni_ambiente import amb, annulla_visita, az, conferma_occ  # noqa: F401
 
 pytestmark = pytest.mark.db
@@ -73,12 +74,13 @@ def test_sc_03_27_una_voce_per_tipo_e_l_annullamento_la_toglie_o_la_lascia(
     # la spunta gia fatta resta quando se ne va una sola delle due visite
     r = spunta(amb, m.ho, v[m.kit], "disponibile")
     assert r.status_code == 200, r.text
-    assert annulla_visita(amb, m, prima.id).status_code == 200
+    # la seconda visita e entrata nel giro della prima: la versione di quella prima e cambiata
+    assert annulla_visita(amb, m, prima.id, leggi(amb, m, prima)["version"]).status_code == 200
     v = voci(amb, m.ho)
     assert set(v) == {m.kit} and v[m.kit]["status"] == "disponibile" and v[m.kit]["origins"] == ["visita"]
     assert sorted(origini(amb, m)) == sorted([(prima.occ, False), (prima.occ, False), (seconda.occ, True)])
     # senza piu visite non resta alcuna voce; la cronologia si
-    assert annulla_visita(amb, m, seconda.id).status_code == 200
+    assert annulla_visita(amb, m, seconda.id, leggi(amb, m, seconda)["version"]).status_code == 200
     assert voci(amb, m.ho) == {}
     assert [viva for _, viva in origini(amb, m)] == [False] * 3
 

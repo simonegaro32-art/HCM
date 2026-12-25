@@ -16,7 +16,7 @@ import Modifica from "./Modifica";
 import type { EsitoModifica } from "./modApi";
 import type { Bersaglio as BersaglioModifica } from "./modModello";
 import { altriSlot, cercaSlot, proposteDisponibili, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
-import { dataSede, intervallo, oraSede } from "./pianModello";
+import { dataSede, intervallo, oraSede, stessoGiro } from "./pianModello";
 import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, SCADENZA, spiegaEsito, testoErrorePian, testoRiesame, testoScarto } from "./pianTesti";
 import { dataIt, TESTO_RETE } from "./testi";
 import type { EsitoAnnulla } from "./varApi";
@@ -253,7 +253,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
               {pronte.proposte.map((p) => (
                 <li key={p.id}>
                   <strong>Proposta {p.rank}</strong>
-                  <ul>{p.changes.map((c) => <li key={c.occurrence_id}>{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min</li>)}</ul>
+                  <ul>{p.changes.map((c) => <li key={c.occurrence_id}>{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min{stessoGiro(c, fuso) && <><br />{stessoGiro(c, fuso)}</>}</li>)}</ul>
                   <button type="button" aria-label={`Anteprima e conferma della proposta ${p.rank}`} disabled={inInvio} onClick={() => { setAMano(null); setAnnullo(null); setScelta(p); }}>Anteprima e conferma</button>
                   {p.changes.length === 1 && p.state === "disponibile" && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
                 </li>
@@ -279,7 +279,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
                 <li key={p.id}>
                   <strong>{vista.bersaglio.tipo === "serie" ? `Proposta per la serie: ${p.changes.length} occorrenze` : `Slot ${p.rank}`}</strong>
                   <ul>
-                    {p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1)).map((c) => <li key={c.occurrence_id}>{vista.bersaglio.tipo === "serie" ? `Occorrenza del ${etichettaOcc(c.occurrence_id, c)}: ` : ""}{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min</li>)}
+                    {p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1)).map((c) => <li key={c.occurrence_id}>{vista.bersaglio.tipo === "serie" ? `Occorrenza del ${etichettaOcc(c.occurrence_id, c)}: ` : ""}{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min{stessoGiro(c, fuso) && <><br />{stessoGiro(c, fuso)}</>}</li>)}
                   </ul>
                   <button type="button" aria-label={`Anteprima e conferma ${vista.bersaglio.tipo === "serie" ? "della serie" : `dello slot ${p.rank}`}`} disabled={inInvio} onClick={() => { setAMano(null); setAnnullo(null); setScelta(p); }}>Anteprima e conferma</button>
                   {p.changes.length === 1 && p.state === "disponibile" && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
@@ -307,7 +307,7 @@ export default function Pianifica({ ctx, requestId, ferma, bloccata, suInvio, ri
             <section aria-labelledby="pian-date">
               <h5 id="pian-date">Date alternative</h5>
               <p className="aiuto">{AVVISO_ALTRE_DATE}</p>
-              {alternative.length === 0 ? <p role="status">Nessuna data libera nei prossimi 7 giorni.</p> : (
+              {alternative.length === 0 ? <p role="status">Nessuna data libera nei 7 giorni prima e nei 7 giorni dopo.</p> : (
                 <table>
                   <caption>Date vicine con almeno un orario libero (solo indicazione).</caption>
                   <thead><tr><th scope="col">Data</th><th scope="col">Primo orario libero</th><th scope="col" className="numero">Orari liberi</th></tr></thead>

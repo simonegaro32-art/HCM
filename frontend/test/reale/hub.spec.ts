@@ -135,3 +135,14 @@ test("UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i d
   await expect(d.getByRole("heading", { name: "Pazienti" }).first()).toBeVisible();
   await expect(d.getByText("Bianchi")).toHaveCount(0);
 });
+
+test("due visite vicine stanno nello stesso giro: il tragitto va da una casa all'altra, senza ripassare dalla sede", async ({ browser }) => {
+  const page = await entra(browser, "laura.conti");
+  const visita = await apriVisita(page, "Serra");
+  const giro = visita.getByRole("table", { name: /2 visite di seguito/ });
+  await expect(giro.getByRole("rowheader")).toHaveText(["Partenza dalla sede", /^Un'altra visita/, "Questa visita", "Rientro in sede"]);
+  await expect(giro.getByText(/^\d+ min di strada/)).toHaveCount(3);
+  await giro.getByRole("button", { name: /^Apri la visita delle/ }).click();
+  const vicina = page.getByRole("region", { name: /Visita del .*Moretti/ });
+  await expect(vicina.getByRole("table", { name: /2 visite di seguito/ }).getByRole("rowheader")).toHaveText(["Partenza dalla sede", "Questa visita", /^Un'altra visita/, "Rientro in sede"]);
+});

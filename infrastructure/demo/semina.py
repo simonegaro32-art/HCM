@@ -194,6 +194,9 @@ def main() -> None:
         ("Greco", "Aldo", "Via del Timo", "9", 12.4600, 41.8850),
         ("Sartori", "Nadia", "Via della Ginestra", "30", 12.5050, 41.8800),
         ("Costa", "Emilio", "Via del Larice", "18", 12.4900, 41.9250),
+        # due vicini di casa lontani dalla sede: le loro visite finiscono nello stesso giro (DEC-119)
+        ("Moretti", "Ines", "Via del Sambuco", "5", 12.6000, 41.9300),
+        ("Serra", "Paolo", "Via del Ginepro", "14", 12.6050, 41.9310),
     ):
         domicilio = {
             "street": via_, "civic": civico, "city": "Roma", "coordinates": {"east": x, "north": y},
@@ -259,6 +262,8 @@ def main() -> None:
         ("Costa", "MED", prossimi[1], "10:00", "15:00"),
         ("Bianchi", "IGI", prossimi[2], "10:00", "14:00"),
         ("Verdi", "MED", prossimi[4], "10:00", "15:00"),
+        ("Moretti", "MED", prossimi[3], "10:30", "12:00"),
+        ("Serra", "MED", prossimi[3], "11:15", "12:30"),
     ):
         confermate += pianifica(richiesta(paziente, servizio, quando, da, a))
 
