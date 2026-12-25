@@ -209,7 +209,11 @@ def test_conferma_concorrente_sullo_stesso_giro_una_sola(amb: Amb, az: Azienda) 
     m = mondo(amb, az, operatori=1)
     altro = paziente(amb, m)
     a = fissa(amb, m, "09:00")
-    proposte = [proposta(amb, m, occorrenza_alle(amb, altro, o)) for o in ("09:45", "10:00")]
+    proposte = [proposta(amb, m, occorrenza_alle(amb, altro, o)) for o in ("09:45", "09:45")]
+    assert [len(p["changes"][0]["joined_block_ids"]) for p in proposte] == [
+        1,
+        1,
+    ]  # tutte e due allungano lo stesso giro
     with ThreadPoolExecutor(2) as pool:
         esiti = list(pool.map(lambda p: conferma(amb, m, p), proposte))
     codici = sorted(r.status_code for r in esiti)
