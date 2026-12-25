@@ -100,6 +100,10 @@ ATTESE = {
     "operational_conflict",
     "occurrence_review_outcome",
     "planning_review_request",
+    "occurrence_cancellation",  # W-HUB-008, W-HUB-007, W-HUB-024, W-HUB-032 (0051)
+    "occurrence_change",
+    "recurrence_termination",
+    "request_transfer",
     "legal_hold",
     "permission_exception",
     "retention_rule_revision",

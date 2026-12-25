@@ -39,7 +39,13 @@ INSERT = {
     },
     "daily_checklist": {"tenant_id", "site_id", "operator_id", "service_date"},
     "daily_checklist_item": {"tenant_id", "checklist_id", "equipment_type_id"},
-    "checklist_item_origin": {"tenant_id", "checklist_item_id", "origin_kind", "manual_reference"},
+    "checklist_item_origin": {
+        "tenant_id",
+        "checklist_item_id",
+        "origin_kind",
+        "manual_reference",
+        "occurrence_id",  # 0051, origine `visita` (DEC-109)
+    },
     "checklist_event": {
         "tenant_id",
         "checklist_item_id",

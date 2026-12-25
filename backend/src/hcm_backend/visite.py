@@ -116,7 +116,15 @@ class VisRevisione(BaseModel):
     reason_code: str | None
 
 
+class VisAnnullamento(BaseModel):
+    reason_code: str
+    scope: Literal["singola", "termine"]
+    cancelled_at: datetime
+    cancelled_by: uuid.UUID
+
+
 class VisDettaglio(VisRiga):
+    cancellation: VisAnnullamento | None
     agreement_revision_no: int
     service_revision_id: uuid.UUID
     confirmed_at: datetime
@@ -201,6 +209,10 @@ _REVISIONI = text(
     "SELECT r.schedule_revision_id, s.revision_no, r.state, s.cause, s.reason_code FROM visit_schedule_revision r "
     "JOIN schedule_revision s ON s.tenant_id = r.tenant_id AND s.id = r.schedule_revision_id "
     "WHERE r.tenant_id = :t AND r.visit_id = :i ORDER BY s.revision_no"
+)
+_ANNULLAMENTO = text(
+    "SELECT reason_code, scope, cancelled_at, cancelled_by FROM occurrence_cancellation "
+    "WHERE tenant_id = :t AND visit_id = :i"
 )
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
 _OPERATORE = text(
@@ -305,11 +317,17 @@ class ServizioVisite:
             d = (await conn.execute(_DETTAGLIO, {"t": t, "i": visita})).one()
             ass = (await conn.execute(_ASSEGNAZIONI, {"t": t, "i": visita})).all()
             rev = (await conn.execute(_REVISIONI, {"t": t, "i": visita})).all()
+            ann = (await conn.execute(_ANNULLAMENTO, {"t": t, "i": visita})).one_or_none()
             indirizzo = None
             if permessi.consentito(attore, CH_PAZIENTE, s):
                 indirizzo = _indirizzo((await conn.execute(_INDIRIZZO, {"t": t, "i": d[7]})).one())
             return VisDettaglio(
                 **_riga(r).model_dump(),
+                cancellation=None
+                if ann is None
+                else VisAnnullamento(
+                    reason_code=ann[0], scope=ann[1], cancelled_at=ann[2], cancelled_by=ann[3]
+                ),
                 agreement_revision_no=d[0],
                 service_revision_id=d[1],
                 confirmed_at=d[2],

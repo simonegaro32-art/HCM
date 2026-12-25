@@ -35,6 +35,7 @@ TABELLE_IN_ORDINE = (
     "route_block_member",
     "route_block",
     "visit_schedule_revision",
+    "occurrence_cancellation",
     "visit",
     "visit_agreement_revision",
     "appointment_change_verification",
@@ -59,6 +60,10 @@ def svuota_pianificazione_di_prova(owner_dsn: str) -> None:
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
             for tabella in tabelle:
                 conn.execute(f"DELETE FROM {tabella}")
+            if "occurrence_cancellation" in tabelle:  # 0051: le origini `visita` citano le occorrenze
+                conn.execute("ALTER TABLE checklist_item_origin DISABLE TRIGGER USER")
+                conn.execute("DELETE FROM checklist_item_origin WHERE occurrence_id IS NOT NULL")
+                conn.execute("ALTER TABLE checklist_item_origin ENABLE TRIGGER USER")
             conn.execute(
                 "UPDATE site SET coordinates = NULL, coordinates_quality = NULL"
             )  # PR2: PATCH delle sedi

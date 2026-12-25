@@ -8,7 +8,7 @@ Fonti di una checklist (operatore, sede, giorno di servizio):
   personale che lavora per la sede quel giorno (sede principale fuori dai trasferimenti, destinazione
   durante un trasferimento, W-STA-002);
 - `manuale`: extra di quel giorno aggiunti dall'Amministrativo a quell'operatore (`checklist_extra`).
-Gli extra derivati dalle visite confermate (SC-03-27) arrivano in M06 con una quarta origine.
+Gli extra derivati dalle visite confermate (SC-03-27, DEC-109) sono la quarta origine `visita`.
 
 Composizione (regola pura `componi`): UNA voce per tipo di dotazione, con tutte le sue origini (DBT-23: lo
 standard e l'extra dello stesso tipo sono una sola voce, una sola spunta). Una voce resta finche ha almeno
@@ -89,10 +89,10 @@ M_CAMBIATA = "voce_cambiata"
 M_DUPLICATO = "evento_duplicato"
 M_STATO = "stato_cambiato"
 
-Origine = Literal["standard_operatore", "standard_sede", "manuale"]
+Origine = Literal["standard_operatore", "standard_sede", "manuale", "visita"]
 Stato = Literal["non_controllato", "disponibile", "non_disponibile"]
 Spunta = Literal["disponibile", "non_disponibile"]
-ORDINE_ORIGINI: tuple[Origine, ...] = ("standard_operatore", "standard_sede", "manuale")
+ORDINE_ORIGINI: tuple[Origine, ...] = ("standard_operatore", "standard_sede", "manuale", "visita")
 
 GIORNI_EXTRA = 60  # un extra si prepara fino a 60 giorni avanti (DEC-85)
 GIORNI_ESITI_INDIETRO = 30  # l'hub legge gli esiti fino a 30 giorni fa
@@ -122,10 +122,12 @@ class EventoDuplicato(account.ConflittoRisorsa):
 @dataclass(frozen=True)
 class Fonti:
     """Origini di ogni tipo di dotazione per una checklist: tipo -> origini; `extra`: tipo -> id degli extra
-    manuali attivi (un extra per tipo e giorno: indice unico)."""
+    manuali attivi (un extra per tipo e giorno: indice unico); `visite`: tipo -> occorrenze confermate del
+    giorno che lo richiedono (DEC-109)."""
 
     origini: Mapping[uuid.UUID, frozenset[Origine]]
     extra: Mapping[uuid.UUID, uuid.UUID] = field(default_factory=dict)
+    visite: Mapping[uuid.UUID, frozenset[uuid.UUID]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -150,8 +152,10 @@ def fonti_da(
     standard_operatore: Iterable[uuid.UUID],
     standard_sede: Iterable[uuid.UUID],
     extra: Iterable[tuple[uuid.UUID, uuid.UUID]],
+    visite: Iterable[tuple[uuid.UUID, uuid.UUID]] = (),
 ) -> Fonti:
-    """Riunisce le tre fonti per tipo (`extra`: coppie (id dell'extra, tipo))."""
+    """Riunisce le quattro fonti per tipo (`extra`: coppie (id dell'extra, tipo);
+    `visite`: (occorrenza, tipo))."""
     origini: dict[uuid.UUID, set[Origine]] = {}
     for t in standard_operatore:
         origini.setdefault(t, set()).add("standard_operatore")
@@ -161,7 +165,15 @@ def fonti_da(
     for e, t in extra:
         origini.setdefault(t, set()).add("manuale")
         per_tipo[t] = e
-    return Fonti({t: frozenset(o) for t, o in origini.items()}, per_tipo)
+    per_visita: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for o, t in visite:
+        origini.setdefault(t, set()).add("visita")
+        per_visita.setdefault(t, set()).add(o)
+    return Fonti(
+        {t: frozenset(v) for t, v in origini.items()},
+        per_tipo,
+        {t: frozenset(v) for t, v in per_visita.items()},
+    )
 
 
 def componi(
@@ -242,7 +254,7 @@ class VoceChecklist(BaseModel):
     code: str
     label: str
     origins: list[Origine] = Field(
-        description="Perche la voce c'e: dotazione propria, checklist della sede, extra"
+        description="Perche la voce c'e: dotazione propria, checklist della sede, extra, visita del giorno"
     )
     status: Stato
     last_checked_at: datetime | None
@@ -342,6 +354,21 @@ _EXTRA_GIORNO = text(
     "SELECT operator_id, id, equipment_type_id FROM checklist_extra WHERE tenant_id = :t AND site_id = :s "
     "AND service_date = :g AND removed_at IS NULL AND operator_id = ANY(:ops)"
 ).bindparams(bindparam("ops", type_=_UUIDS))
+# attrezzature richieste dalle visite confermate del giorno (locale della sede), per OGNI operatore
+# assegnato (DEC-109)
+_VISITE_GIORNO = text(
+    "SELECT DISTINCT a.operator_id, v.occurrence_id, e.equipment_type_id FROM visit v "
+    "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
+    "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id "
+    "AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
+    "JOIN occurrence_equipment_requirement e ON e.tenant_id = v.tenant_id "
+    "AND e.occurrence_id = v.occurrence_id "
+    "JOIN site s ON s.tenant_id = v.tenant_id AND s.id = v.site_id "
+    "WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
+    "AND a.operator_id = ANY(:ops) "
+    "AND g.agreed_start >= (CAST(:g AS date)::timestamp AT TIME ZONE s.timezone) "
+    "AND g.agreed_start < ((CAST(:g AS date) + 1)::timestamp AT TIME ZONE s.timezone)"
+).bindparams(bindparam("ops", type_=_UUIDS))
 _EXTRA_COLONNE = "id, site_id, operator_id, service_date, equipment_type_id, created_by, created_at"
 _EXTRA_CREA = text(
     "INSERT INTO checklist_extra (tenant_id, site_id, operator_id, service_date, equipment_type_id, "  # noqa: S608
@@ -407,13 +434,15 @@ _VOCE_SPUNTA = text(
     "RETURNING current_status, last_checked_at, revision"
 )
 _ORIGINI = text(
-    "SELECT o.id, o.checklist_item_id, o.origin_kind, o.manual_reference FROM checklist_item_origin o "
+    "SELECT o.id, o.checklist_item_id, o.origin_kind, o.manual_reference, o.occurrence_id "
+    "FROM checklist_item_origin o "
     "JOIN daily_checklist_item i ON i.tenant_id = o.tenant_id AND i.id = o.checklist_item_id "
     "WHERE o.tenant_id = :t AND i.checklist_id = :c AND o.removed_at IS NULL"
 )
 _ORIGINE_CREA = text(
-    "INSERT INTO checklist_item_origin (tenant_id, checklist_item_id, origin_kind, manual_reference) "
-    "VALUES (:t, :i, :k, :m)"
+    "INSERT INTO checklist_item_origin (tenant_id, checklist_item_id, origin_kind, manual_reference, "
+    "occurrence_id) "
+    "VALUES (:t, :i, :k, :m, :o)"
 )
 _ORIGINE_CHIUDI = text(
     "UPDATE checklist_item_origin SET removed_at = clock_timestamp() WHERE tenant_id = :t AND id = :i"
@@ -527,12 +556,15 @@ class ServizioChecklist:
         sede_std = [r[0] for r in await conn.execute(_STANDARD_SEDE_GIORNO, {"t": t, "s": sede, "g": giorno})]
         propri: dict[uuid.UUID, list[uuid.UUID]] = {o: [] for o in operatori}
         extra: dict[uuid.UUID, list[tuple[uuid.UUID, uuid.UUID]]] = {o: [] for o in operatori}
+        visite: dict[uuid.UUID, list[tuple[uuid.UUID, uuid.UUID]]] = {o: [] for o in operatori}
         if operatori:
+            for r in await conn.execute(_VISITE_GIORNO, {"t": t, "s": sede, "g": giorno, "ops": operatori}):
+                visite[r[0]].append((r[1], r[2]))
             for r in await conn.execute(_STANDARD_OPERATORI_GIORNO, {"t": t, "ops": operatori, "g": giorno}):
                 propri[r[0]].append(r[1])
             for r in await conn.execute(_EXTRA_GIORNO, {"t": t, "s": sede, "g": giorno, "ops": operatori}):
                 extra[r[0]].append((r[1], r[2]))
-        return {o: fonti_da(propri[o], sede_std, extra[o]) for o in operatori}
+        return {o: fonti_da(propri[o], sede_std, extra[o], visite[o]) for o in operatori}
 
     # --- checklist della sede ---
 
@@ -757,21 +789,24 @@ class ServizioChecklist:
             for r in await conn.execute(_VOCI, {"t": t, "ids": [cid]})
         }
         per_item = {s.item_id: tipo for tipo, s in stati.items()}
-        attive: set[tuple[uuid.UUID, str, uuid.UUID | None]] = set()
-        for r in await conn.execute(_ORIGINI, {"t": t, "c": cid}):
-            tipo = per_item[r[1]]
-            voluta = r[2] in fonti.origini.get(tipo, frozenset()) and (
-                r[2] != "manuale" or fonti.extra.get(tipo) == r[3]
-            )
-            if voluta:
-                attive.add((tipo, str(r[2]), r[3]))
-            else:
-                await conn.execute(_ORIGINE_CHIUDI, {"t": t, "i": r[0]})
+        volute: set[tuple[uuid.UUID, str, uuid.UUID | None, uuid.UUID | None]] = set()
         for tipo, origini in fonti.origini.items():
             for k in origini:
-                rif = fonti.extra.get(tipo) if k == "manuale" else None
-                if (tipo, k, rif) not in attive:
-                    await conn.execute(_ORIGINE_CREA, {"t": t, "i": stati[tipo].item_id, "k": k, "m": rif})
+                if k == "visita":  # un'origine per ogni visita che la richiede, una sola voce
+                    volute |= {(tipo, k, None, o) for o in fonti.visite[tipo]}
+                else:
+                    volute.add((tipo, k, fonti.extra.get(tipo) if k == "manuale" else None, None))
+        for r in await conn.execute(_ORIGINI, {"t": t, "c": cid}):
+            tipo = per_item[r[1]]
+            origine = (tipo, str(r[2]), r[3], r[4])
+            if origine in volute:
+                volute.discard(origine)
+            else:
+                await conn.execute(_ORIGINE_CHIUDI, {"t": t, "i": r[0]})
+        for tipo_v, kv, rif, occ in sorted(volute, key=str):
+            await conn.execute(
+                _ORIGINE_CREA, {"t": t, "i": stati[tipo_v].item_id, "k": kv, "m": rif, "o": occ}
+            )
         return cid, componi(fonti, stati)
 
     async def mia_del_giorno(self, sessione: Sessione, giorno: date | None) -> ChecklistDelGiorno:

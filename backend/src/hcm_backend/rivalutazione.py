@@ -166,6 +166,10 @@ _RISOLVI = text(
     "UPDATE operational_conflict SET state = 'risolto', resolution_code = :codice "
     "WHERE tenant_id = :t AND site_id = :s AND id = :i AND state = 'aperto'"
 )
+_ANCORA_CONFERMATE = text(
+    "SELECT id FROM visit WHERE tenant_id = :t AND site_id = :s AND lifecycle_state = 'confermata' "
+    "AND id = ANY(:ids) ORDER BY id"
+).bindparams(bindparam("ids", type_=_IDS))
 _SCADENZE_APERTE = text(
     "SELECT id FROM operational_conflict WHERE tenant_id = :t AND site_id = :s AND state = 'aperto' "
     "AND occurrence_id = ANY(:ids) AND cause_code IN ('scadenza_a_rischio', 'scadenza_superata')"
@@ -484,13 +488,17 @@ async def risolvi_conflitti(
 
 
 async def chiudi_scadenze(
-    conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, occorrenze: Sequence[uuid.UUID]
+    conn: AsyncConnection,
+    tenant: uuid.UUID,
+    sede: uuid.UUID,
+    occorrenze: Sequence[uuid.UUID],
+    codice: str = "conferma",
 ) -> None:
-    """Le occorrenze appena confermate non hanno piu una scadenza da segnalare (DEC-101)."""
+    """Le occorrenze appena confermate, annullate o trasferite non hanno piu qui una scadenza da segnalare (DEC-101)."""
     aperti = (
         await conn.execute(_SCADENZE_APERTE, {"t": tenant, "s": sede, "ids": list(occorrenze)})
     ).scalars()
-    await risolvi_conflitti(conn, tenant, sede, list(aperti), "conferma")
+    await risolvi_conflitti(conn, tenant, sede, list(aperti), codice)
 
 
 async def segna_fattibile(
@@ -600,6 +608,11 @@ async def applica(
             r[0]: (r[1], str(r[2]), tuple(r[3]))
             for r in await conn.execute(_FATTIBILITA_BLOCCO, {"t": tenant, "s": sede, "ids": ids})
         }
+        # una visita annullata mentre si aspettava la sua fattibilita non si valuta piu (DEC-106)
+        ids = list(
+            (await conn.execute(_ANCORA_CONFERMATE, {"t": tenant, "s": sede, "ids": list(ids)})).scalars()
+        )
+    if ids:
         valutate, risorse = await valuta_visite(conn, tenant, sede, ids)
         if risorse is None or set(valutate) != set(ids):
             raise RuntimeError("visite non valutabili")

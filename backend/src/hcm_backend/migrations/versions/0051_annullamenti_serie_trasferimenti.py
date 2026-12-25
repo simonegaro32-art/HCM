@@ -203,7 +203,9 @@ def _definer(nome: str, corpo: str) -> None:
 
 
 def upgrade() -> None:
-    _elenco("occurrence", "planning_state", ("da_pianificare", "non_pianificabile", "confermata", "annullata"))
+    _elenco(
+        "occurrence", "planning_state", ("da_pianificare", "non_pianificabile", "confermata", "annullata")
+    )
     _elenco(
         "service_request",
         "state",
@@ -305,7 +307,9 @@ def upgrade() -> None:
         )
         """
     )
-    op.execute("CREATE INDEX occurrence_change_occorrenza_idx ON occurrence_change (tenant_id, occurrence_id, changed_at)")
+    op.execute(
+        "CREATE INDEX occurrence_change_occorrenza_idx ON occurrence_change (tenant_id, occurrence_id, changed_at)"
+    )
     op.execute(
         f"""
         CREATE TABLE recurrence_termination (
@@ -564,7 +568,9 @@ def upgrade() -> None:
     )
 
     # --- checklist: quarta origine ----------------------------------------------------------------------------------
-    _elenco("checklist_item_origin", "origin_kind", ("standard_operatore", "standard_sede", "manuale", "visita"))
+    _elenco(
+        "checklist_item_origin", "origin_kind", ("standard_operatore", "standard_sede", "manuale", "visita")
+    )
     op.execute(
         "ALTER TABLE checklist_item_origin ADD COLUMN occurrence_id uuid, "
         "ADD CONSTRAINT checklist_item_origin_visita_coerente CHECK ((origin_kind = 'visita') = (occurrence_id IS NOT NULL)), "
@@ -602,7 +608,11 @@ def upgrade() -> None:
 
     # --- immutabilita, RLS, privilegi -----------------------------------------------------------------------------------
     for tabella in TABELLE:
-        guardia = "pianificazione_sola_aggiunta" if tabella in SOLA_AGGIUNTA else "pianificazione_senza_cancellazione"
+        guardia = (
+            "pianificazione_sola_aggiunta"
+            if tabella in SOLA_AGGIUNTA
+            else "pianificazione_senza_cancellazione"
+        )
         eventi = "UPDATE OR DELETE" if tabella in SOLA_AGGIUNTA else "DELETE"
         op.execute(
             f"CREATE TRIGGER {tabella}_no_change BEFORE {eventi} ON {tabella} FOR EACH ROW EXECUTE FUNCTION {guardia}()"
@@ -622,7 +632,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    for tabella in (*TABELLE, "occurrence", "service_request", "request_event", "recurrence_revision", "checklist_item_origin"):
+    for tabella in (
+        *TABELLE,
+        "occurrence",
+        "service_request",
+        "request_event",
+        "recurrence_revision",
+        "checklist_item_origin",
+    ):
         op.execute(f"LOCK TABLE public.{tabella} IN SHARE ROW EXCLUSIVE MODE")
     conteggi = " + ".join(f"(SELECT count(*) FROM public.{t})" for t in TABELLE)
     op.execute(
@@ -693,5 +710,7 @@ def downgrade() -> None:
         )
     op.execute("DROP FUNCTION sede_coerente()")
     _elenco("request_event", "action", AZIONI)
-    _elenco("service_request", "state", ("bozza", "da_pianificare", "parzialmente_pianificata", "pianificata"))
+    _elenco(
+        "service_request", "state", ("bozza", "da_pianificare", "parzialmente_pianificata", "pianificata")
+    )
     _elenco("occurrence", "planning_state", ("da_pianificare", "non_pianificabile", "confermata"))
