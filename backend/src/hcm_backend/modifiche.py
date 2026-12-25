@@ -773,7 +773,8 @@ class ServizioModifiche:
         verifica: Verifica,
     ) -> tuple[ManEsito, bool]:
         t, s = sede.sessione.tenant_id, sede.site_id
-        async with contesto.transazione_async(self.engine, sede.sessione) as conn:
+        sessione = sede.sessione
+        async with contesto.transazione_async(self.engine, sessione) as conn:
             await conn.execute(text(f"SET LOCAL lock_timeout = '{conferma.LOCK_TIMEOUT}'"))
             adesso = self.orologio()
             attore = await verifica(conn)
