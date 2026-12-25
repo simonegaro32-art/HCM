@@ -8,7 +8,8 @@ import { leggiNomi, type Nomi } from "../conflitti/api";
 import type { Esito } from "../operatori/api";
 import { FATTIBILITA, testoCausa } from "../conflitti/testi";
 import { quandoSede } from "../trasferimenti/ora";
-import { chiediRiesame, type Occorrenza } from "./api";
+import Annulla, { type BersaglioAnnulla } from "./Annulla";
+import { chiediRiesame, type Occorrenza, type RigaUscita } from "./api";
 import Conferma from "./Conferma";
 import type { ContestoRichieste } from "./contesto";
 import Modifica from "./Modifica";
@@ -18,6 +19,8 @@ import { altriSlot, cercaSlot, proposteDisponibili, type Cambio, type DataAltern
 import { dataSede, intervallo, oraSede } from "./pianModello";
 import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, SCADENZA, spiegaEsito, testoErrorePian, testoRiesame, testoScarto } from "./pianTesti";
 import { dataIt, TESTO_RETE } from "./testi";
+import type { EsitoAnnulla } from "./varApi";
+import { testoMotivoAnnulla } from "./varTesti";
 
 type Bersaglio = { tipo: "occ"; id: string; etichetta: string } | { tipo: "serie" };
 interface Vista { ricerca: Ricerca; proposte: Proposta[]; next: number | null; bersaglio: Bersaglio; conAltreDate: boolean }
@@ -25,6 +28,13 @@ interface Vista { ricerca: Ricerca; proposte: Proposta[]; next: number | null; b
 export interface PropsPianifica {
   ctx: ContestoRichieste;
   requestId: string;
+  /** Sola lettura: richiesta annullata oppure arrivata da un'altra sede e non ancora presa in carico. */
+  ferma: boolean;
+  /** Righe con una ricorrenza che si puo ancora cambiare: solo le loro occorrenze in attesa si spostano. */
+  righe: RigaUscita[];
+  suSposta(riga: RigaUscita, o: Occorrenza): void;
+  /** Dopo la risposta 200 di un annullamento. */
+  suAnnullata(e: EsitoAnnulla): void;
   occorrenze: Occorrenza[];
   errOccorrenze: string | undefined;
   altreOccorrenze: boolean;
@@ -52,6 +62,10 @@ function StatoOccorrenza({ o, fuso }: { o: Occorrenza; fuso: string }) {
       </>
     );
   }
+  if (o.planning_state === "annullata") {
+    const a = o.cancellation;
+    return <>Annullata{a ? <> il {quandoSede(a.cancelled_at, fuso)}<br />Motivo: {testoMotivoAnnulla(a.reason_code)}</> : ""}</>;
+  }
   const motivi = o.pending_reasons ?? [];
   return (
     <>
@@ -61,7 +75,7 @@ function StatoOccorrenza({ o, fuso }: { o: Occorrenza; fuso: string }) {
   );
 }
 
-export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suModificata, suGiaConfermata, suAggiorna }: PropsPianifica) {
+export default function Pianifica({ ctx, requestId, ferma, righe, suSposta, suAnnullata, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suModificata, suGiaConfermata, suAggiorna }: PropsPianifica) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const [vista, setVista] = useState<Vista | null>(null);
   const [occupato, setOccupato] = useState<string | null>(null);
@@ -72,6 +86,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
   const [inInvio, setInInvio] = useState(false);
   const [nomi, setNomi] = useState<Nomi>({ operatori: {}, veicoli: {} });
   const [aMano, setAMano] = useState<{ bersaglio: BersaglioModifica; da?: Cambio; domicilio?: boolean; etichetta: string; n?: number } | null>(null);
+  const [annullo, setAnnullo] = useState<{ bersaglio: BersaglioAnnulla; etichetta: string; n: number } | null>(null);
   const viva = useRef(true);
   const giro = useRef(0);
   const risultato = useRef<HTMLHeadingElement>(null);
@@ -117,6 +132,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
     if (!esito(e, "La ricerca")) return;
     setScelta(null);
     setAMano(null);
+    setAnnullo(null);
     setPronte(null);
     setVista({ ricerca: e.dati, proposte: e.dati.proposals, next: e.dati.next_cursor, bersaglio: b, conAltreDate: altreDate });
   }
@@ -132,6 +148,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
     if (e.tipo !== "ok") { esito(e, "La lettura delle proposte"); return; }
     setScelta(null);
     setAMano(null);
+    setAnnullo(null);
     setVista(null);
     setPronte({ id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})`, proposte: e.dati });
   }
@@ -162,7 +179,8 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
   }
 
   const aperture = useRef(0); // ogni apertura riparte da capo
-  const apriAMano = (x: NonNullable<typeof aMano>) => { setScelta(null); setAMano({ ...x, n: (aperture.current += 1) }); };
+  const apriAMano = (x: NonNullable<typeof aMano>) => { setScelta(null); setAnnullo(null); setAMano({ ...x, n: (aperture.current += 1) }); };
+  const apriAnnullo = (bersaglio: BersaglioAnnulla, etichetta: string) => { setScelta(null); setAMano(null); setAnnullo({ bersaglio, etichetta, n: (aperture.current += 1) }); };
 
   const aggiornaInLista = (p: Proposta) => {
     setVista((v) => v && { ...v, proposte: v.proposte.map((x) => (x.id === p.id ? p : x)) });
@@ -175,12 +193,13 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
   const spiegazione = vista ? spiegaEsito(vista.ricerca.result_class, conSlot) : undefined;
   const alternative: DataAlternativa[] = vista?.ricerca.alternative_dates ?? [];
 
-  const inAttesa = occorrenze.length === 0 || altreOccorrenze || occorrenze.some((o) => o.planning_state !== "confermata");
+  const fermo = occupato !== null || inInvio;
+  const inAttesa = !ferma && (occorrenze.length === 0 || altreOccorrenze || occorrenze.some((o) => o.planning_state !== "confermata" && o.planning_state !== "annullata"));
 
   return (
     <>
-      <h4>{inAttesa ? "Occorrenze da pianificare" : "Occorrenze pianificate"}</h4>
-      <p className="aiuto">La ricerca propone degli orari ma non cambia nulla nel calendario: una visita nasce solo dopo la conferma, con la verifica col paziente.</p>
+      <h4>{ferma ? "Occorrenze" : inAttesa ? "Occorrenze da pianificare" : "Occorrenze pianificate"}</h4>
+      {!ferma && <p className="aiuto">La ricerca propone degli orari ma non cambia nulla nel calendario: una visita nasce solo dopo la conferma, con la verifica col paziente.</p>}
       <Messaggio testo={errOccorrenze} />
       {occorrenze.length === 0 && !errOccorrenze && <p role="status">Nessuna occorrenza da mostrare.</p>}
       {occorrenze.length > 0 && (
@@ -203,9 +222,12 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
                   <td>{o.deadline_at ? `${quandoSede(o.deadline_at, fuso)}${o.deadline_state ? `, ${SCADENZA[o.deadline_state]}` : ""}` : "Nessuna"}</td>
                   <td className="numero">{o.role_slots.length}</td>
                   <td className="numero">{o.equipment.length}</td>
-                  <td>{o.planning_state === "confermata" ? (o.visit ? <div className="azioni"><button type="button" disabled={occupato !== null || inInvio} aria-label={`Modifica la visita del ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => apriAMano({ bersaglio: { visitId: o.visit!.visit_id }, etichetta: etichettaOcc(o.id) })}>Modifica</button>
-                    {o.visit.address_changed && <button type="button" disabled={occupato !== null || inInvio} aria-label={`Aggiorna il domicilio della visita del ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => apriAMano({ bersaglio: { visitId: o.visit!.visit_id }, domicilio: true, etichetta: etichettaOcc(o.id) })}>Aggiorna il domicilio</button>}</div> : "Già confermata") : <div className="azioni"><button type="button" disabled={occupato !== null || inInvio} aria-label={`Cerca slot per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void cerca({ tipo: "occ", id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})` }, false)}>{occupato === o.id ? "Ricerca in corso…" : "Cerca slot"}</button>
-                    {o.last_reviewed_at && <button type="button" disabled={occupato !== null || inInvio} aria-label={`Vedi le proposte del riesame per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void vediPronte(o)}>{occupato === `pronte-${o.id}` ? "Lettura in corso…" : "Vedi le proposte"}</button>}</div>}</td>
+                  <td>{ferma || o.planning_state === "annullata" ? "Nessuna azione" : o.planning_state === "confermata" ? (o.visit ? <div className="azioni"><button type="button" disabled={occupato !== null || inInvio} aria-label={`Modifica la visita del ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => apriAMano({ bersaglio: { visitId: o.visit!.visit_id }, etichetta: etichettaOcc(o.id) })}>Modifica</button>
+                    {o.visit.address_changed && <button type="button" disabled={occupato !== null || inInvio} aria-label={`Aggiorna il domicilio della visita del ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => apriAMano({ bersaglio: { visitId: o.visit!.visit_id }, domicilio: true, etichetta: etichettaOcc(o.id) })}>Aggiorna il domicilio</button>}
+                    <button type="button" disabled={fermo} aria-label={`Annulla la visita del ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => apriAnnullo({ visita: o.visit!.visit_id, versione: o.visit!.version }, etichettaOcc(o.id))}>Annulla</button></div> : "Già confermata") : <div className="azioni"><button type="button" disabled={occupato !== null || inInvio} aria-label={`Cerca slot per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void cerca({ tipo: "occ", id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})` }, false)}>{occupato === o.id ? "Ricerca in corso…" : "Cerca slot"}</button>
+                    {o.last_reviewed_at && <button type="button" disabled={occupato !== null || inInvio} aria-label={`Vedi le proposte del riesame per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void vediPronte(o)}>{occupato === `pronte-${o.id}` ? "Lettura in corso…" : "Vedi le proposte"}</button>}
+                    {righe.some((l) => l.line_no === o.line_no) && <button type="button" disabled={fermo} aria-label={`Sposta l'occorrenza del ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => suSposta(righe.find((l) => l.line_no === o.line_no)!, o)}>Sposta</button>}
+                    <button type="button" disabled={fermo} aria-label={`Annulla l'occorrenza del ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => apriAnnullo({ occorrenza: o.id, versione: o.version }, etichettaOcc(o.id))}>Annulla</button></div>}</td>
                 </tr>
               ))}
             </tbody>
@@ -227,7 +249,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
                 <li key={p.id}>
                   <strong>Proposta {p.rank}</strong>
                   <ul>{p.changes.map((c) => <li key={c.occurrence_id}>{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min</li>)}</ul>
-                  <button type="button" aria-label={`Anteprima e conferma della proposta ${p.rank}`} disabled={inInvio} onClick={() => { setAMano(null); setScelta(p); }}>Anteprima e conferma</button>
+                  <button type="button" aria-label={`Anteprima e conferma della proposta ${p.rank}`} disabled={inInvio} onClick={() => { setAMano(null); setAnnullo(null); setScelta(p); }}>Anteprima e conferma</button>
                   {p.changes.length === 1 && p.state === "disponibile" && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
                 </li>
               ))}
@@ -254,7 +276,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
                   <ul>
                     {p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1)).map((c) => <li key={c.occurrence_id}>{vista.bersaglio.tipo === "serie" ? `Occorrenza del ${etichettaOcc(c.occurrence_id, c)}: ` : ""}{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min</li>)}
                   </ul>
-                  <button type="button" aria-label={`Anteprima e conferma ${vista.bersaglio.tipo === "serie" ? "della serie" : `dello slot ${p.rank}`}`} disabled={inInvio} onClick={() => { setAMano(null); setScelta(p); }}>Anteprima e conferma</button>
+                  <button type="button" aria-label={`Anteprima e conferma ${vista.bersaglio.tipo === "serie" ? "della serie" : `dello slot ${p.rank}`}`} disabled={inInvio} onClick={() => { setAMano(null); setAnnullo(null); setScelta(p); }}>Anteprima e conferma</button>
                   {p.changes.length === 1 && p.state === "disponibile" && <button type="button" disabled={inInvio} aria-label={`Cambia a mano la proposta ${p.rank}`} onClick={() => apriAMano({ bersaglio: { occurrenceId: p.changes[0]!.occurrence_id }, da: p.changes[0]!, etichetta: etichettaOcc(p.changes[0]!.occurrence_id, p.changes[0]!) })}>Cambia a mano</button>}
                 </li>
               ))}
@@ -306,6 +328,18 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
           suGiaConfermata={suGiaConfermata}
           suInvio={setInInvio}
           suChiudi={() => setScelta(null)}
+        />
+      )}
+      {annullo && (
+        <Annulla
+          key={`a${annullo.n}`}
+          ctx={ctx}
+          requestId={requestId}
+          bersaglio={annullo.bersaglio}
+          etichetta={annullo.etichetta}
+          suInvio={setInInvio}
+          suFatto={(e) => { setAnnullo(null); setVista(null); setPronte(null); suAnnullata(e); }}
+          suChiudi={(rileggi) => { setAnnullo(null); if (rileggi) suGiaConfermata(); }}
         />
       )}
       {aMano && (
