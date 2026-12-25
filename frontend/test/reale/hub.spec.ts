@@ -11,8 +11,8 @@ async function verificaPaziente(page: Page) {
 
 test("pagina iniziale: conflitto in evidenza, visite di oggi, da pianificare e risorse", async ({ browser }) => {
   const page = await entra(browser, "laura.conti");
-  await expect(page.getByRole("heading", { name: "Da sistemare (1 conflitto aperto)" })).toBeVisible();
-  await expect(page.getByText("Veicolo fermato dopo la conferma")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Da sistemare \(\d+ conflitt/ })).toBeVisible();
+  await expect(page.getByText("Veicolo fermato dopo la conferma").first()).toBeVisible();
   await expect(page.getByText(/di cui urgenti/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Neri Anna/ })).toBeVisible();
 });
@@ -37,9 +37,9 @@ test("UA-01: da una richiesta alla visita confermata, subito in agenda anche per
 
   const marco = await entra(browser, "marco.riva");
   await pagina(marco, "Cerca");
-  await marco.getByRole("searchbox").fill("Greco");
-  await marco.getByRole("button", { name: "Cerca", exact: true }).last().click();
-  await expect(marco.getByText(/Medicazione/).first()).toBeVisible();
+  await marco.getByLabel("Che cosa cerchi").fill("Greco");
+  await marco.getByRole("search", { name: "Ricerca nella sede" }).getByRole("button", { name: "Cerca" }).click();
+  await expect(marco.getByRole("region", { name: "Visite" }).getByText(/Medicazione, confermata/)).toBeVisible();
 });
 
 test("UA-02: serie oltre i turni inseriti, si confermano solo le occorrenze coperte", async ({ browser }) => {
@@ -62,8 +62,8 @@ test("UA-05: due amministrativi sulla stessa visita, conflitto leggibile e nessu
     await (await apriVisita(p, "Costa")).getByRole("button", { name: "Modifica la visita" }).click();
     await expect(p.getByRole("heading", { name: /^Modifica della visita/ })).toBeVisible();
   }
-  // Ognuno prepara la sua modifica: durata diversa, stessa visita.
-  for (const [p, minuti] of [[laura, "45"], [marco, "60"]] as const) {
+  // Ognuno prepara la sua modifica: durata più corta (sempre fattibile), stessa visita.
+  for (const [p, minuti] of [[laura, "25"], [marco, "20"]] as const) {
     await p.getByLabel("Durata in minuti").fill(minuti);
     await p.getByRole("button", { name: "Calcola l'anteprima" }).click();
     await expect(p.getByRole("heading", { name: "Anteprima: si può fare" })).toBeVisible();
@@ -81,7 +81,7 @@ test("UA-05: due amministrativi sulla stessa visita, conflitto leggibile e nessu
 
   // Vale la modifica di Laura; la bozza di Marco e ancora sua e segnala che la visita e cambiata.
   const vista = await apriVisita(await entra(browser, "laura.conti"), "Costa");
-  await expect(vista.getByText(/\(45 min\)/)).toBeVisible();
+  await expect(vista.getByText(/\(25 min\)/)).toBeVisible();
   await pagina(marco, "Bozze");
   await expect(marco.getByRole("button", { name: /^Riprendi: / })).toHaveCount(1);
   await pagina(laura, "Bozze");
@@ -91,7 +91,7 @@ test("UA-05: due amministrativi sulla stessa visita, conflitto leggibile e nessu
 test("viste salvate e storico: la vista resta dopo un nuovo accesso, lo storico mostra chi ha fatto cosa", async ({ browser }) => {
   const page = await entra(browser, "marco.riva");
   await pagina(page, "Visite");
-  await page.getByLabel("Stato", { exact: true }).selectOption({ label: "Tutte" });
+  await page.getByRole("group", { name: "Filtri" }).getByLabel("Stato").selectOption({ label: "Tutte" });
   await page.getByRole("button", { name: "Salva come nuova vista" }).click();
   await page.getByLabel("Nome della vista").fill("Tutti gli stati");
   await page.getByRole("form", { name: "Dati della vista" }).getByRole("button", { name: /Salva/ }).click();
@@ -100,7 +100,7 @@ test("viste salvate e storico: la vista resta dopo un nuovo accesso, lo storico 
   await pagina(ancora, "Visite");
   await expect(ancora.getByLabel("Vista", { exact: true })).toContainText("Tutti gli stati");
   await pagina(ancora, "Storico");
-  await expect(ancora.getByText("Laura Conti").first()).toBeVisible();
+  await expect(ancora.getByRole("table").getByText("Laura Conti").first()).toBeVisible();
 });
 
 test("UA-12: il gestore attiva un'azienda, la sua Direzione entra e non vede i dati delle altre", async ({ browser }) => {

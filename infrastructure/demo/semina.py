@@ -196,10 +196,8 @@ def main() -> None:
         corpo = {"first_name": nome, "last_name": cognome, "phone": telefono, "address": domicilio}
         pazienti[cognome] = fai("POST", f"{s}/patients", corpo)["id"]
 
-    def feriale(da: int) -> date:
-        """Il primo giorno non festivo della settimana, almeno `da` giorni dopo oggi."""
-        g = oggi + timedelta(days=da)
-        return g + timedelta(days=1) if g.isoweekday() == 7 else g
+    # I prossimi giorni con turni, tutti diversi anche se la demo parte di sabato o di domenica.
+    prossimi = [g for g in (oggi + timedelta(days=n) for n in range(1, 8)) if g.isoweekday() != 7]
 
     def richiesta(
         paziente: str, servizio: str, quando: date, da: str, a: str, *, urgente: bool = False,
@@ -228,7 +226,7 @@ def main() -> None:
             return False
         p = proposte[0]
         verifica = {"occurrence_id": occ, "channel": "telefono", "outcome": "accettato"}
-        verifica["declared_at"] = datetime.now(UTC).isoformat()
+        verifica["declared_at"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
         corpo = {"selected_occurrence_ids": [occ], "patient_verifications": [verifica]}
         via = f"{s}/planning/proposals/{p['id']}/confirm"
         fai("POST", via, corpo, If_Match=f'"{p["digest"]}"', Idempotency_Key=str(uuid.uuid4()))
@@ -241,7 +239,6 @@ def main() -> None:
             confermate += pianifica(
                 richiesta(paziente, servizio, oggi, f"{ora + min(i, 1)}:00".zfill(5), "20:00")
             )
-    prossimi = [feriale(1), feriale(2), feriale(3), feriale(5)]
     for paziente, servizio, quando, da, a in (
         ("Fontana", "MED", prossimi[0], "09:00", "13:00"),
         ("Rinaldi", "IGI", prossimi[0], "10:00", "14:00"),
@@ -249,18 +246,18 @@ def main() -> None:
         ("Sartori", "FIS", prossimi[1], "11:00", "16:00"),
         ("Costa", "MED", prossimi[1], "10:00", "15:00"),
         ("Bianchi", "IGI", prossimi[2], "10:00", "14:00"),
-        ("Verdi", "MED", prossimi[3], "10:00", "15:00"),
+        ("Verdi", "MED", prossimi[4], "10:00", "15:00"),
     ):
         confermate += pianifica(richiesta(paziente, servizio, quando, da, a))
 
     # Lasciate da fare per la prova guidata: una ordinaria (UA-01), una ricorrente oltre i turni (UA-02), una
     # urgente e una bozza non ancora inviata.
-    richiesta("Greco", "MED", feriale(2), "10:00", "14:00")
+    richiesta("Greco", "MED", prossimi[1], "10:00", "14:00")
     lunga = {"weekdays": [1, 3, 5], "start_date": (oggi + timedelta(days=1)).isoformat()}
     lunga["end_date"] = (oggi + timedelta(days=28)).isoformat()
     richiesta("Sartori", "IGI", oggi, "10:00", "14:00", ricorrenza=lunga)
-    richiesta("Costa", "MOB", feriale(1), "10:00", "15:00", urgente=True)
-    richiesta("Rinaldi", "FIS", feriale(3), "10:00", "14:00", invia=False)
+    richiesta("Costa", "MOB", prossimi[0], "10:00", "15:00", urgente=True)
+    richiesta("Rinaldi", "FIS", prossimi[2], "10:00", "14:00", invia=False)
 
     # Un guasto dopo le conferme: apre un conflitto operativo da sistemare durante la prova.
     visite = fai("GET", f"{s}/visits?from={prossimi[0]}&to={prossimi[0]}&limit=100")["items"]
