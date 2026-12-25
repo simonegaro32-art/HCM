@@ -189,7 +189,7 @@ describe("pannello", () => {
     // dati di viaggio cambiati: la prima lettura sarebbe confermabile da sola
     const prima: Anteprima = {
       id: "d2000000-0000-4000-8000-0000000000ff", digest: "f".repeat(64), expires_at: "2026-12-14T09:15:00Z", visit_id: VIS, occurrence_id: OCC, request_id: "e0000000-0000-4000-8000-000000000002", window_start: "2026-12-21T07:00:00Z", window_end: "2026-12-21T11:00:00Z",
-      feasible: true, violations: [], current: accordo(), proposed: accordo(), address_changed: false, changed_fields: ["travel"], patient_verification_required: false, missing_equipment: [], vehicle_changes: [], alternatives: [], compatible_vehicle_ids: [VEA, VEB], compatible_operators: [], driver_ids: [OPA], as_of: "2026-12-14T09:00:00Z",
+      feasible: true, violations: [], current: accordo(), proposed: accordo(), address_changed: false, changed_fields: ["travel"], patient_verification_required: false, missing_equipment: [], vehicle_changes: [], alternatives: [], compatible_vehicle_ids: [VEA, VEB], compatible_operators: [], driver_ids: [OPA], affected_visit_ids: [], as_of: "2026-12-14T09:00:00Z",
     };
     const s = monta({ forzaAnteprima: [() => json(200, prima), () => { throw new TypeError("rete"); }] }, { da: accordo({ vehicle_id: VEB }) });
     await screen.findByText(/non corrispondono più all'anteprima/);

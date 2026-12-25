@@ -349,16 +349,17 @@ def test_dotazione_condivisa_solo_avviso_mai_esclusione() -> None:
 # --- date alternative e serie ---------------------------------------------------------------------------
 
 
-def test_date_alternative_da_d_piu_1_a_d_piu_7_senza_altre_occorrenze_della_riga() -> None:
+def test_date_alternative_le_piu_vicine_prima_e_dopo_senza_altre_occorrenze_della_riga() -> None:
     o = occorrenza(da=(9, 0), a=(10, 0))
-    giorni = [GIORNO + timedelta(days=k) for k in range(0, 9)]
 
     def del_giorno(g: date) -> slot.Risorse:
         return risorse((operatore(1, segmenti=turno(g, 8, 18)),), (mezzo(50, "A"),))
 
     occupate = {GIORNO + timedelta(days=2)}
     alt = slot.date_alternative(o, (540, 600), FUSO, occupate, del_giorno, ADESSO, OrologioFinto())
-    assert [a.giorno for a in alt] == [g for g in giorni[1:8] if g not in occupate]
+    # oggi e il 1 giugno alle 10 e la visita il 3: il giorno prima (oggi la finestra e passata), poi fino a sette dopo
+    vicine = [GIORNO + timedelta(days=k) for k in (-1, 1, 2, 3, 4, 5, 6, 7)]
+    assert [a.giorno for a in alt] == [g for g in vicine if g not in occupate]
     assert all(a.esito.slot and a.esito.classe == "FEASIBLE" for a in alt)
     assert GIORNO + timedelta(days=8) not in [a.giorno for a in alt]  # oltre i 7 giorni
     # senza turno quel giorno la data non e proposta
@@ -438,9 +439,9 @@ def test_il_tetto_e_una_scadenza_condivisa_dalle_date_alternative() -> None:
         return risorse((operatore(1, segmenti=turno(g, 8, 18)),), (mezzo(50, "A"),))
 
     libere = slot.date_alternative(o, (540, 720), FUSO, (), del_giorno, ADESSO, OrologioFinto(0.0))
-    assert len(libere) == 7 and all(a.esito.classe == "FEASIBLE" for a in libere)  # controllo positivo
+    assert len(libere) == 9 and all(a.esito.classe == "FEASIBLE" for a in libere)  # controllo positivo
     lente = slot.date_alternative(o, (540, 720), FUSO, (), del_giorno, ADESSO, OrologioFinto(1.0))
-    assert [a.giorno for a in lente] == [GIORNO + timedelta(days=1)]  # solo la prima data entra nei 5 s
+    assert [a.giorno for a in lente] == [GIORNO - timedelta(days=1)]  # solo la prima data entra nei 5 s
     assert lente[0].esito.classe == "TIME_LIMIT_FEASIBLE"
 
 

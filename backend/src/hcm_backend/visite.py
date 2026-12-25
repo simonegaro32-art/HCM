@@ -118,17 +118,34 @@ class VisVerifica(BaseModel):
     verified_by: uuid.UUID
 
 
+class VisTappa(BaseModel):
+    """Una visita del giro, con il tragitto che la precede (dalla sede o dalla visita prima)."""
+
+    visit_id: uuid.UUID
+    travel_min: int | None
+    buffer_min: int | None
+    arrival: datetime
+    start: datetime
+    end: datetime
+
+
 class VisBlocco(BaseModel):
+    """Il giro: sede, visite in ordine di orario, sede. `return_travel_min` e `return_buffer_min` sono dell'ultimo
+    tragitto; i minuti sono nulli se il percorso non e calcolabile (mai zero)."""
+
     vehicle_id: uuid.UUID
     planned_departure: datetime
     planned_return: datetime
+    stops: list[VisTappa]
+    return_travel_min: int | None
+    return_buffer_min: int | None
 
 
 class VisRevisione(BaseModel):
     schedule_revision_id: uuid.UUID
     revision_no: int
     state: Literal["corrente", "superata"]
-    cause: Literal["conferma", "modifica"]
+    cause: Literal["conferma", "modifica", "ricomposizione"]
     reason_code: str | None
 
 
@@ -232,15 +249,27 @@ _ACCESSO_PAZIENTE = text(
     "AND revoked_at IS NULL)"
 )
 _ASSEGNAZIONI = text(
-    "SELECT a.occurrence_role_slot_id, a.operator_id, m.member_role, b.vehicle_id, b.planned_departure, b.planned_return "
+    "SELECT a.occurrence_role_slot_id, a.operator_id, m.member_role, b.vehicle_id, b.planned_departure, b.planned_return, b.id "
     "FROM visit v JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
     "JOIN route_block_member m ON m.tenant_id = a.tenant_id AND m.route_block_id = a.route_block_id AND m.operator_id = a.operator_id "
     "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
     "WHERE v.tenant_id = :t AND v.id = :i ORDER BY a.occurrence_role_slot_id"
 )
+_GIRO = text(
+    "SELECT r.visit_id, f.planned_arrival, COALESCE(f.planned_start, f.planned_arrival), "
+    "COALESCE(f.planned_departure, f.planned_start, f.planned_arrival), l.nominal_travel_s / 60, l.buffer_s / 60 "
+    "FROM route_stop f LEFT JOIN route_leg l ON l.tenant_id = f.tenant_id AND l.route_block_id = f.route_block_id AND l.to_stop_id = f.id "
+    "LEFT JOIN visit_schedule_revision r ON r.tenant_id = f.tenant_id AND r.id = f.visit_schedule_revision_id "
+    "WHERE f.tenant_id = :t AND f.route_block_id = :b AND f.stop_order > 1 ORDER BY f.stop_order"
+)
+# una conferma o una modifica di UN'ALTRA visita dello stesso giro ha cambiato solo il giro: per questa e una ricomposizione
 _REVISIONI = text(
-    "SELECT r.schedule_revision_id, s.revision_no, r.state, s.cause, s.reason_code FROM visit_schedule_revision r "
+    "SELECT r.schedule_revision_id, s.revision_no, r.state, CASE WHEN x.altrui THEN 'ricomposizione' ELSE s.cause END, "
+    "CASE WHEN NOT x.altrui THEN s.reason_code END FROM visit_schedule_revision r "
     "JOIN schedule_revision s ON s.tenant_id = r.tenant_id AND s.id = r.schedule_revision_id "
+    "JOIN visit v ON v.tenant_id = r.tenant_id AND v.id = r.visit_id "
+    "CROSS JOIN LATERAL (SELECT s.source_proposal_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM proposal_change c "
+    "WHERE c.tenant_id = s.tenant_id AND c.proposal_id = s.source_proposal_id AND c.occurrence_id = v.occurrence_id) AS altrui) x "
     "WHERE r.tenant_id = :t AND r.visit_id = :i ORDER BY s.revision_no"
 )
 _ANNULLAMENTO = text(
@@ -363,6 +392,7 @@ class ServizioVisite:
             d = (await conn.execute(_DETTAGLIO, {"t": t, "i": visita})).one()
             ass = (await conn.execute(_ASSEGNAZIONI, {"t": t, "i": visita})).all()
             rev = (await conn.execute(_REVISIONI, {"t": t, "i": visita})).all()
+            *soste, ritorno = (await conn.execute(_GIRO, {"t": t, "b": ass[0][6]})).all()
             ann = (await conn.execute(_ANNULLAMENTO, {"t": t, "i": visita})).one_or_none()
             indirizzo = None
             if vede and await self._accesso(conn, t, s, r[3]):
@@ -379,7 +409,22 @@ class ServizioVisite:
                 confirmed_at=d[2],
                 verification=VisVerifica(channel=d[3], outcome=d[4], declared_at=d[5], verified_by=d[6]),
                 route_block=VisBlocco(
-                    vehicle_id=ass[0][3], planned_departure=ass[0][4], planned_return=ass[0][5]
+                    vehicle_id=ass[0][3],
+                    planned_departure=ass[0][4],
+                    planned_return=ass[0][5],
+                    stops=[
+                        VisTappa(
+                            visit_id=x[0],
+                            arrival=x[1],
+                            start=x[2],
+                            end=x[3],
+                            travel_min=x[4],
+                            buffer_min=x[5],
+                        )
+                        for x in soste
+                    ],
+                    return_travel_min=ritorno[4],
+                    return_buffer_min=ritorno[5],
                 ),
                 assignments=[
                     VisAssegnazione(occurrence_role_slot_id=x[0], operator_id=x[1], member_role=x[2])

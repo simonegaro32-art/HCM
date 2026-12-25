@@ -25,8 +25,10 @@ export const bozzaDa = (c: Cambio, fuso: string, domicilio = false): BozzaModifi
 });
 
 const uguale = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Il giro puo cambiare per un'altra visita: non e una modifica di questa. */
+const senzaGiro = ({ planned_departure: _p, planned_return: _r, joined_block_ids: _g, other_stops: _t, ...c }: Cambio) => c;
 /** L'accordo di partenza e lo stesso (la fattibilita non conta). */
-export const stessoAccordo = (a: Cambio, b: Cambio) => uguale({ ...a, planned_departure: 0, planned_return: 0 }, { ...b, planned_departure: 0, planned_return: 0 });
+export const stessoAccordo = (a: Cambio, b: Cambio) => uguale(senzaGiro(a), senzaGiro(b));
 
 /** La visita e cambiata mentre la si modificava: restano solo i campi toccati qui, gli altri seguono l'accordo nuovo. */
 export function riporta(bozza: BozzaModifica, vecchio: Cambio, nuovo: Cambio, fuso: string): BozzaModifica {

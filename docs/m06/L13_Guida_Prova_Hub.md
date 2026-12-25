@@ -118,6 +118,9 @@ aziende, non i loro pazienti.
 
 ### 7. Uno sguardo libero
 
+**Il tragitto fra due case** (nuovo): in «Visite» cerca `Serra` e apri la visita. La tabella «Il giro» mostra la partenza dalla
+sede, la casa di un'altra paziente, quella di Serra e il rientro, con i minuti di strada. I tempi sono ancora inventati.
+
 Prova «Cerca», «Storico» e le viste salvate in «Visite». Segna tutto quello che non capisci: parole, colori, pulsanti,
 ordine delle cose. È la parte più utile.
 

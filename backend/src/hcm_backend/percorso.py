@@ -1,24 +1,32 @@
-"""Scrittura del percorso di UNA visita (W-HUB-006, W-HUB-003; HCM-07 §9 `route_block`, `route_block_member`, `route_stop`,
-`route_leg`, `visit_role_assignment`; DEC-98 p.1; DEC-105).
+"""Scrittura di un giro (W-HUB-006, W-HUB-003, W-OPT-007; HCM-07 §9 `route_block`, `route_block_member`, `route_stop`,
+`route_leg`, `visit_role_assignment`; DEC-105, DEC-119).
 
-Un blocco sede -> domicilio -> sede con equipaggio, fermate, tratte, assegnazioni e le occupazioni corrispondenti. Lo usano la
-conferma di una proposta e la modifica assistita, cosi le due scritture non possono divergere. Lavora nella transazione
-del chiamante, DOPO la rivalidazione sotto lock: qui non si decide nulla.
+Un blocco sede -> visite in ordine -> sede con equipaggio, fermate, tratte, assegnazioni e le occupazioni corrispondenti.
+Lo usano la conferma di una proposta, la modifica assistita e l'annullamento, cosi le scritture non possono divergere.
+Lavora nella transazione del chiamante, DOPO la rivalidazione sotto lock: qui non si decide nulla.
+
+Le visite gia confermate che finiscono nel blocco nuovo (`Fermata.revisione`) prendono una nuova revisione con lo STESSO
+accordo e le STESSE persone: cambia solo il giro a cui appartengono. Per ognuna lo storico registra `visita.giro_aggiornato`.
 """
 
 # ruff: noqa: E501 (SQL; i frammenti sono costanti)
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass
+from itertools import pairwise
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import viaggi
-from hcm_backend.occupazioni import NuovaOccupazione
-from hcm_backend.pianificazione import PianCambio
-from hcm_backend.slot import SedeDati
+from hcm_backend import giri, storico
+from hcm_backend.occupazioni import NuovaOccupazione, Sostituita
 
+EVENTO_GIRO = "visita.giro_aggiornato"
+_IDS = ARRAY(PGUUID(as_uuid=True))
 _BLOCCO = text(
     "INSERT INTO route_block (id, tenant_id, site_id, schedule_revision_id, vehicle_id, planned_departure, "
     "planned_return, start_anchor_kind, end_anchor_kind) VALUES (:id, :t, :s, :rev, :v, :pd, :pr, 'sede', 'sede')"
@@ -40,67 +48,179 @@ _ASSEGNA = text(
     "INSERT INTO visit_role_assignment (tenant_id, site_id, visit_id, visit_schedule_revision_id, occurrence_id, "
     "occurrence_role_slot_id, operator_id, route_block_id) VALUES (:t, :s, :v, :vr, :o, :slot, :op, :b)"
 )
+_BLOCCA_VISITE = text(
+    "SELECT id FROM visit WHERE tenant_id = :t AND id = ANY(:ids) ORDER BY id FOR NO KEY UPDATE"
+).bindparams(bindparam("ids", type_=_IDS))
+SUPERA = text(
+    "UPDATE visit_schedule_revision SET state = 'superata' WHERE tenant_id = :t AND id = :i AND state = 'corrente'"
+)
+_REVISIONE_VICINA = text(
+    "INSERT INTO visit_schedule_revision (id, tenant_id, site_id, visit_id, schedule_revision_id, agreement_revision_id, "
+    "state, feasibility_at_commit, supersedes_id) SELECT :id, r.tenant_id, r.site_id, r.visit_id, :rev, "
+    "r.agreement_revision_id, 'corrente', CASE WHEN :in_orario THEN COALESCE((SELECT c.evaluation_state "
+    "FROM visit_feasibility_current c WHERE c.tenant_id = r.tenant_id AND c.visit_id = r.visit_id), 'da_verificare') "
+    "ELSE 'da_verificare' END, r.id FROM visit_schedule_revision r WHERE r.tenant_id = :t AND r.id = :i"
+)
+_VISITA_VICINA = text("UPDATE visit SET current_schedule_revision_id = :rv WHERE tenant_id = :t AND id = :v")
+_ASSEGNA_VICINA = text(
+    "INSERT INTO visit_role_assignment (tenant_id, site_id, visit_id, visit_schedule_revision_id, occurrence_id, "
+    "occurrence_role_slot_id, operator_id, route_block_id) SELECT a.tenant_id, a.site_id, a.visit_id, :rv, "
+    "a.occurrence_id, a.occurrence_role_slot_id, a.operator_id, :b FROM visit_role_assignment a "
+    "WHERE a.tenant_id = :t AND a.visit_schedule_revision_id = :i"
+)
+_REVISIONE_RESTO = text(
+    "INSERT INTO schedule_revision (tenant_id, site_id, cause, approved_by) VALUES (:t, :s, 'ricomposizione', :by) "
+    "RETURNING id, revision_no"
+)
+_OCCUPAZIONI_VECCHIE = text(
+    "SELECT 'operatore', id FROM operator_commitment WHERE tenant_id = :t AND active AND route_block_id = ANY(:b) "
+    "UNION ALL SELECT 'veicolo', id FROM vehicle_commitment WHERE tenant_id = :t AND active AND route_block_id = ANY(:b)"
+).bindparams(bindparam("b", type_=_IDS))
 
 
-async def scrivi_blocco(
-    conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, revisione: uuid.UUID, blocco: uuid.UUID, c: PianCambio
-) -> None:
-    """Blocco e membri (in ordine di operatore)."""
+@dataclass(frozen=True)
+class VisitaNuova:
+    """La visita per cui si scrive il giro: la sua revisione la crea il chiamante. `posti` = (posto, operatore)."""
+
+    occorrenza: uuid.UUID
+    visita: uuid.UUID
+    revisione: uuid.UUID
+    posti: tuple[tuple[uuid.UUID, uuid.UUID], ...]
+
+
+@dataclass(frozen=True)
+class Contesto:
+    """Azienda, sede, chi conferma e la revisione di calendario a cui appartengono i giri scritti."""
+
+    tenant: uuid.UUID
+    sede: uuid.UUID
+    autore: uuid.UUID
+    revisione: uuid.UUID
+    numero: int
+
+
+async def scrivi_giro(
+    conn: AsyncConnection,
+    x: Contesto,
+    p: giri.Percorso,
+    veicolo: uuid.UUID,
+    equipaggio: Collection[uuid.UUID],
+    conducente: uuid.UUID,
+    nuova: VisitaNuova | None = None,
+) -> list[NuovaOccupazione]:
+    """Blocco, membri, fermate, tratte e assegnazioni. Restituisce le occupazioni da prendere (un'unica chiamata a
+    `occupazioni.conferma` del chiamante le scambia con quelle dei giri sostituiti)."""
+    t, s, blocco = x.tenant, x.sede, uuid.uuid4()
+    base = {"t": t, "s": s, "b": blocco}
     await conn.execute(
         _BLOCCO,
-        {"id": blocco, "t": t, "s": s, "rev": revisione, "v": c.vehicle_id, "pd": c.planned_departure, "pr": c.planned_return},
-    )  # fmt: skip
-    for a in sorted(c.assignments, key=lambda a: str(a.operator_id)):
-        await conn.execute(_MEMBRO, {"t": t, "s": s, "b": blocco, "o": a.operator_id, "r": a.member_role})
-
-
-async def scrivi_fermate(
-    conn: AsyncConnection,
-    t: uuid.UUID,
-    s: uuid.UUID,
-    blocco: uuid.UUID,
-    revisione_visita: uuid.UUID,
-    visita: uuid.UUID,
-    c: PianCambio,
-    sede: SedeDati,
-    domicilio: viaggi.Punto | None,
-) -> None:
-    """Fermate, tratte (viaggi ricalcolati adesso) e assegnazioni della revisione della visita."""
-    f1, f2, f3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    for fid, n, k, vr, arr, st, dp in (
-        (f1, 1, "sede", None, c.planned_departure, None, None),
-        (f2, 2, "visita", revisione_visita, c.proposed_start, c.proposed_start, c.proposed_end),
-        (f3, 3, "sede", None, c.planned_return, None, None),
-    ):
+        {"id": blocco, "t": t, "s": s, "rev": x.revisione, "v": veicolo, "pd": p.partenza, "pr": p.rientro},
+    )
+    squadra = sorted(equipaggio, key=str)
+    for o in squadra:
+        ruolo = "conducente" if o == conducente else "passeggero"
+        await conn.execute(_MEMBRO, {**base, "o": o, "r": ruolo})
+    tappe = [uuid.uuid4() for _ in range(len(p.fermate) + 2)]
+    riga = {**base, "k": "sede", "vr": None, "st": None, "dp": None}
+    await conn.execute(_FERMATA, {**riga, "id": tappe[0], "n": 1, "ar": p.partenza})
+    for i, f in enumerate(p.fermate, start=1):
+        if nuova is not None and f.occorrenza == nuova.occorrenza:
+            revisione = nuova.revisione
+            for posto, op in nuova.posti:
+                await conn.execute(
+                    _ASSEGNA,
+                    {**base, "v": nuova.visita, "vr": revisione, "o": f.occorrenza, "slot": posto, "op": op},
+                )
+        else:
+            revisione = await _sposta(conn, x, blocco, f, p.in_orario)
+        # la prima si raggiunge in orario; se una stima non basta l'arrivo non supera l'inizio (lo segnala la rivalutazione)
+        arrivo = min(p.tratte[i - 1].arrivo, f.inizio) if p.tratte else f.inizio
         await conn.execute(
             _FERMATA,
-            {"id": fid, "t": t, "s": s, "b": blocco, "n": n, "k": k, "vr": vr, "ar": arr, "st": st, "dp": dp},
-        )
-    andata = viaggi.minuti(sede.coordinate, domicilio, c.proposed_start, sede.fuso)
-    ritorno = viaggi.minuti(domicilio, sede.coordinate, c.proposed_end, sede.fuso)
-    for f_da, f_a, pd, pa, nom in (
-        (f1, f2, c.planned_departure, c.proposed_start, andata),
-        (f2, f3, c.proposed_end, c.planned_return, ritorno),
-    ):
+            {**base, "id": tappe[i], "n": i + 1, "k": "visita", "vr": revisione, "ar": arrivo, "st": f.inizio, "dp": f.fine},
+        )  # fmt: skip
+    await conn.execute(_FERMATA, {**riga, "id": tappe[-1], "n": len(tappe), "ar": p.rientro})
+    for i, ((da, a), tr) in enumerate(zip(pairwise(tappe), p.tratte, strict=False)):
+        partenza = p.partenza if i == 0 else tr.partenza  # la preparazione del mezzo sta nella prima
         await conn.execute(
             _TRATTA,
-            {"t": t, "s": s, "b": blocco, "da": f_da, "a": f_a, "pd": pd, "pa": pa, "nom": nom * 60,
-             "buf": sede.margine.minuti(nom) * 60},
+            {**base, "da": da, "a": a, "pd": partenza, "pa": max(tr.arrivo, partenza), "nom": tr.viaggio_min * 60,
+             "buf": tr.margine_min * 60},
         )  # fmt: skip
-    for a in c.assignments:
-        await conn.execute(
-            _ASSEGNA,
-            {"t": t, "s": s, "v": visita, "vr": revisione_visita, "o": c.occurrence_id,
-             "slot": a.occurrence_role_slot_id, "op": a.operator_id, "b": blocco},
-        )  # fmt: skip
-
-
-def occupazioni_nuove(
-    s: uuid.UUID, revisione: uuid.UUID, blocco: uuid.UUID, c: PianCambio
-) -> list[NuovaOccupazione]:
-    """Un'occupazione per ogni membro e una per il mezzo, per tutto il blocco."""
-    da, a = c.planned_departure, c.planned_return
+    periodo = (s, p.partenza, p.rientro, blocco, x.revisione)
     return [
-        *(NuovaOccupazione("operatore", x.operator_id, s, da, a, blocco, revisione) for x in c.assignments),
-        NuovaOccupazione("veicolo", c.vehicle_id, s, da, a, blocco, revisione),
+        *(NuovaOccupazione("operatore", o, *periodo) for o in squadra),
+        NuovaOccupazione("veicolo", veicolo, *periodo),
     ]
+
+
+async def _sposta(
+    conn: AsyncConnection, x: Contesto, blocco: uuid.UUID, f: giri.Fermata, in_orario: bool
+) -> uuid.UUID:
+    """Una visita gia confermata passa al blocco nuovo: stesso accordo, stesse persone. Lo storico conserva la
+    fattibilita che aveva in quel momento, che puo gia essere `non_fattibile` (mezzo fermo)."""
+    if f.visita is None or f.revisione is None:
+        raise ValueError("visita del giro senza revisione")
+    t, revisione = x.tenant, uuid.uuid4()
+    await conn.execute(SUPERA, {"t": t, "i": f.revisione})
+    await conn.execute(
+        _REVISIONE_VICINA,
+        {"id": revisione, "t": t, "rev": x.revisione, "i": f.revisione, "in_orario": in_orario},
+    )
+    await conn.execute(_VISITA_VICINA, {"t": t, "v": f.visita, "rv": revisione})
+    await conn.execute(_ASSEGNA_VICINA, {"t": t, "i": f.revisione, "rv": revisione, "b": blocco})
+    await storico.registra(
+        conn,
+        tenant_id=t,
+        site_id=x.sede,
+        aggregate_type="visita",
+        aggregate_id=f.visita,
+        event_type=EVENTO_GIRO,
+        actor_account_id=x.autore,
+        after={"revisione": str(x.numero)},
+    )
+    return revisione
+
+
+async def scrivi_resto(
+    conn: AsyncConnection,
+    tenant: uuid.UUID,
+    sede: uuid.UUID,
+    autore: uuid.UUID,
+    lasciati: Iterable[tuple[giri.GiroAttivo, Sequence[giri.Percorso]]],
+) -> list[NuovaOccupazione]:
+    """Le visite rimaste nei giri da cui una e uscita, in una revisione `ricomposizione`: stesso mezzo e stesse persone."""
+    da_scrivere = [(g, p) for g, percorsi in lasciati for p in percorsi]
+    if not da_scrivere:
+        return []
+    rev, numero = (await conn.execute(_REVISIONE_RESTO, {"t": tenant, "s": sede, "by": autore})).one()
+    x = Contesto(tenant, sede, autore, rev, int(numero))
+    nuove: list[NuovaOccupazione] = []
+    for g, p in da_scrivere:
+        nuove += await scrivi_giro(conn, x, p, g.veicolo, g.equipaggio, g.conducente)
+    return nuove
+
+
+async def blocca_visite(conn: AsyncConnection, tenant: uuid.UUID, visite: Collection[uuid.UUID]) -> None:
+    """Le visite che cambiano giro, in ordine di id. Prima vengono sempre i lock di ambito dei loro giorni."""
+    if visite:
+        await conn.execute(_BLOCCA_VISITE, {"t": tenant, "ids": sorted(visite, key=lambda u: u.int)})
+
+
+async def occupazioni_dei_blocchi(
+    conn: AsyncConnection, tenant: uuid.UUID, blocchi: Collection[uuid.UUID]
+) -> list[Sostituita]:
+    if not blocchi:
+        return []
+    righe = await conn.execute(_OCCUPAZIONI_VECCHIE, {"t": tenant, "b": list(blocchi)})
+    return [Sostituita(r[0], r[1]) for r in righe]
+
+
+__all__ = [
+    "Contesto",
+    "VisitaNuova",
+    "blocca_visite",
+    "occupazioni_dei_blocchi",
+    "scrivi_giro",
+    "scrivi_resto",
+]

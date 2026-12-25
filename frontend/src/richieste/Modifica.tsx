@@ -16,7 +16,7 @@ import { aOraLocale } from "./modello";
 import { bozzaDa, corpoAnteprima, minuti, riporta, squadraToccata, stessoAccordo, daSalvare, daRiprendere, type Bersaglio, type BozzaModifica, type Errori } from "./modModello";
 import { AVVISO_ANTEPRIMA, CAMPO, GIA_CONFERMATA, MOTIVI, TESTO_INCERTO, testoBlocco, testoErroreModifica } from "./modTesti";
 import type { Cambio } from "./pianApi";
-import { erroreVerifica, intervallo, oraSede, verificaVuota, type BozzaVerifica } from "./pianModello";
+import { erroreVerifica, intervallo, oraSede, stessoGiro, verificaVuota, type BozzaVerifica } from "./pianModello";
 import { CANALI, ESITI } from "./pianTesti";
 import { TESTO_RETE } from "./testi";
 import { elencoBozze, leggiBozza, leggiVisita, type BozzaDettaglio } from "../hub/api";
@@ -318,6 +318,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
     ["Visita", (c) => intervallo(c, fuso)],
     ["Durata", (c) => `${minuti(c)} min`],
     ["Partenza e rientro in sede", (c) => `${oraSede(c.planned_departure, fuso)}–${oraSede(c.planned_return, fuso)}`],
+    ["Giro", (c) => stessoGiro(c, fuso) ?? "Un'uscita solo per questa visita"],
     ["Veicolo", (c) => nomeVe(c.vehicle_id)],
     ["Operatori", (c) => c.assignments.map((a) => `${nomeOp(a.operator_id)} (${a.member_role})`).join(", ")],
   ];
@@ -403,6 +404,7 @@ export default function Modifica({ ctx, bersaglio, da, domicilio, etichetta, nom
               })}</tbody>
             </table>
           )}
+          {p.affected_visit_ids.length > 0 && <p>Si aggiorna anche il giro di {p.affected_visit_ids.length === 1 ? "un'altra visita" : `altre ${p.affected_visit_ids.length} visite`}: orario e squadra restano gli stessi, cambiano solo i tragitti.</p>}
           {mancanti > 0 && <p className="messaggio attenzione">Attenzione: nessuno della squadra ha {mancanti === 1 ? "questa attrezzatura" : "queste attrezzature"}: {p.missing_equipment.map((x) => attrezzature[x] ?? "attrezzatura del catalogo").join(", ")}. Puoi confermare lo stesso, ma va portata.</p>}
           {p.alternatives.length > 0 && (
             <>

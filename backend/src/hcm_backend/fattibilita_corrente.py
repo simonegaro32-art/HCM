@@ -34,7 +34,7 @@ from typing import Literal
 from hcm_backend import validatore
 from hcm_backend.assegnazione_veicoli import Uso, libero
 from hcm_backend.fattibilita import SENZA_MARGINE, Visita, verifica_entro_turno
-from hcm_backend.slot import Intervallo, MezzoDati, Risorse
+from hcm_backend.slot import Intervallo, Risorse, togli_occupazioni
 from hcm_backend.validatore import CambioProposto
 
 Stato = Literal["fattibile", "non_fattibile", "da_verificare"]
@@ -98,28 +98,7 @@ def escludi_proprie(risorse: Risorse, proprie: Collection[tuple[uuid.UUID, Inter
     da_togliere: dict[uuid.UUID, list[Intervallo]] = {}
     for rid, intervallo in proprie:
         da_togliere.setdefault(rid, []).append(intervallo)
-
-    def altre(rid: uuid.UUID, intervalli: tuple[Intervallo, ...]) -> tuple[Intervallo, ...]:
-        residui = list(da_togliere.get(rid, ()))
-        resto: list[Intervallo] = []
-        for i in intervalli:
-            if i in residui:
-                residui.remove(i)
-            else:
-                resto.append(i)
-        return tuple(resto)
-
-    operatori = tuple(
-        dataclasses.replace(o, occupazioni=altre(o.id, o.occupazioni)) if o.id in da_togliere else o
-        for o in risorse.operatori
-    )
-    mezzi = tuple(
-        MezzoDati(m.id, dataclasses.replace(m.dati, occupazioni=altre(m.id, m.dati.occupazioni)))
-        if m.id in da_togliere
-        else m
-        for m in risorse.mezzi
-    )
-    return dataclasses.replace(risorse, operatori=operatori, mezzi=mezzi)
+    return togli_occupazioni(risorse, da_togliere)
 
 
 def da_codici(codici: Collection[str]) -> Valutazione:
@@ -141,12 +120,14 @@ _DI_BLOCCO = frozenset(
 
 
 def visita_del_blocco(c: CambioProposto) -> Visita:
-    """La visita con i viaggi del blocco confermato (margini e preparazione gia compresi)."""
-    fine = c.inizio + timedelta(seconds=c.occorrenza.durata_s)
+    """Il blocco confermato come un solo impegno (margini e preparazione gia compresi): dalla prima all'ultima visita
+    del giro, che puo averne altre oltre a questa (DEC-119)."""
+    inizio = min([c.inizio, *(f.inizio for f in c.vicine)])
+    fine = max([c.inizio + timedelta(seconds=c.occorrenza.durata_s), *(f.fine for f in c.vicine)])
     return Visita(
-        c.inizio,
+        inizio,
         fine,
-        int((c.inizio - c.partenza).total_seconds() // 60),
+        int((inizio - c.partenza).total_seconds() // 60),
         int((c.rientro - fine).total_seconds() // 60),
     )
 

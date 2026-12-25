@@ -19,6 +19,10 @@ Scelte dichiarate (DEC-105):
 - Oltre al validatore valgono, per chi si assegna a mano, account sospeso, trasferimento altrove e sforamento: qui sono
   violazioni, perche la persona sta scegliendo adesso quella risorsa.
 - Una visita il cui mezzo e gia dovuto partire non si modifica (esecuzione: M08).
+- Le altre visite del giro non si spostano mai (DEC-119 p.7): la visita resta nel suo giro finche si puo, altrimenti ha
+  un'uscita sua o entra in un altro giro dello stesso mezzo e della stessa squadra (`collocazione.py`); chi resta si
+  ricompone in una revisione `ricomposizione`. L'anteprima dichiara le visite del giro (`other_stops`) e quelle il cui
+  giro cambia (`affected_visit_ids`).
 - Un cambio di mezzo fra due uscite dello stesso turno di un operatore si fa solo in sede e con un'approvazione esplicita
   dei cambi visti (`approved_vehicle_changes`, W-VEH-004); un'attrezzatura mancante si segnala e basta (W-VEH-006, DEC-76).
 
@@ -40,9 +44,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Literal, get_args
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import ARRAY
-from sqlalchemy.dialects.postgresql import UUID as PGUUID
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -50,8 +52,10 @@ from hcm_backend import (
     account,
     ambito,
     caricamento,
+    collocazione,
     conferma,
     contesto,
+    giri,
     occupazioni,
     percorso,
     permessi,
@@ -67,13 +71,14 @@ from hcm_backend.assegnazione_veicoli import Uso, libero
 from hcm_backend.cambio_mezzo import (
     Approvati,
     ManCambioMezzo,
+    Uscita,
     cambi_di_mezzo,
     esigi_approvazione,
     uscite_del_turno,
 )
 from hcm_backend.conferma import ConfEsito, ConfVerifica
 from hcm_backend.fattibilita import SENZA_MARGINE, verifica_entro_turno
-from hcm_backend.fattibilita_corrente import escludi_proprie, visita_del_blocco
+from hcm_backend.fattibilita_corrente import visita_del_blocco
 from hcm_backend.idoneita import Posto, dotazioni_mancanti, puo_guidare, qualifiche_attive
 from hcm_backend.pianificazione import PianAssegnazione, PianCambio, Verifica
 from hcm_backend.slot import Risorse
@@ -182,6 +187,8 @@ class ManAnteprima(BaseModel):
     compatible_vehicle_ids: list[uuid.UUID]
     compatible_operators: list[ManCompatibili]
     driver_ids: list[uuid.UUID]
+    # visite gia confermate il cui giro cambia (orario, persone e mezzo restano): quelle lasciate e quelle raggiunte
+    affected_visit_ids: list[uuid.UUID]
     as_of: datetime
 
 
@@ -219,19 +226,22 @@ class ManEsito(BaseModel):
 
 # --- SQL ---------------------------------------------------------------------------------------------------------
 
-_IDS = ARRAY(PGUUID(as_uuid=True))
 _VISITA = "SELECT occurrence_id, lifecycle_state, current_schedule_revision_id, current_agreement_id FROM visit WHERE tenant_id = :t AND site_id = :s AND id = :i"
-_BLOCCHI_VISITA = text(
-    "SELECT DISTINCT route_block_id FROM visit_role_assignment WHERE tenant_id = :t AND visit_schedule_revision_id = :r"
+_USCITA_VISITA = text(
+    "SELECT min(b.planned_departure), max(b.planned_return) FROM visit_role_assignment a "
+    "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
+    "WHERE a.tenant_id = :t AND a.visit_schedule_revision_id = :r"
 )
 _CAMBIO = text(
     "INSERT INTO proposal_change (id, tenant_id, site_id, proposal_id, occurrence_id, proposed_start, duration_s, "
-    "vehicle_id, planned_departure, planned_return, visit_id, base_schedule_revision_id, source_address_id) "
-    "VALUES (:id, :t, :s, :p, :o, :st, :d, :v, :pd, :pr, :vis, :base, :ind)"
+    "vehicle_id, planned_departure, planned_return, visit_id, base_schedule_revision_id, source_address_id, "
+    "joined_block_id, second_joined_block_id) "
+    "VALUES (:id, :t, :s, :p, :o, :st, :d, :v, :pd, :pr, :vis, :base, :ind, :g1, :g2)"
 )
 _ANTEPRIMA = text(
     "SELECT p.digest, p.state, p.expires_at, c.id, c.occurrence_id, c.proposed_start, c.duration_s, c.vehicle_id, "
-    "c.planned_departure, c.planned_return, c.visit_id, c.base_schedule_revision_id, c.source_address_id "
+    "c.planned_departure, c.planned_return, c.visit_id, c.base_schedule_revision_id, c.source_address_id, "
+    "array_remove(ARRAY[c.joined_block_id, c.second_joined_block_id], NULL) "
     "FROM planning_proposal p JOIN proposal_change c ON c.tenant_id = p.tenant_id AND c.proposal_id = p.id "
     "WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i AND p.kind = 'manuale' FOR UPDATE OF p"
 )
@@ -266,9 +276,6 @@ _ACCORDO = text(
     "SELECT :id, g.tenant_id, g.site_id, g.visit_id, g.revision_no + 1, :st, :d, g.service_revision_id, :sn, :ver, :by "
     "FROM visit_agreement_revision g WHERE g.tenant_id = :t AND g.id = :g"
 )
-_SUPERA = text(
-    "UPDATE visit_schedule_revision SET state = 'superata' WHERE tenant_id = :t AND id = :i AND state = 'corrente'"
-)
 _REV_VISITA = text(
     "INSERT INTO visit_schedule_revision (id, tenant_id, site_id, visit_id, schedule_revision_id, agreement_revision_id, "
     "state, feasibility_at_commit, supersedes_id) VALUES (:id, :t, :s, :v, :rev, :ag, 'corrente', 'fattibile', :prima)"
@@ -276,10 +283,6 @@ _REV_VISITA = text(
 _AGGIORNA_VISITA = text(
     "UPDATE visit SET current_agreement_id = :ag, current_schedule_revision_id = :rv WHERE tenant_id = :t AND id = :v"
 )
-_OCCUPAZIONI_VECCHIE = text(
-    "SELECT 'operatore', id FROM operator_commitment WHERE tenant_id = :t AND active AND route_block_id = ANY(:b) "
-    "UNION ALL SELECT 'veicolo', id FROM vehicle_commitment WHERE tenant_id = :t AND active AND route_block_id = ANY(:b)"
-).bindparams(bindparam("b", type_=_IDS))
 _OUTBOX = text(
     "INSERT INTO tec_outbox (tenant_id, tipo, aggregato_id, payload, ambito) "
     "VALUES (:t, 'visita_modificata', :agg, CAST(:payload AS jsonb), :ambito)"
@@ -291,7 +294,8 @@ _OUTBOX = text(
 
 def campi_cambiati(prima: CambioProposto, dopo: CambioProposto, domicilio: bool) -> list[Campo]:
     """Cosa cambia davvero fra la revisione corrente e la proposta, in ordine stabile. Il conducente fa parte
-    della squadra. `travel`: solo partenza o rientro, perche margini o coordinate sono cambiati dopo la conferma."""
+    della squadra. `travel`: solo partenza, rientro o altre visite del giro, perche margini, coordinate o giri vicini
+    sono cambiati dopo la conferma."""
     esito: list[Campo] = []
     if prima.inizio != dopo.inizio:
         esito.append("start")
@@ -303,9 +307,37 @@ def campi_cambiati(prima: CambioProposto, dopo: CambioProposto, domicilio: bool)
         esito.append("operators")
     if domicilio:
         esito.append("address")
-    if not DELL_ACCORDO & set(esito) and (prima.partenza, prima.rientro) != (dopo.partenza, dopo.rientro):
+    if not DELL_ACCORDO & set(esito) and (prima.partenza, prima.rientro, _altre(prima)) != (
+        dopo.partenza,
+        dopo.rientro,
+        _altre(dopo),
+    ):
         esito.append("travel")
     return esito
+
+
+def _altre(c: CambioProposto) -> set[uuid.UUID]:
+    return {f.occorrenza for f in c.vicine}
+
+
+def coinvolte(x: collocazione.Collocazione, prima: CambioProposto | None) -> list[uuid.UUID]:
+    """Le visite gia confermate il cui giro cambia, in ordine di orario."""
+    vicine = {f for f in (*x.cambio.vicine, *(prima.vicine if prima is not None else ()))}
+    return [f.visita for f in giri.ordina(vicine) if f.visita is not None]
+
+
+def _uscite_rimaste(
+    x: collocazione.Collocazione | None, corrente: rivalutazione.VisitaValutata | None
+) -> list[Uscita]:
+    """Le uscite delle visite lasciate, con il mezzo di prima: se la visita ne prende un altro e un cambio di mezzo."""
+    if x is None or corrente is None:
+        return []
+    prima = corrente.cambio
+    return [
+        Uscita(op, uuid.uuid5(corrente.blocco, str(n)), prima.veicolo, p.partenza, p.rientro)
+        for n, p in enumerate(x.resto)
+        for _, op in prima.assegnati
+    ]
 
 
 def violazioni(
@@ -357,6 +389,32 @@ def compatibili(
     return mezzi, posti, guida
 
 
+def _con_scelta(
+    c: CambioProposto,
+    posti_id: Mapping[Posto, uuid.UUID],
+    mezzi: list[uuid.UUID],
+    posti: list[ManCompatibili],
+    guida: list[uuid.UUID],
+) -> tuple[list[uuid.UUID], list[ManCompatibili], list[uuid.UUID]]:
+    """Gli elenchi con in piu il mezzo, la squadra e il conducente della proposta fattibile."""
+
+    def con(ids: list[uuid.UUID], x: uuid.UUID) -> list[uuid.UUID]:
+        return ids if x in ids else [x, *ids]
+
+    scelti = {posti_id[p]: o for p, o in c.assegnati}
+    return (
+        con(mezzi, c.veicolo),
+        [
+            ManCompatibili(
+                occurrence_role_slot_id=p.occurrence_role_slot_id,
+                operator_ids=con(p.operator_ids, scelti[p.occurrence_role_slot_id]),
+            )
+            for p in posti
+        ],
+        con(guida, c.conducente),
+    )
+
+
 def _approvazione(dati: ManConferma) -> list[str]:
     return sorted(f"{o}:{v}" for o, v in dati.approvati())
 
@@ -387,8 +445,12 @@ class _Lettura:
     diverso: bool  # l'anagrafica ha un domicilio diverso da quello dell'accordo
     bloccanti: list[str]  # perche `cambio` manca
     domicilio: uuid.UUID | None  # indirizzo corrente, se l'accordo ci passa
+    scelta: collocazione.Collocazione | None
+    sola: (
+        collocazione.Collocazione | None
+    )  # la stessa visita con un'uscita sua: base di risorse compatibili e rimedi
     risorse: Risorse  # senza le occupazioni della visita stessa
-    proponibili: Risorse
+    proponibili: Risorse  # per un'uscita sua
     per_operatore: dict[uuid.UUID, frozenset[str]]
     cambi: list[ManCambioMezzo]
     contatori: dict[date, int]
@@ -442,8 +504,7 @@ class ServizioModifiche:
             limiti += [base.partenza, base.rientro]
         da, a = min(limiti) - timedelta(days=1), max(limiti) + timedelta(days=2)  # viaggi e durata compresi
         risorse = await caricamento.carica_risorse(conn, t, s, da, a)
-        if corrente is not None:
-            risorse = escludi_proprie(risorse, corrente.proprie)
+        propria = self._propria(corrente)
         posti = {v: k for k, v in d.posti_id.items()}
         if dati.assignments is not None:
             if any(x.occurrence_role_slot_id not in posti for x in dati.assignments):
@@ -461,7 +522,8 @@ class ServizioModifiche:
         if veicolo is None:
             assert base is not None  # noqa: S101
             veicolo = base.veicolo
-        cambio: CambioProposto | None = None
+        scelta: collocazione.Collocazione | None = None
+        sola: collocazione.Collocazione | None = None
         bloccanti: list[str] = []
         if (
             dati.use_current_address and d.indirizzo is None
@@ -472,14 +534,22 @@ class ServizioModifiche:
         else:
             try:
                 partenza, rientro = validatore.blocco(occ, inizio, risorse.sede)
-                cambio = CambioProposto(occ, inizio, veicolo, assegnati, conducente, partenza, rientro)
+                scelta, sola = collocazione.scegli(
+                    CambioProposto(occ, inizio, veicolo, assegnati, conducente, partenza, rientro),
+                    risorse,
+                    adesso,
+                    propria,
+                )
             except viaggi.DatiNonDisponibili:
                 bloccanti = ["dati_non_disponibili"]
         per_operatore: dict[uuid.UUID, frozenset[str]] = {}
         cambi: list[ManCambioMezzo] = []
+        cambio = scelta.cambio if scelta is not None else None
+        libere = collocazione.senza_propria(risorse, propria)
         if cambio is not None:
             per_operatore = await rivalutazione.motivi_operatore(conn, t, s, cambio)
-            uscite = await uscite_del_turno(conn, t, s, cambio, await self._blocchi(conn, t, corrente))
+            uscite = await uscite_del_turno(conn, t, s, cambio, self._sostituiti(cambio, corrente))
+            uscite += _uscite_rimaste(scelta, corrente)
             cambi = cambi_di_mezzo(cambio, s, uscite)
         return _Lettura(
             dati=d,
@@ -488,8 +558,12 @@ class ServizioModifiche:
             diverso=diverso,
             bloccanti=bloccanti,
             domicilio=domicilio,
-            risorse=risorse,
-            proponibili=await rivalutazione.risorse_proponibili(conn, t, risorse, da, a),
+            scelta=scelta,
+            sola=sola,
+            risorse=scelta.risorse if scelta is not None else libere,
+            proponibili=await rivalutazione.risorse_proponibili(
+                conn, t, sola.risorse if sola is not None else libere, da, a
+            ),
             per_operatore=per_operatore,
             cambi=cambi,
             contatori=await pianificazione.leggi_contatori(conn, t, s, da, a),
@@ -513,13 +587,16 @@ class ServizioModifiche:
         return indirizzo is not None and origine != indirizzo
 
     @staticmethod
-    async def _blocchi(
-        conn: AsyncConnection, t: uuid.UUID, corrente: rivalutazione.VisitaValutata | None
-    ) -> set[uuid.UUID]:
-        """I blocchi della visita che la modifica sostituira: non contano come altre uscite del turno."""
+    def _propria(corrente: rivalutazione.VisitaValutata | None) -> collocazione.Propria | None:
         if corrente is None:
-            return set()
-        return set((await conn.execute(_BLOCCHI_VISITA, {"t": t, "r": corrente.revisione})).scalars())
+            return None
+        return collocazione.Propria(corrente.blocco, corrente.cambio, corrente.proprie)
+
+    @staticmethod
+    def _sostituiti(c: CambioProposto, corrente: rivalutazione.VisitaValutata | None) -> set[uuid.UUID]:
+        """I giri che la modifica sostituira (quello della visita e quelli in cui entra): non contano come altre uscite
+        del turno. Le visite lasciate si: `_uscite_rimaste`."""
+        return {*c.blocchi, *([corrente.blocco] if corrente is not None else [])}
 
     async def anteprima(
         self, sede: sedi.SedeAttiva, dati: ManAnteprimaIn, verifica: Verifica
@@ -545,14 +622,22 @@ class ServizioModifiche:
         mezzi: list[uuid.UUID] = []
         posti: list[ManCompatibili] = []
         guida: list[uuid.UUID] = []
-        if c is not None:
-            mezzi, posti, guida = compatibili(c, x.proponibili, x.dati.posti_id)
+        if c is not None and x.sola is not None:
+            mezzi, posti, guida = compatibili(x.sola.cambio, x.proponibili, x.dati.posti_id)
+            if (
+                not codici
+            ):  # nel giro il mezzo e la squadra scelti sono occupati solo da quel giro: restano compatibili
+                mezzi, posti, guida = _con_scelta(c, x.dati.posti_id, mezzi, posti, guida)
         trovati: list[rimedi.Rimedio] = []
-        if codici and c is not None:  # calcolo fuori dalla transazione, al piu il tetto di 5 s della ricerca
+        if (
+            codici and x.sola is not None
+        ):  # calcolo fuori dalla transazione, al piu il tetto di 5 s della ricerca
             trovati = await asyncio.to_thread(
-                rimedi.proponi, c, codici, x.proponibili, adesso, time.monotonic
+                rimedi.proponi, x.sola.cambio, codici, x.proponibili, adesso, time.monotonic
             )
         proposto = pianificazione.cambio_da_proposto(x.dati, c) if c is not None else None
+        if proposto is not None and x.scelta is not None:
+            proposto.joined_block_ids = list(x.scelta.uniti)
         fattibile = not codici
         salvata: tuple[uuid.UUID, str, datetime] | None = None
         if fattibile and proposto is not None and (base is None or campi):
@@ -582,6 +667,9 @@ class ServizioModifiche:
             compatible_vehicle_ids=mezzi,
             compatible_operators=posti,
             driver_ids=guida,
+            affected_visit_ids=coinvolte(x.scelta, base)
+            if x.scelta is not None and (campi or base is None)
+            else [],
             as_of=adesso,
         )
 
@@ -596,6 +684,9 @@ class ServizioModifiche:
         giorni.add(x.dati.occorrenza.giorno)
         if x.corrente is not None:
             giorni.update(ambito.giorni_toccati(x.corrente.cambio.partenza, x.corrente.cambio.rientro, fuso))
+        for giro in x.risorse.giri:  # le visite rimaste stanno dentro l'uscita di prima: nessun giorno in piu
+            if giro.id in c.joined_block_ids:
+                giorni.update(ambito.giorni_toccati(*giro.intervallo, fuso))
         scope = {g: x.contatori.get(g, 1) for g in sorted(giorni)}
         dg = pianificazione.digest_proposta(pid, "manuale", [c], scope)
         async with self.base.scrittura(sede.sessione, A_ANTEPRIMA) as conn:
@@ -613,12 +704,13 @@ class ServizioModifiche:
             )  # fmt: skip
             for g in scope:
                 await conn.execute(pianificazione._SCOPE_RIGA, {"t": t, "s": s, "g": g})
-            viaggio = (c.planned_return - c.planned_departure) - (c.proposed_end - c.proposed_start)
+            assert x.scelta is not None  # noqa: S101 (si salva solo una proposta calcolata)
+            viaggio = validatore.percorso(x.scelta.cambio, x.risorse.sede).viaggio_min
             await conn.execute(
                 pianificazione._PROPOSTA,
                 {
                     "id": pid, "t": t, "s": s, "run": corsa, "rank": 1, "k": "manuale",
-                    "l": int(viaggio.total_seconds() // 60), "exp": scadenza, "dg": dg,
+                    "l": viaggio, "exp": scadenza, "dg": dg,
                 },
             )  # fmt: skip
             await conn.execute(
@@ -627,7 +719,7 @@ class ServizioModifiche:
                     "id": cid, "t": t, "s": s, "p": pid, "o": c.occurrence_id, "st": c.proposed_start,
                     "d": c.duration_s, "v": c.vehicle_id, "pd": c.planned_departure, "pr": c.planned_return,
                     "vis": dati.visit_id, "base": x.corrente.revisione if x.corrente is not None else None,
-                    "ind": x.domicilio,
+                    "ind": x.domicilio, **pianificazione.colonne_giri(c),
                 },
             )  # fmt: skip
             for a in c.assignments:
@@ -755,6 +847,7 @@ class ServizioModifiche:
         adesso: datetime,
         approvati: Approvati,
         revalidated: bool,
+        rimaste: Sequence[Uscita] = (),
     ) -> list[ManCambioMezzo]:
         """Rivalidazione sotto lock: qualunque violazione rifiuta tutto. Restituisce i cambi di mezzo approvati. Gli account restano bloccati (`FOR SHARE`)."""
         await rivalutazione.sospesi_bloccati(conn, t, {o for _, o in c.assegnati})
@@ -763,7 +856,7 @@ class ServizioModifiche:
             raise conferma.PropostaNonValida(
                 [Violazione(c.occorrenza.id, k) for k in codici], {s}, revalidated
             )
-        uscite = await uscite_del_turno(conn, t, s, c, await self._blocchi(conn, t, corrente))
+        uscite = await uscite_del_turno(conn, t, s, c, self._sostituiti(c, corrente)) + list(rimaste)
         cambi = cambi_di_mezzo(c, s, uscite)
         esigi_approvazione(cambi, c, s, approvati, CH_CONFERMA)
         return cambi
@@ -815,6 +908,7 @@ class ServizioModifiche:
                 planned_departure=p[8],
                 planned_return=p[9],
                 assignments=assegnazioni,
+                joined_block_ids=p[13],
             )
             # stesso ordine della conferma: ambito, risorse, account, fattibilita. I giorni osservati comprendono
             # quelli dell'uscita da sostituire (la base non cambia: si ricontrolla subito dopo il lock)
@@ -839,7 +933,8 @@ class ServizioModifiche:
             d = (await caricamento.carica_occorrenze(conn, t, s, [oid]))[oid]
             if nuovo_domicilio is not None and d.indirizzo != nuovo_domicilio:
                 raise conferma.PropostaSuperata("proposta_superata", visita, {s}, CH_CONFERMA)
-            da, a = pc.planned_departure, pc.planned_return
+            uscita = (await conn.execute(_USCITA_VISITA, {"t": t, "r": base})).one()
+            da, a = min(pc.planned_departure, uscita[0]), max(pc.planned_return, uscita[1])
             risorse = await caricamento.carica_risorse(conn, t, s, da, a, blocca=True)
             corrente = (await rivalutazione.valuta_visite(conn, t, s, [visita]))[0][visita]
             prima = corrente.cambio
@@ -852,7 +947,27 @@ class ServizioModifiche:
                 if nuovo_domicilio is not None
                 else prima.occorrenza.domicilio,
             )
-            dopo = pianificazione.cambio_proposto(dataclasses.replace(d, occorrenza=occ), pc)
+            richiesto = pianificazione.cambio_proposto(dataclasses.replace(d, occorrenza=occ), pc)
+            propria = self._propria(corrente)
+            try:
+                partenza, rientro = validatore.blocco(occ, pc.proposed_start, risorse.sede)
+            except viaggi.DatiNonDisponibili as exc:
+                raise conferma.PropostaNonValida(
+                    [Violazione(oid, "dati_non_disponibili")], {s}, revalidated
+                ) from exc
+            scelta = collocazione.ricostruisci(
+                dataclasses.replace(richiesto, partenza=partenza, rientro=rientro, vicine=(), blocchi=()),
+                risorse,
+                adesso,
+                pc.joined_block_ids,
+                propria,
+            )
+            if scelta is None:  # un giro unito e cambiato dopo l'anteprima
+                raise conferma.PropostaSuperata("proposta_superata", visita, {s}, CH_CONFERMA)
+            # partenza e rientro restano quelli dell'anteprima: se il ricalcolo e diverso lo rifiuta il validatore
+            dopo = dataclasses.replace(
+                scelta.cambio, partenza=pc.planned_departure, rientro=pc.planned_return
+            )
             campi = campi_cambiati(prima, dopo, nuovo_domicilio is not None)
             accordo_nuovo = bool(DELL_ACCORDO & set(campi))
             v = dati.patient_verification
@@ -869,9 +984,17 @@ class ServizioModifiche:
                     v.declared_at <= precedente
                 ):  # e la telefonata dell'accordo di prima, non di questa modifica
                     raise conferma.VerificaPazienteFuoriFinestra(s, "patient_verification")
-            altrui = escludi_proprie(risorse, corrente.proprie)
             cambi_mezzo = await self._controlla(
-                conn, t, s, dopo, altrui, corrente, adesso, dati.approvati(), revalidated
+                conn,
+                t,
+                s,
+                dopo,
+                scelta.risorse,
+                corrente,
+                adesso,
+                dati.approvati(),
+                revalidated,
+                _uscite_rimaste(scelta, corrente),
             )
             # --- scritture ---------------------------------------------------------------------------
             by = attore.account_id
@@ -880,8 +1003,9 @@ class ServizioModifiche:
                     _REVISIONE, {"t": t, "s": s, "m": dati.reason_code, "p": anteprima, "by": by}
                 )
             ).one()
-            blocco, rv_id, accordo = uuid.uuid4(), uuid.uuid4(), riga[3]
-            await percorso.scrivi_blocco(conn, t, s, rev, blocco, pc)
+            altre = coinvolte(scelta, prima)
+            await percorso.blocca_visite(conn, t, altre)
+            rv_id, accordo = uuid.uuid4(), riga[3]
             if v is not None:
                 accordo, ver, snap = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
                 if nuovo_domicilio is not None:
@@ -899,22 +1023,28 @@ class ServizioModifiche:
                     {"id": accordo, "t": t, "g": riga[3], "st": pc.proposed_start, "d": pc.duration_s, "sn": snap,
                      "ver": ver, "by": by},
                 )  # fmt: skip
-            blocchi = list((await conn.execute(_BLOCCHI_VISITA, {"t": t, "r": base})).scalars())
-            await conn.execute(_SUPERA, {"t": t, "i": base})
+            vecchie = await percorso.occupazioni_dei_blocchi(conn, t, self._sostituiti(dopo, corrente))
+            await conn.execute(percorso.SUPERA, {"t": t, "i": base})
             await conn.execute(
                 _REV_VISITA,
                 {"id": rv_id, "t": t, "s": s, "v": visita, "rev": rev, "ag": accordo, "prima": base},
             )
             await conn.execute(_AGGIORNA_VISITA, {"t": t, "v": visita, "ag": accordo, "rv": rv_id})
-            await percorso.scrivi_fermate(conn, t, s, blocco, rv_id, visita, pc, risorse.sede, occ.domicilio)
-            vecchie = [
-                occupazioni.Sostituita(r[0], r[1])
-                for r in await conn.execute(_OCCUPAZIONI_VECCHIE, {"t": t, "b": blocchi})
-            ]
+            nuove = await percorso.scrivi_giro(
+                conn,
+                percorso.Contesto(t, s, by, rev, int(numero)),
+                validatore.percorso(dopo, risorse.sede),
+                dopo.veicolo,
+                [o for _, o in dopo.assegnati],
+                dopo.conducente,
+                percorso.VisitaNuova(oid, visita, rv_id, pianificazione.posti_assegnati(pc)),
+            )
+            lasciato = [(g, scelta.resto) for g in risorse.giri if g.id == corrente.blocco]
+            nuove += await percorso.scrivi_resto(conn, t, s, by, lasciato)
             try:
-                await occupazioni.conferma(
-                    conn, t, by, percorso.occupazioni_nuove(s, rev, blocco, pc), vecchie
-                )
+                await occupazioni.conferma(conn, t, by, nuove, vecchie)
+            except occupazioni.OccupazioneNonAttiva as exc:
+                raise conferma.PropostaSuperata("proposta_superata", anteprima, {s}, CH_CONFERMA) from exc
             except occupazioni.NonConfermabile as exc:
                 raise conferma.PropostaNonValida([Violazione(oid, exc.codice)], {s}, revalidated) from exc
             except occupazioni.RisorsaNonValida as exc:
@@ -962,7 +1092,7 @@ class ServizioModifiche:
                 )
             await conferma.registra_cambi_mezzo(conn, t, s, visita, dopo.veicolo, cambi_mezzo, by)
             # fattibilita della nuova revisione e chiusura dei conflitti che la modifica ha risolto
-            await rivalutazione.applica(conn, t, s, [visita], "conferma", rev, by)
+            await rivalutazione.applica(conn, t, s, sorted({visita, *altre}, key=str), "conferma", rev, by)
             evento = account.evento_audit(
                 attore, A_CONFERMA, "consentito", anteprima, [s], "", oggetto=CH_CONFERMA, tipo=TIPO
             )

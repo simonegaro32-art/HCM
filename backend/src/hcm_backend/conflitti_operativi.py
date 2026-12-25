@@ -280,7 +280,14 @@ class ServizioConflitti:
             trovati = []
         else:
             trovati = await asyncio.to_thread(
-                rimedi.proponi, v.cambio, v.valutazione.motivi, risorse, adesso, time.monotonic, v.proprie
+                rimedi.proponi,
+                v.cambio,
+                v.valutazione.motivi,
+                risorse,
+                adesso,
+                time.monotonic,
+                v.proprie,
+                v.blocco,
             )
         return OpRimedi(
             conflict_id=c.id,

@@ -590,7 +590,7 @@ def test_veh_004_cambio_di_mezzo_nel_turno_solo_con_approvazione(amb: Amb, az: A
     altro = next(str(r[0]) for r in amb.righe(az, "SELECT id FROM vehicle") if str(r[0]) != v1.veicolo)
     corpo = {
         "occurrence_id": occ[0]["id"],
-        "start": c["proposed_start"],
+        "start": sposta(v1.cambio["proposed_start"], 120),  # un'uscita sua, dopo il rientro della prima
         "vehicle_id": altro,
         "assignments": c["assignments"],
     }
@@ -634,9 +634,15 @@ def test_veh_004_la_conferma_di_una_proposta_automatica_non_aggira_l_approvazion
     assert v.veicolo == primo
     p = anteprima(amb, m, visit_id=v.id, vehicle_id=secondo)
     assert applica(amb, m, p).status_code == 200
-    # la ricerca propone il primo mezzo libero, che per quell'operatore sarebbe un cambio nel turno
+    # vicino alla prima visita la ricerca allunga il suo giro, con il mezzo di quel giro; a un'altra ora propone il primo
+    # mezzo libero, che per quell'operatore sarebbe un cambio nel turno
     _, occ = richiesta_pianificabile(amb, m)
-    auto = cerca(amb, m, occurrence_id=occ[0]["id"]).json()["proposals"][0]
+    r = cerca(amb, m, occurrence_id=occ[0]["id"]).json()
+    proposte = amb.client.get(
+        amb.s(az, m.sede, "planning", "slot-searches", r["id"]), headers=m.h, params={"limit": 50}
+    ).json()["proposals"]
+    assert proposte[0]["changes"][0]["vehicle_id"] == secondo and proposte[0]["changes"][0]["other_stops"]
+    auto = next(p for p in proposte if not p["changes"][0]["other_stops"])
     assert auto["changes"][0]["vehicle_id"] == primo
     foto = conta(amb, az, *SCRITTURE)
     n = conferma(amb, m, auto)
