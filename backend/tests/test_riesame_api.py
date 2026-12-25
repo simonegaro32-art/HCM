@@ -20,7 +20,7 @@ from kombu.exceptions import OperationalError as BrokerGiu
 
 from hcm_backend import contesto, jobs, riesame, riesame_job, rivalutazione, slot, worker
 from tests.account_ambiente import Azienda, azienda_nuova
-from tests.parametri_ambiente import Amb, O
+from tests.parametri_ambiente import A, Amb, O
 from tests.pazienti_ambiente import SENTINELLE
 from tests.pian_ambiente import GIORNO, cerca, conferma, mondo, richiesta_pianificabile, turno
 from tests.richieste_ambiente import riga
@@ -136,6 +136,18 @@ def test_lif_004_pendente_non_pianificabile_poi_proposta_mai_visita(
     assert d.status_code == 200 and d.json()["state"] == "pianificata", d.text
     [o] = occorrenze(amb, m, rid)
     assert (o["planning_state"], o["deadline_at"], o["deadline_state"]) == ("confermata", None, None)
+    v = o["visit"]
+    assert v["visit_id"] == c.json()["visits"][0]["visit_id"]
+    assert (v["feasibility_state"], v["reason_codes"]) == ("fattibile", [])
+    assert datetime.fromisoformat(v["agreed_start"]) == datetime.fromisoformat(
+        p["changes"][0]["proposed_start"]
+    )
+    # senza calendario (PER-028) la visita non si vede, la richiesta si
+    a, ha = amb.utente(az, A, [m.sede])
+    amb.nega(az, a, m.d, "operativo.calendario.consultare", m.sede)
+    amb.sede(ha, m.sede)
+    r = amb.client.get(amb.s(az, m.sede, "requests", rid, "occurrences"), headers=ha)
+    assert r.status_code == 200 and r.json()["items"][0]["visit"] is None, r.text
 
 
 def test_non_pianificabile_si_puo_ancora_cercare_e_confermare(

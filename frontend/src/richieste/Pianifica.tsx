@@ -4,13 +4,15 @@
 // una proposta diventa visita solo con la conferma (componente Conferma).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Messaggio } from "../componenti/moduli";
-import { elencoOperatori } from "../operatori/api";
-import type { Occorrenza } from "./api";
+import { elencoOperatori, type Esito } from "../operatori/api";
+import { FATTIBILITA, testoCausa } from "../conflitti/testi";
+import { quandoSede } from "../trasferimenti/ora";
+import { chiediRiesame, type Occorrenza } from "./api";
 import Conferma from "./Conferma";
 import type { ContestoRichieste } from "./contesto";
-import { altriSlot, cercaSlot, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
+import { altriSlot, cercaSlot, proposteDisponibili, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
 import { dataSede, intervallo, oraSede } from "./pianModello";
-import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, spiegaEsito, testoErrorePian, testoScarto } from "./pianTesti";
+import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, SCADENZA, spiegaEsito, testoErrorePian, testoRiesame, testoScarto } from "./pianTesti";
 import { dataIt, TESTO_RETE } from "./testi";
 
 type Bersaglio = { tipo: "occ"; id: string; etichetta: string } | { tipo: "serie" };
@@ -27,19 +29,45 @@ export interface PropsPianifica {
   suConfermata(esito: EsitoConferma): void;
   /** La proposta risulta gia confermata: rileggere richiesta e occorrenze (nessun esito da mostrare). */
   suGiaConfermata(): void;
+  /** Rilegge richiesta e occorrenze (dopo un riesame). */
+  suAggiorna(): void;
 }
 
-export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suGiaConfermata }: PropsPianifica) {
+/** Stato di un'occorrenza: visita confermata con la fattibilita di adesso (distinta dalla conferma), oppure in attesa con i motivi. */
+function StatoOccorrenza({ o, fuso }: { o: Occorrenza; fuso: string }) {
+  if (o.planning_state === "confermata") {
+    const v = o.visit;
+    if (!v) return <>Confermata</>;
+    return (
+      <>
+        Confermata{v.agreed_start ? ` per il ${quandoSede(v.agreed_start, fuso)}` : ""}
+        <br />Fattibilità di adesso: {FATTIBILITA[v.feasibility_state]}{v.reason_codes.length ? ` (${v.reason_codes.map(testoCausa).join("; ")})` : ""}
+      </>
+    );
+  }
+  const motivi = o.pending_reasons ?? [];
+  return (
+    <>
+      {o.planning_state === "non_pianificabile" ? "Per ora non pianificabile" : "Da pianificare"}
+      {o.last_reviewed_at && <><br />Ultimo riesame: {quandoSede(o.last_reviewed_at, fuso)}{motivi.length ? ` (${motivi.map(testoScarto).join("; ")})` : ""}</>}
+    </>
+  );
+}
+
+export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suGiaConfermata, suAggiorna }: PropsPianifica) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const [vista, setVista] = useState<Vista | null>(null);
   const [occupato, setOccupato] = useState<string | null>(null);
   const [errore, setErrore] = useState<string | undefined>();
+  const [pronte, setPronte] = useState<{ id: string; etichetta: string; proposte: Proposta[] } | null>(null);
+  const [avviso, setAvviso] = useState<string | undefined>();
   const [scelta, setScelta] = useState<Proposta | null>(null);
   const [inInvio, setInInvio] = useState(false);
   const [nomi, setNomi] = useState<Record<string, string>>({});
   const viva = useRef(true);
   const giro = useRef(0);
   const risultato = useRef<HTMLHeadingElement>(null);
+  const titoloPronte = useRef<HTMLHeadingElement>(null);
   const fallimentoRef = useRef(fallimento);
   fallimentoRef.current = fallimento;
   useEffect(() => { viva.current = true; return () => { viva.current = false; }; }, []);
@@ -58,13 +86,15 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
   const idRicerca = vista?.ricerca.id;
   useEffect(() => { if (idRicerca) risultato.current?.focus(); }, [idRicerca]);
 
+  useEffect(() => { if (pronte) titoloPronte.current?.focus(); }, [pronte]);
+
   const etichettaOcc = useCallback((id: string, c?: Cambio) => {
     const o = occorrenze.find((x) => x.id === id);
     if (o) return `${dataIt(o.intended_date)} (prestazione ${o.line_no})`;
     return c ? dataSede(c.proposed_start, fuso) : "data non più in elenco";
   }, [occorrenze, fuso]);
 
-  const esito = (e: Awaited<ReturnType<typeof cercaSlot>>, azione: string): e is Extract<typeof e, { tipo: "ok" }> => {
+  const esito = <T,>(e: Esito<T>, azione: string): e is Extract<Esito<T>, { tipo: "ok" }> => {
     if (e.tipo === "ok") return true;
     setErrore(e.tipo === "rete" ? TESTO_RETE(azione) : e.tipo === "problema" ? testoErrorePian(e.problema, azione) : fallimentoRef.current(e, azione));
     if (e.tipo === "problema" && (e.problema.code === "sede_non_disponibile" || e.problema.code === "contesto_sede_diverso")) fallimentoRef.current(e, azione);
@@ -81,7 +111,35 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
     setOccupato(null);
     if (!esito(e, "La ricerca")) return;
     setScelta(null);
+    setPronte(null);
     setVista({ ricerca: e.dati, proposte: e.dati.proposals, next: e.dati.next_cursor, bersaglio: b, conAltreDate: altreDate });
+  }
+
+  async function vediPronte(o: Occorrenza) {
+    if (occupato || inInvio) return;
+    const mio = ++giro.current;
+    setOccupato(`pronte-${o.id}`);
+    setErrore(undefined);
+    const e = await proposteDisponibili(client, tenantId, siteId, o.id);
+    if (!viva.current || mio !== giro.current) return;
+    setOccupato(null);
+    if (e.tipo !== "ok") { esito(e, "La lettura delle proposte"); return; }
+    setScelta(null);
+    setVista(null);
+    setPronte({ id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})`, proposte: e.dati });
+  }
+
+  async function riesamina() {
+    if (occupato || inInvio) return;
+    const mio = ++giro.current;
+    setOccupato("riesame");
+    setErrore(undefined);
+    setAvviso(undefined);
+    const e = await chiediRiesame(client, tenantId, siteId, requestId);
+    if (!viva.current || mio !== giro.current) return;
+    setOccupato(null);
+    if (e.tipo !== "ok") { esito(e, "Il riesame"); return; }
+    setAvviso(testoRiesame(e.dati));
   }
 
   async function altri() {
@@ -98,6 +156,7 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
 
   const aggiornaInLista = (p: Proposta) => {
     setVista((v) => v && { ...v, proposte: v.proposte.map((x) => (x.id === p.id ? p : x)) });
+    setPronte((v) => v && { ...v, proposte: v.proposte.map((x) => (x.id === p.id ? p : x)) });
     setScelta((s) => (s && s.id === p.id ? p : s));
   };
 
@@ -106,30 +165,36 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
   const spiegazione = vista ? spiegaEsito(vista.ricerca.result_class, conSlot) : undefined;
   const alternative: DataAlternativa[] = vista?.ricerca.alternative_dates ?? [];
 
+  const inAttesa = occorrenze.length === 0 || altreOccorrenze || occorrenze.some((o) => o.planning_state !== "confermata");
+
   return (
     <>
-      <h4>Occorrenze da pianificare</h4>
+      <h4>{inAttesa ? "Occorrenze da pianificare" : "Occorrenze pianificate"}</h4>
       <p className="aiuto">La ricerca propone degli orari ma non cambia nulla nel calendario: una visita nasce solo dopo la conferma, con la verifica col paziente.</p>
       <Messaggio testo={errOccorrenze} />
       {occorrenze.length === 0 && !errOccorrenze && <p role="status">Nessuna occorrenza da mostrare.</p>}
       {occorrenze.length > 0 && (
         <>
           <div className="azioni sezione">
-            <button type="button" disabled={occupato !== null || inInvio} onClick={() => void cerca({ tipo: "serie" }, false)}>{occupato === "serie" ? "Ricerca in corso…" : "Proponi per la serie"}</button>
+            {inAttesa && <button type="button" disabled={occupato !== null || inInvio} onClick={() => void cerca({ tipo: "serie" }, false)}>{occupato === "serie" ? "Ricerca in corso…" : "Proponi per la serie"}</button>}
+            {inAttesa && <button type="button" disabled={occupato !== null || inInvio} onClick={() => void riesamina()}>{occupato === "riesame" ? "Invio in corso…" : "Riesamina"}</button>}
+            <button type="button" disabled={occupato !== null || inInvio} onClick={suAggiorna}>Aggiorna le occorrenze</button>
           </div>
           <table>
             <caption>Occorrenze della richiesta, per data.</caption>
-            <thead><tr><th scope="col" className="numero">Riga</th><th scope="col">Data</th><th scope="col">Finestra (ora della sede)</th><th scope="col">Stato</th><th scope="col" className="numero">Posti</th><th scope="col" className="numero">Attrezzature</th><th scope="col">Pianificazione</th></tr></thead>
+            <thead><tr><th scope="col" className="numero">Riga</th><th scope="col">Data</th><th scope="col">Finestra (ora della sede)</th><th scope="col">Stato</th><th scope="col">Scadenza</th><th scope="col" className="numero">Posti</th><th scope="col" className="numero">Attrezzature</th><th scope="col">Pianificazione</th></tr></thead>
             <tbody>
               {occorrenze.map((o) => (
                 <tr key={o.id}>
                   <td className="numero">{o.line_no}</td>
                   <th scope="row">{dataIt(o.intended_date)}</th>
                   <td>{oraSede(o.window_start, fuso)}–{oraSede(o.window_end, fuso)}</td>
-                  <td>{o.planning_state === "da_pianificare" ? "Da pianificare" : o.planning_state}</td>
+                  <td><StatoOccorrenza o={o} fuso={fuso} /></td>
+                  <td>{o.deadline_at ? `${quandoSede(o.deadline_at, fuso)}${o.deadline_state ? `, ${SCADENZA[o.deadline_state]}` : ""}` : "Nessuna"}</td>
                   <td className="numero">{o.role_slots.length}</td>
                   <td className="numero">{o.equipment.length}</td>
-                  <td><button type="button" disabled={occupato !== null || inInvio} aria-label={`Cerca slot per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void cerca({ tipo: "occ", id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})` }, false)}>{occupato === o.id ? "Ricerca in corso…" : "Cerca slot"}</button></td>
+                  <td>{o.planning_state === "confermata" ? "Già confermata" : <div className="azioni"><button type="button" disabled={occupato !== null || inInvio} aria-label={`Cerca slot per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void cerca({ tipo: "occ", id: o.id, etichetta: `${dataIt(o.intended_date)} (prestazione ${o.line_no})` }, false)}>{occupato === o.id ? "Ricerca in corso…" : "Cerca slot"}</button>
+                    {o.last_reviewed_at && <button type="button" disabled={occupato !== null || inInvio} aria-label={`Vedi le proposte del riesame per il ${dataIt(o.intended_date)}, prestazione ${o.line_no}`} onClick={() => void vediPronte(o)}>{occupato === `pronte-${o.id}` ? "Lettura in corso…" : "Vedi le proposte"}</button>}</div>}</td>
                 </tr>
               ))}
             </tbody>
@@ -137,8 +202,27 @@ export default function Pianifica({ ctx, requestId, occorrenze, errOccorrenze, a
         </>
       )}
       {altreOccorrenze && <button type="button" onClick={suAltreOccorrenze}>Mostra altre occorrenze</button>}
+      {avviso && <p role="status" className={`messaggio${avviso.startsWith("Attenzione") ? " attenzione" : ""}`}>{avviso}</p>}
       <Messaggio testo={errore} />
-      {occupato && <p role="status">Ricerca in corso: nessuna visita è stata creata.</p>}
+      {occupato && occupato !== "riesame" && !occupato.startsWith("pronte-") && <p role="status">Ricerca in corso: nessuna visita è stata creata.</p>}
+
+      {pronte && (
+        <section className="sezione" aria-labelledby="pian-pronte">
+          <h4 id="pian-pronte" tabIndex={-1} ref={titoloPronte}>Proposte pronte per l'occorrenza del {pronte.etichetta}</h4>
+          <p className="aiuto">Orari nell'ora della sede. {AVVISO_PROPOSTA}</p>
+          {pronte.proposte.length === 0 ? <p role="status">Nessuna proposta ancora valida: usa «Cerca slot» per cercarne di nuove.</p> : (
+            <ol className="slot">
+              {pronte.proposte.map((p) => (
+                <li key={p.id}>
+                  <strong>Proposta {p.rank}</strong>
+                  <ul>{p.changes.map((c) => <li key={c.occurrence_id}>{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min</li>)}</ul>
+                  <button type="button" aria-label={`Anteprima e conferma della proposta ${p.rank}`} disabled={inInvio} onClick={() => setScelta(p)}>Anteprima e conferma</button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
 
       {vista && (
         <section className="sezione" aria-labelledby="pian-risultato">

@@ -5314,6 +5314,8 @@ export interface components {
             planning_state: "da_pianificare" | "non_pianificabile" | "confermata";
             /** Role Slots */
             role_slots: components["schemas"]["PostoOccorrenza"][];
+            /** @description Solo se confermata e con PER-028 sulla sede. */
+            visit?: components["schemas"]["VisitaOccorrenza"] | null;
             /**
              * Window End
              * Format: date-time
@@ -7689,6 +7691,28 @@ export interface components {
              * Format: uuid
              */
             verified_by: string;
+        };
+        /**
+         * VisitaOccorrenza
+         * @description Visita confermata: l'accordo resta tale anche quando la fattibilita di adesso cambia.
+         */
+        VisitaOccorrenza: {
+            /** Agreed Start */
+            agreed_start: string | null;
+            /** Evaluated At */
+            evaluated_at: string | null;
+            /**
+             * Feasibility State
+             * @enum {string}
+             */
+            feasibility_state: "fattibile" | "non_fattibile" | "da_verificare";
+            /** Reason Codes */
+            reason_codes: string[];
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
         };
         /**
          * VistaPermessi

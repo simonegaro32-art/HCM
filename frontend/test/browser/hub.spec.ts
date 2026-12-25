@@ -645,3 +645,28 @@ test("pianificazione: «Altre date» mostra le date alternative come indicazione
   await expect(page.getByText(/non si confermano da qui/)).toBeVisible();
   expect(api.chiamate.filter((c) => c.percorso.endsWith("/slot-searches") && c.metodo === "POST").map((c) => (c.corpo as { include_alternative_dates: boolean }).include_alternative_dates)).toEqual([false, true]);
 });
+
+test("conflitti operativi: dal numero nel menu al rimedio in anteprima e alla verifica, solo con la tastiera; nessun dato nell'indirizzo", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, conflitto: { fattibile: true } });
+  await api.pronto;
+  await page.goto("/");
+  const voce = page.getByRole("button", { name: "Conflitti operativi (1 aperto)" });
+  await voce.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("row", { name: /Veicolo fermato dopo la conferma.*Confermata per il 21\/12\/2026.*Non fattibile \(!\)/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Apri il conflitto/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Conflitto: Veicolo fermato dopo la conferma" })).toBeFocused();
+  await page.getByRole("button", { name: "Cerca rimedi" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Rimedi trovati: 1" })).toBeFocused();
+  await expect(page.getByText(/nulla è stato salvato e la visita non è cambiata/)).toBeVisible();
+  await page.getByRole("button", { name: "Segna verificato" }).click();
+  await page.getByRole("button", { name: "Conferma la verifica" }).click();
+  await expect(page.getByText("Fatto: conflitto segnato come verificato.")).toBeVisible();
+  await expect(page.getByText(/Nessun conflitto aperto in questa sede/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Conflitti operativi", exact: true })).toBeVisible();
+  expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});

@@ -54,6 +54,7 @@ from hcm_backend.realtime import Sessione
 
 CH_RICHIESTE = "operativo.richieste.creare"  # PER-022 (D `A*`, A `S`, O `-`)
 CH_PAZIENTE = "operativo.paziente.anagrafica"  # PER-021
+CH_CALENDARIO = "operativo.calendario.consultare"  # PER-028
 A_ELENCO = "richieste.elenco"
 A_CREA = "richieste.crea"
 A_DETTAGLIO = "richieste.dettaglio"
@@ -323,6 +324,16 @@ class DotazioneOccorrenza(BaseModel):
     origin: Literal["catalogo", "aggiuntivo"]
 
 
+class VisitaOccorrenza(BaseModel):
+    """Visita confermata: l'accordo resta tale anche quando la fattibilita di adesso cambia."""
+
+    visit_id: uuid.UUID
+    agreed_start: datetime | None
+    feasibility_state: Literal["fattibile", "non_fattibile", "da_verificare"]
+    reason_codes: list[str]
+    evaluated_at: datetime | None
+
+
 class OccorrenzaUscita(BaseModel):
     id: uuid.UUID
     line_no: int
@@ -339,6 +350,9 @@ class OccorrenzaUscita(BaseModel):
     )
     deadline_state: scadenze.StatoScadenza | None = None
     last_reviewed_at: datetime | None = None
+    visit: VisitaOccorrenza | None = Field(
+        default=None, description="Solo se confermata e con PER-028 sulla sede."
+    )
     role_slots: list[PostoOccorrenza]
     equipment: list[DotazioneOccorrenza]
 
@@ -507,11 +521,16 @@ _EVENTO = text(
 )
 _OCCORRENZE = text(
     "SELECT o.id, l.line_no, o.occurrence_key, o.intended_date, o.window_start, o.window_end, o.planning_state, "
-    "q.deadline, e.reason_codes, e.created_at "
+    "q.deadline, e.reason_codes, e.created_at, "
+    "v.id, g.agreed_start, COALESCE(f.evaluation_state, 'da_verificare'), f.reason_codes, f.evaluated_at "
     "FROM occurrence o JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
     "LEFT JOIN LATERAL (SELECT x.reason_codes, x.created_at FROM occurrence_review_outcome x "
     "WHERE x.tenant_id = o.tenant_id AND x.occurrence_id = o.id ORDER BY x.created_at DESC LIMIT 1) e ON true "
+    "LEFT JOIN visit v ON v.tenant_id = o.tenant_id AND v.occurrence_id = o.id AND v.lifecycle_state = 'confermata' "
+    "LEFT JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id "
+    "AND g.id = v.current_agreement_id "
+    "LEFT JOIN visit_feasibility_current f ON f.tenant_id = v.tenant_id AND f.visit_id = v.id "
     "WHERE o.tenant_id = :t AND o.site_id = :s AND o.request_id = :r "
     "AND (CAST(:cursore AS uuid) IS NULL OR (o.intended_date, l.line_no, o.id) > (SELECT c.intended_date, "
     "cl.line_no, c.id FROM occurrence c JOIN request_line cl ON cl.tenant_id = c.tenant_id "
@@ -780,6 +799,18 @@ class ServizioRichieste:
             "deadline_state": scadenze.stato(limite, self.orologio()),
         }
 
+    @staticmethod
+    def _visita(r: Any) -> VisitaOccorrenza | None:
+        if r[10] is None:
+            return None
+        return VisitaOccorrenza(
+            visit_id=r[10],
+            agreed_start=r[11],
+            feasibility_state=r[12],
+            reason_codes=list(r[13] or []),
+            evaluated_at=r[14],
+        )
+
     async def occorrenze(
         self,
         conn: AsyncConnection,
@@ -801,6 +832,7 @@ class ServizioRichieste:
             )
         ).all()
         pagina = righe[:limite]
+        calendario = permessi.consentito(attore, CH_CALENDARIO, sede)
         ids = [r[0] for r in pagina]
         posti = (await conn.execute(_POSTI, {"t": attore.tenant_id, "ids": ids})).all() if ids else []
         dotazioni = (await conn.execute(_DOTAZIONI, {"t": attore.tenant_id, "ids": ids})).all() if ids else []
@@ -815,6 +847,7 @@ class ServizioRichieste:
                     window_end=r[5],
                     planning_state=r[6],
                     **self._pendenza(r),
+                    visit=self._visita(r) if calendario else None,
                     role_slots=[
                         PostoOccorrenza(slot_no=p[2], qualification_id=p[3], origin=p[4])
                         for p in posti

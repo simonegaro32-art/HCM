@@ -3,7 +3,7 @@
 // 200 della conferma. La sede arriva SOLO dal percorso.
 import type { components } from "@hcm/api-types";
 import type { Client } from "../api/client";
-import { prova } from "../operatori/api";
+import { prova, type Esito } from "../operatori/api";
 
 export type Ricerca = components["schemas"]["PianRicerca"];
 export type Proposta = components["schemas"]["PianProposta"];
@@ -41,6 +41,22 @@ export const leggiProposta = (client: Client, tenantId: string, siteId: string, 
   prova<Proposta>(() =>
     client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}", { params: { path: { ...sede(tenantId, siteId), proposal_id: id } } }),
   );
+
+/** Proposte ancora disponibili per un'occorrenza (per esempio quelle del riesame automatico), complete di orari: al piu tre. */
+export async function proposteDisponibili(client: Client, tenantId: string, siteId: string, occorrenza: string): Promise<Esito<Proposta[]>> {
+  const e = await prova<components["schemas"]["PianElencoProposte"]>(() =>
+    client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals", { params: { path: sede(tenantId, siteId), query: { occurrence_id: occorrenza } } }),
+  );
+  if (e.tipo !== "ok") return e;
+  const scelte = e.dati.items.filter((p) => p.kind === "slot" && p.state === "disponibile").sort((a, b) => a.rank - b.rank).slice(0, 3);
+  const lette = await Promise.all(scelte.map((p) => leggiProposta(client, tenantId, siteId, p.id)));
+  const dati: Proposta[] = [];
+  for (const x of lette) {
+    if (x.tipo !== "ok") return x;
+    if (x.dati.state === "disponibile") dati.push(x.dati);
+  }
+  return { tipo: "ok", dati };
+}
 
 /** If-Match = digest della proposta tra virgolette (ETag). La chiave idempotente la decide il chiamante (una per invio). */
 export const confermaProposta = (client: Client, tenantId: string, siteId: string, id: string, digest: string, corpo: CorpoConferma, chiave: string) =>

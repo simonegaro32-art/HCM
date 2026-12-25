@@ -5960,6 +5960,17 @@
             "title": "Role Slots",
             "type": "array"
           },
+          "visit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisitaOccorrenza"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo se confermata e con PER-028 sulla sede."
+          },
           "window_end": {
             "format": "date-time",
             "title": "Window End",
@@ -11384,6 +11395,65 @@
           "verified_by"
         ],
         "title": "VisVerifica",
+        "type": "object"
+      },
+      "VisitaOccorrenza": {
+        "description": "Visita confermata: l'accordo resta tale anche quando la fattibilita di adesso cambia.",
+        "properties": {
+          "agreed_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreed Start"
+          },
+          "evaluated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluated At"
+          },
+          "feasibility_state": {
+            "enum": [
+              "fattibile",
+              "non_fattibile",
+              "da_verificare"
+            ],
+            "title": "Feasibility State",
+            "type": "string"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "agreed_start",
+          "feasibility_state",
+          "reason_codes",
+          "evaluated_at"
+        ],
+        "title": "VisitaOccorrenza",
         "type": "object"
       },
       "VistaPermessi": {

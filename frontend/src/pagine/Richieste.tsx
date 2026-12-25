@@ -15,9 +15,9 @@ import { testoProblema } from "../richieste/testi";
 
 type Schermata = { t: "elenco" } | { t: "nuova" } | { t: "dettaglio"; id: string; esordio?: string };
 
-export default function Richieste({ client, suNegato }: { client: Client; suNegato?: (() => void) | undefined }) {
+export default function Richieste({ client, suNegato, richiestaIniziale }: { client: Client; suNegato?: (() => void) | undefined; /** Richiesta da aprire subito (arrivo dai conflitti operativi). */ richiestaIniziale?: string | undefined }) {
   const { tenantId, sede, sessioneScaduta, sedeNonValida } = useSede();
-  const [schermata, setSchermata] = useState<Schermata>({ t: "elenco" });
+  const [schermata, setSchermata] = useState<Schermata>(richiestaIniziale ? { t: "dettaglio", id: richiestaIniziale } : { t: "elenco" });
   const [negato, setNegato] = useState(false);
   const suNegatoRef = useRef(suNegato);
   suNegatoRef.current = suNegato;
