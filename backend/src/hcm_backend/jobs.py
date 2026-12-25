@@ -22,12 +22,14 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import random
 import time
 import uuid
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Any
@@ -64,11 +66,46 @@ class AziendaNonAttiva(Exception):
 
 
 class ErroreTransitorio(Exception):
-    """Errore che può risolversi riprovando (rete, risorsa occupata)."""
+    """Errore che può risolversi riprovando (rete, risorsa occupata).
+
+    `attesa` = secondi prima del nuovo tentativo (senza: attesa breve crescente)."""
+
+    def __init__(self, messaggio: str = "", attesa: float | None = None) -> None:
+        super().__init__(messaggio)
+        self.attesa = attesa
 
 
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
 HANDLERS: dict[str, Handler] = {}
+# Moduli che registrano gli handler di produzione: caricati alla prima esecuzione, mai dal processo API.
+MODULI_HANDLER = ("hcm_backend.riesame_job",)
+
+
+@dataclass(frozen=True)
+class Lavoro:
+    """Azienda e identificativo del job in esecuzione, gia verificati alla presa: mai presi dai parametri."""
+
+    tenant_id: uuid.UUID
+    job_id: uuid.UUID
+
+
+_LAVORO: ContextVar[Lavoro | None] = ContextVar("hcm_lavoro", default=None)
+
+
+def lavoro_corrente() -> Lavoro:
+    lavoro = _LAVORO.get()
+    if lavoro is None:
+        raise RuntimeError("nessun job in esecuzione")
+    return lavoro
+
+
+def _handler(tipo: str) -> Handler:
+    if tipo not in HANDLERS:
+        for modulo in MODULI_HANDLER:
+            importlib.import_module(modulo)
+    if tipo not in HANDLERS:
+        raise LookupError(f"tipo di job sconosciuto: {tipo}")
+    return HANDLERS[tipo]
 
 
 def registra(tipo: str) -> Callable[[Handler], Handler]:
@@ -123,10 +160,15 @@ def configura_worker(dsn: str) -> None:
     _DSN_WORKER = dsn
 
 
-def _engine(dsn: str | None = None) -> Engine:
+def dsn_worker(dsn: str | None = None) -> str:
     dsn = dsn or _DSN_WORKER or os.environ.get("HCM_DATABASE_URL")
     if not dsn:
         raise RuntimeError("HCM_DATABASE_URL non impostata per il worker")
+    return dsn
+
+
+def _engine(dsn: str | None = None) -> Engine:
+    dsn = dsn_worker(dsn)
     if dsn not in _ENGINES:
         _ENGINES[dsn] = create_engine(sync_url(dsn), pool_pre_ping=True, hide_parameters=True)
     return _ENGINES[dsn]
@@ -259,20 +301,21 @@ def _esegui(tenant: str, job: str) -> str:
         return "duplicato"
     osservabilita.lega_job(job, claimed.tipo)
     stato, esito, errore, ripubblica, classe_errore = "completato", None, None, False, None
+    attesa: float | None = None
+    segno = _LAVORO.set(Lavoro(tenant_id, uuid.UUID(job)))
     try:
-        handler = HANDLERS.get(claimed.tipo)
-        if handler is None:
-            raise LookupError(f"tipo di job sconosciuto: {claimed.tipo}")
-        esito = handler(dict(claimed.parametri))
+        esito = _handler(claimed.tipo)(dict(claimed.parametri))
     except ErroreTransitorio as exc:
         errore, classe_errore = f"transitorio: {exc}", exc.__class__.__name__
         if claimed.tentativi < claimed.max_tentativi:
-            stato, ripubblica = "in_coda", True
+            stato, ripubblica, attesa = "in_coda", True, exc.attesa
         else:
             stato = "fallito"
     except Exception as exc:  # errore permanente: nessun retry cieco (ARC-DES-013)
         stato, errore = "fallito", f"permanente: {exc.__class__.__name__}: {exc}"
         classe_errore = exc.__class__.__name__
+    finally:
+        _LAVORO.reset(segno)
     # Nel log solo dati tecnici: niente parametri, esito o testo dell'errore (ARC-DES-029).
     osservabilita.log().info(
         "job.eseguito",
@@ -283,15 +326,26 @@ def _esegui(tenant: str, job: str) -> str:
         durata_ms=round((time.monotonic() - inizio) * 1000),
     )
     with contesto.transazione(engine, tenant_id) as conn:
-        conn.execute(
+        scritto = conn.execute(
             text(
                 "UPDATE tec_job SET stato = :s, esito = CAST(:e AS jsonb), errore = :err, lease_fino = NULL, "
-                "aggiornato_il = now() WHERE id = :id"
+                "aggiornato_il = now() WHERE id = :id AND stato = 'in_esecuzione' AND tentativi = :n"
             ),
-            {"s": stato, "e": json.dumps(esito) if esito is not None else None, "err": errore, "id": job},
+            {
+                "n": claimed.tentativi,
+                "s": stato,
+                "e": json.dumps(esito) if esito is not None else None,
+                "err": errore,
+                "id": job,
+            },
         )
+    if not scritto.rowcount:  # presa scaduta: il job e gia di un altro worker, che ne scrive l'esito
+        osservabilita.log().warning("job.presa_persa", job_id=job)
+        return "presa_persa"
     if ripubblica:
         backoff = min(30.0, 0.2 * 2 ** (claimed.tentativi - 1)) * (1 + random.random() / 2)  # noqa: S311
+        if attesa is not None:
+            backoff = attesa
         pubblica(tenant_id, uuid.UUID(job), Priorita(claimed.priorita), backoff)
     return stato
 

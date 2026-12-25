@@ -73,7 +73,7 @@ export default function Dettaglio({ ctx, id, esordio, suTorna }: { ctx: Contesto
       setRicaricare(false);
       setErrore(undefined);
       setConferma(null);
-      if (e.dati.state === "da_pianificare") await leggiOcc(undefined, segnale);
+      if (e.dati.state !== "bozza") await leggiOcc(undefined, segnale);
       else { setOcc([]); setOccSeg(null); }
     } else {
       if (e.tipo === "problema" && e.problema.stato === 403) suNegatoRef.current();
@@ -217,9 +217,9 @@ export default function Dettaglio({ ctx, id, esordio, suTorna }: { ctx: Contesto
         </tbody>
       </table>
 
-      {r.state === "da_pianificare" && (
+      {r.state !== "bozza" && (
         <>
-          <Pianifica ctx={ctx} requestId={r.id} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suGiaConfermata={() => void ricarica()} />
+          <Pianifica ctx={ctx} requestId={r.id} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suGiaConfermata={() => void ricarica()} suAggiorna={() => { setFatto(undefined); void ricarica(); }} />
         </>
       )}
 

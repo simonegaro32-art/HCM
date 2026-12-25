@@ -30,6 +30,8 @@ export interface Opzioni {
   onboarding?: { prestazione?: boolean } | undefined;
   /** Il catalogo ha la prestazione «Medicazione» (serve alle richieste, W-REQ-003); assente = catalogo delle prestazioni vuoto. */
   prestazioni?: boolean;
+  /** Un conflitto operativo aperto su una visita confermata (UI-VIS-11); `fattibile`: la visita e tornata fattibile. */
+  conflitto?: { fattibile: boolean } | undefined;
 }
 
 const json = (route: Route, stato: number, corpo: unknown) =>
@@ -39,9 +41,16 @@ const problema = (route: Route, stato: number, code: string) =>
 
 const defPercent = { key: "travel_buffer_percent", datatype: "integer", unit: "percent", minimum: 0, maximum: 50, recommended_minimum: 5, recommended_maximum: 20, initial_value: 10, definition_version: 1, provisional: true };
 
+const CONFLITTO = {
+  id: "c5000000-0000-4000-8000-000000000001", visit_id: "c6000000-0000-4000-8000-000000000001", occurrence_id: "f0000000-0000-4000-8000-000000000001", request_id: null, operator_id: null, vehicle_id: "b1000000-0000-4000-8000-000000000001",
+  cause_code: "fermo_dopo_conferma", reason_codes: ["fermo_dopo_conferma"], source_kind: "fermo_veicolo", state: "aperto", occurrences: 1, detected_at: ISO, last_seen_at: ISO, resolved_at: null, resolved_by: null, resolution_code: null,
+  feasibility_state: "non_fattibile", agreed_start: "2026-12-21T08:00:00Z", version: 1,
+};
+
 export function simulaApi(page: Page, opz: Opzioni) {
   const stato = { autenticato: opz.autenticato ?? false, contesto: null as string | null, passwordCambiata: false, parametro: { valore: 10, revisione: 0, sede: false } };
   const chiamate: Chiamata[] = [];
+  const conflittoChiuso = { v: false };
   const esterne: string[] = [];
   const conti = [
     { id: "22222222-2222-4222-8222-222222222222", username: "utente.prova", display_name: "Utente Prova", role_code: "direzione", status: "attivo", site_ids: opz.sedi.map((s) => s.id), version: 1, created_at: ISO, updated_at: ISO },
@@ -243,6 +252,15 @@ export function simulaApi(page: Page, opz: Opzioni) {
     const basePian = `${radice}/sites/${stato.contesto}/planning`;
     if (percorso.startsWith(`${basePian}/`)) {
       const resto = percorso.slice(basePian.length);
+      if (resto.startsWith("/conflicts")) {
+        const items = opz.conflitto && !conflittoChiuso.v ? [CONFLITTO] : [];
+        if (resto === "/conflicts") return json(route, 200, { items, next_cursor: null, open_count: items.length, as_of: ISO });
+        if (resto === `/conflicts/${CONFLITTO.id}/search-remedies`) return json(route, 200, { conflict_id: CONFLITTO.id, feasibility_state: "non_fattibile", reason_codes: CONFLITTO.reason_codes, as_of: ISO, remedies: [{ kind: "veicolo", change: { occurrence_id: CONFLITTO.occurrence_id, proposed_start: "2026-12-21T08:00:00Z", proposed_end: "2026-12-21T08:30:00Z", duration_s: 1800, vehicle_id: "b1000000-0000-4000-8000-000000000002", planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", assignments: [] } }] });
+        if (r.headers()["if-match"] !== '"1"') return problema(route, 412, "versione_diversa");
+        if (!opz.conflitto?.fattibile) return problema(route, 409, "conflitto_non_risolto");
+        conflittoChiuso.v = true;
+        return json(route, 200, { ...CONFLITTO, state: "verificato", version: 2 });
+      }
       if (resto === "/slot-searches" && metodo === "POST") {
         const c = corpo as { occurrence_id?: string; request_id?: string; include_alternative_dates?: boolean };
         const occ = c.occurrence_id ?? "f0000000-0000-4000-8000-000000000000";

@@ -5870,6 +5870,35 @@
       },
       "OccorrenzaUscita": {
         "properties": {
+          "deadline_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Prima fra fine finestra e scadenza della richiesta; nulla se confermata.",
+            "title": "Deadline At"
+          },
+          "deadline_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "nei_termini",
+                  "a_rischio",
+                  "scaduta"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline State"
+          },
           "equipment": {
             "items": {
               "$ref": "#/components/schemas/DotazioneOccorrenza"
@@ -5887,6 +5916,18 @@
             "title": "Intended Date",
             "type": "string"
           },
+          "last_reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reviewed At"
+          },
           "line_no": {
             "title": "Line No",
             "type": "integer"
@@ -5895,8 +5936,20 @@
             "title": "Occurrence Key",
             "type": "string"
           },
+          "pending_reasons": {
+            "description": "Codici dell'ultimo riesame, se ancora da confermare.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending Reasons",
+            "type": "array"
+          },
           "planning_state": {
-            "const": "da_pianificare",
+            "enum": [
+              "da_pianificare",
+              "non_pianificabile",
+              "confermata"
+            ],
             "title": "Planning State",
             "type": "string"
           },
@@ -5906,6 +5959,17 @@
             },
             "title": "Role Slots",
             "type": "array"
+          },
+          "visit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisitaOccorrenza"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo se confermata e con PER-028 sulla sede."
           },
           "window_end": {
             "format": "date-time",
@@ -7501,6 +7565,38 @@
         "title": "PianRicerca",
         "type": "object"
       },
+      "PianRiesame": {
+        "description": "Riesame richiesto: `new` falso se nella finestra corrente ne esiste gia uno con la stessa disponibilita.",
+        "properties": {
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "new": {
+            "title": "New",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "in_coda",
+              "in_esecuzione",
+              "completato",
+              "fallito",
+              "scartato"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "new",
+          "state"
+        ],
+        "title": "PianRiesame",
+        "type": "object"
+      },
       "PianScoperta": {
         "properties": {
           "codes": {
@@ -8345,7 +8441,9 @@
           "state": {
             "enum": [
               "bozza",
-              "da_pianificare"
+              "da_pianificare",
+              "parzialmente_pianificata",
+              "pianificata"
             ],
             "title": "State",
             "type": "string"
@@ -8962,7 +9060,9 @@
           "state": {
             "enum": [
               "bozza",
-              "da_pianificare"
+              "da_pianificare",
+              "parzialmente_pianificata",
+              "pianificata"
             ],
             "title": "State",
             "type": "string"
@@ -11295,6 +11395,65 @@
           "verified_by"
         ],
         "title": "VisVerifica",
+        "type": "object"
+      },
+      "VisitaOccorrenza": {
+        "description": "Visita confermata: l'accordo resta tale anche quando la fattibilita di adesso cambia.",
+        "properties": {
+          "agreed_start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreed Start"
+          },
+          "evaluated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluated At"
+          },
+          "feasibility_state": {
+            "enum": [
+              "fattibile",
+              "non_fattibile",
+              "da_verificare"
+            ],
+            "title": "Feasibility State",
+            "type": "string"
+          },
+          "reason_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "agreed_start",
+          "feasibility_state",
+          "reason_codes",
+          "evaluated_at"
+        ],
+        "title": "VisitaOccorrenza",
         "type": "object"
       },
       "VistaPermessi": {
@@ -28858,7 +29017,9 @@
                 {
                   "enum": [
                     "bozza",
-                    "da_pianificare"
+                    "da_pianificare",
+                    "parzialmente_pianificata",
+                    "pianificata"
                   ],
                   "type": "string"
                 },
@@ -29798,6 +29959,136 @@
         "summary": "Richieste Occorrenze",
         "tags": [
           "richieste"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/retry-planning": {
+      "post": {
+        "description": "Chiede il riesame della sede (W-LIF-003): asincrono, deduplicato, non conferma nulla.",
+        "operationId": "pianificazione_riprova",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PianRiesame"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Pianificazione Riprova",
+        "tags": [
+          "pianificazione"
         ]
       }
     },

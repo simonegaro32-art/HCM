@@ -192,7 +192,7 @@ test("filtri: stato e priorita vanno al server, non nell'URL; «Togli i filtri»
   clic("Togli i filtri");
   await screen.findByText("Marco Verdi");
   expect((screen.getByLabelText("Stato") as HTMLSelectElement).value).toBe("");
-  expect(Array.from((screen.getByLabelText("Stato") as HTMLSelectElement).options).map((o) => o.text)).toEqual(["Tutti gli stati", "Bozza", "Da pianificare"]);
+  expect(Array.from((screen.getByLabelText("Stato") as HTMLSelectElement).options).map((o) => o.text)).toEqual(["Tutti gli stati", "Bozza", "Da pianificare", "Pianificata in parte", "Pianificata"]);
 });
 
 test("elenco vuoto: invita a creare la prima richiesta", async () => {

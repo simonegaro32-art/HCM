@@ -77,7 +77,7 @@ export default function Elenco({ ctx, suApri, suNuova }: { ctx: ContestoRichiest
     <section aria-labelledby={`${id}-titolo`}>
       <h3 id={`${id}-titolo`}>Elenco delle richieste</h3>
       <form className="filtri" role="search" aria-label="Filtri delle richieste" onSubmit={(e) => e.preventDefault()}>
-        <Selezione id={`${id}-stato`} etichetta="Stato" valore={stato} suCambio={(v) => setStato(v === "bozza" || v === "da_pianificare" ? v : "")} vuota="Tutti gli stati" opzioni={STATI.map((s) => ({ valore: s.valore, testo: s.testo }))} />
+        <Selezione id={`${id}-stato`} etichetta="Stato" valore={stato} suCambio={(v) => setStato(STATI.find((s) => s.valore === v)?.valore ?? "")} vuota="Tutti gli stati" opzioni={STATI.map((s) => ({ valore: s.valore, testo: s.testo }))} />
         <Selezione id={`${id}-pri`} etichetta="Priorità" valore={priorita} suCambio={(v) => setPriorita(v === "ordinaria" || v === "urgente" ? v : "")} vuota="Tutte le priorità" opzioni={PRIORITA.map((s) => ({ valore: s.valore, testo: s.testo }))} />
         <div className="azioni"><button type="button" disabled={!filtrato} onClick={() => { setStato(""); setPriorita(""); }}>Togli i filtri</button></div>
       </form>

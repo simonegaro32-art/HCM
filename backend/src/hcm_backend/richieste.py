@@ -49,11 +49,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, permessi, ricorrenze, storico
+from hcm_backend import account, audit, contesto, identita, permessi, ricorrenze, scadenze, storico
 from hcm_backend.realtime import Sessione
 
 CH_RICHIESTE = "operativo.richieste.creare"  # PER-022 (D `A*`, A `S`, O `-`)
 CH_PAZIENTE = "operativo.paziente.anagrafica"  # PER-021
+CH_CALENDARIO = "operativo.calendario.consultare"  # PER-028
 A_ELENCO = "richieste.elenco"
 A_CREA = "richieste.crea"
 A_DETTAGLIO = "richieste.dettaglio"
@@ -79,7 +80,8 @@ LIMITE_POSTI_RICHIESTA = 2000  # PROVVISORIO (DEC-93): occorrenze x posti totali
 LIMITE_POSTI_OCCORRENZA = 100  # = CHECK su `occurrence_role_slot.slot_no`
 M_OLTRE_LIMITE = "richiesta_oltre_limite"
 Priorita = Literal["ordinaria", "urgente"]
-StatoRichiesta = Literal["bozza", "da_pianificare"]
+StatoRichiesta = Literal["bozza", "da_pianificare", "parzialmente_pianificata", "pianificata"]
+StatoOccorrenza = Literal["da_pianificare", "non_pianificabile", "confermata"]
 Modo = Literal["inizio", "servizio"]
 _ORA = re.compile(r"^(?:([01][0-9]|2[0-3]):([0-5][0-9])|(24):(00))$")
 _CHIAVE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -322,6 +324,16 @@ class DotazioneOccorrenza(BaseModel):
     origin: Literal["catalogo", "aggiuntivo"]
 
 
+class VisitaOccorrenza(BaseModel):
+    """Visita confermata: l'accordo resta tale anche quando la fattibilita di adesso cambia."""
+
+    visit_id: uuid.UUID
+    agreed_start: datetime | None
+    feasibility_state: Literal["fattibile", "non_fattibile", "da_verificare"]
+    reason_codes: list[str]
+    evaluated_at: datetime | None
+
+
 class OccorrenzaUscita(BaseModel):
     id: uuid.UUID
     line_no: int
@@ -329,7 +341,18 @@ class OccorrenzaUscita(BaseModel):
     intended_date: date
     window_start: datetime
     window_end: datetime
-    planning_state: Literal["da_pianificare"]
+    planning_state: StatoOccorrenza
+    pending_reasons: list[str] = Field(
+        default_factory=list, description="Codici dell'ultimo riesame, se ancora da confermare."
+    )
+    deadline_at: datetime | None = Field(
+        default=None, description="Prima fra fine finestra e scadenza della richiesta; nulla se confermata."
+    )
+    deadline_state: scadenze.StatoScadenza | None = None
+    last_reviewed_at: datetime | None = None
+    visit: VisitaOccorrenza | None = Field(
+        default=None, description="Solo se confermata e con PER-028 sulla sede."
+    )
     role_slots: list[PostoOccorrenza]
     equipment: list[DotazioneOccorrenza]
 
@@ -497,8 +520,17 @@ _EVENTO = text(
     "VALUES (:t, :r, :s, :azione, :a)"
 )
 _OCCORRENZE = text(
-    "SELECT o.id, l.line_no, o.occurrence_key, o.intended_date, o.window_start, o.window_end, o.planning_state "
+    "SELECT o.id, l.line_no, o.occurrence_key, o.intended_date, o.window_start, o.window_end, o.planning_state, "
+    "q.deadline, e.reason_codes, e.created_at, "
+    "v.id, g.agreed_start, COALESCE(f.evaluation_state, 'da_verificare'), f.reason_codes, f.evaluated_at "
     "FROM occurrence o JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id "
+    "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
+    "LEFT JOIN LATERAL (SELECT x.reason_codes, x.created_at FROM occurrence_review_outcome x "
+    "WHERE x.tenant_id = o.tenant_id AND x.occurrence_id = o.id ORDER BY x.created_at DESC LIMIT 1) e ON true "
+    "LEFT JOIN visit v ON v.tenant_id = o.tenant_id AND v.occurrence_id = o.id AND v.lifecycle_state = 'confermata' "
+    "LEFT JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id "
+    "AND g.id = v.current_agreement_id "
+    "LEFT JOIN visit_feasibility_current f ON f.tenant_id = v.tenant_id AND f.visit_id = v.id "
     "WHERE o.tenant_id = :t AND o.site_id = :s AND o.request_id = :r "
     "AND (CAST(:cursore AS uuid) IS NULL OR (o.intended_date, l.line_no, o.id) > (SELECT c.intended_date, "
     "cl.line_no, c.id FROM occurrence c JOIN request_line cl ON cl.tenant_id = c.tenant_id "
@@ -755,6 +787,30 @@ class ServizioRichieste:
         self._consentito(attore, sede)
         return await self._dettaglio(conn, attore, sede, richiesta)
 
+    def _pendenza(self, r: Any) -> dict[str, Any]:
+        """Motivi dell'ultimo riesame e scadenza di un'occorrenza ancora da confermare (DEC-101)."""
+        if r[6] == "confermata":
+            return {}
+        limite = scadenze.scadenza(r[5], r[7])
+        return {
+            "pending_reasons": list(r[8] or []),
+            "last_reviewed_at": r[9],
+            "deadline_at": limite,
+            "deadline_state": scadenze.stato(limite, self.orologio()),
+        }
+
+    @staticmethod
+    def _visita(r: Any) -> VisitaOccorrenza | None:
+        if r[10] is None:
+            return None
+        return VisitaOccorrenza(
+            visit_id=r[10],
+            agreed_start=r[11],
+            feasibility_state=r[12],
+            reason_codes=list(r[13] or []),
+            evaluated_at=r[14],
+        )
+
     async def occorrenze(
         self,
         conn: AsyncConnection,
@@ -765,7 +821,7 @@ class ServizioRichieste:
         cursore: uuid.UUID | None,
         limite: int,
     ) -> ElencoOccorrenze:
-        """`GET S/requests/{id}/occurrences`: occorrenze da pianificare, con posti e dotazioni."""
+        """`GET S/requests/{id}/occurrences`: occorrenze con stato, scadenza, posti e dotazioni."""
         self._consentito(attore, sede)
         await self._riga(conn, attore, sede, richiesta)
         limite = max(1, min(limite, LIMITE_PAGINA))
@@ -776,6 +832,7 @@ class ServizioRichieste:
             )
         ).all()
         pagina = righe[:limite]
+        calendario = permessi.consentito(attore, CH_CALENDARIO, sede)
         ids = [r[0] for r in pagina]
         posti = (await conn.execute(_POSTI, {"t": attore.tenant_id, "ids": ids})).all() if ids else []
         dotazioni = (await conn.execute(_DOTAZIONI, {"t": attore.tenant_id, "ids": ids})).all() if ids else []
@@ -789,6 +846,8 @@ class ServizioRichieste:
                     window_start=r[4],
                     window_end=r[5],
                     planning_state=r[6],
+                    **self._pendenza(r),
+                    visit=self._visita(r) if calendario else None,
                     role_slots=[
                         PostoOccorrenza(slot_no=p[2], qualification_id=p[3], origin=p[4])
                         for p in posti

@@ -23,7 +23,14 @@ def heartbeat() -> str:
     return f"worker {__version__} ok"
 
 
-JOBS: dict[str, Job] = {"heartbeat": heartbeat}
+def riesame() -> str:
+    """Tick del riesame periodico (W-LIF-004): accoda i job mancanti di ogni sede, non pianifica nulla."""
+    from hcm_backend import riesame_job  # caricato solo qui: l'heartbeat resta senza dipendenze
+
+    return riesame_job.tick()
+
+
+JOBS: dict[str, Job] = {"heartbeat": heartbeat, "riesame": riesame}
 
 
 def run(name: str) -> str:

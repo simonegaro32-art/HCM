@@ -16,7 +16,7 @@ export const R3 = "e0000000-0000-4000-8000-000000000003";
 
 type Corpo = Record<string, unknown>;
 interface Riga { line_no: number; kind: string; requested_date: string | null; service_id: string; service_revision_id: string; service_name: string; authorized_duration_s: number; window: { start: string; end: string; mode: string }; recurrence: Corpo | null; extra_roles: { qualification_id: string; count: number }[]; extra_equipment: { equipment_type_id: string }[]; occurrences: number }
-interface Occ { id: string; line_no: number; occurrence_key: string; intended_date: string; window_start: string; window_end: string; planning_state: string; role_slots: unknown[]; equipment: unknown[] }
+interface Occ { id: string; line_no: number; occurrence_key: string; intended_date: string; window_start: string; window_end: string; planning_state: string; role_slots: unknown[]; equipment: unknown[]; pending_reasons?: string[]; deadline_at?: string | null; deadline_state?: string | null; last_reviewed_at?: string | null; visit?: unknown }
 interface Ric { id: string; patient_id: string; patient_display: string | null; priority: string; intake_at: string; deadline: string | null; state: string; version: number; created_at: string; lines: Riga[]; occ: Occ[] }
 
 export interface OpzioniRichieste {
@@ -30,6 +30,10 @@ export interface OpzioniRichieste {
   forza?: Record<string, () => Response>;
   /** Pianificazione (W-HUB-006): esito della ricerca, numero di slot, date alternative, scoperte. */
   pian?: OpzioniPian;
+  /** Modifica le occorrenze generate (stato, motivi, scadenza, visita). */
+  occorrenza?: (i: number) => Partial<Occ>;
+  statoRichiesta?: string;
+  riesame?: { new: boolean; state: string };
 }
 export interface OpzioniPian {
   classe?: "FEASIBLE" | "TIME_LIMIT_FEASIBLE" | "TIME_LIMIT_NO_SOLUTION" | "SEARCH_EXHAUSTED_SUBDOMAIN" | "DATA_UNAVAILABLE";
@@ -76,7 +80,7 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
     { id: R2, patient_id: P2, patient_display: "Marco Verdi", priority: "urgente", intake_at: "2026-12-13T08:30:00Z", deadline: "2026-12-30T09:00:00Z", state: "da_pianificare", version: 2, created_at: ADESSO, lines: [riga(1, { kind: "ricorrente", requested_date: null, recurrence: { weekdays: [1, 3], start_date: "2026-12-21", end_date: null, occurrence_count: 3 }, occurrences: 3 })], occ: [] },
     { id: R3, patient_id: P1, patient_display: "Giulia Bianchi", priority: "ordinaria", intake_at: "2026-12-12T08:30:00Z", deadline: null, state: "bozza", version: 1, created_at: ADESSO, lines: [riga(1)], occ: [] },
   ];
-  for (const r of richieste) if (r.state === "da_pianificare") genera(r);
+  for (const r of richieste) if (r.state === "da_pianificare") { genera(r); r.state = opz.statoRichiesta ?? r.state; }
   const ricevute = new Map<string, { impronta: string; id: string }>();
   // pianificazione finta: ricerche, proposte e conferme (la conferma e atomica sulla selezione, If-Match = digest)
   const corse = new Map<string, { kind: "slot" | "serie"; request_id: string; proposte: PropostaFinta[]; classe: string; codici: string[]; alternative: unknown[]; scoperte: unknown[] }>();
@@ -102,7 +106,7 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
   function genera(r: Ric) {
     r.occ = r.lines.flatMap((l) => (l.recurrence ? date(l.recurrence as never) : [l.requested_date ?? ""]).map((d, i) => ({
       id: `f0000000-0000-4000-8000-${String(r.lines.indexOf(l) * 1000 + i + 1).padStart(12, "0")}`, line_no: l.line_no, occurrence_key: `s:${d}`, intended_date: d,
-      window_start: `${d}T07:00:00Z`, window_end: `${d}T11:00:00Z`, planning_state: "da_pianificare", role_slots: [{ slot_no: 1, qualification_id: CAT.inf, origin: "catalogo" }], equipment: [],
+      window_start: `${d}T07:00:00Z`, window_end: `${d}T11:00:00Z`, planning_state: "da_pianificare", role_slots: [{ slot_no: 1, qualification_id: CAT.inf, origin: "catalogo" }], equipment: [], ...opz.occorrenza?.(i),
     })));
   }
   const vista = (r: Ric) => ({ id: r.id, patient_id: r.patient_id, patient_display: opz.senzaNomi ? null : r.patient_display, priority: r.priority, intake_at: r.intake_at, deadline: r.deadline, state: r.state, version: r.version, lines_count: r.lines.length });
@@ -162,11 +166,12 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
       ricevute.set(k, { impronta, id: nuova.id });
       return json(201, dettaglio(nuova));
     }
-    const m = /^\/([^/]+)(\/occurrences|\/duplicate-check)?$/.exec(percorso.slice(base.length));
+    const m = /^\/([^/]+)(\/occurrences|\/duplicate-check|\/retry-planning)?$/.exec(percorso.slice(base.length));
     const q = m ? richieste.find((x) => x.id === m[1]) : undefined;
     if (!m || !q) return problema(404, "risorsa_non_disponibile");
     if (r.method === "GET" && m[2] === "/occurrences") return json(200, { items: q.occ, next_cursor: null });
     if (r.method === "POST" && m[2] === "/duplicate-check") return json(200, { duplicates: opz.duplicati ?? [], truncated: false });
+    if (r.method === "POST" && m[2] === "/retry-planning") return json(202, { job_id: "f3000000-0000-4000-8000-000000000001", new: true, state: "in_coda", ...opz.riesame });
     if (r.method === "GET" && !m[2]) return json(200, dettaglio(q));
     if (r.method === "PATCH" && !m[2]) {
       const ver = versione(r);
@@ -212,6 +217,11 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
       const alt = c.include_alternative_dates || nessuno ? pv.alternative ?? [] : [];
       return json(200, vista(corsa, lista.slice(0, 5), lista.length > 5 ? 5 : null, alt, pv.scoperte ?? []));
     }
+    if (resto === "/proposals" && r.method === "GET") {
+      const occ = url.searchParams.get("occurrence_id")!;
+      const items = [...proposte.values()].filter((p) => p.changes.some((c) => c.occurrence_id === occ)).map(({ changes, feasibility_result: _, ...p }) => ({ ...p, occurrence_ids: changes.map((c) => c.occurrence_id) }));
+      return json(200, { items, next_cursor: null, as_of: ADESSO });
+    }
     const ms = /^\/slot-searches\/([^/]+)$/.exec(resto);
     if (ms && r.method === "GET") {
       const c = corse.get(ms[1]!);
@@ -254,5 +264,5 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
     return problema(404, "risorsa_non_disponibile");
   }
 
-  return { fetchFinto, chiamate, richieste, ricevute, proposte, corse, confermate };
+  return { fetchFinto, chiamate, richieste, ricevute, proposte, corse, confermate, nuovaProposta, cambio };
 }

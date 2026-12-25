@@ -2390,6 +2390,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/requests/{request_id}/retry-planning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pianificazione Riprova
+         * @description Chiede il riesame della sede (W-LIF-003): asincrono, deduplicato, non conferma nulla.
+         */
+        post: operations["pianificazione_riprova"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/shift-imports": {
         parameters: {
             query?: never;
@@ -5257,6 +5277,13 @@ export interface components {
         };
         /** OccorrenzaUscita */
         OccorrenzaUscita: {
+            /**
+             * Deadline At
+             * @description Prima fra fine finestra e scadenza della richiesta; nulla se confermata.
+             */
+            deadline_at?: string | null;
+            /** Deadline State */
+            deadline_state?: ("nei_termini" | "a_rischio" | "scaduta") | null;
             /** Equipment */
             equipment: components["schemas"]["DotazioneOccorrenza"][];
             /**
@@ -5269,17 +5296,26 @@ export interface components {
              * Format: date
              */
             intended_date: string;
+            /** Last Reviewed At */
+            last_reviewed_at?: string | null;
             /** Line No */
             line_no: number;
             /** Occurrence Key */
             occurrence_key: string;
             /**
-             * Planning State
-             * @constant
+             * Pending Reasons
+             * @description Codici dell'ultimo riesame, se ancora da confermare.
              */
-            planning_state: "da_pianificare";
+            pending_reasons?: string[];
+            /**
+             * Planning State
+             * @enum {string}
+             */
+            planning_state: "da_pianificare" | "non_pianificabile" | "confermata";
             /** Role Slots */
             role_slots: components["schemas"]["PostoOccorrenza"][];
+            /** @description Solo se confermata e con PER-028 sulla sede. */
+            visit?: components["schemas"]["VisitaOccorrenza"] | null;
             /**
              * Window End
              * Format: date-time
@@ -5890,6 +5926,24 @@ export interface components {
             /** Uncovered */
             uncovered: components["schemas"]["PianScoperta"][];
         };
+        /**
+         * PianRiesame
+         * @description Riesame richiesto: `new` falso se nella finestra corrente ne esiste gia uno con la stessa disponibilita.
+         */
+        PianRiesame: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** New */
+            new: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_coda" | "in_esecuzione" | "completato" | "fallito" | "scartato";
+        };
         /** PianScoperta */
         PianScoperta: {
             /** Codes */
@@ -6284,7 +6338,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "bozza" | "da_pianificare";
+            state: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata";
             /** Version */
             version: number;
         };
@@ -6549,7 +6603,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "bozza" | "da_pianificare";
+            state: "bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata";
             /** Version */
             version: number;
         };
@@ -7637,6 +7691,28 @@ export interface components {
              * Format: uuid
              */
             verified_by: string;
+        };
+        /**
+         * VisitaOccorrenza
+         * @description Visita confermata: l'accordo resta tale anche quando la fattibilita di adesso cambia.
+         */
+        VisitaOccorrenza: {
+            /** Agreed Start */
+            agreed_start: string | null;
+            /** Evaluated At */
+            evaluated_at: string | null;
+            /**
+             * Feasibility State
+             * @enum {string}
+             */
+            feasibility_state: "fattibile" | "non_fattibile" | "da_verificare";
+            /** Reason Codes */
+            reason_codes: string[];
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
         };
         /**
          * VistaPermessi
@@ -18339,7 +18415,7 @@ export interface operations {
     richieste_elenco: {
         parameters: {
             query?: {
-                state?: ("bozza" | "da_pianificare") | null;
+                state?: ("bozza" | "da_pianificare" | "parzialmente_pianificata" | "pianificata") | null;
                 priority?: ("ordinaria" | "urgente") | null;
                 patient_id?: string | null;
                 cursor?: string | null;
@@ -18853,6 +18929,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    pianificazione_riprova: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                request_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PianRiesame"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

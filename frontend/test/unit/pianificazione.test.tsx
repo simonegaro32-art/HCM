@@ -9,7 +9,7 @@ import Richieste from "../../src/pagine/Richieste";
 import { aOraLocale } from "../../src/richieste/modello";
 import { altriSlot, cercaSlot, confermaProposta } from "../../src/richieste/pianApi";
 import { costruisciConferma, erroreVerifica, selezioneRimasta, verificaVuota, type Bozze } from "../../src/richieste/pianModello";
-import { motiviScarto, serveAggiornare, spiegaEsito, testoErrorePian } from "../../src/richieste/pianTesti";
+import { motiviScarto, serveAggiornare, spiegaEsito, testoErrorePian, testoRiesame } from "../../src/richieste/pianTesti";
 import { problema, sedeA, TENANT } from "./servitore";
 import { creaServitoreRichieste, R2, type OpzioniRichieste } from "./servitoreRichieste";
 
@@ -381,5 +381,72 @@ describe("anteprima e conferma", () => {
     await waitFor(() => expect(letture()).toBeGreaterThan(prima));
     expect(screen.queryByText(/Fatto: il server ha confermato/)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Esito del server" })).toBeNull();
+  });
+});
+
+describe("esito del riesame, scadenze e fattibilita della visita (W-LIF-003/004/005, W-VIS-002)", () => {
+  const VISITA = { visit_id: "f2000000-0000-4000-8000-000000000001", agreed_start: "2026-12-21T08:00:00Z", feasibility_state: "non_fattibile", reason_codes: ["fermo_dopo_conferma"], evaluated_at: "2026-12-14T09:00:00Z" };
+  const misto = (i: number) =>
+    i === 0 ? { planning_state: "confermata", visit: VISITA }
+    : i === 1 ? { planning_state: "non_pianificabile", pending_reasons: ["veicolo_indisponibile"], last_reviewed_at: "2026-12-14T08:30:00Z", deadline_at: "2026-12-23T11:00:00Z", deadline_state: "a_rischio" }
+    : { deadline_at: "2026-12-28T11:00:00Z", deadline_state: "nei_termini" };
+  const righe = () => within(screen.getByRole("table", { name: /Occorrenze della richiesta/ })).getAllByRole("row").slice(1) as HTMLElement[];
+
+  test("richiesta pianificata in parte: visita confermata con la fattibilita di adesso, motivi e scadenza delle altre", async () => {
+    await apri({ statoRichiesta: "parzialmente_pianificata", occorrenza: misto });
+    const [a, b, c] = righe();
+    expect(a!.textContent).toMatch(/Confermata per il 21\/12\/2026.*09:00/);
+    expect(a!.textContent).toMatch(/Fattibilità di adesso: Non fattibile \(!\) \(Veicolo fermato dopo la conferma\)/);
+    expect(within(a!).queryByRole("button")).toBeNull();
+    expect(b!.textContent).toMatch(/Per ora non pianificabile.*Ultimo riesame.*nessun veicolo libero/);
+    expect(b!.textContent).toMatch(/vicina \(!\)/);
+    expect(within(b!).getByRole("button", { name: /^Cerca slot/ })).toBeTruthy();
+    expect(c!.textContent).toMatch(/Da pianificare.*nei termini/);
+    expect(screen.queryByText(/non_pianificabile|a_rischio|veicolo_indisponibile/)).toBeNull();
+  });
+
+  test("tutta pianificata: nessuna ricerca e nessun riesame; senza permesso sul calendario resta «Confermata»", async () => {
+    await apri({ statoRichiesta: "pianificata", occorrenza: () => ({ planning_state: "confermata", visit: null }) });
+    expect(screen.getByRole("heading", { name: "Occorrenze pianificate" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Cerca slot|Riesamina|Proponi per la serie/ })).toBeNull();
+    expect(righe()[0]!.textContent).not.toMatch(/Fattibilità/);
+  });
+
+  test("«Riesamina»: dice che lavora in secondo piano, non che e finito; «Aggiorna le occorrenze» rilegge", async () => {
+    const s = await apri({ occorrenza: misto, statoRichiesta: "parzialmente_pianificata" });
+    clic("Riesamina");
+    await screen.findByText(/Riesame chiesto: .* senza confermare nulla/);
+    expect(POST(s, "/retry-planning")).toHaveLength(1);
+    expect(screen.queryByText(/^Fatto/)).toBeNull();
+    const prima = s.chiamate.filter((c) => c.percorso.endsWith("/occurrences")).length;
+    clic("Aggiorna le occorrenze");
+    await waitFor(() => expect(s.chiamate.filter((c) => c.percorso.endsWith("/occurrences")).length).toBe(prima + 1));
+  });
+
+  test("riesame gia fatto, in corso o fallito: testi diversi", () => {
+    expect(testoRiesame({ new: false, state: "completato" })).toMatch(/già stato fatto/);
+    expect(testoRiesame({ new: false, state: "in_esecuzione" })).toMatch(/già in corso/);
+    expect(testoRiesame({ new: false, state: "fallito" })).toMatch(/^Attenzione/);
+  });
+
+  test("«Vedi le proposte»: mostra le proposte ancora valide del riesame e da li si apre l'anteprima di conferma", async () => {
+    const s = await apri({ occorrenza: misto, statoRichiesta: "parzialmente_pianificata" });
+    const run = "e1000000-0000-4000-8000-0000000000aa";
+    s.nuovaProposta(run, 1, "slot", [s.cambio(O2, "2026-12-23", 0)]);
+    s.nuovaProposta(run, 2, "slot", [s.cambio(O2, "2026-12-23", 1)]).state = "superata";
+    clic(/^Vedi le proposte del riesame per il 23\/12\/2026/);
+    await screen.findByRole("heading", { name: /^Proposte pronte per l'occorrenza del 23\/12\/2026/ });
+    expect(screen.getAllByRole("button", { name: /^Anteprima e conferma della proposta/ })).toHaveLength(1);
+    clic("Anteprima e conferma della proposta 1");
+    await screen.findByRole("heading", { name: /^Anteprima e conferma della proposta 1/ });
+    expect(s.chiamate.some((c) => c.percorso.endsWith("/confirm"))).toBe(false);
+  });
+
+  test("nessuna proposta valida: invita a cercare; errore del riesame spiegato", async () => {
+    await apri({ occorrenza: misto, statoRichiesta: "parzialmente_pianificata", forza: { [`POST /api/v1/tenants/${TENANT}/sites/${sedeA.id}/requests/${R2}/retry-planning`]: () => problema(503, "servizio_non_disponibile") } });
+    clic(/^Vedi le proposte/);
+    await screen.findByText(/Nessuna proposta ancora valida/);
+    clic("Riesamina");
+    await screen.findByText(/Il riesame non è stato eseguito: riprova tra poco/);
   });
 });

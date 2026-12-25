@@ -80,6 +80,11 @@ export const creaRichiesta = (client: Client, tenantId: string, siteId: string, 
     client.POST(BASE, { params: { path: sede(tenantId, siteId), header: { "idempotency-key": chiave } }, body: corpo }),
   );
 
+export type Riesame = components["schemas"]["PianRiesame"];
+/** Chiede il riesame automatico della sede: lavora in secondo piano, propone soltanto e non conferma nulla. */
+export const chiediRiesame = (client: Client, tenantId: string, siteId: string, id: string) =>
+  prova<Riesame>(() => client.POST(`${DETT}/retry-planning`, { params: { path: { ...sede(tenantId, siteId), request_id: id } } }));
+
 export const controllaDuplicati = (client: Client, tenantId: string, siteId: string, id: string) =>
   prova<EsitoDuplicati>(() => client.POST(`${DETT}/duplicate-check`, { params: { path: { ...sede(tenantId, siteId), request_id: id } } }));
 

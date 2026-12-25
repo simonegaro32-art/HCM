@@ -507,9 +507,9 @@ class ServizioConferma:
             for o in sel:
                 if occ[o].stato == "confermata":
                     raise OccorrenzaGiaConfermata("occorrenza_gia_confermata", o, {s}, CH_CONFERMA)
-                if occ[o].stato != "da_pianificare":
+                if occ[o].stato not in pianificazione.PENDENTI:
                     raise OccorrenzaNonPianificabile("occorrenza_non_pianificabile", o, {s}, CH_CONFERMA)
-                if occ[o].stato_richiesta not in ("da_pianificare", "parzialmente_pianificata"):
+                if occ[o].stato_richiesta not in pianificazione.RICHIESTA_APERTA:
                     raise PropostaSuperata("proposta_superata", proposta, {s}, CH_CONFERMA)
             ordinati = sorted(sel, key=lambda o: (occ[o].occorrenza.giorno, per_occ[o][2], o))
             pcambi = {
@@ -697,6 +697,7 @@ class ServizioConferma:
                     actor_account_id=by,
                     after={"stato": "confermata"},
                 )
+            await rivalutazione.chiudi_scadenze(conn, t, s, [o for o, _ in visite])
             if da_verificare:
                 await rivalutazione.applica(conn, t, s, sorted(da_verificare), "conferma", rev, by)
             for r in sorted({occ[o].richiesta for o in sel}, key=lambda u: u.int):

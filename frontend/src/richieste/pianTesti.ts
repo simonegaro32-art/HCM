@@ -44,6 +44,15 @@ export function spiegaEsito(classe: ClasseRisultato, conSlot: boolean): string |
   return undefined;
 }
 
+/** Esito della richiesta di riesame (202): il lavoro parte in secondo piano, qui non e ancora finito. */
+export function testoRiesame(r: { new: boolean; state: string }): string {
+  if (r.state === "fallito" || r.state === "scartato") return "Attenzione: l'ultimo riesame non è riuscito. Il sistema riprova da solo al prossimo giro; intanto puoi usare «Cerca slot».";
+  if (r.state === "completato") return "Il riesame di questo giro è già stato fatto e da allora turni e veicoli non sono cambiati. Premi «Aggiorna le occorrenze» per vedere l'esito. Una richiesta arrivata dopo viene esaminata al prossimo giro: per un risultato subito usa «Cerca slot».";
+  if (!r.new) return "Un riesame della sede è già in corso. Tra qualche minuto premi «Aggiorna le occorrenze».";
+  return "Riesame chiesto: il sistema ricontrolla le occorrenze in attesa della sede e prepara delle proposte, senza confermare nulla. Tra qualche minuto premi «Aggiorna le occorrenze».";
+}
+export const SCADENZA: Record<"nei_termini" | "a_rischio" | "scaduta", string> = { nei_termini: "nei termini", a_rischio: "vicina (!)", scaduta: "superata (!)" };
+
 export const AVVISO_PROPOSTA = "Questa è solo una proposta: non è ancora una visita. Diventa una visita solo dopo la conferma del server.";
 export const AVVISO_ALTRE_DATE = "Le date alternative sono solo un'indicazione e non si confermano da qui: la data di una prestazione non cambia dopo la creazione della richiesta. Per spostarla serve una nuova richiesta con la nuova data.";
 export const TESTO_ATTESA = "Attendi la risposta del server: nessuna visita è stata ancora creata.";

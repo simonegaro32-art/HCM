@@ -13,6 +13,7 @@ import { ProviderSede, type ContestoSede } from "./contesto/sede";
 import { leggiMarchio, type Marchio } from "./marchio/api";
 import { useLogoUrl } from "./marchio/useLogo";
 import { leggiOnboarding } from "./onboarding/api";
+import { elencoConflitti } from "./conflitti/api";
 import type { Destinazione } from "./pagine/Onboarding";
 
 // Pagine di amministrazione (UI-ADM-01, 02, 04): pezzi separati del bundle, scaricati solo quando servono.
@@ -23,6 +24,7 @@ const OperatoriPagina = lazy(() => import("./pagine/Operatori"));
 const VeicoliPagina = lazy(() => import("./pagine/Veicoli"));
 const PazientiPagina = lazy(() => import("./pagine/Pazienti"));
 const RichiestePagina = lazy(() => import("./pagine/Richieste"));
+const ConflittiPagina = lazy(() => import("./pagine/Conflitti"));
 const ChecklistPagina = lazy(() => import("./pagine/Checklist"));
 const TurniPagina = lazy(() => import("./pagine/Turni"));
 const SediPagina = lazy(() => import("./pagine/Sedi"));
@@ -30,7 +32,7 @@ const MarchioPagina = lazy(() => import("./pagine/Marchio"));
 const FormatiPagina = lazy(() => import("./pagine/Formati"));
 const OnboardingPagina = lazy(() => import("./pagine/Onboarding"));
 
-type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
+type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -65,6 +67,10 @@ export default function App({ client: dato }: { client?: Client }) {
   const [senzaPazienti, setSenzaPazienti] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.richieste.creare` (403 sull'elenco delle richieste): la voce si nasconde.
   const [senzaRichieste, setSenzaRichieste] = useState<string | undefined>();
+  // Conflitti operativi (W-VIS-001): voce nascosta dopo un 403; accanto, il numero di conflitti aperti detto dal server.
+  const [senzaConflitti, setSenzaConflitti] = useState<string | undefined>();
+  const [apertiConflitti, setApertiConflitti] = useState<{ sede: string; n: number } | undefined>();
+  const [richiestaDaAprire, setRichiestaDaAprire] = useState<{ sede: string; id: string } | undefined>();
   const [senzaChecklist, setSenzaChecklist] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.turni.importare` (403 sui turni): la voce si nasconde.
   const [senzaTurni, setSenzaTurni] = useState<string | undefined>();
@@ -93,6 +99,9 @@ export default function App({ client: dato }: { client?: Client }) {
       setSenzaVeicoli(undefined);
       setSenzaPazienti(undefined);
       setSenzaRichieste(undefined);
+      setSenzaConflitti(undefined);
+      setApertiConflitti(undefined);
+      setRichiestaDaAprire(undefined);
       setSenzaTurni(undefined);
       setAvviso(messaggio);
       setFase("accesso");
@@ -176,6 +185,22 @@ export default function App({ client: dato }: { client?: Client }) {
     });
     return () => c.abort();
   }, [client, tenantId, ruolo]);
+  // Numero dei conflitti aperti: riletto al cambio di sede e di pagina; un errore non disturba (la voce resta senza numero).
+  const sedeAttiva = attiva?.id;
+  useEffect(() => {
+    if (!tenantId || !sedeAttiva || fase !== "lavoro" || vista === "conflitti" || senzaConflitti === sedeAttiva || (ruolo !== "direzione" && ruolo !== "amministrativo")) return;
+    const c = new AbortController();
+    void elencoConflitti(client, tenantId, sedeAttiva, { stato: "aperto" }, { limite: 1, segnale: c.signal }).then((e) => {
+      if (c.signal.aborted) return;
+      if (e.tipo === "ok") {
+        setApertiConflitti({ sede: sedeAttiva, n: e.dati.aperti });
+      } else {
+        setApertiConflitti(undefined);
+        if (e.tipo === "problema" && e.problema.stato === 403) setSenzaConflitti(sedeAttiva);
+      }
+    }, () => undefined);
+    return () => c.abort();
+  }, [client, tenantId, sedeAttiva, ruolo, vista, fase, senzaConflitti]);
   const vaiDaOnboarding = useCallback((d: Destinazione) => {
     if (d === "parametri") {
       setPaginaLavoro("parametri");
@@ -319,7 +344,10 @@ export default function App({ client: dato }: { client?: Client }) {
           <button type="button" aria-current={vista === "pazienti" ? "page" : undefined} onClick={() => setVista("pazienti")}>Pazienti</button>
         )}
         {gestore && attiva && (senzaRichieste !== attiva.id || vista === "richieste") && (
-          <button type="button" aria-current={vista === "richieste" ? "page" : undefined} onClick={() => setVista("richieste")}>Richieste</button>
+          <button type="button" aria-current={vista === "richieste" ? "page" : undefined} onClick={() => { setRichiestaDaAprire(undefined); setVista("richieste"); }}>Richieste</button>
+        )}
+        {gestore && attiva && (senzaConflitti !== attiva.id || vista === "conflitti") && (
+          <button type="button" aria-current={vista === "conflitti" ? "page" : undefined} onClick={() => setVista("conflitti")}>Conflitti operativi{apertiConflitti?.sede === attiva.id && apertiConflitti.n > 0 ? ` (${apertiConflitti.n} ${apertiConflitti.n === 1 ? "aperto" : "aperti"})` : ""}</button>
         )}
         {gestore && attiva && (senzaChecklist !== attiva.id || vista === "checklist") && (
           <button type="button" aria-current={vista === "checklist" ? "page" : undefined} onClick={() => setVista("checklist")}>Checklist</button>
@@ -402,11 +430,27 @@ export default function App({ client: dato }: { client?: Client }) {
           contesto ? (
             <ProviderSede value={contesto}>
               <Suspense fallback={<p>Caricamento pagina…</p>}>
-                <RichiestePagina key={contesto.sede.id} client={client} suNegato={() => setSenzaRichieste(contesto.sede.id)} />
+                <RichiestePagina key={`${contesto.sede.id}-${richiestaDaAprire?.id ?? ""}`} client={client} richiestaIniziale={richiestaDaAprire?.sede === contesto.sede.id ? richiestaDaAprire.id : undefined} suNegato={() => setSenzaRichieste(contesto.sede.id)} />
               </Suspense>
             </ProviderSede>
           ) : (
             <p>Per gestire le richieste scegli prima la sede di lavoro.</p>
+          )
+        ) : vista === "conflitti" ? (
+          contesto ? (
+            <ProviderSede value={contesto}>
+              <Suspense fallback={<p>Caricamento pagina…</p>}>
+                <ConflittiPagina
+                  key={contesto.sede.id}
+                  client={client}
+                  suNegato={() => setSenzaConflitti(contesto.sede.id)}
+                  suAperti={(n) => setApertiConflitti({ sede: contesto.sede.id, n })}
+                  suApriRichiesta={(id) => { setRichiestaDaAprire({ sede: contesto.sede.id, id }); setVista("richieste"); }}
+                />
+              </Suspense>
+            </ProviderSede>
+          ) : (
+            <p>Per vedere i conflitti scegli prima la sede di lavoro.</p>
           )
         ) : vista === "checklist" ? (
           contesto ? (
