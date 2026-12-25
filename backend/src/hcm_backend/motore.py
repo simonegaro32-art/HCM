@@ -9,7 +9,7 @@ completa l'orario piu presto. I vincoli duri non sono un costo: una soluzione ch
 
 Il metodo lo sceglie il motore e chi lo usa non lo vede (REQ-OPT-004):
 - una occorrenza: `enumerazione` di tutti gli orari (`slot.cerca`), con le alternative in ordine di costo;
-- piu occorrenze: si dividono in gruppi che non possono darsi fastidio (giorni diversi). Per ogni gruppo una soluzione
+- piu occorrenze: si dividono in gruppi che non dovrebbero darsi fastidio (giorni e turni diversi). Per ogni gruppo una soluzione
   rapida, una visita per volta al costo minore (`costruzione`). Se tutte le uscite possibili si possono elencare
   (`uscite.forme`) decide il solver (`cp_sat`), che ne dimostra l'ottimo; altrimenti si migliora la soluzione rapida
   disfacendo e rifacendo pochi giri per volta (`ricerca_locale`), che si ferma quando non migliora piu.
@@ -20,7 +20,7 @@ violazione non esce mai, chiunque l'abbia prodotto.
 Esiti (MAT-026, MAT-027): `OPTIMAL` e `INFEASIBLE_PROVEN` solo con un elenco completo delle uscite, nessuna stima di
 viaggio mancante e la dimostrazione finita. Un tempo scaduto senza soluzione e `TIME_LIMIT_NO_SOLUTION`, mai
 un'impossibilita. «Dimostrato» vale sul dominio dichiarato: griglia di 15 minuti, visite confermate ferme, regole dei giri di
-DEC-119, un solo mezzo al giorno per operatore, dati del momento.
+DEC-119, un solo mezzo per giorno e per turno di ogni operatore, dati del momento.
 """
 
 # ruff: noqa: E501 (testo lungo)
@@ -30,13 +30,23 @@ import contextlib
 import itertools
 import random
 import uuid
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
-from hcm_backend import ambito, giri, osservabilita, slot, solutore, validatore, viaggi
-from hcm_backend.uscite import Elenco, Uscita, con_slot, con_uscite, forme, mezzi_del_giorno, slot_di
+from hcm_backend import giri, osservabilita, slot, solutore, validatore, viaggi
+from hcm_backend.uscite import (
+    Elenco,
+    Uscita,
+    con_slot,
+    con_uscite,
+    forme,
+    mezzi_usati,
+    resta_sul_mezzo,
+    slot_di,
+    turni_di,
+)
 
 VERSIONE = "motore-1"
 # PROVVISORI (TBD-26, DEC-127), misurati con `backend/tests/benchmark_motore.py`
@@ -46,6 +56,7 @@ VISITE_PER_SOLVER = 10  # in un gruppo; oltre, le uscite possibili sono troppe
 FORME_MASSIME = 6_000
 GIRI_A_VUOTO = 40  # tentativi di miglioramento falliti di seguito prima di fermarsi
 DISTACCO = timedelta(hours=4)  # visite piu lontane di cosi non possono stare nella stessa uscita
+VICINANZA = timedelta(days=2)
 SEME = 7
 
 Metodo = Literal["enumerazione", "costruzione", "ricerca_locale", "cp_sat"]
@@ -149,19 +160,17 @@ def _violazioni(
     return validatore.verifica(proposti, p.risorse, p.adesso)
 
 
-def _segnala(violazioni: Sequence[validatore.Violazione], metodo: Metodo) -> None:
-    osservabilita.log().error(
-        "motore.piano_non_valido", metodo=metodo, codici=sorted({v.codice for v in violazioni})
-    )
+def _segnala(codici: set[str], metodo: Metodo) -> None:
+    osservabilita.log().error("motore.piano_non_valido", metodo=metodo, codici=sorted(codici))
 
 
 def _una(p: Problema, orologio: Orologio, tetto_s: float) -> Soluzione:
     occ = {o.id: o for o in p.occorrenze}
-    e = slot.cerca(p.occorrenze[0], p.risorse, p.adesso, orologio, tetto_s)
+    e = slot.cerca(p.occorrenze[0], p.risorse, p.adesso, orologio, tetto_s * (1 - QUOTA_CONTROLLO))
     piani = []
     for s in e.slot:
         if v := _violazioni([s], occ, p):
-            _segnala(v, "enumerazione")
+            _segnala({x.codice for x in v}, "enumerazione")
         else:
             piani.append(Piano((s,), metriche([s], occ)))
     classe: ClasseEsito = "ERROR" if e.slot and not piani else e.classe
@@ -176,6 +185,7 @@ class _Gruppo:
     metodo: Metodo
     dimostrato: bool = False
     tempo_scaduto: bool = False
+    guasto: bool = False
     periodo: tuple[datetime, datetime] | None = None  # quando possono stare fuori le uscite elencate
 
 
@@ -183,7 +193,34 @@ class _Gruppo:
 class _Preparato:
     uscite: tuple[Uscita, ...]
     finita: bool
+    risorse: slot.Risorse  # solo quelle intorno alle date del gruppo
     elenco: Elenco | None  # None: troppe uscite possibili per elencarle tutte
+
+
+def _ritaglia(r: slot.Risorse, gruppo: Sequence[slot.Occorrenza]) -> slot.Risorse:
+    """Le risorse intorno alle date del gruppo: una serie lunga non rilegge ogni volta i turni di un anno. Due giorni
+    prima e dopo bastano per qualunque uscita (una prestazione dura al massimo 24 ore)."""
+    da = min(o.inizio_finestra for o in gruppo) - VICINANZA
+    a = max(o.fine_finestra + timedelta(seconds=o.durata_s) for o in gruppo) + VICINANZA
+
+    def vicine(xs: Iterable[tuple[datetime, datetime]]) -> tuple[tuple[datetime, datetime], ...]:
+        return tuple(x for x in xs if x[0] < a and da < x[1])
+
+    operatori = tuple(
+        replace(
+            o,
+            segmenti=tuple(s for s in o.segmenti if s.inizio < a and da < s.fine),
+            occupazioni=vicine(o.occupazioni),
+        )
+        for o in r.operatori
+    )
+    mezzi = tuple(replace(m, dati=replace(m.dati, occupazioni=vicine(m.dati.occupazioni))) for m in r.mezzi)
+    return replace(
+        r,
+        operatori=operatori,
+        mezzi=mezzi,
+        giri=tuple(g for g in r.giri if g.partenza < a and da < g.rientro),
+    )
 
 
 def _periodo(elenco: Elenco) -> tuple[datetime, datetime] | None:
@@ -210,18 +247,30 @@ class _Insieme:
     # -- gruppi ----------------------------------------------------------------------------------------
 
     def gruppi(self) -> list[list[slot.Occorrenza]]:
-        """Occorrenze nello stesso giorno, o abbastanza vicine da poter stare nella stessa uscita."""
+        """Occorrenze nello stesso giorno, abbastanza vicine da poter stare nella stessa uscita, o raggiungibili nello
+        stesso turno di qualcuno (che deve restare su un mezzo solo)."""
+        fuso = self.p.risorse.sede.fuso
+
+        def turni(o: slot.Occorrenza) -> frozenset[tuple[uuid.UUID, object]]:
+            fine = o.fine_finestra + timedelta(seconds=o.durata_s)
+            return frozenset(
+                (x.id, k)
+                for x in self.p.risorse.operatori
+                for k in turni_di(x, o.inizio_finestra, fine, fuso)
+            )
+
         elenco: list[list[slot.Occorrenza]] = []
-        fine = None
+        fine, toccati = None, frozenset[tuple[uuid.UUID, object]]()
         for o in sorted(self.p.occorrenze, key=lambda o: (o.inizio_finestra, o.id)):
-            if elenco and fine is not None and (
-                o.giorno in {x.giorno for x in elenco[-1]} or o.inizio_finestra < fine + DISTACCO
+            suoi, sua_fine = turni(o), o.fine_finestra + timedelta(seconds=o.durata_s)
+            if fine is not None and (
+                o.giorno in {x.giorno for x in elenco[-1]} or o.inizio_finestra < fine + DISTACCO or suoi & toccati
             ):  # fmt: skip
                 elenco[-1].append(o)
-                fine = max(fine, o.fine_finestra)
+                fine, toccati = max(fine, sua_fine), toccati | suoi
             else:
                 elenco.append([o])
-                fine = o.fine_finestra
+                fine, toccati = sua_fine, suoi
         return elenco
 
     # -- costruzione -------------------------------------------------------------------------------------
@@ -230,8 +279,8 @@ class _Insieme:
         self, occ: slot.Occorrenza, r: slot.Risorse, uscite: tuple[Uscita, ...]
     ) -> tuple[Uscita, ...] | None:
         """La visita al costo minore con le uscite gia decise. Ogni mezzo si prova a parte, con i soli operatori che
-        quel giorno non ne hanno usato un altro; di mezzi del tutto uguali se ne prova uno."""
-        usati = mezzi_del_giorno(r, [occ.giorno])
+        quel giorno e in quel turno non ne hanno usato un altro; di mezzi del tutto uguali se ne prova uno."""
+        usati, fuso = mezzi_usati(r), r.sede.fuso
         orari = [
             t
             for t in slot.orari_griglia(
@@ -248,10 +297,20 @@ class _Insieme:
                 if uguale in visti:
                     continue
                 visti.add(uguale)
-            operatori = tuple(o for o in r.operatori if usati.get(o.id, {m.id}) == {m.id})
-            solo = slot.Risorse(r.sede, operatori, (m,), tuple(g for g in r.giri if g.veicolo == m.id))
+            suoi_giri = tuple(g for g in r.giri if g.veicolo == m.id)
             for t in orari:
-                trovati += slot.candidati(occ, solo, t, self.p.adesso)[0]
+                fine = t + timedelta(seconds=occ.durata_s)
+                operatori = tuple(o for o in r.operatori if resta_sul_mezzo(o, m.id, t, fine, usati, fuso))
+                solo = slot.Risorse(r.sede, operatori, (m,), suoi_giri)
+                trovati += [
+                    s
+                    for s in slot.candidati(occ, solo, t, self.p.adesso)[0]
+                    if all(
+                        resta_sul_mezzo(o, m.id, s.partenza, s.rientro, usati, fuso)
+                        for o in operatori
+                        if o.id in s.operatori
+                    )
+                ]
         trovati.sort(
             key=lambda s: (s.costo, -s.continuita, s.inizio, len(s.blocchi), s.veicolo, sorted(o.int for o in s.operatori))
         )  # fmt: skip
@@ -263,14 +322,14 @@ class _Insieme:
         return None
 
     def costruisci(
-        self, ordine: Sequence[slot.Occorrenza], partenza: tuple[Uscita, ...] = ()
+        self, ordine: Sequence[slot.Occorrenza], risorse: slot.Risorse, partenza: tuple[Uscita, ...] = ()
     ) -> tuple[tuple[Uscita, ...], bool]:
         """Una visita per volta, nell'ordine dato. Vero se il tempo e bastato per provarle tutte."""
         uscite = partenza
         for occ in ordine:
             if self.scaduto():
                 return uscite, False
-            r = con_uscite(self.p.risorse, uscite)
+            r = con_uscite(risorse, uscite)
             nuove = self._migliore(occ, r, uscite)
             if nuove is not None:
                 uscite = nuove
@@ -288,7 +347,7 @@ class _Insieme:
         return (*m.chiave, -int(sum(f.inizio.timestamp() // 60 for f, _ in nuove)))
 
     def migliora(
-        self, gruppo: Sequence[slot.Occorrenza], uscite: tuple[Uscita, ...]
+        self, gruppo: Sequence[slot.Occorrenza], risorse: slot.Risorse, uscite: tuple[Uscita, ...]
     ) -> tuple[tuple[Uscita, ...], bool]:
         """Ricerca locale: si disfano una o due uscite e si rifanno con le visite rimaste fuori, in un altro ordine.
         Si tiene solo cio che migliora. Falso se il tempo finisce prima."""
@@ -304,7 +363,7 @@ class _Insieme:
             libere = [o for o in gruppo if o.id not in servite]
             rnd.shuffle(libere)
             libere.sort(key=lambda o: not o.urgente)
-            nuova, finita = self.costruisci(libere, restano)
+            nuova, finita = self.costruisci(libere, risorse, restano)
             if not finita:
                 return migliore, False
             if self.chiave(nuova) > self.chiave(migliore):
@@ -319,15 +378,16 @@ class _Insieme:
         """La soluzione rapida e l'elenco delle uscite. Cerca tutte le tratte che serviranno, cosi le stime mancanti di
         tutti i gruppi si chiedono insieme."""
         ordine = sorted(gruppo, key=lambda o: (not o.urgente, o.fine_finestra, o.inizio_finestra, o.id))
-        uscite, finita = self.costruisci(ordine)
+        r = _ritaglia(self.p.risorse, gruppo)
+        uscite, finita = self.costruisci(ordine, r)
         if not finita:
-            return _Preparato(uscite, False, None)
+            return _Preparato(uscite, False, r, None)
         if len(gruppo) <= VISITE_PER_SOLVER:
-            elenco = forme(gruppo, self.p.risorse, self.p.adesso, FORME_MASSIME, self.scaduto)
+            elenco = forme(gruppo, r, self.p.adesso, FORME_MASSIME, self.scaduto)
             if elenco.completo and solutore.dimensione(elenco.forme) <= solutore.LETTERALI_MASSIMI:
-                return _Preparato(uscite, True, elenco)
+                return _Preparato(uscite, True, r, elenco)
         self._cerca_tratte(gruppo)
-        return _Preparato(uscite, True, None)
+        return _Preparato(uscite, True, r, None)
 
     def _cerca_tratte(self, gruppo: Sequence[slot.Occorrenza]) -> None:
         tempi, fuso = self.p.risorse.sede.tempi, self.p.risorse.sede.fuso
@@ -346,28 +406,25 @@ class _Insieme:
         if not x.finita:
             return _Gruppo(x.uscite, "costruzione", tempo_scaduto=True)
         if x.elenco is None:
-            migliore, finita = self.migliora(gruppo, x.uscite) if x.uscite else ((), True)
+            migliore, finita = self.migliora(gruppo, x.risorse, x.uscite) if x.uscite else ((), True)
             return _Gruppo(migliore, "ricerca_locale", tempo_scaduto=not finita)
         if len(gruppo) == 1 and x.uscite:
             # caso banale: la costruzione ha gia confrontato tutte le uscite; resta da provare la sola continuita
             [o], [u] = gruppo, x.uscite
             if len(u.equipaggio & o.preferiti) == min(len(u.equipaggio), len(o.preferiti)):
-                return _Gruppo(x.uscite, "enumerazione", not x.elenco.ignoti, False, _periodo(x.elenco))
-        return self._solver(gruppo, x.uscite, x.elenco)
+                return _Gruppo(x.uscite, "enumerazione", not x.elenco.ignoti, periodo=_periodo(x.elenco))
+        return self._solver(gruppo, x.risorse, x.uscite, x.elenco)
 
-    def _solver(self, gruppo: list[slot.Occorrenza], uscite: tuple[Uscita, ...], elenco: Elenco) -> _Gruppo:
-        r = self.p.risorse
-        giorni = {
-            g
-            for f in elenco.forme
-            for g in ambito.giorni_toccati(f.percorso.partenza, f.percorso.rientro, r.sede.fuso)
-        }
-        usati = {g: mezzi_del_giorno(r, [g]) for g in giorni}
+    def _solver(
+        self, gruppo: list[slot.Occorrenza], r: slot.Risorse, uscite: tuple[Uscita, ...], elenco: Elenco
+    ) -> _Gruppo:
         try:
-            scelta = solutore.scegli(elenco.forme, gruppo, r, usati, self.residuo, uscite)
+            scelta = solutore.scegli(elenco.forme, gruppo, r, mezzi_usati(r), self.residuo, uscite)
         except solutore.ErroreSolutore as exc:
             osservabilita.log().error("motore.solver_guasto", stato=str(exc))
-            return _Gruppo(uscite, "costruzione")  # resta la soluzione rapida, senza alcuna dimostrazione
+            return _Gruppo(
+                uscite, "costruzione", guasto=True
+            )  # resta la soluzione rapida, senza dimostrazione
         if scelta is None:
             return _Gruppo(uscite, "cp_sat", tempo_scaduto=True)
         meglio = self.chiave(scelta.uscite) >= self.chiave(uscite)
@@ -387,19 +444,15 @@ class _Insieme:
         preparati = [self._prepara(g) for g in gruppi]
         viaggi.esigi_completi()  # con tratte ancora da chiedere tutto si rifa: inutile ottimizzare ora
         esiti = [self._decidi(g, x) for g, x in zip(gruppi, preparati, strict=True)]
-        cambi: list[slot.Slot] = []
-        errore = False
-        for n, e in enumerate(esiti):
-            suoi = [s for u in e.uscite for s in slot_di(u, self.occ, base)]
-            if v := _violazioni([*cambi, *suoi], self.occ, self.p):
-                _segnala(v, e.metodo)
-                errore = True
-                esiti[n] = _Gruppo((), e.metodo)
-            else:
-                cambi += suoi
+        uscite = tuple(u for e in esiti for u in e.uscite)
+        if v := self._problemi(uscite):
+            # non dovrebbe succedere: si ricostruisce tutto un gruppo per volta sulle risorse che restano
+            _segnala(v, esiti[-1].metodo)
+            uscite, esiti = self._ripiega(gruppi, esiti)
+        cambi = self._slot(uscite)
         cambi.sort(key=lambda s: (s.inizio, s.occorrenza))
         servite = {s.occorrenza for s in cambi}
-        finale = con_uscite(base, [u for e in esiti for u in e.uscite])
+        finale = con_uscite(base, uscite)
         scoperte = tuple(
             self._perche(o, e, finale)
             for g, e in zip(gruppi, esiti, strict=True)
@@ -412,9 +465,49 @@ class _Insieme:
                 codici[k] = codici.get(k, 0) + q
         metodi = tuple(dict.fromkeys(e.metodo for e in esiti))
         piani = (Piano(tuple(cambi), metriche(cambi, self.occ)),) if cambi else ()
-        return Soluzione(
-            self._classe(esiti, scoperte, bool(cambi), errore), piani, scoperte, codici, 0, metodi
-        )
+        return Soluzione(self._classe(esiti, scoperte, bool(cambi)), piani, scoperte, codici, 0, metodi)
+
+    def _slot(self, uscite: Sequence[Uscita]) -> list[slot.Slot]:
+        return [s for u in uscite for s in slot_di(u, self.occ, self.p.risorse)]
+
+    def _problemi(self, uscite: Sequence[Uscita]) -> set[str]:
+        """I motivi per cui la conferma rifiuterebbe queste uscite: il validatore, piu il cambio di mezzo nel turno, che la
+        conferma controlla a parte."""
+        r, trovati = self.p.risorse, set[str]()
+        trovati |= {v.codice for v in _violazioni(self._slot(uscite), self.occ, self.p)}
+        per_id, usati = {o.id: o for o in r.operatori}, mezzi_usati(r)
+        for u in uscite:
+            da, a = u.percorso.partenza, u.percorso.rientro
+            for o in u.equipaggio:
+                if not resta_sul_mezzo(per_id[o], u.veicolo, da, a, usati, r.sede.fuso):
+                    trovati.add("cambio_mezzo")
+                for k in turni_di(per_id[o], da, a, r.sede.fuso):
+                    usati.setdefault((o, k), set()).add(u.veicolo)
+        return trovati
+
+    def _ripiega(
+        self, gruppi: Sequence[Sequence[slot.Occorrenza]], esiti: Sequence[_Gruppo]
+    ) -> tuple[tuple[Uscita, ...], list[_Gruppo]]:
+        """I gruppi si danno fastidio o uno non e valido: quelli buoni restano, gli altri si rifanno con la soluzione
+        rapida sulle risorse rimaste. Niente dimostrazioni."""
+        tenute: tuple[Uscita, ...] = ()
+        nuovi: list[_Gruppo] = []
+        for g, e in zip(gruppi, esiti, strict=True):
+            if self.scaduto():
+                nuovi.append(_Gruppo((), e.metodo, tempo_scaduto=True))
+                continue
+            prova, finita = (*tenute, *e.uscite), True
+            if self._problemi(prova):
+                prova, finita = self.costruisci(
+                    sorted(g, key=lambda o: not o.urgente), self.p.risorse, tenute
+                )
+            valida = not self._problemi(prova)
+            if valida:
+                tenute = prova
+            nuovi.append(
+                _Gruppo((), "costruzione", tempo_scaduto=e.tempo_scaduto or not finita, guasto=not valida)
+            )
+        return tenute, nuovi
 
     def _perche(self, o: slot.Occorrenza, e: _Gruppo, finale: slot.Risorse) -> Scoperta:
         """Perche un'occorrenza e rimasta fuori. L'impossibilita e dimostrata se non ci sarebbe un orario nemmeno senza le
@@ -438,16 +531,14 @@ class _Insieme:
         periodi = sorted(e.periodo for e in esiti if e.periodo is not None)
         return all(a[1] <= b[0] for a, b in itertools.pairwise(periodi))
 
-    def _classe(
-        self, esiti: Sequence[_Gruppo], scoperte: Sequence[Scoperta], con_piano: bool, errore: bool
-    ) -> ClasseEsito:
-        if errore and not con_piano:
+    def _classe(self, esiti: Sequence[_Gruppo], scoperte: Sequence[Scoperta], con_piano: bool) -> ClasseEsito:
+        if any(e.guasto for e in esiti) and not con_piano:
             return "ERROR"
         if any(e.tempo_scaduto for e in esiti):
             return "TIME_LIMIT_FEASIBLE" if con_piano else "TIME_LIMIT_NO_SOLUTION"
         classi = {x.classe for x in scoperte}
         if con_piano:
-            provato = not errore and all(e.dimostrato for e in esiti) and self._separati(esiti)
+            provato = all(e.dimostrato for e in esiti) and self._separati(esiti)
             return "OPTIMAL" if provato else "FEASIBLE"
         if "DATA_UNAVAILABLE" in classi:
             return "DATA_UNAVAILABLE"

@@ -42,7 +42,10 @@ from tests.slot_ambiente import (
 )
 from tests.test_giri_oracolo import Tappa, _copre, _dalla_sede, _percorri
 
-SEMI = list(range(80))
+# in piu, tre casi in cui un parametro del solver lo faceva sbagliare (`solutore._solver`)
+SEMI = [*range(80), 5442, 6750, 7767]
+DUE_GIRI = 100_000  # da qui in su la stessa squadra ha due giri confermati
+SEMI += range(DUE_GIRI, DUE_GIRI + 40)
 Uso = tuple[datetime, datetime, frozenset[Any], Any]  # partenza, rientro, squadra, mezzo
 
 
@@ -70,6 +73,21 @@ def _istanza(seme: int) -> tuple[list[Occorrenza], Risorse]:
         r = slot.con_occupazioni(r, u(50), {u(10)}, [(da, a)])
         g = giri.GiroAttivo(u(703), u(50), frozenset({u(10)}), u(10), (f,), da, a)
         r = dataclasses.replace(r, giri=(g,))
+        if seme >= DUE_GIRI:
+            f = giri.Fermata(u(710), locale(GIORNO, 11, 30), 1800, casa(), u(711), u(712))
+            _, da, a, _ = _percorri([(f.inizio, f.fine, f.domicilio)], 1, s)  # type: ignore[list-item]
+            r = dataclasses.replace(
+                r,
+                operatori=(
+                    dataclasses.replace(r.operatori[0], segmenti=turno(GIORNO, 8, 16)),
+                    *r.operatori[1:],
+                ),
+            )
+            if da >= g.rientro:
+                r = slot.con_occupazioni(r, u(50), {u(10)}, [(da, a)])
+                r = dataclasses.replace(
+                    r, giri=(g, giri.GiroAttivo(u(713), u(50), frozenset({u(10)}), u(10), (f,), da, a))
+                )
     occ = []
     for n in range(rnd.choice([2, 2, 3])):
         ora = rnd.choice([9, 10, 11])
@@ -123,11 +141,15 @@ class _Oracolo:
             for o, (_, t) in zip(visite, gruppo, strict=True)
             if o.domicilio
         ]
-        for basi in ((), *((g,) for g in self.r.giri)):
+        for basi in ((), *((g,) for g in self.r.giri), *([self.r.giri] if len(self.r.giri) == 2 else [])):
             tappe = sorted(
                 [*nuove, *((f.inizio, f.fine, f.domicilio) for g in basi for f in g.fermate if f.domicilio)],
                 key=lambda x: x[0],
             )
+            if len(basi) == 2 and not any(
+                basi[0].fermate[0].inizio < x[0] < basi[1].fermate[0].inizio for x in nuove
+            ):
+                continue
             coppie = list(itertools.pairwise(tappe))
             if any(a[1] > b[0] for a, b in coppie):
                 continue
@@ -146,8 +168,8 @@ class _Oracolo:
                     liberi = [g.intervallo for g in basi]
                     if not ok or not all(_copre(o, da, a, liberi) for o in squadra):
                         continue
-                    if basi:
-                        costo -= _percorri([(f.inizio, f.fine, f.domicilio) for f in basi[0].fermate if f.domicilio], n, s)[3]  # fmt: skip
+                    for g in basi:
+                        costo -= _percorri([(f.inizio, f.fine, f.domicilio) for f in g.fermate if f.domicilio], n, s)[3]  # fmt: skip
                     continuita = sum(len(ids & o.preferiti) for o in visite)
                     for m in self.r.mezzi:
                         if basi and m.id != basi[0].veicolo:
@@ -216,6 +238,7 @@ def test_le_istanze_provano_davvero_i_casi_difficili() -> None:
     assert sum(bool(c.compagne) for c in cambi) > 20
     assert sum(bool(c.blocchi) for c in cambi) > 10
     assert sum(bool(c.compagne and c.blocchi) for c in cambi) >= 2
+    assert sum(len(c.blocchi) == 2 for c in cambi) >= 3  # due giri confermati uniti da una visita nuova
     assert sum(len(c.assegnati) == 2 for c in cambi) > 5
     assert sum(bool(x.scoperte and x.piani) for _, _, x in esiti) > 5
     assert sum("cp_sat" in x.metodi for _, _, x in esiti) > 40

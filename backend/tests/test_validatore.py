@@ -130,7 +130,12 @@ def test_due_cambi_della_stessa_proposta_non_si_sovrappongono() -> None:
         o2, dataclasses.replace(s1, occorrenza=o2.id)
     )  # stesso istante, stesso operatore e mezzo
     assert _codici([c1, c2], r) == {(1, "sovrapposizione"), (2, "sovrapposizione")}
-    s3 = slot.cerca(dataclasses.replace(o2, fine_finestra=o2.fine_finestra + timedelta(hours=3)), r, ADESSO, OrologioFinto()).slot[-1]
+    s3 = slot.cerca(
+        dataclasses.replace(o2, fine_finestra=o2.fine_finestra + timedelta(hours=3)),
+        r,
+        ADESSO,
+        OrologioFinto(),
+    ).slot[-1]
     largo = dataclasses.replace(o2, fine_finestra=o2.fine_finestra + timedelta(hours=3))
     assert s3.partenza >= s1.rientro
     assert _codici([c1, CambioProposto.da_slot(largo, s3)], r) == set()  # positivo: una dopo l'altra

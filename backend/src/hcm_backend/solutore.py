@@ -3,7 +3,7 @@ DEC-125, DEC-126; DoR M07 §6). Unico modulo che conosce il solver; licenza Apac
 
 Le variabili sono le `Forma` di `uscite.py`: quali fare, con quali operatori e con quale mezzo. Vincoli duri: ogni visita al
 piu una volta; ogni posto di ogni visita coperto da un operatore diverso con la qualifica, e nessuno a bordo senza un
-posto; almeno chi guida; nessun operatore e nessun mezzo in due uscite sovrapposte; un solo mezzo al giorno per operatore.
+posto; almeno chi guida; nessun operatore e nessun mezzo in due uscite sovrapposte; un solo mezzo per giorno e per turno di ogni operatore.
 
 Obiettivi lessicografici risolti UNO PER VOLTA, fissando il valore trovato prima di passare al successivo: urgenti
 servite, visite servite, costo, continuita; per ultimo l'orario piu presto, solo per scegliere sempre la stessa fra
@@ -24,9 +24,9 @@ from datetime import date, datetime
 
 from ortools.sat.python import cp_model
 
-from hcm_backend import ambito, slot
+from hcm_backend import slot
 from hcm_backend.idoneita import puo_guidare, qualifiche_attive
-from hcm_backend.uscite import Forma, Uscita
+from hcm_backend.uscite import Forma, Usati, Uscita, turni_di
 
 SEME = 7
 THREAD = 1
@@ -52,11 +52,12 @@ def scegli(
     forme: Sequence[Forma],
     occorrenze: Sequence[slot.Occorrenza],
     r: slot.Risorse,
-    usati: Mapping[date, Mapping[uuid.UUID, set[uuid.UUID]]],
+    usati: Usati,
     residuo: Callable[[], float],
     avvio: Sequence[Uscita] = (),
 ) -> Scelta | None:
-    """La migliore combinazione di `forme`, partendo dalla soluzione `avvio`. `usati` = per giorno, i mezzi gia usati da ogni operatore; `residuo` = secondi
+    """La migliore combinazione di `forme`, partendo dalla soluzione `avvio`. `usati` = i mezzi con cui ogni
+    operatore e gia fuori, per giorno e turno; `residuo` = secondi
     ancora disponibili. None se il tempo finisce prima di trovarne una."""
     if not forme:
         return Scelta((), True)
@@ -70,7 +71,8 @@ def scegli(
         return int((t - zero).total_seconds())
 
     def gia(o: uuid.UUID, g: date) -> list[int]:
-        return [indice[v] for v in usati.get(g, {}).get(o, ()) if v in indice]
+        # -1: un mezzo che la sede non ha piu; quell'operatore non puo uscire con un altro
+        return [indice.get(v, -1) for v in usati.get((o, g), ())]
 
     fa: list[cp_model.IntVar] = []
     a: dict[tuple[int, uuid.UUID], cp_model.IntVar] = {}
@@ -89,9 +91,11 @@ def scegli(
         for x in f.nuove:
             per_occ[x.occorrenza].append(z)
         inizio, fine = secondo(f.percorso.partenza), secondo(f.percorso.rientro)
-        giorni = ambito.giorni_toccati(f.percorso.partenza, f.percorso.rientro, r.sede.fuso)
+        turni = {
+            o: turni_di(per_id[o], f.percorso.partenza, f.percorso.rientro, r.sede.fuso) for o in f.operatori
+        }
         # chi ha gia usato due mezzi nel giorno (cambio approvato a mano) non si propone da solo
-        operatori = [o for o in f.operatori if all(len(gia(o, g)) <= 1 for g in giorni)]
+        operatori = [o for o in f.operatori if all(len(gia(o, g)) <= 1 for g in turni[o])]
         for v in f.mezzi:
             w[k, v] = z if len(f.mezzi) == 1 else m.new_bool_var(f"w{k}_{indice[v]}")
             del_mezzo[v].append(
@@ -107,7 +111,7 @@ def scegli(
             dell_operatore[o].append(
                 m.new_optional_fixed_size_interval_var(inizio, fine - inizio, a[k, o], f"o{k}")
             )
-            for g in giorni:
+            for g in turni[o]:
                 if (o, g) not in mezzo_di:
                     fisso = gia(o, g)
                     estremi = (fisso[0], fisso[0]) if fisso else (0, len(indice) - 1)
@@ -183,10 +187,10 @@ def _solver() -> cp_model.CpSolver:
     s = cp_model.CpSolver()
     s.parameters.random_seed = SEME
     s.parameters.num_workers = THREAD
-    # la preparazione del modello costava da 5 a 20 volte la ricerca sui casi del benchmark
-    s.parameters.cp_model_probing_level = 0
+    # niente preparazione del modello: costa piu della ricerca, e alleggerirla con `cp_model_probing_level = 0` fa
+    # dichiarare INFEASIBLE modelli risolvibili (OR-Tools 9.15; `test_motore_oracolo`, semi 5442, 6750 e 7767)
+    s.parameters.cp_model_presolve = False
     s.parameters.symmetry_level = 0
-    s.parameters.max_presolve_iterations = 1
     return s
 
 

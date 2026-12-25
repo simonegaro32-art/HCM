@@ -84,15 +84,40 @@ def con_slot(
     return (*(x for x in uscite if x not in toccate), u)
 
 
-def mezzi_del_giorno(r: slot.Risorse, giorni: Collection[date]) -> dict[uuid.UUID, set[uuid.UUID]]:
-    """Operatore -> mezzi usati nei `giorni` locali: chi e gia uscito con un mezzo resta su quello (MAT-009). Il cambio
-    chiede un'approvazione, quindi non si propone da solo (BR-VEH-002)."""
-    usati: dict[uuid.UUID, set[uuid.UUID]] = {}
+def turni_di(o: slot.OperatoreDati, da: datetime, a: datetime, fuso: str) -> frozenset[date]:
+    """In quali giorni e turni dell'operatore cade un'uscita da `da` ad `a`: i giorni locali, piu l'inizio (un istante) dei
+    periodi di lavoro continuo che passano la mezzanotte, cosi un turno di notte resta uno. Gli altri turni stanno gia
+    per intero in un giorno."""
+    periodi: list[tuple[datetime, datetime]] = []
+    for s in sorted(o.segmenti, key=lambda s: s.inizio):
+        if periodi and s.inizio <= periodi[-1][1]:
+            periodi[-1] = (periodi[-1][0], max(periodi[-1][1], s.fine))
+        else:
+            periodi.append((s.inizio, s.fine))
+    notti = {i for i, f in periodi if i < a and da < f and len(ambito.giorni_toccati(i, f, fuso)) > 1}
+    return frozenset({*ambito.giorni_toccati(da, a, fuso), *notti})
+
+
+# (operatore, giorno o turno) -> mezzi usati
+Usati = Mapping[tuple[uuid.UUID, date], Collection[uuid.UUID]]
+
+
+def mezzi_usati(r: slot.Risorse) -> dict[tuple[uuid.UUID, date], set[uuid.UUID]]:
+    """Con quali mezzi e gia fuori ogni operatore: chi e uscito con un mezzo resta su quello per tutto il giorno e per tutto
+    il turno (MAT-009). Il cambio chiede un'approvazione, quindi non si propone da solo (BR-VEH-002)."""
+    usati: dict[tuple[uuid.UUID, date], set[uuid.UUID]] = {}
+    per_id = {o.id: o for o in r.operatori}
     for g in r.giri:
-        if set(ambito.giorni_toccati(g.partenza, g.rientro, r.sede.fuso)) & set(giorni):
-            for o in g.equipaggio:
-                usati.setdefault(o, set()).add(g.veicolo)
+        for o in g.equipaggio & per_id.keys():
+            for k in turni_di(per_id[o], g.partenza, g.rientro, r.sede.fuso):
+                usati.setdefault((o, k), set()).add(g.veicolo)
     return usati
+
+
+def resta_sul_mezzo(
+    o: slot.OperatoreDati, veicolo: uuid.UUID, da: datetime, a: datetime, usati: Usati, fuso: str
+) -> bool:
+    return all(set(usati.get((o.id, k), ())) <= {veicolo} for k in turni_di(o, da, a, fuso))
 
 
 def slot_di(u: Uscita, occorrenze: Mapping[uuid.UUID, slot.Occorrenza], r: slot.Risorse) -> list[slot.Slot]:
@@ -380,4 +405,15 @@ def forme(
     return esito(True)
 
 
-__all__ = ["Elenco", "Forma", "Uscita", "con_slot", "con_uscite", "forme", "mezzi_del_giorno", "slot_di"]
+__all__ = [
+    "Elenco",
+    "Forma",
+    "Uscita",
+    "con_slot",
+    "con_uscite",
+    "forme",
+    "mezzi_usati",
+    "resta_sul_mezzo",
+    "slot_di",
+    "turni_di",
+]

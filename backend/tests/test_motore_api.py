@@ -5,6 +5,7 @@ delle ricerche. Sessioni reali, ruolo applicativo, RLS FORCE. Coordinate inventa
 # ruff: noqa: E501, F811 (righe lunghe nei test; fixture importate)
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import Any
 
@@ -172,6 +173,22 @@ def test_risorse_prese_dopo_la_proposta_nessuna_visita_del_giro_si_conferma(amb:
     r = conferma(amb, m, p)
     assert r.status_code in (409, 412), r.text
     assert conta(amb, az, *SCRITTURE) == dopo_l_altra  # tutto o niente
+
+
+def test_int_03_due_conferme_insieme_sullo_stesso_giro_una_sola_vince(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az, operatori=1)
+    altro = paziente(amb, m)
+    gia = fissa(amb, m, "09:45")
+    proposte = []
+    for w in (m, altro):
+        rid, _ = richiesta(amb, w, "09:00", "10:30")
+        proposte.append(insieme(amb, w, rid)["proposals"][0])
+    assert all(len(c["joined_block_ids"]) == 1 for p in proposte for c in p["changes"])
+    with ThreadPoolExecutor(2) as pool:
+        esiti = list(pool.map(lambda p: conferma(amb, m, p), proposte))
+    codici = sorted(r.status_code for r in esiti)
+    assert codici[0] == 200 and codici[1] in (409, 412), [r.text for r in esiti]
+    assert len(tappe(amb, m, gia)) == 3 and len(attivi(amb, m)[1]) == 1
 
 
 def test_impossibile_dimostrato_e_una_sola_visita_restano_distinti(amb: Amb, az: Azienda) -> None:

@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import dataclasses
 import itertools
+import time
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -14,15 +15,17 @@ from typing import Any
 
 import pytest
 
-from hcm_backend import motore, slot, solutore, validatore
+from hcm_backend import giri, motore, slot, solutore, validatore
 from hcm_backend.idoneita import RuoloRichiesto
 from hcm_backend.motore import Problema, Soluzione
 from hcm_backend.slot import Occorrenza, Risorse
+from hcm_backend.turni import Segmento
 from hcm_backend.validatore import CambioProposto
 from hcm_backend.viaggi import Punto
 from tests.slot_ambiente import (
     ADESSO,
     GIORNO,
+    PUNTO_CASA,
     Q1,
     Q2,
     OrologioFinto,
@@ -248,6 +251,66 @@ def test_il_tetto_vale_per_tutti_i_giorni_insieme() -> None:
     assert orologio.letture < 40  # nessun gruppo ricomincia col proprio tetto
 
 
+def test_una_serie_lunga_quanto_ammesso_sta_nel_tetto_vero() -> None:
+    """400 visite in 400 giorni (`LIMITE_SERIE`) con l'orologio di sistema: il controllo finale e uno solo. Il doppio del
+    tetto e la tolleranza per una macchina lenta; prima costava 41 secondi."""
+    giorni = [GIORNO + timedelta(days=k) for k in range(400)]
+    segmenti = tuple(x for g in giorni for x in turno(g, 8, 18))
+    r = risorse(tuple(operatore(k, segmenti=segmenti) for k in (1, 2, 3)), (mezzo(50, "A"), mezzo(51, "B")))
+    occ = tuple(occorrenza(1000 + k, giorno=g) for k, g in enumerate(giorni))
+    avvio = time.monotonic()
+    x = motore.risolvi(Problema(occ, r, ADESSO, insieme=True), time.monotonic)
+    assert time.monotonic() - avvio < 2 * motore.TETTO_SECONDI
+    assert x.classe in ("OPTIMAL", "TIME_LIMIT_FEASIBLE") and len(_servite(x)) > 100
+
+
+def test_una_visita_lunga_oltre_la_notte_non_toglie_le_risorse_all_urgente_del_mattino() -> None:
+    domani = GIORNO + timedelta(days=1)
+    lungo = (Segmento(locale(GIORNO, 12), locale(domani, 12), "lavoro"),)
+    a = occorrenza(1, da=(20, 0), a=(21, 0), durata_s=12 * 3600)
+    b = dataclasses.replace(occorrenza(2, giorno=domani, da=(6, 0), a=(7, 0)), urgente=True)
+    r = risorse(
+        (operatore(1, segmenti=lungo), operatore(2, segmenti=lungo)), (mezzo(50, "A"), mezzo(51, "B"))
+    )
+    x = _risolvi([a, b], r)
+    assert x.classe == "OPTIMAL" and _servite(x) == {u(1), u(2)} and _valido(x, [a, b], r)
+
+
+def test_nel_turno_di_notte_resta_sullo_stesso_mezzo_anche_dopo_mezzanotte() -> None:
+    domani = GIORNO + timedelta(days=1)
+    notte = (Segmento(locale(GIORNO, 20), locale(domani, 6), "lavoro"),)
+    sera, mattina = occorrenza(1, da=(21, 0), a=(21, 15)), occorrenza(2, giorno=domani, da=(3, 0), a=(3, 15))
+    libere = risorse((operatore(1, segmenti=notte),), (mezzo(50, "A"), mezzo(51, "B")))
+    # insieme: un gruppo solo, un mezzo solo
+    x = _risolvi([sera, mattina], libere)
+    assert x.classe == "OPTIMAL" and len({s.veicolo for s in x.piani[0].cambi}) == 1 and len(_servite(x)) == 2
+    # con la sera gia confermata sul mezzo B, la notte si propone con B e non con A
+    da, a = locale(GIORNO, 20, 40), locale(GIORNO, 21, 45)
+    f = giri.Fermata(u(700), locale(GIORNO, 21), 1800, PUNTO_CASA, u(701), u(702))
+    r = slot.con_occupazioni(libere, u(51), {u(1)}, [(da, a)])
+    r = dataclasses.replace(r, giri=(giri.GiroAttivo(u(703), u(51), frozenset({u(1)}), u(1), (f,), da, a),))
+    y = _risolvi([mattina], r)
+    assert [s.veicolo for s in y.piani[0].cambi] == [u(51)] and y.classe == "OPTIMAL"
+    # se la sede quel mezzo non lo ha piu, nessun altro si propone da solo
+    z = _risolvi(
+        [mattina, occorrenza(3, giorno=domani, da=(4, 0), a=(4, 15))],
+        dataclasses.replace(r, mezzi=r.mezzi[:1]),
+    )
+    assert z.piani == () and z.classe == "SEARCH_EXHAUSTED_SUBDOMAIN"
+    assert all(k.codici.get("veicolo_indisponibile") for k in z.scoperte)
+
+
+def test_gruppi_che_si_danno_fastidio_si_rifanno_sulle_risorse_rimaste(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rete di sicurezza: anche se i gruppi fossero divisi male, nessuna visita si perde e nulla e «dimostrato»."""
+    a, b = occorrenza(1, da=(10, 0), a=(10, 15)), occorrenza(2, da=(10, 0), a=(10, 15))
+    r = risorse((operatore(1), operatore(2)), (mezzo(50, "A"), mezzo(51, "B")))
+    monkeypatch.setattr(motore._Insieme, "gruppi", lambda self: [[o] for o in self.p.occorrenze])
+    x = _risolvi([a, b], r)
+    assert _servite(x) == {u(1), u(2)} and x.classe == "FEASIBLE" and _valido(x, [a, b], r)
+
+
 def test_solver_senza_tempo_o_guasto_lascia_la_soluzione_rapida_senza_dimostrazione(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -262,6 +325,10 @@ def test_solver_senza_tempo_o_guasto_lascia_la_soluzione_rapida_senza_dimostrazi
     monkeypatch.setattr(solutore, "scegli", guasto)
     y = _risolvi(occ, r)
     assert y.classe == "FEASIBLE" and y.algoritmo == "motore-1/costruzione" and _valido(y, occ, r)
+    # guasto e nessuna soluzione rapida: errore tecnico, mai «impossibile»
+    monkeypatch.setattr(motore._Insieme, "_migliore", lambda *_a: None)
+    z = _risolvi(occ, r)
+    assert z.classe == "ERROR" and z.piani == ()
 
 
 def test_un_piano_che_il_validatore_rifiuta_non_esce_e_l_esito_e_errore(
