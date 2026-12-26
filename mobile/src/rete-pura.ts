@@ -28,3 +28,24 @@ export async function chiama(fetch: Fetch, url: string, init: RequestInit): Prom
     clearTimeout(fine);
   }
 }
+
+/**
+ * Il `fetch` della sessione con un limite di tempo su OGNI chiamata, rinnovo e controllo dell'accesso compresi: sono promesse
+ * condivise, e una sola che non finisce mai fermerebbe tutti gli invii. Il limite vale anche per la lettura del corpo.
+ */
+export function conLimite(http: typeof fetch, limite = ATTESA_MS): typeof fetch {
+  return async (input, init) => {
+    const c = new AbortController();
+    const esterno = init?.signal ?? (typeof input === "object" && "signal" in input ? input.signal : null);
+    if (esterno?.aborted) c.abort();
+    else esterno?.addEventListener("abort", () => c.abort());
+    const scaduta = new Promise<never>((_, no) => {
+      setTimeout(() => {
+        c.abort();
+        no(new TypeError("nessuna risposta in tempo"));
+      }, limite);
+    });
+    scaduta.catch(() => undefined); // se la risposta è già arrivata non interessa a nessuno
+    return Promise.race([http(input, { ...init, signal: c.signal }), scaduta]);
+  };
+}

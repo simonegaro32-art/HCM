@@ -41,10 +41,10 @@ export function Checklist() {
   if (letta === null || lavoro.visibilita() !== "tutto" || letta.dati.service_date !== oggiIn(lavoro.fuso(), lavoro.adesso())) {
     return (
       <View style={stili.pagina}>
-        <Text style={s.problema === null ? stili.testo : stili.avviso}>
-          {s.problema === null ? "Caricamento della checklist…" : s.problema === "rete" ? "La checklist di oggi si carica con la rete: riprova quando c'è connessione." : "Checklist non disponibile. Riprova più tardi."}
+        <Text style={s.problemaChecklist === null ? stili.testo : stili.avviso}>
+          {s.problemaChecklist === null ? "Caricamento della checklist…" : s.problemaChecklist === "rete" ? "La checklist di oggi si carica con la rete: riprova quando c'è connessione." : "Checklist non disponibile. Riprova più tardi."}
         </Text>
-        {s.problema !== null && <Pulsante titolo="Riprovare" onPress={() => void lavoro.giro()} />}
+        {s.problemaChecklist !== null && <Pulsante titolo="Riprovare" onPress={() => void lavoro.giro()} />}
       </View>
     );
   }

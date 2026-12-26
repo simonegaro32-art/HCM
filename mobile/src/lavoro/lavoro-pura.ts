@@ -15,7 +15,7 @@ import {
 } from "../agenda/agenda-pura";
 import { FUSO_PREDEFINITO, oggiIn, piuGiorni } from "../agenda/date-pura";
 import { puoOperare, type VistaPorta } from "../auth/porta-offline-pura";
-import { passato, type Istanti } from "../auth/titolo-offline-pura";
+import { orologiDiscordi, passato, type Istanti } from "../auth/titolo-offline-pura";
 import { leggiChecklist, leggiRisposta, type ChecklistDelGiorno, type Spunta, type VoceMia } from "../checklist/checklist-pura";
 import type { Fetch } from "../rete-pura";
 import { AzioneNegata, bersaglio, type Ambito, type Coda, type Trasporto, type Voce } from "../sync/coda";
@@ -44,6 +44,8 @@ export interface Letta<T> {
 export interface Finestra { readonly da: string; readonly a: string }
 export interface Inviata { readonly voce: Voce; readonly quando: number }
 
+export type Problema = "rete" | "errore" | "negato" | null;
+
 /** Ciò che le schermate leggono. Ogni cambiamento è un oggetto nuovo. */
 export interface Istantanea {
   readonly pronta: boolean;
@@ -58,11 +60,13 @@ export interface Istantanea {
   readonly respinte: readonly Inviata[];
   /** Visite modificate già aperte dall'operatore: id -> impronta vista. */
   readonly aperte: ReadonlyMap<string, string>;
-  readonly problema: "rete" | "errore" | "negato" | null;
+  /** Perché l'ultima lettura dell'agenda non è riuscita. La checklist è un altro permesso e un'altra lettura. */
+  readonly problema: Problema;
+  readonly problemaChecklist: Problema;
 }
 
 const VUOTA: Istantanea = {
-  pronta: false, agenda: null, visite: new Map(), checklist: null, inAttesa: [], daControllare: [], daVerificare: [], inviate: [], respinte: [], aperte: new Map(), problema: null,
+  pronta: false, agenda: null, visite: new Map(), checklist: null, inAttesa: [], daControllare: [], daVerificare: [], inviate: [], respinte: [], aperte: new Map(), problema: null, problemaChecklist: null,
 };
 
 // --- Lettura delle voci ------------------------------------------------------------------------------------------------
@@ -199,11 +203,12 @@ export class Lavoro {
   private s: Istantanea = VUOTA;
   private readonly ascoltatori = new Set<() => void>();
   private aggiornamento: Promise<void> | null = null;
-  private invio: Promise<void> | null = null;
+  private invio: Promise<boolean> | null = null;
   private ancora = false;
   private subito = false;
   private serie: Promise<unknown> = Promise.resolve();
   private lettaAlle: Istanti | null = null; // l'ultima lettura riuscita
+  private ultimoIstante = 0; // l'ora del telefono più avanti vista finora
   private sediChieste = ""; // sedi per cui si è già chiesto un titolo nuovo
   private caricamento: Promise<void> | null = null;
 
@@ -244,6 +249,25 @@ export class Lavoro {
     return d.esito === "consenti" ? "tutto" : d.esito === "solo_chiusura" ? "solo_aperta" : "nulla";
   }
 
+  /**
+   * L'ora del telefono, con cui si mettono in ordine letture e conferme. Se qualcuno la riporta indietro, ciò che risulterebbe
+   * «del futuro» si riporta ad adesso: altrimenti ogni lettura nuova sembrerebbe vecchia.
+   */
+  private telefono(): number {
+    const t = this.o.istanti().sistema;
+    if (t < this.ultimoIstante) {
+      const l = <T extends { readonly alle: number }>(x: T): T => (x.alle > t ? { ...x, alle: t } : x);
+      const q = (i: Inviata): Inviata => (i.quando > t ? { ...i, quando: t } : i);
+      const { agenda, checklist, visite, inviate, respinte } = this.s;
+      this.imposta({
+        agenda: agenda && l(agenda), checklist: checklist && l(checklist), visite: new Map([...visite].map(([k, v]) => [k, l(v)])),
+        inviate: inviate.map(q), respinte: respinte.map(q),
+      });
+    }
+    this.ultimoIstante = t;
+    return t;
+  }
+
   // --- Copia locale ----------------------------------------------------------------------------------------------------
 
   /** Carica la copia locale e la coda: dopo un riavvio si ritrova tutto, anche senza rete. */
@@ -261,7 +285,9 @@ export class Lavoro {
       const respinte: Inviata[] = [];
       let agenda: Istantanea["agenda"] = null;
       let checklist: Istantanea["checklist"] = null;
-      for (const c of await this.o.copie.leggi(this.o.ambito)) {
+      const adesso = this.telefono();
+      for (const { letta, ...c } of await this.o.copie.leggi(this.o.ambito)) {
+        const alle = Math.min(letta, adesso); // salvata con l'ora del telefono più avanti di adesso
         let d: unknown;
         try {
           d = JSON.parse(c.dati);
@@ -270,16 +296,16 @@ export class Lavoro {
         }
         if (c.tipo === "visita") {
           const v = validaVisita(d);
-          if (v !== null) visite.set(c.chiave, { dati: v, alle: c.letta });
+          if (v !== null) visite.set(c.chiave, { dati: v, alle });
         } else if (c.tipo === "agenda") {
           const x = d as { finestra?: Finestra; agenda?: unknown };
           const a = validaAgenda(x.agenda);
-          if (a !== null && x.finestra !== undefined) agenda = { dati: a, alle: c.letta, finestra: x.finestra };
+          if (a !== null && x.finestra !== undefined) agenda = { dati: a, alle, finestra: x.finestra };
         } else if (c.tipo === "checklist") {
           const k = leggiRisposta(d);
-          if (k !== null) checklist = { dati: k, alle: c.letta };
+          if (k !== null) checklist = { dati: k, alle };
         } else if (c.tipo === "aperta") aperte.set(c.chiave, String(d));
-        else (c.tipo === "inviata" ? inviate : respinte).push({ voce: d as Voce, quando: c.letta });
+        else (c.tipo === "inviata" ? inviate : respinte).push({ voce: d as Voce, quando: alle });
       }
       inviate.sort((a, b) => a.quando - b.quando);
       if (!this.o.attiva()) return;
@@ -320,7 +346,7 @@ export class Lavoro {
 
   /** Da dare alla coda come `suConferma`: la registrazione resta nota al telefono finché i dati letti non la comprendono. */
   async confermata(voce: Voce): Promise<void> {
-    const quando = this.o.istanti().sistema;
+    const quando = this.telefono();
     await this.salva("inviata", voce.id, voce, quando);
     if (!this.o.attiva()) throw new Error("sessione cambiata"); // la voce resta in coda: ripartirà e il server la riconosce
     this.imposta({ inviate: [...this.s.inviate.filter((i) => i.voce.id !== voce.id), { voce, quando }] });
@@ -379,7 +405,7 @@ export class Lavoro {
   async hoCapito(id: string): Promise<void> {
     const voce = this.s.daControllare.find((v) => v.id === id);
     if (voce === undefined) return;
-    const quando = this.o.istanti().sistema;
+    const quando = this.telefono();
     await this.salva("respinta", id, voce, quando);
     await this.o.coda.scarta(id);
     this.imposta({ respinte: [...this.s.respinte, { voce, quando }] });
@@ -392,16 +418,31 @@ export class Lavoro {
    * Invia ciò che è in attesa. Una chiamata mentre un invio è in corso fa ripartire il giro: nessuna voce resta indietro.
    * `subito`: lo chiede l'operatore, quindi non si aspetta il prossimo tentativo.
    */
-  invia(subito = false): Promise<void> {
+  async invia(subito = false): Promise<void> {
     this.ancora = true;
     this.subito ||= subito;
     this.invio ??= this.eseguiInvio().finally(() => {
       this.invio = null;
     });
-    return this.invio;
+    // La rilettura viene dopo, fuori dall'invio: ciò che si registra intanto parte subito.
+    if (await this.invio) await this.aggiorna();
   }
 
-  private async eseguiInvio(): Promise<void> {
+  /** `true` se la sede ha risposto su qualcosa: conviene rileggere. */
+  private async eseguiInvio(): Promise<boolean> {
+    let mosse = false;
+    while (this.ancora) {
+      mosse = (await this.svuota()) || mosse;
+      try {
+        await this.rileggiCoda();
+      } catch (e) {
+        this.errore("coda_lettura", e);
+      }
+    }
+    return mosse;
+  }
+
+  private async svuota(): Promise<boolean> {
     let mosse = false;
     let serveHandshake = false;
     let handshakeRifatto = false;
@@ -436,17 +477,17 @@ export class Lavoro {
           this.ancora = true;
         }
         serveHandshake = false;
-        if (esito.bloccato) break;
+        if (esito.bloccato) {
+          this.ancora = false;
+          break;
+        }
       }
     } catch (e) {
+      this.ancora = false; // si riprova al prossimo giro
       this.errore("invio", e);
     }
-    try {
-      await this.rileggiCoda();
-    } catch (e) {
-      this.errore("coda_lettura", e);
-    }
-    if (mosse) await this.aggiorna();
+    if (!this.o.attiva()) this.ancora = false;
+    return mosse;
   }
 
   // --- Leggere -----------------------------------------------------------------------------------------------------------
@@ -455,7 +496,9 @@ export class Lavoro {
   async giro(subito = false): Promise<void> {
     await this.avvia();
     if (!this.o.attiva()) return;
-    if (this.o.vista().stato !== "valido") await this.o.ricontrolla(); // titolo scaduto o sostituito: con la rete se ne prende uno nuovo
+    const { stato, titolo } = this.o.vista();
+    // titolo scaduto o sostituito, oppure ora del telefono corretta: con la rete se ne prende uno nuovo
+    if (stato !== "valido" || (titolo !== null && orologiDiscordi(titolo, this.o.istanti()))) await this.o.ricontrolla();
     if (this.s.inAttesa.length + this.s.daVerificare.length > 0) await this.invia(subito);
     await this.aggiorna();
   }
@@ -485,33 +528,44 @@ export class Lavoro {
   private async eseguiAggiornamento(): Promise<void> {
     await this.avvia();
     if (!this.o.attiva()) return;
-    const finestra = this.finestra();
-    const alle = this.o.istanti().sistema;
-    const e = await leggiAgenda(this.o.fetch, this.o.base, finestra.da, finestra.a);
+    const items = await this.leggiGiorni();
+    // Due permessi diversi: la checklist si legge anche se l'agenda è negata o non risponde.
     if (!this.o.attiva()) return;
+    if (items === null && this.s.problema === "rete") return this.imposta({ problemaChecklist: "rete" });
+    await this.leggiChecklist();
+    if (items === null || !this.o.attiva()) return;
+    await this.titoloPerSedi(items);
+    for (const [id, revision] of this.s.aperte) await this.diciAperta(id, revision);
+    await this.pota();
+  }
+
+  /** Agenda e visite cambiate. `null`: la lettura non è arrivata in fondo. */
+  private async leggiGiorni(): Promise<readonly VoceAgenda[] | null> {
+    const finestra = this.finestra();
+    const prima = this.telefono();
+    const e = await leggiAgenda(this.o.fetch, this.o.base, finestra.da, finestra.a);
+    if (!this.o.attiva()) return null;
     if (e.tipo === "rete") {
       this.o.suReteAssente();
       this.imposta({ problema: "rete" });
-      return;
+      return null;
     }
     if (e.tipo === "errore") {
       if (e.stato === 403) await this.dimentica();
       else this.imposta({ problema: "errore" });
-      return;
+      return null;
     }
     this.letto();
+    const alle = Math.min(prima, this.telefono());
     await this.provaSalva("agenda", "corrente", { finestra, agenda: e.dati }, alle);
     this.imposta({ agenda: { dati: e.dati, alle, finestra }, problema: null });
     await this.togliVisite(finestra, new Set(e.dati.items.map((v) => v.id)), e.dati.truncated);
     const daLeggere = e.dati.items.filter((v) => this.cambiata(v, alle)).map((v) => v.id);
     for (let i = 0; i < daLeggere.length; i += LETTURE_INSIEME) {
       const esiti = await Promise.all(daLeggere.slice(i, i + LETTURE_INSIEME).map((id) => this.leggi(id)));
-      if (esiti.includes("rete") || !this.o.attiva()) return;
+      if (esiti.includes("rete") || !this.o.attiva()) return null;
     }
-    await this.leggiChecklist();
-    await this.titoloPerSedi(e.dati.items);
-    for (const [id, revision] of this.s.aperte) await this.diciAperta(id, revision);
-    await this.pota();
+    return e.dati.items;
   }
 
   /** Una sede arrivata dopo l'ultimo controllo (un trasferimento): serve un titolo anche per lei, finché c'è rete. Si chiede una volta. */
@@ -529,11 +583,10 @@ export class Lavoro {
     const { visite: lette, inviate, respinte } = this.s;
     const visite = [...lette.keys()];
     this.lettaAlle = null;
-    this.imposta({ agenda: null, visite: new Map(), checklist: null, inviate: [], respinte: [], problema: "negato" });
+    this.imposta({ agenda: null, visite: new Map(), inviate: [], respinte: [], problema: "negato" });
     for (const i of inviate) await this.provaRimuovi("inviata", i.voce.id);
     for (const r of respinte) await this.provaRimuovi("respinta", r.voce.id);
     await this.provaRimuovi("agenda", "corrente");
-    await this.provaRimuovi("checklist", "oggi");
     for (const id of visite) await this.provaRimuovi("visita", id);
   }
 
@@ -545,25 +598,29 @@ export class Lavoro {
     );
   }
 
-  /** Una visita dei giorni letti che non è più nell'agenda non è più sua. Quelle con registrazioni in attesa restano fino all'esito. */
+  /**
+   * Una visita dei giorni letti che non è più nell'agenda non è più sua; quelle con registrazioni in attesa restano fino all'esito.
+   * Quelle dei giorni passati escono solo dalla copia sul telefono: una può essere aperta sullo schermo.
+   */
   private async togliVisite(f: Finestra, mie: ReadonlySet<string>, troncata: boolean): Promise<void> {
-    const via = [...this.s.visite.values()]
-      .map((l) => l.dati)
-      .filter((v) => !mie.has(v.id) && !this.s.inAttesa.some((x) => bersaglio(x) === v.id) && (v.service_date < f.da || (v.service_date <= f.a && !troncata)));
-    if (via.length === 0) return;
-    const visite = new Map(this.s.visite);
-    for (const v of via) visite.delete(v.id);
-    this.imposta({ visite });
-    for (const v of via) await this.provaRimuovi("visita", v.id);
+    const ferme = [...this.s.visite.values()].map((l) => l.dati).filter((v) => !mie.has(v.id) && !this.s.inAttesa.some((x) => bersaglio(x) === v.id));
+    const via = ferme.filter((v) => v.service_date >= f.da && v.service_date <= f.a && !troncata);
+    if (via.length > 0) {
+      const visite = new Map(this.s.visite);
+      for (const v of via) visite.delete(v.id);
+      this.imposta({ visite });
+    }
+    for (const v of [...via, ...ferme.filter((x) => x.service_date < f.da)]) await this.provaRimuovi("visita", v.id);
   }
 
   /** Legge una visita. Fuori dai giorni della copia resta solo in memoria. */
   async leggi(id: string): Promise<"ok" | "rete" | "errore" | "tolta"> {
     await this.avvia();
-    const alle = this.o.istanti().sistema;
+    const prima = this.telefono();
     const e = await leggiVisita(this.o.fetch, this.o.base, id);
     if (!this.o.attiva()) return "errore";
     if (e.tipo === "rete") return "rete";
+    const alle = Math.min(prima, this.telefono());
     const visite = new Map(this.s.visite);
     if (e.tipo === "errore") {
       if (e.stato !== 403 && e.stato !== 404) return "errore";
@@ -582,14 +639,18 @@ export class Lavoro {
   }
 
   private async leggiChecklist(): Promise<void> {
-    const alle = this.o.istanti().sistema;
+    const prima = this.telefono();
     const e = await leggiChecklist(this.o.fetch, this.o.base);
     if (!this.o.attiva()) return;
     if (e.tipo === "ok") {
-      this.imposta({ checklist: { dati: e.dati, alle } });
+      this.letto();
+      const alle = Math.min(prima, this.telefono());
+      this.imposta({ checklist: { dati: e.dati, alle }, problemaChecklist: null });
       await this.provaSalva("checklist", "oggi", e.dati, alle);
-    } else if (e.tipo === "errore" && e.stato === 403) {
-      this.imposta({ checklist: null });
+    } else if (e.tipo === "rete") this.imposta({ problemaChecklist: "rete" });
+    else if (e.stato !== 403) this.imposta({ problemaChecklist: "errore" });
+    else {
+      this.imposta({ checklist: null, problemaChecklist: "negato" });
       await this.provaRimuovi("checklist", "oggi");
     }
   }
@@ -598,7 +659,7 @@ export class Lavoro {
   async vista(id: string, revision: string): Promise<void> {
     if (this.s.aperte.get(id) === revision) return;
     this.imposta({ aperte: new Map(this.s.aperte).set(id, revision) });
-    await this.provaSalva("aperta", id, revision, this.o.istanti().sistema);
+    await this.provaSalva("aperta", id, revision, this.telefono());
     await this.diciAperta(id, revision);
   }
   private async diciAperta(id: string, revision: string): Promise<void> {
@@ -617,7 +678,7 @@ export class Lavoro {
 
   /** Toglie le registrazioni confermate ormai comprese in ciò che è stato letto, e quelle troppo vecchie. */
   private async pota(): Promise<void> {
-    const adesso = this.o.istanti().sistema;
+    const adesso = this.telefono();
     const compresa = (i: Inviata) => {
       const id = bersaglio(i.voce) ?? "";
       const letture = i.voce.tipo === TIPO_SPUNTA ? [this.s.checklist?.alle ?? 0] : [this.s.agenda?.alle ?? 0, this.s.visite.get(id)?.alle ?? Infinity];

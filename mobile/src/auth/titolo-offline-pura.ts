@@ -52,6 +52,15 @@ export function passato(da: Istanti, a: Istanti): number {
   return Math.max(0, a.sistema - da.sistema, a.monotono - da.monotono);
 }
 
+/**
+ * I due orologi non sono d'accordo su quanto tempo è passato: qualcuno ha corretto l'ora, o il telefono ha riposato. L'ora del
+ * server stimata può essere sbagliata: con la rete si richiede. Falso se i due tempi non si possono confrontare (app riavviata).
+ */
+export function orologiDiscordi(t: TitoloLocale, ora: Istanti): boolean {
+  const monotono = ora.monotono - t.ricevutoMonotono;
+  return monotono >= 0 && Math.abs(ora.sistema - t.ricevutoSistema - monotono) > TOLLERANZA_OROLOGIO_MS;
+}
+
 /** Tempo trascorso dalla ricezione; dentro lo stesso avvio conta anche il tempo monotono. */
 function trascorso(t: TitoloLocale, ora: Istanti): number {
   return passato({ sistema: t.ricevutoSistema, monotono: t.ricevutoMonotono }, ora);

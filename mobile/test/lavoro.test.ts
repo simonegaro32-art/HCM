@@ -13,6 +13,7 @@ import { ArchivioCopieSqlite } from "../src/lavoro/archivio-sqlite";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { azioneDi, altraAperta, esitoVoce, Lavoro, NonPossibile, proietta, proiettaChecklist } from "../src/lavoro/lavoro-pura";
 import { ArchivioMemoria, AzioneNegata, Coda, type Voce } from "../src/sync/coda";
+import { conLimite } from "../src/rete-pura";
 import { HandshakeRichiesto, trasportoHttp } from "../src/sync/trasporto";
 import { portaDiProva, T0, titolo } from "./aiuti-porta";
 
@@ -35,6 +36,7 @@ interface Comando { to_review?: boolean; client_event_id: string; type: string; 
 class Server {
   rete = true;
   statoAgenda = 200;
+  statoChecklist = 200;
   visite = new Map<string, Visita>();
   spunte = new Map<string, string>();
   applicati = new Map<string, Comando>();
@@ -46,6 +48,7 @@ class Server {
   log: string[] = [];
   /** Se c'è, la prossima lettura dell'agenda aspetta: la risposta però è quella di quando è partita. */
   trattieni: Promise<void> | null = null;
+  trattieniChecklist: Promise<void> | null = null;
 
   readonly fetch = async (u: string, i?: RequestInit): Promise<Response> => {
     if (!this.rete) throw new TypeError("rete");
@@ -77,6 +80,8 @@ class Server {
       return v ? json(200, v) : json(404);
     }
     if (url.pathname === "/api/v1/me/checklists/daily") {
+      if (this.statoChecklist !== 200) return json(this.statoChecklist);
+      if (this.trattieniChecklist !== null) await this.trattieniChecklist;
       const items = ["i1", "i2"].map((id) => ({ item_id: id, equipment_type_id: id, label: `Borsa ${id}`, origins: [], status: this.spunte.get(id) ?? "non_controllato", last_checked_at: null, revision: 1 }));
       return json(200, { service_date: "2026-12-07", checklists: [{ checklist_id: "c1", site_id: "s1", site_name: "Sede", service_date: "2026-12-07", items }] });
     }
@@ -352,6 +357,24 @@ describe("dopo una revoca, una cancellazione o un'attesa", () => {
     expect(server.invii.at(-1)!.map((c) => c.to_review)).toEqual([undefined]);
   });
 
+  it("ciò che si registra durante la rilettura parte subito, senza aspettare il giro dopo", async () => {
+    const l = nuovo();
+    await l.giro();
+    let via: () => void = () => {};
+    server.trattieniChecklist = new Promise((ok) => (via = ok));
+    await l.registra("v-a", { azione: "arrivo" });
+    const primo = l.invia();
+    await new Promise((ok) => setTimeout(ok, 5)); // inviata: adesso si rilegge
+    expect(server.applicati.size).toBe(1);
+    await l.registra("v-a", { azione: "inizio" });
+    const secondo = l.invia();
+    await new Promise((ok) => setTimeout(ok, 5));
+    expect(server.applicati.size).toBe(2);
+    via();
+    await Promise.all([primo, secondo]);
+    expect(l.istantanea().inAttesa).toHaveLength(0);
+  });
+
   it("«Provare adesso» non aspetta il prossimo tentativo", async () => {
     const l = nuovo();
     await l.giro();
@@ -385,6 +408,35 @@ describe("dopo una revoca, una cancellazione o un'attesa", () => {
     expect(await archivio.elenca()).toHaveLength(1);
   });
 
+  it("ora del telefono riportata indietro: le letture nuove valgono e una conferma resta visibile, anche dopo un riavvio", async () => {
+    const l = nuovo();
+    await l.giro();
+    p.stato.sistema -= 30 * 60_000;
+    p.stato.titolo = titolo({ ricevutoSistema: p.stato.sistema, serverTime: p.stato.sistema }); // il controllo dell'accesso è stato rifatto
+    for (const x of [nuovo(), l]) {
+      await x.avvia();
+      server.visite.set("v-a", visita("v-a", { revision: `r-${n}`, equipment: [`nuova ${n}`] }));
+      p.avanza(1);
+      expect(await x.leggi("v-a")).toBe("ok");
+      expect(x.istantanea().visite.get("v-a")!.dati.equipment).toEqual([`nuova ${n}`]);
+      n += 1;
+    }
+    server.statoAgenda = 500;
+    await l.registra("v-a", { azione: "arrivo" });
+    p.avanza(1);
+    await l.invia();
+    expect(stato(l, "v-a")).toBe("arrivata");
+  });
+
+  it("ora del telefono corretta in avanti: prima di tutto si richiede l'ora al server", async () => {
+    const l = nuovo();
+    await l.giro();
+    p.stato.sistema += 10 * 60_000; // solo l'orologio, non il tempo passato
+    server.log = [];
+    await l.giro();
+    expect(server.log[0]).toBe("handshake");
+  });
+
   it("dati appena letti: vale l'orologio che è andato più avanti", async () => {
     const l = nuovo();
     await l.giro();
@@ -396,6 +448,33 @@ describe("dopo una revoca, una cancellazione o un'attesa", () => {
 });
 
 describe("copia locale", () => {
+  it("una visita dei giorni passati aperta sullo schermo non sparisce al giro dopo, e non resta nella copia", async () => {
+    const l = nuovo();
+    await l.giro();
+    const vecchia = visita("v-vecchia", { service_date: "2026-12-02" });
+    server.visite.set(vecchia.id, vecchia);
+    await l.leggi(vecchia.id);
+    server.visite.delete(vecchia.id); // l'agenda di questi giorni non la contiene
+    await l.giro();
+    expect(l.istantanea().visite.has(vecchia.id)).toBe(true);
+    expect([...copie.righe.keys()].some((k) => k.includes(vecchia.id))).toBe(false);
+  });
+
+  it("agenda che non risponde bene: la checklist si legge lo stesso; se è lei a non andare lo si sa", async () => {
+    server.statoAgenda = 500;
+    const l = nuovo();
+    await l.giro();
+    expect(l.istantanea()).toMatchObject({ problema: "errore", problemaChecklist: null });
+    expect(l.istantanea().checklist?.dati.checklists).toHaveLength(1);
+    server.statoAgenda = 200;
+    server.statoChecklist = 503;
+    await l.giro();
+    expect(l.istantanea()).toMatchObject({ problema: null, problemaChecklist: "errore" });
+    server.rete = false;
+    await l.giro();
+    expect(l.istantanea()).toMatchObject({ problema: "rete", problemaChecklist: "rete" });
+  });
+
   it("una visita tolta sparisce anche dal telefono; se ha registrazioni in attesa resta fino all'esito", async () => {
     const l = nuovo();
     await l.giro();
@@ -436,7 +515,13 @@ describe("copia locale", () => {
     p.stato.handshake = true;
     server.statoAgenda = 403;
     await l.aggiorna();
-    expect(l.istantanea()).toMatchObject({ agenda: null, checklist: null, problema: "negato" });
+    // la checklist è un altro permesso: resta finché non è negata anche lei
+    expect(l.istantanea()).toMatchObject({ agenda: null, problema: "negato", problemaChecklist: null });
+    expect(l.istantanea().checklist).not.toBeNull();
+    expect([...copie.righe.keys()]).toHaveLength(1);
+    server.statoChecklist = 403;
+    await l.aggiorna();
+    expect(l.istantanea()).toMatchObject({ checklist: null, problemaChecklist: "negato" });
     expect(l.visibilita()).toBe("tutto"); // il titolo è valido, ma non c'è niente da mostrare
     expect(copie.righe.size).toBe(0);
     expect(await archivio.elenca()).toHaveLength(1);
@@ -557,6 +642,20 @@ describe("checklist senza rete (DEC-151)", () => {
     const dopo = proiettaChecklist(l.istantanea(), l.istantanea().checklist!);
     expect(dopo.checklists[0]!.items[0]!.status).toBe("disponibile");
     expect(dopo.inAttesa.size).toBe(0);
+  });
+});
+
+describe("limite di tempo su ogni chiamata della sessione", () => {
+  it("una rete che non risponde mai diventa un errore, e la richiesta si ferma", async () => {
+    let segnale: AbortSignal | null | undefined;
+    const muta = conLimite((_u, i) => ((segnale = i?.signal), new Promise<Response>(() => {})), 10);
+    await expect(muta(new Request("http://x/a"))).rejects.toThrow("in tempo");
+    expect(segnale?.aborted).toBe(true);
+    const c = new AbortController();
+    const altra = conLimite((_u, i) => new Promise<Response>((_, no) => i?.signal?.addEventListener("abort", () => no(new Error("fermata")))), 10_000);
+    const r = altra("http://x/b", { signal: c.signal });
+    c.abort();
+    await expect(r).rejects.toThrow("fermata");
   });
 });
 

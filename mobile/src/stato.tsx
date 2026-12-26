@@ -13,6 +13,7 @@ import { URL_API } from "./config";
 import { apriDatabase, type DatabaseAperto } from "./db/database";
 import { ArchivioMarchioSqlite } from "./marchio/archivio-sqlite";
 import { aggiornaMarchio, reteMarchioHttp, type MarchioLocale } from "./marchio/marchio-pura";
+import { conLimite } from "./rete-pura";
 import { ArchivioCopieSqlite } from "./lavoro/archivio-sqlite";
 import { Lavoro } from "./lavoro/lavoro-pura";
 import { ArchivioSqlite } from "./sync/archivio-sqlite";
@@ -106,6 +107,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
     () =>
       new GestoreAccesso({
         baseUrl: URL_API,
+        fetchImpl: conLimite(globalThis.fetch.bind(globalThis)),
         archivio: archivioSicuro,
         identita: archivioIdentita,
         biometria: biometriaSicura,
