@@ -11,6 +11,7 @@ Lo stato di esecuzione e una dimensione a parte: non tocca la conferma, l'orario
 - Una visita mai aperta si puo registrare fino a `SCADENZA_APERTURA` dal rientro previsto del giro; una gia aperta si puo sempre
   chiudere, anche tardi: nessuna visita resta «in corso» per forza.
 - Nessuna ripresa, nessun orario ricavato, nessuna nuova visita creata da sola (REQ-OPS-005, REQ-HUB-023).
+- L'ufficio puo correggere gli orari di una visita completata o riaprirla (`rettifiche.py`, DEC-157, DEC-158).
 
 Qui solo elenchi, regola pura, modelli condivisi e il frammento SQL di lettura; chi registra e `agenda.py`.
 """
@@ -22,7 +23,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 CH_ESECUZIONE = "operativo.esecuzione.confermare"  # PER-034 (D `-`, A `-`, O `P`)
 Azione = Literal["arrivo", "inizio", "fine", "interruzione", "non_eseguita"]
@@ -65,6 +66,9 @@ class VisEsecuzione(BaseModel):
     """Orari veri, registrati da chi era sul posto. Un orario mancante resta nullo. `closed_at`: quando si e chiusa, in
     qualunque modo; `ended_at` solo se era cominciata."""
 
+    revision: int = Field(description="Cresce a ogni rettifica o riapertura")
+    corrected: bool = Field(description="Orari corretti dall'ufficio")
+    reopened_at: datetime | None = Field(description="Quando l'ufficio l'ha riaperta: ne ha tolto la fine")
     arrived_at: datetime | None
     started_at: datetime | None
     ended_at: datetime | None
@@ -72,8 +76,15 @@ class VisEsecuzione(BaseModel):
     reason_code: MotivoEsecuzione | None
 
 
+class VisOrari(BaseModel):
+    arrived_at: datetime
+    started_at: datetime
+    ended_at: datetime | None
+
+
 class VisEventoEsecuzione(BaseModel):
-    """`received_at` dopo `occurred_at`: registrata senza rete e arrivata quando il telefono si e ricollegato."""
+    """`received_at` dopo `occurred_at`: registrata senza rete e arrivata quando il telefono si e ricollegato. `invalidated`: una
+    fine che non vale piu, perche l'ufficio ha riaperto la visita."""
 
     id: uuid.UUID
     event_type: Azione
@@ -83,6 +94,7 @@ class VisEventoEsecuzione(BaseModel):
     operator_name: str
     reason_code: MotivoEsecuzione | None
     note: str | None
+    invalidated: bool
 
 
 def scaduta(stato: str, ora: datetime, rientro: datetime) -> bool:
@@ -99,7 +111,7 @@ def azioni_ammesse(stato: str, ora: datetime, partenza: datetime, rientro: datet
 
 # Riga dell'esecuzione attiva di `v` (visit) come oggetto JSON, nulla se nessuno ha registrato niente
 ESECUZIONE_SQL = (
-    "(SELECT jsonb_build_object('state', y.state, 'arrived_at', y.arrived_at, 'started_at', y.started_at, "
+    "(SELECT jsonb_build_object('state', y.state, 'revision', y.execution_revision, 'corrected', y.corrected, 'reopened_at', y.reopened_at, 'arrived_at', y.arrived_at, 'started_at', y.started_at, "
     "'ended_at', y.ended_at, 'closed_at', y.closed_at, 'reason_code', y.reason_code) FROM visit_execution y "
     "WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active)"
 )

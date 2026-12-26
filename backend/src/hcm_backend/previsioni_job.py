@@ -51,6 +51,15 @@ async def accoda(conn: AsyncConnection, t: uuid.UUID, sede: uuid.UUID, evento: u
     await previsioni.accoda(conn, t, sede, evento, str(evento))
 
 
+async def accoda_rettifica(
+    conn: AsyncConnection, t: uuid.UUID, sede: uuid.UUID, visita: uuid.UUID
+) -> uuid.UUID:
+    """L'ufficio ha corretto gli orari di una visita o l'ha riaperta: il giro si ricalcola come dopo una registrazione."""
+    lavoro = uuid.uuid4()
+    await previsioni.accoda(conn, t, sede, lavoro, f"rettifica.{visita}.{lavoro}")
+    return lavoro
+
+
 def pubblica(t: uuid.UUID, evento: uuid.UUID) -> None:
     """Con il broker irraggiungibile il job resta in coda nel database e lo ripubblica il tick."""
     try:
@@ -125,11 +134,12 @@ async def _esegui(dsn: str, lavoro: jobs.Lavoro) -> dict[str, Any]:
             try:
                 _, sede, soggetto = valore.split(":")
                 s, dopo_modifica = uuid.UUID(sede), soggetto.startswith("visita.")
-                e = uuid.UUID(soggetto.split(".")[1] if dopo_modifica else soggetto)
+                di_visita = dopo_modifica or soggetto.startswith("rettifica.")
+                e = uuid.UUID(soggetto.split(".")[1] if di_visita else soggetto)
             except ValueError:
                 raise JobNonValido("chiave malformata") from None
             visita: uuid.UUID | None = e
-            if not dopo_modifica:
+            if not di_visita:
                 visita = (await conn.execute(_VISITA, {"t": t, "s": s, "e": e})).scalar_one_or_none()
         if visita is None:
             raise JobNonValido("registrazione inesistente")

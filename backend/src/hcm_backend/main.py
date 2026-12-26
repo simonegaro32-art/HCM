@@ -34,7 +34,7 @@ from fastapi import (
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.concurrency import run_in_threadpool
 
@@ -53,6 +53,7 @@ from hcm_backend import (
     checklist,
     conferma,
     conflitti_operativi,
+    consegne,
     conservazione,
     contesto,
     controlli,
@@ -81,6 +82,7 @@ from hcm_backend import (
     realtime,
     recupero,
     recupero_visita,
+    rettifiche,
     richieste,
     riesame_job,
     ritardi_giro,
@@ -221,6 +223,11 @@ AZIONI_AUDIT = {
     "visite_note": note_visita.A_LEGGI,
     "visite_nota_modifica": note_visita.A_SCRIVI,
     "visite_recupero": recupero_visita.A_RECUPERO,
+    "visite_orari_anteprima": rettifiche.A_ANTEPRIMA,
+    "visite_orari_rettifica": rettifiche.A_RETTIFICA,
+    "visite_riapri": rettifiche.A_RIAPRI,
+    "passaggio_dettaglio": consegne.A_LEGGI,
+    "passaggio_verifica": consegne.A_VERIFICA,
     "visite_storia": storico.A_CONSULTAZIONE,
     "hub_quadro": cruscotto.A_QUADRO,
     "hub_ricerca": cruscotto.A_RICERCA,
@@ -2672,6 +2679,9 @@ def create_app(
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
         return servizio_agenda
 
+    def rettifiche_o_503() -> rettifiche.ServizioRettifiche:
+        return rettifiche.ServizioRettifiche(conferma_o_503(), agenda_o_503().ricalcola)
+
     def sincronizzazione_o_503() -> sincronizzazione.ServizioSincronizzazione:
         if servizio_sincronizzazione is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
@@ -3171,6 +3181,85 @@ def create_app(
         Ripetuta: lo stesso recupero."""
         return await recupero_visita.recupera(
             conferma_o_503(), sede, visit_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/actual-time-corrections/preview",
+        response_model=rettifiche.RetAnteprima,
+        tags=["visite"],
+        operation_id="visite_orari_anteprima",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def visite_orari_anteprima(
+        visit_id: uuid.UUID, dati: rettifiche.RetOrari, sede: sedi.SedeAttiva = guardia_sede
+    ) -> rettifiche.RetAnteprima:
+        """Che cosa cambierebbe correggendo gli orari veri di una visita completata: durata, ritardo e
+        altre visite della squadra che si sovrappongono (PER-027). Non scrive niente."""
+        return await rettifiche_o_503().anteprima(
+            sede, visit_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/actual-time-corrections",
+        response_model=rettifiche.RetEsito,
+        tags=["visite"],
+        operation_id="visite_orari_rettifica",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def visite_orari_rettifica(
+        visit_id: uuid.UUID, dati: rettifiche.RetRettifica, sede: sedi.SedeAttiva = guardia_sede
+    ) -> rettifiche.RetEsito:
+        """Corregge gli orari veri di una visita completata, con un motivo (PER-027). Quelli di prima
+        restano nello storico. Se intanto sono cambiati: 409 `esecuzione_cambiata`."""
+        return await rettifiche_o_503().rettifica(
+            sede, visit_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/reopen",
+        response_model=rettifiche.RetEsito,
+        tags=["visite"],
+        operation_id="visite_riapri",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def visite_riapri(
+        visit_id: uuid.UUID, dati: rettifiche.RiaRiapertura, sede: sedi.SedeAttiva = guardia_sede
+    ) -> rettifiche.RetEsito:
+        """Riporta in corso una visita completata per errore (PER-027): arrivo e inizio restano, la fine di
+        prima resta solo nello storico. La squadra non deve essere gia passata a un'altra visita."""
+        return await rettifiche_o_503().riapri(
+            sede, visit_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/assignment-notices/{notice_id}",
+        response_model=consegne.ConPassaggio,
+        tags=["pianificazione"],
+        operation_id="passaggio_dettaglio",
+        responses=erroripian(401, 403, 404, 409, 503),
+    )
+    async def passaggio_dettaglio(
+        notice_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> consegne.ConPassaggio:
+        """Una visita passata ad altri o annullata: chi l'aveva, chi l'ha, e se chi l'aveva e stato
+        avvisato (PER-028)."""
+        return await consegne.ServizioConsegne(visite_o_503()).leggi(sede, notice_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/assignment-notices/{notice_id}/verify-communication",
+        response_model=consegne.ConPassaggio,
+        tags=["pianificazione"],
+        operation_id="passaggio_verifica",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def passaggio_verifica(
+        notice_id: uuid.UUID, dati: consegne.ConVerifica, sede: sedi.SedeAttiva = guardia_sede
+    ) -> consegne.ConPassaggio:
+        """Dichiara di avere avvisato chi aveva la visita prima (PER-024), poi la rivaluta: solo se e ancora
+        fattibile la squadra nuova puo cominciarla. Con una sua registrazione da controllare: 409
+        `registrazione_da_controllare`."""
+        return await consegne.ServizioConsegne(visite_o_503()).verifica(
+            conferma_o_503(), sede, notice_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
         )
 
     @app.get(
@@ -5577,11 +5666,17 @@ def create_app(
     async def me_agenda(
         da: Annotated[date, Query(alias="from")],
         a: Annotated[date, Query(alias="to")],
+        keep: Annotated[bool, Query(description="Il telefono conserva questa risposta")] = False,
+        known_as_of: Annotated[
+            AwareDatetime | None,
+            Query(description="`as_of` dell'ultima agenda che il telefono ha conservato"),
+        ] = None,
         sessione: realtime.Sessione = identita_me,
     ) -> agenda.AgeAgenda:
         """Le visite confermate assegnate all'Operatore, giorni locali compresi: al piu 42 giorni per volta,
-        da 31 giorni fa a 90 giorni avanti. Una visita confermata compare subito."""
-        return await agenda_o_503().agenda(sessione, da, a)
+        da 31 giorni fa a 90 giorni avanti. Una visita confermata compare subito. Con `keep`
+        l'ufficio sa che cosa e arrivato al telefono: lo conferma `known_as_of` nella richiesta dopo."""
+        return await agenda_o_503().agenda(sessione, da, a, keep, known_as_of)
 
     @app.post(
         "/api/v1/me/visits/{visit_id}/events",

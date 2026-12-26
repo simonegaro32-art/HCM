@@ -66,7 +66,7 @@ M_CONTROLLATA = "registrazione_gia_controllata"
 Esito = Literal["applied", "duplicate", "conflict", "rejected", "retryable", "dependency_pending"]
 Codice = Literal[
     "visita_cambiata", "azione_non_ammessa", "giro_non_partito", "registrazione_scaduta", "altra_visita_aperta", "non_assegnata",
-    "ora_non_valida", "titolo_non_valido", "telefono_revocato",
+    "ora_non_valida", "titolo_non_valido", "telefono_revocato", "assegnazione_non_eseguibile",
 ]  # fmt: skip
 CODICI_CONFLITTO = frozenset(get_args(Codice))
 AZIONI: dict[str, esecuzione.Azione] = {

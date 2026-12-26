@@ -115,6 +115,8 @@ export function proietta(s: Istantanea, letta: Letta<VoceAgenda | Visita>): (Voc
     const stato = azione === undefined ? undefined : statoDopo(v.execution_state, azione);
     if (azione === undefined || c === null || stato === undefined) continue; // già compresa nei dati letti
     const quando = c.occurred_at;
+    // registrata prima che la sede riaprisse la visita: non la chiude (stessa regola del server)
+    if (v.execution?.reopened_at && Date.parse(quando) < Date.parse(v.execution.reopened_at)) continue;
     const motivo = (c.payload["reason"] as Motivo | undefined) ?? null;
     const prima = v.execution ?? { arrived_at: null, started_at: null, ended_at: null, closed_at: null, reason_code: null };
     v = {
@@ -225,6 +227,8 @@ export class Lavoro {
   private serie: Promise<unknown> = Promise.resolve();
   private lettaAlle: Istanti | null = null; // l'ultima lettura riuscita
   private ultimoIstante = 0; // l'ora del telefono più avanti vista finora
+  /** `as_of` dell'ultima agenda salvata per intero, con le schede cambiate: si dice alla sede alla lettura dopo (DEC-160). */
+  private noto: string | null = null;
   private sediChieste = ""; // sedi per cui si è già chiesto un titolo nuovo
   private caricamento: Promise<void> | null = null;
 
@@ -343,11 +347,13 @@ export class Lavoro {
     await this.o.copie.salva(this.o.ambito, { tipo, chiave, dati: JSON.stringify(dati), letta });
     if (!this.o.attiva()) await this.o.copie.rimuovi(this.o.ambito, tipo, chiave);
   }
-  private async provaSalva(tipo: TipoCopia, chiave: string, dati: unknown, letta: number): Promise<void> {
+  private async provaSalva(tipo: TipoCopia, chiave: string, dati: unknown, letta: number): Promise<boolean> {
     try {
       await this.salva(tipo, chiave, dati, letta);
+      return true;
     } catch (e) {
       this.errore("copia_scrittura", e);
+      return false;
     }
   }
   private async provaRimuovi(tipo: TipoCopia, chiave: string): Promise<void> {
@@ -582,7 +588,7 @@ export class Lavoro {
   private async leggiGiorni(): Promise<readonly VoceAgenda[] | null> {
     const finestra = this.finestra();
     const prima = this.telefono();
-    const e = await leggiAgenda(this.o.fetch, this.o.base, finestra.da, finestra.a);
+    const e = await leggiAgenda(this.o.fetch, this.o.base, finestra.da, finestra.a, { noto: this.noto });
     if (!this.o.attiva()) return null;
     if (e.tipo === "rete") {
       this.o.suReteAssente();
@@ -596,7 +602,8 @@ export class Lavoro {
     }
     this.letto();
     const alle = Math.min(prima, this.telefono());
-    await this.provaSalva("agenda", "corrente", { finestra, agenda: e.dati }, alle);
+    const salvata = await this.provaSalva("agenda", "corrente", { finestra, agenda: e.dati }, alle);
+    let schede = true;
     this.imposta({ agenda: { dati: e.dati, alle, finestra }, problema: null });
     await this.togliVisite(finestra, new Set(e.dati.items.map((v) => v.id)), e.dati.truncated);
     const daLeggere = e.dati.items.filter((v) => this.cambiata(v, alle)).map((v) => v.id);
@@ -612,8 +619,10 @@ export class Lavoro {
       if (esiti.includes("errore")) {
         this.errore("dettaglio", new Error("scheda non letta"));
         this.imposta({ problema: "errore" });
+        schede = false;
       }
     }
+    if (salvata && schede && !e.dati.truncated) this.noto = e.dati.as_of;
     return e.dati.items;
   }
 
@@ -632,6 +641,7 @@ export class Lavoro {
     const { visite: lette, inviate, respinte } = this.s;
     const visite = [...lette.keys()];
     this.lettaAlle = null;
+    this.noto = null;
     this.imposta({ agenda: null, visite: new Map(), inviate: [], respinte: [], problema: "negato" });
     for (const i of inviate) await this.provaRimuovi("inviata", i.voce.id);
     for (const r of respinte) await this.provaRimuovi("respinta", r.voce.id);
@@ -643,7 +653,7 @@ export class Lavoro {
     const d = this.s.visite.get(v.id);
     return (
       d === undefined || d.dati.revision !== v.revision || d.dati.version !== v.version || d.dati.execution_state !== v.execution_state ||
-      d.dati.modified !== v.modified || altriOrari(v, d.dati) || alle - d.alle > RILETTURA_DETTAGLIO_MS
+      d.dati.execution?.revision !== v.execution?.revision || d.dati.assignment_execution_state !== v.assignment_execution_state || d.dati.modified !== v.modified || altriOrari(v, d.dati) || alle - d.alle > RILETTURA_DETTAGLIO_MS
     );
   }
 

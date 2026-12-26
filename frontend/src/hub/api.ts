@@ -23,6 +23,13 @@ export type NoteVisita = S["NotNote"];
 export type TestoNota = S["NotTesto"];
 export type TipoNota = S["NotModifica"]["kind"];
 
+export type Orari = S["RetOrari"];
+export type AnteprimaOrari = S["RetAnteprima"];
+export type MotivoRettifica = S["RetRettifica"]["reason_code"];
+export type MotivoRiapertura = S["RiaRiapertura"]["reason_code"];
+export type Passaggio = S["VisPassaggio"];
+export type Canale = S["ConVerifica"]["channel"];
+
 const SEDE = "/api/v1/tenants/{tenant_id}/sites/{site_id}" as const;
 /** Dove si lavora: arriva dal contesto della sede attiva. */
 export interface Luogo { client: Client; tenantId: string; siteId: string }
@@ -63,6 +70,13 @@ export const leggiNote = (l: Luogo, id: string, s?: AbortSignal) => prova<NoteVi
 export const salvaNota = (l: Luogo, id: string, corpo: S["NotModifica"]) => prova<NoteVisita>(() => l.client.PATCH(`${SEDE}/visits/{visit_id}/notes`, { params: { path: { ...path(l), visit_id: id } }, body: corpo }));
 /** Nasce un'occorrenza in attesa nella stessa richiesta: niente si prenota da solo (DEC-156). */
 export const chiediRecupero = (l: Luogo, id: string) => prova<S["RecEsito"]>(() => l.client.POST(`${SEDE}/visits/{visit_id}/recovery`, { params: { path: { ...path(l), visit_id: id } } }));
+
+/** Correzione degli orari veri e riapertura (DEC-157, DEC-158). L'anteprima non scrive niente. */
+export const anteprimaOrari = (l: Luogo, id: string, corpo: Orari) => prova<AnteprimaOrari>(() => l.client.POST(`${SEDE}/visits/{visit_id}/actual-time-corrections/preview`, { params: { path: { ...path(l), visit_id: id } }, body: corpo }));
+export const correggiOrari = (l: Luogo, id: string, corpo: S["RetRettifica"]) => prova<S["RetEsito"]>(() => l.client.POST(`${SEDE}/visits/{visit_id}/actual-time-corrections`, { params: { path: { ...path(l), visit_id: id } }, body: corpo }));
+export const riapriVisita = (l: Luogo, id: string, corpo: S["RiaRiapertura"]) => prova<S["RetEsito"]>(() => l.client.POST(`${SEDE}/visits/{visit_id}/reopen`, { params: { path: { ...path(l), visit_id: id } }, body: corpo }));
+/** L'ufficio dichiara di avere parlato con chi non ha piu la visita (CON-02, DEC-159). */
+export const verificaAvviso = (l: Luogo, passaggio: string, canale: Canale) => prova<S["ConPassaggio"]>(() => l.client.POST(`${SEDE}/planning/assignment-notices/{notice_id}/verify-communication`, { params: { path: { ...path(l), notice_id: passaggio } }, body: { channel: canale } }));
 
 export interface FiltriStorico { da: string; a: string; evento?: string | undefined; operatore?: string | undefined; veicolo?: string | undefined; paziente?: string | undefined; autore?: string | undefined }
 export const leggiStoricoSede = (l: Luogo, f: FiltriStorico, cursore?: string, s?: AbortSignal) =>

@@ -17,7 +17,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); session
 const clic = (n: string | RegExp) => fireEvent.click(screen.getByRole("button", { name: n }));
 function monta(opz: OpzioniConflitti = {}) {
   const s = creaServitoreConflitti(opz);
-  const prop = { suNegato: vi.fn(), suAperti: vi.fn(), suApriRichiesta: vi.fn() };
+  const prop = { suNegato: vi.fn(), suAperti: vi.fn(), suApriRichiesta: vi.fn(), suApriVisita: vi.fn() };
   const contesto: ContestoSede = { tenantId: TENANT, accountId: "22222222-2222-4222-8222-222222222222", sede: sedeA, leggiBozza: () => "", scriviBozza: () => undefined, sessioneScaduta: vi.fn(), sedeNonValida: vi.fn() };
   render(<ProviderSede value={contesto}><Conflitti client={creaClient("http://api.prova", s.fetchFinto)} {...prop} /></ProviderSede>);
   return { ...s, ...prop, contesto };
@@ -210,10 +210,12 @@ test("registrazioni dal telefono: perché sono da controllare, conferma esplicit
   const zona = within(titolo.closest("section") as HTMLElement);
   expect(zona.getByText(/intanto la visita era stata cambiata/)).toBeTruthy();
   expect(zona.getByText(/Altro motivo. Nota: cancello chiuso/)).toBeTruthy();
+  fireEvent.click(zona.getAllByRole("button", { name: /^Apri la visita: Arrivo/ })[0]!);
+  expect(s.suApriVisita).toHaveBeenCalledWith(registrazione(1).visit_id);
   fireEvent.click(zona.getByRole("button", { name: /^È andata così: Arrivo/ }));
   expect(s.chiamate.filter((c) => c.metodo === "POST")).toEqual([]); // prima si conferma
   fireEvent.click(zona.getByRole("button", { name: "Conferma" }));
-  await screen.findByText("Fatto: registrazione segnata come valida. La visita non è cambiata.");
+  await screen.findByText("Fatto: registrazione segnata come valida. La visita non è cambiata: se serve, aprila e correggi gli orari.");
   await screen.findByRole("heading", { name: "Registrazioni dal telefono da controllare (1)" });
   expect(s.chiamate.filter((c) => c.metodo === "POST").map((c) => c.percorso)).toEqual([`/api/v1/tenants/${TENANT}/sites/${sedeA.id}/sync-conflicts/${registrazione(1).id}/review`]);
   // il server ha ricevuto proprio la scelta fatta: non si può correggere

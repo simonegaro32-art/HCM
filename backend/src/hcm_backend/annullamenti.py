@@ -44,6 +44,7 @@ from hcm_backend import (
     identita,
     modifiche,
     occupazioni,
+    passaggi,
     percorso,
     permessi,
     previsioni,
@@ -119,10 +120,10 @@ _FATTIBILITA_BLOCCO = text(
     "SELECT visit_id FROM visit_feasibility_current WHERE tenant_id = :t AND visit_id = ANY(:ids) ORDER BY visit_id FOR UPDATE"
 ).bindparams(bindparam("ids", type_=_IDS))
 _USCITE = text(
-    "SELECT v.id, min(b.planned_departure), max(b.planned_return), array_agg(DISTINCT b.id) FROM visit v "
+    "SELECT v.id, min(b.planned_departure), max(b.planned_return), array_agg(DISTINCT b.id), v.current_schedule_revision_id FROM visit v "
     "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
     "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
-    "WHERE v.tenant_id = :t AND v.site_id = :s AND v.id = ANY(:ids) GROUP BY v.id"
+    "WHERE v.tenant_id = :t AND v.site_id = :s AND v.id = ANY(:ids) GROUP BY v.id, v.current_schedule_revision_id"
 ).bindparams(bindparam("ids", type_=_IDS))
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
 _ANNULLA = text(
@@ -152,6 +153,7 @@ class Uscita:
     partenza: datetime
     rientro: datetime
     blocchi: tuple[uuid.UUID, ...]
+    revisione: uuid.UUID
 
 
 async def fuso_di(conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID) -> str:
@@ -165,7 +167,7 @@ async def uscite(
     if not visite:
         return {}
     righe = await conn.execute(_USCITE, {"t": t, "s": s, "ids": list(visite)})
-    return {r[0]: Uscita(r[1], r[2], tuple(r[3])) for r in righe}
+    return {r[0]: Uscita(r[1], r[2], tuple(r[3]), r[4]) for r in righe}
 
 
 def giorni_di(uscite_: Iterable[Uscita], fuso: str) -> set[date]:
@@ -294,6 +296,9 @@ async def applica(
             _OUTBOX,
             {"t": t, "agg": v, "payload": json.dumps({"motivo": motivo}), "ambito": f"site:{s}"},
         )
+    # chi aveva ricevuto una visita annullata lo deve sapere, ma non c'e niente da tenere fermo
+    correnti = {v: u.revisione for v, u in (await uscite(conn, t, s, visite)).items()}
+    await passaggi.squadra_cambiata(conn, t, s, correnti, adesso, by, annullate=True)
     if altre:  # confermate come prima: si aggiorna solo la fattibilita del loro giro nuovo
         await rivalutazione.applica(conn, t, s, sorted(altre, key=str), "conferma", None, by)
         if any(g.partenza <= adesso for g in lasciati):
@@ -309,6 +314,9 @@ async def stato_richiesta(
     return stato
 
 
+type Corpo[T] = Callable[[AsyncConnection, identita.Attore, datetime], Awaitable[T]]
+
+
 async def in_transazione[T](
     servizio: conferma.ServizioConferma,
     sede: sedi.SedeAttiva,
@@ -317,7 +325,7 @@ async def in_transazione[T](
     permesso: str,
     bersaglio: uuid.UUID,
     verifica: Verifica,
-    corpo: Callable[[AsyncConnection, identita.Attore, datetime], Awaitable[T]],
+    corpo: Corpo[T],
 ) -> T:
     """Una scrittura della sede: attore riletto, permesso, corpo e audit nella stessa transazione, ripetuta su stallo.
     Ogni errore del database diventa un 409 o un 503 con codice, mai un 500."""

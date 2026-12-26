@@ -817,7 +817,7 @@ test("visite e ricerca solo da tastiera: il titolo della visita riceve il focus,
 
 test("giro in corso solo da tastiera: note separate e recupero in giornata; nulla parte prima del salvataggio", async ({ page }) => {
   const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: {
-    visite: [visita({ agreed_start: new Date().toISOString(), execution_state: "non_eseguita", execution: { arrived_at: null, started_at: null, ended_at: null, closed_at: new Date().toISOString(), reason_code: "paziente_assente" } })],
+    visite: [visita({ agreed_start: new Date().toISOString(), execution_state: "non_eseguita", execution: { arrived_at: null, started_at: null, ended_at: null, closed_at: new Date().toISOString(), reason_code: "paziente_assente", revision: 1, corrected: false, reopened_at: null } })],
     dettaglio: { changeable: false, recoverable: true },
   } });
   await api.pronto;
@@ -840,6 +840,72 @@ test("giro in corso solo da tastiera: note separate e recupero in giornata; null
   await expect(page.getByRole("button", { name: "Annulla la visita" })).toHaveCount(0);
   await premi("Recupera in giornata");
   await expect.poll(() => scritture().map((c) => `${c.metodo} ${c.percorso.split("/").at(-1)}`)).toEqual(["PATCH notes", "POST recovery"]);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("rettifiche solo da tastiera: orari corretti dopo l'anteprima, nulla parte prima della conferma", async ({ page }) => {
+  const id = visita().id;
+  const orari = { arrived_at: "2026-12-21T08:00:10Z", started_at: "2026-12-21T08:02:00Z", ended_at: "2026-12-21T08:32:00Z" };
+  const json = (corpo: unknown) => () => new Response(JSON.stringify(corpo), { status: 200, headers: { "Content-Type": "application/json" } });
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: {
+    visite: [visita({ agreed_start: new Date().toISOString(), execution_state: "completata", execution: { ...orari, closed_at: orari.ended_at, reason_code: null, revision: 3, corrected: false, reopened_at: null } })],
+    dettaglio: { changeable: false },
+    forza: {
+      [`POST /visits/${id}/actual-time-corrections/preview`]: [json({ before: { times: orari, duration_s: 1800, start_delay_min: 2 }, after: { times: orari, duration_s: 2580, start_delay_min: 2 }, overlaps: [] })],
+      [`POST /visits/${id}/actual-time-corrections`]: [json({ visit_id: id, execution_state: "completata", execution_revision: 4 })],
+    },
+  } });
+  await api.pronto;
+  await page.goto("/");
+  const premi = async (nome: string) => { await page.getByRole("button", { name: nome, exact: true }).focus(); await page.keyboard.press("Enter"); };
+  const scritture = () => api.chiamate.filter((c) => c.metodo === "POST" && /preview$|corrections$/.test(c.percorso)).map((c) => c.percorso.split("/").at(-1));
+  await premi("Visite");
+  const apri = page.getByRole("table").getByRole("button").first();
+  await expect(apri).toBeVisible();
+  await apri.focus();
+  await page.keyboard.press("Enter");
+  await premi("Correggi gli orari veri");
+  await expect(page.getByRole("heading", { name: "Correggere gli orari veri" })).toBeFocused();
+  await page.getByLabel("Fine", { exact: true }).fill("2026-12-21T09:45");
+  await page.getByLabel("Motivo", { exact: true }).selectOption({ label: "Orario registrato sbagliato" });
+  await premi("Vedi che cosa cambia");
+  await expect(page.getByRole("heading", { name: "Che cosa cambia" })).toBeFocused();
+  expect(scritture()).toEqual(["preview"]);
+  await premi("Conferma la correzione");
+  await expect(page.getByText(/^Fatto: orari corretti/)).toBeVisible();
+  expect(scritture()).toEqual(["preview", "actual-time-corrections"]);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("chi va avvisato solo da tastiera: si dice come gli si e parlato, niente parte prima della conferma", async ({ page }) => {
+  const TS = "2026-12-21T08:00:10Z";
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: {
+    visite: [visita({ agreed_start: new Date().toISOString(), assignment_execution_state: "in_attesa_comunicazione" })],
+    dettaglio: {
+      handovers: [{ id: "h-1", operator_id: "o", operator_name: "Gialli Bruno", cause: "riassegnata", blocking: true, state: "aperto", created_at: TS, informed_at: null, channel: null, verified_at: null, verified_by_name: null }],
+      deliveries: [{ operator_id: "p", operator_name: "Neri Anna", state: "aggiornamento_non_consegnato", received_at: TS, opened: false }],
+    },
+    forza: { "POST /planning/assignment-notices/h-1/verify-communication": [() => new Response(JSON.stringify({ assignment_execution_state: "eseguibile" }), { status: 200, headers: { "Content-Type": "application/json" } })] },
+  } });
+  await api.pronto;
+  await page.goto("/");
+  const premi = async (nome: string) => { await page.getByRole("button", { name: nome, exact: true }).focus(); await page.keyboard.press("Enter"); };
+  const conferme = () => api.chiamate.filter((c) => c.metodo === "POST" && c.percorso.endsWith("/verify-communication")).length;
+  await premi("Visite");
+  const apri = page.getByRole("table").getByRole("button").first();
+  await expect(apri).toBeVisible();
+  await expect(page.getByRole("table")).toContainText("Squadra ferma");
+  await apri.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("region", { name: "Da avvisare" })).toContainText("la squadra nuova non può cominciare");
+  await premi("Ho avvisato Gialli Bruno");
+  await expect(page.getByLabel("Come")).toBeFocused();
+  expect(conferme()).toBe(0);
+  await premi("Conferma: è avvisato");
+  await expect(page.getByText("Fatto: Gialli Bruno risulta avvisato. La squadra nuova può cominciare.")).toBeVisible();
+  expect(conferme()).toBe(1);
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });

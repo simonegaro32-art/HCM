@@ -47,6 +47,7 @@ from hcm_backend import (
     modifiche,
     motore,
     occupazioni,
+    passaggi,
     percorso,
     permessi,
     pianificazione,
@@ -1145,6 +1146,7 @@ class ServizioScenari:
             await self._chiudi_finite(conn, t, s, finite)
             tutte = {n.visita for n in scritte.values()} | dei_giri | vicine
             await rivalutazione.applica(conn, t, s, sorted(tutte - finite, key=str), "conferma", rev, by)
+            await passaggi.squadra_cambiata(conn, t, s, basi, adesso, by)
             await self._urgente(conn, attore, s, [occ[c[2]] for c in cambi if c[9] is None])
             evento = account.evento_audit(
                 attore,

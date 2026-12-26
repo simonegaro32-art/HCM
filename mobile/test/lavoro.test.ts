@@ -47,6 +47,9 @@ class Server {
   perdiRisposta = 0;
   handshakeRichiesto = false;
   aperture: string[] = [];
+  /** `known_as_of` di ogni lettura dell'agenda che il telefono conserva. */
+  noti: (string | null)[] = [];
+  letture = 0;
   log: string[] = [];
   /** Se c'è, la prossima lettura dell'agenda aspetta: la risposta però è quella di quando è partita. */
   trattieni: Promise<void> | null = null;
@@ -58,9 +61,11 @@ class Server {
     const json = (stato: number, corpo: unknown = {}) => new Response(stato === 204 ? null : JSON.stringify(corpo), { status: stato });
     if (url.pathname === "/api/v1/me/agenda") {
       this.log.push("agenda");
+      expect(url.searchParams.get("keep")).toBe("true");
+      this.noti.push(url.searchParams.get("known_as_of"));
       if (this.statoAgenda !== 200) return json(this.statoAgenda);
       const items = [...this.visite.values()].map((v) => ({ ...v, address: "Via Prova 1", city: v.address.city }));
-      const corpo: Agenda = { items, truncated: false, as_of: iso(T0) };
+      const corpo: Agenda = { items, truncated: false, as_of: iso(T0).replace("000Z", `${String(++this.letture).padStart(3, "0")}Z`) };
       const r = json(200, corpo);
       const attesa = this.trattieni;
       this.trattieni = null;
@@ -630,6 +635,83 @@ describe("visita modificata (CA-APP-009-01)", () => {
     server.visite.set("v-a", visita("v-a", { revision: "r3", modified: true }));
     await l.giro();
     expect(proietta(l.istantanea(), l.istantanea().visite.get("v-a")!).modified).toBe(true);
+  });
+});
+
+describe("che cosa è arrivato al telefono (CA-COM-001-01, DEC-160)", () => {
+  const dette = () => server.noti.map((x) => (x === null ? null : Number(x.slice(20, 23))));
+  it("alla lettura dopo dice l'ultima agenda salvata, uguale a com'è arrivata; dopo un riavvio ricomincia", async () => {
+    const l = nuovo();
+    await l.giro();
+    await l.giro();
+    await l.giro();
+    expect(dette()).toEqual([null, 1, 2]);
+    await nuovo().giro();
+    expect(dette()).toEqual([null, 1, 2, null]);
+  });
+  it("non dice arrivato ciò che non ha salvato: archivio che non scrive, scheda non letta, risposta persa", async () => {
+    const l = nuovo();
+    const salva = copie.salva.bind(copie);
+    copie.salva = async () => Promise.reject(new Error("disco pieno"));
+    await l.giro();
+    copie.salva = salva;
+    server.visite.set("v-c", visita("v-c"));
+    server.statoVisita = 500;
+    await l.giro();
+    server.statoVisita = 200;
+    await l.giro();
+    server.rete = false;
+    await l.giro();
+    server.rete = true;
+    await l.giro();
+    expect(dette()).toEqual([null, null, null, 3]);
+  });
+});
+
+describe("visita passata da un'altra squadra (CON-02, CA-COM-002-01, DEC-159)", () => {
+  it("finché la sede non ha avvisato chi l'aveva non si comincia, nemmeno senza rete; poi sì", async () => {
+    server.visite.set("v-a", visita("v-a", { assignment_execution_state: "in_attesa_comunicazione" }));
+    const l = nuovo();
+    await l.giro();
+    server.rete = false;
+    await expect(l.registra("v-a", { azione: "arrivo" })).rejects.toBeInstanceOf(NonPossibile);
+    await expect(l.registra("v-a", { azione: "non_eseguita", motivo: "paziente_assente" })).rejects.toBeInstanceOf(NonPossibile);
+    server.rete = true;
+    server.visite.set("v-a", visita("v-a", { assignment_execution_state: "eseguibile" })); // cambia solo questo
+    await l.giro();
+    await l.registra("v-a", { azione: "arrivo" });
+    expect(stato(l, "v-a")).toBe("arrivata");
+  });
+});
+
+describe("riaperta o corretta dalla sede (CA-HUB-021-01, CA-HUB-022-01)", () => {
+  const vera = (x: Partial<NonNullable<Visita["execution"]>> = {}) => ({ arrived_at: iso(T0), started_at: iso(T0), ended_at: iso(T0 + 60_000), closed_at: iso(T0 + 60_000), reason_code: null, revision: 3, corrected: false, reopened_at: null, ...x });
+  it("una correzione degli orari si vede anche se lo stato resta lo stesso", async () => {
+    server.visite.set("v-a", visita("v-a", { execution_state: "completata", execution: vera() }));
+    const l = nuovo();
+    await l.giro();
+    server.visite.set("v-a", visita("v-a", { execution_state: "completata", execution: vera({ ended_at: iso(T0 + 120_000), revision: 4, corrected: true }) }));
+    await l.giro();
+    expect(l.istantanea().visite.get("v-a")!.dati.execution?.ended_at).toBe(iso(T0 + 120_000));
+  });
+  it("una fine salvata prima della riapertura non la richiude; una nuova sì", async () => {
+    const aperta = vera({ ended_at: null, closed_at: null });
+    server.visite.set("v-a", visita("v-a", { execution_state: "in_corso", execution: aperta }));
+    const l = nuovo();
+    await l.giro();
+    server.rete = false;
+    await l.registra("v-a", { azione: "fine" });
+    expect(stato(l, "v-a")).toBe("completata");
+    // la sede l'aveva già chiusa da un altro telefono e poi riaperta
+    server.rete = true;
+    server.statoInvio = 503;
+    p.avanza(60_000);
+    server.visite.set("v-a", visita("v-a", { execution_state: "in_corso", execution: { ...aperta, revision: 5, reopened_at: iso(p.stato.sistema) } }));
+    await l.giro();
+    expect(stato(l, "v-a")).toBe("in_corso");
+    p.avanza(60_000);
+    await l.registra("v-a", { azione: "fine" });
+    expect(stato(l, "v-a")).toBe("completata");
   });
 });
 

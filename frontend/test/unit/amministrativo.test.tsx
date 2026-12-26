@@ -104,7 +104,7 @@ test("pagina iniziale: avvisi in cima, riepilogo coerente, apre la visita e port
 });
 
 test("pagina iniziale: un aggiornamento fallito lo dice e tiene l'ora dei dati; 403 toglie i dati", async () => {
-  monta({ forza: { "GET /dashboard": [() => json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 7, not_feasible: 0, to_check: 0, completed: 0, in_progress: 0, ready: 7, not_done: [], not_done_total: 0 }, to_schedule: null, operators: null, vehicles: null, phone_records_to_check: 0 }), () => { throw new TypeError("rete"); }, () => problema(403, "permesso_negato")] } });
+  monta({ forza: { "GET /dashboard": [() => json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 7, not_feasible: 0, to_check: 0, completed: 0, in_progress: 0, ready: 7, not_done: [], not_done_total: 0 }, to_schedule: null, operators: null, vehicles: null, phone_records_to_check: 0, to_inform: [] }), () => { throw new TypeError("rete"); }, () => problema(403, "permesso_negato")] } });
   await screen.findByRole("region", { name: "Riepilogo di oggi" });
   const aggiorna = () => screen.getByRole("button", { name: "Aggiorna adesso" });
   await waitFor(() => expect((aggiorna() as HTMLButtonElement).disabled).toBe(false));
@@ -117,8 +117,8 @@ test("pagina iniziale: un aggiornamento fallito lo dice e tiene l'ora dei dati; 
 });
 
 test("eseguite sul posto: il quadro avvisa di quelle non eseguite, il dettaglio dice chi, quando e perché e ferma le modifiche", async () => {
-  const chiusa = visita({ id: V2, execution_state: "non_eseguita", feasibility_state: "non_fattibile", open_conflicts: 1, execution: { arrived_at: "2026-12-21T08:05:00Z", started_at: null, ended_at: null, closed_at: "2026-12-21T08:20:00Z", reason_code: "paziente_assente" } });
-  const passo = (event_type: "arrivo" | "non_eseguita", occurred_at: string) => ({ id: `e-${event_type}`, event_type, occurred_at, received_at: event_type === "arrivo" ? "2026-12-21T09:10:00Z" : occurred_at, operator_id: OPA, operator_name: "Neri Anna", reason_code: event_type === "arrivo" ? null : ("paziente_assente" as const), note: event_type === "arrivo" ? null : "Nessuno risponde" });
+  const chiusa = visita({ id: V2, execution_state: "non_eseguita", feasibility_state: "non_fattibile", open_conflicts: 1, execution: { arrived_at: "2026-12-21T08:05:00Z", started_at: null, ended_at: null, closed_at: "2026-12-21T08:20:00Z", reason_code: "paziente_assente", revision: 1, corrected: false, reopened_at: null } });
+  const passo = (event_type: "arrivo" | "non_eseguita", occurred_at: string) => ({ id: `e-${event_type}`, event_type, occurred_at, received_at: event_type === "arrivo" ? "2026-12-21T09:10:00Z" : occurred_at, operator_id: OPA, operator_name: "Neri Anna", reason_code: event_type === "arrivo" ? null : ("paziente_assente" as const), note: event_type === "arrivo" ? null : "Nessuno risponde", invalidated: false });
   const s = monta({
     visite: [chiusa], esecuzione: [passo("arrivo", "2026-12-21T08:05:00Z"), passo("non_eseguita", "2026-12-21T08:20:00Z")],
     quadro: { day: "2026-12-21", phone_records_to_check: 2, visits: { total: 3, not_feasible: 0, to_check: 0, completed: 1, in_progress: 1, ready: 0, not_done_total: 1, not_done: [{ visit_id: V2, agreed_start: "2026-12-21T08:00:00Z", service_name: "Medicazione", execution_state: "non_eseguita", reason_code: "paziente_assente", closed_at: "2026-12-21T08:20:00Z" }] } },
@@ -143,6 +143,14 @@ test("eseguite sul posto: il quadro avvisa di quelle non eseguite, il dettaglio 
   expect(screen.queryByText(/c'è un problema aperto/)).toBeNull();
   expect(screen.getAllByText("Visita conclusa").length).toBeGreaterThan(0);
   expect(s.vai).not.toHaveBeenCalled();
+});
+
+test("quadro: chi va avvisato, con il blocco della squadra nuova; da li si apre la visita", async () => {
+  monta({ visite: [visita({ id: V2 })], quadro: { to_inform: [{ notice_id: "h1", visit_id: V2, agreed_start: "2026-12-21T08:00:00Z", operator_name: "Gialli Bruno", cause: "riassegnata", blocking: true }] } });
+  const zona = await screen.findByRole("region", { name: "Operatori da avvisare" });
+  expect(zona.textContent).toContain("Gialli Bruno: visita del 21/12/2026, 09:00, affidata ad altri. La squadra nuova non può cominciare (!).");
+  fireEvent.click(within(zona).getByRole("button", { name: /^Apri la visita/ }));
+  expect(await screen.findByRole("heading", { name: /Visita del/ })).toBeTruthy();
 });
 
 test("personalizzare: nasconde, sposta e salva; un'altra finestra viene segnalata; si ripristina", async () => {

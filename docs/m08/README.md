@@ -9,7 +9,7 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | Milestone | M08 — Esecuzione e logistica (HCM-15 §M08, r.191-199; tabella r.517-564) |
 | Prerequisiti | G-M06 e G-M07 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-26 |
-| Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152; ondata 3 = DEC-153…156 |
+| Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152; ondata 3 = DEC-153…156; ondata 4 = DEC-157…160 |
 | Gate | G-M08: report nell'ondata 7 |
 | Revisione baseline | 1.1 |
 
@@ -25,9 +25,9 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | 1 | W-OPS-005 Visita non eseguita | IMPLEMENTED; recupero in giornata dall'ondata 3 | come sopra |
 | 1 | W-OPS-006 Contatto non riuscito | IMPLEMENTED | come sopra |
 | 1 | W-HUB-023 Visita interrotta | IMPLEMENTED con la rete, e senza rete dall'ondata 2 | come sopra |
-| 1 | W-SCH-003 Orario effettivo | IMPLEMENTED (registrazione); rettifica nell'ondata 4 | come sopra, CA parziale |
+| 1 | W-SCH-003 Orario effettivo | IMPLEMENTED; correzione dall'ondata 4 | come sopra |
 | 1 | W-OPS-013 Navigazione esterna | IMPLEMENTED | come sopra |
-| 2 | W-OPS-007 Lavoro senza rete esteso (record dell'ondata: [W-OPS-007.md](pacchetti/W-OPS-007.md)) | IMPLEMENTED; correzione degli orari nell'ondata 4 | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 2 | W-OPS-007 Lavoro senza rete esteso (record dell'ondata: [W-OPS-007.md](pacchetti/W-OPS-007.md)) | IMPLEMENTED; correzione degli orari dall'ondata 4 | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 2 | W-ARC-009 Invio e conflitti | IMPLEMENTED con la deroga di DEC-148 | come sopra |
 | 2 | W-APP-010 Indicazione di sincronizzazione | IMPLEMENTED | come sopra |
 | 2 | W-APP-005 Checklist giornaliera unificata | IMPLEMENTED | come sopra |
@@ -39,4 +39,10 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | 3 | W-SCH-001, W-SCH-002 Orario concordato e previsto | IMPLEMENTED | come sopra |
 | 3 | W-HUB-020 Modifiche durante la visita | IMPLEMENTED | come sopra |
 | 3 | W-HUB-019 Note separate | IMPLEMENTED | come sopra |
-| 4-7 | Gli altri pacchetti (DoR §2) | NOT_STARTED | NOT_RUN |
+| 4 | W-HUB-021 Correzione degli orari veri (record dell'ondata: [W-HUB-021.md](pacchetti/W-HUB-021.md)) | IMPLEMENTED; indicatori ricalcolati in M10 | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 4 | W-HUB-022 Riapertura | IMPLEMENTED | come sopra |
+| 4 | W-SCH-003 Orario effettivo, correzione | IMPLEMENTED | come sopra |
+| 4 | W-OPS-008 Visita cambiata con l'operatore senza rete | IMPLEMENTED; avviso nell'ondata 5 | come sopra |
+| 4 | W-COM-001 Versione arrivata ai telefoni | IMPLEMENTED | come sopra |
+| 4 | W-COM-002 Verifica delle consegne | IMPLEMENTED | come sopra |
+| 5-7 | Gli altri pacchetti (DoR §2) | NOT_STARTED | NOT_RUN |

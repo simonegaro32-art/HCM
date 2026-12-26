@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { EVENTO, testoRespinta } from "../agenda/agenda-pura";
+import { EVENTO, ferma, testoRespinta, type VoceAgenda } from "../agenda/agenda-pura";
 import { ora } from "../agenda/date-pura";
 import { useAdesso } from "../agenda/usoAgenda";
 import { azioneDi, codiceDi, comando, type Istantanea, type Segni } from "../lavoro/lavoro-pura";
@@ -44,9 +44,9 @@ export function BarraLavoro({ apri }: { apri: () => void }) {
   );
 }
 
-/** I segni di una visita: modificata dalla sede, in attesa di invio, registrazione non accettata. Sempre a parole. */
-export function Segno({ v }: { v: Segni & { modified: boolean } }) {
-  const testi = [v.modified && "Modificata dalla sede", v.inAttesa > 0 && "In attesa di invio", v.daControllare.length > 0 && "Registrazione non accettata"].filter((x): x is string => x !== false);
+/** I segni di una visita: da non cominciare, modificata dalla sede, in attesa di invio, registrazione non accettata. Sempre a parole. */
+export function Segno({ v }: { v: Segni & Pick<VoceAgenda, "modified" | "execution_state" | "assignment_execution_state"> }) {
+  const testi = [ferma(v) !== null && "Non cominciare: chiama la sede", v.modified && "Modificata dalla sede", v.inAttesa > 0 && "In attesa di invio", v.daControllare.length > 0 && "Registrazione non accettata"].filter((x): x is string => x !== false);
   if (testi.length === 0) return null;
   return (
     <View style={stili.segni}>

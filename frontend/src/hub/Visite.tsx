@@ -13,7 +13,7 @@ import { nomeGiorno, oggiSede } from "../veicoli/calendario";
 import { elencoViste, leggiVisite, type Visita, type VisiteLette, type Vista } from "./api";
 import { useHub, type Vai } from "./contesto";
 import DettaglioVisita from "./DettaglioVisita";
-import { chiusa, COLONNE, SENZA_PAZIENTE, statoVisita, testoFattibilita } from "./testi";
+import { avvisoTelefoni, chiusa, COLONNE, SENZA_PAZIENTE, statoVisita, testoFattibilita } from "./testi";
 import Viste from "./Viste";
 import { conData, conLayout, daVista, giorniDi, intervalloDi, nomeOperatori, ordina, partenza, passa, sposta, TUTTE, type Colonna, type Impostazioni } from "./vista";
 
@@ -114,7 +114,7 @@ export default function Visite({ client, vai, iniziale, suInvio }: { client: Cli
     if (c === "operatori") return nomeOperatori(v);
     if (c === "veicolo") return v.vehicle?.code ?? "Non visibile";
     if (c === "priorita") return v.priority === "urgente" ? "Urgente (!)" : testoPriorita(v.priority);
-    if (c === "stato") return statoVisita(v);
+    if (c === "stato") return `${statoVisita(v)}${avvisoTelefoni(v) ? `. ${avvisoTelefoni(v)}` : ""}`;
     return testoFattibilita(v);
   };
   const nomeVisita = (v: Visita) => `Apri la visita del ${dataIt(oggiSede(Date.parse(v.agreed_start), fuso))} alle ${oraSede(v.agreed_start, fuso)}${prevista(v)}, ${v.patient_name ?? SENZA_PAZIENTE}`;
@@ -190,7 +190,7 @@ export default function Visite({ client, vai, iniziale, suInvio }: { client: Cli
                 {c.visite.length === 0 ? <p className="aiuto">Nessuna visita</p> : (
                   <ol>{c.visite.map((v) => (
                     <li key={v.id}>
-                      <button type="button" className={problema(v) ? "visita visita-problema" : v.confirmation_state === "annullata" ? "visita visita-annullata" : "visita"} aria-pressed={aperta?.id === v.id} aria-label={`${nomeVisita(v)}, ${daDire(v)}`} disabled={inInvio} onClick={() => apri(v.id)}>
+                      <button type="button" className={problema(v) ? "visita visita-problema" : v.confirmation_state === "annullata" ? "visita visita-annullata" : "visita"} aria-pressed={aperta?.id === v.id} aria-label={`${nomeVisita(v)}, ${daDire(v)}${avvisoTelefoni(v) ? `, ${avvisoTelefoni(v)}` : ""}`} disabled={inInvio} onClick={() => apri(v.id)}>
                         <strong>{oraSede(v.agreed_start, fuso)}–{oraSede(new Date(Date.parse(v.agreed_start) + v.duration_s * 1000).toISOString(), fuso)}</strong>
                         {prevista(v) && <span>Prevista alle {ritardoPrevisto(v, fuso)!.ora}</span>}
                         <span>{v.patient_name ?? SENZA_PAZIENTE}</span>
@@ -198,6 +198,7 @@ export default function Visite({ client, vai, iniziale, suInvio }: { client: Cli
                         <span>{nomeOperatori(v)}{imp.layout === "settimana" && v.vehicle ? `, ${v.vehicle.code}` : ""}</span>
                         {problema(v) && <span>{testoFattibilita(v)}</span>}
                         {statoVisita(v) !== "Confermata" && <span>{statoVisita(v)}</span>}
+                        {avvisoTelefoni(v) && <span>{avvisoTelefoni(v)}</span>}
                         {v.priority === "urgente" && <span>Urgente (!)</span>}
                       </button>
                     </li>

@@ -57,6 +57,7 @@ from hcm_backend import (
     contesto,
     giri,
     occupazioni,
+    passaggi,
     percorso,
     permessi,
     pianificazione,
@@ -1137,6 +1138,7 @@ class ServizioModifiche:
             await conferma.registra_cambi_mezzo(conn, t, s, visita, dopo.veicolo, cambi_mezzo, by)
             # fattibilita della nuova revisione e chiusura dei conflitti che la modifica ha risolto
             await rivalutazione.applica(conn, t, s, sorted({visita, *altre}, key=str), "conferma", rev, by)
+            await passaggi.squadra_cambiata(conn, t, s, {visita: base}, adesso, by)
             if any(g.partenza <= adesso for g, _ in lasciato):
                 await previsioni.aggiorna_e_accoda(conn, t, s, [visita, *altre], adesso, by)
             evento = account.evento_audit(

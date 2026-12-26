@@ -288,6 +288,16 @@
             "title": "Agreed Start",
             "type": "string"
           },
+          "assignment_execution_state": {
+            "enum": [
+              "non_applicabile",
+              "eseguibile",
+              "in_attesa_comunicazione",
+              "non_fattibile"
+            ],
+            "title": "Assignment Execution State",
+            "type": "string"
+          },
           "city": {
             "title": "City",
             "type": "string"
@@ -429,6 +439,7 @@
           "vehicle",
           "execution_state",
           "execution",
+          "assignment_execution_state",
           "revision",
           "modified",
           "version"
@@ -2272,6 +2283,68 @@
         "title": "ConEsito",
         "type": "object"
       },
+      "ConPassaggio": {
+        "description": "`assignment_execution_state`: la squadra di adesso puo cominciare? `previous` e `current`: chi aveva la visita e chi l'ha.",
+        "properties": {
+          "agreed_start": {
+            "format": "date-time",
+            "title": "Agreed Start",
+            "type": "string"
+          },
+          "assignment_execution_state": {
+            "enum": [
+              "non_applicabile",
+              "eseguibile",
+              "in_attesa_comunicazione",
+              "non_fattibile"
+            ],
+            "title": "Assignment Execution State",
+            "type": "string"
+          },
+          "current": {
+            "items": {
+              "$ref": "#/components/schemas/VisOperatore"
+            },
+            "title": "Current",
+            "type": "array"
+          },
+          "feasibility_state": {
+            "enum": [
+              "fattibile",
+              "non_fattibile",
+              "da_verificare"
+            ],
+            "title": "Feasibility State",
+            "type": "string"
+          },
+          "handover": {
+            "$ref": "#/components/schemas/VisPassaggio"
+          },
+          "previous": {
+            "items": {
+              "$ref": "#/components/schemas/VisOperatore"
+            },
+            "title": "Previous",
+            "type": "array"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "agreed_start",
+          "handover",
+          "previous",
+          "current",
+          "assignment_execution_state",
+          "feasibility_state"
+        ],
+        "title": "ConPassaggio",
+        "type": "object"
+      },
       "ConRichiesta": {
         "additionalProperties": false,
         "properties": {
@@ -2285,6 +2358,26 @@
           "service_date"
         ],
         "title": "ConRichiesta",
+        "type": "object"
+      },
+      "ConVerifica": {
+        "additionalProperties": false,
+        "description": "`channel`: come si e parlato con l'operatore. Inviarlo dichiara che sa di non dover piu fare la visita.",
+        "properties": {
+          "channel": {
+            "enum": [
+              "telefono",
+              "di_persona",
+              "altro"
+            ],
+            "title": "Channel",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel"
+        ],
+        "title": "ConVerifica",
         "type": "object"
       },
       "ConfEsito": {
@@ -3082,6 +3175,52 @@
         "title": "CruAvviso",
         "type": "object"
       },
+      "CruDaAvvisare": {
+        "description": "Un operatore che ha ancora davanti una visita non piu sua. `blocking`: finche non e avvisato nessuno la puo cominciare.",
+        "properties": {
+          "agreed_start": {
+            "format": "date-time",
+            "title": "Agreed Start",
+            "type": "string"
+          },
+          "blocking": {
+            "title": "Blocking",
+            "type": "boolean"
+          },
+          "cause": {
+            "enum": [
+              "riassegnata",
+              "annullata"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "notice_id": {
+            "format": "uuid",
+            "title": "Notice Id",
+            "type": "string"
+          },
+          "operator_name": {
+            "title": "Operator Name",
+            "type": "string"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "notice_id",
+          "visit_id",
+          "agreed_start",
+          "operator_name",
+          "cause",
+          "blocking"
+        ],
+        "title": "CruDaAvvisare",
+        "type": "object"
+      },
       "CruDisposizione": {
         "additionalProperties": false,
         "description": "Tutti i riquadri, ciascuno una volta, nell'ordine scelto. Gli avvisi della sede non sono un riquadro.",
@@ -3357,6 +3496,13 @@
             "title": "Phone Records To Check",
             "type": "integer"
           },
+          "to_inform": {
+            "items": {
+              "$ref": "#/components/schemas/CruDaAvvisare"
+            },
+            "title": "To Inform",
+            "type": "array"
+          },
           "to_schedule": {
             "anyOf": [
               {
@@ -3391,6 +3537,7 @@
           "alerts_total",
           "alerts",
           "phone_records_to_check",
+          "to_inform",
           "visits",
           "to_schedule",
           "operators",
@@ -11086,6 +11233,211 @@
         "title": "ReimpostazionePassword",
         "type": "object"
       },
+      "RetAnteprima": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/RetMisure"
+          },
+          "before": {
+            "$ref": "#/components/schemas/RetMisure"
+          },
+          "overlaps": {
+            "items": {
+              "$ref": "#/components/schemas/RetSovrapposta"
+            },
+            "title": "Overlaps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "overlaps"
+        ],
+        "title": "RetAnteprima",
+        "type": "object"
+      },
+      "RetEsito": {
+        "properties": {
+          "execution_revision": {
+            "title": "Execution Revision",
+            "type": "integer"
+          },
+          "execution_state": {
+            "enum": [
+              "completata",
+              "in_corso"
+            ],
+            "title": "Execution State",
+            "type": "string"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "execution_state",
+          "execution_revision"
+        ],
+        "title": "RetEsito",
+        "type": "object"
+      },
+      "RetMisure": {
+        "description": "`start_delay_min`: minuti dall'orario concordato all'inizio vero; negativi se e cominciata prima.",
+        "properties": {
+          "duration_s": {
+            "title": "Duration S",
+            "type": "integer"
+          },
+          "start_delay_min": {
+            "title": "Start Delay Min",
+            "type": "integer"
+          },
+          "times": {
+            "$ref": "#/components/schemas/VisOrari"
+          }
+        },
+        "required": [
+          "times",
+          "duration_s",
+          "start_delay_min"
+        ],
+        "title": "RetMisure",
+        "type": "object"
+      },
+      "RetOrari": {
+        "additionalProperties": false,
+        "description": "`observed_revision`: `execution.revision` che si aveva davanti.",
+        "properties": {
+          "arrived_at": {
+            "format": "date-time",
+            "title": "Arrived At",
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "observed_revision": {
+            "minimum": 1.0,
+            "title": "Observed Revision",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "arrived_at",
+          "started_at",
+          "ended_at",
+          "observed_revision"
+        ],
+        "title": "RetOrari",
+        "type": "object"
+      },
+      "RetRettifica": {
+        "additionalProperties": false,
+        "description": "`note` obbligatoria con il motivo `altro`.",
+        "properties": {
+          "arrived_at": {
+            "format": "date-time",
+            "title": "Arrived At",
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "title": "Ended At",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "observed_revision": {
+            "minimum": 1.0,
+            "title": "Observed Revision",
+            "type": "integer"
+          },
+          "reason_code": {
+            "enum": [
+              "orario_sbagliato",
+              "registrata_tardi",
+              "segnalata_da_operatore",
+              "altro"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "arrived_at",
+          "started_at",
+          "ended_at",
+          "observed_revision",
+          "reason_code"
+        ],
+        "title": "RetRettifica",
+        "type": "object"
+      },
+      "RetSovrapposta": {
+        "description": "Un'altra visita di qualcuno della squadra, negli stessi minuti. `ended_at` nullo: ancora aperta.",
+        "properties": {
+          "arrived_at": {
+            "format": "date-time",
+            "title": "Arrived At",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "service_name",
+          "arrived_at",
+          "ended_at"
+        ],
+        "title": "RetSovrapposta",
+        "type": "object"
+      },
       "RevisionePrestazione": {
         "properties": {
           "actor_account_id": {
@@ -11197,6 +11549,44 @@
           "revoked"
         ],
         "title": "Revocate",
+        "type": "object"
+      },
+      "RiaRiapertura": {
+        "additionalProperties": false,
+        "description": "`note` obbligatoria con il motivo `altro`.",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "observed_revision": {
+            "minimum": 1.0,
+            "title": "Observed Revision",
+            "type": "integer"
+          },
+          "reason_code": {
+            "enum": [
+              "chiusa_per_errore",
+              "visita_non_finita",
+              "altro"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "observed_revision",
+          "reason_code"
+        ],
+        "title": "RiaRiapertura",
         "type": "object"
       },
       "RicEsito": {
@@ -14728,7 +15118,8 @@
               "non_assegnata",
               "ora_non_valida",
               "titolo_non_valido",
-              "telefono_revocato"
+              "telefono_revocato",
+              "assegnazione_non_eseguibile"
             ],
             "title": "Code",
             "type": "string"
@@ -15959,6 +16350,54 @@
         "title": "VisBlocco",
         "type": "object"
       },
+      "VisConsegna": {
+        "description": "Un operatore assegnato: il suo telefono ha confermato la visita com'e adesso? `opened`: ne ha aperto il dettaglio.",
+        "properties": {
+          "opened": {
+            "title": "Opened",
+            "type": "boolean"
+          },
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "operator_name": {
+            "title": "Operator Name",
+            "type": "string"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "state": {
+            "enum": [
+              "consegnata",
+              "non_consegnata",
+              "aggiornamento_non_consegnato"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operator_id",
+          "operator_name",
+          "state",
+          "received_at",
+          "opened"
+        ],
+        "title": "VisConsegna",
+        "type": "object"
+      },
       "VisDettaglio": {
         "description": "`changeable`: si puo ancora annullare o modificare, perche non e cominciata (DEC-154). `recoverable`: non eseguita oggi e\nsenza un recupero vivo. `recovers_visit_id`: la visita non eseguita che questa recupera.",
         "properties": {
@@ -15986,7 +16425,12 @@
             "type": "integer"
           },
           "assignment_execution_state": {
-            "const": "non_applicabile",
+            "enum": [
+              "non_applicabile",
+              "eseguibile",
+              "in_attesa_comunicazione",
+              "non_fattibile"
+            ],
             "title": "Assignment Execution State",
             "type": "string"
           },
@@ -16034,8 +16478,20 @@
               }
             ]
           },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/VisConsegna"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
           "delivery_state": {
-            "const": "non_applicabile",
+            "enum": [
+              "non_applicabile",
+              "consegnata",
+              "non_consegnata",
+              "aggiornamento_non_consegnato"
+            ],
             "title": "Delivery State",
             "type": "string"
           },
@@ -16052,6 +16508,13 @@
                 "type": "null"
               }
             ]
+          },
+          "execution_changes": {
+            "items": {
+              "$ref": "#/components/schemas/VisModificaOrari"
+            },
+            "title": "Execution Changes",
+            "type": "array"
           },
           "execution_events": {
             "items": {
@@ -16093,6 +16556,13 @@
             ],
             "title": "Feasibility State",
             "type": "string"
+          },
+          "handovers": {
+            "items": {
+              "$ref": "#/components/schemas/VisPassaggio"
+            },
+            "title": "Handovers",
+            "type": "array"
           },
           "id": {
             "format": "uuid",
@@ -16253,7 +16723,10 @@
           "assignments",
           "revisions",
           "address",
-          "execution_events"
+          "execution_events",
+          "execution_changes",
+          "deliveries",
+          "handovers"
         ],
         "title": "VisDettaglio",
         "type": "object"
@@ -16320,6 +16793,11 @@
             ],
             "title": "Closed At"
           },
+          "corrected": {
+            "description": "Orari corretti dall'ufficio",
+            "title": "Corrected",
+            "type": "boolean"
+          },
           "ended_at": {
             "anyOf": [
               {
@@ -16355,6 +16833,24 @@
             ],
             "title": "Reason Code"
           },
+          "reopened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quando l'ufficio l'ha riaperta: ne ha tolto la fine",
+            "title": "Reopened At"
+          },
+          "revision": {
+            "description": "Cresce a ogni rettifica o riapertura",
+            "title": "Revision",
+            "type": "integer"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -16369,6 +16865,9 @@
           }
         },
         "required": [
+          "revision",
+          "corrected",
+          "reopened_at",
           "arrived_at",
           "started_at",
           "ended_at",
@@ -16379,7 +16878,7 @@
         "type": "object"
       },
       "VisEventoEsecuzione": {
-        "description": "`received_at` dopo `occurred_at`: registrata senza rete e arrivata quando il telefono si e ricollegato.",
+        "description": "`received_at` dopo `occurred_at`: registrata senza rete e arrivata quando il telefono si e ricollegato. `invalidated`: una\nfine che non vale piu, perche l'ufficio ha riaperto la visita.",
         "properties": {
           "event_type": {
             "enum": [
@@ -16396,6 +16895,10 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "invalidated": {
+            "title": "Invalidated",
+            "type": "boolean"
           },
           "note": {
             "anyOf": [
@@ -16459,7 +16962,8 @@
           "operator_id",
           "operator_name",
           "reason_code",
-          "note"
+          "note",
+          "invalidated"
         ],
         "title": "VisEventoEsecuzione",
         "type": "object"
@@ -16649,7 +17153,12 @@
             "type": "integer"
           },
           "assignment_execution_state": {
-            "const": "non_applicabile",
+            "enum": [
+              "non_applicabile",
+              "eseguibile",
+              "in_attesa_comunicazione",
+              "non_fattibile"
+            ],
             "title": "Assignment Execution State",
             "type": "string"
           },
@@ -16672,7 +17181,12 @@
             ]
           },
           "delivery_state": {
-            "const": "non_applicabile",
+            "enum": [
+              "non_applicabile",
+              "consegnata",
+              "non_consegnata",
+              "aggiornamento_non_consegnato"
+            ],
             "title": "Delivery State",
             "type": "string"
           },
@@ -16858,6 +17372,60 @@
         "title": "VisMiaDettaglio",
         "type": "object"
       },
+      "VisModificaOrari": {
+        "description": "Una rettifica o una riapertura dell'ufficio, con gli orari di prima e di dopo. La fine manca dopo una riapertura.",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/VisOrari"
+          },
+          "before": {
+            "$ref": "#/components/schemas/VisOrari"
+          },
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "changed_by_name": {
+            "title": "Changed By Name",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "rettifica",
+              "riapertura"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "changed_at",
+          "changed_by_name",
+          "reason_code",
+          "note",
+          "before",
+          "after"
+        ],
+        "title": "VisModificaOrari",
+        "type": "object"
+      },
       "VisOperatore": {
         "properties": {
           "id": {
@@ -16875,6 +17443,151 @@
           "name"
         ],
         "title": "VisOperatore",
+        "type": "object"
+      },
+      "VisOrari": {
+        "properties": {
+          "arrived_at": {
+            "format": "date-time",
+            "title": "Arrived At",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "arrived_at",
+          "started_at",
+          "ended_at"
+        ],
+        "title": "VisOrari",
+        "type": "object"
+      },
+      "VisPassaggio": {
+        "description": "Un operatore che aveva ricevuto la visita e non l'ha piu. `blocking`: finche `state` e `aperto` nessuno la puo cominciare.\n`informed_at`: quando il suo telefono ha confermato; dopo `created_at` di piu di 5 minuti si mostra, ma non sblocca.",
+        "properties": {
+          "blocking": {
+            "title": "Blocking",
+            "type": "boolean"
+          },
+          "cause": {
+            "enum": [
+              "riassegnata",
+              "annullata"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "telefono",
+                  "di_persona",
+                  "altro"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "informed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Informed At"
+          },
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "operator_name": {
+            "title": "Operator Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "aperto",
+              "consegnato",
+              "comunicato",
+              "superato"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "verified_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified By Name"
+          }
+        },
+        "required": [
+          "id",
+          "operator_id",
+          "operator_name",
+          "cause",
+          "blocking",
+          "state",
+          "created_at",
+          "informed_at",
+          "channel",
+          "verified_at",
+          "verified_by_name"
+        ],
+        "title": "VisPassaggio",
         "type": "object"
       },
       "VisRecupero": {
@@ -16977,7 +17690,12 @@
             "type": "string"
           },
           "assignment_execution_state": {
-            "const": "non_applicabile",
+            "enum": [
+              "non_applicabile",
+              "eseguibile",
+              "in_attesa_comunicazione",
+              "non_fattibile"
+            ],
             "title": "Assignment Execution State",
             "type": "string"
           },
@@ -17000,7 +17718,12 @@
             ]
           },
           "delivery_state": {
-            "const": "non_applicabile",
+            "enum": [
+              "non_applicabile",
+              "consegnata",
+              "non_consegnata",
+              "aggiornamento_non_consegnato"
+            ],
             "title": "Delivery State",
             "type": "string"
           },
@@ -18967,7 +19690,7 @@
     },
     "/api/v1/me/agenda": {
       "get": {
-        "description": "Le visite confermate assegnate all'Operatore, giorni locali compresi: al piu 42 giorni per volta,\nda 31 giorni fa a 90 giorni avanti. Una visita confermata compare subito.",
+        "description": "Le visite confermate assegnate all'Operatore, giorni locali compresi: al piu 42 giorni per volta,\nda 31 giorni fa a 90 giorni avanti. Una visita confermata compare subito. Con `keep`\nl'ufficio sa che cosa e arrivato al telefono: lo conferma `known_as_of` nella richiesta dopo.",
         "operationId": "me_agenda",
         "parameters": [
           {
@@ -18988,6 +19711,37 @@
               "format": "date",
               "title": "To",
               "type": "string"
+            }
+          },
+          {
+            "description": "Il telefono conserva questa risposta",
+            "in": "query",
+            "name": "keep",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Il telefono conserva questa risposta",
+              "title": "Keep",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "`as_of` dell'ultima agenda che il telefono ha conservato",
+            "in": "query",
+            "name": "known_as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`as_of` dell'ultima agenda che il telefono ha conservato",
+              "title": "Known As Of"
             }
           },
           {
@@ -36104,6 +36858,276 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/assignment-notices/{notice_id}": {
+      "get": {
+        "description": "Una visita passata ad altri o annullata: chi l'aveva, chi l'ha, e se chi l'aveva e stato\navvisato (PER-028).",
+        "operationId": "passaggio_dettaglio",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Notice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConPassaggio"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Passaggio Dettaglio",
+        "tags": [
+          "pianificazione"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/assignment-notices/{notice_id}/verify-communication": {
+      "post": {
+        "description": "Dichiara di avere avvisato chi aveva la visita prima (PER-024), poi la rivaluta: solo se e ancora\nfattibile la squadra nuova puo cominciarla. Con una sua registrazione da controllare: 409\n`registrazione_da_controllare`.",
+        "operationId": "passaggio_verifica",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Notice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConVerifica"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConPassaggio"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Passaggio Verifica",
+        "tags": [
+          "pianificazione"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/checks": {
       "get": {
         "description": "Gli ultimi controlli della sede, programmati e chiesti a mano.",
@@ -45765,6 +46789,286 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/actual-time-corrections": {
+      "post": {
+        "description": "Corregge gli orari veri di una visita completata, con un motivo (PER-027). Quelli di prima\nrestano nello storico. Se intanto sono cambiati: 409 `esecuzione_cambiata`.",
+        "operationId": "visite_orari_rettifica",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "visit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Visit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetRettifica"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Visite Orari Rettifica",
+        "tags": [
+          "visite"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/actual-time-corrections/preview": {
+      "post": {
+        "description": "Che cosa cambierebbe correggendo gli orari veri di una visita completata: durata, ritardo e\naltre visite della squadra che si sovrappongono (PER-027). Non scrive niente.",
+        "operationId": "visite_orari_anteprima",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "visit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Visit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetOrari"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetAnteprima"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Visite Orari Anteprima",
+        "tags": [
+          "visite"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/cancel": {
       "post": {
         "description": "Annulla UNA visita confermata non ancora cominciata, col motivo (`If-Match` = versione della\nvisita). Definitivo: libera le risorse e chiude i conflitti; non propone ne sposta altro.",
@@ -46633,6 +47937,146 @@
           }
         },
         "summary": "Visite Recupero",
+        "tags": [
+          "visite"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/reopen": {
+      "post": {
+        "description": "Riporta in corso una visita completata per errore (PER-027): arrivo e inizio restano, la fine di\nprima resta solo nello storico. La squadra non deve essere gia passata a un'altra visita.",
+        "operationId": "visite_riapri",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "visit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Visit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiaRiapertura"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Visite Riapri",
         "tags": [
           "visite"
         ]

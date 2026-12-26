@@ -32,9 +32,9 @@ const PAGINE: { id: Pagina; nome: string }[] = [
   { id: "bozze", nome: "Bozze" }, { id: "eventi", nome: "Eventi" }, { id: "parametri", nome: "Parametri" },
 ];
 
-export default function Lavoro({ client, paginaIniziale, vai }: { client: Client; paginaIniziale?: "parametri" | undefined; /** Destinazioni fuori da quest'area. */ vai(m: Exclude<Meta, { t: "visita" }>): void }) {
-  const [pagina, setPagina] = useState<Pagina>(paginaIniziale ?? "inizio");
-  const [visita, setVisita] = useState<{ id: string; bozza?: string | undefined; n: number } | undefined>();
+export default function Lavoro({ client, paginaIniziale, visitaIniziale, vai }: { client: Client; paginaIniziale?: "parametri" | undefined; /** Visita da aprire subito, arrivando da un'altra area. */ visitaIniziale?: string | undefined; /** Destinazioni fuori da quest'area. */ vai(m: Exclude<Meta, { t: "visita" }>): void }) {
+  const [pagina, setPagina] = useState<Pagina>(visitaIniziale ? "visite" : (paginaIniziale ?? "inizio"));
+  const [visita, setVisita] = useState<{ id: string; bozza?: string | undefined; n: number } | undefined>(visitaIniziale ? { id: visitaIniziale, n: 1 } : undefined);
   const [inInvio, setInInvio] = useState(false); // una conferma e in viaggio: cambiando pagina se ne perderebbe l'esito
   const apri = (p: Pagina) => { setVisita(undefined); setPagina(p); };
   const naviga: Vai = (m) => {

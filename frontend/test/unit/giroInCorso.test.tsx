@@ -23,7 +23,7 @@ function monta(over: Partial<Visita> = {}, opz: OpzioniHub = {}) {
   return { hub, vai };
 }
 const ritardo = (over: Partial<S["VisRitardo"]> = {}): S["VisRitardo"] => ({ expected_start: "2026-12-21T08:20:00Z", expected_end: "2026-12-21T08:50:00Z", state: "orario_mancato", return_to_site_possible: false, ...over });
-const passo = (event_type: "arrivo" | "inizio", occurred_at: string): S["VisEventoEsecuzione"] => ({ id: `e-${event_type}`, event_type, occurred_at, received_at: occurred_at, operator_id: "o", operator_name: "Anna Neri", reason_code: null, note: null });
+const passo = (event_type: "arrivo" | "inizio", occurred_at: string): S["VisEventoEsecuzione"] => ({ id: `e-${event_type}`, event_type, occurred_at, received_at: occurred_at, operator_id: "o", operator_name: "Anna Neri", reason_code: null, note: null, invalidated: false });
 const nota = (body: string | null, revision: number, editable = true): S["NotTesto"] => ({ body, revision, editable, history: revision ? [{ revision, body, author_name: "Carla Verdi", created_at: "2026-12-14T09:00:00Z" }] : [] });
 
 describe("orari previsti", () => {
@@ -63,7 +63,7 @@ describe("che cosa si puo fare", () => {
     expect(screen.getByRole("button", { name: "Segnala un ritardo" })).toBeTruthy();
   });
   test("cominciata: solo la fine prevista, e l'inizio non si manda", async () => {
-    const { hub } = monta({ execution_state: "in_corso", execution: { arrived_at: "2026-12-21T08:00:00Z", started_at: "2026-12-21T08:02:00Z", ended_at: null, closed_at: null, reason_code: null } }, { esecuzione: [passo("arrivo", "2026-12-21T08:00:00Z"), passo("inizio", "2026-12-21T08:02:00Z")], forza: { [`POST /visits/${VIS}/delays`]: [() => json(200, { visits: [] })] } });
+    const { hub } = monta({ execution_state: "in_corso", execution: { arrived_at: "2026-12-21T08:00:00Z", started_at: "2026-12-21T08:02:00Z", ended_at: null, closed_at: null, reason_code: null, revision: 1, corrected: false, reopened_at: null } }, { esecuzione: [passo("arrivo", "2026-12-21T08:00:00Z"), passo("inizio", "2026-12-21T08:02:00Z")], forza: { [`POST /visits/${VIS}/delays`]: [() => json(200, { visits: [] })] } });
     fireEvent.click(await screen.findByRole("button", { name: "Cambia la fine prevista" }));
     expect(screen.queryByLabelText("Inizio previsto")).toBeNull();
     const fine = screen.getByLabelText<HTMLInputElement>("Fine prevista");
@@ -79,7 +79,7 @@ describe("che cosa si puo fare", () => {
 });
 
 describe("recupero in giornata", () => {
-  const saltata: Partial<Visita> = { execution_state: "non_eseguita", execution: { arrived_at: null, started_at: null, ended_at: null, closed_at: "2026-12-21T08:10:00Z", reason_code: "paziente_assente" } };
+  const saltata: Partial<Visita> = { execution_state: "non_eseguita", execution: { arrived_at: null, started_at: null, ended_at: null, closed_at: "2026-12-21T08:10:00Z", reason_code: "paziente_assente", revision: 1, corrected: false, reopened_at: null } };
   test("si chiede con un pulsante e si va a cercare l'orario nella richiesta", async () => {
     const { hub, vai } = monta(saltata, { dettaglio: { recoverable: true, changeable: false } });
     fireEvent.click(await screen.findByRole("button", { name: "Recupera in giornata" }));
