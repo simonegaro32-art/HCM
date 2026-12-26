@@ -2,7 +2,7 @@
 // condivisi. Le date di una vista salvata sono relative a oggi (o fisse), sempre nel fuso della sede.
 import { lunedi, oggiSede, piuGiorni } from "../veicoli/calendario";
 import type { CorpoVista, Vista, Visita } from "./api";
-import { COLONNE, SENZA_PAZIENTE, STATO_VISITA, testoFattibilita } from "./testi";
+import { COLONNE, SENZA_PAZIENTE, statoVisita, testoFattibilita } from "./testi";
 
 export type Filtri = CorpoVista["filters"];
 export type Colonna = CorpoVista["columns"][number];
@@ -87,7 +87,7 @@ export const passa = (v: Visita, i: Impostazioni): boolean =>
 
 const chiave: Record<Colonna, (v: Visita) => string | number> = {
   inizio: (v) => Date.parse(v.agreed_start), durata: (v) => v.duration_s, paziente: (v) => v.patient_name ?? SENZA_PAZIENTE, prestazione: (v) => v.service_name, operatori: nomeOperatori,
-  veicolo: (v) => v.vehicle?.code ?? "", priorita: (v) => (v.priority === "urgente" ? 0 : 1), stato: (v) => STATO_VISITA[v.confirmation_state], fattibilita: testoFattibilita,
+  veicolo: (v) => v.vehicle?.code ?? "", priorita: (v) => (v.priority === "urgente" ? 0 : 1), stato: statoVisita, fattibilita: testoFattibilita,
 };
 export function ordina(righe: Visita[], o: Impostazioni["ordine"]): Visita[] {
   const f = chiave[o.column];

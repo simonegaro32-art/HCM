@@ -516,6 +516,7 @@ QUERY = {
     "eventi_recupero": "?ambito=tenant&dopo=0",
     "storico_operativo_elenco": _PERIODO,
     "sicurezza_audit_elenco": _PERIODO,
+    "me_agenda": "?from=2030-06-03&to=2030-06-03",
 }
 
 

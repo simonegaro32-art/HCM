@@ -86,7 +86,12 @@ def _semplice(x: Any) -> Any:
     if isinstance(x, Tempi):
         return "matrice_finta"
     if dataclasses.is_dataclass(x) and not isinstance(x, type):
-        return {f.name: _semplice(getattr(x, f.name)) for f in dataclasses.fields(x)}
+        # `Fermata.esecuzione` e nata in M08: finche e vuota non cambia il caso, e le misure di M07 restano confrontabili
+        return {
+            f.name: _semplice(getattr(x, f.name))
+            for f in dataclasses.fields(x)
+            if not (isinstance(x, giri.Fermata) and f.name == "esecuzione" and x.esecuzione is None)
+        }
     if isinstance(x, (set, frozenset)):
         return sorted((_semplice(y) for y in x), key=str)
     if isinstance(x, (list, tuple)):

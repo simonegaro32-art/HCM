@@ -13,12 +13,15 @@ import { nomeGiorno, oggiSede } from "../veicoli/calendario";
 import { elencoViste, leggiVisite, type Visita, type VisiteLette, type Vista } from "./api";
 import { useHub, type Vai } from "./contesto";
 import DettaglioVisita from "./DettaglioVisita";
-import { COLONNE, SENZA_PAZIENTE, STATO_VISITA, testoFattibilita } from "./testi";
+import { chiusa, COLONNE, SENZA_PAZIENTE, statoVisita, testoFattibilita } from "./testi";
 import Viste from "./Viste";
 import { conData, conLayout, daVista, giorniDi, intervalloDi, nomeOperatori, ordina, partenza, passa, sposta, TUTTE, type Colonna, type Impostazioni } from "./vista";
 
 const NUMERICHE: ReadonlySet<Colonna> = new Set(["durata"]);
-const problema = (v: Visita) => v.confirmation_state === "confermata" && (v.open_conflicts > 0 || v.feasibility_state !== "fattibile");
+const problema = (v: Visita) => v.confirmation_state === "confermata" && !chiusa(v) && (v.open_conflicts > 0 || v.feasibility_state !== "fattibile");
+
+/** Per chi ascolta: prima cio che e gia successo, altrimenti se si puo fare. */
+const daDire = (v: Visita) => (statoVisita(v) === "Confermata" ? testoFattibilita(v) : problema(v) ? `${statoVisita(v).toLowerCase()}, ${testoFattibilita(v)}` : statoVisita(v).toLowerCase());
 
 export default function Visite({ client, vai, iniziale, suInvio }: { client: Client; vai: Vai; /** Visita da aprire subito, con l'eventuale bozza. */ iniziale?: { id: string; bozza?: string | undefined } | undefined; /** Una conferma e in viaggio: non si cambia pagina. */ suInvio?(attivo: boolean): void }) {
   const ctx = useHub(client);
@@ -111,7 +114,7 @@ export default function Visite({ client, vai, iniziale, suInvio }: { client: Cli
     if (c === "operatori") return nomeOperatori(v);
     if (c === "veicolo") return v.vehicle?.code ?? "Non visibile";
     if (c === "priorita") return v.priority === "urgente" ? "Urgente (!)" : testoPriorita(v.priority);
-    if (c === "stato") return STATO_VISITA[v.confirmation_state];
+    if (c === "stato") return statoVisita(v);
     return testoFattibilita(v);
   };
   const nomeVisita = (v: Visita) => `Apri la visita del ${dataIt(oggiSede(Date.parse(v.agreed_start), fuso))} alle ${oraSede(v.agreed_start, fuso)}${prevista(v)}, ${v.patient_name ?? SENZA_PAZIENTE}`;
@@ -187,13 +190,14 @@ export default function Visite({ client, vai, iniziale, suInvio }: { client: Cli
                 {c.visite.length === 0 ? <p className="aiuto">Nessuna visita</p> : (
                   <ol>{c.visite.map((v) => (
                     <li key={v.id}>
-                      <button type="button" className={problema(v) ? "visita visita-problema" : v.confirmation_state === "annullata" ? "visita visita-annullata" : "visita"} aria-pressed={aperta?.id === v.id} aria-label={`${nomeVisita(v)}, ${v.confirmation_state === "annullata" ? "annullata" : testoFattibilita(v)}`} disabled={inInvio} onClick={() => apri(v.id)}>
+                      <button type="button" className={problema(v) ? "visita visita-problema" : v.confirmation_state === "annullata" ? "visita visita-annullata" : "visita"} aria-pressed={aperta?.id === v.id} aria-label={`${nomeVisita(v)}, ${daDire(v)}`} disabled={inInvio} onClick={() => apri(v.id)}>
                         <strong>{oraSede(v.agreed_start, fuso)}–{oraSede(new Date(Date.parse(v.agreed_start) + v.duration_s * 1000).toISOString(), fuso)}</strong>
                         {prevista(v) && <span>Prevista alle {ritardoPrevisto(v, fuso)!.ora}</span>}
                         <span>{v.patient_name ?? SENZA_PAZIENTE}</span>
                         <span>{v.service_name}</span>
                         <span>{nomeOperatori(v)}{imp.layout === "settimana" && v.vehicle ? `, ${v.vehicle.code}` : ""}</span>
-                        {v.confirmation_state === "annullata" ? <span>Annullata</span> : problema(v) && <span>{testoFattibilita(v)}</span>}
+                        {problema(v) && <span>{testoFattibilita(v)}</span>}
+                        {statoVisita(v) !== "Confermata" && <span>{statoVisita(v)}</span>}
                         {v.priority === "urgente" && <span>Urgente (!)</span>}
                       </button>
                     </li>

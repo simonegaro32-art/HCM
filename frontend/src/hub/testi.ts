@@ -6,7 +6,7 @@ import { MOTIVI } from "../richieste/modTesti";
 import { dataIt, testoPriorita, testoStato } from "../richieste/testi";
 import { MOTIVI_ANNULLA, MOTIVI_TRASFERISCI } from "../richieste/varTesti";
 import { quandoSede } from "../trasferimenti/ora";
-import type { Riquadro, Visita } from "./api";
+import type { Riquadro, Visita, VisitaDettaglio } from "./api";
 import type { Colonna } from "./vista";
 
 const PER_CODICE: Record<string, string> = {
@@ -33,7 +33,23 @@ export const COLONNE: Record<Colonna, string> = {
   inizio: "Data e ora", durata: "Durata (min)", paziente: "Paziente", prestazione: "Prestazione", operatori: "Operatori", veicolo: "Veicolo", priorita: "Priorità", stato: "Stato", fattibilita: "Fattibilità",
 };
 export const STATO_VISITA: Record<Visita["confirmation_state"], string> = { confermata: "Confermata", annullata: "Annullata" };
-export const testoFattibilita = (v: Pick<Visita, "confirmation_state" | "feasibility_state">) => (v.confirmation_state === "annullata" ? "Non prevista" : FATTIBILITA[v.feasibility_state]);
+/** Che cosa e successo sul posto, detto dagli operatori con l'app (W-OPS-005, W-HUB-023). */
+export const ESECUZIONE: Record<Visita["execution_state"], string> = {
+  non_applicabile: "Non prevista", da_eseguire: "Da eseguire", arrivata: "Squadra arrivata", in_corso: "In corso", completata: "Completata", interrotta: "Interrotta (!)", non_eseguita: "Non eseguita (!)",
+};
+export const AZIONE_ESECUZIONE: Record<VisitaDettaglio["execution_events"][number]["event_type"], string> = {
+  arrivo: "Arrivo", inizio: "Inizio", fine: "Fine", interruzione: "Interruzione", non_eseguita: "Non eseguita",
+};
+export const MOTIVI_ESECUZIONE: Record<NonNullable<VisitaDettaglio["execution_events"][number]["reason_code"]>, string> = {
+  paziente_assente: "Paziente assente", contatto_non_riuscito: "Contatto non riuscito", paziente_rifiuta: "Il paziente ha rifiutato", accesso_impossibile: "Impossibile entrare", attrezzatura_mancante: "Attrezzatura mancante",
+  paziente: "Causa legata al paziente", attrezzatura: "Problema con l'attrezzatura", operatore: "Problema di un operatore", ambiente: "Problema nell'ambiente", altro: "Altro motivo",
+};
+export const chiusa = (v: Pick<Visita, "execution_state">) => v.execution_state === "completata" || v.execution_state === "interrotta" || v.execution_state === "non_eseguita";
+/** Lo stato in una parola: annullata, confermata oppure cio che e gia successo sul posto. */
+export const statoVisita = (v: Pick<Visita, "confirmation_state" | "execution_state">) =>
+  v.confirmation_state === "annullata" || v.execution_state === "da_eseguire" || v.execution_state === "non_applicabile" ? STATO_VISITA[v.confirmation_state] : ESECUZIONE[v.execution_state];
+export const testoFattibilita = (v: Pick<Visita, "confirmation_state" | "feasibility_state" | "execution_state">) =>
+  v.confirmation_state === "annullata" ? "Non prevista" : chiusa(v) ? "Visita conclusa" : FATTIBILITA[v.feasibility_state];
 export const SENZA_PAZIENTE = "Nome non visibile";
 export const SCADENZA = { nei_termini: "Nei termini", a_rischio: "Scadenza vicina (!)", scaduta: "Scaduta (!)" } as const;
 
@@ -48,7 +64,11 @@ export const EVENTI: Record<string, string> = {
   "visita.giro_aggiornato": "Giro aggiornato: stesso orario e stessa squadra, cambiano i tragitti",
   "visita.ritardo_approvato": "Ritardo per un'urgenza, approvato col paziente",
   "visita.orari_effettivi": "Orari effettivi registrati",
+  "visita.arrivo_registrato": "Squadra arrivata dal paziente",
+  "visita.iniziata": "Visita iniziata",
   "visita.completata": "Visita completata",
+  "visita.interrotta": "Visita interrotta",
+  "visita.non_eseguita": "Visita non eseguita",
   rettifica: "Rettifica",
   "richiesta.creata": "Richiesta creata",
   "richiesta.priorita_modificata": "Priorità della richiesta cambiata",
@@ -71,7 +91,7 @@ const OGGETTO: Record<string, string> = { visita: "visita", richiesta: "richiest
 export const testoEvento = (e: { event_type: string; aggregate_type: string }) => EVENTI[e.event_type] ?? `Altro evento su ${OGGETTO[e.aggregate_type] ?? "un elemento"}`;
 
 const MOTIVI_NOTI: Record<string, string> = Object.fromEntries([...MOTIVI, ...MOTIVI_TRASFERISCI, ...MOTIVI_ANNULLA].map((m) => [m.valore, m.testo]));
-export const testoMotivo = (m: string) => MOTIVI_NOTI[m] ?? "Motivo registrato";
+export const testoMotivo = (m: string) => MOTIVI_NOTI[m] ?? (MOTIVI_ESECUZIONE as Record<string, string>)[m] ?? "Motivo registrato";
 
 const CAMPI: Record<string, string> = {
   stato: "Stato", state: "Stato", inizio: "Inizio", durata_s: "Durata", veicolo: "Veicolo", operatore: "Operatore", conducente: "Conducente", domicilio: "Domicilio",
@@ -84,7 +104,7 @@ const ORIGINI: Record<string, string> = {
   assenza_operatore: "un'assenza", ritardo_giro: "un ritardo", scenario: "una riorganizzazione",
 };
 export const testoCampo = (k: string) => CAMPI[k] ?? (/^operatore_\d$/.test(k) ? "Operatore" : "Altro dato");
-const STATI_NOTI: Record<string, string> = { confermata: "confermata", annullata: "annullata", non_valutata: "non ancora controllata", fattibile: "fattibile", non_fattibile: "non fattibile", da_verificare: "da verificare" };
+const STATI_NOTI: Record<string, string> = { confermata: "confermata", annullata: "annullata", non_valutata: "non ancora controllata", fattibile: "fattibile", non_fattibile: "non fattibile", da_verificare: "da verificare", da_eseguire: "da eseguire", arrivata: "squadra arrivata", in_corso: "in corso", completata: "completata", interrotta: "interrotta", non_eseguita: "non eseguita" };
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-/;
 
 /** Un valore dello storico in parole: nomi dagli id, ore nel fuso della sede, durata in minuti. */

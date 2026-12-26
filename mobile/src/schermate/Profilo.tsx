@@ -1,16 +1,17 @@
-import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useNetworkState } from "expo-network";
 import { useCallback, useEffect, useState } from "react";
-import { Button, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text } from "react-native";
 
-import type { Rotte } from "../rotte";
 import { useAzioniSessione, useStatoApp } from "../stato";
 import { MSG_LAVORO_OFFLINE_NON_VALIDO, MSG_REVOCATO, statoOperazione, testoNegato, type StatoOperazione } from "../auth/porta-offline-pura";
 import { testoTitolo } from "../auth/titolo-offline-pura";
 import { AzioneNegata } from "../sync/coda";
 import { trasportoNonDisponibile } from "../sync/trasporto";
+import { colori, spazio, testoBase } from "../tema";
+import { Pulsante } from "./Accesso";
 
-export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
+/** Il telefono e l'account: stato della sessione e del lavoro offline, coda di invio, sblocco e uscita. */
+export function Profilo({ apriCoda }: { apriCoda: () => void }) {
   const stato = useStatoApp();
   const { gestore, biometriaDisponibile } = useAzioniSessione();
   const rete = useNetworkState();
@@ -62,17 +63,17 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
     return () => clearInterval(id);
   }, [aggiorna]);
 
-  if (stato.fase !== "pronta") return null; // Home esiste solo con la sessione pronta (App.tsx)
+  if (stato.fase !== "pronta") return null; // Profilo esiste solo con la sessione pronta (App.tsx)
   const statoTitolo = gestore.titolo.stato;
 
   return (
-    <View style={stili.pagina}>
+    <ScrollView contentContainerStyle={stili.pagina}>
       {!stato.verificata && (
         <>
           <Text style={stili.avviso}>
             Avviso: sessione presente ma non verificata. Il server non è raggiungibile: le operazioni restano salvate sul telefono.
           </Text>
-          <Button title="Riprovare la verifica" onPress={() => void gestore.verifica()} />
+          <Pulsante secondario titolo="Riprovare la verifica" onPress={() => void gestore.verifica()} />
         </>
       )}
       <Text style={stili.testo}>Database locale cifrato (SQLCipher {stato.versioneCifratura})</Text>
@@ -88,20 +89,27 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
       {statoTitolo === "revocato" && daVerificare === 0 && !gestore.dispositivoRevocato && (
         <Text style={stili.avviso}>{MSG_LAVORO_OFFLINE_NON_VALIDO}</Text>
       )}
-      <Button
-        title="Registra evento di prova"
+      {messaggio !== "" && (
+        <Text style={stili.testo} accessibilityLiveRegion="polite">
+          {messaggio}
+        </Text>
+      )}
+      <Pulsante
+        secondario
+        titolo="Registra evento di prova"
         onPress={() => void eseguiAzione(() => stato.coda.accoda("prova", { nota: "evento sintetico di prova" }), "")}
       />
       {operazione === "nessuna" ? (
-        <Button title="Avvia operazione di prova" onPress={() => void eseguiAzione(() => stato.coda.apriOperazione(), "")} />
+        <Pulsante secondario titolo="Avvia operazione di prova" onPress={() => void eseguiAzione(() => stato.coda.apriOperazione(), "")} />
       ) : (
         <>
           <Text style={stili.testo}>{testoOperazione(operazione)}</Text>
-          <Button title="Termina operazione di prova" onPress={() => void eseguiAzione(() => stato.coda.chiudiOperazione(), "")} />
+          <Pulsante secondario titolo="Termina operazione di prova" onPress={() => void eseguiAzione(() => stato.coda.chiudiOperazione(), "")} />
         </>
       )}
-      <Button
-        title="Sincronizza"
+      <Pulsante
+        secondario
+        titolo="Sincronizza"
         onPress={async () => {
           try {
             await gestore.handshake(); // V4: prima di ogni invio serve un handshake riuscito
@@ -120,26 +128,26 @@ export function Home({ navigation }: NativeStackScreenProps<Rotte, "Home">) {
           await aggiorna();
         }}
       />
-      <Button title="Checklist di oggi" onPress={() => navigation.navigate("Checklist")} />
-      <Button title="Vedi la coda" onPress={() => navigation.navigate("Coda")} />
+      <Pulsante secondario titolo="Vedi la coda" onPress={() => apriCoda()} />
       {biometriaDisponibile && (
-        <Button
-          title={stato.biometriaAttiva ? "Disattivare lo sblocco biometrico" : "Attivare lo sblocco biometrico"}
+        <Pulsante
+          secondario
+        titolo={stato.biometriaAttiva ? "Disattivare lo sblocco biometrico" : "Attivare lo sblocco biometrico"}
           onPress={async () => {
             if (stato.biometriaAttiva) await gestore.disattivaBiometria();
             else if (!(await gestore.attivaBiometria())) setMessaggio("Sblocco biometrico non attivato.");
           }}
         />
       )}
-      <Button
-        title="Uscire dall'account"
+      <Pulsante
+        secondario
+        titolo="Uscire dall'account"
         onPress={async () => {
           const esito = await gestore.esci();
           if (!esito.ok) setMessaggio(esito.messaggio);
         }}
       />
-      {messaggio !== "" && <Text style={stili.testo}>{messaggio}</Text>}
-    </View>
+    </ScrollView>
   );
 }
 
@@ -155,8 +163,7 @@ function testoOperazione(s: StatoOperazione): string {
 }
 
 const stili = StyleSheet.create({
-  pagina: { flex: 1, gap: 12, padding: 16 },
-  testo: { fontSize: 16 },
-  avviso: { color: "#7a4b00", fontSize: 16, fontWeight: "700" },
-  errore: { color: "#b00020", fontSize: 16, padding: 16 },
+  pagina: { gap: spazio.s + 4, padding: spazio.m },
+  testo: { color: colori.testo, fontSize: testoBase },
+  avviso: { color: colori.attenzione, fontSize: testoBase, fontWeight: "700" },
 });

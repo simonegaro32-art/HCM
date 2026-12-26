@@ -6,10 +6,10 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import type { Rotte, RotteAccesso } from "./src/rotte";
 import { Accesso, Attesa } from "./src/schermate/Accesso";
 import { BloccoSchermo } from "./src/schermate/BloccoSchermo";
-import { Checklist } from "./src/schermate/Checklist";
 import { Coda } from "./src/schermate/Coda";
-import { Home } from "./src/schermate/Home";
 import { IntestazioneAzienda } from "./src/schermate/IntestazioneAzienda";
+import { Principale } from "./src/schermate/Principale";
+import { Visita } from "./src/schermate/Visita";
 import { Wipe } from "./src/schermate/Wipe";
 import { FornitoreStato, useStatoApp } from "./src/stato";
 
@@ -22,9 +22,9 @@ function Navigazione() {
     <Stack.Navigator>
       {stato.fase === "pronta" ? (
         <>
-          <Stack.Screen name="Home" component={Home} options={{ title: "HCM", headerTitle: () => <IntestazioneAzienda /> }} />
+          <Stack.Screen name="Principale" component={Principale} options={{ title: "HCM", headerTitle: () => <IntestazioneAzienda /> }} />
           <Stack.Screen name="Coda" component={Coda} options={{ title: "Coda di invio", headerRight: () => <IntestazioneAzienda /> }} />
-          <Stack.Screen name="Checklist" component={Checklist} options={{ title: "Checklist", headerRight: () => <IntestazioneAzienda /> }} />
+          <Stack.Screen name="Visita" component={Visita} options={{ title: "Visita" }} />
         </>
       ) : stato.fase === "accesso" ? (
         <Stack.Screen name="Accesso" component={Accesso} options={{ title: "HCM" }} />

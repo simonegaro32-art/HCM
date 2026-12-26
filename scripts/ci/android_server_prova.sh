@@ -71,6 +71,13 @@ INSERT INTO site_checklist_standard (tenant_id, site_id, equipment_type_id, vali
   VALUES ('${TENANT}', '${SEDE}', '${TIPO}', current_date - 1, '${ACCOUNT}');
 COMMIT;
 SQL
+# M08 ondata 1: una visita sintetica di oggi, con il giro già partito, da registrare dall'app.
+{
+  printf "BEGIN;\nSELECT set_config('hcm.prova_azienda', '%s', true), set_config('hcm.prova_sede', '%s', true),\n" "$TENANT" "$SEDE"
+  printf "  set_config('hcm.prova_operatore', '%s', true), set_config('hcm.prova_account', '%s', true);\n" "$OPERATORE" "$ACCOUNT"
+  cat scripts/ci/visita_sintetica.sql
+  echo 'COMMIT;'
+} | dc exec -T db psql -v ON_ERROR_STOP=1 -q -U postgres -d hcm >/dev/null
 
 # Prova dal runner che l'accesso funzioni prima di passare all'emulatore (stesso corpo dell'app, DEC-35).
 stato="$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18000/api/v1/auth/login \

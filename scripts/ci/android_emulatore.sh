@@ -4,7 +4,8 @@
 # (scripts/ci/android_server_prova.sh), registra un'operazione offline (DB cifrato),
 # chiude l'app e la riapre: la sessione resta senza password e l'operazione è ancora in coda.
 # Residuo n.7 di G-M04: nome mostrato e logo dell'azienda nell'intestazione. W-REQ-005 (D18): checklist di oggi
-# con la voce della sede, spunta «Manca» e conferma della segnalazione in sede.
+# con la voce della sede, spunta «Manca» e conferma della segnalazione in sede. M08 ondata 1: l'app si apre
+# sull'agenda; la visita sintetica di oggi si apre e si registrano arrivo, inizio e fine.
 # Uso: HCM_PROVA_AZIENDA=.. HCM_PROVA_UTENTE=.. HCM_PROVA_PASSWORD=.. scripts/ci/android_emulatore.sh <apk>
 set -euo pipefail
 APK="$1"
@@ -87,18 +88,33 @@ prova() {
   ui attendi "Serve il blocco schermo" 60 || return 1
   "$ADB" shell locksettings set-pin "$PIN_EMULATORE" >/dev/null || return 1
   ui tocca "Ho impostato il blocco schermo" || return 1
-  ui attendi "Database locale cifrato (SQLCipher" 60 || return 1
-  ui attendi "Operazioni in attesa di invio: 0" 10 || return 1
+  ui attendi "Prossima visita" 60 || return 1
   ui attendi "Cooperativa di prova CI" 10 || return 1
   ui attendi_id "logo-azienda" 30 || return 1
-  ui tocca "Checklist di oggi" || return 1
+  ui tocca "Sintetico Paziente" || return 1
+  ui attendi "Stato: Da fare" 30 || return 1
+  for passo in "Confermare l'arrivo|Fatto: arrivo registrato" "Iniziare la visita|Fatto: visita iniziata" \
+    "Terminare la visita|Fatto: visita completata"; do
+    ui tocca "${passo%%|*}" || return 1
+    ui attendi "Si registra l'ora di adesso" 10 || return 1
+    ui tocca_esatto "Confermare" || return 1
+    ui attendi "${passo#*|}" 30 || return 1
+  done
+  ui attendi "Stato: Completata" 10 || return 1
+  "$ADB" shell input keyevent 4  # Indietro: torna all'agenda, che si rilegge
+  ui attendi "Cerca e filtra" 30 || return 1  # solo nell'agenda: la scheda si è chiusa
+  ui attendi "Completata" 30 || return 1
+  ui tocca_esatto "Profilo" || return 1
+  ui attendi "Database locale cifrato (SQLCipher" 30 || return 1
+  ui attendi "Operazioni in attesa di invio: 0" 10 || return 1
+  ui tocca_esatto "Checklist" || return 1
   ui attendi "Checklist di oggi · Sede sintetica" 30 || return 1
   ui attendi "Borsa di prova" 10 || return 1
   ui attendi "Da controllare: 1" 10 || return 1
   ui tocca "Manca" || return 1
   ui attendi "Segnalato in sede: manca Borsa di prova" 30 || return 1
   ui attendi "mancanti: 1 (segnalate in sede)" 10 || return 1
-  "$ADB" shell input keyevent 4  # Indietro: torna alla Home
+  ui tocca_esatto "Profilo" || return 1
   ui attendi "Operazioni in attesa di invio: 0" 10 || return 1
   ui tocca "Registra evento di prova" || return 1
   ui attendi "Operazioni in attesa di invio: 1" 10 || return 1
@@ -107,7 +123,9 @@ prova() {
   # Riavvio dell'app: la sessione resta (rinnovo con il refresh, senza password) e la coda è nel DB
   # cifrato e deve sopravvivere.
   avvia || return 1
-  ui attendi "Database locale cifrato (SQLCipher" 60 || return 1
+  ui attendi "Cerca e filtra" 60 || return 1
+  ui tocca_esatto "Profilo" || return 1
+  ui attendi "Database locale cifrato (SQLCipher" 30 || return 1
   ui attendi "Operazioni in attesa di invio: 1" 10 || return 1
   ui tocca "Vedi la coda" || return 1
   ui attendi "prova · in_attesa · tentativi 1" 10 || return 1

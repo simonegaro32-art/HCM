@@ -111,8 +111,9 @@ def allo_stesso_orario(o: slot.Occorrenza, inizio: datetime) -> slot.Occorrenza:
 
 
 def congelata(v: Visita, adesso: datetime) -> bool:
-    """MAT-023: una visita gia cominciata non si sposta. Se si sa in ritardo conta quando comincia davvero (DEC-138)."""
-    return v.fermata.inizio_reale <= adesso
+    """MAT-023: una visita gia cominciata non si sposta. Conta cio che ha registrato la squadra (DEC-145); se si sa in ritardo,
+    quando comincia davvero (DEC-138)."""
+    return v.fermata.cominciata(adesso)
 
 
 # --- Cio che resta di un giro ---------------------------------------------------------------------------------------

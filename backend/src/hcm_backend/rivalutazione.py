@@ -44,7 +44,16 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, caricamento, conflitti, fattibilita_corrente, osservabilita, storico, viaggi
+from hcm_backend import (
+    account,
+    caricamento,
+    conflitti,
+    esecuzione,
+    fattibilita_corrente,
+    osservabilita,
+    storico,
+    viaggi,
+)
 from hcm_backend.fattibilita import ImpegnoOperatore, impatti_import
 from hcm_backend.fattibilita_corrente import Valutazione, visita_del_blocco
 from hcm_backend.orari_reali import FINE_VISITA, RIENTRO_GIRO
@@ -100,7 +109,9 @@ async def evento(sede: uuid.UUID) -> AsyncIterator[None]:
 NON_CONCLUSA = (
     f"{RIENTRO_GIRO} > :ora AND NOT EXISTS (SELECT 1 FROM route_stop f WHERE f.tenant_id = a.tenant_id "
     "AND f.route_block_id = b.id AND f.visit_schedule_revision_id = v.current_schedule_revision_id "
-    f"AND {FINE_VISITA} <= :ora)"
+    f"AND {FINE_VISITA} <= :ora) "
+    # chiusa sul posto prima del previsto: non c'e piu niente da rivalutare
+    f"AND {esecuzione.NON_CHIUSA_SQL}"
 )
 _VISITE = text(
     "SELECT v.id FROM visit v "
@@ -188,8 +199,8 @@ _RISOLVI = text(
     "WHERE tenant_id = :t AND site_id = :s AND id = :i AND state = 'aperto'"
 )
 _ANCORA_CONFERMATE = text(
-    "SELECT id FROM visit WHERE tenant_id = :t AND site_id = :s AND lifecycle_state = 'confermata' "
-    "AND id = ANY(:ids) ORDER BY id"
+    "SELECT v.id FROM visit v WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
+    f"AND v.id = ANY(:ids) AND {esecuzione.NON_CHIUSA_SQL} ORDER BY v.id"
 ).bindparams(bindparam("ids", type_=_IDS))
 _SCADENZE_APERTE = text(
     "SELECT id FROM operational_conflict WHERE tenant_id = :t AND site_id = :s AND state = 'aperto' "
@@ -680,7 +691,8 @@ async def applica(
             r[0]: (r[1], str(r[2]), tuple(r[3]))
             for r in await conn.execute(_FATTIBILITA_BLOCCO, {"t": tenant, "s": sede, "ids": ids})
         }
-        # una visita annullata mentre si aspettava la sua fattibilita non si valuta piu (DEC-106)
+        # una visita annullata mentre si aspettava la sua fattibilita non si valuta piu (DEC-106), e nemmeno
+        # una chiusa sul posto, chiunque lo chieda (DEC-145)
         ids = list(
             (await conn.execute(_ANCORA_CONFERMATE, {"t": tenant, "s": sede, "ids": list(ids)})).scalars()
         )

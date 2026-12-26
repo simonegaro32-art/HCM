@@ -216,8 +216,10 @@ def test_hub_006_con_risorse_visita_completa_con_tutte_le_scritture(amb: Amb, az
     assert d.status_code == 200 and d.headers["ETag"] == '"1"', d.text
     dj = d.json()
     assert (dj["execution_state"], dj["assignment_execution_state"], dj["delivery_state"]) == (
+        "da_eseguire",  # lo stato vero arriva dall'app (DEC-145)
         "non_applicabile",
-    ) * 3
+        "non_applicabile",
+    )
     assert dj["confirmation_state"] == "confermata" and dj["feasibility_state"] == "fattibile"
     assert dj["verification"]["outcome"] == "accettato" and dj["address"]["street"] == VIA
     g = amb.client.get(P(amb, m, "proposals", p["id"]), headers=m.h)
@@ -749,9 +751,7 @@ def test_visite_calendario_finestra_31_giorni_dettaglio_e_agenda_operatore(amb: 
     mio = amb.client.get(f"/api/v1/me/visits/{vid}", headers=h_ass)
     assert mio.status_code == 200, mio.text
     mj = mio.json()
-    assert (
-        mj["address"]["street"] == VIA and len(mj["team"]) == 2 and mj["execution_state"] == "non_applicabile"
-    )
+    assert mj["address"]["street"] == VIA and len(mj["team"]) == 2 and mj["execution_state"] == "da_eseguire"
     assert not (
         {"internal_notes", "notes", "patient_display", "first_name", "last_name", "buffer_s", "margin"}
         & set(mj)

@@ -19,7 +19,7 @@ import Giro from "./Giro";
 import Ritardo from "./Ritardo";
 import Sostituisci from "./Sostituisci";
 import Storia from "./Storia";
-import { SENZA_PAZIENTE, STATO_VISITA, testoFattibilita, testoMotivo } from "./testi";
+import { AZIONE_ESECUZIONE, chiusa, MOTIVI_ESECUZIONE, SENZA_PAZIENTE, statoVisita, testoFattibilita, testoMotivo } from "./testi";
 
 type Pannello = "modifica" | "annulla" | "ritardo" | "sostituisci" | "riorganizza";
 
@@ -92,6 +92,8 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
   const apri = (t: Pannello) => { setFatto(undefined); setPannello((x) => ({ t, n: (x?.n ?? 0) + 1 })); };
   const ctxR: ContestoRichieste = { client, tenantId, siteId, fuso, fallimento, suNegato: () => undefined };
   const viva_ = v?.confirmation_state === "confermata";
+  // cominciata o chiusa sul posto: piano, squadra e orario non cambiano piu
+  const cominciata = v !== null && v.execution_events.length > 0;
   const a = v?.address;
   const ritardo = v && viva_ ? ritardoPrevisto(v, fuso) : undefined;
   return (
@@ -111,8 +113,8 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             <div><dt>Prestazione:</dt> <dd>{v.service_name}</dd></div>
             <div><dt>Orario concordato:</dt> <dd>{oraSede(v.agreed_start, fuso)}–{oraSede(new Date(Date.parse(v.agreed_start) + v.duration_s * 1000).toISOString(), fuso)} ({Math.round(v.duration_s / 60)} min)</dd></div>
             {ritardo && <div><dt>Orario previsto:</dt> <dd>{ritardo.ora}, {ritardo.minuti} dopo il concordato: ritardo per un'urgenza, approvato col paziente</dd></div>}
-            {v.delay && viva_ && <div><dt>Ritardo segnalato:</dt> <dd>comincerà alle {oraSede(v.delay.expected_start, fuso)} e finirà alle {oraSede(v.delay.expected_end, fuso)}. {ESITO_RITARDO[v.delay.state]}</dd></div>}
-            <div><dt>Stato:</dt> <dd>{STATO_VISITA[v.confirmation_state]}</dd></div>
+            {v.delay && viva_ && !chiusa(v) && <div><dt>Ritardo segnalato:</dt> <dd>comincerà alle {oraSede(v.delay.expected_start, fuso)} e finirà alle {oraSede(v.delay.expected_end, fuso)}. {ESITO_RITARDO[v.delay.state]}</dd></div>}
+            <div><dt>Stato:</dt> <dd>{statoVisita(v)}</dd></div>
             <div><dt>Fattibilità:</dt> <dd>{testoFattibilita(v)}</dd></div>
             <div><dt>Priorità:</dt> <dd>{v.priority === "urgente" ? "Urgente (!)" : testoPriorita(v.priority)}</dd></div>
             <div><dt>Operatori:</dt> <dd>{v.operators.map((o) => `${o.name}${v.assignments.some((x) => x.operator_id === o.id && x.member_role === "conducente") ? " (guida)" : ""}`).join(", ")}</dd></div>
@@ -121,14 +123,29 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             {v.cancellation && <div><dt>Annullata il:</dt> <dd>{quandoSede(v.cancellation.cancelled_at, fuso)}. Motivo: {testoMotivo(v.cancellation.reason_code)}</dd></div>}
           </dl>
           <Giro giro={v.route_block} visita={v.id} fuso={fuso} fermo={inInvio} annullata={v.cancellation !== null} suApri={(x) => vai({ t: "visita", id: x })} />
-          {v.address_changed && viva_ && <p className="messaggio attenzione">Attenzione: il domicilio del paziente è cambiato dopo la conferma. Questa visita vale ancora per quello di prima: per aggiornarla usa «Modifica la visita».</p>}
-          {v.open_conflicts > 0 && (
+          {v.address_changed && viva_ && !cominciata && <p className="messaggio attenzione">Attenzione: il domicilio del paziente è cambiato dopo la conferma. Questa visita vale ancora per quello di prima: per aggiornarla usa «Modifica la visita».</p>}
+          {v.open_conflicts > 0 && !chiusa(v) && (
             <div className="messaggio attenzione">
               <p>Attenzione: {v.open_conflicts === 1 ? "c'è un problema aperto" : `ci sono ${v.open_conflicts} problemi aperti`} su questa visita{v.feasibility_reasons.length ? `: ${v.feasibility_reasons.map(testoCausa).join(", ")}` : ""}.</p>
               <button type="button" onClick={() => vai({ t: "conflitti" })}>Vedi i conflitti operativi</button>
             </div>
           )}
-          {viva_ && !pannello && (
+          {v.execution_events.length > 0 && (
+            <div className="scorrevole" role="region" aria-label="Che cosa è successo sul posto" tabIndex={0}>
+              <table>
+                <caption>Che cosa è successo sul posto, registrato dagli operatori con l'app. L'orario concordato resta quello di prima.</caption>
+                <thead><tr><th scope="col">Che cosa</th><th scope="col">Quando</th><th scope="col">Chi l'ha registrato</th><th scope="col">Motivo e nota</th></tr></thead>
+                <tbody>{v.execution_events.map((e) => (
+                  <tr key={e.id}><th scope="row">{AZIONE_ESECUZIONE[e.event_type]}</th><td>{quandoSede(e.occurred_at, fuso)}</td><td>{e.operator_name}</td><td>{e.reason_code ? MOTIVI_ESECUZIONE[e.reason_code] : "Nessuno"}{e.note ? `. ${e.note}` : ""}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          {(v.execution_state === "non_eseguita" || v.execution_state === "interrotta") && (
+            <p className="messaggio attenzione">Attenzione: questa visita {v.execution_state === "interrotta" ? "è stata interrotta" : "non è stata eseguita"}. Niente si riprogramma da solo: senti il paziente e, se serve, crea una nuova richiesta.</p>
+          )}
+          {cominciata && !chiusa(v) && <p>La visita è già cominciata: orario, squadra e veicolo non si possono più cambiare.</p>}
+          {viva_ && !cominciata && !pannello && (
             <div className="azioni sezione">
               <button type="button" onClick={() => apri("modifica")}>Modifica la visita</button>
               <button type="button" onClick={() => apri("ritardo")}>Segnala un ritardo</button>
@@ -136,6 +153,9 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
               {v.feasibility_state !== "fattibile" && <button type="button" onClick={() => apri("riorganizza")}>Riorganizza il giro</button>}
               <button type="button" className="pericolo" onClick={() => apri("annulla")}>Annulla la visita</button>
             </div>
+          )}
+          {viva_ && cominciata && !chiusa(v) && !pannello && (
+            <div className="azioni sezione"><button type="button" onClick={() => apri("ritardo")}>Segnala un ritardo</button></div>
           )}
           {viva_ && pannello?.t === "modifica" && (
             <Modifica key={pannello.n} ctx={ctxR} bersaglio={{ visitId: v.id }} versione={v.version} riprendi={pannello.bozza} etichetta={quandoSede(v.agreed_start, fuso)} nomi={nomi} suInvio={setInInvio}

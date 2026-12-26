@@ -16,7 +16,7 @@ const problema = (stato: number, code: string) => json(stato, { type: "about:bla
 export const visita = (over: Partial<Visita> = {}): Visita => ({
   id: VIS, occurrence_id: "f0000000-0000-4000-8000-000000000001", request_id: RIC, patient_id: PAZ, patient_name: "Rosa Bianchi", service_name: "Medicazione", priority: "ordinaria",
   agreed_start: "2026-12-21T08:00:00Z", duration_s: 1800, confirmation_state: "confermata", feasibility_state: "fattibile", feasibility_reasons: [], open_conflicts: 0, address_changed: false,
-  assignment_execution_state: "non_applicabile", execution_state: "non_applicabile", delivery_state: "non_applicabile", operator_ids: [OPA], operators: [{ id: OPA, name: "Anna Neri" }], vehicle: { id: VEA, code: "MEZZO-1" }, version: 1, delay: null, expected_start: over.agreed_start ?? "2026-12-21T08:00:00Z", ...over,
+  assignment_execution_state: "non_applicabile", execution_state: "da_eseguire", execution: null, delivery_state: "non_applicabile", operator_ids: [OPA], operators: [{ id: OPA, name: "Anna Neri" }], vehicle: { id: VEA, code: "MEZZO-1" }, version: 1, delay: null, expected_start: over.agreed_start ?? "2026-12-21T08:00:00Z", ...over,
 });
 export const evento = (over: Partial<S["EventoStoricoPubblico"]> = {}): S["EventoStoricoPubblico"] => ({
   id: "d1000000-0000-4000-8000-000000000001", site_id: "aaaaaaaa-0000-4000-8000-00000000000a", aggregate_type: "visita", aggregate_id: VIS, event_type: "visita.modificata", occurred_at: "2026-12-14T09:00:00Z",
@@ -26,6 +26,8 @@ export const evento = (over: Partial<S["EventoStoricoPubblico"]> = {}): S["Event
 export interface OpzioniHub {
   visite?: Visita[];
   quadro?: Partial<S["CruQuadro"]>;
+  /** Che cosa hanno registrato gli operatori sulla visita aperta. */
+  esecuzione?: S["VisEventoEsecuzione"][];
   storia?: S["EventoStoricoPubblico"][];
   /** Il giro della visita aperta; senza, un'uscita solo per lei. */
   giro?: Partial<S["VisBlocco"]>;
@@ -61,7 +63,7 @@ export function creaHub(opz: OpzioniHub = {}) {
     if (forzata) return forzata();
     const figlio = m[2]?.slice(1);
     if (m[1] === "planning/checks") return json(200, { items: opz.controlli ?? [] });
-    if (m[1] === "dashboard") return json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 0, not_feasible: 0, to_check: 0 }, to_schedule: { total: 0, urgent: 0, items: [] }, operators: [], vehicles: [], ...opz.quadro });
+    if (m[1] === "dashboard") return json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 0, not_feasible: 0, to_check: 0, completed: 0, in_progress: 0, ready: 0, not_done: [], not_done_total: 0 }, to_schedule: { total: 0, urgent: 0, items: [] }, operators: [], vehicles: [], ...opz.quadro });
     if (m[1] === "dashboard-preference") {
       if (r.method === "GET") return json(200, disposizione);
       if (ifMatch !== `"${disposizione.version}"`) return problema(412, "versione_superata");
@@ -75,7 +77,7 @@ export function creaHub(opz: OpzioniHub = {}) {
       const v = tutte.find((x) => x.id === figlio);
       if (!v) return problema(404, "visita_non_disponibile");
       return json(200, {
-        ...v, agreement_revision_no: 1, confirmed_at: TS, service_revision_id: id(), cancellation: null, revisions: [], verification: { channel: "telefono", outcome: "accettato", declared_at: TS, verified_by: IO },
+        ...v, agreement_revision_no: 1, confirmed_at: TS, service_revision_id: id(), cancellation: null, revisions: [], execution_events: opz.esecuzione ?? [], verification: { channel: "telefono", outcome: "accettato", declared_at: TS, verified_by: IO },
         address: { street: "Via Prova", civic: "1", city: "Roma", postal_code: null, access_notes: null, contact_name: null, contact_phone: null, floor: null, intercom: null, lift: null, parking: null },
         assignments: v.operator_ids.map((o, i) => ({ occurrence_role_slot_id: POSTO, operator_id: o, member_role: i ? "passeggero" : "conducente" })),
         route_block: { vehicle_id: VEA, planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", return_travel_min: 15, return_buffer_min: 5, stops: [{ visit_id: v.id, travel_min: 15, buffer_min: 5, arrival: v.agreed_start, start: v.agreed_start, end: "2026-12-21T08:30:00Z" }], ...opz.giro },

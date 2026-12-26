@@ -37,6 +37,7 @@ from hcm_backend import (
     audit,
     conferma,
     contesto,
+    esecuzione,
     jobs,
     parametri,
     permessi,
@@ -140,7 +141,7 @@ _VISITE = text(
     "JOIN route_stop f ON f.tenant_id = v.tenant_id AND f.visit_schedule_revision_id = v.current_schedule_revision_id "
     "WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
     "AND g.agreed_start >= :da AND g.agreed_start < :a "
-    f"AND {FINE_VISITA} > :ora "
+    f"AND {FINE_VISITA} > :ora AND {esecuzione.NON_CHIUSA_SQL} "
     "GROUP BY v.id ORDER BY min(g.agreed_start), v.id"
 )
 _CONFERMATE = text(
@@ -179,10 +180,13 @@ _EQUIVALENTE = text(
     "AND r.approved_at > c.created_at) "
     "AND NOT EXISTS (SELECT 1 FROM visit_eta e WHERE e.tenant_id = c.tenant_id AND e.site_id = c.site_id "
     "AND e.updated_at > c.created_at) "
+    # una visita da sistemare che intanto si e chiusa sul posto: il risultato di prima non vale piu
+    "AND NOT EXISTS (SELECT 1 FROM visit_execution y WHERE y.tenant_id = c.tenant_id AND y.site_id = c.site_id "
+    "AND y.closed_at IS NOT NULL AND y.updated_at > c.created_at) "
     "AND (SELECT count(*) FROM visit v JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
     "JOIN visit_feasibility_current f ON f.tenant_id = v.tenant_id AND f.visit_id = v.id WHERE v.tenant_id = c.tenant_id "
     "AND v.site_id = c.site_id AND v.lifecycle_state = 'confermata' AND g.agreed_start >= :da AND g.agreed_start < :a "
-    "AND f.evaluation_state <> 'fattibile') = c.visits_to_fix AND c.pending_occurrences = :pend "
+    f"AND f.evaluation_state <> 'fattibile' AND {esecuzione.NON_CHIUSA_SQL}) = c.visits_to_fix AND c.pending_occurrences = :pend "
     "AND (c.run_id IS NULL OR NOT EXISTS (SELECT 1 FROM planning_proposal p WHERE p.tenant_id = c.tenant_id "
     "AND p.run_id = c.run_id AND p.expires_at < :ora))"
 )

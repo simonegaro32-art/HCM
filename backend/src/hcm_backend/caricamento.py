@@ -272,7 +272,8 @@ _MEMBRI_GIRI = text(
 _FERMATE_GIRI = text(
     "SELECT DISTINCT a.route_block_id, v.id, v.occurrence_id, v.current_schedule_revision_id, g.agreed_start, "
     "g.duration_s, n.coordinates[0], n.coordinates[1], GREATEST(f.planned_start, g.agreed_start), "
-    "e.expected_start, e.expected_end, p.visit_id IS NOT DISTINCT FROM v.id "
+    "e.expected_start, e.expected_end, p.visit_id IS NOT DISTINCT FROM v.id, "
+    "(SELECT y.state FROM visit_execution y WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active) "
     "FROM visit_role_assignment a "
     "JOIN visit v ON v.tenant_id = a.tenant_id AND v.id = a.visit_id "
     "AND v.current_schedule_revision_id = a.visit_schedule_revision_id AND v.lifecycle_state = 'confermata' "
@@ -310,10 +311,10 @@ async def carica_giri(
         membri[b][op] = ruolo
     fermate: dict[uuid.UUID, list[giri.Fermata]] = defaultdict(list)
     righe_f = await conn.execute(_FERMATE_GIRI, {"t": tenant, "ids": trovati})
-    for b, v, o, rv, concordato, durata, x, y, previsto, reale_da, reale_a, segnalata in righe_f:
+    for b, v, o, rv, concordato, durata, x, y, previsto, reale_da, reale_a, segnalata, stato in righe_f:
         domicilio = viaggi.Punto(float(x), float(y)) if x is not None else None
         reale = giri.Previsto(reale_da, reale_a, bool(segnalata)) if reale_da is not None else None
-        f = giri.Fermata(o, concordato, int(durata), domicilio, v, rv, previsto=reale)
+        f = giri.Fermata(o, concordato, int(durata), domicilio, v, rv, previsto=reale, esecuzione=stato)
         fermate[b].append(f.prevista(previsto))
     return tuple(
         giri.GiroAttivo(

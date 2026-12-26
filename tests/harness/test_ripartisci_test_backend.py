@@ -15,7 +15,7 @@ spec.loader.exec_module(rt)
 def test_ogni_file_in_una_sola_parte_sui_test_veri():
     pesi = rt.file_di_test(ROOT / "backend" / "tests")
     assert pesi, "nessun test del backend trovato"
-    for parti in (1, 2, 3):
+    for parti in (1, 2, 3, 4):
         gruppi = rt.ripartisci(pesi, parti)
         tutti = [f for g in gruppi for f in g]
         assert sorted(tutti) == sorted(pesi)
