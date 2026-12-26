@@ -16,8 +16,8 @@ INSERT INTO service_catalog (id, tenant_id, code, name, current_revision_id)
   SELECT prest, t, 'PROVA', 'Prestazione di prova', prest_rev FROM prova;
 INSERT INTO patient (id, tenant_id, first_name, last_name, phone, created_by)
   SELECT paz, t, 'Paziente', 'Sintetico', '055 0100123', acc FROM prova;
-INSERT INTO patient_address (id, tenant_id, patient_id, street, civic, city, created_by)
-  SELECT ind, t, paz, 'Via Inventata', '7', 'Cittanova Fittizia', acc FROM prova;
+INSERT INTO patient_address (id, tenant_id, patient_id, street, civic, city, coordinates, geocode_quality, created_by)
+  SELECT ind, t, paz, 'Via Inventata', '7', 'Cittanova Fittizia', point(11.26, 43.78), 'manuale', acc FROM prova;
 INSERT INTO patient_site_access (tenant_id, patient_id, site_id, access_basis, granted_by)
   SELECT t, paz, s, 'creazione', acc FROM prova;
 INSERT INTO service_request (id, tenant_id, site_id, patient_id, priority, state, created_by)
@@ -30,8 +30,8 @@ INSERT INTO occurrence (id, tenant_id, site_id, request_id, request_line_id, occ
   SELECT occ, t, s, rich, riga, 's:' || inizio::date, inizio::date, inizio, inizio + interval '15 minutes', 'confermata' FROM prova;
 INSERT INTO occurrence_role_slot (id, tenant_id, occurrence_id, slot_no, qualification_id, origin)
   SELECT posto, t, occ, 1, qual, 'catalogo' FROM prova;
-INSERT INTO visit_address_snapshot (id, tenant_id, site_id, source_address_id, street, civic, city)
-  SELECT foto, t, s, ind, 'Via Inventata', '7', 'Cittanova Fittizia' FROM prova;
+INSERT INTO visit_address_snapshot (id, tenant_id, site_id, source_address_id, street, civic, city, coordinates, geocode_quality)
+  SELECT foto, t, s, ind, 'Via Inventata', '7', 'Cittanova Fittizia', point(11.26, 43.78), 'manuale' FROM prova;
 INSERT INTO appointment_change_verification (id, tenant_id, site_id, visit_id, channel, outcome, declared_at,
     patient_contact_verified_by)
   SELECT verifica, t, s, visita, 'telefono', 'accettato', now(), acc FROM prova;

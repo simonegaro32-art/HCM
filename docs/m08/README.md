@@ -9,7 +9,7 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | Milestone | M08 — Esecuzione e logistica (HCM-15 §M08, r.191-199; tabella r.517-564) |
 | Prerequisiti | G-M06 e G-M07 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-26 |
-| Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152; ondata 3 = DEC-153…156; ondata 4 = DEC-157…160; ondata 5 = DEC-161…164 |
+| Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152; ondata 3 = DEC-153…156; ondata 4 = DEC-157…160; ondata 5 = DEC-161…164; ondata 6 = DEC-165…168 |
 | Gate | G-M08: report nell'ondata 7 |
 | Revisione baseline | 1.1 |
 
@@ -17,9 +17,9 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 
 | Ondata | W | Stato implementazione | Stato verifica |
 |---|---|---|---|
-| 1 | W-APP-002 Dettaglio visita e azioni (record dell'ondata: [W-APP-002.md](pacchetti/W-APP-002.md)) | IMPLEMENTED (server, app, hub); mappa e stima del tragitto nell'ondata 6 | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 1 | W-APP-002 Dettaglio visita e azioni (record dell'ondata: [W-APP-002.md](pacchetti/W-APP-002.md)) | IMPLEMENTED (server, app, hub); mappa e strada stimata dall'ondata 6 | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 1 | W-HUB-031 Pubblicazione immediata | IMPLEMENTED con la rete, e senza rete dall'ondata 2 | come sopra |
-| 1 | W-APP-001 Home e navigazione | IMPLEMENTED in parte: Agenda, Checklist, Profilo | come sopra, CA parziale: Mappa nell'ondata 6, Chat in M09 |
+| 1 | W-APP-001 Home e navigazione | IMPLEMENTED in parte: Agenda, Mappa, Checklist, Profilo | come sopra, CA parziale: Chat in M09 |
 | 1 | W-APP-003 Agenda multiorizzonte | IMPLEMENTED con la rete, e senza rete dall'ondata 2 | come sopra |
 | 1 | W-APP-012 Nessuna statistica | IMPLEMENTED | come sopra |
 | 1 | W-OPS-005 Visita non eseguita | IMPLEMENTED; recupero in giornata dall'ondata 3 | come sopra |
@@ -52,4 +52,11 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | 5 | W-APP-007 Segnalare un imprevisto | IMPLEMENTED | come sopra |
 | 5 | W-STA-012 Fine turno anticipata | IMPLEMENTED | come sopra |
 | 5 | W-APP-006 Profilo e turni | IMPLEMENTED | come sopra |
-| 6-7 | Gli altri pacchetti (DoR §2) | NOT_STARTED | NOT_RUN |
+| 6 | W-OPS-009 Posizione dei mezzi (record dell'ondata: [W-OPS-009.md](pacchetti/W-OPS-009.md)) | IMPLEMENTED con posizione simulata | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 6 | W-OPS-010 Segnale vecchio | IMPLEMENTED | come sopra |
+| 6 | W-SEC-010 Geolocalizzazione | IMPLEMENTED per la parte simulata; GPS vero vietato fino alla verifica giuridica (SV-27) | come sopra |
+| 6 | W-VEH-009 Rientro in ritardo | IMPLEMENTED | come sopra |
+| 6 | W-OPS-012 Correzione degli indirizzi | IMPLEMENTED | come sopra |
+| 6 | W-APP-004 Mappa nell'app | IMPLEMENTED come schema; sfondo Google da decidere | come sopra |
+| 6 | W-OPS-011 Arrivo suggerito | IMPLEMENTED con posizione di prova | come sopra |
+| 7 | Gli altri pacchetti (DoR §2) | NOT_STARTED | NOT_RUN |

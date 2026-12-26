@@ -21,6 +21,8 @@ echo "distributionSha256Sum=${GRADLE_BIN_SHA256}" >> "$proprieta"
 grep -qx "expo.sqlite.useSQLCipher=true" android/gradle.properties || { echo "SQLCipher non attivo"; exit 1; }
 grep -q 'android:allowBackup="false"' android/app/src/main/AndroidManifest.xml || { echo "allowBackup non disattivato"; exit 1; }
 
+[ -z "${EXPO_PUBLIC_HCM_POSIZIONE_PROVA:-}" ] || { echo "la posizione di prova la accende solo questo script"; exit 1; }
+
 # 3b. Server di prova della CI (scelta del titolare 2026-12-07): con EXPO_PUBLIC_HCM_API_URL=http://localhost:<porta>
 #     l'APK può parlare in chiaro SOLO con localhost/127.0.0.1 (il server raggiunto con `adb reverse`);
 #     ogni altro host resta solo HTTPS. Qualsiasi altro indirizzo http:// è rifiutato.
@@ -43,6 +45,8 @@ XML
     grep -q 'networkSecurityConfig' "$manifest" && { echo "networkSecurityConfig già presente: controllare"; exit 1; }
     sed -i 's|<application |<application android:networkSecurityConfig="@xml/hcm_rete_prova" |' "$manifest"
     grep -q 'android:networkSecurityConfig="@xml/hcm_rete_prova"' "$manifest" || { echo "rete di prova non applicata"; exit 1; }
+    # M08 ondata 6 (DEC-168): solo in questo APK si può scegliere a mano una posizione di prova. Nessun GPS, nessun permesso.
+    export EXPO_PUBLIC_HCM_POSIZIONE_PROVA=1
     echo "APK di prova: HTTP in chiaro solo verso localhost (${URL_API})"
     ;;
   *) echo "EXPO_PUBLIC_HCM_API_URL non ammesso nell'APK di prova: ${URL_API}"; exit 1 ;;

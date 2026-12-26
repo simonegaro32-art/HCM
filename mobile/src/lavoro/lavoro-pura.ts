@@ -19,6 +19,7 @@ import { orologiDiscordi, passato, type Istanti } from "../auth/titolo-offline-p
 import { leggiChecklist, leggiRisposta, type ChecklistDelGiorno, type Spunta, type VoceMia } from "../checklist/checklist-pura";
 import { conLetti, leggiAvvisi, segnaLetto, validaAvvisi, type Avvisi, type Avviso } from "../avvisi/avvisi-pura";
 import { finestraTurni, leggiProfilo, leggiTurni, validaProfilo, validaTurni, type Profilo, type Turni } from "../profilo/profilo-pura";
+import { contenutoCorrezione, correzioneDa, TIPO_CORREZIONE, type PropostaIndirizzo } from "../domicilio/domicilio-pura";
 import type { Fetch } from "../rete-pura";
 import { contenuto, eSegnalazione, TIPO_FINE_TURNO, tipoDi, type Segnalazione } from "../segnala/segnala-pura";
 import { AzioneNegata, bersaglio, type Ambito, type Coda, type Trasporto, type Voce } from "../sync/coda";
@@ -102,10 +103,10 @@ export const codiceDi = (v: Voce): string => v.motivo?.split(": ")[1] ?? "";
 // --- Proiezione --------------------------------------------------------------------------------------------------------
 
 /** Le voci che i dati letti alle `alle` non comprendono ancora: confermate dopo, poi quelle in attesa. */
-function daAggiungere(s: Istantanea, id: string, alle: number): { voce: Voce; attesa: boolean }[] {
+function daAggiungere(s: Istantanea, id: string, alle: number): { voce: Voce; attesa: boolean; /** Quando la sede l'ha confermata. */ quando: number }[] {
   return [
-    ...s.inviate.filter((i) => i.quando >= alle && bersaglio(i.voce) === id).map((i) => ({ voce: i.voce, attesa: false })),
-    ...s.inAttesa.filter((v) => bersaglio(v) === id).map((voce) => ({ voce, attesa: true })),
+    ...s.inviate.filter((i) => i.quando >= alle && bersaglio(i.voce) === id).map((i) => ({ voce: i.voce, attesa: false, quando: i.quando })),
+    ...s.inAttesa.filter((v) => bersaglio(v) === id).map((voce) => ({ voce, attesa: true, quando: Infinity })),
   ];
 }
 
@@ -123,11 +124,15 @@ export function proietta(s: Istantanea, letta: Letta<VoceAgenda | Visita>): (Voc
   // il blocco della sede vale appena arriva con l'agenda, anche se la scheda è ancora quella di prima (DEC-159)
   const voce = s.agenda !== null && s.agenda.alle > letta.alle ? s.agenda.dati.items.find((x) => x.id === v.id) : undefined;
   if (voce?.assignment_execution_state !== undefined) v = { ...v, assignment_execution_state: voce.assignment_execution_state };
+  // lo stesso per l'indirizzo segnalato: la sede può accettarlo o no senza che la scheda cambi
+  if (voce !== undefined) v = { ...v, address_proposal: voce.address_proposal ?? null };
+  const saputo = voce === undefined ? letta.alle : s.agenda!.alle;
   let inAttesa = 0;
-  for (const { voce, attesa } of daAggiungere(s, v.id, letta.alle)) {
+  for (const { voce, attesa, quando: arrivata } of daAggiungere(s, v.id, letta.alle)) {
     if (attesa) inAttesa += 1;
     const azione = azioneDi(voce);
     const c = comando(voce);
+    if (voce.tipo === TIPO_CORREZIONE && c !== null && arrivata >= saputo) v = { ...v, address_proposal: correzioneDa(c.payload) }; // ci si va subito, anche senza rete
     const stato = azione === undefined ? undefined : statoDopo(v.execution_state, azione);
     if (azione === undefined || c === null || stato === undefined) continue; // già compresa nei dati letti
     const quando = c.occurred_at;
@@ -493,6 +498,18 @@ export class Lavoro {
     });
   }
 
+  /** Salva sul telefono la correzione dell'indirizzo. La sede decide: l'anagrafica del paziente non cambia da qui (REQ-OPS-012). */
+  proponiIndirizzo(id: string, r: PropostaIndirizzo): Promise<string> {
+    return this.inFila(async () => {
+      await this.avvia();
+      if (!this.s.visite.has(id)) throw new NonPossibile("stato_cambiato");
+      const dati: DatiComando = { target_id: id, occurred_at: this.istante("nuova", this.s.inAttesa), payload: contenutoCorrezione(r) };
+      const voce = await this.o.coda.accoda(TIPO_CORREZIONE, dati, { id, aperta: false });
+      await this.accodata(voce);
+      return voce;
+    });
+  }
+
   /** L'operatore ha letto che la registrazione è stata respinta: si toglie dall'elenco. La sede conserva la sua copia. */
   async hoCapito(id: string): Promise<void> {
     const voce = this.s.daControllare.find((v) => v.id === id);
@@ -715,7 +732,7 @@ export class Lavoro {
     const d = this.s.visite.get(v.id);
     return (
       d === undefined || d.dati.revision !== v.revision || d.dati.version !== v.version || d.dati.execution_state !== v.execution_state ||
-      d.dati.execution?.revision !== v.execution?.revision || d.dati.assignment_execution_state !== v.assignment_execution_state || d.dati.modified !== v.modified || altriOrari(v, d.dati) || alle - d.alle > RILETTURA_DETTAGLIO_MS
+      d.dati.execution?.revision !== v.execution?.revision || d.dati.assignment_execution_state !== v.assignment_execution_state || d.dati.modified !== v.modified || altriOrari(v, d.dati) || JSON.stringify(d.dati.address_proposal ?? null) !== JSON.stringify(v.address_proposal ?? null) || alle - d.alle > RILETTURA_DETTAGLIO_MS
     );
   }
 
@@ -874,7 +891,7 @@ export class Lavoro {
     const compresa = (i: Inviata) => {
       if (eSegnalazione(i.voce.tipo)) return adesso - i.quando > INVIATE_MS; // non sta in nessun dato letto
       const id = bersaglio(i.voce) ?? "";
-      const letture = i.voce.tipo === TIPO_SPUNTA ? [this.s.checklist?.alle ?? 0] : [this.s.agenda?.alle ?? 0, this.s.visite.get(id)?.alle ?? Infinity];
+      const letture = i.voce.tipo === TIPO_SPUNTA ? [this.s.checklist?.alle ?? 0] : i.voce.tipo === TIPO_CORREZIONE ? [this.s.agenda?.alle ?? 0] : [this.s.agenda?.alle ?? 0, this.s.visite.get(id)?.alle ?? Infinity];
       return Math.min(...letture) > i.quando || adesso - i.quando > INVIATE_MS;
     };
     const via = this.s.inviate.filter(compresa);

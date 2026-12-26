@@ -4,6 +4,7 @@
 Uso: android_ui.py <adb> attendi "<testo>" <secondi> | android_ui.py <adb> tocca "<testo>"
      android_ui.py <adb> tocca_esatto "<testo>"   (tutto il testo, non una parte: «Confermare» e non «Confermare l'arrivo»)
      android_ui.py <adb> attendi_id "<testID>" <secondi>   (elemento senza testo, es. il logo: resource-id)
+     android_ui.py <adb> scorri "<testo>"   (scorre in giù finché il testo è bene in vista)
      android_ui.py <adb> scrivi "<etichetta del campo>" "<valore>"   (campo cercato per accessibilityLabel)
 Il valore da scrivere non viene mai stampato (può essere una password di prova).
 """
@@ -66,9 +67,25 @@ def centro(nodo: ET.Element, nome: str) -> tuple[int, int]:
     return (x1 + x2) // 2, (y1 + y2) // 2
 
 
+def scorri(adb: str, testo: str) -> None:
+    """Scorre in giù finché il testo è nella parte alta dello schermo, oppure la pagina è finita con il testo in vista."""
+    prima: str | None = None
+    for _ in range(12):
+        nodo = next((n for n in nodi(adb) if testo.casefold() in n.get("text", "").casefold()), None)
+        dove = None if nodo is None else nodo.get("bounds", "")
+        if nodo is not None and (dove == prima or centro(nodo, testo)[1] < 1700):
+            print(f"in vista: {testo!r}")
+            return
+        prima = dove
+        subprocess.run([adb, "shell", "input", "swipe", "540", "1500", "540", "1000", "400"], check=True, timeout=30)
+        time.sleep(1)
+    print(f"ERRORE: {testo!r} non trovato scorrendo")
+    sys.exit(1)
+
+
 def scrivi(adb: str, etichetta: str, valore: str) -> None:
-    if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", valore):
-        sys.exit("ERRORE: valore non ammesso per `input text` (solo lettere, cifre, . _ -)")
+    if not re.fullmatch(r"[A-Za-z0-9.,_-]{1,128}", valore):
+        sys.exit("ERRORE: valore non ammesso per `input text` (solo lettere, cifre, . , _ -)")
     fine = time.monotonic() + 10
     while time.monotonic() < fine:
         for n in nodi(adb):
@@ -107,6 +124,8 @@ if __name__ == "__main__":
         tocca(adb, testo)
     elif azione == "tocca_esatto":
         tocca(adb, testo, esatto=True)
+    elif azione == "scorri":
+        scorri(adb, testo)
     elif azione == "scrivi":
         scrivi(adb, testo, sys.argv[4])
     else:

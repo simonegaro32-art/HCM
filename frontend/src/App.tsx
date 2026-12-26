@@ -29,6 +29,8 @@ const RichiestePagina = lazy(() => import("./pagine/Richieste"));
 const AvvisiPagina = lazy(() => import("./pagine/Avvisi"));
 const ConflittiPagina = lazy(() => import("./pagine/Conflitti"));
 const ChecklistPagina = lazy(() => import("./pagine/Checklist"));
+const MappaPagina = lazy(() => import("./pagine/Mappa"));
+const IndirizziPagina = lazy(() => import("./pagine/Indirizzi"));
 const TurniPagina = lazy(() => import("./pagine/Turni"));
 const SediPagina = lazy(() => import("./pagine/Sedi"));
 const MarchioPagina = lazy(() => import("./pagine/Marchio"));
@@ -41,7 +43,7 @@ function testoMenuAvvisi(a: ContoAvvisi): string {
   const parti = [a?.daLeggere ? `${a.daLeggere} da leggere` : "", a?.urgenti ? `${a.urgenti} ${a.urgenti === 1 ? "urgente" : "urgenti"}` : ""].filter(Boolean);
   return parti.length ? `Avvisi (${parti.join(", ")})` : "Avvisi";
 }
-type Vista = "lavoro" | "avvisi" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
+type Vista = "lavoro" | "avvisi" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "mappa" | "indirizzi" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -84,6 +86,9 @@ export default function App({ client: dato }: { client?: Client }) {
   // Avvisi di tutte le sedi (W-LIF-006): numero nel menu, riletto da ogni pagina; voce nascosta dopo un 403.
   const [avvisi, setAvvisi] = useState<ContoAvvisi>();
   const [senzaAvvisi, setSenzaAvvisi] = useState(false);
+  // Sedi per cui il server ha negato la mappa dei mezzi o le proposte di indirizzo (403): le voci si nascondono.
+  const [senzaMappa, setSenzaMappa] = useState<string | undefined>();
+  const [senzaIndirizzi, setSenzaIndirizzi] = useState<string | undefined>();
   const [senzaChecklist, setSenzaChecklist] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.turni.importare` (403 sui turni): la voce si nasconde.
   const [senzaTurni, setSenzaTurni] = useState<string | undefined>();
@@ -118,6 +123,8 @@ export default function App({ client: dato }: { client?: Client }) {
       setSenzaAvvisi(false);
       setDaAprire(undefined);
       setSenzaTurni(undefined);
+      setSenzaMappa(undefined);
+      setSenzaIndirizzi(undefined);
       setAvviso(messaggio);
       setFase("accesso");
     },
@@ -350,11 +357,16 @@ export default function App({ client: dato }: { client?: Client }) {
   const direzione = profilo.role === "direzione";
   const scheda = (t: Meta["t"]) => (daAprire && daAprire.sede === attiva?.id && daAprire.t === t ? daAprire.id : undefined);
   const chiave = (t: Meta["t"]) => `${attiva?.id ?? ""}-${scheda(t) ?? ""}`;
-  const VISTA_DI = { nuova: "richieste", richiesta: "richieste", richieste: "richieste", paziente: "pazienti", operatore: "operatori", veicolo: "veicoli", conflitti: "conflitti" } as const;
+  const VISTA_DI = { nuova: "richieste", richiesta: "richieste", richieste: "richieste", paziente: "pazienti", operatore: "operatori", veicolo: "veicoli", conflitti: "conflitti", mappa: "mappa", indirizzi: "indirizzi" } as const;
   function vaiDaLavoro(m: Exclude<Meta, { t: "visita" }>) {
     const id = "id" in m ? m.id : "bozza" in m ? m.bozza : undefined;
     setDaAprire(attiva && id ? { sede: attiva.id, t: m.t, id } : undefined);
     setVista(VISTA_DI[m.t]);
+  }
+  function apriVisita(id: string) {
+    setPaginaLavoro(undefined);
+    setDaAprire(attiva ? { sede: attiva.id, t: "visita", id } : undefined);
+    setVista("lavoro");
   }
   /** Da un avviso: prima la sede (la conferma il server), poi ciò di cui parla. */
   async function apriDaAvviso(siteId: string, m?: Meta): Promise<boolean> {
@@ -407,6 +419,12 @@ export default function App({ client: dato }: { client?: Client }) {
         )}
         {gestore && attiva && (senzaConflitti !== attiva.id || vista === "conflitti") && (
           <button type="button" aria-current={vista === "conflitti" ? "page" : undefined} onClick={() => setVista("conflitti")}>Conflitti operativi{apertiConflitti?.sede === attiva.id && apertiConflitti.n > 0 ? ` (${apertiConflitti.n} ${apertiConflitti.n === 1 ? "aperto" : "aperti"})` : ""}</button>
+        )}
+        {gestore && attiva && (senzaMappa !== attiva.id || vista === "mappa") && (
+          <button type="button" aria-current={vista === "mappa" ? "page" : undefined} onClick={() => setVista("mappa")}>Mappa dei mezzi</button>
+        )}
+        {gestore && attiva && (senzaIndirizzi !== attiva.id || vista === "indirizzi") && (
+          <button type="button" aria-current={vista === "indirizzi" ? "page" : undefined} onClick={() => setVista("indirizzi")}>Indirizzi da controllare</button>
         )}
         {gestore && attiva && (senzaChecklist !== attiva.id || vista === "checklist") && (
           <button type="button" aria-current={vista === "checklist" ? "page" : undefined} onClick={() => setVista("checklist")}>Checklist</button>
@@ -509,12 +527,32 @@ export default function App({ client: dato }: { client?: Client }) {
                   suNegato={() => setSenzaConflitti(contesto.sede.id)}
                   suAperti={(n) => setApertiConflitti({ sede: contesto.sede.id, n })}
                   suApriRichiesta={(id) => { setDaAprire({ sede: contesto.sede.id, t: "richiesta", id }); setVista("richieste"); }}
-                  suApriVisita={(id) => { setPaginaLavoro(undefined); setDaAprire({ sede: contesto.sede.id, t: "visita", id }); setVista("lavoro"); }}
+                  suApriVisita={apriVisita}
                 />
               </Suspense>
             </ProviderSede>
           ) : (
             <p>Per vedere i conflitti scegli prima la sede di lavoro.</p>
+          )
+        ) : vista === "mappa" ? (
+          contesto ? (
+            <ProviderSede value={contesto}>
+              <Suspense fallback={<p>Caricamento pagina…</p>}>
+                <MappaPagina key={contesto.sede.id} client={client} suNegato={() => setSenzaMappa(contesto.sede.id)} suApriVisita={apriVisita} />
+              </Suspense>
+            </ProviderSede>
+          ) : (
+            <p>Per vedere la mappa dei mezzi scegli prima la sede di lavoro.</p>
+          )
+        ) : vista === "indirizzi" ? (
+          contesto ? (
+            <ProviderSede value={contesto}>
+              <Suspense fallback={<p>Caricamento pagina…</p>}>
+                <IndirizziPagina key={contesto.sede.id} client={client} suNegato={() => setSenzaIndirizzi(contesto.sede.id)} suApriVisita={apriVisita} />
+              </Suspense>
+            </ProviderSede>
+          ) : (
+            <p>Per controllare gli indirizzi scegli prima la sede di lavoro.</p>
           )
         ) : vista === "checklist" ? (
           contesto ? (

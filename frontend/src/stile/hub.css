@@ -121,3 +121,19 @@ summary { cursor: pointer; min-height: 2.5rem; padding: var(--spazio-2) 0; font-
 .riepilogo > div { padding: var(--spazio-1) 0; }
 .riepilogo dt { display: inline; }
 .riepilogo dd { display: inline; margin: 0 0 0 var(--spazio-1); font-weight: var(--peso-forte); font-variant-numeric: var(--font-numeri); }
+
+/* Mappa dei mezzi (DEC-165): disegno nostro, solo colori dei token. */
+.mappa { margin: 0 0 var(--spazio-4); }
+.mappa svg { display: block; width: 100%; max-height: 34rem; background: var(--colore-superficie); border: var(--bordo); border-radius: var(--raggio); }
+.mappa text { font: var(--peso-forte) 15px var(--font-testo); fill: var(--colore-testo); }
+.mappa figcaption { margin-top: var(--spazio-2); color: var(--colore-testo-secondario); }
+.mappa-giro, .mappa-scala path { fill: none; stroke: var(--colore-testo-secondario); stroke-width: 2; }
+.mappa-giro { stroke-dasharray: 2 6; }
+.mappa-visita circle { fill: var(--colore-superficie); stroke: var(--colore-testo); stroke-width: 2; }
+.mappa-fatta circle { fill: var(--colore-testo); }
+.mappa-fatta text { fill: var(--colore-superficie); }
+.mappa-sede rect { fill: var(--colore-intestazione); }
+.mappa-sede text { fill: var(--colore-su-intestazione); }
+.mappa-mezzo path { fill: var(--colore-accento); stroke: var(--colore-superficie); stroke-width: 2; }
+.mappa-mezzo text { paint-order: stroke; stroke: var(--colore-superficie); stroke-width: 4px; }
+.mappa-vecchio path { fill: var(--colore-superficie); stroke: var(--colore-attenzione); stroke-dasharray: 4 3; }

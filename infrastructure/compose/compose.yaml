@@ -243,6 +243,7 @@ services:
     environment:   # solo cio che serve: nessuna chiave di accesso, TOTP, allegati o storage
       HCM_ENVIRONMENT: ${HCM_ENVIRONMENT:-dev}
       HCM_DATABASE_URL: postgresql://hcm_app:${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
+      HCM_MEZZI_SIMULATI: ${HCM_MEZZI_SIMULATI:-}   # 1: posizioni SIMULATE dei mezzi (DEC-165), rifiutate in staging e produzione
       HCM_MAINT_DATABASE_URL: postgresql://hcm_maint:${HCM_DB_MAINT_PASSWORD:-}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
       HCM_BROKER_URL: amqp://hcm:${HCM_BROKER_PASSWORD:?imposta HCM_BROKER_PASSWORD nel file env}@broker:5672//
     cpus: 0.5

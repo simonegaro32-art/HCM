@@ -11,8 +11,11 @@ import {
 import { giornoLungo, ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { testoNegato } from "../auth/porta-offline-pura";
-import { esitoVoce, schedaVecchia, NonPossibile, proietta, testoNonPossibile } from "../lavoro/lavoro-pura";
+import { testoCorrezione } from "../domicilio/domicilio-pura";
+import { altraAperta, esitoVoce, schedaVecchia, NonPossibile, proietta, testoNonPossibile } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
+import { vicina } from "../mappa/mappa-pura";
+import { usePosizione } from "../mappa/posizione";
 import type { Rotte } from "../rotte";
 import { AzioneNegata } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
@@ -45,6 +48,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
   const [nota, setNota] = useState("");
   const [invio, setInvio] = useState(false);
   const inCorso = useRef(false);
+  const dove = usePosizione();
 
   const carica = useCallback(async () => {
     const e = await lavoro.leggi(id);
@@ -172,6 +176,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
 
   const { principale, altre } = dividiAzioni(azioni);
   const nuovoOrario = previsto(v);
+  const arrivati = vicina([v], dove, adesso) !== undefined && !altraAperta(s, v.id, adesso);
   const telefono = linkTelefono(v.address.contact_phone);
   const blocco = v.confirmation_state === "confermata" ? ferma(v) : null;
   const dopo = cambiataDopo(v);
@@ -222,12 +227,14 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
             {v.address.street} {v.address.civic}, {v.address.postal_code ? `${v.address.postal_code} ` : ""}
             {v.address.city}
           </Text>
+          {v.address_proposal != null && <Text style={stili.avviso}>{testoCorrezione(v.address_proposal)}</Text>}
           <Dato nome="Citofono" valore={v.address.intercom} />
           <Dato nome="Piano" valore={v.address.floor} />
           <Dato nome="Ascensore" valore={v.address.lift === null ? null : v.address.lift ? "sì" : "no"} />
           <Dato nome="Parcheggio" valore={v.address.parking} />
           <Dato nome="Come entrare" valore={v.address.access_notes} />
-          <Pulsante titolo="Aprire in Google Maps" secondario onPress={() => apri(linkNavigazione(v.address), "Non riesco ad aprire Google Maps.")} />
+          <Pulsante titolo="Aprire in Google Maps" secondario onPress={() => apri(linkNavigazione(v.address, v.address_proposal), "Non riesco ad aprire Google Maps.")} />
+          <Pulsante titolo="L'indirizzo è sbagliato" secondario onPress={() => navigation.navigate("Indirizzo", { id: v.id })} />
         </Sezione>
         {(v.address.contact_name !== null || v.address.contact_phone !== null) && (
           <Sezione titolo="Contatto">
@@ -258,6 +265,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
       </ScrollView>
       {(principale !== undefined || presto || blocco !== null) && (
         <View style={[stili.barra, { paddingBottom: spazio.m + bordi.bottom }]}>
+          {arrivati && <Text style={stili.avviso}>Sembra che siate arrivati. Se è così, confermatelo voi.</Text>}
           {principale !== undefined ? (
             <Pulsante titolo={TITOLO_AZIONE[principale]} onPress={() => apriAzione(principale)} />
           ) : blocco !== null ? (
@@ -311,5 +319,5 @@ const stili = StyleSheet.create({
   motivo: { minHeight: bersaglioMinimo, justifyContent: "center", paddingHorizontal: spazio.m, borderWidth: 1, borderColor: colori.bordo, borderRadius: raggio },
   motivoScelto: { backgroundColor: colori.accento, borderColor: colori.accento },
   nota: { borderWidth: 1, borderColor: colori.bordo, borderRadius: raggio, color: colori.testo, fontSize: testoBase, minHeight: 96, padding: spazio.m, textAlignVertical: "top" },
-  barra: { borderTopWidth: 1, borderColor: colori.bordo, backgroundColor: colori.sfondo, padding: spazio.m },
+  barra: { gap: spazio.s, borderTopWidth: 1, borderColor: colori.bordo, backgroundColor: colori.sfondo, padding: spazio.m },
 });

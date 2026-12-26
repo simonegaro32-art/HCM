@@ -29,12 +29,15 @@ from hcm_backend import (
     conferma,
     contesto,
     jobs,
+    mezzi_in_giro,
     osservabilita,
     percorso,
     pianificazione,
     previsioni,
+    rivalutazione,
     scenari_servizio,
     segnalazioni,
+    simulatore_mezzi,
 )
 
 TIPO = previsioni.TIPO_JOB
@@ -121,6 +124,31 @@ async def fine_turno(
     return await _alternative(scenari, t, s, scoperte, job, {})
 
 
+async def dopo_rientro(
+    scenari: scenari_servizio.ServizioScenari, t: uuid.UUID, s: uuid.UUID, blocco: uuid.UUID, job: uuid.UUID
+) -> dict[str, Any]:
+    """Il mezzo di `blocco` rientra dopo l'ora della sua uscita successiva (W-VEH-009): quelle visite si rivalutano, cosi l'ufficio
+    vede il conflitto, e si cercano le alternative. Nessuna si applica da sola."""
+
+    async def tentativo() -> list[uuid.UUID]:
+        async with contesto.transazione_async(scenari.engine, t) as conn:
+            valori = {"t": t, "s": s, "b": blocco}
+            ids = list((await conn.execute(mezzi_in_giro.GIRI_DOPO, valori)).scalars())
+            giri = await caricamento.carica_giri(conn, t, s, ids=ids) if ids else ()
+            if not giri:  # intanto e rientrato, o il giro dopo non c'e piu
+                return []
+            fuso = (await caricamento.carica_sede(conn, t, s)).fuso
+            giorni = {(s, g) for x in giri for g in ambito.giorni_toccati(*x.intervallo, fuso)}
+            await ambito.blocca(conn, ambito.chiavi_ambito(t, sorted(giorni)))
+            visite = sorted({f.visita for x in giri for f in x.fermate if f.visita is not None}, key=str)
+            await percorso.blocca_visite(conn, t, visite)
+            esito, _ = await rivalutazione.applica(conn, t, s, visite, "ritardo", None, None)
+            return esito.impattate
+
+    colpite = await scenari.base.stime.con_stime(t, s, lambda: ambito.ripeti_su_stallo(tentativo))
+    return await _alternative(scenari, t, s, colpite, job, {})
+
+
 async def _alternative(
     scenari: scenari_servizio.ServizioScenari,
     t: uuid.UUID,
@@ -157,12 +185,13 @@ async def _esegui(dsn: str, lavoro: jobs.Lavoro) -> dict[str, Any]:
                 _, sede, soggetto = valore.split(":")
                 s, dopo_modifica = uuid.UUID(sede), soggetto.startswith("visita.")
                 di_turno = soggetto.startswith(segnalazioni.SOGGETTO_JOB)
+                di_mezzo = soggetto.startswith(simulatore_mezzi.SOGGETTO_JOB)
                 di_visita = dopo_modifica or soggetto.startswith("rettifica.")
-                e = uuid.UUID(soggetto.split(".")[1] if di_visita or di_turno else soggetto)
+                e = uuid.UUID(soggetto.split(".")[1] if di_visita or di_turno or di_mezzo else soggetto)
             except ValueError:
                 raise JobNonValido("chiave malformata") from None
             visita: uuid.UUID | None = e
-            if not (di_visita or di_turno):
+            if not (di_visita or di_turno or di_mezzo):
                 visita = (await conn.execute(_VISITA, {"t": t, "s": s, "e": e})).scalar_one_or_none()
         if visita is None:
             raise JobNonValido("registrazione inesistente")
@@ -170,6 +199,8 @@ async def _esegui(dsn: str, lavoro: jobs.Lavoro) -> dict[str, Any]:
         scenari = scenari_servizio.ServizioScenari(conferma.ServizioConferma(base))
         if di_turno:
             return await fine_turno(scenari, t, s, e, lavoro.job_id)
+        if di_mezzo:
+            return await dopo_rientro(scenari, t, s, e, lavoro.job_id)
         return await esegui_job(scenari, t, s, visita, lavoro.job_id, dopo_modifica)
     finally:
         await engine.dispose()

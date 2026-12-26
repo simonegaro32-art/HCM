@@ -57,6 +57,7 @@ from hcm_backend import (
     conservazione,
     contesto,
     controlli,
+    correzioni_domicilio,
     cruscotto,
     db,
     dispositivi_altrui,
@@ -66,6 +67,7 @@ from hcm_backend import (
     jobs,
     marchio,
     metriche,
+    mezzi_in_giro,
     modifiche,
     note_visita,
     notifiche,
@@ -220,6 +222,10 @@ AZIONI_AUDIT = {
     "controlli_crea": controlli.A_CONTROLLA,
     "controlli_elenco": controlli.A_ELENCO,
     "visite_ritardo_registra": ritardi_giro.A_REGISTRA,
+    "mezzi_mappa": mezzi_in_giro.A_MAPPA,
+    "domicili_proposte": correzioni_domicilio.A_ELENCO,
+    "domicilio_proposta_approva": correzioni_domicilio.A_APPROVA,
+    "domicilio_proposta_rifiuta": correzioni_domicilio.A_RIFIUTA,
     "avvisi_centro": notifiche.A_ELENCO,
     "avviso_letto": notifiche.A_LETTO,
     "avviso_risolvi": notifiche.A_RISOLVI,
@@ -457,6 +463,14 @@ def create_app(
     servizio_sincronizzazione = (
         sincronizzazione.ServizioSincronizzazione(servizio_agenda, servizio_checklist)
         if servizio_agenda is not None and servizio_checklist is not None
+        else None
+    )
+    servizio_mezzi = (
+        mezzi_in_giro.ServizioMezziInGiro(servizio_visite) if servizio_visite is not None else None
+    )
+    servizio_correzioni = (
+        correzioni_domicilio.ServizioCorrezioni(servizio_visite, servizio_pazienti)
+        if servizio_visite is not None and servizio_pazienti is not None
         else None
     )
     servizio_notifiche = notifiche.ServizioNotifiche(servizio_visite) if servizio_visite is not None else None
@@ -3112,6 +3126,78 @@ def create_app(
         visita. Gia controllata: 409 `registrazione_gia_controllata`."""
         return await sincronizzazione_o_503().controlla(
             sede, conflict_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    def mezzi_o_503() -> mezzi_in_giro.ServizioMezziInGiro:
+        if servizio_mezzi is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_mezzi
+
+    def correzioni_o_503() -> correzioni_domicilio.ServizioCorrezioni:
+        if servizio_correzioni is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_correzioni
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/fleet-map",
+        response_model=mezzi_in_giro.MapMappa,
+        tags=["veicoli"],
+        operation_id="mezzi_mappa",
+        responses=erroriconf(401, 403, 404, 503),
+    )
+    async def mezzi_mappa(sede: sedi.SedeAttiva = guardia_sede) -> mezzi_in_giro.MapMappa:
+        """I mezzi della sede fuori adesso, con l'ultimo dato SIMULATO (PER-032). Un dato vecchio e
+        marcato, mai indovinato; la squadra e quella prevista, non dove si trovano le persone."""
+        return await mezzi_o_503().mappa(sede)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals",
+        response_model=correzioni_domicilio.CorProposte,
+        tags=["pazienti"],
+        operation_id="domicili_proposte",
+        responses=erroriconf(401, 403, 404, 422, 503),
+    )
+    async def domicili_proposte(
+        state: correzioni_domicilio.StatoProposta = "in_attesa", sede: sedi.SedeAttiva = guardia_sede
+    ) -> correzioni_domicilio.CorProposte:
+        """Correzioni dell'indirizzo proposte dagli operatori (PER-037, PER-021): al piu 100, prima le
+        piu recenti."""
+        return await correzioni_o_503().elenco(sede, state)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals/{proposal_id}/approve",
+        response_model=correzioni_domicilio.CorProposta,
+        tags=["pazienti"],
+        operation_id="domicilio_proposta_approva",
+        responses=erroriconf(401, 403, 404, 409, 412, 422, 428, 503),
+    )
+    async def domicilio_proposta_approva(
+        proposal_id: uuid.UUID,
+        dati: correzioni_domicilio.CorApprova,
+        sede: sedi.SedeAttiva = guardia_sede,
+        if_match: str | None = Header(default=None),
+    ) -> correzioni_domicilio.CorProposta:
+        """Corregge l'anagrafica del paziente (`If-Match` = la sua versione). Le visite gia concordate non
+        cambiano: sono in `future_visits`. Senza un punto: 422 `coordinate_mancanti`. Gia decisa: 409
+        `proposta_gia_decisa`."""
+        versione = account.versione_da_if_match(if_match)
+        return await correzioni_o_503().decidi(
+            sede, proposal_id, versione, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals/{proposal_id}/reject",
+        response_model=correzioni_domicilio.CorProposta,
+        tags=["pazienti"],
+        operation_id="domicilio_proposta_rifiuta",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def domicilio_proposta_rifiuta(
+        proposal_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> correzioni_domicilio.CorProposta:
+        """Lascia l'indirizzo com'e. Una volta sola: poi 409 `proposta_gia_decisa`."""
+        return await correzioni_o_503().decidi(
+            sede, proposal_id, None, None, lambda conn: sedi.verifica_in(conn, sede, orologio())
         )
 
     def notifiche_o_503() -> notifiche.ServizioNotifiche:

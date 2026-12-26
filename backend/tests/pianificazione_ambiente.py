@@ -20,6 +20,9 @@ from typing import Any
 import psycopg
 
 TABELLE_IN_ORDINE = (
+    "vehicle_position_current",  # 0064: citano mezzi, giri e visite
+    "vehicle_late_return",
+    "address_correction_proposal",
     "notification_recipient",  # 0063: citano visite, richieste, operatori e segnalazioni
     "notification",
     "operator_operational_event",  # da 0063 cita la visita

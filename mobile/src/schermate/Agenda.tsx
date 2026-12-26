@@ -253,7 +253,7 @@ export function Scelte<T extends string>(p: { voci: readonly (readonly [T, strin
   );
 }
 
-function Piccolo(p: { titolo: string; scelto?: boolean; onPress: () => void }) {
+export function Piccolo(p: { titolo: string; scelto?: boolean; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={p.titolo} accessibilityState={p.scelto === undefined ? {} : { selected: p.scelto }} onPress={p.onPress} style={({ pressed }) => [stili.piccolo, p.scelto === true && stili.piccoloScelto, pressed && stili.premuta]}>
       <Text style={[stili.testo, p.scelto === true && stili.sulAccento]}>{p.titolo}</Text>

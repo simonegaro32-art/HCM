@@ -170,6 +170,58 @@ beforeEach(() => {
   sfasamento = 0;
 });
 
+describe("indirizzo sbagliato, senza rete (CA-OPS-012-01, lato telefono)", () => {
+  it("si salva, ci si va subito, sopravvive al riavvio e parte una volta sola; se la sede dice di no torna quello di prima", async () => {
+    const l = nuovo();
+    await l.giro();
+    server.rete = false;
+    const id = await l.proponiIndirizzo("v-a", { punto: { x: 9.2, y: 45.47, origine: "segno" }, nota: "cancello dietro" });
+    await l.invia();
+    expect(esitoVoce(l.istantanea(), id)).toEqual({ tipo: "in_attesa" });
+    const m = nuovo();
+    await m.giro();
+    const vista = () => proietta(m.istantanea(), m.istantanea().visite.get("v-a")!);
+    expect(vista()).toMatchObject({ inAttesa: 1, execution_state: "da_eseguire", address: { street: "Via Prova", civic: "1" }, address_proposal: { street: null, coordinates: { x: 9.2, y: 45.47 }, state: "in_attesa" } });
+    await m.registra("v-a", { azione: "arrivo" }); // la correzione non ferma il lavoro
+    server.rete = true;
+    server.perdiRisposta = 1;
+    await m.giro();
+    p.avanza(1_000);
+    await m.giro();
+    expect(m.istantanea().inAttesa).toHaveLength(0);
+    expect([...server.applicati.values()].map((c) => c.type)).toEqual(["address.correction_proposed", "visit.arrival_confirmed"]);
+    const proposta = { street: null, civic: null, city: null, coordinates: { x: 9.2, y: 45.47 }, state: "approvata" as const };
+    server.visite.set("v-a", { ...server.visite.get("v-a")!, address_proposal: proposta });
+    p.avanza(1_000);
+    await m.giro();
+    expect(m.istantanea().visite.get("v-a")!.dati.address_proposal).toEqual(proposta); // la scheda si rilegge anche se il resto è uguale
+    expect(vista().address_proposal?.state).toBe("approvata");
+    server.visite.set("v-a", { ...server.visite.get("v-a")!, address_proposal: null });
+    expect(server.applicati.get(id)).toMatchObject({ target_id: "v-a", payload: { east: "9.200000", north: "45.470000", source: "segno", note: "cancello dietro" } });
+    p.avanza(1_000);
+    await m.giro(); // la sede non la mostra più: rifiutata
+    expect(vista().address_proposal ?? null).toBeNull();
+    expect(errori).toEqual([]);
+  });
+  it("respinta dalla sede: non resta come se valesse, e l'operatore lo legge", async () => {
+    server.conflitti.set("address.correction_proposed", "non_assegnata");
+    const l = nuovo();
+    await l.giro();
+    const id = await l.proponiIndirizzo("v-a", { testo: { street: "Via Nuova", civic: "2", city: "Città Finta" } });
+    await l.invia();
+    expect(esitoVoce(l.istantanea(), id)).toEqual({ tipo: "respinta", codice: "non_assegnata" });
+    const v = proietta(l.istantanea(), l.istantanea().visite.get("v-a")!);
+    expect(v.address_proposal ?? null).toBeNull();
+    expect(v.daControllare).toHaveLength(1);
+  });
+  it("di una visita che non è più sua non si propone nulla", async () => {
+    const l = nuovo();
+    await l.giro();
+    await expect(l.proponiIndirizzo("altrui", { punto: { x: 9, y: 45, origine: "segno" } })).rejects.toBeInstanceOf(NonPossibile);
+    expect(l.istantanea().inAttesa).toHaveLength(0);
+  });
+});
+
 describe("una giornata senza rete (CA-OPS-007-01, CA-ARC-009-01, CA-APP-010-01)", () => {
   it("arrivo, inizio e fine senza rete, app riavviata, invio in ordine con l'ora in cui sono avvenuti, niente doppioni", async () => {
     server.visite.set("v-a", visita("v-a", { instructions: "Suonare due volte" }));
