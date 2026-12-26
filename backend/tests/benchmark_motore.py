@@ -241,7 +241,7 @@ def ambiente(processi: int) -> Riga:
         for k in nomi
     }  # fmt: skip
     return {
-        "commit": git("rev-parse", "HEAD"), "modifiche_locali": bool(git("status", "--porcelain", "src")),
+        "commit": git("rev-parse", "HEAD"), "modifiche_locali": bool(git("status", "--porcelain", "--", "src", "tests", "requirements-dev.lock")),
         "quando": datetime.now(UTC).isoformat(timespec="seconds"), "cpu": cpu, "architettura": platform.machine(),
         "cpu_disponibili": os.cpu_count(), "ram_mb": os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2**20,
         "sistema": platform.platform(), "python": platform.python_version(), "ortools": version("ortools"),
@@ -261,7 +261,7 @@ def strategie(casi: Sequence[Caso], processi: int) -> list[Riga]:
     return _tutte(lavori, processi)
 
 
-SENZA_PIANO = ("impossibile", "senza_strada")  # classi in cui nessuna proposta e la risposta giusta
+SENZA_PIANO = ("impossibile", "senza_strada", "senza_tempo")  # nessuna proposta puo essere la risposta giusta
 
 
 def a_vuoto(righe: Sequence[Riga]) -> list[str]:

@@ -221,7 +221,39 @@ def test_il_controllo_vede_un_ritardo_oltre_il_limite() -> None:
     )
 
 
-def test_il_controllo_vede_uno_scenario_che_perde_una_visita() -> None:
+def test_il_controllo_vede_una_squadra_gia_andata_via() -> None:
+    for seme in range(SEME, SEME + 20):
+        c = CLASSI["urgenza_media"].caso(seme)
+        s = next((p.cambi[0] for p in risolvi(c).piani if p.cambi[0].in_corso), None)
+        if s is not None:
+            break
+    else:
+        pytest.fail("nessuna urgenza affidata a una squadra gia in giro")
+    assert controllo.violazioni(c, [s]) == []
+    prima = max(f.fine for f in s.vicine if f.inizio < s.inizio)
+    tardi = dataclasses.replace(c, adesso=prima + timedelta(minutes=1))
+    assert "squadra non piu raggiungibile" in controllo.violazioni(tardi, [s])
+
+
+@pytest.mark.parametrize("classe", ["assenza_media", "guasto_media"])
+def test_il_controllo_vede_un_giro_lasciato_senza_dirlo(classe: str) -> None:
+    c = CLASSI[classe].caso(SEME)
+    [s, *_] = scenari.cerca(c.colpiti, c.risorse, c.adesso, OrologioFinto()).scenari
+    assert controllo.violazioni_scenario(c, s) == []
+    for g in c.colpiti:
+        suoi = {v.occorrenza.id for v in g.visite}
+        zitto = dataclasses.replace(
+            s,
+            cambi=tuple(x for x in s.cambi if x.occorrenza.id not in suoi),
+            irrisolte=tuple(x for x in s.irrisolte if x[0] not in {v.id for v in g.visite}),
+        )
+        assert any(v.startswith("giro lasciato") for v in controllo.violazioni_scenario(c, zitto))
+    for x in s.cambi:  # anche una visita sola, quando il suo giro ne ha altre
+        zitto = dataclasses.replace(s, cambi=tuple(y for y in s.cambi if y is not x))
+        assert controllo.violazioni_scenario(c, zitto) != []
+
+
+def test_il_controllo_vede_uno_scenario_con_una_visita_estranea() -> None:
     c = CLASSI["assenza_media"].caso(SEME)
     [s, *_] = scenari.cerca(c.colpiti, c.risorse, c.adesso, OrologioFinto()).scenari
     assert controllo.violazioni_scenario(c, s) == []

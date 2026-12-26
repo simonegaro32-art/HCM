@@ -187,7 +187,7 @@ test("urgenza: il sistema dice dove ha cercato, propone gli orari e nulla cambia
   await expect(page.getByRole("button", { name: /^Anteprima e conferma dello slot/ }).first()).toBeVisible();
 });
 
-test("serie: la proposta dice chi ci va e quante volte, le date senza turni restano a parte", async ({ browser }) => {
+test("serie: la proposta dice chi ci va e quante volte", async ({ browser }) => {
   const page = await entra(browser, "laura.conti");
   await page.getByRole("button", { name: /^Igiene personale del/ }).first().click();
   await expect(page.getByRole("heading", { name: /Richiesta di Fontana Piero/ })).toBeVisible();

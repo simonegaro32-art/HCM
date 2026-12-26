@@ -174,6 +174,16 @@ def _ritardi(prima: Iterable[giri.GiroAttivo], x: Uscita, urgente: bool, soglia:
         yield "ritardo oltre il limite"
 
 
+def _squadra_gia_fuori(basi: Sequence[giri.GiroAttivo], x: Uscita, adesso: datetime) -> Iterable[str]:
+    """Chi e gia partito e partito quando e partito, e si raggiunge solo se non ha ancora lasciato la visita di prima."""
+    if x.partenza != min(g.partenza for g in basi):
+        yield "partenza passata cambiata"
+    gia = {f.occorrenza for g in basi for f in g.fermate}
+    for prima, dopo in itertools.pairwise((None, *x.fermate)):
+        if dopo is not None and dopo.occorrenza not in gia and (prima is None or prima.fine < adesso):
+            yield "squadra non piu raggiungibile"
+
+
 def _nuove(
     cambi: Sequence[Cambio], occ: dict[uuid.UUID, slot.Occorrenza], c: Caso, fermi: Sequence[giri.GiroAttivo]
 ) -> tuple[list[str], list[Uscita], set[uuid.UUID]]:
@@ -200,6 +210,8 @@ def _nuove(
         trovate += _ritardi(basi, x, c.azione == "urgenza", c.risorse.sede.ritardo_massimo_min)
         if x.partenza < c.adesso and not any(g.partenza <= c.adesso for g in basi):
             trovate.append("partenza gia passata")
+        if any(g.partenza <= c.adesso for g in basi):
+            trovate += _squadra_gia_fuori(basi, x, c.adesso)
         sostituiti |= blocchi
     return trovate, nuove, sostituiti
 
@@ -224,11 +236,11 @@ def _resto_giusto(
     c: Caso, riscritti: Iterable[tuple[giri.GiroAttivo, list[giri.Percorso]]], irrisolte: set[uuid.UUID]
 ) -> Iterable[str]:
     """I conti di cio che resta di un giro toccato: stessi orari, strada fattibile, squadra in turno e mezzo in servizio. Un
-    pezzo con una visita irrisolta e lasciato com'e, ed e dichiarato cosi."""
+    pezzo in cui ogni visita e irrisolta e lasciato com'e, ed e dichiarato cosi."""
     for g, percorsi in riscritti:
         prima = {(f.visita, f.inizio, f.durata_s, f.domicilio) for f in g.fermate}
         for p in percorsi:
-            if {f.visita for f in p.fermate} & irrisolte:
+            if {f.visita for f in p.fermate} <= irrisolte:
                 continue
             if not {(f.visita, f.inizio, f.durata_s, f.domicilio) for f in p.fermate} <= prima:
                 yield "una visita rimasta e cambiata"
@@ -264,6 +276,13 @@ def violazioni_scenario(c: Caso, s: scenari.Scenario) -> list[str]:
         for p in percorsi
     ]
     trovate += _resto_giusto(c, riscritti, irrisolte)
+    # un giro colpito che lo scenario non tocca: o le sue visite sono dichiarate irrisolte, o si possono ancora fare
+    for g in c.colpiti:
+        if g.giro.id not in {t.id for t in toccati} and not {v.id for v in g.visite} <= irrisolte:
+            fermo = _uscita(_da_giro(g.giro), {}, c.risorse, c.adesso)
+            trovate += [f"giro lasciato senza dirlo: {v}" for v in fermo]
+    if not irrisolte <= {v.id for v in visite.values()}:
+        trovate.append("irrisolta una visita di un altro giro")
     if {f.visita for x in restano for f in x.fermate} | cambiate != {
         f.visita for g in toccati for f in g.fermate
     }:

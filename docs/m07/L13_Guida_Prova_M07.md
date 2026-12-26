@@ -20,8 +20,9 @@ Entra come `laura.conti`. Conviene fare le prove in quest'ordine, dopo quelle de
 1. In «Inizio» apri la richiesta di **Igiene personale** di Fontana Piero e premi «Proponi per la serie».
 2. Leggi la riga «Chi ci va».
 
-**Deve succedere:** il sistema cerca di mandare sempre la stessa persona, se non costa molta strada in più. Le date senza turni
-sono in una riga a parte e non sono dichiarate impossibili.
+**Deve succedere:** il sistema cerca di mandare sempre la stessa persona, se non costa molta strada in più. Le date per cui
+la sede non ha ancora i turni si vedono invece con la serie di Logopedia della guida di M06 (prova 2): stanno in una riga a
+parte e non sono dichiarate impossibili.
 
 ## 3. Un'urgenza
 
