@@ -26,7 +26,26 @@ export const evento = (over: Partial<S["EventoStoricoPubblico"]> = {}): S["Event
 export const avviso = (n: number, over: Partial<S["NotAvviso"]> = {}): S["NotAvviso"] => ({
   id: `ab000000-0000-4000-8000-${String(n).padStart(12, "0")}`, site_id: "aaaaaaaa-0000-4000-8000-00000000000a", site_name: "Sede Alfa", timezone: "Europe/Rome", category: "segnalazione", code: "imprevisto_segnalato", cause_code: null, severity: "importante", state: "aperto",
   count: 1, occurrences: 1, visits: [{ visit_id: VIS, request_id: null, starts_at: "2026-12-21T08:00:00Z" }], operator_id: OPA, operator_name: "Neri Anna", vehicle_id: null, vehicle_code: null, request_id: null,
-  report: { reason_code: "traffico", note: "Strada chiusa", occurred_at: "2026-12-14T08:00:00Z", received_at: "2026-12-14T08:00:05Z", operator_absent: false }, first_at: "2026-12-14T08:00:05Z", last_at: "2026-12-14T08:00:05Z", read: false, can_resolve: true, resolved_at: null, ...over,
+  report: { reason_code: "traffico", note: "Strada chiusa", occurred_at: "2026-12-14T08:00:00Z", received_at: "2026-12-14T08:00:05Z", operator_absent: false }, first_at: "2026-12-14T08:00:05Z", last_at: "2026-12-14T08:00:05Z", read: false, can_resolve: true, resolved_at: null, vehicle_return: null, ...over,
+});
+
+const tappa = (n: number, x: number, y: number, over: Partial<S["MapTappa"]> = {}): S["MapTappa"] => ({ visit_id: `c6000000-0000-4000-8000-00000000000${n}`, coordinates: { x, y }, agreed_start: `2026-12-14T0${6 + n}:00:00Z`, expected_start: `2026-12-14T0${6 + n}:00:00Z`, execution_state: "da_eseguire", patient_name: `Paziente ${n}`, ...over });
+/** Un mezzo in ritardo che impedisce l'uscita dopo, uno col segnale vecchio, uno senza segnale. */
+export const mappa = (over: Partial<S["MapMappa"]> = {}): S["MapMappa"] => ({
+  site_name: "Sede Alfa", timezone: "Europe/Rome", site_coordinates: { x: 9.19, y: 45.46 }, stale_after_minutes: 10, simulated: true, as_of: "2026-12-14T09:05:00Z",
+  vehicles: [
+    { vehicle_id: VEA, code: "MEZZO-1", signal: { coordinates: { x: 9.21, y: 45.47 }, observed_at: "2026-12-14T09:04:00Z", stale: false, source: "simulata" },
+      route: { id: "c7000000-0000-4000-8000-000000000001", planned_departure: "2026-12-14T06:30:00Z", planned_return: "2026-12-14T09:00:00Z", expected_return: "2026-12-14T09:40:00Z", next_departure: "2026-12-14T09:30:00Z", late: true, conflict: true, team: [{ id: OPA, name: "Neri Anna" }],
+        stops: [tappa(1, 9.2, 45.48, { execution_state: "completata" }), tappa(2, 9.22, 45.47, { execution_state: "in_corso", expected_start: "2026-12-14T08:40:00Z" })] } },
+    { vehicle_id: VEB, code: "MEZZO-2", signal: { coordinates: { x: 9.17, y: 45.45 }, observed_at: "2026-12-14T08:30:00Z", stale: true, source: "simulata" },
+      route: { id: "c7000000-0000-4000-8000-000000000002", planned_departure: "2026-12-14T07:00:00Z", planned_return: "2026-12-14T10:00:00Z", expected_return: "2026-12-14T10:00:00Z", next_departure: null, late: false, conflict: false, team: [], stops: [tappa(3, 0, 0, { coordinates: null, patient_name: null })] } },
+    { vehicle_id: "b0000000-0000-4000-8000-000000000003", code: "MEZZO-3", signal: null, route: null },
+  ], ...over,
+});
+export const proposta = (over: Partial<S["CorProposta"]> = {}): S["CorProposta"] => ({
+  id: "c8000000-0000-4000-8000-000000000001", visit_id: VIS, agreed_start: "2026-12-14T08:00:00Z", patient_id: PAZ, patient_name: "Rosa Bianchi", patient_version: 3, operator_name: "Neri Anna",
+  current: { street: "Via Prova", civic: "1", city: "Milano", postal_code: "20100", coordinates: { east: 9.19, north: 45.46 } }, proposed: { street: "Via Prova", civic: "10", city: "Milano", postal_code: "20100", coordinates: { east: 9.2, north: 45.47 } },
+  address_changed: true, coordinates_origin: "segno", distance_m: 1360, visit_address: null, note: "Il cancello è dietro", proposed_at: "2026-12-14T08:05:00Z", received_at: "2026-12-14T08:05:02Z", state: "in_attesa", resolved_at: null, future_visits: [{ visit_id: VIS, starts_at: "2026-12-21T08:00:00Z" }], ...over,
 });
 
 export interface OpzioniHub {
@@ -49,6 +68,10 @@ export interface OpzioniHub {
   controlli?: S["ConControllo"][];
   /** Avvisi di tutte le sedi: l'array cambia come farebbe il server. */
   avvisi?: S["NotAvviso"][];
+  /** Mezzi fuori adesso; senza, nessuno. */
+  mappa?: S["MapMappa"];
+  /** Correzioni di indirizzo: l'array cambia come farebbe il server. */
+  proposte?: S["CorProposta"][];
   /** Risposte forzate, consumate in ordine: chiave "METODO /coda". */
   forza?: Record<string, (() => Response | Promise<Response>)[]>;
 }
@@ -68,7 +91,7 @@ export function creaHub(opz: OpzioniHub = {}) {
   /** undefined: la rotta non e dell'hub. */
   async function risposta(r: Request): Promise<Response | undefined> {
     const u = new URL(r.url);
-    const m = /\/(?:sites\/[^/]+\/)?(notifications|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
+    const m = /\/(?:sites\/[^/]+\/)?(fleet-map|addresses|address-proposals|notifications|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
     if (!m) return undefined;
     const coda = `/${m[1]}${m[2] ?? ""}`;
     const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? (JSON.parse((await r.clone().text()) || "{}") as Record<string, unknown>) : undefined;
@@ -76,7 +99,27 @@ export function creaHub(opz: OpzioniHub = {}) {
     chiamate.push({ metodo: r.method, coda, query: u.searchParams, ifMatch, ...(corpo ? { corpo } : {}) });
     const forzata = opz.forza?.[`${r.method} ${coda}`]?.shift();
     if (forzata) return forzata();
+    if (m[1] === "addresses") return undefined; // solo risposte forzate
     const figlio = m[2]?.slice(1);
+    if (m[1] === "fleet-map") return json(200, opz.mappa ?? mappa({ vehicles: [] }));
+    if (m[1] === "address-proposals") {
+      const tutte = opz.proposte ?? [];
+      if (r.method === "GET") return json(200, { items: tutte.filter((x) => x.state === (u.searchParams.get("state") ?? "in_attesa")), open_count: tutte.filter((x) => x.state === "in_attesa").length, as_of: TS } satisfies S["CorProposte"]);
+      const [quale, azione] = figlio!.split("/");
+      const p = tutte.find((x) => x.id === quale);
+      if (!p) return problema(404, "risorsa_non_disponibile");
+      if (p.state !== "in_attesa") return problema(409, "proposta_gia_decisa");
+      if (azione === "approve") {
+        if (ifMatch !== `"${p.patient_version}"`) return problema(412, "versione_diversa");
+        const punto = corpo!["coordinates"] as S["Coordinate"] | undefined;
+        if (!punto && !p.proposed.coordinates) return problema(422, "coordinate_mancanti");
+        if (punto) p.proposed = { ...p.proposed, coordinates: punto };
+        p.current = p.proposed;
+      }
+      p.state = azione === "approve" ? "approvata" : "rifiutata";
+      p.resolved_at = TS;
+      return json(200, p);
+    }
     if (m[1] === "notifications") {
       const tutti = opz.avvisi ?? [];
       const q = u.searchParams;

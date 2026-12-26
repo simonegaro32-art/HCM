@@ -339,7 +339,7 @@ def test_app_012_nessun_conteggio_su_chi_lavora(amb: Amb, az: Azienda) -> None:
     m, (a, *_) = tre(amb, az)
     p = persona(amb, m, a.ops[0])
     quando(amb, m, "07:00", p)
-    assert set(ok(agenda(amb, p))) == {"items", "truncated", "as_of"}
+    assert set(ok(agenda(amb, p))) == {"items", "routes", "truncated", "as_of"}
 
 
 def test_la_visita_sintetica_dell_emulatore_si_vede_e_si_registra(amb: Amb, az: Azienda) -> None:

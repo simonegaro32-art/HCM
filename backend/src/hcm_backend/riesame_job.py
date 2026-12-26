@@ -53,9 +53,11 @@ from hcm_backend import (
     osservabilita,
     parametri,
     pianificazione,
+    previsioni_job,
     riesame,
     rivalutazione,
     scadenze,
+    simulatore_mezzi,
     slot,
     stime,
     viaggi,
@@ -247,7 +249,19 @@ def programma_azienda(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
     if ultima is None or adesso - ultima >= RIPUBBLICA_OGNI:  # pubblicazioni perse, worker caduti
         jobs.riconcilia(dsn, tenant, RIPUBBLICA_OGNI.total_seconds())
         _ULTIMA_RIPUBBLICAZIONE[tenant] = adesso
+    for lavoro in asyncio.run(_mezzi(dsn, tenant, adesso)):
+        nuovi += 1
+        previsioni_job.pubblica(tenant, lavoro)
     return nuovi
+
+
+async def _mezzi(dsn: str, tenant: uuid.UUID, adesso: datetime) -> list[uuid.UUID]:
+    """Segnali e rientri dei mezzi in giro (W-OPS-010, W-VEH-009): i job per le uscite che un ritardo impedisce."""
+    engine = motore(dsn)
+    try:
+        return await simulatore_mezzi.programma(engine, tenant, adesso)
+    finally:
+        await engine.dispose()
 
 
 def programma_tutti(

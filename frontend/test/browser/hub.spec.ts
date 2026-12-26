@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
 import { VISITE } from "../unit/datiScenari";
-import { avviso, visita } from "../unit/servitoreHub";
+import { avviso, visita, mappa, proposta } from "../unit/servitoreHub";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
 
@@ -928,6 +928,36 @@ test("avvisi: dal numero nel menu alla visita di un'altra sede solo con la tasti
   await expect(page.getByText("Sede Beta (SB)")).toBeVisible();
   await expect(page.getByRole("heading", { name: /Visita del 21\/12\/2026/ })).toBeFocused();
   expect(api.stato.contesto).toBe(sedeB.id);
+  expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("mappa dei mezzi e indirizzo corretto solo con la tastiera; testo ingrandito senza tagli; nessuna mappa esterna", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: { visite: [visita()], mappa: mappa(), proposte: [proposta()] } });
+  await api.pronto;
+  await page.goto("/");
+  const premi = async (nome: string) => { await page.getByRole("button", { name: nome, exact: true }).focus(); await page.keyboard.press("Enter"); };
+  await premi("Mappa dei mezzi");
+  await expect(page.getByRole("region", { name: "Elenco dei mezzi" })).toContainText("quell'uscita è a rischio");
+  // i segni stanno dentro il foglio
+  const foglio = (await page.getByRole("img", { name: /Schema con la sede/ }).boundingBox())!;
+  for (const g of await page.locator(".mappa-mezzo, .mappa-visita, .mappa-sede").all()) {
+    const b = (await g.boundingBox())!;
+    expect(b.x >= foglio.x && b.y >= foglio.y && b.x + b.width <= foglio.x + foglio.width + 1 && b.y + b.height <= foglio.y + foglio.height + 1).toBe(true);
+  }
+  if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/mappa.png`, fullPage: true });
+  await page.setViewportSize({ width: 640, height: 800 }); // come un ingrandimento al 200%
+  const largo = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(await largo()).toBeLessThanOrEqual(0);
+  await premi("Indirizzi da controllare");
+  await expect(page.getByRole("article", { name: "Rosa Bianchi" })).toContainText("Via Prova 10");
+  expect(await largo()).toBeLessThanOrEqual(0);
+  await premi("Controlla e correggi l'indirizzo");
+  if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/indirizzi.png`, fullPage: true });
+  await premi("Conferma la correzione");
+  await expect(page.getByText("Fatto: l'indirizzo di Rosa Bianchi è corretto.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Indirizzi da controllare" })).toBeFocused();
   expect(new URL(page.url()).search).toBe("");
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);

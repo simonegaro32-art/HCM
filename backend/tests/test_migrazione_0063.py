@@ -62,7 +62,10 @@ def avvisi(dsn: str, k: Caso, dove: str = "operator_id IS NULL") -> list[Any]:
 
 def test_elenchi_congelati() -> None:
     m = importlib.import_module("hcm_backend.migrations.versions.0063_avvisi")
-    assert m.CATEGORIE == get_args(notifiche.Categoria) and m.CODICI == get_args(notifiche.CodiceAvviso)
+    # gli elenchi di adesso sono in 0064, che comincia da questi
+    n = importlib.import_module("hcm_backend.migrations.versions.0064_mappa_domicili")
+    assert (m.CATEGORIE, m.CODICI) == (n.CATEGORIE_0063, n.CODICI_0063)
+    assert n.CATEGORIE == get_args(notifiche.Categoria) and n.CODICI == get_args(notifiche.CodiceAvviso)
     assert set(m.A_MANO) == notifiche.A_MANO
     assert m.MOTIVI_IMPREVISTO == get_args(segnalazioni.MotivoImprevisto)
     assert m.MOTIVI_FINE == get_args(segnalazioni.MotivoFine)

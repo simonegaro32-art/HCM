@@ -1919,6 +1919,69 @@ export interface paths {
         patch: operations["sede_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Domicili Proposte
+         * @description Correzioni dell'indirizzo proposte dagli operatori (PER-037, PER-021): al piu 100, prima le
+         *     piu recenti.
+         */
+        get: operations["domicili_proposte"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals/{proposal_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Domicilio Proposta Approva
+         * @description Corregge l'anagrafica del paziente (`If-Match` = la sua versione). Le visite gia concordate non
+         *     cambiano: sono in `future_visits`. Senza un punto: 422 `coordinate_mancanti`. Gia decisa: 409
+         *     `proposta_gia_decisa`.
+         */
+        post: operations["domicilio_proposta_approva"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals/{proposal_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Domicilio Proposta Rifiuta
+         * @description Lascia l'indirizzo com'e. Una volta sola: poi 409 `proposta_gia_decisa`.
+         */
+        post: operations["domicilio_proposta_rifiuta"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/addresses/geocode": {
         parameters: {
             query?: never;
@@ -2142,6 +2205,27 @@ export interface paths {
          *     facendo. Solo informativo: non blocca nessuno e scade da solo (W-HUB-011).
          */
         post: operations["hub_presenza"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/fleet-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mezzi Mappa
+         * @description I mezzi della sede fuori adesso, con l'ultimo dato SIMULATO (PER-032). Un dato vecchio e
+         *     marcato, mai indovinato; la squadra e quella prevista, non dove si trovano le persone.
+         */
+        get: operations["mezzi_mappa"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3973,6 +4057,11 @@ export interface components {
             as_of: string;
             /** Items */
             items: components["schemas"]["AgeVisita"][];
+            /**
+             * Routes
+             * @description I giri di `items`, dalla partenza; solo le tappe che stanno in `items`
+             */
+            routes: components["schemas"]["AgeGiro"][];
             /** Truncated */
             truncated: boolean;
         };
@@ -3983,6 +4072,27 @@ export interface components {
              * @description `revision` del dettaglio mostrato
              */
             revision: string;
+        };
+        /**
+         * AgeCorrezione
+         * @description L'indirizzo proposto dalla squadra per questa visita, o gia approvato dopo che la visita era stata concordata: l'app ci
+         *     porta subito (REQ-OPS-012). Quello concordato non cambia.
+         */
+        AgeCorrezione: {
+            /** City */
+            city: string | null;
+            /** Civic */
+            civic: string | null;
+            coordinates: components["schemas"]["AgePunto"] | null;
+            /** Postal Code */
+            postal_code: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_attesa" | "approvata";
+            /** Street */
+            street: string | null;
         };
         /**
          * AgeEsito
@@ -4021,10 +4131,76 @@ export interface components {
             /** Reason */
             reason?: ("paziente_assente" | "contatto_non_riuscito" | "paziente_rifiuta" | "accesso_impossibile" | "attrezzatura_mancante" | "paziente" | "attrezzatura" | "operatore" | "ambiente" | "altro") | null;
         };
+        /**
+         * AgeGiro
+         * @description Il giro previsto della squadra, per la mappa. Nell'ordine deciso dall'ufficio: l'app non lo cambia.
+         */
+        AgeGiro: {
+            /**
+             * Departure
+             * Format: date-time
+             */
+            departure: string;
+            /**
+             * Expected Return
+             * Format: date-time
+             */
+            expected_return: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Planned Return
+             * Format: date-time
+             */
+            planned_return: string;
+            /** Return Distance M */
+            return_distance_m: number | null;
+            /** Return Travel S */
+            return_travel_s: number;
+            site_coordinates: components["schemas"]["AgePunto"] | null;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Stops */
+            stops: components["schemas"]["AgeTappa"][];
+            /** Timezone */
+            timezone: string;
+        };
+        /**
+         * AgePunto
+         * @description Gradi: `x` est, `y` nord, come le coordinate della sede.
+         */
+        AgePunto: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /**
+         * AgeTappa
+         * @description `travel_s`, `distance_m`: dalla tappa di prima; la distanza e in linea d'aria, nulla se manca un punto.
+         */
+        AgeTappa: {
+            /** Distance M */
+            distance_m: number | null;
+            /** Travel S */
+            travel_s: number;
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
+        };
         /** AgeVisita */
         AgeVisita: {
             /** Address */
             address: string;
+            address_proposal: components["schemas"]["AgeCorrezione"] | null;
             /**
              * Agreed Start
              * Format: date-time
@@ -4037,6 +4213,7 @@ export interface components {
             assignment_execution_state: "non_applicabile" | "eseguibile" | "in_attesa_comunicazione" | "non_fattibile";
             /** City */
             city: string;
+            coordinates: components["schemas"]["AgePunto"] | null;
             delay: components["schemas"]["VisRitardo"] | null;
             /** Duration S */
             duration_s: number;
@@ -5088,6 +5265,125 @@ export interface components {
             east: number;
             /** North */
             north: number;
+        };
+        /**
+         * CorApprova
+         * @description Il punto scelto dall'ufficio, se la proposta non ne ha uno o e sbagliato.
+         */
+        CorApprova: {
+            coordinates?: components["schemas"]["Coordinate"] | null;
+            /** Geocode Quality */
+            geocode_quality?: ("manuale" | "alta" | "media" | "bassa") | null;
+        };
+        /** CorIndirizzo */
+        CorIndirizzo: {
+            /** City */
+            city: string;
+            /** Civic */
+            civic: string;
+            coordinates: components["schemas"]["Coordinate"] | null;
+            /** Postal Code */
+            postal_code: string | null;
+            /** Street */
+            street: string;
+        };
+        /**
+         * CorProposta
+         * @description `proposed`: l'indirizzo come diventerebbe approvando. `future_visits`: visite gia concordate, ancora da fare, che hanno un
+         *     indirizzo diverso da quello di adesso in anagrafica. Nullo cio che chi chiede non puo piu vedere.
+         */
+        CorProposta: {
+            /** Address Changed */
+            address_changed: boolean;
+            /**
+             * Agreed Start
+             * Format: date-time
+             */
+            agreed_start: string;
+            /** Coordinates Origin */
+            coordinates_origin: ("segno" | "telefono") | null;
+            current: components["schemas"]["CorIndirizzo"] | null;
+            /**
+             * Distance M
+             * @description Fra il punto di adesso e quello proposto
+             */
+            distance_m: number | null;
+            /** Future Visits */
+            future_visits: components["schemas"]["CorVisitaFutura"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /** Operator Name */
+            operator_name: string;
+            /**
+             * Patient Id
+             * Format: uuid
+             */
+            patient_id: string;
+            /** Patient Name */
+            patient_name: string | null;
+            /** Patient Version */
+            patient_version: number | null;
+            proposed: components["schemas"]["CorIndirizzo"];
+            /**
+             * Proposed At
+             * Format: date-time
+             */
+            proposed_at: string;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_attesa" | "approvata" | "rifiutata" | "sostituita";
+            /**
+             * Visit Address
+             * @description Solo se la proposta e un punto e l'indirizzo della visita non e quello di adesso: il punto puo riguardare quello
+             */
+            visit_address: string | null;
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
+        };
+        /**
+         * CorProposte
+         * @description Al piu 100, dalla piu recente; `open_count`: quante restano da decidere nella sede.
+         */
+        CorProposte: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["CorProposta"][];
+            /** Open Count */
+            open_count: number;
+        };
+        /** CorVisitaFutura */
+        CorVisitaFutura: {
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
         };
         /** CreaAccount */
         CreaAccount: {
@@ -6999,6 +7295,139 @@ export interface components {
             visit_id: string;
         };
         /**
+         * MapGiro
+         * @description `expected_return`: mai prima di adesso finche una visita e aperta. `late`: rientro oltre la tolleranza della sede, o dopo l'ora in cui lo stesso mezzo deve ripartire (`next_departure`).
+         */
+        MapGiro: {
+            /** Conflict */
+            conflict: boolean;
+            /**
+             * Expected Return
+             * Format: date-time
+             */
+            expected_return: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Late */
+            late: boolean;
+            /** Next Departure */
+            next_departure: string | null;
+            /**
+             * Planned Departure
+             * Format: date-time
+             */
+            planned_departure: string;
+            /**
+             * Planned Return
+             * Format: date-time
+             */
+            planned_return: string;
+            /** Stops */
+            stops: components["schemas"]["MapTappa"][];
+            /**
+             * Team
+             * @description La squadra prevista sul mezzo, non dove si trova
+             */
+            team: components["schemas"]["VisOperatore"][];
+        };
+        /**
+         * MapMappa
+         * @description I mezzi fuori adesso e quelli con un dato delle ultime 24 ore. `simulated`: nessun dato viene da un GPS vero.
+         */
+        MapMappa: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Simulated
+             * @default true
+             * @constant
+             */
+            simulated: true;
+            site_coordinates: components["schemas"]["MapPunto"] | null;
+            /** Site Name */
+            site_name: string;
+            /** Stale After Minutes */
+            stale_after_minutes: number;
+            /** Timezone */
+            timezone: string;
+            /** Vehicles */
+            vehicles: components["schemas"]["MapMezzo"][];
+        };
+        /** MapMezzo */
+        MapMezzo: {
+            /** Code */
+            code: string;
+            /** @description Il giro in corso; nullo se il mezzo non dovrebbe essere fuori */
+            route: components["schemas"]["MapGiro"] | null;
+            signal: components["schemas"]["MapSegnale"] | null;
+            /**
+             * Vehicle Id
+             * Format: uuid
+             */
+            vehicle_id: string;
+        };
+        /**
+         * MapPunto
+         * @description Gradi: `x` est, `y` nord, come le coordinate della sede.
+         */
+        MapPunto: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /**
+         * MapSegnale
+         * @description L'ultimo dato ricevuto. `stale`: piu vecchio della soglia, quindi non dice dov'e adesso.
+         */
+        MapSegnale: {
+            coordinates: components["schemas"]["MapPunto"];
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /**
+             * Source
+             * @constant
+             */
+            source: "simulata";
+            /** Stale */
+            stale: boolean;
+        };
+        /** MapTappa */
+        MapTappa: {
+            /**
+             * Agreed Start
+             * Format: date-time
+             */
+            agreed_start: string;
+            coordinates: components["schemas"]["MapPunto"] | null;
+            /**
+             * Execution State
+             * @enum {string}
+             */
+            execution_state: "non_applicabile" | "da_eseguire" | "arrivata" | "in_corso" | "completata" | "interrotta" | "non_eseguita";
+            /**
+             * Expected Start
+             * Format: date-time
+             */
+            expected_start: string;
+            /** Patient Name */
+            patient_name: string | null;
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
+        };
+        /**
          * Marchio
          * @description Marchio dell'azienda. `display_name`: nome da mostrare (quello scelto, altrimenti `registry_name`).
          *     `version`: 0 finche il marchio non e mai stato scritto. `logo_url`: percorso relativo all'origine.
@@ -7169,14 +7598,14 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo";
+            category: "conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo" | "mezzo" | "domicilio";
             /** Cause Code */
             cause_code: string | null;
             /**
              * Code
              * @enum {string}
              */
-            code: "conflitto_aperto" | "registrazione_da_controllare" | "visita_non_eseguita" | "visita_interrotta" | "imprevisto_segnalato" | "turno_finito_prima" | "passaggio_da_comunicare" | "richiesta_trasferita" | "visita_assegnata" | "visita_tolta" | "visita_annullata" | "visita_spostata" | "visita_modificata" | "visita_riaperta" | "istruzioni_cambiate" | "ritardo_segnalato" | "registrazione_accettata" | "registrazione_non_accettata";
+            code: "conflitto_aperto" | "registrazione_da_controllare" | "visita_non_eseguita" | "visita_interrotta" | "imprevisto_segnalato" | "turno_finito_prima" | "passaggio_da_comunicare" | "richiesta_trasferita" | "visita_assegnata" | "visita_tolta" | "visita_annullata" | "visita_spostata" | "visita_modificata" | "visita_riaperta" | "istruzioni_cambiate" | "ritardo_segnalato" | "registrazione_accettata" | "registrazione_non_accettata" | "mezzo_senza_segnale" | "rientro_in_ritardo" | "domicilio_da_controllare" | "domicilio_corretto" | "domicilio_non_corretto";
             /** Count */
             count: number;
             /**
@@ -7230,6 +7659,8 @@ export interface components {
             vehicle_code: string | null;
             /** Vehicle Id */
             vehicle_id: string | null;
+            /** @description Solo per un rientro in ritardo ancora aperto */
+            vehicle_return: components["schemas"]["NotRientro"] | null;
             /** Visits */
             visits: components["schemas"]["NotVisita"][];
         };
@@ -7292,12 +7723,12 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo";
+            category: "conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo" | "mezzo" | "domicilio";
             /**
              * Code
              * @enum {string}
              */
-            code: "conflitto_aperto" | "registrazione_da_controllare" | "visita_non_eseguita" | "visita_interrotta" | "imprevisto_segnalato" | "turno_finito_prima" | "passaggio_da_comunicare" | "richiesta_trasferita" | "visita_assegnata" | "visita_tolta" | "visita_annullata" | "visita_spostata" | "visita_modificata" | "visita_riaperta" | "istruzioni_cambiate" | "ritardo_segnalato" | "registrazione_accettata" | "registrazione_non_accettata";
+            code: "conflitto_aperto" | "registrazione_da_controllare" | "visita_non_eseguita" | "visita_interrotta" | "imprevisto_segnalato" | "turno_finito_prima" | "passaggio_da_comunicare" | "richiesta_trasferita" | "visita_assegnata" | "visita_tolta" | "visita_annullata" | "visita_spostata" | "visita_modificata" | "visita_riaperta" | "istruzioni_cambiate" | "ritardo_segnalato" | "registrazione_accettata" | "registrazione_non_accettata" | "mezzo_senza_segnale" | "rientro_in_ritardo" | "domicilio_da_controllare" | "domicilio_corretto" | "domicilio_non_corretto";
             /**
              * Id
              * Format: uuid
@@ -7363,6 +7794,29 @@ export interface components {
             created_at: string;
             /** Revision */
             revision: number;
+        };
+        /**
+         * NotRientro
+         * @description Il mezzo dovrebbe rientrare a `expected_return` invece che a `planned_return`; `next_departure`: la sua uscita successiva.
+         */
+        NotRientro: {
+            /**
+             * Expected Return
+             * Format: date-time
+             */
+            expected_return: string;
+            /** Next Departure */
+            next_departure: string | null;
+            /**
+             * Overdue
+             * @description Doveva essere rientrato e una visita e ancora aperta: `expected_return` e solo l'ora del controllo
+             */
+            overdue: boolean;
+            /**
+             * Planned Return
+             * Format: date-time
+             */
+            planned_return: string;
         };
         /** NotSede */
         NotSede: {
@@ -10625,7 +11079,7 @@ export interface components {
             to_review: boolean;
             /**
              * Type
-             * @description `visit.…`, `checklist.item_checked`, `incident.reported` o `shift.ended_early`
+             * @description `visit.…`, `checklist.item_checked`, `incident.reported`, `shift.ended_early` o `address.correction_proposed`
              */
             type: string;
         };
@@ -17539,7 +17993,7 @@ export interface operations {
                 /** @description Solo gli avvisi nati in questa sede */
                 origin?: string | null;
                 severity?: ("urgente" | "importante" | "informativa") | null;
-                category?: ("conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo") | null;
+                category?: ("conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo" | "mezzo" | "domicilio") | null;
                 visit?: string | null;
                 unread?: boolean;
             };
@@ -20395,6 +20849,261 @@ export interface operations {
             };
         };
     };
+    domicili_proposte: {
+        parameters: {
+            query?: {
+                state?: "in_attesa" | "approvata" | "rifiutata" | "sostituita";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorProposte"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    domicilio_proposta_approva: {
+        parameters: {
+            query?: never;
+            header?: {
+                "if-match"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                proposal_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorApprova"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorProposta"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Versione diversa da If-Match */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description If-Match obbligatorio */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    domicilio_proposta_rifiuta: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                proposal_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorProposta"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     pazienti_geocodifica: {
         parameters: {
             query?: never;
@@ -21647,6 +22356,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    mezzi_mappa: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapMappa"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */

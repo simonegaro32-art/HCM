@@ -24,14 +24,15 @@ import asyncio
 import json
 import unicodedata
 import uuid
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import text
+from sqlalchemy import Row, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -46,8 +47,10 @@ from hcm_backend import (
     permessi,
     previsioni_job,
     storico,
+    viaggi,
     visite,
 )
+from hcm_backend.orari_reali import RIENTRO_GIRO
 from hcm_backend.realtime import Sessione
 from hcm_backend.turni import _BLOCCA
 
@@ -112,6 +115,48 @@ class Accaduto:
     accordo: int | None  # la revisione dell'accordo che l'operatore aveva davanti
 
 
+class AgePunto(BaseModel):
+    """Gradi: `x` est, `y` nord, come le coordinate della sede."""
+
+    x: float
+    y: float
+
+
+class AgeCorrezione(BaseModel):
+    """L'indirizzo proposto dalla squadra per questa visita, o gia approvato dopo che la visita era stata concordata: l'app ci
+    porta subito (REQ-OPS-012). Quello concordato non cambia."""
+
+    street: str | None
+    civic: str | None
+    city: str | None
+    postal_code: str | None
+    coordinates: AgePunto | None
+    state: Literal["in_attesa", "approvata"]
+
+
+class AgeTappa(BaseModel):
+    """`travel_s`, `distance_m`: dalla tappa di prima; la distanza e in linea d'aria, nulla se manca un punto."""
+
+    visit_id: uuid.UUID
+    travel_s: int
+    distance_m: int | None
+
+
+class AgeGiro(BaseModel):
+    """Il giro previsto della squadra, per la mappa. Nell'ordine deciso dall'ufficio: l'app non lo cambia."""
+
+    id: uuid.UUID
+    site_id: uuid.UUID
+    timezone: str
+    site_coordinates: AgePunto | None
+    departure: datetime
+    planned_return: datetime
+    expected_return: datetime
+    stops: list[AgeTappa]
+    return_travel_s: int
+    return_distance_m: int | None
+
+
 class AgeVisita(BaseModel):
     id: uuid.UUID
     site_id: uuid.UUID
@@ -127,6 +172,8 @@ class AgeVisita(BaseModel):
     priority: Literal["ordinaria", "urgente"]
     address: str
     city: str
+    coordinates: AgePunto | None
+    address_proposal: AgeCorrezione | None
     operators: list[visite.VisOperatore]
     vehicle: visite.VisMezzo | None
     execution_state: esecuzione.StatoEsecuzione
@@ -147,6 +194,9 @@ class AgeAgenda(BaseModel):
     """`truncated`: il periodo contiene piu visite di quante se ne restituiscano."""
 
     items: list[AgeVisita]
+    routes: list[AgeGiro] = Field(
+        description="I giri di `items`, dalla partenza; solo le tappe che stanno in `items`"
+    )
     truncated: bool
     as_of: datetime
 
@@ -191,10 +241,40 @@ _AGENDA = text(
     "ORDER BY g.agreed_start, v.id LIMIT :lim"
 )
 _LUOGHI = text(
-    "SELECT v.id, n.street || ' ' || n.civic, n.city FROM visit v "
+    "SELECT v.id, n.street || ' ' || n.civic, n.city, n.coordinates[0], n.coordinates[1], x.street, x.civic, x.city, x.postal_code, x.x, x.y, x.state FROM visit v "
     "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id AND g.id = v.current_agreement_id "
     "JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
+    # l'ultima proposta della squadra. Approvata: vale l'anagrafica di ADESSO, che l'ufficio puo aver corretto ancora, e solo se la
+    # visita ha un altro indirizzo. Un punto non scelto da una persona (`geocode_quality`) non guida nessuno: basta il testo
+    "LEFT JOIN LATERAL (SELECT c.state, CASE WHEN c.state = 'in_attesa' THEN c.street WHEN k.testo THEN d.street END AS street, "
+    "CASE WHEN c.state = 'in_attesa' THEN c.civic WHEN k.testo THEN d.civic END AS civic, "
+    "CASE WHEN c.state = 'in_attesa' THEN c.city WHEN k.testo THEN d.city END AS city, "
+    "CASE WHEN c.state = 'in_attesa' THEN c.postal_code WHEN k.testo THEN d.postal_code END AS postal_code, "
+    "(CASE WHEN c.state = 'in_attesa' THEN c.coordinates WHEN d.geocode_quality = 'manuale' THEN d.coordinates END)[0] AS x, "
+    "(CASE WHEN c.state = 'in_attesa' THEN c.coordinates WHEN d.geocode_quality = 'manuale' THEN d.coordinates END)[1] AS y "
+    "FROM address_correction_proposal c "
+    "LEFT JOIN patient_address d ON d.tenant_id = c.tenant_id AND d.patient_id = c.patient_id AND d.superseded_at IS NULL "
+    "CROSS JOIN LATERAL (SELECT (d.street, d.civic, d.city) IS DISTINCT FROM (n.street, n.civic, n.city) AS testo, "
+    "d.geocode_quality = 'manuale' AND d.coordinates::text IS DISTINCT FROM n.coordinates::text AS punto) k "
+    "WHERE c.tenant_id = v.tenant_id AND c.visit_id = v.id AND (c.state = 'in_attesa' "
+    "OR (c.state = 'approvata' AND d.id IS NOT NULL AND (k.testo OR k.punto))) "
+    "ORDER BY c.proposed_at DESC, c.received_at DESC, c.id LIMIT 1) x ON true "
     "WHERE v.tenant_id = :t AND v.id = ANY(:ids)"
+)
+_GIRI = text(
+    "SELECT b.id, b.site_id, s.timezone, s.coordinates[0], s.coordinates[1], b.planned_departure, b.planned_return, "
+    f"{RIENTRO_GIRO} FROM route_block b JOIN site s ON s.tenant_id = b.tenant_id AND s.id = b.site_id "
+    "WHERE b.tenant_id = :t AND b.id IN (SELECT a.route_block_id FROM visit_role_assignment a JOIN visit v ON v.tenant_id = a.tenant_id "
+    "AND v.id = a.visit_id AND v.current_schedule_revision_id = a.visit_schedule_revision_id "
+    "WHERE a.tenant_id = :t AND a.operator_id = :op AND v.id = ANY(:ids)) ORDER BY b.planned_departure, b.id"
+)
+_TAPPE = text(
+    "SELECT f.route_block_id, r.visit_id, COALESCE((SELECT max(l.nominal_travel_s) FROM route_leg l WHERE l.tenant_id = f.tenant_id "
+    "AND l.to_stop_id = f.id), 0), f.kind = 'sede', n.coordinates[0], n.coordinates[1] FROM route_stop f "
+    "LEFT JOIN visit_schedule_revision r ON r.tenant_id = f.tenant_id AND r.id = f.visit_schedule_revision_id "
+    "LEFT JOIN visit_agreement_revision g ON g.tenant_id = r.tenant_id AND g.id = r.agreement_revision_id "
+    "LEFT JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
+    "WHERE f.tenant_id = :t AND f.route_block_id = ANY(:ids) ORDER BY f.route_block_id, f.stop_order"
 )
 _CORRENTE = text(
     "SELECT v.site_id, v.version, v.lifecycle_state, v.current_schedule_revision_id, b.planned_departure, b.planned_return, "
@@ -250,6 +330,22 @@ _OUTBOX = text(
     "INSERT INTO tec_outbox (tenant_id, tipo, aggregato_id, payload, ambito) "
     "VALUES (:t, :tipo, :agg, CAST(:payload AS jsonb), :ambito)"
 )
+
+
+def _punto(x: float | None, y: float | None) -> AgePunto | None:
+    return None if x is None or y is None else AgePunto(x=float(x), y=float(y))
+
+
+def _metri(a: AgePunto, b: AgePunto) -> int:
+    return round(viaggi.distanza_km(viaggi.Punto(a.x, a.y), viaggi.Punto(b.x, b.y)) * 1000)
+
+
+def _correzione(r: Sequence[Any]) -> AgeCorrezione | None:
+    if r[6] is None:
+        return None
+    return AgeCorrezione(
+        street=r[0], civic=r[1], city=r[2], postal_code=r[3], coordinates=_punto(r[4], r[5]), state=r[6]
+    )
 
 
 Pubblica = Callable[[uuid.UUID, uuid.UUID], None]
@@ -309,7 +405,47 @@ class ServizioAgenda:
                 impronte = {v.id: v.revision for v in voci}
                 await passaggi.mandate(conn, attore.tenant_id, op, impronte, adesso)
             voci.sort(key=lambda v: (v.agreed_start, v.id.int))
-            return AgeAgenda(items=voci[:VOCI_MASSIME], truncated=len(voci) > VOCI_MASSIME, as_of=adesso)
+            voci_, troppe = voci[:VOCI_MASSIME], len(voci) > VOCI_MASSIME
+            giri = (
+                await self._giri(conn, attore.tenant_id, op, [v.id for v in voci_]) if op is not None else []
+            )
+            return AgeAgenda(items=voci_, routes=giri, truncated=troppe, as_of=adesso)
+
+    @staticmethod
+    async def _giri(
+        conn: AsyncConnection, t: uuid.UUID, op: uuid.UUID, visite_: Sequence[uuid.UUID]
+    ) -> list[AgeGiro]:
+        righe = (await conn.execute(_GIRI, {"t": t, "op": op, "ids": list(visite_)})).all()
+        tappe: dict[uuid.UUID, list[Row[Any]]] = defaultdict(list)
+        for f in await conn.execute(_TAPPE, {"t": t, "ids": [r[0] for r in righe]}):
+            tappe[f[0]].append(f)
+        mie = set(visite_)
+        giri = []
+        for r in righe:
+            sede = _punto(r[3], r[4])
+            qui, viaggio, metri = sede, 0, 0
+            certa = True  # senza le coordinate di una tappa la distanza non si inventa
+            fermate = []
+            for f in tappe[r[0]][1:]:
+                la = sede if f[3] else _punto(f[4], f[5])
+                viaggio += f[2]
+                if qui is None or la is None:
+                    certa = False
+                else:
+                    metri += _metri(qui, la)
+                qui = la
+                if f[1] in mie:
+                    fermate.append(
+                        AgeTappa(visit_id=f[1], travel_s=viaggio, distance_m=metri if certa else None)
+                    )
+                    viaggio, metri, certa = 0, 0, True
+            giri.append(
+                AgeGiro(
+                    id=r[0], site_id=r[1], timezone=r[2], site_coordinates=sede, departure=r[5], planned_return=r[6],
+                    expected_return=r[7], stops=fermate, return_travel_s=viaggio, return_distance_m=metri if certa else None,
+                )
+            )  # fmt: skip
+        return giri
 
     @staticmethod
     async def _di_sede(
@@ -342,7 +478,7 @@ class ServizioAgenda:
                 break
             await conn.execute(_FERME, {"t": t, "visite": nuove})
             bloccate.update(nuove)
-        luoghi = {r[0]: (r[1], r[2]) for r in await conn.execute(_LUOGHI, {"t": t, "ids": [r.id for r in righe]})}  # fmt: skip
+        luoghi = {r[0]: r for r in await conn.execute(_LUOGHI, {"t": t, "ids": [r.id for r in righe]})}  # fmt: skip
         if nuove:
             consegna = {"t": t, "s": s, "op": op, "ora": adesso, "visite": nuove}
             await conn.execute(_CONSEGNA, {**consegna, "impronte": [viste[v][0] for v in nuove]})
@@ -353,8 +489,10 @@ class ServizioAgenda:
                 site_name=nome,
                 timezone=z.key,
                 service_date=r.agreed_start.astimezone(z).date(),
-                address=luoghi[r.id][0],
-                city=luoghi[r.id][1],
+                address=luoghi[r.id][1],
+                city=luoghi[r.id][2],
+                coordinates=_punto(luoghi[r.id][3], luoghi[r.id][4]),
+                address_proposal=_correzione(luoghi[r.id][5:]),
                 revision=viste[r.id][0],
                 modified=viste[r.id][1] not in (None, viste[r.id][0]),
                 **r.model_dump(include=comuni),

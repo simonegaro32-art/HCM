@@ -21,7 +21,7 @@ export interface DatiComando {
   readonly payload: Readonly<Record<string, string>>;
 }
 
-const TIPO = /^(visit|checklist|incident|shift)\./;
+const TIPO = /^(visit|checklist|incident|shift|address)\./;
 const CONFERMATO = new Set(["applied", "duplicate"]);
 
 function leggiEsito(r: unknown): Esito | null {

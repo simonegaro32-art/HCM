@@ -109,6 +109,9 @@ ATTESE = {
     "visit_execution_correction",  # W-HUB-021 (0062)
     "visit_reopen_event",  # W-HUB-022
     "assignment_handover",  # W-OPS-008
+    "vehicle_position_current",  # W-OPS-009, W-VEH-009, W-OPS-012 (0064)
+    "vehicle_late_return",
+    "address_correction_proposal",
     "notification",  # W-LIF-006 (0063)
     "notification_recipient",
     "visit_feasibility_current",  # W-VIS-001 (0049)

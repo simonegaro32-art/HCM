@@ -69,10 +69,11 @@ const TITOLI: Record<string, string> = {
   visita_assegnata: "Hai una visita nuova", visita_tolta: "Una visita non è più tua", visita_annullata: "Visita annullata: non andare", visita_spostata: "Visita spostata", visita_modificata: "Visita modificata",
   visita_riaperta: "Visita riaperta: va chiusa di nuovo", istruzioni_cambiate: "Istruzioni della sede cambiate", ritardo_segnalato: "Orario previsto cambiato",
   registrazione_accettata: "Registrazione controllata: è valida", registrazione_non_accettata: "Registrazione controllata: non è valida",
+  domicilio_corretto: "La sede ha corretto l'indirizzo che hai segnalato", domicilio_non_corretto: "La sede non ha accettato l'indirizzo che hai segnalato",
 };
 export const titoloAvviso = (a: Pick<Avviso, "code">) => TITOLI[a.code] ?? "Novità dalla sede";
 export const testoGravita = (g: Gravita) => (g === "urgente" ? "Urgente" : g === "importante" ? "Importante" : null);
-const ARGOMENTI: Record<string, string> = { visita: "Visite", istruzioni: "Istruzioni", ritardo: "Orari", registrazione: "Registrazioni" };
+const ARGOMENTI: Record<string, string> = { visita: "Visite", istruzioni: "Istruzioni", ritardo: "Orari", registrazione: "Registrazioni", domicilio: "Indirizzi" };
 export const testoArgomento = (c: string) => ARGOMENTI[c] ?? "Altro";
 
 /** «Per la visita di oggi alle 09:00», nell'ora della sede. */

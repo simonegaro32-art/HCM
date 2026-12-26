@@ -100,6 +100,10 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}/confirm",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/fleet-map",  # M08 ondata 6, W-OPS-009, W-OPS-012
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals/{proposal_id}/approve",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals/{proposal_id}/reject",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts",  # M08 ondata 2, W-ARC-009
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts/{conflict_id}/review",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",
@@ -289,6 +293,10 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/planning/proposals/{{proposal_id}}", "GET"),
         (f"{base}/planning/proposals/{{proposal_id}}/confirm", "POST"),
         (f"{base}/notifications/{{notification_id}}/resolve", "POST"),  # W-LIF-006
+        (f"{base}/fleet-map", "GET"),  # W-OPS-009
+        (f"{base}/address-proposals", "GET"),  # W-OPS-012
+        (f"{base}/address-proposals/{{proposal_id}}/approve", "POST"),
+        (f"{base}/address-proposals/{{proposal_id}}/reject", "POST"),
         (f"{base}/sync-conflicts", "GET"),  # W-ARC-009
         (f"{base}/sync-conflicts/{{conflict_id}}/review", "POST"),
         (f"{base}/visits", "GET"),

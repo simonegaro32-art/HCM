@@ -154,6 +154,14 @@
             "title": "Items",
             "type": "array"
           },
+          "routes": {
+            "description": "I giri di `items`, dalla partenza; solo le tappe che stanno in `items`",
+            "items": {
+              "$ref": "#/components/schemas/AgeGiro"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
           "truncated": {
             "title": "Truncated",
             "type": "boolean"
@@ -161,6 +169,7 @@
         },
         "required": [
           "items",
+          "routes",
           "truncated",
           "as_of"
         ],
@@ -181,6 +190,83 @@
           "revision"
         ],
         "title": "AgeAperto",
+        "type": "object"
+      },
+      "AgeCorrezione": {
+        "description": "L'indirizzo proposto dalla squadra per questa visita, o gia approvato dopo che la visita era stata concordata: l'app ci\nporta subito (REQ-OPS-012). Quello concordato non cambia.",
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "civic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Civic"
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgePunto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "postal_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code"
+          },
+          "state": {
+            "enum": [
+              "in_attesa",
+              "approvata"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "street": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Street"
+          }
+        },
+        "required": [
+          "street",
+          "civic",
+          "city",
+          "postal_code",
+          "coordinates",
+          "state"
+        ],
+        "title": "AgeCorrezione",
         "type": "object"
       },
       "AgeEsito": {
@@ -277,11 +363,152 @@
         "title": "AgeEvento",
         "type": "object"
       },
+      "AgeGiro": {
+        "description": "Il giro previsto della squadra, per la mappa. Nell'ordine deciso dall'ufficio: l'app non lo cambia.",
+        "properties": {
+          "departure": {
+            "format": "date-time",
+            "title": "Departure",
+            "type": "string"
+          },
+          "expected_return": {
+            "format": "date-time",
+            "title": "Expected Return",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "planned_return": {
+            "format": "date-time",
+            "title": "Planned Return",
+            "type": "string"
+          },
+          "return_distance_m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Distance M"
+          },
+          "return_travel_s": {
+            "title": "Return Travel S",
+            "type": "integer"
+          },
+          "site_coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgePunto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/AgeTappa"
+            },
+            "title": "Stops",
+            "type": "array"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "site_id",
+          "timezone",
+          "site_coordinates",
+          "departure",
+          "planned_return",
+          "expected_return",
+          "stops",
+          "return_travel_s",
+          "return_distance_m"
+        ],
+        "title": "AgeGiro",
+        "type": "object"
+      },
+      "AgePunto": {
+        "description": "Gradi: `x` est, `y` nord, come le coordinate della sede.",
+        "properties": {
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "AgePunto",
+        "type": "object"
+      },
+      "AgeTappa": {
+        "description": "`travel_s`, `distance_m`: dalla tappa di prima; la distanza e in linea d'aria, nulla se manca un punto.",
+        "properties": {
+          "distance_m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
+          },
+          "travel_s": {
+            "title": "Travel S",
+            "type": "integer"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "travel_s",
+          "distance_m"
+        ],
+        "title": "AgeTappa",
+        "type": "object"
+      },
       "AgeVisita": {
         "properties": {
           "address": {
             "title": "Address",
             "type": "string"
+          },
+          "address_proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgeCorrezione"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "agreed_start": {
             "format": "date-time",
@@ -301,6 +528,16 @@
           "city": {
             "title": "City",
             "type": "string"
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgePunto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "delay": {
             "anyOf": [
@@ -435,6 +672,8 @@
           "priority",
           "address",
           "city",
+          "coordinates",
+          "address_proposal",
           "operators",
           "vehicle",
           "execution_state",
@@ -2719,6 +2958,315 @@
           "north"
         ],
         "title": "Coordinate",
+        "type": "object"
+      },
+      "CorApprova": {
+        "additionalProperties": false,
+        "description": "Il punto scelto dall'ufficio, se la proposta non ne ha uno o e sbagliato.",
+        "properties": {
+          "coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coordinate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "geocode_quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "manuale",
+                  "alta",
+                  "media",
+                  "bassa"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geocode Quality"
+          }
+        },
+        "title": "CorApprova",
+        "type": "object"
+      },
+      "CorIndirizzo": {
+        "properties": {
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "civic": {
+            "title": "Civic",
+            "type": "string"
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coordinate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "postal_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code"
+          },
+          "street": {
+            "title": "Street",
+            "type": "string"
+          }
+        },
+        "required": [
+          "street",
+          "civic",
+          "city",
+          "postal_code",
+          "coordinates"
+        ],
+        "title": "CorIndirizzo",
+        "type": "object"
+      },
+      "CorProposta": {
+        "description": "`proposed`: l'indirizzo come diventerebbe approvando. `future_visits`: visite gia concordate, ancora da fare, che hanno un\nindirizzo diverso da quello di adesso in anagrafica. Nullo cio che chi chiede non puo piu vedere.",
+        "properties": {
+          "address_changed": {
+            "title": "Address Changed",
+            "type": "boolean"
+          },
+          "agreed_start": {
+            "format": "date-time",
+            "title": "Agreed Start",
+            "type": "string"
+          },
+          "coordinates_origin": {
+            "anyOf": [
+              {
+                "enum": [
+                  "segno",
+                  "telefono"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coordinates Origin"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CorIndirizzo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "distance_m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fra il punto di adesso e quello proposto",
+            "title": "Distance M"
+          },
+          "future_visits": {
+            "items": {
+              "$ref": "#/components/schemas/CorVisitaFutura"
+            },
+            "title": "Future Visits",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "operator_name": {
+            "title": "Operator Name",
+            "type": "string"
+          },
+          "patient_id": {
+            "format": "uuid",
+            "title": "Patient Id",
+            "type": "string"
+          },
+          "patient_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patient Name"
+          },
+          "patient_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patient Version"
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/CorIndirizzo"
+          },
+          "proposed_at": {
+            "format": "date-time",
+            "title": "Proposed At",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "state": {
+            "enum": [
+              "in_attesa",
+              "approvata",
+              "rifiutata",
+              "sostituita"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "visit_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo se la proposta e un punto e l'indirizzo della visita non e quello di adesso: il punto puo riguardare quello",
+            "title": "Visit Address"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "visit_id",
+          "agreed_start",
+          "patient_id",
+          "patient_name",
+          "patient_version",
+          "operator_name",
+          "current",
+          "proposed",
+          "address_changed",
+          "visit_address",
+          "coordinates_origin",
+          "distance_m",
+          "note",
+          "proposed_at",
+          "received_at",
+          "state",
+          "resolved_at",
+          "future_visits"
+        ],
+        "title": "CorProposta",
+        "type": "object"
+      },
+      "CorProposte": {
+        "description": "Al piu 100, dalla piu recente; `open_count`: quante restano da decidere nella sede.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CorProposta"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "open_count": {
+            "title": "Open Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "open_count",
+          "as_of"
+        ],
+        "title": "CorProposte",
+        "type": "object"
+      },
+      "CorVisitaFutura": {
+        "properties": {
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "starts_at"
+        ],
+        "title": "CorVisitaFutura",
         "type": "object"
       },
       "CreaAccount": {
@@ -7425,6 +7973,288 @@
         "title": "ManEsito",
         "type": "object"
       },
+      "MapGiro": {
+        "description": "`expected_return`: mai prima di adesso finche una visita e aperta. `late`: rientro oltre la tolleranza della sede, o dopo l'ora in cui lo stesso mezzo deve ripartire (`next_departure`).",
+        "properties": {
+          "conflict": {
+            "title": "Conflict",
+            "type": "boolean"
+          },
+          "expected_return": {
+            "format": "date-time",
+            "title": "Expected Return",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "late": {
+            "title": "Late",
+            "type": "boolean"
+          },
+          "next_departure": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Departure"
+          },
+          "planned_departure": {
+            "format": "date-time",
+            "title": "Planned Departure",
+            "type": "string"
+          },
+          "planned_return": {
+            "format": "date-time",
+            "title": "Planned Return",
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/MapTappa"
+            },
+            "title": "Stops",
+            "type": "array"
+          },
+          "team": {
+            "description": "La squadra prevista sul mezzo, non dove si trova",
+            "items": {
+              "$ref": "#/components/schemas/VisOperatore"
+            },
+            "title": "Team",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "planned_departure",
+          "planned_return",
+          "expected_return",
+          "next_departure",
+          "late",
+          "conflict",
+          "team",
+          "stops"
+        ],
+        "title": "MapGiro",
+        "type": "object"
+      },
+      "MapMappa": {
+        "description": "I mezzi fuori adesso e quelli con un dato delle ultime 24 ore. `simulated`: nessun dato viene da un GPS vero.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "simulated": {
+            "const": true,
+            "default": true,
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "site_coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapPunto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "site_name": {
+            "title": "Site Name",
+            "type": "string"
+          },
+          "stale_after_minutes": {
+            "title": "Stale After Minutes",
+            "type": "integer"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/MapMezzo"
+            },
+            "title": "Vehicles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "site_name",
+          "timezone",
+          "site_coordinates",
+          "stale_after_minutes",
+          "vehicles",
+          "as_of"
+        ],
+        "title": "MapMappa",
+        "type": "object"
+      },
+      "MapMezzo": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapGiro"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Il giro in corso; nullo se il mezzo non dovrebbe essere fuori"
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapSegnale"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "code",
+          "signal",
+          "route"
+        ],
+        "title": "MapMezzo",
+        "type": "object"
+      },
+      "MapPunto": {
+        "description": "Gradi: `x` est, `y` nord, come le coordinate della sede.",
+        "properties": {
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "title": "MapPunto",
+        "type": "object"
+      },
+      "MapSegnale": {
+        "description": "L'ultimo dato ricevuto. `stale`: piu vecchio della soglia, quindi non dice dov'e adesso.",
+        "properties": {
+          "coordinates": {
+            "$ref": "#/components/schemas/MapPunto"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "source": {
+            "const": "simulata",
+            "title": "Source",
+            "type": "string"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "coordinates",
+          "observed_at",
+          "stale",
+          "source"
+        ],
+        "title": "MapSegnale",
+        "type": "object"
+      },
+      "MapTappa": {
+        "properties": {
+          "agreed_start": {
+            "format": "date-time",
+            "title": "Agreed Start",
+            "type": "string"
+          },
+          "coordinates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapPunto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution_state": {
+            "enum": [
+              "non_applicabile",
+              "da_eseguire",
+              "arrivata",
+              "in_corso",
+              "completata",
+              "interrotta",
+              "non_eseguita"
+            ],
+            "title": "Execution State",
+            "type": "string"
+          },
+          "expected_start": {
+            "format": "date-time",
+            "title": "Expected Start",
+            "type": "string"
+          },
+          "patient_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patient Name"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "coordinates",
+          "agreed_start",
+          "expected_start",
+          "execution_state",
+          "patient_name"
+        ],
+        "title": "MapTappa",
+        "type": "object"
+      },
       "Marchio": {
         "description": "Marchio dell'azienda. `display_name`: nome da mostrare (quello scelto, altrimenti `registry_name`).\n`version`: 0 finche il marchio non e mai stato scritto. `logo_url`: percorso relativo all'origine.",
         "properties": {
@@ -8014,7 +8844,9 @@
               "trasferimento",
               "visita",
               "istruzioni",
-              "ritardo"
+              "ritardo",
+              "mezzo",
+              "domicilio"
             ],
             "title": "Category",
             "type": "string"
@@ -8049,7 +8881,12 @@
               "istruzioni_cambiate",
               "ritardo_segnalato",
               "registrazione_accettata",
-              "registrazione_non_accettata"
+              "registrazione_non_accettata",
+              "mezzo_senza_segnale",
+              "rientro_in_ritardo",
+              "domicilio_da_controllare",
+              "domicilio_corretto",
+              "domicilio_non_corretto"
             ],
             "title": "Code",
             "type": "string"
@@ -8191,6 +9028,17 @@
             ],
             "title": "Vehicle Id"
           },
+          "vehicle_return": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotRientro"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo per un rientro in ritardo ancora aperto"
+          },
           "visits": {
             "items": {
               "$ref": "#/components/schemas/NotVisita"
@@ -8218,6 +9066,7 @@
           "vehicle_code",
           "request_id",
           "report",
+          "vehicle_return",
           "first_at",
           "last_at",
           "read",
@@ -8344,7 +9193,9 @@
               "trasferimento",
               "visita",
               "istruzioni",
-              "ritardo"
+              "ritardo",
+              "mezzo",
+              "domicilio"
             ],
             "title": "Category",
             "type": "string"
@@ -8368,7 +9219,12 @@
               "istruzioni_cambiate",
               "ritardo_segnalato",
               "registrazione_accettata",
-              "registrazione_non_accettata"
+              "registrazione_non_accettata",
+              "mezzo_senza_segnale",
+              "rientro_in_ritardo",
+              "domicilio_da_controllare",
+              "domicilio_corretto",
+              "domicilio_non_corretto"
             ],
             "title": "Code",
             "type": "string"
@@ -8541,6 +9397,46 @@
           "created_at"
         ],
         "title": "NotRevisione",
+        "type": "object"
+      },
+      "NotRientro": {
+        "description": "Il mezzo dovrebbe rientrare a `expected_return` invece che a `planned_return`; `next_departure`: la sua uscita successiva.",
+        "properties": {
+          "expected_return": {
+            "format": "date-time",
+            "title": "Expected Return",
+            "type": "string"
+          },
+          "next_departure": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Departure"
+          },
+          "overdue": {
+            "description": "Doveva essere rientrato e una visita e ancora aperta: `expected_return` e solo l'ora del controllo",
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "planned_return": {
+            "format": "date-time",
+            "title": "Planned Return",
+            "type": "string"
+          }
+        },
+        "required": [
+          "planned_return",
+          "expected_return",
+          "overdue",
+          "next_departure"
+        ],
+        "title": "NotRientro",
         "type": "object"
       },
       "NotSede": {
@@ -15854,7 +16750,7 @@
                 }
               ]
             },
-            "maxProperties": 4,
+            "maxProperties": 8,
             "title": "Payload",
             "type": "object"
           },
@@ -15876,7 +16772,7 @@
             "type": "boolean"
           },
           "type": {
-            "description": "`visit.…`, `checklist.item_checked`, `incident.reported` o `shift.ended_early`",
+            "description": "`visit.…`, `checklist.item_checked`, `incident.reported`, `shift.ended_early` o `address.correction_proposed`",
             "maxLength": 60,
             "title": "Type",
             "type": "string"
@@ -27886,7 +28782,9 @@
                     "trasferimento",
                     "visita",
                     "istruzioni",
-                    "ritardo"
+                    "ritardo",
+                    "mezzo",
+                    "domicilio"
                   ],
                   "type": "string"
                 },
@@ -32705,6 +33603,438 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals": {
+      "get": {
+        "description": "Correzioni dell'indirizzo proposte dagli operatori (PER-037, PER-021): al piu 100, prima le\npiu recenti.",
+        "operationId": "domicili_proposte",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "in_attesa",
+              "enum": [
+                "in_attesa",
+                "approvata",
+                "rifiutata",
+                "sostituita"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorProposte"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Domicili Proposte",
+        "tags": [
+          "pazienti"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals/{proposal_id}/approve": {
+      "post": {
+        "description": "Corregge l'anagrafica del paziente (`If-Match` = la sua versione). Le visite gia concordate non\ncambiano: sono in `future_visits`. Senza un punto: 422 `coordinate_mancanti`. Gia decisa: 409\n`proposta_gia_decisa`.",
+        "operationId": "domicilio_proposta_approva",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorApprova"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorProposta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Versione diversa da If-Match"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "If-Match obbligatorio"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Domicilio Proposta Approva",
+        "tags": [
+          "pazienti"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals/{proposal_id}/reject": {
+      "post": {
+        "description": "Lascia l'indirizzo com'e. Una volta sola: poi 409 `proposta_gia_decisa`.",
+        "operationId": "domicilio_proposta_rifiuta",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorProposta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Domicilio Proposta Rifiuta",
+        "tags": [
+          "pazienti"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/addresses/geocode": {
       "post": {
         "description": "Candidati SINTETICI e deterministici (DEC-88): provider `finto`, coordinate artificiali, qualita\ndichiarata. Nessuna rete e nessuna scrittura.",
@@ -34734,6 +36064,116 @@
         "summary": "Hub Presenza",
         "tags": [
           "hub"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/fleet-map": {
+      "get": {
+        "description": "I mezzi della sede fuori adesso, con l'ultimo dato SIMULATO (PER-032). Un dato vecchio e\nmarcato, mai indovinato; la squadra e quella prevista, non dove si trovano le persone.",
+        "operationId": "mezzi_mappa",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapMappa"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Mezzi Mappa",
+        "tags": [
+          "veicoli"
         ]
       }
     },

@@ -31,6 +31,15 @@ export interface Esecuzione {
 /** `in_attesa_comunicazione`: la sede deve prima sentire chi aveva la visita: non sa che è di altri, oppure ha registrato qualcosa. `non_fattibile`: avvisato, ma così non si può fare. */
 export type StatoAssegnazione = "non_applicabile" | "eseguibile" | "in_attesa_comunicazione" | "non_fattibile";
 interface Ritardo { expected_start: string; expected_end: string; state: "assorbito" | "orario_mancato" | "rischio_turno"; /** C'è il tempo di rientrare in sede prima di questa visita. Assente nelle copie salvate da versioni vecchie. */ return_to_site_possible?: boolean }
+/** Gradi: `x` est, `y` nord. */
+export interface Punto { x: number; y: number }
+/** L'indirizzo proposto dalla squadra per questa visita, o già corretto dalla sede dopo l'accordo (DEC-167): ci si va subito. Testo nullo: cambia solo il punto. */
+export interface Correzione { street: string | null; civic: string | null; city: string | null; /** Assente nelle copie salvate da versioni vecchie. */ postal_code?: string | null; coordinates: Punto | null; state: "in_attesa" | "approvata" }
+/** Il giro previsto, nell'ordine deciso dalla sede. Distanze in linea d'aria, nulle se manca un punto. */
+export interface Giro {
+  id: string; site_id: string; timezone: string; site_coordinates: Punto | null; departure: string; planned_return: string; expected_return: string;
+  stops: { visit_id: string; travel_s: number; distance_m: number | null }[]; return_travel_s: number; return_distance_m: number | null;
+}
 interface Persona { id: string; name: string }
 interface Base {
   id: string;
@@ -55,9 +64,12 @@ interface Base {
   revision: string;
   modified: boolean;
   version: number;
+  /** Assenti nelle copie salvate da versioni vecchie. */
+  coordinates?: Punto | null;
+  address_proposal?: Correzione | null;
 }
 export interface VoceAgenda extends Base { address: string; city: string }
-export interface Agenda { items: VoceAgenda[]; truncated: boolean; as_of: string }
+export interface Agenda { items: VoceAgenda[]; truncated: boolean; as_of: string; /** Assente nelle copie salvate da versioni vecchie. */ routes?: Giro[] }
 export interface Indirizzo {
   street: string; civic: string; city: string; postal_code: string | null; floor: string | null; lift: boolean | null; parking: string | null;
   intercom: string | null; access_notes: string | null; contact_name: string | null; contact_phone: string | null;
@@ -88,6 +100,13 @@ const istanteONullo = (v: unknown) => v === null || istante(v);
 const testoONullo = (v: unknown) => v === null || typeof v === "string";
 const testi = (o: Oggetto, ...chiavi: string[]) => chiavi.every((k) => typeof o[k] === "string");
 
+const numero = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const puntoONiente = (v: unknown) => v === undefined || v === null || (oggetto(v) && numero(v["x"]) && numero(v["y"]));
+const correzioneONiente = (v: unknown) => v === undefined || v === null || (oggetto(v) && ["street", "civic", "city"].every((k) => testoONullo(v[k])) && (v["postal_code"] === undefined || testoONullo(v["postal_code"])) && puntoONiente(v["coordinates"]) && (v["state"] === "in_attesa" || v["state"] === "approvata"));
+const giroValido = (v: unknown) =>
+  oggetto(v) && testi(v, "id", "site_id", "timezone") && puntoONiente(v["site_coordinates"]) && ["departure", "planned_return", "expected_return"].every((k) => istante(v[k])) && numero(v["return_travel_s"]) && (v["return_distance_m"] === null || numero(v["return_distance_m"])) &&
+  Array.isArray(v["stops"]) && v["stops"].every((t) => oggetto(t) && testi(t, "visit_id") && numero(t["travel_s"]) && (t["distance_m"] === null || numero(t["distance_m"])));
+
 function baseValida(v: unknown): v is Oggetto {
   if (!oggetto(v)) return false;
   const e = v["execution"];
@@ -97,6 +116,7 @@ function baseValida(v: unknown): v is Oggetto {
     istante(v["agreed_start"]) && istante(v["expected_start"]) && testoONullo(v["patient_name"]) &&
     typeof v["duration_s"] === "number" && typeof v["revision"] === "string" && typeof v["modified"] === "boolean" && typeof v["version"] === "number" && (v["priority"] === "ordinaria" || v["priority"] === "urgente") &&
     STATI.has(String(v["execution_state"])) && ASSEGNAZIONI.has(v["assignment_execution_state"]) && Array.isArray(v["operators"]) && v["operators"].every((o) => oggetto(o) && testi(o, "id", "name")) &&
+    puntoONiente(v["coordinates"]) && correzioneONiente(v["address_proposal"]) &&
     (v["vehicle"] === null || (oggetto(v["vehicle"]) && testi(v["vehicle"], "code"))) &&
     (d === null || (oggetto(d) && istante(d["expected_start"]) && istante(d["expected_end"]) && ["undefined", "boolean"].includes(typeof d["return_to_site_possible"]))) &&
     (e === null || (oggetto(e) && ["arrived_at", "started_at", "ended_at", "closed_at"].every((k) => istanteONullo(e[k])) && testoONullo(e["reason_code"]) &&
@@ -105,6 +125,7 @@ function baseValida(v: unknown): v is Oggetto {
 }
 export function validaAgenda(corpo: unknown): Agenda | null {
   if (!oggetto(corpo) || !istante(corpo["as_of"]) || typeof corpo["truncated"] !== "boolean" || !Array.isArray(corpo["items"])) return null;
+  if (corpo["routes"] !== undefined && !(Array.isArray(corpo["routes"]) && corpo["routes"].every(giroValido))) return null;
   return corpo["items"].every((v) => baseValida(v) && testi(v, "address", "city")) ? (corpo as unknown as Agenda) : null;
 }
 export function validaVisita(v: unknown): Visita | null {
@@ -265,9 +286,14 @@ export const rientroPossibile = (v: Pick<Base, "delay" | "execution_state">) => 
 export const fineConcordata = (v: Pick<Base, "agreed_start" | "duration_s">) => Date.parse(v.agreed_start) + v.duration_s * 1000;
 export const orario = (v: Pick<Base, "agreed_start" | "duration_s" | "timezone">) => `${ora(v.agreed_start, v.timezone)}–${ora(fineConcordata(v), v.timezone)}`;
 
-/** Google Maps con il solo indirizzo: mai il nome del paziente né altro della visita (REQ-OPS-013). Si apre solo se lo si tocca. */
-export const linkNavigazione = (a: Pick<Indirizzo, "street" | "civic" | "city" | "postal_code">) =>
-  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent([`${a.street} ${a.civic}`, `${a.postal_code ?? ""} ${a.city}`.trim()].join(", "))}`;
+/**
+ * Google Maps con il solo indirizzo: mai il nome del paziente né altro della visita (REQ-OPS-013). Si apre solo se lo si tocca.
+ * Con una correzione si va lì, anche prima che la sede decida (REQ-OPS-012): al punto se c'è, altrimenti al testo proposto.
+ */
+export function linkNavigazione(a: Pick<Indirizzo, "street" | "civic" | "city" | "postal_code">, c?: Correzione | null): string {
+  const dove = c?.coordinates ? `${c.coordinates.y},${c.coordinates.x}` : c?.street ? `${c.street} ${c.civic ?? ""}`.trim() + `, ${c.city ?? a.city}` : [`${a.street} ${a.civic}`.trim(), `${a.postal_code ?? ""} ${a.city}`.trim()].join(", ");
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dove)}`;
+}
 /** Numero da comporre: solo cifre e il + iniziale. Undefined se non è un numero. */
 export function linkTelefono(numero: string | null): string | undefined {
   const n = (numero ?? "").replace(/[^\d+]/g, "");

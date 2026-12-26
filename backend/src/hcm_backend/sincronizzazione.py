@@ -13,7 +13,8 @@ CA-ARC-009-01, CA-APP-010-01; PER-027, PER-028, PER-034, PER-035; HCM-08 API-018
   chiudere una visita gia aperta: DEC-28, DEC-41) e che account, azienda, accesso e dispositivo non fossero gia revocati (DEC-42).
 - `to_review`: rimaste sul telefono quando e stato revocato o cancellato, arrivano dopo un nuovo accesso. Mai applicate da sole
   (DEC-30, DEC-44): vanno all'ufficio; di una spunta della checklist si dice solo che non vale.
-- Imprevisti e fine turno anticipata (`segnalazioni.py`): informazioni per l'ufficio, ognuna indipendente dalle altre.
+- Imprevisti e fine turno anticipata (`segnalazioni.py`), correzioni dell'indirizzo (`correzioni_domicilio.py`): informazioni per
+  l'ufficio, ognuna indipendente dalle altre.
 - `GET S/sync-conflicts` (PER-028) e `POST S/sync-conflicts/{id}/review` (PER-027): l'ufficio vede le registrazioni da controllare e
   dice, una volta sola, se erano valide. Gli orari veri si correggono con le rettifiche (ondata 4).
 """
@@ -32,7 +33,18 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, agenda, checklist, esecuzione, identita, permessi, sedi, segnalazioni, visite
+from hcm_backend import (
+    account,
+    agenda,
+    checklist,
+    correzioni_domicilio,
+    esecuzione,
+    identita,
+    permessi,
+    sedi,
+    segnalazioni,
+    visite,
+)
 from hcm_backend.realtime import Sessione
 
 log = logging.getLogger(__name__)
@@ -113,7 +125,7 @@ class SincComando(BaseModel):
     schema_version: int = Field(ge=1)
     type: str = Field(
         max_length=60,
-        description="`visit.…`, `checklist.item_checked`, `incident.reported` o `shift.ended_early`",
+        description="`visit.…`, `checklist.item_checked`, `incident.reported`, `shift.ended_early` o `address.correction_proposed`",
     )
     target_id: uuid.UUID = Field(
         description="La visita o la checklist; per una segnalazione il suo stesso id"
@@ -125,7 +137,7 @@ class SincComando(BaseModel):
         default=None, ge=1, description="Accordo col paziente che l'operatore vedeva"
     )
     occurred_at: AwareDatetime = Field(description="Quando e avvenuto: ora del server stimata dal telefono")
-    payload: dict[str, str | None] = Field(default_factory=dict, max_length=4)
+    payload: dict[str, str | None] = Field(default_factory=dict, max_length=8)
     to_review: bool = Field(
         default=False, description="Rimasto sul telefono a una revoca o cancellazione: decide l'ufficio"
     )
@@ -305,7 +317,11 @@ class ServizioSincronizzazione:
         ferme: set[object] = set()  # cio che aspetta un comando precedente
         for c in invio.commands:
             # le visite di un operatore vanno in ordine fra loro: non si arriva alla seconda prima di aver chiuso la prima
-            fila: object = "visite" if c.type in AZIONI else c.target_id
+            # una correzione dell'indirizzo cita la visita ma non aspetta le sue registrazioni
+            correzione = c.type == correzioni_domicilio.T_CORREZIONE
+            fila: object = (
+                "visite" if c.type in AZIONI else (c.type, c.target_id) if correzione else c.target_id
+            )
             ricevuta = self.orologio()
             if fila in ferme:
                 esiti.append(self._esito(c, "dependency_pending", ricevuta))
@@ -370,7 +386,9 @@ class ServizioSincronizzazione:
         eventi: list[uuid.UUID],
     ) -> SincEsito:
         if c.schema_version != 1 or (
-            c.type != T_SPUNTA and c.type not in AZIONI and c.type not in segnalazioni.TIPI
+            c.type not in (T_SPUNTA, correzioni_domicilio.T_CORREZIONE)
+            and c.type not in AZIONI
+            and c.type not in segnalazioni.TIPI
         ):
             return self._esito(c, "rejected", ricevuta, M_TIPO)
         try:
@@ -380,6 +398,8 @@ class ServizioSincronizzazione:
                 )
             if c.type in segnalazioni.TIPI:
                 return await self._segnalazione(sessione, dispositivo, c, ricevuta, eventi)
+            if c.type == correzioni_domicilio.T_CORREZIONE:
+                return await self._correzione(sessione, dispositivo, c, ricevuta)
             contenuto = _Azione.model_validate(c.payload)
             dati = agenda.AgeEvento(
                 action=AZIONI[c.type], observed_version=c.observed_version or 1, client_event_id=c.client_event_id,
@@ -451,18 +471,35 @@ class ServizioSincronizzazione:
         modello = segnalazioni.Imprevisto if c.type == segnalazioni.T_IMPREVISTO else segnalazioni.FineTurno
         dati = modello.model_validate(c.payload)
         async with self.visite.scrittura(sessione, A_INVIO) as conn:
-            attore, _ = await self.visite.operatore_m(conn, sessione, segnalazioni.CH_SEGNALA)
-            suo = (
-                await conn.execute(_SUO_OPERATORE, {"t": attore.tenant_id, "a": attore.account_id})
-            ).scalar_one()
-            if suo is None:
-                raise account.NonConsentito("permesso_negato", None, attore.site_ids, segnalazioni.CH_SEGNALA)
+            attore, suo = await self._chi_segnala(conn, sessione)
             esito, lavoro = await segnalazioni.registra(
                 conn, self.visite, attore, suo, dispositivo, c.client_event_id, dati, c.occurred_at, ricevuta, c.to_review
             )  # fmt: skip
         if lavoro is not None:
             eventi.append(lavoro)
         return self._esito(c, esito, ricevuta)
+
+    async def _correzione(
+        self, sessione: Sessione, dispositivo: uuid.UUID, c: SincComando, ricevuta: datetime
+    ) -> SincEsito:
+        dati = correzioni_domicilio.Correzione.model_validate(c.payload)
+        async with self.visite.scrittura(sessione, A_INVIO) as conn:
+            attore, suo = await self._chi_segnala(conn, sessione)
+            esito = await correzioni_domicilio.registra(
+                conn, self.visite, attore, suo, dispositivo, c.client_event_id, c.target_id, dati, c.occurred_at, ricevuta
+            )  # fmt: skip
+        return self._esito(c, esito, ricevuta)
+
+    async def _chi_segnala(
+        self, conn: AsyncConnection, sessione: Sessione
+    ) -> tuple[identita.Attore, uuid.UUID]:
+        attore, _ = await self.visite.operatore_m(conn, sessione, segnalazioni.CH_SEGNALA)
+        suo = (
+            await conn.execute(_SUO_OPERATORE, {"t": attore.tenant_id, "a": attore.account_id})
+        ).scalar_one()
+        if suo is None:
+            raise account.NonConsentito("permesso_negato", None, attore.site_ids, segnalazioni.CH_SEGNALA)
+        return attore, suo
 
     async def _visita(
         self,

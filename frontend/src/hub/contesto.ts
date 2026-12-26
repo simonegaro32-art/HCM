@@ -19,7 +19,7 @@ export type Meta =
   | { t: "visita"; id: string; bozza?: string }
   | { t: "nuova"; bozza: string }
   | { t: "richiesta" | "paziente" | "operatore" | "veicolo"; id: string }
-  | { t: "conflitti" | "richieste" };
+  | { t: "conflitti" | "richieste" | "mappa" | "indirizzi" };
 export type Vai = (m: Meta) => void;
 
 export function useHub(client: Client): ContestoHub {

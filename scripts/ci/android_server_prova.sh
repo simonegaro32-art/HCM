@@ -54,7 +54,8 @@ dc exec -T db psql -v ON_ERROR_STOP=1 -q -U postgres -d hcm <<SQL
 BEGIN;
 SELECT set_config('hcm.tenant_id', '${TENANT}', true);
 INSERT INTO tenant (id, code, name) VALUES ('${TENANT}', '${AZIENDA}', 'Azienda sintetica della CI');
-INSERT INTO site (id, tenant_id, code, name) VALUES ('${SEDE}', '${TENANT}', 'S1', 'Sede sintetica');
+INSERT INTO site (id, tenant_id, code, name, coordinates, coordinates_quality)
+  VALUES ('${SEDE}', '${TENANT}', 'S1', 'Sede sintetica', point(11.25, 43.77), 'manuale');
 INSERT INTO operator (id, tenant_id, code, first_name, last_name, main_site_id)
   VALUES ('${OPERATORE}', '${TENANT}', 'OPCI', 'Operatore', 'Sintetico', '${SEDE}');
 INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code, status, operator_id)

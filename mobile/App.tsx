@@ -8,6 +8,7 @@ import { Accesso, Attesa } from "./src/schermate/Accesso";
 import { Avvisi, Campanella } from "./src/schermate/Avvisi";
 import { BloccoSchermo } from "./src/schermate/BloccoSchermo";
 import { Coda } from "./src/schermate/Coda";
+import { Indirizzo } from "./src/schermate/Indirizzo";
 import { IntestazioneAzienda } from "./src/schermate/IntestazioneAzienda";
 import { Principale } from "./src/schermate/Principale";
 import { Segnala } from "./src/schermate/Segnala";
@@ -28,6 +29,7 @@ function Navigazione() {
           <Stack.Screen name="Coda" component={Coda} options={{ title: "Registrazioni", headerRight: () => <IntestazioneAzienda /> }} />
           <Stack.Screen name="Avvisi" component={Avvisi} options={{ title: "Avvisi" }} />
           <Stack.Screen name="Segnala" component={Segnala} options={{ title: "Segnalare alla sede" }} />
+          <Stack.Screen name="Indirizzo" component={Indirizzo} options={{ title: "Correggere l'indirizzo" }} />
           <Stack.Screen name="Visita" component={Visita} options={{ title: "Visita" }} />
         </>
       ) : stato.fase === "accesso" ? (

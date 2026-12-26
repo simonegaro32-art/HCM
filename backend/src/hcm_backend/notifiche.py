@@ -47,13 +47,15 @@ LIMITE_OPERATORE = 100
 VISITE_MASSIME = 20
 
 Categoria = Literal[
-    "conflitto", "registrazione", "esecuzione", "segnalazione", "passaggio", "trasferimento", "visita", "istruzioni", "ritardo"
+    "conflitto", "registrazione", "esecuzione", "segnalazione", "passaggio", "trasferimento", "visita", "istruzioni", "ritardo",
+    "mezzo", "domicilio",
 ]  # fmt: skip
 CodiceAvviso = Literal[
     "conflitto_aperto", "registrazione_da_controllare", "visita_non_eseguita", "visita_interrotta", "imprevisto_segnalato",
     "turno_finito_prima", "passaggio_da_comunicare", "richiesta_trasferita", "visita_assegnata", "visita_tolta", "visita_annullata",
     "visita_spostata", "visita_modificata", "visita_riaperta", "istruzioni_cambiate", "ritardo_segnalato", "registrazione_accettata",
-    "registrazione_non_accettata",
+    "registrazione_non_accettata", "mezzo_senza_segnale", "rientro_in_ritardo", "domicilio_da_controllare", "domicilio_corretto",
+    "domicilio_non_corretto",
 ]  # fmt: skip
 Gravita = Literal["urgente", "importante", "informativa"]
 Stato = Literal["aperto", "risolto"]
@@ -87,6 +89,17 @@ class NotSegnalazione(BaseModel):
     )
 
 
+class NotRientro(BaseModel):
+    """Il mezzo dovrebbe rientrare a `expected_return` invece che a `planned_return`; `next_departure`: la sua uscita successiva."""
+
+    planned_return: datetime
+    expected_return: datetime
+    overdue: bool = Field(
+        description="Doveva essere rientrato e una visita e ancora aperta: `expected_return` e solo l'ora del controllo"
+    )
+    next_departure: datetime | None
+
+
 class NotAvviso(BaseModel):
     """`visits`: le prime 20, dalla piu vicina; `count`: quante sono. Nomi, targhe e nota solo a chi puo vedere il calendario di
     quella sede."""
@@ -109,6 +122,7 @@ class NotAvviso(BaseModel):
     vehicle_code: str | None
     request_id: uuid.UUID | None
     report: NotSegnalazione | None
+    vehicle_return: NotRientro | None = Field(description="Solo per un rientro in ritardo ancora aperto")
     first_at: datetime
     last_at: datetime
     read: bool
@@ -171,13 +185,15 @@ _BASE = (
     "n.visit_id, g.agreed_start, n.subject_operator_id, o.last_name || ' ' || o.first_name, n.subject_vehicle_id, m.code, n.request_id, "
     "e.structured_reason, e.note, e.occurred_at, e.received_at, n.first_at, n.last_at, COALESCE(r.seen_through >= n.last_at, false), n.resolved_at, "
     "EXISTS (SELECT 1 FROM operator_unavailability u WHERE u.tenant_id = e.tenant_id AND u.operator_id = e.operator_id "
-    "AND u.period @> e.received_at) "
+    "AND u.period @> e.received_at), l.planned_return, l.expected_return, l.next_departure, l.expected_return > l.reported_return "
     "FROM notification n JOIN site s ON s.tenant_id = n.tenant_id AND s.id = n.site_id "
     "LEFT JOIN visit v ON v.tenant_id = n.tenant_id AND v.id = n.visit_id "
     "LEFT JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
     "LEFT JOIN operator o ON o.tenant_id = n.tenant_id AND o.id = n.subject_operator_id "
     "LEFT JOIN vehicle m ON m.tenant_id = n.tenant_id AND m.id = n.subject_vehicle_id "
     "LEFT JOIN operator_operational_event e ON e.tenant_id = n.tenant_id AND e.id = n.event_id "
+    "LEFT JOIN vehicle_late_return l ON l.tenant_id = n.tenant_id AND l.vehicle_id = n.subject_vehicle_id AND l.state = 'aperto' "
+    "AND n.code = 'rientro_in_ritardo' AND n.state = 'aperto' "
     "LEFT JOIN notification_recipient r ON r.tenant_id = n.tenant_id AND r.notification_id = n.id AND r.account_id = :a "
     "WHERE n.tenant_id = :t AND n.site_id = ANY(:sedi) AND n.operator_id IS NULL "
 )
@@ -312,6 +328,9 @@ class ServizioNotifiche:
                     request_id=r[17],
                     report=None if r[18] is None else NotSegnalazione(
                         reason_code=r[18], note=r[19] if vede else None, occurred_at=r[20], received_at=r[21], operator_absent=r[26]
+                    ),
+                    vehicle_return=None if r[27] is None else NotRientro(
+                        planned_return=r[27], expected_return=r[28], next_departure=r[29], overdue=r[30]
                     ),
                     first_at=r[22], last_at=r[23], read=r[24], can_resolve=r[8] == "aperto" and r[4] in A_MANO, resolved_at=r[25],
                 )

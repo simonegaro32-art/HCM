@@ -27,6 +27,7 @@ from hcm_backend import (
     account,
     annullamenti,
     conferma,
+    correzioni_domicilio,
     identita,
     permessi,
     richieste,
@@ -239,6 +240,7 @@ class ServizioTrasferimentoRichieste:
                 altre = (await conn.execute(_ALTRE_RICHIESTE, {"t": t, "p": r[0], "s": s})).scalar_one()
                 if not altre:
                     await conn.execute(_ACCESSO_REVOCA, {"t": t, "i": accesso, "by": by})
+                    await conn.execute(correzioni_domicilio.CHIUDI_SENZA_ACCESSO, {"t": t, "s": s, "p": r[0]})
             await annullamenti.incrementa_giorni(conn, t, s, giorni)
             return await self._leggi(conn, t, nuovo)
 
