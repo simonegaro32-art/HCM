@@ -47,11 +47,23 @@ export interface VistaTitolo {
   readonly scadeIlLocale: number | null;
 }
 
-/** Ore trascorse dalla ricezione, mai negative; dentro lo stesso avvio conta anche il tempo monotono. */
-function trascorso(t: TitoloLocale, ora: Istanti): number {
-  const sistema = ora.sistema - t.ricevutoSistema;
+/** Tempo passato fra due istanti, mai negativo: il più lungo fra i due orologi (quello monotono può fermarsi col telefono in riposo). */
+export function passato(da: Istanti, a: Istanti): number {
+  return Math.max(0, a.sistema - da.sistema, a.monotono - da.monotono);
+}
+
+/**
+ * I due orologi non sono d'accordo su quanto tempo è passato: qualcuno ha corretto l'ora, o il telefono ha riposato. L'ora del
+ * server stimata può essere sbagliata: con la rete si richiede. Falso se i due tempi non si possono confrontare (app riavviata).
+ */
+export function orologiDiscordi(t: TitoloLocale, ora: Istanti): boolean {
   const monotono = ora.monotono - t.ricevutoMonotono;
-  return Math.max(0, sistema, monotono >= 0 ? monotono : 0);
+  return monotono >= 0 && Math.abs(ora.sistema - t.ricevutoSistema - monotono) > TOLLERANZA_OROLOGIO_MS;
+}
+
+/** Tempo trascorso dalla ricezione; dentro lo stesso avvio conta anche il tempo monotono. */
+function trascorso(t: TitoloLocale, ora: Istanti): number {
+  return passato({ sistema: t.ricevutoSistema, monotono: t.ricevutoMonotono }, ora);
 }
 
 export function oraStimata(t: TitoloLocale, ora: Istanti): number {

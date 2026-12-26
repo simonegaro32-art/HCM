@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Prova dell'APK su emulatore Android in CI (W-ARC-004, CA-ARC-004-01, ARCH-VAL-024; W-APP-011):
 # installa l'APK standalone, apre l'app, fa l'accesso vero contro il server di prova
-# (scripts/ci/android_server_prova.sh), registra un'operazione offline (DB cifrato),
-# chiude l'app e la riapre: la sessione resta senza password e l'operazione è ancora in coda.
+# (scripts/ci/android_server_prova.sh) e registra l'arrivo con la rete. Poi, senza rete (M08 ondata 2): spunta della
+# checklist, inizio visita, riavvio dell'app (restano sessione, agenda e registrazioni, DB cifrato), fine visita.
+# Tornata la rete, tutto arriva in sede da solo.
 # Residuo n.7 di G-M04: nome mostrato e logo dell'azienda nell'intestazione. W-REQ-005 (D18): checklist di oggi
-# con la voce della sede, spunta «Manca» e conferma della segnalazione in sede. M08 ondata 1: l'app si apre
-# sull'agenda; la visita sintetica di oggi si apre e si registrano arrivo, inizio e fine.
+# con la voce della sede, spunta «Manca» e conferma della segnalazione in sede.
 # Uso: HCM_PROVA_AZIENDA=.. HCM_PROVA_UTENTE=.. HCM_PROVA_PASSWORD=.. scripts/ci/android_emulatore.sh <apk>
 set -euo pipefail
 APK="$1"
@@ -73,6 +73,15 @@ avvia() {
   "$ADB" shell monkey -p "$PACCHETTO" -c android.intent.category.LAUNCHER 1 >/dev/null
 }
 
+# Un passo della visita: pulsante, conferma, messaggio atteso.
+registra() {
+  ui attendi "$1" 30 || return 1
+  ui tocca "$1" || return 1
+  ui attendi "Si registra l'ora di adesso" 10 || return 1
+  ui tocca_esatto "Confermare" || return 1
+  ui attendi "$2" 30 || return 1
+}
+
 prova() {
   avvia || return 1
   # W-APP-011: l'app parte dalla schermata di accesso; accesso vero contro il server di prova della CI.
@@ -91,44 +100,52 @@ prova() {
   ui attendi "Prossima visita" 60 || return 1
   ui attendi "Cooperativa di prova CI" 10 || return 1
   ui attendi_id "logo-azienda" 30 || return 1
+  # Con la rete: l'arrivo arriva subito alla sede.
   ui tocca "Sintetico Paziente" || return 1
   ui attendi "Stato: Da fare" 30 || return 1
-  for passo in "Confermare l'arrivo|Fatto: arrivo registrato" "Iniziare la visita|Fatto: visita iniziata" \
-    "Terminare la visita|Fatto: visita completata"; do
-    ui tocca "${passo%%|*}" || return 1
-    ui attendi "Si registra l'ora di adesso" 10 || return 1
-    ui tocca_esatto "Confermare" || return 1
-    ui attendi "${passo#*|}" 30 || return 1
-  done
-  ui attendi "Stato: Completata" 10 || return 1
-  "$ADB" shell input keyevent 4  # Indietro: torna all'agenda, che si rilegge
+  registra "Confermare l'arrivo" "Fatto: arrivo registrato" || return 1
+  "$ADB" shell input keyevent 4  # Indietro: torna all'agenda
   ui attendi "Cerca e filtra" 30 || return 1  # solo nell'agenda: la scheda si è chiusa
-  ui attendi "Completata" 30 || return 1
   ui tocca_esatto "Profilo" || return 1
   ui attendi "Database locale cifrato (SQLCipher" 30 || return 1
-  ui attendi "Operazioni in attesa di invio: 0" 10 || return 1
+  ui attendi "Registrazioni in attesa di invio: 0" 30 || return 1
   ui tocca_esatto "Checklist" || return 1
   ui attendi "Checklist di oggi · Sede sintetica" 30 || return 1
-  ui attendi "Borsa di prova" 10 || return 1
   ui attendi "Da controllare: 1" 10 || return 1
+
+  # M08 ondata 2: il server non si raggiunge più. Spunta e inizio visita si salvano sul telefono.
+  "$ADB" reverse --remove tcp:18000 || return 1
   ui tocca "Manca" || return 1
-  ui attendi "Segnalato in sede: manca Borsa di prova" 30 || return 1
-  ui attendi "mancanti: 1 (segnalate in sede)" 10 || return 1
-  ui tocca_esatto "Profilo" || return 1
-  ui attendi "Operazioni in attesa di invio: 0" 10 || return 1
-  ui tocca "Registra evento di prova" || return 1
-  ui attendi "Operazioni in attesa di invio: 1" 10 || return 1
-  ui tocca "Sincronizza" || return 1
-  ui attendi "le operazioni restano in coda" 10 || return 1
-  # Riavvio dell'app: la sessione resta (rinnovo con il refresh, senza password) e la coda è nel DB
-  # cifrato e deve sopravvivere.
+  ui attendi "Salvato sul telefono: manca Borsa di prova" 30 || return 1
+  ui tocca_esatto "Agenda" || return 1
+  ui tocca "Sintetico Paziente" || return 1
+  registra "Iniziare la visita" "Fatto: visita iniziata. È salvata sul telefono" || return 1
+
+  # Riavvio dell'app senza rete: la sessione resta senza password, agenda e registrazioni sono nel DB cifrato.
   avvia || return 1
   ui attendi "Cerca e filtra" 60 || return 1
+  ui attendi "2 registrazioni in attesa di invio" 30 || return 1
+  ui tocca "Sintetico Paziente" || return 1
+  registra "Terminare la visita" "Fatto: visita completata. È salvata sul telefono" || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Cerca e filtra" 30 || return 1
   ui tocca_esatto "Profilo" || return 1
-  ui attendi "Database locale cifrato (SQLCipher" 30 || return 1
-  ui attendi "Operazioni in attesa di invio: 1" 10 || return 1
-  ui tocca "Vedi la coda" || return 1
-  ui attendi "prova · in_attesa · tentativi 1" 10 || return 1
+  ui attendi "Registrazioni in attesa di invio: 3" 10 || return 1
+
+  # Torna la rete: parte tutto da solo. «Segnalate in sede» compare solo se la sede ha ricevuto.
+  "$ADB" reverse tcp:18000 tcp:18000 || return 1
+  ui attendi "Registrazioni in attesa di invio: 0" 90 || return 1
+  ui tocca "Vedere le registrazioni" || return 1
+  ui attendi "La sede ha ricevuto tutto" 10 || return 1
+  "$ADB" shell input keyevent 4
+  ui tocca_esatto "Checklist" || return 1
+  ui attendi "mancanti: 1 (segnalate in sede)" 30 || return 1
+  ui tocca_esatto "Agenda" || return 1
+  ui attendi "Completata" 30 || return 1
+  # Niente resta da inviare: si può uscire, e si torna all'accesso.
+  ui tocca_esatto "Profilo" || return 1
+  ui tocca "Uscire dall'account" || return 1
+  ui attendi "Codice azienda" 60 || return 1
 }
 esito=0
 prova || esito=1

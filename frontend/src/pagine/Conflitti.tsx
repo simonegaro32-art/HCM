@@ -6,6 +6,7 @@ import type { Client } from "../api/client";
 import { Messaggio, Selezione } from "../componenti/moduli";
 import { elencoConflitti, leggiNomi, type Causa, type Conflitto, type FiltriConflitti, type Nomi } from "../conflitti/api";
 import Dettaglio, { risorsa } from "../conflitti/Dettaglio";
+import Telefono from "../conflitti/Telefono";
 import { FATTIBILITA, OPZIONI_CAUSA, STATI, testoCausa, testoErroreConflitti } from "../conflitti/testi";
 import { useSede } from "../contesto/sede";
 import type { Esito } from "../operatori/api";
@@ -50,7 +51,7 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta 
   const suApertiRef = useRef(suAperti);
   suApertiRef.current = suAperti;
 
-  const fallimento = useCallback((e: Exclude<Esito<unknown>, { tipo: "ok" }>, azione: string): string => {
+  const fallimento = useCallback((e: Exclude<Esito<unknown>, { tipo: "ok" }>, azione: string, spiega = testoErroreConflitti): string => {
     if (e.tipo === "scaduta") {
       sessioneScaduta();
       return "Sessione scaduta. Accedi di nuovo.";
@@ -58,7 +59,7 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta 
     if (e.tipo === "rete") return TESTO_RETE(azione);
     const p = e.problema;
     if ((p.stato === 404 && p.code === "sede_non_disponibile") || (p.stato === 409 && p.code === "contesto_sede_diverso")) sedeNonValida(p.stato);
-    return testoErroreConflitti(p, azione);
+    return spiega(p, azione);
   }, [sessioneScaduta, sedeNonValida]);
   const fallimentoRef = useRef(fallimento);
   fallimentoRef.current = fallimento;
@@ -141,6 +142,7 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta 
     <section aria-labelledby={`${id}-t`}>
       <h2 id={`${id}-t`}>Conflitti operativi</h2>
       <p>Visite, richieste e turni della sede {sede.name} ({sede.code}) che hanno un problema da guardare. Una visita confermata resta confermata: qui vedi se adesso si può ancora fare.</p>
+      <Telefono client={client} tenantId={tenantId} siteId={siteId} fuso={fuso} fallimento={fallimento} giro={giro} />
       {aperti !== undefined && <p>Conflitti aperti nella sede: <strong>{aperti}</strong></p>}
       <form role="search" aria-label="Filtri dei conflitti" onSubmit={(e) => e.preventDefault()}>
         <fieldset className="filtri" disabled={inInvio}>

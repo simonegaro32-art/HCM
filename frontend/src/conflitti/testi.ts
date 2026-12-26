@@ -1,6 +1,6 @@
 // Testi dei conflitti operativi: italiano semplice, senza codici tecnici. Gli errori dicono cosa e successo e cosa fare.
 import type { Problema } from "../operatori/api";
-import type { Causa, Conflitto, Fattibilita, Rimedio, StatoConflitto } from "./api";
+import type { Causa, Conflitto, Fattibilita, Registrazione, Rimedio, StatoConflitto } from "./api";
 
 /** Tutte le cause del contratto: una causa nuova senza testo non compila. */
 export const CAUSE: Record<Causa, string> = {
@@ -69,4 +69,24 @@ export function testoErroreConflitti(p: Problema, azione: string): string {
   if (p.stato === 409) return "Errore: lo stato è cambiato nel frattempo. Aggiorna l'elenco e riprova.";
   if (p.stato === 503) return `Errore: il servizio non è disponibile. ${azione} non è stato eseguito: riprova tra poco.`;
   return `Errore: ${azione} non è riuscito. Riprova.`;
+}
+
+/** Perché una registrazione fatta senza rete non è entrata nella visita. */
+export const MOTIVI_TELEFONO: Record<Registrazione["code"], string> = {
+  visita_cambiata: "intanto la visita era stata cambiata.",
+  azione_non_ammessa: "la visita era già in un altro stato.",
+  giro_non_partito: "l'ora registrata è prima della partenza del giro.",
+  registrazione_scaduta: "è passato troppo tempo dalla fine del giro.",
+  altra_visita_aperta: "la squadra risultava ancora in un'altra visita.",
+  non_assegnata: "la visita non era più di quell'operatore.",
+  ora_non_valida: "l'ora registrata non torna.",
+  titolo_non_valido: "in quel momento il telefono non poteva lavorare senza rete.",
+  telefono_revocato: "l'accesso di quel telefono era stato chiuso prima dell'invio.",
+};
+export function testoErroreTelefono(p: Problema, azione: string): string {
+  if (p.stato === 403) return "Errore: il tuo accesso non consente di controllare le registrazioni di questa sede.";
+  if (p.code === "registrazione_gia_controllata") return "Errore: la registrazione è già stata controllata da un'altra persona.";
+  if (p.stato === 404) return "Errore: la registrazione non è più disponibile in questa sede.";
+  if (p.stato === 503) return `Errore: il servizio non è disponibile. Riprova tra poco.`;
+  return `Errore: operazione non riuscita (${azione.charAt(0).toLowerCase()}${azione.slice(1)}). Riprova.`;
 }

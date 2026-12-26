@@ -1,7 +1,7 @@
 // Server finto dei conflitti operativi (UI-VIS-11): elenco con filtri e contatore, rimedi solo in anteprima, verifica con
 // If-Match = version (412/428) e 409 se il problema c'e ancora. Dati sintetici, nessuna rete.
 import { vi } from "vitest";
-import type { Conflitto, Rimedio } from "../../src/conflitti/api";
+import type { Conflitto, Registrazione, Rimedio } from "../../src/conflitti/api";
 import { json, problema, sedeA, TENANT } from "./servitore";
 
 export const ADESSO = "2026-12-14T09:00:00Z";
@@ -22,7 +22,13 @@ export const rimedio = (kind: Rimedio["kind"], veicolo = VEB, inizio = "2026-12-
   change: { occurrence_id: OCC, proposed_start: inizio, proposed_end: inizio.replace(":00:00Z", ":30:00Z"), duration_s: 1800, vehicle_id: veicolo, planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", assignments: [{ occurrence_role_slot_id: "c1000000-0000-4000-8000-000000000001", operator_id: OPA, member_role: "conducente" }] },
 });
 
-export interface OpzioniConflitti { conflitti?: Conflitto[]; rimedi?: Rimedio[]; fattibile?: boolean; pagina?: number; forza?: Record<string, () => Response | Promise<Response>> }
+export const registrazione = (n: number, over: Partial<Registrazione> = {}): Registrazione => ({
+  id: `c7000000-0000-4000-8000-${String(n).padStart(12, "0")}`, visit_id: `c6000000-0000-4000-8000-${String(n).padStart(12, "0")}`, agreed_start: "2026-12-14T07:00:00Z", service_name: "Prelievo",
+  operator_id: OPA, operator_name: "Neri Anna", action: "arrivo", reason_code: null, note: null, occurred_at: "2026-12-14T07:05:00Z", received_at: "2026-12-14T08:30:00Z", code: "visita_cambiata",
+  execution_state: "da_eseguire", state: "aperto", resolution: null, resolved_at: null, ...over,
+});
+
+export interface OpzioniConflitti { conflitti?: Conflitto[]; rimedi?: Rimedio[]; fattibile?: boolean; telefono?: Registrazione[]; pagina?: number; forza?: Record<string, () => Response | Promise<Response>> }
 
 export function creaServitoreConflitti(opz: OpzioniConflitti = {}) {
   const radice = `/api/v1/tenants/${TENANT}/sites/${sedeA.id}`;
@@ -48,6 +54,15 @@ export function creaServitoreConflitti(opz: OpzioniConflitti = {}) {
       const dim = opz.pagina ?? 50;
       const fetta = lista.slice(da, da + dim);
       return json(200, { items: fetta, next_cursor: da + dim < lista.length ? fetta.at(-1)!.id : null, open_count: conflitti.filter((c) => c.state === "aperto").length, as_of: ADESSO });
+    }
+    if (url.pathname.startsWith(`${radice}/sync-conflicts`)) {
+      const daVedere = (opz.telefono ?? []).filter((t) => t.state === "aperto");
+      if (r.method === "GET") return json(200, { items: daVedere, open_count: daVedere.length, as_of: ADESSO });
+      const t = (opz.telefono ?? []).find((x) => url.pathname.endsWith(`/${x.id}/review`));
+      if (!t) return problema(404, "registrazione_non_disponibile");
+      if (t.state !== "aperto") return problema(409, "registrazione_gia_controllata");
+      Object.assign(t, { state: "controllato", resolution: ((await r.json()) as { resolution: string }).resolution, resolved_at: ADESSO });
+      return json(200, t);
     }
     const m = /^\/([^/]+)\/(search-remedies|verify)$/.exec(url.pathname.slice(base.length));
     const c = m ? conflitti.find((x) => x.id === m[1]) : undefined;

@@ -23,6 +23,9 @@ import { AZIONE_ESECUZIONE, chiusa, MOTIVI_ESECUZIONE, SENZA_PAZIENTE, statoVisi
 
 type Pannello = "modifica" | "annulla" | "ritardo" | "sostituisci" | "riorganizza";
 
+/** Con la rete la registrazione arriva subito: oltre due minuti vuol dire che era rimasta sul telefono. */
+const arrivataDopo = (e: { occurred_at: string; received_at: string }) => Date.parse(e.received_at) - Date.parse(e.occurred_at) > 120_000;
+
 export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, suCambiata, suLetta, suInvio }: {
   ctx: ContestoHub; id: string; nomi: Nomi; /** Apre subito la modifica e riprende questa bozza. */ bozza?: string | undefined; vai: Vai;
   suChiudi(): void; suCambiata(): void; suLetta?(inizio: string): void; suInvio?(attivo: boolean): void;
@@ -136,7 +139,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
                 <caption>Che cosa è successo sul posto, registrato dagli operatori con l'app. L'orario concordato resta quello di prima.</caption>
                 <thead><tr><th scope="col">Che cosa</th><th scope="col">Quando</th><th scope="col">Chi l'ha registrato</th><th scope="col">Motivo e nota</th></tr></thead>
                 <tbody>{v.execution_events.map((e) => (
-                  <tr key={e.id}><th scope="row">{AZIONE_ESECUZIONE[e.event_type]}</th><td>{quandoSede(e.occurred_at, fuso)}</td><td>{e.operator_name}</td><td>{e.reason_code ? MOTIVI_ESECUZIONE[e.reason_code] : "Nessuno"}{e.note ? `. ${e.note}` : ""}</td></tr>
+                  <tr key={e.id}><th scope="row">{AZIONE_ESECUZIONE[e.event_type]}</th><td>{quandoSede(e.occurred_at, fuso)}{arrivataDopo(e) ? ` (senza rete, arrivato il ${quandoSede(e.received_at, fuso)})` : ""}</td><td>{e.operator_name}</td><td>{e.reason_code ? MOTIVI_ESECUZIONE[e.reason_code] : "Nessuno"}{e.note ? `. ${e.note}` : ""}</td></tr>
                 ))}</tbody>
               </table>
             </div>

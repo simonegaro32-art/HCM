@@ -100,6 +100,8 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/proposals/{proposal_id}/confirm",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts",  # M08 ondata 2, W-ARC-009
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts/{conflict_id}/review",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}",
     # M06 onda 7: pagina iniziale, ricerca, dati personali dell'hub, storia della visita
@@ -275,6 +277,8 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/planning/proposals", "GET"),
         (f"{base}/planning/proposals/{{proposal_id}}", "GET"),
         (f"{base}/planning/proposals/{{proposal_id}}/confirm", "POST"),
+        (f"{base}/sync-conflicts", "GET"),  # W-ARC-009
+        (f"{base}/sync-conflicts/{{conflict_id}}/review", "POST"),
         (f"{base}/visits", "GET"),
         (f"{base}/visits/{{visit_id}}", "GET"),
         (f"{base}/dashboard", "GET"),

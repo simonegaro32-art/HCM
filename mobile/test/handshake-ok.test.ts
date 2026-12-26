@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { ArchivioMemoria, Coda, type Porta } from "../src/sync/coda";
-import { ArchivioOperazioneMemoria } from "../src/sync/operazione-aperta";
 import type { Biometria } from "../src/auth/biometria-pura";
 import { type ArchivioInstallazione, type ArchivioTitolo, GestoreAccesso, type Identita } from "../src/auth/gestore-pura";
 import type { ArchivioRefresh } from "../src/auth/sessione-pura";
@@ -197,10 +196,7 @@ describe("handshakeRiuscito sul GestoreAccesso vero", () => {
     const porta: Porta = {
       vista: () => x.g.vistaPorta(),
       istanti: () => x.g.istantiCorrenti(),
-      oraServerStimata: () => x.g.oraServerStimata(),
-      grantId: () => x.g.grantCorrente(),
       handshakeRiuscito: () => x.g.handshakeRiuscito,
-      operazioni: new ArchivioOperazioneMemoria(),
     };
     const coda = new Coda({ archivio: new ArchivioMemoria(), porta, ambito: IDENT, nuovoId: () => "v1" });
     const invii: number[] = [];

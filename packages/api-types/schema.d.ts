@@ -423,6 +423,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sync/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Sync Comandi
+         * @description Registrazioni fatte sul telefono, con o senza rete, nell'ordine in cui sono avvenute: un esito per
+         *     ognuna. Idempotente per `client_event_id`. Cio che non si puo applicare resta conservato per l'ufficio
+         *     (`conflict`): la visita non cambia da sola.
+         */
+        post: operations["me_sync_comandi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/sync/handshake": {
         parameters: {
             query?: never;
@@ -543,6 +565,27 @@ export interface paths {
         get: operations["me_visita_dettaglio"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/visits/{visit_id}/detail-opened": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Visita Aperta
+         * @description L'operatore ha aperto il dettaglio mostrato (`revision`): la visita non e piu «modificata» per lui.
+         *     Cambiata ancora nel frattempo: 409 `visita_cambiata`, il segno resta.
+         */
+        post: operations["me_visita_aperta"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3134,6 +3177,48 @@ export interface paths {
         patch: operations["turni_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sync Conflitti Elenco
+         * @description Registrazioni arrivate dai telefoni che il server non ha applicato: la visita non e cambiata,
+         *     l'ufficio le controlla (PER-028). Al piu 100, dalla piu recente.
+         */
+        get: operations["sync_conflitti_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts/{conflict_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Conflitto Controlla
+         * @description Segna controllata una registrazione, valida o non valida, una volta sola (PER-027). Non cambia la
+         *     visita. Gia controllata: 409 `registrazione_gia_controllata`.
+         */
+        post: operations["sync_conflitto_controlla"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/transfer-candidates": {
         parameters: {
             query?: never;
@@ -3594,6 +3679,14 @@ export interface components {
             /** Truncated */
             truncated: boolean;
         };
+        /** AgeAperto */
+        AgeAperto: {
+            /**
+             * Revision
+             * @description `revision` del dettaglio mostrato
+             */
+            revision: string;
+        };
         /**
          * AgeEsito
          * @description `repeated`: l'invio era gia arrivato, niente di nuovo. `visit`: la visita com'e adesso.
@@ -3661,6 +3754,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Modified */
+            modified: boolean;
             /** Operators */
             operators: components["schemas"]["VisOperatore"][];
             /** Patient Name */
@@ -3670,6 +3765,8 @@ export interface components {
              * @enum {string}
              */
             priority: "ordinaria" | "urgente";
+            /** Revision */
+            revision: string;
             /**
              * Service Date
              * Format: date
@@ -4950,6 +5047,8 @@ export interface components {
             day: string;
             /** Operators */
             operators: components["schemas"]["CruOperatore"][] | null;
+            /** Phone Records To Check */
+            phone_records_to_check: number;
             to_schedule: components["schemas"]["CruPendenti"] | null;
             /** Vehicles */
             vehicles: components["schemas"]["CruMezzo"][] | null;
@@ -9577,6 +9676,184 @@ export interface components {
              */
             source: "hub";
         };
+        /**
+         * SincComando
+         * @description Un comando dell'app. Il tipo e il contenuto si controllano uno per uno: un tipo che questo server non conosce e
+         *     `rejected`, non un rifiuto di tutto l'invio.
+         */
+        SincComando: {
+            /**
+             * Agreement Revision
+             * @description Accordo col paziente che l'operatore vedeva
+             */
+            agreement_revision?: number | null;
+            /**
+             * Client Event Id
+             * Format: uuid
+             * @description Id generato dall'app: rende l'invio idempotente
+             */
+            client_event_id: string;
+            /**
+             * Observed Version
+             * @description Versione della visita che l'operatore vedeva
+             */
+            observed_version?: number | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             * @description Quando e avvenuto: ora del server stimata dal telefono
+             */
+            occurred_at: string;
+            /** Payload */
+            payload?: {
+                [key: string]: string | null;
+            };
+            /** Schema Version */
+            schema_version: number;
+            /**
+             * Target Id
+             * Format: uuid
+             * @description La visita o la checklist
+             */
+            target_id: string;
+            /**
+             * To Review
+             * @description Rimasto sul telefono a una revoca o cancellazione: decide l'ufficio
+             * @default false
+             */
+            to_review: boolean;
+            /**
+             * Type
+             * @description `visit.…` o `checklist.item_checked`
+             */
+            type: string;
+        };
+        /**
+         * SincConflitti
+         * @description Al piu 100 righe, dalla piu recente; `open_count`: quante restano da controllare nella sede.
+         */
+        SincConflitti: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["SincConflitto"][];
+            /** Open Count */
+            open_count: number;
+        };
+        /**
+         * SincConflitto
+         * @description Registrazione dal telefono da controllare. `execution_state`: com'e la visita adesso.
+         */
+        SincConflitto: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "arrivo" | "inizio" | "fine" | "interruzione" | "non_eseguita";
+            /**
+             * Agreed Start
+             * Format: date-time
+             */
+            agreed_start: string;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "visita_cambiata" | "azione_non_ammessa" | "giro_non_partito" | "registrazione_scaduta" | "altra_visita_aperta" | "non_assegnata" | "ora_non_valida" | "titolo_non_valido" | "telefono_revocato";
+            /**
+             * Execution State
+             * @enum {string}
+             */
+            execution_state: "non_applicabile" | "da_eseguire" | "arrivata" | "in_corso" | "completata" | "interrotta" | "non_eseguita";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /** Operator Name */
+            operator_name: string;
+            /** Reason Code */
+            reason_code: ("paziente_assente" | "contatto_non_riuscito" | "paziente_rifiuta" | "accesso_impossibile" | "attrezzatura_mancante" | "paziente" | "attrezzatura" | "operatore" | "ambiente" | "altro") | null;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** Resolution */
+            resolution: ("valida" | "non_valida") | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            /** Service Name */
+            service_name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "aperto" | "controllato";
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
+        };
+        /** SincControllo */
+        SincControllo: {
+            /**
+             * Resolution
+             * @enum {string}
+             */
+            resolution: "valida" | "non_valida";
+        };
+        /** SincEsito */
+        SincEsito: {
+            /**
+             * Client Event Id
+             * Format: uuid
+             */
+            client_event_id: string;
+            /** Code */
+            code: string | null;
+            /** Conflict Id */
+            conflict_id: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "applied" | "duplicate" | "conflict" | "rejected" | "retryable" | "dependency_pending";
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+        };
+        /** SincInvio */
+        SincInvio: {
+            /** Commands */
+            commands: components["schemas"]["SincComando"][];
+        };
+        /**
+         * SincRisposta
+         * @description Un esito per comando, nello stesso ordine.
+         */
+        SincRisposta: {
+            /** Results */
+            results: components["schemas"]["SincEsito"][];
+        };
         /** SostituisciDeleghe */
         SostituisciDeleghe: {
             /** Delegations */
@@ -10160,7 +10437,10 @@ export interface components {
             /** Started At */
             started_at: string | null;
         };
-        /** VisEventoEsecuzione */
+        /**
+         * VisEventoEsecuzione
+         * @description `received_at` dopo `occurred_at`: registrata senza rete e arrivata quando il telefono si e ricollegato.
+         */
         VisEventoEsecuzione: {
             /**
              * Event Type
@@ -10188,6 +10468,11 @@ export interface components {
             operator_name: string;
             /** Reason Code */
             reason_code: ("paziente_assente" | "contatto_non_riuscito" | "paziente_rifiuta" | "accesso_impossibile" | "attrezzatura_mancante" | "paziente" | "attrezzatura" | "operatore" | "ambiente" | "altro") | null;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
         };
         /** VisIndirizzo */
         VisIndirizzo: {
@@ -10227,7 +10512,9 @@ export interface components {
         /**
          * VisMiaDettaglio
          * @description Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `actions`: cio che si puo registrare
-         *     adesso; `actions_from`: da quando (la partenza prevista del giro).
+         *     adesso; `actions_from`: da quando (la partenza prevista del giro); `actions_until`: fino a quando si puo ancora cominciare,
+         *     nullo se questo account non registra. `agreement_revision`: l'accordo col paziente che l'app aveva davanti. `revision`:
+         *     impronta di cio che l'operatore legge; `modified`: e cambiata da quando l'ha vista (REQ-APP-009).
          */
         VisMiaDettaglio: {
             /** Actions */
@@ -10237,12 +10524,16 @@ export interface components {
              * Format: date-time
              */
             actions_from: string;
+            /** Actions Until */
+            actions_until: string | null;
             address: components["schemas"]["VisIndirizzo"];
             /**
              * Agreed Start
              * Format: date-time
              */
             agreed_start: string;
+            /** Agreement Revision */
+            agreement_revision: number;
             /**
              * Assignment Execution State
              * @constant
@@ -10281,6 +10572,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Modified */
+            modified: boolean;
             /** Operators */
             operators: components["schemas"]["VisOperatore"][];
             /** Patient Name */
@@ -10290,6 +10583,8 @@ export interface components {
              * @enum {string}
              */
             priority: "ordinaria" | "urgente";
+            /** Revision */
+            revision: string;
             /**
              * Service Date
              * Format: date
@@ -12126,6 +12421,77 @@ export interface operations {
             };
         };
     };
+    me_sync_comandi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SincInvio"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SincRisposta"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Serve prima l'handshake da questo telefono */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     me_sync_handshake: {
         parameters: {
             query?: never;
@@ -12575,6 +12941,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_visita_aperta: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                visit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgeAperto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Visita non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description La visita e cambiata ancora */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Autenticazione non configurata */
@@ -25539,6 +25985,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Turno"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    sync_conflitti_elenco: {
+        parameters: {
+            query?: {
+                state?: "aperto" | "controllato";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SincConflitti"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    sync_conflitto_controlla: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                conflict_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SincControllo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SincConflitto"];
                 };
             };
             /** @description Non autenticato */

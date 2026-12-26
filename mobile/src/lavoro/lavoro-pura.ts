@@ -1,0 +1,736 @@
+/**
+ * Il lavoro dell'operatore, con o senza rete (W-OPS-007, W-ARC-009, W-APP-010, W-APP-005, W-APP-009; DEC-148…152). Logica pura:
+ * coda, copia locale, rete e orologio sono iniettati.
+ *
+ * - Si lavora sempre sul telefono: ogni registrazione si salva cifrata nella coda e poi si invia da sola, appena si può.
+ * - Ciò che si vede = ultimi dati letti + registrazioni non ancora comprese in quei dati. Una registrazione respinta dalla sede
+ *   non cambia lo stato mostrato: resta fra quelle da controllare finché l'operatore non la legge.
+ * - L'ora di una registrazione è l'ora del server stimata nel momento in cui la si fa.
+ * - Una lettura cominciata prima di una conferma non riporta indietro lo stato: ogni dato ricorda quando è cominciata la lettura.
+ * - Nessun dato si scrive se nel frattempo la sessione è cambiata.
+ */
+import {
+  aperta, azioniAmmesse, chiusa, leggiAgenda, leggiVisita, notaPulita, segnaAperta, statoDopo, validaAgenda, validaVisita,
+  type Agenda, type Azione, type Evento, type Motivo, type Registrazione, type Visita, type VoceAgenda,
+} from "../agenda/agenda-pura";
+import { FUSO_PREDEFINITO, oggiIn, piuGiorni } from "../agenda/date-pura";
+import { puoOperare, type VistaPorta } from "../auth/porta-offline-pura";
+import { orologiDiscordi, passato, type Istanti } from "../auth/titolo-offline-pura";
+import { leggiChecklist, leggiRisposta, type ChecklistDelGiorno, type Spunta, type VoceMia } from "../checklist/checklist-pura";
+import type { Fetch } from "../rete-pura";
+import { AzioneNegata, bersaglio, type Ambito, type Coda, type Trasporto, type Voce } from "../sync/coda";
+import { HandshakeRichiesto, ReteAssente, type DatiComando } from "../sync/trasporto";
+import type { ArchivioCopie, TipoCopia } from "./copia-pura";
+
+/** Quanto restano validi sullo schermo i dati appena letti dal server, anche senza titolo offline. */
+const FRESCHI_MS = 2 * 60_000;
+/** Dopo quanto un dettaglio si rilegge anche se dall'agenda non risulta cambiato. */
+const RILETTURA_DETTAGLIO_MS = 6 * 3_600_000;
+const INVIATE_MS = 24 * 3_600_000;
+const RESPINTE_MS = 48 * 3_600_000;
+const LETTURE_INSIEME = 4;
+
+const TIPO_AZIONE: Record<Azione, string> = {
+  arrivo: "visit.arrival_confirmed", inizio: "visit.started", fine: "visit.completed", interruzione: "visit.interrupted", non_eseguita: "visit.not_performed",
+};
+const TIPO_SPUNTA = "checklist.item_checked";
+const AZIONE_DI = new Map(Object.entries(TIPO_AZIONE).map(([a, t]) => [t, a as Azione]));
+
+export interface Letta<T> {
+  readonly dati: T;
+  /** Quando è cominciata la lettura (orologio del telefono). */
+  readonly alle: number;
+}
+export interface Finestra { readonly da: string; readonly a: string }
+export interface Inviata { readonly voce: Voce; readonly quando: number }
+
+export type Problema = "rete" | "errore" | "negato" | null;
+
+/** Ciò che le schermate leggono. Ogni cambiamento è un oggetto nuovo. */
+export interface Istantanea {
+  readonly pronta: boolean;
+  readonly agenda: (Letta<Agenda> & { readonly finestra: Finestra }) | null;
+  readonly visite: ReadonlyMap<string, Letta<Visita>>;
+  readonly checklist: Letta<ChecklistDelGiorno> | null;
+  readonly inAttesa: readonly Voce[];
+  readonly daControllare: readonly Voce[];
+  readonly daVerificare: readonly Voce[];
+  readonly inviate: readonly Inviata[];
+  /** Registrazioni respinte che l'operatore ha già letto. */
+  readonly respinte: readonly Inviata[];
+  /** Visite modificate già aperte dall'operatore: id -> impronta vista. */
+  readonly aperte: ReadonlyMap<string, string>;
+  /** Perché l'ultima lettura dell'agenda non è riuscita. La checklist è un altro permesso e un'altra lettura. */
+  readonly problema: Problema;
+  readonly problemaChecklist: Problema;
+  /** L'ultimo invio non è riuscito, e non per la rete: il server ha risposto con un errore o il telefono non ha potuto scrivere. */
+  readonly invioFallito: boolean;
+}
+
+const VUOTA: Istantanea = {
+  pronta: false, agenda: null, visite: new Map(), checklist: null, inAttesa: [], daControllare: [], daVerificare: [], inviate: [], respinte: [], aperte: new Map(), problema: null, problemaChecklist: null, invioFallito: false,
+};
+
+// --- Lettura delle voci ------------------------------------------------------------------------------------------------
+
+export function comando(v: Voce): DatiComando | null {
+  try {
+    const d = JSON.parse(v.dati) as Partial<DatiComando> | null;
+    return d !== null && typeof d.target_id === "string" && typeof d.occurred_at === "string" && typeof d.payload === "object" && d.payload !== null ? (d as DatiComando) : null;
+  } catch {
+    return null;
+  }
+}
+/** L'azione sulla visita, `undefined` se la voce è una spunta o non si riconosce. */
+export const azioneDi = (v: Voce): Azione | undefined => AZIONE_DI.get(v.tipo);
+/** Il codice del server dentro il motivo della voce («conflitto: visita_cambiata»). */
+export const codiceDi = (v: Voce): string => v.motivo?.split(": ")[1] ?? "";
+
+// --- Proiezione --------------------------------------------------------------------------------------------------------
+
+/** Le voci che i dati letti alle `alle` non comprendono ancora: confermate dopo, poi quelle in attesa. */
+function daAggiungere(s: Istantanea, id: string, alle: number): { voce: Voce; attesa: boolean }[] {
+  return [
+    ...s.inviate.filter((i) => i.quando >= alle && bersaglio(i.voce) === id).map((i) => ({ voce: i.voce, attesa: false })),
+    ...s.inAttesa.filter((v) => bersaglio(v) === id).map((voce) => ({ voce, attesa: true })),
+  ];
+}
+
+export interface Segni {
+  /** Registrazioni di questa visita ancora sul telefono. */
+  readonly inAttesa: number;
+  readonly daControllare: readonly Voce[];
+}
+
+/** La visita come sta adesso secondo il telefono, con le registrazioni che la sede non ha ancora (o non ancora mostrato). */
+export function proietta(s: Istantanea, letta: Letta<Visita>): Visita & Segni;
+export function proietta(s: Istantanea, letta: Letta<VoceAgenda>): VoceAgenda & Segni;
+export function proietta(s: Istantanea, letta: Letta<VoceAgenda | Visita>): (VoceAgenda | Visita) & Segni {
+  let v: VoceAgenda | Visita = letta.dati;
+  let inAttesa = 0;
+  for (const { voce, attesa } of daAggiungere(s, v.id, letta.alle)) {
+    if (attesa) inAttesa += 1;
+    const azione = azioneDi(voce);
+    const c = comando(voce);
+    const stato = azione === undefined ? undefined : statoDopo(v.execution_state, azione);
+    if (azione === undefined || c === null || stato === undefined) continue; // già compresa nei dati letti
+    const quando = c.occurred_at;
+    const motivo = (c.payload["reason"] as Motivo | undefined) ?? null;
+    const prima = v.execution ?? { arrived_at: null, started_at: null, ended_at: null, closed_at: null, reason_code: null };
+    v = {
+      ...v,
+      execution_state: stato,
+      execution: {
+        ...prima,
+        ...(azione === "arrivo" ? { arrived_at: quando } : {}),
+        ...(azione === "inizio" ? { started_at: quando } : {}),
+        ...(azione === "fine" || azione === "interruzione" ? { ended_at: quando } : {}),
+        ...(chiusa(stato) ? { closed_at: quando, reason_code: motivo } : {}),
+      },
+    };
+    if ("execution_events" in v) {
+      const evento: Evento = { id: voce.id, event_type: azione, occurred_at: quando, operator_name: "te", reason_code: motivo, note: c.payload["note"] ?? null, received_at: null };
+      v = { ...v, execution_events: [...v.execution_events, evento] };
+    }
+  }
+  const modified = v.modified && s.aperte.get(v.id) !== v.revision;
+  return { ...v, modified, inAttesa, daControllare: s.daControllare.filter((x) => bersaglio(x) === v.id) };
+}
+
+export type ChecklistVista = ChecklistDelGiorno & { readonly inAttesa: ReadonlySet<string> };
+
+/** La checklist con le spunte non ancora comprese; `inAttesa`: le voci la cui spunta è ancora sul telefono. */
+export function proiettaChecklist(s: Istantanea, letta: Letta<ChecklistDelGiorno>): ChecklistVista {
+  const inAttesa = new Set<string>();
+  const checklists = letta.dati.checklists.map((k) => {
+    const spunte = new Map<string, Spunta>();
+    for (const { voce, attesa } of daAggiungere(s, k.checklist_id, letta.alle)) {
+      const p = comando(voce)?.payload;
+      if (voce.tipo !== TIPO_SPUNTA || p?.["item_id"] === undefined) continue;
+      spunte.set(p["item_id"], p["status"] as Spunta);
+      if (attesa) inAttesa.add(p["item_id"]);
+    }
+    return { ...k, items: k.items.map((v) => (spunte.has(v.item_id) ? { ...v, status: spunte.get(v.item_id)! } : v)) };
+  });
+  return { ...letta.dati, checklists, inAttesa };
+}
+
+/** L'ora dei dati della scheda, se la sede l'ha cambiata e il telefono non ha ancora letto la versione nuova. */
+export function schedaVecchia(s: Istantanea, id: string): number | null {
+  const letta = s.visite.get(id);
+  const voce = s.agenda?.dati.items.find((v) => v.id === id);
+  return letta !== undefined && voce !== undefined && s.agenda!.alle > letta.alle && voce.revision !== letta.dati.revision ? letta.alle : null;
+}
+
+/** Un'altra visita aperta che impedisce di arrivare a questa. Non conta quella chiusa dal telefono con una registrazione respinta:
+ * la controlla l'ufficio (stessa regola del server). */
+export function altraAperta(s: Istantanea, id: string, adesso: number): boolean {
+  const chiuse = new Set([...s.daControllare, ...s.respinte.map((r) => r.voce)].filter((v) => ["fine", "interruzione", "non_eseguita"].includes(azioneDi(v) ?? "")).map(bersaglio));
+  return [...s.visite.values()].some(
+    (l) => l.dati.id !== id && l.dati.actions_until !== null && Date.parse(l.dati.actions_until) > adesso && !chiuse.has(l.dati.id) && aperta(proietta(s, l).execution_state),
+  );
+}
+
+export type EsitoVoce = { tipo: "inviata" } | { tipo: "in_attesa" } | { tipo: "respinta"; codice: string };
+export function esitoVoce(s: Istantanea, id: string): EsitoVoce {
+  const k = s.daControllare.find((v) => v.id === id) ?? s.respinte.find((r) => r.voce.id === id)?.voce; // anche dopo «Ho capito»
+  if (k !== undefined) return { tipo: "respinta", codice: codiceDi(k) };
+  return s.inAttesa.some((v) => v.id === id) || s.daVerificare.some((v) => v.id === id) ? { tipo: "in_attesa" } : { tipo: "inviata" };
+}
+
+/** Non si può registrare adesso, per lo stato delle cose e non per il permesso: nulla è stato salvato. */
+export class NonPossibile extends Error {
+  constructor(readonly codice: "stato_cambiato" | "altra_visita_aperta") {
+    super(codice);
+  }
+}
+export const testoNonPossibile = (e: NonPossibile) =>
+  e.codice === "altra_visita_aperta" ? "La squadra ha un'altra visita aperta: chiudi prima quella." : "Lo stato della visita è cambiato: controllalo qui sotto.";
+
+export interface OpzioniLavoro {
+  readonly ambito: Ambito;
+  readonly coda: Coda;
+  readonly copie: ArchivioCopie;
+  readonly trasporto: Trasporto;
+  readonly fetch: Fetch;
+  readonly base: string;
+  readonly vista: () => VistaPorta;
+  readonly istanti: () => Istanti;
+  readonly oraServerStimata: () => number | null;
+  readonly handshakeRiuscito: () => boolean;
+  /** Rinnova la sessione se serve e rifà l'handshake. */
+  readonly ricontrolla: () => Promise<void>;
+  /** Il server non ha risposto: prima di inviare ancora serve un handshake nuovo (V4). */
+  readonly suReteAssente: () => void;
+  /** `false` appena la sessione di questo account non è più quella aperta. */
+  readonly attiva: () => boolean;
+  /** Errore del telefono (archivio che non risponde): mai con dati di pazienti. */
+  readonly suErrore?: (dove: string, errore: unknown) => void;
+}
+
+export class Lavoro {
+  private s: Istantanea = VUOTA;
+  private readonly ascoltatori = new Set<() => void>();
+  private aggiornamento: Promise<void> | null = null;
+  private invio: Promise<boolean> | null = null;
+  private ancora = false;
+  private subito = false;
+  private serie: Promise<unknown> = Promise.resolve();
+  private lettaAlle: Istanti | null = null; // l'ultima lettura riuscita
+  private ultimoIstante = 0; // l'ora del telefono più avanti vista finora
+  private sediChieste = ""; // sedi per cui si è già chiesto un titolo nuovo
+  private caricamento: Promise<void> | null = null;
+
+  constructor(private readonly o: OpzioniLavoro) {}
+
+  /** La coda di questo account: la revoca deve usare la stessa istanza che invia. */
+  get coda(): Coda {
+    return this.o.coda;
+  }
+
+  readonly istantanea = (): Istantanea => this.s;
+  readonly iscrivi = (f: () => void): (() => void) => {
+    this.ascoltatori.add(f);
+    return () => this.ascoltatori.delete(f);
+  };
+  private imposta(p: Partial<Istantanea>): void {
+    this.s = { ...this.s, ...p };
+    for (const f of [...this.ascoltatori]) f();
+  }
+
+  private errore(dove: string, e: unknown): void {
+    this.o.suErrore?.(dove, e);
+  }
+
+  /** L'ora con cui si decide e si registra: quella del server, o quella del telefono finché non si conosce. */
+  adesso(): number {
+    return this.o.oraServerStimata() ?? this.o.istanti().sistema;
+  }
+
+  /**
+   * Che cosa si può mostrare (V5): tutto con il titolo offline valido o con dati appena letti dal server; a titolo scaduto da poco
+   * solo la visita aperta, per poterla chiudere; altrimenti nulla.
+   */
+  visibilita(): "tutto" | "solo_aperta" | "nulla" {
+    const vista = this.o.vista();
+    if (vista.stato !== "revocato" && this.lettaAlle !== null && passato(this.lettaAlle, this.o.istanti()) <= FRESCHI_MS) return "tutto";
+    const d = puoOperare(vista, "aperta", this.o.istanti());
+    return d.esito === "consenti" ? "tutto" : d.esito === "solo_chiusura" ? "solo_aperta" : "nulla";
+  }
+
+  /**
+   * L'ora del telefono, con cui si mettono in ordine letture e conferme. Se qualcuno la riporta indietro, ciò che risulterebbe
+   * «del futuro» si riporta ad adesso: altrimenti ogni lettura nuova sembrerebbe vecchia.
+   */
+  private telefono(): number {
+    const t = this.o.istanti().sistema;
+    if (t < this.ultimoIstante) {
+      const l = <T extends { readonly alle: number }>(x: T): T => (x.alle > t ? { ...x, alle: t } : x);
+      const q = (i: Inviata): Inviata => (i.quando > t ? { ...i, quando: t } : i);
+      const { agenda, checklist, visite, inviate, respinte } = this.s;
+      this.imposta({
+        agenda: agenda && l(agenda), checklist: checklist && l(checklist), visite: new Map([...visite].map(([k, v]) => [k, l(v)])),
+        inviate: inviate.map(q), respinte: respinte.map(q),
+      });
+    }
+    this.ultimoIstante = t;
+    return t;
+  }
+
+  // --- Copia locale ----------------------------------------------------------------------------------------------------
+
+  /** Carica la copia locale e la coda: dopo un riavvio si ritrova tutto, anche senza rete. */
+  avvia(): Promise<void> {
+    this.caricamento ??= this.carica().catch((e: unknown) => {
+      this.caricamento = null; // un errore passeggero non deve fermare l'app fino al riavvio
+      this.errore("coda_lettura", e);
+      throw e;
+    });
+    return this.caricamento;
+  }
+
+  private async carica(): Promise<void> {
+    try {
+      await this.o.copie.tieniSolo(this.o.ambito);
+      const visite = new Map<string, Letta<Visita>>();
+      const aperte = new Map<string, string>();
+      const inviate: Inviata[] = [];
+      const respinte: Inviata[] = [];
+      let agenda: Istantanea["agenda"] = null;
+      let checklist: Istantanea["checklist"] = null;
+      const adesso = this.telefono();
+      for (const { letta, ...c } of await this.o.copie.leggi(this.o.ambito)) {
+        const alle = Math.min(letta, adesso); // salvata con l'ora del telefono più avanti di adesso
+        let d: unknown;
+        try {
+          d = JSON.parse(c.dati);
+        } catch {
+          continue; // riga illeggibile: la prossima lettura la riscrive
+        }
+        if (c.tipo === "visita") {
+          const v = validaVisita(d);
+          if (v !== null) visite.set(c.chiave, { dati: v, alle });
+        } else if (c.tipo === "agenda") {
+          const x = d as { finestra?: Finestra; agenda?: unknown };
+          const a = validaAgenda(x.agenda);
+          if (a !== null && x.finestra !== undefined) agenda = { dati: a, alle, finestra: x.finestra };
+        } else if (c.tipo === "checklist") {
+          const k = leggiRisposta(d);
+          if (k !== null) checklist = { dati: k, alle };
+        } else if (c.tipo === "aperta") aperte.set(c.chiave, String(d));
+        else (c.tipo === "inviata" ? inviate : respinte).push({ voce: d as Voce, quando: alle });
+      }
+      inviate.sort((a, b) => a.quando - b.quando);
+      if (!this.o.attiva()) return;
+      this.imposta({ agenda, visite, checklist, aperte, inviate, respinte });
+    } catch (e) {
+      this.errore("copia_lettura", e); // senza copia si lavora con la rete: la coda è un'altra tabella
+    }
+    await this.rileggiCoda();
+    this.imposta({ pronta: true });
+  }
+
+  /** Scrive solo se la sessione è ancora questa; se cambia durante la scrittura, la riga si toglie. */
+  private async salva(tipo: TipoCopia, chiave: string, dati: unknown, letta: number): Promise<void> {
+    if (!this.o.attiva()) return;
+    await this.o.copie.salva(this.o.ambito, { tipo, chiave, dati: JSON.stringify(dati), letta });
+    if (!this.o.attiva()) await this.o.copie.rimuovi(this.o.ambito, tipo, chiave);
+  }
+  private async provaSalva(tipo: TipoCopia, chiave: string, dati: unknown, letta: number): Promise<void> {
+    try {
+      await this.salva(tipo, chiave, dati, letta);
+    } catch (e) {
+      this.errore("copia_scrittura", e);
+    }
+  }
+  private async provaRimuovi(tipo: TipoCopia, chiave: string): Promise<void> {
+    try {
+      await this.o.copie.rimuovi(this.o.ambito, tipo, chiave);
+    } catch (e) {
+      this.errore("copia_scrittura", e);
+    }
+  }
+
+  async rileggiCoda(): Promise<void> {
+    const { coda } = this.o;
+    const [inAttesa, daControllare, daVerificare] = await Promise.all([coda.pendenti(), coda.conflitti(), coda.daVerificare()]);
+    this.imposta({ inAttesa, daControllare, daVerificare });
+  }
+
+  /** Da dare alla coda come `suConferma`: la registrazione resta nota al telefono finché i dati letti non la comprendono. */
+  async confermata(voce: Voce): Promise<void> {
+    const quando = this.telefono();
+    await this.salva("inviata", voce.id, voce, quando);
+    if (!this.o.attiva()) throw new Error("sessione cambiata"); // la voce resta in coda: ripartirà e il server la riconosce
+    this.imposta({ inviate: [...this.s.inviate.filter((i) => i.voce.id !== voce.id), { voce, quando }] });
+  }
+
+  /** La registrazione è già salvata: se rileggere la coda non riesce non si dice «riprova», o se ne farebbero due. */
+  private async accodata(id: string): Promise<void> {
+    try {
+      await this.rileggiCoda();
+    } catch (e) {
+      this.errore("coda_lettura", e);
+      const voce = await this.o.coda.trova(id).catch(() => undefined);
+      if (voce !== undefined) this.imposta({ inAttesa: [...this.s.inAttesa, voce] });
+    }
+  }
+
+  // --- Registrare --------------------------------------------------------------------------------------------------------
+
+  private inFila<T>(lavoro: () => Promise<T>): Promise<T> {
+    const r = this.serie.then(lavoro, lavoro);
+    this.serie = r.catch(() => undefined);
+    return r;
+  }
+
+  private istante(tipo: "nuova" | "aperta", dopo: readonly Voce[]): string {
+    const d = puoOperare(this.o.vista(), tipo, this.o.istanti());
+    if (d.esito === "nega") throw new AzioneNegata(d.motivo);
+    const ora = this.o.oraServerStimata();
+    if (ora === null) throw new AzioneNegata("grant_mancante");
+    // la stima può tornare indietro di poco dopo un handshake: l'ordine delle registrazioni resta
+    return new Date(Math.max(ora, ...dopo.map((v) => Date.parse(comando(v)?.occurred_at ?? "") || 0))).toISOString();
+  }
+
+  /** Salva sul telefono la registrazione su una visita e restituisce il suo id. Non aspetta la rete. */
+  registra(id: string, r: Registrazione): Promise<string> {
+    return this.inFila(async () => {
+      await this.avvia();
+      const letta = this.s.visite.get(id);
+      if (letta === undefined) throw new NonPossibile("stato_cambiato");
+      const v = proietta(this.s, letta);
+      const giaAperta = aperta(v.execution_state);
+      const quando = this.istante(giaAperta ? "aperta" : "nuova", this.s.inAttesa);
+      if (!azioniAmmesse(v, Date.parse(quando)).includes(r.azione)) throw new NonPossibile("stato_cambiato");
+      if (r.azione === "arrivo" && altraAperta(this.s, id, Date.parse(quando))) throw new NonPossibile("altra_visita_aperta");
+      const nota = notaPulita(r.nota);
+      const dati: DatiComando = {
+        target_id: id, observed_version: v.version, agreement_revision: v.agreement_revision, occurred_at: quando,
+        payload: { ...(r.motivo ? { reason: r.motivo } : {}), ...(nota ? { note: nota } : {}) },
+      };
+      const voce = await this.o.coda.accoda(TIPO_AZIONE[r.azione], dati, { id, aperta: giaAperta });
+      await this.accodata(voce);
+      return voce;
+    });
+  }
+
+  /** Salva sul telefono la spunta di una voce della checklist. */
+  spunta(checklist: string, voce: Pick<VoceMia, "item_id">, stato: Spunta): Promise<string> {
+    return this.inFila(async () => {
+      const dati: DatiComando = { target_id: checklist, occurred_at: this.istante("nuova", this.s.inAttesa), payload: { item_id: voce.item_id, status: stato } };
+      const id = await this.o.coda.accoda(TIPO_SPUNTA, dati);
+      await this.accodata(id);
+      return id;
+    });
+  }
+
+  /** L'operatore ha letto che la registrazione è stata respinta: si toglie dall'elenco. La sede conserva la sua copia. */
+  async hoCapito(id: string): Promise<void> {
+    const voce = this.s.daControllare.find((v) => v.id === id);
+    if (voce === undefined) return;
+    const quando = this.telefono();
+    await this.salva("respinta", id, voce, quando);
+    await this.o.coda.scarta(id);
+    this.imposta({ respinte: [...this.s.respinte, { voce, quando }] });
+    await this.rileggiCoda();
+  }
+
+  // --- Inviare -----------------------------------------------------------------------------------------------------------
+
+  /**
+   * Invia ciò che è in attesa. Una chiamata mentre un invio è in corso fa ripartire il giro: nessuna voce resta indietro.
+   * `subito`: lo chiede l'operatore, quindi non si aspetta il prossimo tentativo.
+   */
+  async invia(subito = false): Promise<void> {
+    this.ancora = true;
+    this.subito ||= subito;
+    this.invio ??= this.eseguiInvio().finally(() => {
+      this.invio = null;
+    });
+    // La rilettura viene dopo, fuori dall'invio: ciò che si registra intanto parte subito.
+    if (await this.invio) await this.aggiorna();
+  }
+
+  /** `true` se la sede ha risposto su qualcosa: conviene rileggere. */
+  private async eseguiInvio(): Promise<boolean> {
+    let mosse = false;
+    while (this.ancora) {
+      mosse = (await this.svuota()) || mosse;
+      try {
+        await this.rileggiCoda();
+      } catch (e) {
+        this.errore("coda_lettura", e);
+      }
+    }
+    return mosse;
+  }
+
+  private async svuota(): Promise<boolean> {
+    let mosse = false;
+    let serveHandshake = false;
+    let handshakeRifatto = false;
+    const trasporto: Trasporto = {
+      invia: async (voci) => {
+        try {
+          return await this.o.trasporto.invia(voci);
+        } catch (e) {
+          if (e instanceof ReteAssente || e instanceof HandshakeRichiesto) this.o.suReteAssente();
+          if (e instanceof HandshakeRichiesto) serveHandshake = true;
+          throw e;
+        }
+      },
+    };
+    try {
+      while (this.ancora && this.o.attiva()) {
+        this.ancora = false;
+        let subito = this.subito;
+        this.subito = false;
+        if ((await this.o.coda.pendenti()).length + (await this.o.coda.daVerificare()).length === 0) break;
+        if (!this.o.handshakeRiuscito()) {
+          await this.o.ricontrolla(); // V4: nessun invio senza un handshake riuscito in questa connessione
+          subito ||= this.o.handshakeRiuscito(); // il server ha appena risposto: non serve aspettare ancora
+        }
+        const esito = await this.o.coda.sincronizza(trasporto, { subito });
+        const guasto = esito.errore !== undefined && !(esito.errore instanceof ReteAssente) && !(esito.errore instanceof HandshakeRichiesto);
+        if (guasto) this.errore("invio", esito.errore);
+        if (guasto !== this.s.invioFallito && (guasto || esito.inviate > 0)) this.imposta({ invioFallito: guasto });
+        if (esito.confermate + esito.conflitti > 0) {
+          mosse = true;
+          this.ancora = true; // più voci di quante ne stiano in un invio
+        }
+        if (serveHandshake && !handshakeRifatto) {
+          handshakeRifatto = true;
+          this.ancora = true;
+        }
+        serveHandshake = false;
+        if (esito.bloccato) {
+          this.ancora = false;
+          break;
+        }
+      }
+    } catch (e) {
+      this.ancora = false; // si riprova al prossimo giro
+      this.errore("invio", e);
+    }
+    if (!this.o.attiva()) this.ancora = false;
+    return mosse;
+  }
+
+  // --- Leggere -----------------------------------------------------------------------------------------------------------
+
+  /** Il giro automatico: prima si invia, poi si rilegge. */
+  async giro(subito = false): Promise<void> {
+    try {
+      await this.avvia();
+      await this.rileggiCoda();
+    } catch {
+      return; // già segnalato da `avvia`, o si ritenta al prossimo giro
+    }
+    if (!this.o.attiva()) return;
+    const { stato, titolo } = this.o.vista();
+    // titolo scaduto o sostituito, oppure ora del telefono corretta: con la rete se ne prende uno nuovo
+    if (stato !== "valido" || (titolo !== null && orologiDiscordi(titolo, this.o.istanti()))) await this.o.ricontrolla();
+    if (this.s.inAttesa.length + this.s.daVerificare.length > 0) await this.invia(subito);
+    await this.aggiorna();
+  }
+
+  /** Rilegge agenda, visite cambiate e checklist, e aggiorna la copia. Una sola alla volta. */
+  aggiorna(): Promise<void> {
+    this.aggiornamento ??= this.eseguiAggiornamento()
+      .catch((e: unknown) => this.errore("aggiornamento", e))
+      .finally(() => {
+        this.aggiornamento = null;
+      });
+    return this.aggiornamento;
+  }
+
+  fuso(): string {
+    return this.s.agenda?.dati.items[0]?.timezone ?? FUSO_PREDEFINITO;
+  }
+  finestra(): Finestra {
+    const oggi = oggiIn(this.fuso(), this.adesso());
+    return { da: piuGiorni(oggi, -1), a: piuGiorni(oggi, 7) };
+  }
+
+  private letto(): void {
+    this.lettaAlle = this.o.istanti();
+  }
+
+  private async eseguiAggiornamento(): Promise<void> {
+    await this.avvia();
+    if (!this.o.attiva()) return;
+    const items = await this.leggiGiorni();
+    // Due permessi diversi: la checklist si legge anche se l'agenda è negata o non risponde.
+    if (!this.o.attiva()) return;
+    if (items === null && this.s.problema === "rete") return this.imposta({ problemaChecklist: "rete" });
+    await this.leggiChecklist();
+    if (items === null || !this.o.attiva()) return;
+    await this.titoloPerSedi(items);
+    for (const [id, revision] of this.s.aperte) await this.diciAperta(id, revision);
+    await this.pota();
+  }
+
+  /** Agenda e visite cambiate. `null`: la lettura non è arrivata in fondo. */
+  private async leggiGiorni(): Promise<readonly VoceAgenda[] | null> {
+    const finestra = this.finestra();
+    const prima = this.telefono();
+    const e = await leggiAgenda(this.o.fetch, this.o.base, finestra.da, finestra.a);
+    if (!this.o.attiva()) return null;
+    if (e.tipo === "rete") {
+      this.o.suReteAssente();
+      this.imposta({ problema: "rete" });
+      return null;
+    }
+    if (e.tipo === "errore") {
+      if (e.stato === 403) await this.dimentica();
+      else this.imposta({ problema: "errore" });
+      return null;
+    }
+    this.letto();
+    const alle = Math.min(prima, this.telefono());
+    await this.provaSalva("agenda", "corrente", { finestra, agenda: e.dati }, alle);
+    this.imposta({ agenda: { dati: e.dati, alle, finestra }, problema: null });
+    await this.togliVisite(finestra, new Set(e.dati.items.map((v) => v.id)), e.dati.truncated);
+    const daLeggere = e.dati.items.filter((v) => this.cambiata(v, alle)).map((v) => v.id);
+    for (let i = 0; i < daLeggere.length; i += LETTURE_INSIEME) {
+      const esiti = await Promise.all(daLeggere.slice(i, i + LETTURE_INSIEME).map((id) => this.leggi(id)));
+      if (!this.o.attiva()) return null;
+      // l'agenda è nuova ma una scheda no: si dice, altrimenti quella vecchia sembrerebbe aggiornata
+      if (esiti.includes("rete")) {
+        this.o.suReteAssente();
+        this.imposta({ problema: "rete" });
+        return null;
+      }
+      if (esiti.includes("errore")) {
+        this.errore("dettaglio", new Error("scheda non letta"));
+        this.imposta({ problema: "errore" });
+      }
+    }
+    return e.dati.items;
+  }
+
+  /** Una sede arrivata dopo l'ultimo controllo (un trasferimento): serve un titolo anche per lei, finché c'è rete. Si chiede una volta. */
+  private async titoloPerSedi(items: readonly VoceAgenda[]): Promise<void> {
+    const titolo = this.o.vista().titolo;
+    if (titolo === null) return;
+    const nuove = [...new Set(items.map((v) => v.site_id))].filter((s) => !titolo.grants.some((g) => g.siteId === s)).sort().join();
+    if (nuove === "" || nuove === this.sediChieste) return;
+    await this.o.ricontrolla();
+    if (this.o.handshakeRiuscito()) this.sediChieste = nuove;
+  }
+
+  /** Il permesso di vedere l'agenda non c'è più: i dati letti si tolgono, note comprese; la coda resta. */
+  private async dimentica(): Promise<void> {
+    const { visite: lette, inviate, respinte } = this.s;
+    const visite = [...lette.keys()];
+    this.lettaAlle = null;
+    this.imposta({ agenda: null, visite: new Map(), inviate: [], respinte: [], problema: "negato" });
+    for (const i of inviate) await this.provaRimuovi("inviata", i.voce.id);
+    for (const r of respinte) await this.provaRimuovi("respinta", r.voce.id);
+    await this.provaRimuovi("agenda", "corrente");
+    for (const id of visite) await this.provaRimuovi("visita", id);
+  }
+
+  private cambiata(v: VoceAgenda, alle: number): boolean {
+    const d = this.s.visite.get(v.id);
+    return (
+      d === undefined || d.dati.revision !== v.revision || d.dati.version !== v.version || d.dati.execution_state !== v.execution_state ||
+      d.dati.modified !== v.modified || alle - d.alle > RILETTURA_DETTAGLIO_MS
+    );
+  }
+
+  /**
+   * Una visita dei giorni letti che non è più nell'agenda non è più sua; quelle con registrazioni in attesa restano fino all'esito.
+   * Quelle dei giorni passati escono solo dalla copia sul telefono: una può essere aperta sullo schermo.
+   */
+  private async togliVisite(f: Finestra, mie: ReadonlySet<string>, troncata: boolean): Promise<void> {
+    const ferme = [...this.s.visite.values()].map((l) => l.dati).filter((v) => !mie.has(v.id) && !this.s.inAttesa.some((x) => bersaglio(x) === v.id));
+    const via = ferme.filter((v) => v.service_date >= f.da && v.service_date <= f.a && !troncata);
+    if (via.length > 0) {
+      const visite = new Map(this.s.visite);
+      for (const v of via) visite.delete(v.id);
+      this.imposta({ visite });
+    }
+    for (const v of [...via, ...ferme.filter((x) => x.service_date < f.da)]) await this.provaRimuovi("visita", v.id);
+  }
+
+  /** Legge una visita. Fuori dai giorni della copia resta solo in memoria. */
+  async leggi(id: string): Promise<"ok" | "rete" | "errore" | "tolta"> {
+    await this.avvia();
+    const prima = this.telefono();
+    const e = await leggiVisita(this.o.fetch, this.o.base, id);
+    if (!this.o.attiva()) return "errore";
+    if (e.tipo === "rete") return "rete";
+    const alle = Math.min(prima, this.telefono());
+    const visite = new Map(this.s.visite);
+    if (e.tipo === "errore") {
+      if (e.stato !== 403 && e.stato !== 404) return "errore";
+      visite.delete(id); // non è più sua: i dati del paziente si tolgono anche dal telefono
+      this.imposta({ visite });
+      await this.provaRimuovi("visita", id);
+      return "tolta";
+    }
+    this.letto();
+    if ((visite.get(id)?.alle ?? 0) > alle) return "ok"; // intanto è arrivata una lettura più nuova
+    visite.set(id, { dati: e.dati, alle });
+    this.imposta({ visite });
+    const f = this.finestra();
+    if (e.dati.service_date >= f.da && e.dati.service_date <= f.a) await this.provaSalva("visita", id, e.dati, alle);
+    return "ok";
+  }
+
+  private async leggiChecklist(): Promise<void> {
+    const prima = this.telefono();
+    const e = await leggiChecklist(this.o.fetch, this.o.base);
+    if (!this.o.attiva()) return;
+    if (e.tipo === "ok") {
+      this.letto();
+      const alle = Math.min(prima, this.telefono());
+      this.imposta({ checklist: { dati: e.dati, alle }, problemaChecklist: null });
+      await this.provaSalva("checklist", "oggi", e.dati, alle);
+    } else if (e.tipo === "rete") this.imposta({ problemaChecklist: "rete" });
+    else if (e.stato !== 403) this.imposta({ problemaChecklist: "errore" });
+    else {
+      this.imposta({ checklist: null, problemaChecklist: "negato" });
+      await this.provaRimuovi("checklist", "oggi");
+    }
+  }
+
+  /** L'operatore sta guardando la visita modificata: il segno sparisce subito e la sede lo sa appena c'è rete (W-APP-009). */
+  async vista(id: string, revision: string): Promise<void> {
+    if (this.s.aperte.get(id) === revision) return;
+    this.imposta({ aperte: new Map(this.s.aperte).set(id, revision) });
+    await this.provaSalva("aperta", id, revision, this.telefono());
+    await this.diciAperta(id, revision);
+  }
+  private async diciAperta(id: string, revision: string): Promise<void> {
+    const v = this.s.visite.get(id)?.dati ?? this.s.agenda?.dati.items.find((x) => x.id === id);
+    if (v?.modified === true && v.revision === revision) {
+      // il segno locale resta finché una rilettura non dice che la sede lo sa
+      await segnaAperta(this.o.fetch, this.o.base, id, revision);
+      return;
+    }
+    const aperte = new Map(this.s.aperte);
+    if (aperte.get(id) !== revision) return;
+    aperte.delete(id);
+    this.imposta({ aperte });
+    await this.provaRimuovi("aperta", id);
+  }
+
+  /** Toglie le registrazioni confermate ormai comprese in ciò che è stato letto, e quelle troppo vecchie. */
+  private async pota(): Promise<void> {
+    const adesso = this.telefono();
+    const compresa = (i: Inviata) => {
+      const id = bersaglio(i.voce) ?? "";
+      const letture = i.voce.tipo === TIPO_SPUNTA ? [this.s.checklist?.alle ?? 0] : [this.s.agenda?.alle ?? 0, this.s.visite.get(id)?.alle ?? Infinity];
+      return Math.min(...letture) > i.quando || adesso - i.quando > INVIATE_MS;
+    };
+    const via = this.s.inviate.filter(compresa);
+    const vecchie = this.s.respinte.filter((r) => adesso - r.quando > RESPINTE_MS);
+    if (via.length + vecchie.length === 0) return;
+    this.imposta({ inviate: this.s.inviate.filter((i) => !via.includes(i)), respinte: this.s.respinte.filter((r) => !vecchie.includes(r)) });
+    for (const i of via) await this.provaRimuovi("inviata", i.voce.id);
+    for (const r of vecchie) await this.provaRimuovi("respinta", r.voce.id);
+  }
+}

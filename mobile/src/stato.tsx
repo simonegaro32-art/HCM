@@ -13,18 +13,26 @@ import { URL_API } from "./config";
 import { apriDatabase, type DatabaseAperto } from "./db/database";
 import { ArchivioMarchioSqlite } from "./marchio/archivio-sqlite";
 import { aggiornaMarchio, reteMarchioHttp, type MarchioLocale } from "./marchio/marchio-pura";
-import { ArchivioOperazioneSqlite, ArchivioSqlite } from "./sync/archivio-sqlite";
+import { conLimite } from "./rete-pura";
+import { ArchivioCopieSqlite } from "./lavoro/archivio-sqlite";
+import { cancellaCopie, senzaCopie } from "./lavoro/copia-pura";
+import { Lavoro } from "./lavoro/lavoro-pura";
+import { ArchivioSqlite } from "./sync/archivio-sqlite";
 import { Coda, type Porta } from "./sync/coda";
+import { trasportoHttp } from "./sync/trasporto";
 
-/** Porta del lavoro offline legata al gestore e al DB dell'account (W-OFF-001). */
-function creaPorta(gestore: GestoreAccesso, aperto: DatabaseAperto): Porta {
+/** Ogni quanto l'app, se è davanti, invia ciò che è in attesa e si aggiorna: una visita confermata compare entro 30 secondi. */
+const GIRO_MS = 30_000;
+
+/** Le registrazioni partono in ordine: una che non passa non deve tenere ferme le altre a lungo dopo che il server è tornato. */
+const ATTESA_MASSIMA_MS = 60_000;
+
+/** Porta del lavoro offline legata al gestore (W-OFF-001). */
+function creaPorta(gestore: GestoreAccesso): Porta {
   return {
     vista: () => gestore.vistaPorta(),
     istanti: () => gestore.istantiCorrenti(),
-    oraServerStimata: () => gestore.oraServerStimata(),
-    grantId: () => gestore.grantCorrente(),
     handshakeRiuscito: () => gestore.handshakeRiuscito,
-    operazioni: new ArchivioOperazioneSqlite(aperto.db),
   };
 }
 
@@ -35,7 +43,8 @@ export type StatoApp =
   | Extract<StatoSessione, { fase: "accesso" | "blocco_schermo" | "wipe" }>
   | {
       readonly fase: "pronta";
-      readonly coda: Coda;
+      /** Agenda, checklist e registrazioni, con o senza rete. */
+      readonly lavoro: Lavoro;
       readonly versioneCifratura: string;
       readonly identita: Identita;
       /** `false`: sessione presente ma non ancora confermata dal server (rete assente). */
@@ -56,6 +65,37 @@ export interface AzioniSessione {
 const Contesto = createContext<StatoApp>({ fase: "avvio" });
 const ContestoAzioni = createContext<AzioniSessione | null>(null);
 
+/** Errori del telefono: solo dove e il tipo di errore. Il messaggio di SQLite può contenere i dati, quindi non si scrive. */
+function segnalaErrore(dove: string, e: unknown): void {
+  console.error(`hcm_errore_locale dove=${dove} tipo=${e instanceof Error ? e.name : typeof e}`);
+}
+
+/** Coda e lavoro di un account. */
+function creaLavoro(gestore: GestoreAccesso, aperto: DatabaseAperto, identita: Identita): { coda: Coda; lavoro: Lavoro } {
+  const attiva = () => {
+    const c = gestore.corrente;
+    return c.fase === "attiva" && c.identita.tenantId === identita.tenantId && c.identita.accountId === identita.accountId;
+  };
+  const fetch = (u: string, i?: RequestInit) => gestore.sessione.fetch(u, i);
+  const lavoro: Lavoro = new Lavoro({
+    ambito: identita,
+    coda: new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore), ambito: identita, nuovoId: randomUUID, attesaMassimaMs: ATTESA_MASSIMA_MS, suConferma: (v) => lavoro.confermata(v) }),
+    copie: new ArchivioCopieSqlite(aperto.db),
+    trasporto: trasportoHttp(URL_API, fetch),
+    fetch,
+    base: URL_API,
+    vista: () => gestore.vistaPorta(),
+    istanti: () => gestore.istantiCorrenti(),
+    oraServerStimata: () => gestore.oraServerStimata(),
+    handshakeRiuscito: () => gestore.handshakeRiuscito,
+    ricontrolla: () => gestore.suRiconnessione(),
+    suReteAssente: () => gestore.suReteAssente(),
+    attiva,
+    suErrore: segnalaErrore,
+  });
+  return { coda: lavoro.coda, lavoro };
+}
+
 export function FornitoreStato({ children }: { children: ReactNode }) {
   const dbRef = useRef<DatabaseAperto | null>(null);
   /** Apertura del DB condivisa: il wipe ripreso all'avvio deve aspettarla (l'apertura è asincrona). */
@@ -68,6 +108,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
     () =>
       new GestoreAccesso({
         baseUrl: URL_API,
+        fetchImpl: conLimite(globalThis.fetch.bind(globalThis)),
         archivio: archivioSicuro,
         identita: archivioIdentita,
         biometria: biometriaSicura,
@@ -79,8 +120,8 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
           marcaPendenti: async () => marcaPendentiWipe(new ArchivioSqlite((await ottieniDb()).db)),
           contaTenute: async () => contaVociTenute(new ArchivioSqlite((await ottieniDb()).db)),
           cancellaDati: async (ambito) => {
-            await new ArchivioOperazioneSqlite((await ottieniDb()).db).rimuoviTutte();
-            await new ArchivioMarchioSqlite((await ottieniDb()).db).cancellaTutto(); // logo e nome dell'azienda
+            const { db } = await ottieniDb();
+            await cancellaCopie(new ArchivioCopieSqlite(db), new ArchivioMarchioSqlite(db));
             // Tutti gli account del telefono (indice persistente), non solo il corrente; e, per le installazioni
             // scritte prima dell'indice, anche le chiavi dell'account corrente.
             await cancellaTitoliERevoche();
@@ -94,7 +135,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
           const aperto = dbRef.current;
           if (aperto === null) throw new Error("database non pronto");
           // In attesa e "da verificare": le voci revocate contano come non inviate (il logout resta impedito).
-          return new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore, aperto), ambito, nuovoId: randomUUID }).nonInviate();
+          return new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore), ambito, nuovoId: randomUUID }).nonInviate();
         },
         suRevoca: async (ambito) => {
           const aperto = dbRef.current;
@@ -103,7 +144,7 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
           const stessa = c !== null && ambitoCoda.current?.tenantId === ambito.tenantId && ambitoCoda.current.accountId === ambito.accountId;
           await (stessa
             ? c
-            : new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore, aperto), ambito, nuovoId: randomUUID })
+            : new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore), ambito, nuovoId: randomUUID })
           ).marcaDaVerificare();
         },
       }),
@@ -170,34 +211,56 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
     // Si rilegge quando la sessione viene confermata dal server (rete tornata) o cambia l'azienda.
   }, [db, gestore, tenantAttivo, verificataAttiva]);
 
-  // Uscita o sessione chiusa: la copia locale del marchio si cancella (come gli altri dati dell'azienda).
+  // Uscita o sessione chiusa: le copie locali (agenda, visite, checklist, marchio) si cancellano. La coda resta.
   const fase = sessione.fase;
   useEffect(() => {
-    if (db === null || (fase !== "accesso" && fase !== "wipe")) return;
-    void new ArchivioMarchioSqlite(db.db).cancellaTutto().catch(() => undefined);
+    if (db === null || !senzaCopie(fase)) return;
+    void cancellaCopie(new ArchivioCopieSqlite(db.db), new ArchivioMarchioSqlite(db.db)).catch((e: unknown) => segnalaErrore("copia_cancellazione", e));
   }, [db, fase]);
 
-  const coda = useMemo(
-    () =>
-      db !== null && identita !== null
-        ? new Coda({ archivio: new ArchivioSqlite(db.db), porta: creaPorta(gestore, db), ambito: identita, nuovoId: randomUUID })
-        : null,
-    // L'identità è un oggetto nuovo a ogni stato: la coda si ricrea solo se cambia l'account.
+  const lavorante = useMemo(
+    () => (db !== null && identita !== null ? creaLavoro(gestore, db, identita) : null),
+    // L'identità è un oggetto nuovo a ogni stato: coda e lavoro si ricreano solo se cambia l'account.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [db, gestore, identita?.tenantId, identita?.accountId],
   );
+  const lavoro = lavorante?.lavoro ?? null;
 
-  codaRef.current = coda;
+  // Il giro automatico: all'avvio, ogni 30 secondi, al ritorno in primo piano e appena l'handshake riesce. In background niente.
+  useEffect(() => {
+    if (lavoro === null) return;
+    const giro = () => {
+      if (AppState.currentState === "active") void lavoro.giro();
+    };
+    giro();
+    const id = setInterval(giro, GIRO_MS);
+    const app = AppState.addEventListener("change", (s) => {
+      if (s === "active") void lavoro.giro();
+    });
+    let riuscito = gestore.handshakeRiuscito;
+    const lascia = gestore.iscrivi(() => {
+      const ora = gestore.handshakeRiuscito;
+      if (ora && !riuscito) giro();
+      riuscito = ora;
+    });
+    return () => {
+      clearInterval(id);
+      app.remove();
+      lascia();
+    };
+  }, [gestore, lavoro]);
+
+  codaRef.current = lavorante?.coda ?? null;
   ambitoCoda.current = identita;
 
   let stato: StatoApp;
   if (errore !== null) stato = { fase: "errore", messaggio: errore };
   else if (sessione.fase === "attiva") {
     stato =
-      db !== null && coda !== null
+      db !== null && lavoro !== null
         ? {
             fase: "pronta",
-            coda,
+            lavoro,
             versioneCifratura: db.versioneCifratura,
             identita: sessione.identita,
             verificata: sessione.verificata,

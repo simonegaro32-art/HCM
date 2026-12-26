@@ -1,75 +1,65 @@
-import { randomUUID } from "expo-crypto";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import {
-  inviaSpunta,
-  leggiChecklist,
-  riepilogo,
-  testoEsitoSpunta,
-  testoStato,
-  type ChecklistDelGiorno,
-  type Spunta,
-  type VoceMia,
-} from "../checklist/checklist-pura";
-import { URL_API } from "../config";
-import { useAzioniSessione } from "../stato";
+import { testoRespinta } from "../agenda/agenda-pura";
+import { oggiIn } from "../agenda/date-pura";
+import { useAdesso } from "../agenda/usoAgenda";
+import { testoNegato } from "../auth/porta-offline-pura";
+import { riepilogo, testoStato, type Spunta, type VoceMia } from "../checklist/checklist-pura";
+import { esitoVoce, proiettaChecklist } from "../lavoro/lavoro-pura";
+import { useLavoro } from "../lavoro/uso";
+import { AzioneNegata } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 
 /**
- * Checklist di oggi (W-REQ-005, D18): una voce per attrezzatura, due pulsanti grandi «Ce l'ho» e «Manca». Una
- * mancanza va subito in sede (esiti dell'hub); nessuna visita cambia da sola. Serve la rete (M05): senza rete lo si
- * dice e nulla risulta inviato. Lo stesso tocco ripetuto dopo un errore di rete riusa lo stesso id di invio.
+ * Checklist di oggi (W-REQ-005, D18): una voce per attrezzatura, due pulsanti grandi «Ce l'ho» e «Manca». Funziona anche senza rete
+ * (DEC-151): la spunta si salva sul telefono e parte da sola. Che la sede sappia di una mancanza si dice solo quando l'ha
+ * ricevuta; nessuna visita cambia da sola.
  */
 export function Checklist() {
-  const { gestore } = useAzioniSessione();
-  const [dati, setDati] = useState<ChecklistDelGiorno | "carico" | { errore: string }>("carico");
-  const [messaggio, setMessaggio] = useState("");
-  const [invio, setInvio] = useState<string | null>(null);
-  const tentativi = useRef(new Map<string, string>()); // voce+stato+revisione -> id dell'invio
-  const fetch = useCallback((u: string, i?: RequestInit) => gestore.sessione.fetch(u, i), [gestore]);
-
-  const carica = useCallback(async () => {
-    const e = await leggiChecklist(fetch, URL_API);
-    if (e.tipo === "ok") setDati(e.dati);
-    else setDati({ errore: e.tipo === "rete" ? "Senza rete la checklist non si carica: riprova quando c'è connessione." : "Checklist non disponibile. Riprova più tardi." });
-  }, [fetch]);
-  useEffect(() => {
-    void carica();
-  }, [carica]);
+  const { lavoro, s } = useLavoro();
+  useAdesso();
+  const [ultima, setUltima] = useState<{ id: string; nome: string; stato: Spunta } | null>(null);
+  const [errore, setErrore] = useState("");
+  const [salvo, setSalvo] = useState(false);
 
   async function spunta(checklistId: string, voce: VoceMia, stato: Spunta) {
-    if (invio !== null) return;
-    setMessaggio("");
-    const chiave = `${voce.item_id}:${stato}:${voce.revision}`;
-    const id = tentativi.current.get(chiave) ?? randomUUID();
-    tentativi.current.set(chiave, id);
-    setInvio(voce.item_id);
-    const e = await inviaSpunta(fetch, URL_API, checklistId, voce, stato, id);
-    setInvio(null);
-    if (e.tipo === "ok") {
-      tentativi.current.delete(chiave);
-      setMessaggio(e.mancanza ? `Segnalato in sede: manca ${e.voce.label}.` : `Fatto: ${e.voce.label} controllata.`);
-      setDati((d) =>
-        typeof d === "object" && "checklists" in d
-          ? { ...d, checklists: d.checklists.map((c) => ({ ...c, items: c.items.map((v) => (v.item_id === e.voce.item_id ? e.voce : v)) })) }
-          : d,
-      );
-      return;
+    if (salvo) return;
+    setSalvo(true);
+    setErrore("");
+    setUltima(null);
+    try {
+      setUltima({ id: await lavoro.spunta(checklistId, voce, stato), nome: voce.label, stato });
+      void lavoro.invia();
+    } catch (e) {
+      setErrore(e instanceof AzioneNegata ? testoNegato(e.motivo) : "Non riesco a salvare la spunta sul telefono. Riprova.");
     }
-    setMessaggio(testoEsitoSpunta(e));
-    if (e.tipo === "cambiata") await carica();
+    setSalvo(false);
   }
 
-  if (dati === "carico") return <Text style={stili.testo}>Caricamento della checklist…</Text>;
-  if ("errore" in dati) {
+  const letta = s.checklist;
+  if (letta === null || lavoro.visibilita() !== "tutto" || letta.dati.service_date !== oggiIn(lavoro.fuso(), lavoro.adesso())) {
     return (
       <View style={stili.pagina}>
-        <Text style={stili.avviso}>{dati.errore}</Text>
-        <Pulsante titolo="Riprovare" onPress={() => void carica()} />
+        <Text style={s.problemaChecklist === null ? stili.testo : stili.avviso}>
+          {s.problemaChecklist === null ? "Caricamento della checklist…" : s.problemaChecklist === "rete" ? "La checklist di oggi si carica con la rete: riprova quando c'è connessione." : s.problemaChecklist === "negato" ? "Non hai più accesso alla checklist. Chiama la sede." : "Checklist non disponibile. Riprova più tardi."}
+        </Text>
+        {s.problemaChecklist !== null && <Pulsante titolo="Riprovare" onPress={() => void lavoro.giro()} />}
       </View>
     );
   }
+  const dati = proiettaChecklist(s, letta);
+  const come = ultima === null ? null : esitoVoce(s, ultima.id);
+  const messaggio =
+    errore !== "" || ultima === null || come === null
+      ? errore
+      : come.tipo === "respinta"
+        ? `La sede non ha accettato la spunta. ${testoRespinta(come.codice)}`
+        : come.tipo === "in_attesa"
+          ? `Salvato sul telefono: ${ultima.stato === "disponibile" ? "hai" : "manca"} ${ultima.nome}. Parte da solo appena c'è rete.`
+          : ultima.stato === "non_disponibile"
+            ? `Segnalato in sede: manca ${ultima.nome}.`
+            : `Fatto: ${ultima.nome} controllata.`;
   return (
     <ScrollView contentContainerStyle={stili.pagina}>
       {messaggio !== "" && (
@@ -83,20 +73,21 @@ export function Checklist() {
           <Text style={stili.titolo} accessibilityRole="header">
             Checklist di oggi · {c.site_name}
           </Text>
-          <Text style={stili.testo}>{riepilogo(c.items)}</Text>
+          <Text style={stili.testo}>{riepilogo(c.items, c.items.filter((v) => dati.inAttesa.has(v.item_id)).length)}</Text>
           {c.items.map((v) => (
             <View key={v.item_id} style={stili.voce}>
               <Text style={stili.nome}>{v.label}</Text>
               <Text style={v.status === "non_disponibile" ? stili.avviso : stili.testo}>Stato: {testoStato(v.status)}</Text>
+              {dati.inAttesa.has(v.item_id) && <Text style={stili.testo}>In attesa di invio</Text>}
               <View style={stili.azioni}>
-                <Pulsante titolo={`Ce l'ho: ${v.label}`} etichetta="Ce l'ho" disattivo={invio !== null} onPress={() => void spunta(c.checklist_id, v, "disponibile")} />
-                <Pulsante titolo={`Manca: ${v.label}`} etichetta="Manca" disattivo={invio !== null} onPress={() => void spunta(c.checklist_id, v, "non_disponibile")} />
+                <Pulsante titolo={`Ce l'ho: ${v.label}`} etichetta="Ce l'ho" disattivo={salvo} onPress={() => void spunta(c.checklist_id, v, "disponibile")} />
+                <Pulsante titolo={`Manca: ${v.label}`} etichetta="Manca" disattivo={salvo} onPress={() => void spunta(c.checklist_id, v, "non_disponibile")} />
               </View>
             </View>
           ))}
         </View>
       ))}
-      <Pulsante titolo="Aggiornare la checklist" onPress={() => void carica()} />
+      <Pulsante titolo="Aggiornare la checklist" onPress={() => void lavoro.giro()} />
     </ScrollView>
   );
 }

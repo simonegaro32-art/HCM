@@ -1,20 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  ATTESA_MS, chiaveInvio, dividiAzioni, filtra, fineConcordata, giaRegistrata, giorniVista, leggiAgenda, leggiVisita, linkNavigazione, linkTelefono, mancanza, MOTIVI, orario, periodo, previsto,
-  prossima, registra, sposta, testoEsito, testoEvento, validaAgenda, validaVisita, type Visita, type VoceAgenda,
+  azioniAmmesse, dividiAzioni, filtra, fineConcordata, giorniVista, leggiAgenda, leggiVisita, linkNavigazione, linkTelefono, mancanza, MOTIVI, orario, periodo, previsto, prossima, sposta,
+  statoDopo, testoEvento, testoFatto, testoRespinta, validaAgenda, validaVisita, type StatoEsecuzione, type Visita, type VoceAgenda,
 } from "../src/agenda/agenda-pura";
+import { ATTESA_MS } from "../src/rete-pura";
 import { giornoLungo, giornoSettimana, lunedi, meseLungo, oggiIn, ora, piuGiorni, piuMesi } from "../src/agenda/date-pura";
 
 const base = {
   id: "v1", site_id: "s1", site_name: "Sede sintetica", timezone: "Europe/Rome", service_date: "2027-01-12",
   agreed_start: "2027-01-12T08:00:00Z", expected_start: "2027-01-12T08:00:00Z", delay: null, duration_s: 1800,
   patient_name: "Nicolò Finto", service_name: "Prelievo", priority: "ordinaria" as const, operators: [{ id: "o1", name: "Ada Finta" }],
-  vehicle: { id: "m1", code: "V1" }, execution_state: "da_eseguire" as const, execution: null, version: 3,
+  vehicle: { id: "m1", code: "V1" }, execution_state: "da_eseguire" as const, execution: null, revision: "r1", modified: false, version: 3,
 };
 const voce = (x: Partial<VoceAgenda> = {}): VoceAgenda => ({ ...base, address: "Via Prova 1", city: "Città Finta", ...x });
 const visita = (x: Partial<Visita> = {}): Visita => ({
-  ...base, confirmation_state: "confermata", execution_events: [], actions: ["arrivo", "non_eseguita"], actions_from: "2027-01-12T07:30:00Z", equipment: ["Borsa"],
+  ...base, confirmation_state: "confermata", execution_events: [], actions_from: "2027-01-12T07:30:00Z", actions_until: "2027-01-12T22:00:00Z", agreement_revision: 1, equipment: ["Borsa"],
   address: { street: "Via Prova", civic: "1/A", city: "Città Finta", postal_code: "00100", floor: null, lift: null, parking: null, intercom: null, access_notes: null, contact_name: null, contact_phone: null },
   ...x,
 });
@@ -97,7 +98,8 @@ describe("letture", () => {
     expect(validaAgenda({ ...agenda, items: [{ ...voce(), execution_state: "boh" }] })).toBeNull();
     expect(validaAgenda({ ...agenda, items: [{ ...voce(), agreed_start: "domani" }] })).toBeNull();
     expect(validaAgenda({ items: [] })).toBeNull();
-    expect(validaVisita({ ...visita(), actions: ["cancella"] })).toBeNull();
+    expect(validaVisita({ ...visita(), actions_until: "domani" })).toBeNull();
+    expect(validaVisita({ ...visita(), revision: undefined })).toBeNull();
     expect(validaVisita(visita())).not.toBeNull();
   });
   it("rete assente, permesso tolto e risposta illeggibile sono tre cose diverse", async () => {
@@ -108,45 +110,37 @@ describe("letture", () => {
 });
 
 describe("registrazione (W-OPS-005, W-OPS-006, W-HUB-023)", () => {
-  it("manda azione, versione vista e id dell'invio, senza orario del telefono", async () => {
-    let corpo: unknown;
-    let url = "";
-    const dopo = visita({ execution_state: "arrivata", actions: ["inizio", "non_eseguita"] });
-    const e = await registra(async (u, i) => ((url = u), (corpo = JSON.parse(String(i?.body))), risposta(200, { event_id: "e", repeated: false, visit: dopo })), "http://x", visita(), { azione: "arrivo", nota: "  " }, "id-1");
-    expect(url).toBe("http://x/api/v1/me/visits/v1/events");
-    expect(corpo).toEqual({ action: "arrivo", observed_version: 3, client_event_id: "id-1" });
-    expect(e).toEqual({ tipo: "ok", visita: dopo });
-  });
-  it("il rifiuto porta il codice del server; senza risposta si dice che non si sa", async () => {
-    const rifiuto = await registra(async () => risposta(409, { code: "altra_visita_aperta" }), "http://x", visita(), { azione: "arrivo" }, "i");
-    expect(rifiuto).toEqual({ tipo: "rifiutata", codice: "altra_visita_aperta" });
-    const rete = await registra(async () => Promise.reject(new Error("rete")), "http://x", visita(), { azione: "arrivo" }, "i");
-    expect(rete).toEqual({ tipo: "rete" });
-    expect(testoEsito({ tipo: "rete" })).toContain("non so se la registrazione è arrivata");
-    const testi = ["azione_non_ammessa", "visita_cambiata", "giro_non_partito", "registrazione_scaduta", "altra_visita_aperta", "da_rileggere", "ignoto"].map((codice) => testoEsito({ tipo: "rifiutata", codice }));
-    expect(new Set(testi).size).toBe(testi.length);
-  });
-  it("se la risposta si perde, la rilettura dice se l'azione era arrivata", () => {
-    const e = { id: "e1", event_type: "arrivo" as const, occurred_at: "2027-01-12T08:00:00Z", operator_name: "Ada Finta", reason_code: null, note: null };
-    expect(giaRegistrata(visita(), visita({ execution_events: [e] }), "arrivo")).toBe(true);
-    expect(giaRegistrata(visita(), visita(), "arrivo")).toBe(false);
-    expect(giaRegistrata(visita({ execution_events: [e] }), visita({ execution_events: [e] }), "arrivo")).toBe(false);
+  it("le azioni ammesse sono quelle del server: stato, partenza del giro, scadenza (backend esecuzione.py)", () => {
+    const t = (iso: string) => Date.parse(iso);
+    const dopo = (s: StatoEsecuzione, ora = "2027-01-12T08:00:00Z") => azioniAmmesse(visita({ execution_state: s }), t(ora));
+    expect(dopo("da_eseguire")).toEqual(["arrivo", "non_eseguita"]);
+    expect(dopo("arrivata")).toEqual(["inizio", "non_eseguita"]);
+    expect(dopo("in_corso")).toEqual(["fine", "interruzione"]);
+    for (const s of ["completata", "interrotta", "non_eseguita", "non_applicabile"] as const) expect(dopo(s)).toEqual([]);
+    expect(dopo("da_eseguire", "2027-01-12T07:29:59Z")).toEqual([]);
+    expect(dopo("da_eseguire", "2027-01-12T22:00:01Z")).toEqual([]);
+    expect(dopo("in_corso", "2027-01-13T10:00:00Z")).toEqual(["fine", "interruzione"]); // una aperta si chiude sempre
+    expect(azioniAmmesse(visita({ confirmation_state: "annullata" }), t("2027-01-12T08:00:00Z"))).toEqual([]);
+    expect(azioniAmmesse(visita({ actions_until: null }), t("2027-01-12T08:00:00Z"))).toEqual([]);
+    expect(statoDopo("da_eseguire", "fine")).toBeUndefined();
   });
   it("una rete che non risponde mai si ferma dopo l'attesa massima", async () => {
     vi.useFakeTimers();
-    const e = registra((_u, i) => new Promise((_ok, no) => i?.signal?.addEventListener("abort", () => no(new Error("fermata")))), "http://x", visita(), { azione: "arrivo" }, "i");
+    const e = leggiVisita((_u, i) => new Promise((_ok, no) => i?.signal?.addEventListener("abort", () => no(new Error("fermata")))), "http://x", "v1");
     await vi.advanceTimersByTimeAsync(ATTESA_MS);
     expect(await e).toEqual({ tipo: "rete" });
     vi.useRealTimers();
   });
-  it("riuscita ma illeggibile: si rilegge, non si dice fallita", async () => {
-    expect(await registra(async () => risposta(200, null), "http://x", visita(), { azione: "fine" }, "i")).toEqual({ tipo: "rifiutata", codice: "da_rileggere" });
+  it("si dice che la sede lo vede solo quando l'ha ricevuto", () => {
+    expect(testoFatto("arrivo", "inviata")).toBe("Fatto: arrivo registrato.");
+    expect(testoFatto("arrivo", "in_attesa")).toContain("salvata sul telefono");
+    expect(testoFatto("interruzione", "inviata")).toContain("La sede lo vede");
+    expect(testoFatto("interruzione", "in_attesa")).not.toContain("lo vede");
+    expect(testoFatto("interruzione", "in_corso")).toBe("Fatto: visita interrotta.");
   });
-  it("lo stesso contenuto ha la stessa chiave, un contenuto diverso no", () => {
-    const k = chiaveInvio(visita(), { azione: "non_eseguita", motivo: "altro", nota: " x " });
-    expect(chiaveInvio(visita(), { azione: "non_eseguita", motivo: "altro", nota: "x" })).toBe(k);
-    expect(chiaveInvio(visita(), { azione: "non_eseguita", motivo: "paziente_assente", nota: "x" })).not.toBe(k);
-    expect(chiaveInvio(visita({ version: 4 }), { azione: "non_eseguita", motivo: "altro", nota: "x" })).not.toBe(k);
+  it("ogni motivo di rifiuto ha il suo testo", () => {
+    const codici = ["azione_non_ammessa", "visita_cambiata", "giro_non_partito", "registrazione_scaduta", "altra_visita_aperta", "non_assegnata", "ora_non_valida", "titolo_non_valido", "ignoto"];
+    expect(new Set(codici.map(testoRespinta)).size).toBe(codici.length);
   });
   it("il motivo serve per non eseguita e interruzione; la nota solo per interruzione con «altro»", () => {
     expect(mancanza({ azione: "arrivo" })).toBeNull();
@@ -162,8 +156,11 @@ describe("registrazione (W-OPS-005, W-OPS-006, W-HUB-023)", () => {
     expect(dividiAzioni([])).toEqual({ principale: undefined, altre: [] });
   });
   it("l'evento dice che cosa, quando, chi e perché", () => {
-    expect(testoEvento({ id: "e", event_type: "non_eseguita", occurred_at: "2027-01-12T08:05:00Z", operator_name: "Ada Finta", reason_code: "paziente_assente", note: null }, "Europe/Rome")).toBe(
+    expect(testoEvento({ id: "e", event_type: "non_eseguita", occurred_at: "2027-01-12T08:05:00Z", operator_name: "Ada Finta", reason_code: "paziente_assente", note: null, received_at: null }, "Europe/Rome")).toBe(
       "Non eseguita alle 09:05, registrato da Ada Finta. Il paziente non c'è",
+    );
+    expect(testoEvento({ id: "e", event_type: "arrivo", occurred_at: "2027-01-12T08:05:00Z", operator_name: "Ada Finta", reason_code: null, note: null, received_at: "2027-01-12T09:40:00Z" }, "Europe/Rome")).toBe(
+      "Arrivo alle 09:05, registrato da Ada Finta senza rete, arrivato alla sede alle 10:40",
     );
   });
 });

@@ -543,6 +543,7 @@ CORPI_FISSI: dict[str, dict[str, Any]] = {  # corpi con vincoli che lo schema Op
         },
     },
     "formati_excel_modifica": {"active": False},
+    "me_visita_aperta": {"revision": "0" * 64},  # impronta: 64 cifre esadecimali
 }  # fmt: skip
 
 
