@@ -38,6 +38,7 @@ from hcm_backend import (
     esecuzione,
     identita,
     percorso,
+    permessi,
     previsioni_job,
     rivalutazione,
     sedi,
@@ -306,6 +307,8 @@ class ServizioRettifiche:
 
         async def corpo(conn: AsyncConnection, attore: identita.Attore, adesso: datetime) -> RetAnteprima:
             t = attore.tenant_id
+            if not permessi.consentito(attore, visite.CH_CALENDARIO, s):  # la risposta dice altre visite
+                raise account.NonConsentito("permesso_negato", None, {s}, visite.CH_CALENDARIO)
             x = await self._leggi(conn, t, s, visita, dati.observed_revision)
             self._valida(x, dati, visita, s, adesso)
             nuovi = esecuzione.VisOrari(

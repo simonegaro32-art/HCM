@@ -87,6 +87,7 @@ def test_elenchi_congelati() -> None:
     )
     assert passaggi.CANALI == m.CANALI
     assert {*m.CODICI_0060, m.CODICE_NUOVO} == sincronizzazione.CODICI_CONFLITTO
+    assert m.DI_RITARDO == f"ARRAY{list(passaggi.DI_RITARDO)}"
     assert m.IN_RETE == f"interval '{int(passaggi.IN_RETE.total_seconds() // 60)} minutes'"
 
 

@@ -25,7 +25,15 @@ Nella visita si vede se è arrivata sul telefono di ognuno. Se una modifica non 
 
 ## Revisioni
 
-DA_COMPILARE
+Cinque revisioni prima della PR, 31 rilievi. Tutti corretti o dichiarati fra i residui.
+
+- Sicurezza e dati (DEC-26): 9. Il più grave: due squadre potevano cominciare la stessa visita, se il telefono di prima aveva già registrato l'inizio e poi confermava la modifica.
+- `silent-failure-hunter`: 5. Per esempio, la fine di un collega registrata prima della riapertura spariva invece di andare fra quelle da controllare.
+- `code-reviewer`: 3. Riapertura ammessa con la squadra già altrove; errore 500 dell'agenda in caso di stallo; titolo senza rete e passaggio della visita nello stesso momento.
+- `pr-test-analyzer`: 8, fra cui due difetti (riapertura dopo una correzione, avviso inutile). Aggiunte le prove mancanti.
+- `/code-review high`: 6. Il blocco arrivato con l'agenda ora vale anche se la scheda sul telefono non è ancora riletta.
+
+Non fatte: `type-design-analyzer`, `comment-analyzer`, `/security-review` come passo a sé (l'area è coperta dalla revisione DEC-26).
 
 ## Residui
 

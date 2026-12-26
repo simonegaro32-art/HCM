@@ -338,6 +338,16 @@ def test_il_limite_e_dodici_ore_dal_rientro(amb: Amb, giro: SimpleNamespace) -> 
     ok(riapri(amb, g, 2))
 
 
+def test_l_anteprima_dice_altre_visite_serve_anche_il_calendario(amb: Amb, giro: SimpleNamespace) -> None:
+    g = giro
+    conto, h = amb.utente(g.az, A, [g.m.sede])
+    h = amb.sede(h, g.m.sede)
+    corpo = orari("09:02", "09:05", "09:30")
+    ok(rettifica(amb, g, corpo, "preview", h=h))
+    amb.nega(g.az, conto, g.m.d, "operativo.calendario.consultare", g.m.sede)
+    assert rettifica(amb, g, corpo, "preview", h=h).status_code == 403
+
+
 def test_non_si_riapre_con_il_mezzo_fermo(amb: Amb, giro: SimpleNamespace) -> None:
     g = giro
     r = fermo(amb, g.m, g.a.veicolo)

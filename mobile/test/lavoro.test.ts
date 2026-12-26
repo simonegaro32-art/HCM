@@ -708,6 +708,20 @@ describe("visita passata da un'altra squadra (CON-02, CA-COM-002-01, DEC-159)", 
   });
 });
 
+describe("blocco arrivato con l'agenda ma scheda non riletta (DEC-159)", () => {
+  it("non si comincia: vale quello che dice l'agenda", async () => {
+    server.visite.set("v-a", visita("v-a", { assignment_execution_state: "eseguibile" }));
+    const l = nuovo();
+    await l.giro();
+    p.avanza(1_000);
+    server.visite.set("v-a", visita("v-a", { assignment_execution_state: "in_attesa_comunicazione" }));
+    server.statoVisita = 500;
+    await l.giro(true);
+    server.rete = false;
+    await expect(l.registra("v-a", { azione: "arrivo" })).rejects.toBeInstanceOf(NonPossibile);
+  });
+});
+
 describe("riaperta o corretta dalla sede (CA-HUB-021-01, CA-HUB-022-01)", () => {
   const vera = (x: Partial<NonNullable<Visita["execution"]>> = {}) => ({ arrived_at: iso(T0), started_at: iso(T0), ended_at: iso(T0 + 60_000), closed_at: iso(T0 + 60_000), reason_code: null, revision: 3, corrected: false, reopened_at: null, ...x });
   it("una correzione degli orari si vede anche se lo stato resta lo stesso", async () => {

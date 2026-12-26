@@ -10,8 +10,8 @@ CA-OPS-008-01, CA-COM-001-01, CA-COM-002-01; HCM-07 `assignment_handover`; DEC-1
   e gia cominciata. Vale anche se arriva dopo l'avviso.
 - Un titolo rinnovato quando la visita e gia passata ad altri ferma la visita da quel momento (`titolo_nuovo`): il telefono puo
   restare senza rete prima di avere letto l'agenda nuova.
-- Alla verifica dell'ufficio la visita si rivaluta: se non e fattibile, e non per un ritardo, resta ferma finche non lo torna. Un
-  problema nato dopo vale come per ogni altra visita: non la ferma.
+- Alla verifica dell'ufficio la visita si rivaluta: se non e fattibile, e non per un ritardo, resta ferma finche non lo torna (lo
+  segna il database). Un problema nato dopo vale come per ogni altra visita: non la ferma.
 - Il telefono dice quale agenda ha salvato (`known_as_of`): cosi l'ufficio vede quali cambiamenti non sono ancora arrivati.
   `ASSENTE`: gli e stata mandata un'agenda in cui quella visita non c'e.
 
@@ -90,7 +90,8 @@ class VisPassaggio(BaseModel):
 
 # --- SQL -------------------------------------------------------------------------------------------------------------
 
-# Chi non ha mai ricevuto la visita, o ha confermato di non averla piu, non ha niente da sapere. Un titolo chiuso prima della scadenza conta lo stesso: un telefono
+# Chi non ha mai ricevuto la visita, o ha confermato di non averla piu dal solo telefono che ha, non ha niente
+# da sapere. Un titolo chiuso prima della scadenza conta lo stesso: un telefono
 # senza rete non lo sa.
 _APRI = text(
     "INSERT INTO assignment_handover (tenant_id, site_id, visit_id, affected_operator_id, cause, old_visit_revision_id, "
@@ -106,7 +107,10 @@ _APRI = text(
     "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = x.rev "
     "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
     "JOIN visit_known_content k ON k.tenant_id = v.tenant_id AND k.visit_id = v.id AND k.operator_id = a.operator_id "
-    f"AND (k.sent_hash = '{ASSENTE}' AND k.received_hash = '{ASSENTE}') IS NOT TRUE "
+    f"AND (k.sent_hash = '{ASSENTE}' AND k.received_hash = '{ASSENTE}' AND (SELECT count(DISTINCT d.app_instance_id) <= 1 "
+    "FROM offline_grant g JOIN device d ON d.tenant_id = g.tenant_id AND d.id = g.device_id JOIN account c ON c.tenant_id = g.tenant_id "
+    "AND c.id = g.account_id WHERE g.tenant_id = v.tenant_id AND c.operator_id = a.operator_id AND g.scope_site_id = v.site_id "
+    "AND g.expires_at > :ora)) IS NOT TRUE "
     "WHERE NOT x.nuova OR NOT EXISTS (SELECT 1 FROM visit_role_assignment n WHERE n.tenant_id = v.tenant_id "
     "AND n.visit_schedule_revision_id = v.current_schedule_revision_id AND n.operator_id = a.operator_id) "
     "ORDER BY v.id, a.operator_id) y "

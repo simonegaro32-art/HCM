@@ -76,7 +76,16 @@ export default function Orari({ ctx, visita: v, suFatto, suChiudi, suInvio }: {
       }
       istanti.push(Date.parse(corpo[c]));
     }
+    // stesso minuto scritto: un campo cambiato va a :00, quello vicino ha ancora i suoi secondi veri. Si prende l'istante del vicino.
+    const pari = (i: number, j: number) => {
+      const [a, b] = [CAMPI[i]!.c, CAMPI[j]!.c];
+      if (!(istanti[j]! < istanti[i]!) || campi[a] !== campi[b]) return;
+      corpo[b] = corpo[a];
+      istanti[j] = istanti[i]!;
+    };
     if (!Object.keys(err).length) {
+      pari(0, 1);
+      pari(1, 2);
       if (istanti[1]! < istanti[0]!) err.started_at = "l'inizio non può essere prima dell'arrivo.";
       if (istanti[2]! < istanti[1]!) err.ended_at = "la fine non può essere prima dell'inizio.";
     }

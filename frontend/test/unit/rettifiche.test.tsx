@@ -50,6 +50,16 @@ describe("correggere gli orari veri", () => {
     expect(corpo).toEqual({ arrived_at: ORARI.arrived_at, started_at: ORARI.started_at, ended_at: "2026-12-21T09:45:00+01:00", observed_revision: 3, reason_code: "orario_sbagliato", note: null });
   });
 
+  test("stesso minuto dell'arrivo o dell'inizio: si accetta, i secondi sono quelli del vicino", async () => {
+    const s = monta(completata, { ...chiusaVera, forza: { [`POST ${RETTIFICA}/preview`]: [() => json(200, anteprima())] } });
+    await apri();
+    scrivi("Inizio", "2026-12-21T09:00");
+    scrivi("Fine", "2026-12-21T09:00");
+    scrivi("Motivo", "orario_sbagliato");
+    clic("Vedi che cosa cambia");
+    await screen.findByRole("table", { name: /Non è ancora cambiato niente/ });
+    expect(s.inviate()[0]!.corpo).toMatchObject({ arrived_at: ORARI.arrived_at, started_at: ORARI.arrived_at, ended_at: ORARI.arrived_at });
+  });
   test("campi sbagliati: lo dice sul campo e non chiede niente al server", async () => {
     const s = monta(completata, chiusaVera);
     await apri();

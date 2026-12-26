@@ -550,6 +550,38 @@ def test_alla_verifica_un_ritardo_da_solo_non_tiene_ferma(
     assert ok(verifica(amb, g, h["id"]))["assignment_execution_state"] == atteso
 
 
+def test_tornata_fattibile_un_problema_nato_dopo_non_ferma_piu(amb: Amb, g: SimpleNamespace) -> None:
+    quando(amb, g.m, "08:00", g.due)
+    passa(amb, g)
+    [h] = leggi(amb, g.m, g.v)["handovers"]
+    url = amb.s(g.az, g.m.sede, "operators", g.due.op, "unavailability")
+    corpo = {"reason_code": "assenza_imprevista"}
+    r = amb.client.post(url, headers=g.m.h, json=corpo)
+    assert r.status_code == 201, r.text
+    assert ok(verifica(amb, g, h["id"]))["assignment_execution_state"] == "non_fattibile"
+    ok(amb.client.post(f"{url}/{r.json()['id']}/end", headers=g.m.h, json={}))
+    assert leggi(amb, g.m, g.v)["assignment_execution_state"] == "eseguibile"
+    quando(amb, g.m, "08:10")
+    assert amb.client.post(url, headers=g.m.h, json=corpo).status_code == 201
+    x = leggi(amb, g.m, g.v)
+    assert (x["feasibility_state"], x["assignment_execution_state"]) == ("non_fattibile", "eseguibile")
+
+
+def test_con_due_telefoni_la_conferma_di_uno_non_nasconde_l_altro(amb: Amb, g: SimpleNamespace) -> None:
+    nome = amb.righe(g.az, "SELECT username_normalized FROM account WHERE id = %s", g.uno.id)[0][0]
+    g.uno.h = amb.accesso(g.az, nome)
+    telefono(amb, g.uno, uuid.uuid4())  # il primo telefono e senza rete, con la visita
+    s = salva(amb, g.uno)
+    passa(amb, g)
+    for ora in ("07:01", "07:02"):
+        adesso_piu(amb, g, ora)
+        s = salva(amb, g.uno, s["as_of"])
+    passa(amb, g, g.uno.op)
+    passa(amb, g)
+    x = leggi(amb, g.m, g.v)
+    assert (len(x["handovers"]), x["assignment_execution_state"]) == (1, "in_attesa_comunicazione")
+
+
 def test_tornata_ma_mai_riavuta_non_va_avvisato_di_nuovo(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az, veicoli=2, operatori=3)
     v = fissa(amb, m, "09:00")

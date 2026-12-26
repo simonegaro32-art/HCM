@@ -42,6 +42,7 @@ CODICI_0060 = (
 CODICE_NUOVO = "assegnazione_non_eseguibile"
 NOTA_MASSIMA = 300
 IN_RETE = "interval '5 minutes'"
+DI_RITARDO = "ARRAY['orario_mancato', 'rischio_turno']"  # copia congelata di `passaggi.DI_RITARDO`
 SOLA_AGGIUNTA = ("visit_execution_correction", "visit_reopen_event")
 NUOVE = (*SOLA_AGGIUNTA, "assignment_handover")
 
@@ -200,6 +201,19 @@ BEGIN
 END
 $$
 """
+# Alla verifica non era fattibile: quando lo torna, un problema nato dopo e come per ogni altra visita (DEC-159).
+TORNA_FATTIBILE = f"""
+CREATE FUNCTION assignment_handover_torna_fattibile() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF NEW.evaluation_state = 'fattibile' OR (NEW.evaluation_state = 'non_fattibile' AND NEW.reason_codes <@ {DI_RITARDO}) THEN
+        UPDATE public.assignment_handover SET verified_feasible = true
+        WHERE tenant_id = NEW.tenant_id AND visit_id = NEW.visit_id AND verified_feasible IS FALSE;
+    END IF;
+    RETURN NULL;
+END
+$$
+"""
 PASSAGGIO = """
 CREATE FUNCTION assignment_handover_controllo() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp AS $$
@@ -214,6 +228,10 @@ BEGIN
     END IF;
     IF NEW.state = 'superato' AND OLD.state <> 'superato' AND to_jsonb(NEW) - 'state' = to_jsonb(OLD) - 'state' THEN
         RETURN NEW;  -- la visita e tornata a lui
+    END IF;
+    IF OLD.verified_feasible IS FALSE AND NEW.verified_feasible
+       AND to_jsonb(NEW) - 'verified_feasible' = to_jsonb(OLD) - 'verified_feasible' THEN
+        RETURN NEW;  -- la visita e tornata fattibile
     END IF;
     IF OLD.state <> 'aperto' OR (OLD.blocking AND (NEW.blocking, NEW.blocking_since) IS DISTINCT FROM (OLD.blocking, OLD.blocking_since))
        OR (to_jsonb(NEW) - v_mobili) IS DISTINCT FROM (to_jsonb(OLD) - v_mobili) THEN
@@ -284,6 +302,11 @@ def upgrade() -> None:
     op.execute(
         "CREATE TRIGGER assignment_handover_controllo BEFORE INSERT OR UPDATE ON assignment_handover "
         "FOR EACH ROW EXECUTE FUNCTION assignment_handover_controllo()"
+    )
+    op.execute(TORNA_FATTIBILE)
+    op.execute(
+        "CREATE TRIGGER assignment_handover_torna_fattibile AFTER INSERT OR UPDATE ON visit_feasibility_current "
+        "FOR EACH ROW EXECUTE FUNCTION assignment_handover_torna_fattibile()"
     )
     op.execute(
         "CREATE TRIGGER assignment_handover_no_delete BEFORE DELETE ON assignment_handover "
@@ -370,6 +393,8 @@ def downgrade() -> None:
         "DROP COLUMN sent_at, DROP COLUMN sent_hash"
     )
     op.execute("DROP INDEX visit_known_content_operatore_idx")
+    op.execute("DROP TRIGGER assignment_handover_torna_fattibile ON visit_feasibility_current")
+    op.execute("DROP FUNCTION assignment_handover_torna_fattibile()")
     op.execute("DROP TABLE assignment_handover")
     op.execute("DROP FUNCTION assignment_handover_controllo()")
     op.execute("DROP TABLE visit_reopen_event")

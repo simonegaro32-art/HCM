@@ -107,6 +107,9 @@ export function proietta(s: Istantanea, letta: Letta<Visita>): Visita & Segni;
 export function proietta(s: Istantanea, letta: Letta<VoceAgenda>): VoceAgenda & Segni;
 export function proietta(s: Istantanea, letta: Letta<VoceAgenda | Visita>): (VoceAgenda | Visita) & Segni {
   let v: VoceAgenda | Visita = letta.dati;
+  // il blocco della sede vale appena arriva con l'agenda, anche se la scheda è ancora quella di prima (DEC-159)
+  const voce = s.agenda !== null && s.agenda.alle > letta.alle ? s.agenda.dati.items.find((x) => x.id === v.id) : undefined;
+  if (voce?.assignment_execution_state !== undefined) v = { ...v, assignment_execution_state: voce.assignment_execution_state };
   let inAttesa = 0;
   for (const { voce, attesa } of daAggiungere(s, v.id, letta.alle)) {
     if (attesa) inAttesa += 1;
@@ -168,7 +171,8 @@ export function schedaVecchia(s: Istantanea, id: string): number | null {
   const letta = s.visite.get(id);
   const voce = s.agenda?.dati.items.find((v) => v.id === id);
   if (letta === undefined || voce === undefined || s.agenda!.alle <= letta.alle) return null;
-  return voce.revision !== letta.dati.revision || altriOrari(voce, letta.dati) ? letta.alle : null;
+  const cambiata = voce.revision !== letta.dati.revision || voce.execution?.revision !== letta.dati.execution?.revision;
+  return cambiata || altriOrari(voce, letta.dati) ? letta.alle : null;
 }
 
 /** Un'altra visita aperta che impedisce di arrivare a questa. Non conta quella chiusa dal telefono con una registrazione respinta:
