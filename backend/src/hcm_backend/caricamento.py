@@ -35,7 +35,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import giri, parametri, slot, stime, viaggi
+from hcm_backend import giri, orari_reali, parametri, slot, stime, viaggi
 from hcm_backend.assegnazione_veicoli import VeicoloCandidato
 from hcm_backend.fattibilita import Margine
 from hcm_backend.idoneita import (
@@ -257,6 +257,12 @@ _GIRI_PERIODO = text(
     _GIRI + "AND c.occupied_range && tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz), '[)')"
 )
 _GIRI_PER_ID = text(_GIRI + "AND b.id = ANY(:ids)").bindparams(bindparam("ids", type_=_IDS))
+_GIRI_IN_RITARDO = text(
+    "SELECT b.id FROM route_block b JOIN vehicle_commitment c ON c.tenant_id = b.tenant_id AND c.route_block_id = b.id "  # noqa: S608 (frammento costante)
+    "AND c.active WHERE b.tenant_id = :t AND b.site_id = :s AND b.planned_return <= CAST(:da AS timestamptz) "
+    "AND b.planned_return > CAST(:da AS timestamptz) - interval '2 days' "
+    f"AND {orari_reali.RIENTRO_GIRO} > CAST(:da AS timestamptz)"
+)
 _MEMBRI_GIRI = text(
     "SELECT route_block_id, operator_id, member_role FROM route_block_member "
     "WHERE tenant_id = :t AND route_block_id = ANY(:ids)"
@@ -265,7 +271,8 @@ _MEMBRI_GIRI = text(
 # del giro, che dopo un'urgenza approvata puo venire dopo il concordato (DEC-129)
 _FERMATE_GIRI = text(
     "SELECT DISTINCT a.route_block_id, v.id, v.occurrence_id, v.current_schedule_revision_id, g.agreed_start, "
-    "g.duration_s, n.coordinates[0], n.coordinates[1], GREATEST(f.planned_start, g.agreed_start) "
+    "g.duration_s, n.coordinates[0], n.coordinates[1], GREATEST(f.planned_start, g.agreed_start), "
+    "e.expected_start, e.expected_end, p.visit_id IS NOT DISTINCT FROM v.id "
     "FROM visit_role_assignment a "
     "JOIN visit v ON v.tenant_id = a.tenant_id AND v.id = a.visit_id "
     "AND v.current_schedule_revision_id = a.visit_schedule_revision_id AND v.lifecycle_state = 'confermata' "
@@ -273,6 +280,9 @@ _FERMATE_GIRI = text(
     "JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
     "LEFT JOIN route_stop f ON f.tenant_id = a.tenant_id AND f.route_block_id = a.route_block_id "
     "AND f.visit_schedule_revision_id = a.visit_schedule_revision_id "
+    "LEFT JOIN visit_eta e ON e.tenant_id = v.tenant_id AND e.visit_id = v.id "
+    "AND e.schedule_revision_id = v.current_schedule_revision_id "
+    "LEFT JOIN visit_delay_report p ON p.tenant_id = e.tenant_id AND p.id = e.report_id "
     "WHERE a.tenant_id = :t AND a.route_block_id = ANY(:ids)"
 ).bindparams(bindparam("ids", type_=_IDS))
 
@@ -300,9 +310,11 @@ async def carica_giri(
         membri[b][op] = ruolo
     fermate: dict[uuid.UUID, list[giri.Fermata]] = defaultdict(list)
     righe_f = await conn.execute(_FERMATE_GIRI, {"t": tenant, "ids": trovati})
-    for b, v, o, rv, concordato, durata, x, y, previsto in righe_f:
+    for b, v, o, rv, concordato, durata, x, y, previsto, reale_da, reale_a, segnalata in righe_f:
         domicilio = viaggi.Punto(float(x), float(y)) if x is not None else None
-        fermate[b].append(giri.Fermata(o, concordato, int(durata), domicilio, v, rv).prevista(previsto))
+        reale = giri.Previsto(reale_da, reale_a, bool(segnalata)) if reale_da is not None else None
+        f = giri.Fermata(o, concordato, int(durata), domicilio, v, rv, previsto=reale)
+        fermate[b].append(f.prevista(previsto))
     return tuple(
         giri.GiroAttivo(
             id=b,
@@ -459,10 +471,17 @@ async def carica_risorse(
         for vid, codice, st in veicoli
     )
     attivi = await carica_giri(conn, tenant, sede, periodo=(da, a))
-    return slot.Risorse(
+    risorse = slot.Risorse(
         await con_tempi(conn, tenant, dati_sede, da, a, attivi),
         tuple(operatori),
         mezzi,
         attivi,
         con_turni,
     )
+    # un giro in ritardo tiene fuori squadra e mezzo oltre il previsto, anche se doveva finire prima del periodo
+    altri = (await conn.execute(_GIRI_IN_RITARDO, {"t": tenant, "s": sede, "da": da})).scalars().all()
+    tardi = [b for b in altri if b not in {g.id for g in attivi}]
+    for g in (*attivi, *(await carica_giri(conn, tenant, sede, ids=tardi) if tardi else ())):
+        if g.in_ritardo:
+            risorse = slot.con_occupazioni(risorse, g.veicolo, g.equipaggio, [g.impegno_reale])
+    return risorse

@@ -62,8 +62,6 @@ class Visita:
 class Giro:
     giro: giri.GiroAttivo
     visite: tuple[Visita, ...]
-    # fino a quando squadra e mezzo sono DAVVERO impegnati, se si sa che il giro e in ritardo (DEC-138)
-    occupati_fino: datetime | None = None
 
     @property
     def id(self) -> uuid.UUID:
@@ -113,8 +111,8 @@ def allo_stesso_orario(o: slot.Occorrenza, inizio: datetime) -> slot.Occorrenza:
 
 
 def congelata(v: Visita, adesso: datetime) -> bool:
-    """MAT-023: una visita gia cominciata non si sposta."""
-    return v.fermata.inizio <= adesso
+    """MAT-023: una visita gia cominciata non si sposta. Se si sa in ritardo conta quando comincia davvero (DEC-138)."""
+    return v.fermata.inizio_reale <= adesso
 
 
 # --- Cio che resta di un giro ---------------------------------------------------------------------------------------
@@ -143,24 +141,22 @@ def dopo(
     toccati: Sequence[giri.GiroAttivo],
     cambiate: Collection[uuid.UUID],
     irrisolte: Collection[uuid.UUID],
+    adesso: datetime,
 ) -> tuple[slot.Risorse, list[tuple[giri.GiroAttivo, list[giri.Percorso]]]]:
-    """Le risorse `libere` (senza i giri `toccati`) con occupato cio che di quei giri si riscrive, e come si riscrive."""
+    """Le risorse `libere` (senza i giri `toccati`) con occupato cio che di quei giri si riscrive, e come si riscrive. Chi e in
+    ritardo o gia per strada e occupato anche per il tempo vero (`giri.impegni_reali`)."""
     riscritti = [(g, resto(g, cambiate, irrisolte, libere.sede)) for g in toccati]
     for g, percorsi in riscritti:
-        libere = slot.con_occupazioni(
-            libere, g.veicolo, g.equipaggio, [(p.partenza, p.rientro) for p in percorsi]
-        )
+        restano = {f.visita for f in g.fermate if f.visita is not None} - set(cambiate)
+        impegni = [(p.partenza, p.rientro) for p in percorsi]
+        impegni += giri.impegni_reali(g, restano, libere.sede, adesso)
+        libere = slot.con_occupazioni(libere, g.veicolo, g.equipaggio, impegni)
     return libere, riscritti
 
 
 def _senza(r: slot.Risorse, colpiti: Sequence[Giro]) -> slot.Risorse:
-    """Le risorse come se i giri non ci fossero, con squadra e mezzo occupati finche un giro in ritardo non finisce."""
-    libere = slot.senza_giri(r, {g.id for g in colpiti})
-    for g in colpiti:
-        if g.occupati_fino is not None:
-            occupato = (g.giro.partenza, max(g.occupati_fino, g.giro.partenza + timedelta(minutes=1)))
-            libere = slot.con_occupazioni(libere, g.giro.veicolo, g.giro.equipaggio, [occupato])
-    return libere
+    """Le risorse come se i giri non ci fossero, ritardi compresi."""
+    return slot.senza_giri(r, {g.id for g in colpiti}, ritardi=True)
 
 
 def _cambio(v: Visita, g: giri.GiroAttivo, p: giri.Percorso) -> CambioProposto:
@@ -178,12 +174,28 @@ def _cambio(v: Visita, g: giri.GiroAttivo, p: giri.Percorso) -> CambioProposto:
 
 
 def _regge(
-    g: Giro, tenute: Collection[uuid.UUID], ferme: Collection[uuid.UUID], libere: slot.Risorse
+    g: Giro,
+    tenute: Collection[uuid.UUID],
+    ferme: Collection[uuid.UUID],
+    libere: slot.Risorse,
+    adesso: datetime,
 ) -> bool:
-    """Tutte le visite `tenute` si possono fare con la squadra e il mezzo di prima, tolte le altre."""
+    """Tutte le visite `tenute` si possono fare con la squadra e il mezzo di prima, tolte le altre: secondo il giro e, se si sa
+    in ritardo, anche agli orari veri."""
     fuori = {v.id for v in g.visite} - set(tenute) - set(ferme)
     per_id = {v.id: v for v in g.visite}
-    for p in resto(g.giro, fuori, (), libere.sede):
+    percorsi = resto(g.giro, fuori, (), libere.sede)
+    if g.giro.in_ritardo:
+        orari = {f.visita: f.inizio for f in g.giro.fermate}
+        restano = [f for f in g.giro.fermate if f.visita not in fuori]
+        try:
+            veri = giri.catena(restano, libere.sede, adesso)
+            if any(f.visita in tenute and f.inizio > orari[f.visita] for f in veri):
+                return False
+            percorsi += [giri.calcola(x, libere.sede) for x in giri.scomponi(veri, libere.sede)]
+        except viaggi.DatiNonDisponibili:
+            return False
+    for p in percorsi:
         for f in p.fermate:
             if f.visita in tenute and f.visita is not None:
                 if valuta(_cambio(per_id[f.visita], g.giro, p), libere).stato != "fattibile":
@@ -202,12 +214,12 @@ def tenute(g: Giro, libere: slot.Risorse, adesso: datetime) -> frozenset[uuid.UU
     if len(possibili) <= ENUMERATE:
         for n in range(len(possibili), 0, -1):
             for gruppo in itertools.combinations(possibili, n):
-                if _regge(g, gruppo, ferme, libere):
+                if _regge(g, gruppo, ferme, libere, adesso):
                     return frozenset(gruppo)
         return frozenset()
     scelte: list[uuid.UUID] = []  # troppe per provarle tutte: una per volta, in ordine di orario
     for v in possibili:
-        if _regge(g, [*scelte, v], ferme, libere):
+        if _regge(g, [*scelte, v], ferme, libere, adesso):
             scelte.append(v)
     return frozenset(scelte)
 
@@ -269,7 +281,9 @@ class _Ricerca:
         esclusi: Collection[uuid.UUID] = (),
     ) -> slot.Risorse:
         toccati = [g for g in self.colpiti if any(v.id in cambiate for v in g.visite)]
-        r, _ = dopo(_senza(self.risorse, toccati), [g.giro for g in toccati], cambiate, irrisolte)
+        r, _ = dopo(
+            _senza(self.risorse, toccati), [g.giro for g in toccati], cambiate, irrisolte, self.adesso
+        )
         if esclusi:
             r = dataclasses.replace(r, operatori=tuple(o for o in r.operatori if o.id not in esclusi))
         return r
@@ -354,6 +368,19 @@ class _Ricerca:
             self._cambi_mezzo(cambi),
         )
 
+    def non_cambia(self, s: Scenario) -> bool:
+        """Una visita da spostare lasciata com'era (stesse persone, mezzo e orario) non rimedia a niente."""
+        if self.urgente is not None:
+            return False
+        for c in s.cambi:
+            v = self.visite[c.occorrenza.id]
+            g = next(g.giro for g in self.colpiti if v in g.visite)
+            if v.da_spostare and (c.inizio, c.veicolo, {o for _, o in c.assegnati}) == (
+                v.fermata.concordato, g.veicolo, {o for _, o in v.assegnati},
+            ):  # fmt: skip
+                return True
+        return False
+
     def _cambi_mezzo(self, cambi: Sequence[CambioProposto]) -> int:
         """Quante persone usano piu di un mezzo in un giorno, contando i giri che restano."""
         mezzi: dict[tuple[uuid.UUID, object], set[uuid.UUID]] = {}
@@ -394,6 +421,8 @@ def cerca(
 
     def prova(esclusi: Collection[uuid.UUID], altri_orari: bool) -> Scenario | None:
         s = x.piano(esclusi, altri_orari, 0.4)
+        if s is not None and x.non_cambia(s):
+            return None
         if s is not None:
             trovati.setdefault(s.firma, s)
         return s
@@ -450,7 +479,7 @@ def sostituisci(
     if escluse or not cambiate:
         return Esito("SEARCH_EXHAUSTED_SUBDOMAIN", (), escluse, tuple(cambiate))
     toccati = [g for g in colpiti if any(v.id in cambiate for v in g.visite)]
-    r, _ = dopo(_senza(risorse, toccati), [g.giro for g in toccati], cambiate, ())
+    r, _ = dopo(_senza(risorse, toccati), [g.giro for g in toccati], cambiate, (), adesso)
     per_id = {o.id: o for o in risorse.operatori}
     cambi: list[CambioProposto] = []
     costo = 0

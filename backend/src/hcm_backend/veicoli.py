@@ -57,6 +57,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from hcm_backend import account, audit, contesto, identita, permessi, sedi
 from hcm_backend.cataloghi import CODICE
+from hcm_backend.orari_reali import RIENTRO_GIRO
 from hcm_backend.realtime import Sessione
 
 CH_RISORSE = "operativo.risorse.gestire"  # PER-031 (D `A*`, A `S`, O `-`)
@@ -330,11 +331,14 @@ _BLOCCO_CREA = text(
     "VALUES (:t, :v, tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz), '[)'), :motivo, "
     "'manuale', :by, :fermo_sul_posto, :rientro) RETURNING id"
 )
-# chi e in giro col mezzo in questo momento
+# chi e in giro col mezzo in questo momento, anche se per un ritardo doveva essere gia rientrato
 _SQUADRA_FUORI = text(
-    "SELECT m.operator_id FROM vehicle_commitment c JOIN route_block_member m ON m.tenant_id = c.tenant_id "
-    "AND m.route_block_id = c.route_block_id WHERE c.tenant_id = :t AND c.site_id = :s AND c.active "
-    "AND c.vehicle_id = :v AND c.occupied_range @> CAST(:ora AS timestamptz) ORDER BY m.operator_id"
+    "SELECT DISTINCT m.operator_id FROM vehicle_commitment c "  # noqa: S608 (frammento costante)
+    "JOIN route_block b ON b.tenant_id = c.tenant_id AND b.id = c.route_block_id "
+    "JOIN route_block_member m ON m.tenant_id = b.tenant_id AND m.route_block_id = b.id "
+    "WHERE c.tenant_id = :t AND c.site_id = :s AND c.active AND c.vehicle_id = :v "
+    f"AND b.planned_departure <= CAST(:ora AS timestamptz) AND {RIENTRO_GIRO} > CAST(:ora AS timestamptz) "
+    "ORDER BY m.operator_id"
 )
 _BLOCCO_ANNULLA = text(
     "UPDATE vehicle_unavailability SET cancelled_at = :now, cancelled_by = :by "
@@ -737,7 +741,7 @@ class ServizioVeicoli:
         inizio: datetime,
         adesso: datetime,
     ) -> list[uuid.UUID]:
-        """W-VEH-005: chi e rimasto sulla strada con un mezzo immobilizzato, con le righe gia bloccate. Un mezzo si
+        """W-VEH-005: chi e rimasto sulla strada con un mezzo immobilizzato, Un mezzo si
         immobilizza adesso, non in futuro; se era in giro serve sapere quando la squadra torna in sede."""
         if not dati.immobilized:
             return []
@@ -747,13 +751,21 @@ class ServizioVeicoli:
             raise account.RichiestaNonValida(M_RIENTRO_SQUADRA, veicolo, {sede}, CH_RISORSE, "crew_return_at")
         valori = {"t": attore.tenant_id, "s": sede, "v": veicolo, "ora": adesso}
         squadra = list((await conn.execute(_SQUADRA_FUORI, valori)).scalars())
-        if squadra and dati.crew_return_at is None:
+        # con la squadra fuori serve il rientro; se nessuno era in giro un rientro non avrebbe effetto: lo si dice
+        if bool(squadra) != (dati.crew_return_at is not None):
             raise account.RichiestaNonValida(M_RIENTRO_SQUADRA, veicolo, {sede}, CH_RISORSE, "crew_return_at")
-        if squadra:
-            from hcm_backend import assenze  # ciclo: come `rivalutazione`
-
-            await assenze.blocca_operatori(conn, attore.tenant_id, squadra)
         return squadra
+
+    async def _blocca_squadra(
+        self, conn: AsyncConnection, attore: identita.Attore, sede: uuid.UUID, veicolo: uuid.UUID
+    ) -> None:
+        """Prima le persone e poi il mezzo, come ogni conferma: nell'ordine opposto si fermerebbero a vicenda."""
+        from hcm_backend import assenze  # ciclo: come `rivalutazione`
+
+        valori = {"t": attore.tenant_id, "s": sede, "v": veicolo, "ora": self.orologio()}
+        squadra = list((await conn.execute(_SQUADRA_FUORI, valori)).scalars())
+        if squadra:
+            await assenze.blocca_operatori(conn, attore.tenant_id, squadra)
 
     async def crea_indisponibilita(
         self,
@@ -767,6 +779,8 @@ class ServizioVeicoli:
         non aspetta). Inizio assente o passato = adesso; la fine, se c'e, deve essere futura."""
         self._consentito(attore, sede)
         adesso = self.orologio()
+        if dati.immobilized:
+            await self._blocca_squadra(conn, attore, sede, veicolo)
         await self._riga(conn, attore, sede, veicolo, True)  # serializza con le modifiche del veicolo
         inizio = adesso if dati.starts_at is None or dati.starts_at < adesso else dati.starts_at
         if dati.ends_at is not None and dati.ends_at <= inizio:

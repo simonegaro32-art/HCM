@@ -277,7 +277,7 @@ class ServizioRitardi:
         risorse = await caricamento.carica_risorse(
             conn, t, s, g.partenza - timedelta(days=1), g.rientro + timedelta(days=1)
         )
-        previsti = regola(g, visita, *chiesti, slot.senza_giri(risorse, {g.id}))
+        previsti = regola(g, visita, *chiesti, slot.senza_giri(risorse, {g.id}, ritardi=True))
         viaggi.esigi_completi()
         tolleranza = int(await parametri.valore_di_sede(conn, t, s, PARAMETRO))
         serve = serve_uno_scenario(previsti, tolleranza)

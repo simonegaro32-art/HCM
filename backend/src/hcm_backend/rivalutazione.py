@@ -47,6 +47,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from hcm_backend import account, caricamento, conflitti, fattibilita_corrente, osservabilita, storico, viaggi
 from hcm_backend.fattibilita import ImpegnoOperatore, impatti_import
 from hcm_backend.fattibilita_corrente import Valutazione, visita_del_blocco
+from hcm_backend.orari_reali import FINE_VISITA, RIENTRO_GIRO
 from hcm_backend.slot import Intervallo, Risorse
 from hcm_backend.turni import intervalli_effettivi
 from hcm_backend.validatore import CambioProposto
@@ -97,9 +98,9 @@ async def evento(sede: uuid.UUID) -> AsyncIterator[None]:
 
 # la visita non e ancora finita: in un giro in corso quelle gia fatte non le tocca nessun evento (DEC-136)
 NON_CONCLUSA = (
-    "b.planned_return > :ora AND NOT EXISTS (SELECT 1 FROM route_stop f WHERE f.tenant_id = a.tenant_id "
+    f"{RIENTRO_GIRO} > :ora AND NOT EXISTS (SELECT 1 FROM route_stop f WHERE f.tenant_id = a.tenant_id "
     "AND f.route_block_id = b.id AND f.visit_schedule_revision_id = v.current_schedule_revision_id "
-    "AND f.planned_departure <= :ora)"
+    f"AND {FINE_VISITA} <= :ora)"
 )
 _VISITE = text(
     "SELECT v.id FROM visit v "
@@ -107,7 +108,7 @@ _VISITE = text(
     "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
     f"WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' AND {NON_CONCLUSA} "
     "AND (a.operator_id = ANY(:operatori) OR b.vehicle_id = ANY(:veicoli)) "
-    "AND tstzrange(b.planned_departure, b.planned_return) && tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz)) "
+    f"AND tstzrange(b.planned_departure, {RIENTRO_GIRO}) && tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz)) "
     "GROUP BY v.id ORDER BY v.id"
 ).bindparams(bindparam("operatori", type_=_IDS), bindparam("veicoli", type_=_IDS))
 _FATTIBILITA_BLOCCO = text(
@@ -371,6 +372,9 @@ async def valuta_visite(
     fine = max(r[0][7] for r in squadre.values())
     risorse = await caricamento.carica_risorse(conn, tenant, sede, inizio, fine)
     giri_attivi = {g.id: g for g in risorse.giri}
+    for g in risorse.giri:  # un giro in ritardo non e in conflitto con se stesso
+        if g.id in blocchi and g.in_ritardo:
+            proprie[g.id] += [(risorsa, g.impegno_reale) for risorsa in (g.veicolo, *g.equipaggio)]
     operatori = {r[2] for righe in squadre.values() for r in righe}
     stato = await stato_operatori(conn, tenant, sede, operatori, inizio, fine)
     previsti = {r[0]: str(r[1]) for r in await conn.execute(_ORARI_PREVISTI, {"t": tenant, "ids": list(ids)})}

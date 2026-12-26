@@ -62,6 +62,10 @@ _REVISIONE_VICINA = text(
     "ELSE 'da_verificare' END, r.id FROM visit_schedule_revision r WHERE r.tenant_id = :t AND r.id = :i"
 )
 _VISITA_VICINA = text("UPDATE visit SET current_schedule_revision_id = :rv WHERE tenant_id = :t AND id = :v")
+# il ritardo gia segnalato resta noto: riscrivere il giro non lo cancella (DEC-138)
+_PREVISTO_VICINA = text(
+    "UPDATE visit_eta SET schedule_revision_id = :rv WHERE tenant_id = :t AND visit_id = :v AND schedule_revision_id = :i"
+)
 _ASSEGNA_VICINA = text(
     "INSERT INTO visit_role_assignment (tenant_id, site_id, visit_id, visit_schedule_revision_id, occurrence_id, "
     "occurrence_role_slot_id, operator_id, route_block_id) SELECT a.tenant_id, a.site_id, a.visit_id, :rv, "
@@ -172,6 +176,7 @@ async def _sposta(
     )
     await conn.execute(_VISITA_VICINA, {"t": t, "v": f.visita, "rv": revisione})
     await conn.execute(_ASSEGNA_VICINA, {"t": t, "i": f.revisione, "rv": revisione, "b": blocco})
+    await conn.execute(_PREVISTO_VICINA, {"t": t, "v": f.visita, "i": f.revisione, "rv": revisione})
     await storico.registra(
         conn,
         tenant_id=t,

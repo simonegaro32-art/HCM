@@ -123,6 +123,13 @@ _CREA = text(
     "vehicle_unavailability_id, created_by) VALUES (:id, :t, :s, :o, "
     "tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz), '[)'), :motivo, :mezzo, :fermo, :by)"
 )
+# gia registrata: stesso motivo, stessa fine, e l'inizio nuovo ci cade dentro
+_UGUALE = text(
+    "SELECT id FROM operator_unavailability WHERE tenant_id = :t AND operator_id = :o AND cancelled_at IS NULL "
+    "AND reason_code = :motivo AND vehicle_unavailability_id IS NULL "
+    "AND upper(period) IS NOT DISTINCT FROM CAST(:a AS timestamptz) AND period @> CAST(:da AS timestamptz) "
+    "ORDER BY created_at, id LIMIT 1"
+)
 _ANNULLA = text(
     "UPDATE operator_unavailability SET cancelled_at = :now, cancelled_by = :by WHERE tenant_id = :t AND id = :i"
 )
@@ -243,6 +250,24 @@ class ServizioAssenze:
         inizio = adesso if dati.starts_at is None or dati.starts_at < adesso else dati.starts_at
         if dati.ends_at is not None and dati.ends_at <= inizio:
             raise account.RichiestaNonValida(M_PERIODO, operatore, {sede}, CH_OPERATORI, "ends_at")
+        gia = (
+            await conn.execute(
+                _UGUALE,
+                {
+                    "t": attore.tenant_id,
+                    "o": operatore,
+                    "da": inizio,
+                    "a": dati.ends_at,
+                    "motivo": dati.reason_code,
+                },
+            )
+        ).scalar_one_or_none()
+        if gia is not None:  # lo stesso invio due volte: una sola assenza, e la stessa risposta
+            colpite = await rivalutazione.assenza_cambiata(
+                conn, attore, sede, gia, adesso, operatore, inizio, dati.ends_at, False
+            )
+            riga = await self._riga(conn, attore, operatore, gia)
+            return AssenzaRegistrata(**_pubblica(riga, adesso).model_dump(), affected_visit_ids=colpite)
         nuova = uuid.uuid4()
         try:
             async with conn.begin_nested():

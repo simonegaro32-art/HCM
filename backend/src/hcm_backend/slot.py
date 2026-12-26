@@ -439,21 +439,24 @@ def uscita_sua(occ: Occorrenza, r: Risorse, t: datetime) -> Slot | str:
     )
 
 
-def senza_giri(r: Risorse, blocchi: Collection[uuid.UUID]) -> Risorse:
-    """Le risorse come se i giri `blocchi` non ci fossero: le loro occupazioni, per identita, si liberano."""
+def senza_giri(r: Risorse, blocchi: Collection[uuid.UUID], *, ritardi: bool = False) -> Risorse:
+    """Le risorse come se i giri `blocchi` non ci fossero: le loro occupazioni, per identita, si liberano. L'impegno di un giro
+    in ritardo resta (cosi non riceve altre visite), salvo `ritardi`: il chiamante lo ricalcola."""
     via = [g for g in r.giri if g.id in blocchi]
     if not via:
         return r
     return dataclasses.replace(
-        togli_occupazioni(r, _impegni(via)), giri=tuple(g for g in r.giri if g.id not in blocchi)
+        togli_occupazioni(r, _impegni(via, ritardi)), giri=tuple(g for g in r.giri if g.id not in blocchi)
     )
 
 
-def _impegni(giri_: Iterable[giri.GiroAttivo]) -> dict[uuid.UUID, list[Intervallo]]:
+def _impegni(giri_: Iterable[giri.GiroAttivo], ritardi: bool) -> dict[uuid.UUID, list[Intervallo]]:
     per_risorsa: dict[uuid.UUID, list[Intervallo]] = {}
     for g in giri_:
         for risorsa in (g.veicolo, *g.equipaggio):
             per_risorsa.setdefault(risorsa, []).append(g.intervallo)
+            if ritardi and g.in_ritardo:
+                per_risorsa[risorsa].append(g.impegno_reale)
     return per_risorsa
 
 

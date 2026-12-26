@@ -61,6 +61,7 @@ from hcm_backend import (
 )
 from hcm_backend import motore as motore_piani
 from hcm_backend.db import async_url
+from hcm_backend.orari_reali import FINE_VISITA, RIENTRO_GIRO
 
 TIPO = "pianificazione.riesame"
 PARAMETRO_FINESTRA = "pending_review_minutes"
@@ -127,8 +128,9 @@ _VISITE_FUTURE = text(
     "WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
     # quelle gia finite di un giro in corso non si rivalutano (DEC-136)
     "AND NOT EXISTS (SELECT 1 FROM route_stop f WHERE f.tenant_id = b.tenant_id AND f.route_block_id = b.id "
-    "AND f.visit_schedule_revision_id = v.current_schedule_revision_id AND f.planned_departure <= :da) "
-    "GROUP BY v.id HAVING max(b.planned_return) > :da AND min(b.planned_departure) < :a "
+    "AND f.visit_schedule_revision_id = v.current_schedule_revision_id "
+    f"AND {FINE_VISITA} <= :da) "
+    f"GROUP BY v.id HAVING max({RIENTRO_GIRO}) > :da AND min(b.planned_departure) < :a "
     "ORDER BY min(b.planned_departure), v.id"
 )
 _ESITO = text(
@@ -188,9 +190,20 @@ def accoda(dsn: str, tenant: uuid.UUID, d: DaAccodare, adesso: datetime) -> jobs
     return _invia(dsn, tenant, TIPO, chiave, d.sede)
 
 
-def _invia(dsn: str, tenant: uuid.UUID, tipo: str, chiave: str, sede: uuid.UUID) -> jobs.Invio:
+def _invia(
+    dsn: str, tenant: uuid.UUID, tipo: str, chiave: str, sede: uuid.UUID, rilancia_falliti: bool = False
+) -> jobs.Invio:
     """Con il broker irraggiungibile il job resta salvato in coda e il tick lo ripubblica (`jobs.riconcilia`)."""
-    argomenti = (dsn, tenant, tipo, jobs.Priorita.P2, chiave, {"sede": str(sede)}, TENTATIVI)
+    argomenti = (
+        dsn,
+        tenant,
+        tipo,
+        jobs.Priorita.P2,
+        chiave,
+        {"sede": str(sede)},
+        TENTATIVI,
+        rilancia_falliti,
+    )
     try:
         return jobs.invia(*argomenti)
     except BrokerNonRaggiungibile:
@@ -226,7 +239,7 @@ def programma_azienda(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
     nuovi = 0
     riesami, controlli_dovuti = asyncio.run(_da_accodare(dsn, tenant, adesso))
     for sede, chiave in controlli_dovuti:
-        nuovi += _invia(dsn, tenant, controlli.TIPO, chiave, sede).nuovo
+        nuovi += _invia(dsn, tenant, controlli.TIPO, chiave, sede, True).nuovo
     for d in riesami:
         nuovi += accoda(dsn, tenant, d, adesso).nuovo
     ultima = _ULTIMA_RIPUBBLICAZIONE.get(tenant)

@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from types import SimpleNamespace
 from typing import Any, get_args
 
+import psycopg
 import pytest
 
 from hcm_backend import controlli, jobs, riesame_job
@@ -32,7 +33,7 @@ def test_dovuti_nell_ora_della_sede() -> None:
         return list(controlli.dovuti(datetime.fromisoformat(iso), fuso, ORARI))
 
     oggi, domani = date(2030, 6, 2), date(2030, 6, 3)
-    assert d("2030-06-02T04:59:00Z") == []
+    assert d("2030-06-02T04:59:00Z") == [("giorno_prima", oggi)]  # quello di ieri, se ieri non si e fatto
     assert d("2030-06-02T05:00:00Z") == [("pre_avvio", oggi)]
     assert d("2030-06-02T13:59:59Z") == [("pre_avvio", oggi)]
     assert d("2030-06-02T14:00:00Z") == [("pre_avvio", oggi), ("giorno_prima", domani)]
@@ -123,6 +124,30 @@ def test_due_worker_un_controllo_solo(amb: Amb, az: Azienda, monkeypatch: pytest
         jobs._esegui(str(m.az.id), str(j))
         jobs._esegui(str(m.az.id), str(j))  # riconsegna del broker
     assert conta(amb, az, "planning_check") == [2]
+
+
+@pytest.mark.db
+def test_un_controllo_perso_si_recupera_finche_il_giorno_non_e_finito(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m, _ = tre(amb, az)
+    vero = controlli._esegui
+
+    async def guasto(*_: Any) -> dict[str, Any]:
+        raise RuntimeError("database fermo")
+
+    monkeypatch.setattr(controlli, "_esegui", guasto)
+    programma(amb, m, VIGILIA_16, monkeypatch)
+    with psycopg.connect(amb.owner) as con:
+        con.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+        con.execute("UPDATE tec_job SET stato = 'fallito', tentativi = max_tentativi WHERE tipo = 'pianificazione.controllo'")  # fmt: skip
+    assert conta(amb, az, "planning_check") == [0]
+    monkeypatch.setattr(controlli, "_esegui", vero)
+    # il tick dopo lo rilancia da capo, una volta sola
+    esiti = programma(amb, m, VIGILIA_16 + timedelta(minutes=10), monkeypatch)
+    assert [s for s, _ in esiti] == ["completato"] * 2
+    assert conta(amb, az, "planning_check") == [2]
+    assert programma(amb, m, VIGILIA_16 + timedelta(minutes=11), monkeypatch) == []
 
 
 @pytest.mark.db

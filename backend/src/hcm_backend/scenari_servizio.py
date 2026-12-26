@@ -203,10 +203,14 @@ _CONFERMATE = text(
     "SELECT id FROM visit WHERE tenant_id = :t AND site_id = :s AND lifecycle_state = 'confermata' AND id = ANY(:ids)"
 ).bindparams(bindparam("ids", type_=_IDS))
 _ORARI_PREVISTI = text(
-    "SELECT e.visit_id, e.expected_end, e.state FROM visit_eta e JOIN visit v ON v.tenant_id = e.tenant_id "
+    "SELECT e.visit_id, e.state FROM visit_eta e JOIN visit v ON v.tenant_id = e.tenant_id "
     "AND v.id = e.visit_id AND v.current_schedule_revision_id = e.schedule_revision_id "
     "WHERE e.tenant_id = :t AND e.site_id = :s AND e.visit_id = ANY(:ids)"
 ).bindparams(bindparam("ids", type_=_IDS))
+_PREVISTO_NUOVO = text(
+    "UPDATE visit_eta SET expected_start = :da, expected_end = :a, state = CASE WHEN :ok THEN 'assorbito' ELSE state END "
+    "WHERE tenant_id = :t AND visit_id = :v"
+)
 _VISITA_COLPITA = text(
     "INSERT INTO scenario_visit (tenant_id, site_id, run_id, proposal_id, visit_id, reason_codes) "
     "VALUES (:t, :s, :run, :p, :v, CAST(:motivi AS text[]))"
@@ -302,29 +306,10 @@ def _periodo(
 
 async def _orari_previsti(
     conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, visite: Collection[uuid.UUID]
-) -> dict[uuid.UUID, tuple[datetime, str]]:
-    """Fine prevista e stato delle visite con un ritardo segnalato sulla revisione corrente."""
+) -> dict[uuid.UUID, str]:
+    """Stato delle visite con un ritardo segnalato sulla revisione corrente."""
     righe = await conn.execute(_ORARI_PREVISTI, {"t": t, "s": s, "ids": list(visite)})
-    return {r[0]: (r[1], str(r[2])) for r in righe}
-
-
-def _occupati_fino(
-    g: giri.GiroAttivo,
-    previsti: Mapping[uuid.UUID, tuple[datetime, str]],
-    sede: slot.SedeDati,
-    adesso: datetime,
-) -> datetime | None:
-    """Quando squadra e mezzo di un giro in ritardo tornano in sede dopo la visita in corso, se si sa."""
-    in_corso = [f for f in g.fermate if f.inizio <= adesso and f.visita in previsti]
-    if not in_corso:
-        return None
-    ultima = in_corso[-1]
-    assert ultima.visita is not None  # noqa: S101 (le fermate di un giro attivo sono visite)
-    fine = previsti[ultima.visita][0]
-    try:
-        return fine + (giri.calcola([ultima], sede).rientro - ultima.fine)
-    except viaggi.DatiNonDisponibili:
-        return fine
+    return {r[0]: str(r[1]) for r in righe}
 
 
 async def leggi_giri(
@@ -356,12 +341,11 @@ async def leggi_giri(
                     f,
                     valutate[f.visita].cambio.occorrenza,
                     valutate[f.visita].cambio.assegnati,
-                    tutte or previsti.get(f.visita, (None, "assorbito"))[1] != "assorbito",
+                    tutte or previsti.get(f.visita, "assorbito") != "assorbito",
                 )
                 for f in g.fermate
                 if f.visita is not None
             ),
-            _occupati_fino(g, previsti, risorse.sede, adesso),
         )
         for g in attivi
     ]
@@ -568,7 +552,7 @@ class ServizioScenari:
                 attivi = [
                     g
                     for g in await caricamento.carica_giri(conn, t, s, periodo=(da, a))
-                    if g.partenza > adesso and not any(f.ritardo_s for f in g.fermate)
+                    if g.partenza > adesso and not g.in_ritardo and not any(f.ritardo_s for f in g.fermate)
                 ]
                 occ = await caricamento.carica_occorrenze(
                     conn, t, s, [f.occorrenza for g in attivi for f in g.fermate]
@@ -1044,17 +1028,13 @@ class ServizioScenari:
                 raise superata
             dei_giri = {f.visita for g in toccati for f in g.fermate if f.visita is not None}
             valutate, _ = await rivalutazione.valuta_visite(conn, t, s, list(basi))
+            iniziate = {f.visita for g in toccati for f in g.fermate if f.inizio_reale <= adesso}
             for x in valutate.values():
-                if x.cambio.fermata.inizio <= adesso:  # cominciata mentre si decideva
+                if x.id in iniziate:  # cominciata mentre si decideva
                     raise modifiche.VisitaNonModificabile("visita_non_modificabile", x.id, {s}, CH_CONFERMA)
             occ = await self._occorrenze(conn, t, s, scenario, cambi, valutate)
-            libere = slot.senza_giri(risorse, lasciati)
-            previsti = await _orari_previsti(conn, t, s, dei_giri)
-            for g in toccati:  # come nella ricerca: chi e in ritardo e impegnato finche non rientra
-                fino = _occupati_fino(g, previsti, risorse.sede, adesso)
-                if fino is not None and fino > g.partenza:
-                    libere = slot.con_occupazioni(libere, g.veicolo, g.equipaggio, [(g.partenza, fino)])
-            libere, riscritti = scenari.dopo(libere, toccati, set(basi), set(irrisolte))
+            libere = slot.senza_giri(risorse, lasciati, ritardi=True)
+            libere, riscritti = scenari.dopo(libere, toccati, set(basi), set(irrisolte), adesso)
             proposti = pianificazione.cambi_scelti(occ, pian, libere)
             violazioni = validatore.verifica(proposti, libere, adesso)
             viaggi.esigi_completi()
@@ -1123,6 +1103,7 @@ class ServizioScenari:
                     [scritte[o] for o in insieme],
                 )
             nuove += await percorso.scrivi_resto(conn, t, s, by, riscritti)
+            await self._aggiorna_previsti(conn, t, toccati, set(basi), libere.sede, adesso)
             prima_occ = proposti[0].occorrenza.id
             try:
                 await occupazioni.conferma(conn, t, by, nuove, vecchie)
@@ -1147,7 +1128,10 @@ class ServizioScenari:
                 await self._storico(conn, t, s, by, scritte[o].visita, y, valutate.get(scritte[o].visita), dati.reason_code, int(numero))  # fmt: skip
                 await conferma.registra_cambi_mezzo(conn, t, s, scritte[o].visita, y.veicolo, mezzi[o], by)
             finite = {
-                f.visita for g in toccati for f in g.fermate if f.visita is not None and f.fine <= adesso
+                f.visita
+                for g in toccati
+                for f in g.fermate
+                if f.visita is not None and f.fine_reale <= adesso
             }
             await self._chiudi_finite(conn, t, s, finite)
             tutte = {n.visita for n in scritte.values()} | dei_giri | vicine
@@ -1267,6 +1251,31 @@ class ServizioScenari:
                 modifiche._squadra(prima.cambio.conducente, a - b),
                 modifiche._squadra(dopo.conducente, b - a),
             )
+
+    @staticmethod
+    async def _aggiorna_previsti(
+        conn: AsyncConnection,
+        t: uuid.UUID,
+        toccati: Collection[giri.GiroAttivo],
+        cambiate: Collection[uuid.UUID],
+        sede: slot.SedeDati,
+        adesso: datetime,
+    ) -> None:
+        """Tolte alcune visite, quelle rimaste nel giro possono tornare in orario. Chi resta in ritardo lo resta anche per chi
+        guarda l'hub: confermare uno scenario non cancella un ritardo che c'e ancora."""
+        for g in toccati:
+            prima = {f.visita: f for f in g.fermate if f.visita not in cambiate}
+            if not g.in_ritardo or not prima:
+                continue
+            for ora in giri.catena(prima.values(), sede, adesso):
+                f = prima[ora.visita]
+                if f.previsto is None or (f.previsto.inizio, f.previsto.fine) == (ora.inizio, ora.fine):
+                    continue
+                in_orario = ora.inizio <= f.inizio and ora.fine <= f.fine
+                await conn.execute(
+                    _PREVISTO_NUOVO,
+                    {"t": t, "v": ora.visita, "da": ora.inizio, "a": ora.fine, "ok": in_orario},
+                )
 
     async def _chiudi_finite(
         self, conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, finite: Collection[uuid.UUID]

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from tests.account_ambiente import Azienda
+from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import Amb, O
 from tests.pian_ambiente import chiave, conferma, conta, mondo, ora_db, se, turno, verifica
 from tests.test_conflitti_api import aperti, cambia_turno, impronta, leggi
@@ -271,6 +271,17 @@ def test_fine_anticipata_e_annullamento_dell_assenza(amb: Amb, az: Azienda) -> N
     assert amb.client.post(f"{percorso}/{x['id']}/end", headers=m.h, json={}).status_code == 409
 
 
+def test_la_stessa_assenza_inviata_due_volte_resta_una(amb: Amb, az: Azienda) -> None:
+    m, visite = tre(amb, az, veicoli=1, operatori=1)
+    op = visite[0].ops[0]
+    x, y = assente(amb, m, op).json(), assente(amb, m, op).json()
+    assert (x["id"], set(x["affected_visit_ids"])) == (y["id"], set(y["affected_visit_ids"]))
+    assert conta(amb, az, "operator_unavailability") == [1]
+    assert (
+        assente(amb, m, op, reason_code="altro").json()["id"] != x["id"]
+    )  # un altro motivo e un'altra assenza
+
+
 # --- CA-STA-010-01: sostituzione di una persona ---------------------------------------------------------------------
 
 
@@ -298,7 +309,10 @@ def test_ca_sta_010_sostituto_incompatibile_bloccato_compatibile_con_impatto(amb
         assert [a["operator_id"] for a in c["change"]["assignments"]] == [entra]
         assert not c["start_changed"] and not c["vehicle_changed"]
     assert impronta(amb, az) == prima
-    # chi puo solo consultare non applica
+    # chi non puo confermare non applica
+    _, ho = amb.utente(az, O, [m.sede])
+    r = applica(amb, SimpleNamespace(az=az, sede=m.sede, h=ho), s, reason_code="esigenza_operativa")
+    assert r.status_code == 403 and impronta(amb, az) == prima
     r = applica(amb, m, s, reason_code="esigenza_operativa")
     assert r.status_code == 200, r.text
     assert {tuple(leggi(amb, m, v)["operator_ids"]) for v in visite} == {(entra,)}
@@ -388,6 +402,14 @@ def test_permessi_e_altra_sede(amb: Amb, az: Azienda) -> None:
     assert scenari(amb, altra, visite[0].id).status_code == 404
     assert applica(amb, altra, s["scenarios"][0]).status_code == 404
     assert assente(amb, altra, op).status_code == 404
+    assert assente(amb, SimpleNamespace(az=az, sede=m.sede, h=ho), op).status_code == 403
+    estranea = azienda_nuova(amb.owner)  # un'altra azienda, con i suoi permessi pieni
+    _, h3 = amb.utente(estranea, "direzione", [estranea.s1])
+    amb.sede(h3, estranea.s1)
+    fuori = SimpleNamespace(az=estranea, sede=estranea.s1, h=h3)
+    assert scenari(amb, fuori, visite[0].id).status_code == 404
+    assert applica(amb, fuori, s["scenarios"][0]).status_code == 404
+    assert assente(amb, fuori, op).status_code == 404
     r = amb.client.get(amb.s(az, az.s2, "planning", "scenario-searches", s["id"]), headers=h2)
     assert r.status_code == 404
     assert amb.client.get(amb.s(az, az.s2, "planning", "scenario-searches"), headers=h2).json() == {"items": []}  # fmt: skip

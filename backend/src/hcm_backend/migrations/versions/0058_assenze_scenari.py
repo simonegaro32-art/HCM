@@ -431,6 +431,7 @@ def _tabelle() -> None:
         $$
         """
     )
+    op.execute("CREATE INDEX visit_eta_revisione_idx ON visit_eta (tenant_id, schedule_revision_id)")
     op.execute(
         "CREATE TRIGGER visit_eta_invarianti BEFORE INSERT OR UPDATE ON visit_eta "
         "FOR EACH ROW EXECUTE FUNCTION visit_eta_invarianti()"

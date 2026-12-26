@@ -77,7 +77,9 @@ def test_ogni_scenario_passa_dal_validatore_della_conferma() -> None:
     assert e.scenari
     for s in e.scenari:
         ids = {v.id for v in g.visite if v.occorrenza.id in {c.occorrenza.id for c in s.cambi}}
-        libere, _ = scenari.dopo(slot.senza_giri(r, {g.id}), [g.giro], ids, [v for v, _ in s.irrisolte])
+        libere, _ = scenari.dopo(
+            slot.senza_giri(r, {g.id}), [g.giro], ids, [v for v, _ in s.irrisolte], ADESSO
+        )
         assert validatore.verifica(s.cambi, libere, ADESSO) == []
 
 

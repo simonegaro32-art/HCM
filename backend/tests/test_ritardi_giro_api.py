@@ -16,8 +16,8 @@ from tests.account_ambiente import Azienda
 from tests.parametri_ambiente import Amb, O
 from tests.pian_ambiente import conta
 from tests.test_conflitti_api import aperti, cambia_turno, impronta, leggi
-from tests.test_giri_api import alle, istante, tre
-from tests.test_scenari_api import applica, scenari
+from tests.test_giri_api import alle, fissa, istante, tre
+from tests.test_scenari_api import applica, assente, fermo, scenari
 from tests.test_urgenze_api import adesso
 from tests.variazioni_ambiente import amb, az  # noqa: F401
 
@@ -165,3 +165,112 @@ def test_orari_impossibili_permessi_e_altra_sede(amb: Amb, az: Azienda) -> None:
     assert ritardo(amb, altra, a.id, "09:00", "09:40").status_code == 404
     assert conta(amb, az, "visit_delay_report", "visit_eta") == [0, 0]
     assert scenari(amb, m, a.id).status_code == 409
+
+
+# --- Un ritardo gia segnalato conta in ogni ricerca e in ogni conferma (revisione DEC-26) ----------------------------------
+
+
+@pytest.mark.db
+def test_un_ritardo_annunciato_prima_di_partire_non_da_uno_scenario_finto(amb: Amb, az: Azienda) -> None:
+    """Una sola squadra: la prima visita comincera un'ora dopo. Gli stessi orari con la stessa squadra non sono un rimedio."""
+    m, (a, b, c) = tre(amb, az, veicoli=1, operatori=1)
+    adesso(amb, m, istante(alle("08:20")))
+    x = ritardo(amb, m, a.id, "10:00", "10:30", reason="traffico").json()
+    assert x["reorganization_needed"] is True
+    for s in (x["scenario_search"] or {"scenarios": []})["scenarios"]:
+        orari = {y["visit_id"]: istante(y["change"]["proposed_start"]) for y in s["changes"]}
+        assert all(y["start_changed"] for y in s["changes"]), s
+        assert min(istante(y["change"]["planned_departure"]) for y in s["changes"]) > istante(alle("09:00"))
+        assert orari.get(a.id, istante(alle("10:00"))) >= istante(alle("10:00"))
+        r = applica(amb, m, s)
+        assert r.status_code == 200, r.text
+        # chi lo scenario non sistema resta in ritardo, con il suo avviso
+        for v in (a, b, c):
+            if v.id in {i["visit_id"] for i in s["unresolved"]}:
+                assert leggi(amb, m, v)["delay"] is not None and leggi(amb, m, v)["feasibility_state"] != "fattibile"  # fmt: skip
+        break
+    else:
+        assert {leggi(amb, m, v)["feasibility_state"] for v in (a, b)} == {"da_verificare"}
+        assert aperti(amb, m) != []
+
+
+@pytest.mark.db
+def test_una_squadra_per_strada_non_riparte_dalla_sede(amb: Amb, az: Azienda) -> None:
+    m, (a, b, c) = tre(amb, az, veicoli=2, operatori=2)
+    adesso(amb, m, istante(alle("08:58")))  # partita, non ancora arrivata
+    x = ritardo(amb, m, a.id, "10:00", "10:30", reason="traffico").json()
+    ric = x["scenario_search"]
+    assert ric["scenarios"], ric
+    for s in ric["scenarios"]:
+        for y in s["changes"]:
+            if a.ops[0] in {z["operator_id"] for z in y["change"]["assignments"]} or y["change"]["vehicle_id"] == a.veicolo:  # fmt: skip
+                assert istante(y["change"]["planned_departure"]) > istante(alle("10:00")), y
+    s = next((s for s in ric["scenarios"] if s["unresolved"]), None)
+    if s is not None:
+        assert applica(amb, m, s).status_code == 200
+        [i, *_] = s["unresolved"]
+        v = next(v for v in (a, b, c) if v.id == i["visit_id"])
+        assert leggi(amb, m, v)["feasibility_state"] != "fattibile" and aperti(amb, m)
+
+
+@pytest.mark.db
+def test_il_ritardo_di_un_altro_giro_tiene_occupati_persona_e_mezzo(amb: Amb, az: Azienda) -> None:
+    from tests.pian_ambiente import mondo
+
+    m = mondo(amb, az, veicoli=2, operatori=2)
+    a = fissa(amb, m, "09:00")
+    assert cambia_turno(amb, m, a.ops[0], ("08:00", "11:00")).status_code == 200
+    b = fissa(amb, m, "12:00")
+    assert b.ops != a.ops
+    assert cambia_turno(amb, m, a.ops[0], ("08:00", "18:00")).status_code == 200
+    adesso(amb, m, istante(alle("09:20")))
+    assert assente(amb, m, b.ops[0], None, "23:00").status_code == 201
+    prima = scenari(amb, m, b.id).json()  # senza ritardo l'altro ci arriva
+    [s, *_] = prima["scenarios"]
+    assert ritardo(amb, m, a.id, "09:00", "13:00").status_code == 200
+    r = applica(amb, m, s)  # il ritardo arrivato dopo la ricerca ferma la conferma
+    assert r.status_code == 409 and r.json()["code"] == "proposta_non_valida", r.text
+    assert scenari(amb, m, b.id).json()["scenarios"] == []
+    assert leggi(amb, m, b)["feasibility_state"] == "non_fattibile"
+
+
+@pytest.mark.db
+def test_una_visita_non_cominciata_per_il_ritardo_si_puo_spostare(amb: Amb, az: Azienda) -> None:
+    m, (a, b, _c) = tre(amb, az, veicoli=2, operatori=2)
+    adesso(amb, m, istante(alle("10:00")))
+    x = ritardo(amb, m, a.id, "09:00", "10:40").json()  # la seconda era alle 9:45 e non e cominciata
+    ric = x["scenario_search"]
+    spostate = {y["visit_id"] for s in ric["scenarios"] for y in s["changes"]}
+    assert b.id in spostate and a.id not in spostate, ric
+    s = next(s for s in ric["scenarios"] if b.id in {y["visit_id"] for y in s["changes"]})
+    [y] = [y for y in s["changes"] if y["visit_id"] == b.id]
+    assert y["start_changed"] and y["patient_verification_required"]
+    r = applica(amb, m, s)
+    assert r.status_code == 200, r.text
+    assert leggi(amb, m, b)["feasibility_state"] == "fattibile"
+
+
+@pytest.mark.db
+def test_una_visita_che_si_prolunga_non_e_finita(amb: Amb, az: Azienda) -> None:
+    m, (a, b, c) = tre(amb, az, veicoli=2, operatori=2)
+    adesso(amb, m, istante(alle("10:00")))
+    assert ritardo(amb, m, a.id, "09:00", "10:40").status_code == 200
+    r = assente(amb, m, a.ops[0], None, "23:00")
+    assert set(r.json()["affected_visit_ids"]) == {a.id, b.id, c.id}
+
+
+@pytest.mark.db
+def test_ca_veh_005_guasto_dopo_il_rientro_previsto_di_un_giro_in_ritardo(amb: Amb, az: Azienda) -> None:
+    m, (a, _, c) = tre(amb, az, veicoli=2, operatori=2)
+    adesso(amb, m, istante(alle("10:40")))
+    assert ritardo(amb, m, c.id, "10:30", "12:30").status_code == 200
+    adesso(amb, m, istante(alle("12:00")))  # dovevano essere rientrati alle 11:14
+    r = fermo(amb, m, a.veicolo, immobilized=True)
+    assert r.status_code == 422 and r.json()["field_errors"][0]["code"] == "rientro_squadra_non_valido"
+    assert fermo(amb, m, a.veicolo, immobilized=True, crew_return_at=alle("15:00")).status_code == 201
+    [(motivo, op)] = amb.righe(az, "SELECT reason_code, operator_id::text FROM operator_unavailability")
+    assert (motivo, op) == ("recupero_mezzo", a.ops[0])
+    # con un mezzo in sede un'ora di rientro non avrebbe effetto: si rifiuta
+    libero = next(str(v) for (v,) in amb.righe(az, "SELECT id FROM vehicle") if str(v) != a.veicolo)
+    r = fermo(amb, m, libero, immobilized=True, crew_return_at=alle("15:00"))
+    assert r.status_code == 422, r.text

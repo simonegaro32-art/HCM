@@ -46,6 +46,7 @@ from hcm_backend import (
     sedi,
     turni,
 )
+from hcm_backend.orari_reali import FINE_VISITA
 from hcm_backend.pianificazione import CH_SLOT, Verifica
 
 TIPO = "pianificazione.controllo"
@@ -71,12 +72,15 @@ _IDS = ARRAY(PGUUID(as_uuid=True))
 
 
 def dovuti(adesso: datetime, fuso: str, orari: dict[Programmato, time]) -> list[tuple[Programmato, date]]:
-    """I controlli gia dovuti adesso: per domani dopo l'orario del giorno prima, per oggi dopo quello del mattino."""
+    """I controlli gia dovuti adesso: per domani dopo l'orario del giorno prima, per oggi dopo quello del mattino. Prima del
+    mattino si recupera quello del giorno prima; dopo lo sostituisce quello del mattino, che guarda le stesse visite."""
     locale = adesso.astimezone(ZoneInfo(fuso))
     oggi, ora = locale.date(), locale.time()
     esito: list[tuple[Programmato, date]] = []
     if ora >= orari["pre_avvio"]:
         esito.append(("pre_avvio", oggi))
+    else:  # quello di ieri per oggi, se ieri non si e fatto
+        esito.append(("giorno_prima", oggi))
     if ora >= orari["giorno_prima"]:
         esito.append(("giorno_prima", oggi + timedelta(days=1)))
     return esito
@@ -135,7 +139,8 @@ _VISITE = text(
     "SELECT v.id FROM visit v JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
     "JOIN route_stop f ON f.tenant_id = v.tenant_id AND f.visit_schedule_revision_id = v.current_schedule_revision_id "
     "WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
-    "AND g.agreed_start >= :da AND g.agreed_start < :a AND f.planned_departure > :ora "
+    "AND g.agreed_start >= :da AND g.agreed_start < :a "
+    f"AND {FINE_VISITA} > :ora "
     "GROUP BY v.id ORDER BY min(g.agreed_start), v.id"
 )
 _CONFERMATE = text(

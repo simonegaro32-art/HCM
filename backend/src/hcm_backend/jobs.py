@@ -141,7 +141,8 @@ _RILANCIA = text(
     "UPDATE tec_job SET stato = 'in_coda', tentativi = 0, errore = NULL, esito = NULL, lease_fino = NULL, "
     "parametri = CAST(:par AS jsonb), max_tentativi = :m, priorita = :p, aggiornato_il = now(), "
     "tenant_access_revision = (SELECT access_revision FROM tenant WHERE id = :t) "
-    "WHERE tipo = :tipo AND chiave_dedup = :k AND stato = 'scartato' RETURNING id, tenant_access_revision"
+    "WHERE tipo = :tipo AND chiave_dedup = :k "
+    "AND (stato = 'scartato' OR (:falliti AND stato = 'fallito')) RETURNING id, tenant_access_revision"
 )
 # Job in coda (o con lease scaduta) nato in una revisione di accesso diversa da quella attuale: scartato.
 _SCARTA = text(
@@ -188,8 +189,10 @@ def invia(
     chiave_dedup: str,
     parametri: dict[str, Any] | None = None,
     max_tentativi: int = 3,
+    rilancia_falliti: bool = False,
 ) -> Invio:
-    """Crea il job (o restituisce quello esistente con la stessa chiave) e lo pubblica se nuovo."""
+    """Crea il job (o restituisce quello esistente con la stessa chiave) e lo pubblica se nuovo.
+    `rilancia_falliti`: un job che ha finito i tentativi riparte da capo, finche chi lo chiede lo richiede."""
     with contesto.transazione(_engine(dsn), tenant_id) as conn:
         if conn.execute(_ATTIVA, {"t": tenant_id}).scalar() is not True:
             raise AziendaNonAttiva
@@ -221,6 +224,7 @@ def invia(
                     "par": json.dumps(parametri or {}),
                     "m": max_tentativi,
                     "p": int(priorita),
+                    "falliti": rilancia_falliti,
                 },
             ).one_or_none()
             if row is None:

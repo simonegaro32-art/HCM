@@ -123,7 +123,7 @@ test("guasto sul posto: serve il rientro della squadra; poi dice le visite da ri
   fireEvent.click(screen.getByLabelText(/fermo sul posto/));
   expect(screen.queryByLabelText("Inizio (facoltativo)")).toBeNull();
   clic("Registra fermo");
-  await screen.findByText(/La squadra è fuori con questo veicolo: scrivi quando sarà di nuovo in sede/);
+  await screen.findByText(/Se la squadra è fuori con questo veicolo, scrivi quando sarà di nuovo in sede/);
   scrivi("Quando la squadra torna in sede", "2026-12-14T12:30");
   clic("Registra fermo");
   await screen.findByText(/una visita confermata non si può più fare com'è senza questo veicolo/);

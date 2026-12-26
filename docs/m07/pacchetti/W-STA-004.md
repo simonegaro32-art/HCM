@@ -27,12 +27,18 @@ Prove già esistenti adeguate: il tick ora accoda anche i controlli, quindi `tes
 
 ## Revisioni
 
-DA_COMPLETARE
+Revisione DEC-26 (`domain-architect`): 1 rilievo bloccante, 4 alti, 3 medi e 3 bassi. Corretti con una prova dove si può provare.
+- Bloccante: un ritardo annunciato prima dell'inizio dava uno scenario identico al piano, e confermarlo cancellava l'allarme. Ora conta l'orario vero di tutto il giro, anche per chi è già per strada, e le visite non risolte restano segnalate.
+- Alti: il ritardo di un altro giro non contava; un guasto dopo il rientro previsto non fermava la squadra; una visita non ancora cominciata per il ritardo non si poteva spostare; un controllo fallito cinque volte andava perso.
+- Medi: guasto e conferma potevano bloccarsi a vicenda (ora prendono persone e mezzi nello stesso ordine; non riprodotto con una prova); una visita che si prolunga sembrava finita; la stessa assenza si registrava due volte.
+- Bassi: precisato che la sostituzione riguarda un giro; aggiunte le prove dei permessi e fra aziende diverse; rese più forti le prove deboli.
 
 ## Residui
 
 - il riesame automatico non usa la riorganizzazione per le urgenze;
-- gli orari previsti valgono per il giro com'è: se il giro si riscrive si perdono e il ritardo va segnalato di nuovo;
+- se si annulla o si modifica una visita di un giro in ritardo, gli orari previsti delle altre restano quelli di prima fino a una nuova segnalazione;
+- modificando a mano una visita, il sistema non impedisce di lasciarla alla stessa squadra in ritardo;
+- chi lavora in due sedi: il ritardo conta solo nella sede del giro;
 - una nuova segnalazione ricalcola gli orari delle visite successive, anche quelli segnalati a parte per loro;
 - il conflitto di una visita già conclusa resta aperto, tranne quando si conferma uno scenario del suo giro;
 - una visita con un ritardo già approvato non si sposta con gli scenari: si usa la modifica assistita;
