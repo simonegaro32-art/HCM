@@ -8,7 +8,7 @@ import dataclasses
 import uuid
 from datetime import datetime
 
-from hcm_backend import scenari, slot, validatore
+from hcm_backend import giri, scenari, slot, validatore
 from hcm_backend.idoneita import Posto
 from tests.slot_ambiente import (
     ADESSO,
@@ -135,3 +135,51 @@ def test_stessa_situazione_stesso_risultato_e_codici_solo_dall_elenco() -> None:
     g, r = situazione(ASSENTE, operatore(2), operatore(3))
     assert [s.firma for s in cerca(g, r).scenari] == [s.firma for s in cerca(g, r).scenari]
     assert set(scenari.codici_noti(["cambio_mezzo", "mai_visto"])) == {"cambio_non_approvato", "non_valutata"}
+
+
+# --- Giri in ritardo o gia per strada: gli orari veri (DEC-138) ------------------------------------------------------------
+
+
+def in_ritardo(g: scenari.Giro, n: int, *orari: tuple[datetime, datetime]) -> scenari.Giro:
+    """Dalla visita `n`, segnalata, gli orari previsti; quelle con un orario diverso dal concordato sono da spostare."""
+    fermate = list(g.giro.fermate)
+    for i, (da, a) in enumerate(orari, n):
+        fermate[i] = dataclasses.replace(fermate[i], previsto=giri.Previsto(da, a, i == n))
+    nuovo = dataclasses.replace(g.giro, fermate=tuple(fermate))
+    visite = tuple(
+        dataclasses.replace(v, fermata=f, da_spostare=f.inizio_reale > f.inizio)
+        for v, f in zip(g.visite, fermate, strict=True)
+    )
+    return scenari.Giro(nuovo, visite)
+
+
+def con_giro(r: slot.Risorse, g: scenari.Giro) -> slot.Risorse:
+    r = slot.con_occupazioni(r, g.giro.veicolo, g.giro.equipaggio, [g.giro.impegno_reale])
+    return dataclasses.replace(r, giri=(g.giro,))
+
+
+def test_tolta_la_visita_in_ritardo_le_altre_possono_restare_alla_stessa_squadra() -> None:
+    g, r = situazione(operatore(1), operatore(2))
+    g = in_ritardo(g, 0, (alle(9, 40), alle(10, 10)), (alle(10, 20), alle(10, 50)))
+    e = cerca(g, con_giro(r, g))
+    assert e.scenari, e
+    prima = next(c for c in e.scenari[0].cambi if c.occorrenza.id == g.visite[0].occorrenza.id)
+    assert (prima.inizio, {o for _, o in prima.assegnati}) != (alle(9), {u(1)})
+
+
+def test_una_visita_dopo_quella_tolta_non_torna_in_orario_se_la_squadra_non_ci_arriva() -> None:
+    g, _ = situazione(operatore(1))
+    g = in_ritardo(g, 0, (alle(10, 20), alle(10, 50)), (alle(11), alle(11, 30)))
+    restano = {v.id for v in g.visite[1:]}
+    [(_, libera)] = giri.impegni_reali(g.giro, set(), sede(), ADESSO)
+    vere = giri.catena(g.giro, restano, sede(), ADESSO)
+    assert vere[0].inizio > alle(10) and vere[0].inizio >= libera
+
+
+def test_squadra_in_viaggio_fra_due_visite_il_mezzo_non_e_in_sede() -> None:
+    g, r = situazione(operatore(1), operatore(2), mezzi=(50,))
+    adesso = alle(9, 45)  # la prima e finita alle 9:30, stanno andando alla seconda
+    e = scenari.sostituisci([g], r, adesso, u(1), u(2))
+    assert e.scenari == ()
+    [(da, a), *_] = giri.impegni_reali(g.giro, {g.visite[0].id}, sede(), adesso)[-1:]
+    assert da < adesso and a > alle(10)

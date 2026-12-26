@@ -208,7 +208,7 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
       </div>
       <p className="aiuto">Un veicolo non attivo non è mai disponibile. Nulla si cancella: fermi e storico restano.</p>
 
-      {colpite && <Colpite key={`${colpite.ids?.join() ?? ""}-${colpite.n}`} ctx={ctx} visite={colpite.ids} chi="questo veicolo" suConfermato={(testo) => { setColpite(undefined); setFatto(testo); void ricarica(); }} />}
+      {colpite && <Colpite key={`${colpite.ids?.join() ?? ""}-${colpite.n}`} ctx={ctx} visite={colpite.ids} chi="questo veicolo" suConfermato={(testo) => { setColpite(undefined); setFatto(testo); void ricarica(); }} suRileggi={(testo) => { setColpite(undefined); void ricarica().then(() => { if (viva.current) setErrore(testo); }); }} />}
       <form className="modulo" onSubmit={(ev) => void registra(ev)} aria-labelledby={`${uid}-fermo`}>
         <h4 id={`${uid}-fermo`}>Registra un fermo</h4>
         <p>Il fermo vale subito: dal suo inizio il veicolo non si usa. Orari nel fuso della sede.</p>

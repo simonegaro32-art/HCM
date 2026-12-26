@@ -12,7 +12,7 @@ import { erroreVerifica, intervallo, oraSede, verificaVuota, type BozzaVerifica 
 import { CANALI, ESITI } from "../richieste/pianTesti";
 import { daOraLocale, quandoSede } from "../trasferimenti/ora";
 import { confermaScenario, type CambioScenario, type CorpoConferma, type EsitoConferma, type Scenario, type Visite } from "./api";
-import type { ContestoScenari } from "./Scenari";
+import { cominciata, type ContestoScenari } from "./Scenari";
 import { GIA_FATTO, TESTO_INCERTO, testoErroreScenari, testoMotivoVisita } from "./testi";
 
 type Mezzo = Scenario["vehicle_changes"][number];
@@ -110,6 +110,8 @@ export default function ConfermaScenario({ ctx, scenario: s, nomi, visite, nomeV
   }
 
   const fermo = invio || incerto || finito !== "no";
+  const inCorso = s.unresolved.filter(cominciata);
+  const irrisolte = s.unresolved.filter((x) => !cominciata(x));
   const rileggi = incerto || finito === "fatto";
   return (
     <section aria-labelledby={`${uid}-t`}>
@@ -132,10 +134,16 @@ export default function ConfermaScenario({ ctx, scenario: s, nomi, visite, nomeV
           })}</tbody>
         </table>
       </div>
-      {s.unresolved.length > 0 && (
+      {inCorso.length > 0 && (
+        <>
+          <p>Già cominciate, restano come sono:</p>
+          <ul>{inCorso.map((x) => <li key={x.visit_id}>{nomeVisita(x.visit_id)}</li>)}</ul>
+        </>
+      )}
+      {irrisolte.length > 0 && (
         <div className="messaggio attenzione">
           <p>Attenzione: queste visite restano confermate com'erano ma non si possono fare. Vanno sistemate a mano:</p>
-          <ul>{s.unresolved.map((x) => <li key={x.visit_id}>{nomeVisita(x.visit_id)}{x.reason_codes.length ? `. ${x.reason_codes.map(testoMotivoVisita).join("; ")}` : ""}</li>)}</ul>
+          <ul>{irrisolte.map((x) => <li key={x.visit_id}>{nomeVisita(x.visit_id)}{x.reason_codes.length ? `. ${x.reason_codes.map(testoMotivoVisita).join("; ")}` : ""}</li>)}</ul>
         </div>
       )}
       {s.affected_visit_ids.length > 0 && <p>Si aggiorna anche il giro di {s.affected_visit_ids.length === 1 ? "un'altra visita" : `altre ${s.affected_visit_ids.length} visite`}: orario, persone e veicolo restano gli stessi, cambiano solo i tragitti.</p>}

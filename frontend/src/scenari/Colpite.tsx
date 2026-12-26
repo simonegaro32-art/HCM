@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { VISITE_MASSIME } from "./api";
 import Scenari, { type ContestoScenari } from "./Scenari";
 
-export default function Colpite({ ctx, visite, chi, suConfermato }: { ctx: ContestoScenari; /** `null`: non si e riusciti a leggerle. */ visite: string[] | null; chi: string; suConfermato(testo: string): void }) {
+const RILETTO = "Attenzione: la riorganizzazione potrebbe essere già stata confermata. Guarda le visite rimaste da sistemare nella pagina «Conflitti operativi».";
+
+export default function Colpite({ ctx, visite, chi, suConfermato, suRileggi }: { ctx: ContestoScenari; /** `null`: non si e riusciti a leggerle. */ visite: string[] | null; chi: string; suConfermato(testo: string): void; /** Una conferma forse arrivata: la pagina rilegge e questo riquadro si toglie. */ suRileggi(testo: string): void }) {
   const [aperto, setAperto] = useState(false);
   const riga = useRef<HTMLParagraphElement>(null);
   useEffect(() => { riga.current?.focus(); }, []);
@@ -17,7 +19,7 @@ export default function Colpite({ ctx, visite, chi, suConfermato }: { ctx: Conte
         {visite.length > VISITE_MASSIME && <p>Si riorganizzano al massimo {VISITE_MASSIME} visite per volta: si parte dalle prime.</p>}
         {!aperto && <div className="azioni"><button type="button" onClick={() => setAperto(true)}>Cerca come riorganizzarle</button></div>}
       </div>
-      {aperto && <Scenari ctx={ctx} avvio={{ t: "cerca", corpo: { visit_ids: visite.slice(0, VISITE_MASSIME) } }} suConfermato={suConfermato} suChiudi={() => { setAperto(false); setTimeout(() => riga.current?.focus(), 0); }} />}
+      {aperto && <Scenari ctx={ctx} avvio={{ t: "cerca", corpo: { visit_ids: visite.slice(0, VISITE_MASSIME) } }} suConfermato={suConfermato} suChiudi={(rileggi) => { if (rileggi) return suRileggi(RILETTO); setAperto(false); setTimeout(() => riga.current?.focus(), 0); }} />}
     </>
   );
 }

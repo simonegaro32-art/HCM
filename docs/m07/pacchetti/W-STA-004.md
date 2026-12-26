@@ -33,6 +33,10 @@ Revisione DEC-26 (`domain-architect`): 1 rilievo bloccante, 4 alti, 3 medi e 3 b
 - Medi: guasto e conferma potevano bloccarsi a vicenda (ora prendono persone e mezzi nello stesso ordine; non riprodotto con una prova); una visita che si prolunga sembrava finita; la stessa assenza si registrava due volte.
 - Bassi: precisato che la sostituzione riguarda un giro; aggiunte le prove dei permessi e fra aziende diverse; rese più forti le prove deboli.
 
+Seconda revisione (`code-reviewer`): 7 rilievi, tutti corretti; i primi tre con prove in `test_scenari.py`.
+- Un controllo appena aggiunto scartava anche scenari buoni; una visita dopo quella tolta tornava in orario anche se la squadra non poteva arrivarci; una squadra in viaggio fra due visite risultava in sede.
+- Hub: una visita già cominciata era fra quelle da sistemare; dopo una conferma senza risposta la pagina non rileggeva; «Cerca di nuovo» spariva dopo un errore. Corretti anche due commenti non veri.
+
 ## Residui
 
 - il riesame automatico non usa la riorganizzazione per le urgenze;
@@ -43,5 +47,6 @@ Revisione DEC-26 (`domain-architect`): 1 rilievo bloccante, 4 alti, 3 medi e 3 b
 - il conflitto di una visita già conclusa resta aperto, tranne quando si conferma uno scenario del suo giro;
 - una visita con un ritardo già approvato non si sposta con gli scenari: si usa la modifica assistita;
 - i ritardi li inserisce chi lavora nell'hub: le segnalazioni e gli avvisi agli operatori sono di M08;
+- uno scenario usa la durata concordata, non quella più lunga segnalata;
 - valori provvisori: 20 visite per ricerca, 12 giri liberabili, 4 ore di vicinanza, 12 ore di scarto;
 - tempi di viaggio finti (DEC-88, TBD-25).

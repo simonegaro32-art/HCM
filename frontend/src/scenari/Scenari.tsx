@@ -35,15 +35,18 @@ export interface PropsScenari {
 }
 
 const quante = (n: number, una: string, tante: string) => `${n} ${n === 1 ? una : tante}`;
-export const testoFatto = (e: EsitoConferma) => {
-  const u = e.unresolved_visit_ids.length;
+/** Una visita gia cominciata resta com'e: non e da sistemare. */
+export const cominciata = (x: { reason_codes: string[] }) => x.reason_codes.includes("gia_iniziata");
+export const testoFatto = (e: EsitoConferma, s: Pick<Scenario, "unresolved">) => {
+  const inCorso = new Set(s.unresolved.filter(cominciata).map((x) => x.visit_id));
+  const u = e.unresolved_visit_ids.filter((id) => !inCorso.has(id)).length;
   return `Fatto: riorganizzazione confermata (revisione n. ${e.revision_no} del calendario). ${quante(e.visits.length, "visita sistemata", "visite sistemate")}.${u ? ` Attenzione: ${quante(u, "visita resta", "visite restano")} da sistemare.` : ""}`;
 };
 /** Le stesse voci per ogni scenario, nello stesso ordine in cui il server li mette in fila. */
 export function confronto(s: Scenario) {
   const c = s.changes;
   return {
-    sistemate: c.length, irrisolte: s.unresolved.length, telefonate: c.filter((x) => x.patient_verification_required).length,
+    sistemate: c.length, irrisolte: s.unresolved.filter((x) => !cominciata(x)).length, telefonate: c.filter((x) => x.patient_verification_required).length,
     orari: c.filter((x) => x.start_changed).length, operatori: c.filter((x) => x.operators_changed).length, veicoli: c.filter((x) => x.vehicle_changed).length, mezzi: s.vehicle_changes.length,
   };
 }
@@ -69,6 +72,8 @@ export default function Scenari({ ctx, avvio, titolo = "Riorganizzare le visite"
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
   const avvioRef = useRef(avvio);
+  const ultimo = useRef<CorpoRicerca | null>(null); // le visite dell'ultima risposta: servono per riprovare dopo un errore
+  if (r && r.affected.length > 0) ultimo.current = { visit_ids: r.affected.map((x) => x.visit_id).slice(0, 20) };
 
   const carica = useCallback(async (a: Avvio) => {
     if (a.t === "pronta") return;
@@ -111,7 +116,7 @@ export default function Scenari({ ctx, avvio, titolo = "Riorganizzare le visite"
   };
   // le visite da cercare di nuovo: quelle di questa ricerca
   const ripeti = () => {
-    const corpo: CorpoRicerca | null = !ripetibile ? null : avvio.t === "cerca" ? avvio.corpo : r && r.affected.length > 0 ? { visit_ids: r.affected.map((x) => x.visit_id).slice(0, 20) } : null;
+    const corpo: CorpoRicerca | null = !ripetibile ? null : avvio.t === "cerca" ? avvio.corpo : ultimo.current;
     return corpo && (() => { setR(null); void carica({ t: "cerca", corpo }); });
   };
   const cercaAncora = ripeti();
@@ -156,7 +161,7 @@ export default function Scenari({ ctx, avvio, titolo = "Riorganizzare le visite"
           )}
           {scelto && (
             <ConfermaScenario key={scelto.id} ctx={ctx} scenario={scelto} nomi={nomi} visite={visite} nomeVisita={nomeVisita}
-              suInvio={(x) => { setInInvio(x); suInvio?.(x); }} suConfermato={(e) => suConfermato(testoFatto(e), e)}
+              suInvio={(x) => { setInInvio(x); suInvio?.(x); }} suConfermato={(e) => suConfermato(testoFatto(e, scelto), e)}
               suChiudi={(rileggi) => { setScelto(null); esito.current?.focus(); if (rileggi) suChiudi(true); }} />
           )}
         </>

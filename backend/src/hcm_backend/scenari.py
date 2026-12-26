@@ -185,11 +185,11 @@ def _regge(
     fuori = {v.id for v in g.visite} - set(tenute) - set(ferme)
     per_id = {v.id: v for v in g.visite}
     percorsi = resto(g.giro, fuori, (), libere.sede)
-    if g.giro.in_ritardo:
+    if g.giro.in_ritardo or g.giro.partenza <= adesso:
         orari = {f.visita: f.inizio for f in g.giro.fermate}
-        restano = [f for f in g.giro.fermate if f.visita not in fuori]
+        restano = {f.visita for f in g.giro.fermate if f.visita is not None} - fuori
         try:
-            veri = giri.catena(restano, libere.sede, adesso)
+            veri = giri.catena(g.giro, restano, libere.sede, adesso)
             if any(f.visita in tenute and f.inizio > orari[f.visita] for f in veri):
                 return False
             percorsi += [giri.calcola(x, libere.sede) for x in giri.scomponi(veri, libere.sede)]
@@ -369,17 +369,21 @@ class _Ricerca:
         )
 
     def non_cambia(self, s: Scenario) -> bool:
-        """Una visita da spostare lasciata com'era (stesse persone, mezzo e orario) non rimedia a niente."""
+        """Il piano di prima con un altro nome: nessuna visita cambia persone, mezzo o orario, oppure resta com'era proprio
+        quella segnalata. Una visita dopo invece puo restare: tolta la causa, torna in orario."""
         if self.urgente is not None:
             return False
+        uguali = 0
         for c in s.cambi:
             v = self.visite[c.occorrenza.id]
             g = next(g.giro for g in self.colpiti if v in g.visite)
-            if v.da_spostare and (c.inizio, c.veicolo, {o for _, o in c.assegnati}) == (
+            if (c.inizio, c.veicolo, {o for _, o in c.assegnati}) == (
                 v.fermata.concordato, g.veicolo, {o for _, o in v.assegnati},
             ):  # fmt: skip
-                return True
-        return False
+                if v.fermata.previsto is not None and v.fermata.previsto.segnalata:
+                    return True
+                uguali += 1
+        return uguali == len(s.cambi)
 
     def _cambi_mezzo(self, cambi: Sequence[CambioProposto]) -> int:
         """Quante persone usano piu di un mezzo in un giorno, contando i giri che restano."""
@@ -430,6 +434,10 @@ def cerca(
     primo = prova((), False)
     if primo is None or len(primo.cambi) < len(x.spostabili) + (urgente is not None):
         prova((), True)
+    if not trovati and urgente is None:  # il motore preferisce chi c'era: si prova anche senza di loro
+        di_prima = {o for g in colpiti for o in g.giro.equipaggio}
+        if prova(di_prima, False) is None:
+            prova(di_prima, True)
     esclusi: set[uuid.UUID] = set()
     while trovati and len(trovati) < massimo and orologio() < x.fine:
         # chi regge gli scenari trovati finora: senza di lui, come si farebbe?

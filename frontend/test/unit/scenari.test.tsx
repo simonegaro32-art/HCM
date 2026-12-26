@@ -146,6 +146,32 @@ describe("scenari a confronto", () => {
   });
 });
 
+describe("visite in corso, errori e risposte incerte", () => {
+  test("una visita già cominciata resta com'è: non è fra quelle da sistemare, né prima né dopo la conferma", async () => {
+    const r = ricerca();
+    const s = monta({ ricerca: { ...r, scenarios: [{ ...r.scenarios[0]!, changes: r.scenarios[0]!.changes.slice(0, 1), unresolved: [{ visit_id: V2, reason_codes: ["gia_iniziata"] }] }] } });
+    const t = await screen.findByRole("table", { name: /Scenari a confronto/ });
+    expect(riga(t, "Visite che restano da sistemare")).toEqual(["0"]);
+    clic("Vedi lo scenario 1");
+    expect(screen.getByText("Già cominciate, restano come sono:")).toBeTruthy();
+    expect(screen.queryByText(/non si possono fare/)).toBeNull();
+    scrivi("Motivo della riorganizzazione", "altro");
+    clic("Conferma lo scenario");
+    await waitFor(() => expect(s.suConfermato).toHaveBeenCalled());
+    expect(s.suConfermato.mock.calls[0]![0]).not.toContain("da sistemare");
+  });
+
+  test("se la nuova ricerca fallisce si può riprovare", async () => {
+    const s = monta({ forza: { "POST /planning/scenario-searches": [() => Promise.reject(new TypeError("rete"))] } }, { t: "leggi", id: RICERCA });
+    await screen.findByRole("table", { name: /Scenari a confronto/ });
+    clic("Cerca di nuovo");
+    await screen.findByRole("alert");
+    clic("Cerca di nuovo");
+    await screen.findByRole("table", { name: /Scenari a confronto/ });
+    expect(s.dopo("/planning/scenario-searches").map((x) => x.corpo)).toEqual([{ visit_ids: [VIS, V2] }, { visit_ids: [VIS, V2] }]);
+  });
+});
+
 describe("assenza di un operatore", () => {
   const montaA = (opz: OpzioniScenari) => {
     const s = creaServitoreScenari(opz);
@@ -164,6 +190,23 @@ describe("assenza di un operatore", () => {
     clic("Cerca come riorganizzarle");
     await screen.findByRole("table", { name: /Scenari a confronto/ });
     expect(s.dopo("/planning/scenario-searches")[0]!.corpo).toEqual({ visit_ids: [VIS, V2] });
+  });
+  test("conferma senza risposta: chiudendo non si dice più che nessuna visita è cambiata, e si rilegge", async () => {
+    const s = montaA({ colpite: [VIS, V2], forza: { [`POST /planning/scenarios/${SC1}/confirm`]: [() => Promise.reject(new TypeError("rete"))] } });
+    await screen.findByText(/Nessuna assenza negli ultimi 30 giorni/);
+    clic("Registra assenza");
+    await screen.findByText(/Nessuna è stata cambiata/);
+    clic("Cerca come riorganizzarle");
+    await screen.findByRole("table", { name: /Scenari a confronto/ });
+    clic("Vedi lo scenario 1");
+    scrivi("Motivo della riorganizzazione", "altro");
+    clic("Conferma lo scenario");
+    await screen.findByText(/Non sappiamo se la conferma è arrivata/);
+    const letture = s.dopo(`/operators/${OPA}/unavailability`, "GET").length;
+    clic("Chiudi e rileggi");
+    expect(await screen.findByText(/potrebbe essere già stata confermata/)).toBeTruthy();
+    expect(screen.queryByText(/Nessuna è stata cambiata/)).toBeNull();
+    await waitFor(() => expect(s.dopo(`/operators/${OPA}/unavailability`, "GET").length).toBeGreaterThan(letture));
   });
   test("nessuna visita colpita; chiusura; errori in parole semplici", async () => {
     const s = montaA({ forza: { [`POST /operators/${OPA}/unavailability`]: [() => json(422, { status: 422, code: "validazione", field_errors: [{ field: "ends_at", code: "periodo_non_valido" }] })] } });

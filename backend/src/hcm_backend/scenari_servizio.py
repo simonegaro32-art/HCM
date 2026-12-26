@@ -1267,7 +1267,7 @@ class ServizioScenari:
             prima = {f.visita: f for f in g.fermate if f.visita not in cambiate}
             if not g.in_ritardo or not prima:
                 continue
-            for ora in giri.catena(prima.values(), sede, adesso):
+            for ora in giri.catena(g, {v for v in prima if v is not None}, sede, adesso):
                 f = prima[ora.visita]
                 if f.previsto is None or (f.previsto.inizio, f.previsto.fine) == (ora.inizio, ora.fine):
                     continue

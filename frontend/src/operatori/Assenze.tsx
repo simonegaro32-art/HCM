@@ -115,7 +115,7 @@ export default function Assenze({ ctx, operatoreId }: { ctx: ContestoOperatori; 
         </div>
         <div className="azioni"><button type="submit" disabled={invio}>{invio ? "Invio in corso…" : "Registra assenza"}</button></div>
       </form>
-      {colpite && <Colpite key={colpite.id} ctx={ctx} visite={colpite.visite} chi="questo operatore" suConfermato={(testo) => { setColpite(undefined); setEsito({ ok: true, testo }); }} />}
+      {colpite && <Colpite key={colpite.id} ctx={ctx} visite={colpite.visite} chi="questo operatore" suConfermato={(testo) => { setColpite(undefined); setEsito({ ok: true, testo }); }} suRileggi={(testo) => { setColpite(undefined); setEsito({ testo }); void carica(); }} />}
       {voci === "carico" ? <p role="status">Caricamento delle assenze…</p> : "errore" in voci ? <p role="alert">{voci.errore}</p> : voci.length === 0 ? <p>Nessuna assenza negli ultimi 30 giorni o in programma.</p> : (
         <table>
           <caption>Assenze in programma e degli ultimi 30 giorni. Orari nel fuso della sede.</caption>

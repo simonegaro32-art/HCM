@@ -13,7 +13,8 @@ Con un rischio per il turno, o un ritardo oltre `delay_tolerance_minutes`, si ce
 (`scenari_servizio.py`); sotto la soglia c'e solo la segnalazione. L'orario concordato col paziente non cambia mai da solo. Una
 segnalazione che non cambia nessun orario previsto non si registra di nuovo e non rilancia nessuna ricerca.
 
-`regola` e pura. L'orario previsto cita la revisione della visita: quando il giro si riscrive non vale piu.
+`regola` e pura. L'orario previsto cita la revisione della visita: vale finche la visita resta com'e, anche se il giro si
+riscrive (`percorso.scrivi_resto`); non vale piu quando la visita stessa si sposta.
 """
 
 # ruff: noqa: E501 (testo lungo)

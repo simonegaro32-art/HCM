@@ -741,7 +741,7 @@ class ServizioVeicoli:
         inizio: datetime,
         adesso: datetime,
     ) -> list[uuid.UUID]:
-        """W-VEH-005: chi e rimasto sulla strada con un mezzo immobilizzato, Un mezzo si
+        """W-VEH-005: chi e rimasto sulla strada con un mezzo immobilizzato. Un mezzo si
         immobilizza adesso, non in futuro; se era in giro serve sapere quando la squadra torna in sede."""
         if not dati.immobilized:
             return []
