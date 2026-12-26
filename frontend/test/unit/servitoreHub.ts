@@ -63,7 +63,7 @@ export function creaHub(opz: OpzioniHub = {}) {
     if (forzata) return forzata();
     const figlio = m[2]?.slice(1);
     if (m[1] === "planning/checks") return json(200, { items: opz.controlli ?? [] });
-    if (m[1] === "dashboard") return json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 0, not_feasible: 0, to_check: 0, completed: 0, in_progress: 0, ready: 0, not_done: [], not_done_total: 0 }, to_schedule: { total: 0, urgent: 0, items: [] }, operators: [], vehicles: [], ...opz.quadro });
+    if (m[1] === "dashboard") return json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 0, not_feasible: 0, to_check: 0, completed: 0, in_progress: 0, ready: 0, not_done: [], not_done_total: 0 }, to_schedule: { total: 0, urgent: 0, items: [] }, operators: [], vehicles: [], phone_records_to_check: 0, ...opz.quadro });
     if (m[1] === "dashboard-preference") {
       if (r.method === "GET") return json(200, disposizione);
       if (ifMatch !== `"${disposizione.version}"`) return problema(412, "versione_superata");

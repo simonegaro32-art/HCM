@@ -55,4 +55,16 @@ export const MIGRAZIONI: readonly string[] = [
      logo_base64 TEXT,
      aggiornato INTEGER NOT NULL
    );`,
+  // Migrazione 6 (W-APP-010): copia locale di agenda, visite e checklist, per account, con l'ora in cui sono state lette. Il
+  // marcatore dell'operazione di prova non serve più: se una visita è aperta lo dicono la copia e la coda. La coda non si tocca.
+  `CREATE TABLE copia_locale (
+     tenant_id TEXT NOT NULL,
+     account_id TEXT NOT NULL,
+     tipo TEXT NOT NULL,
+     chiave TEXT NOT NULL,
+     dati TEXT NOT NULL,
+     letta INTEGER NOT NULL,
+     PRIMARY KEY (tenant_id, account_id, tipo, chiave)
+   );
+   DROP TABLE operazione_aperta;`,
 ];

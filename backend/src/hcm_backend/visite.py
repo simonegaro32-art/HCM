@@ -184,7 +184,9 @@ class VisDettaglio(VisRiga):
 
 class VisMiaDettaglio(BaseModel):
     """Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `actions`: cio che si puo registrare
-    adesso; `actions_from`: da quando (la partenza prevista del giro)."""
+    adesso; `actions_from`: da quando (la partenza prevista del giro); `actions_until`: fino a quando si puo ancora cominciare,
+    nullo se questo account non registra. `agreement_revision`: l'accordo col paziente che l'app aveva davanti. `revision`:
+    impronta di cio che l'operatore legge; `modified`: e cambiata da quando l'ha vista (REQ-APP-009)."""
 
     id: uuid.UUID
     site_id: uuid.UUID
@@ -204,6 +206,10 @@ class VisMiaDettaglio(BaseModel):
     execution_events: list[esecuzione.VisEventoEsecuzione]
     actions: list[esecuzione.Azione]
     actions_from: datetime
+    actions_until: datetime | None
+    agreement_revision: int
+    revision: str
+    modified: bool
     assignment_execution_state: Stato
     delivery_state: Stato
     address: VisIndirizzo
@@ -314,13 +320,35 @@ _ANNULLAMENTO = text(
     "WHERE tenant_id = :t AND visit_id = :i"
 )
 _EVENTI = text(
-    "SELECT x.id, x.event_type, x.occurred_at, x.operator_id, w.last_name || ' ' || w.first_name, x.reason_code, x.note "
+    "SELECT x.id, x.event_type, x.occurred_at, x.operator_id, w.last_name || ' ' || w.first_name, x.reason_code, x.note, x.received_at "
     "FROM visit_execution_event x JOIN operator w ON w.tenant_id = x.tenant_id AND w.id = x.operator_id "
     "WHERE x.tenant_id = :t AND x.visit_id = :i ORDER BY x.occurred_at, x.created_at"
 )
 _DOTAZIONI = text(
     "SELECT DISTINCT q.label FROM occurrence_equipment_requirement e JOIN equipment_type q ON q.tenant_id = e.tenant_id "
     "AND q.id = e.equipment_type_id WHERE e.tenant_id = :t AND e.occurrence_id = :o ORDER BY q.label"
+)
+# Cio che l'operatore legge di una visita: orario, durata, prestazione, luogo, dotazioni, squadra e mezzo. L'ultima colonna e
+# l'impronta che quell'operatore conosce gia (nulla: visita mai ricevuta). Chi registra sul posto non la cambia.
+_IMPRONTE = text(
+    "SELECT v.id, g.revision_no, encode(sha256(convert_to(jsonb_build_array(extract(epoch FROM g.agreed_start), "
+    "extract(epoch FROM GREATEST(g.agreed_start, (SELECT max(st.planned_start) FROM route_stop st WHERE st.tenant_id = v.tenant_id "
+    "AND st.visit_schedule_revision_id = v.current_schedule_revision_id), (SELECT e.expected_start FROM visit_eta e "
+    "WHERE e.tenant_id = v.tenant_id AND e.visit_id = v.id AND e.schedule_revision_id = v.current_schedule_revision_id))), "
+    "g.duration_s, q.priority, (SELECT c.name FROM request_line l JOIN service_catalog c ON c.tenant_id = l.tenant_id AND c.id = l.service_id "
+    "WHERE l.tenant_id = o.tenant_id AND l.id = o.request_line_id), "
+    "jsonb_build_array(n.street, n.civic, n.city, n.postal_code, n.floor, n.lift, n.parking, n.intercom, n.access_notes, n.contact_name, n.contact_phone), "
+    "(SELECT jsonb_agg(DISTINCT t.equipment_type_id) FROM occurrence_equipment_requirement t WHERE t.tenant_id = v.tenant_id AND t.occurrence_id = v.occurrence_id), "
+    "(SELECT jsonb_agg(DISTINCT jsonb_build_array(a.operator_id, b.vehicle_id)) FROM visit_role_assignment a "
+    "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
+    "WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id))::text, 'UTF8')), 'hex'), "
+    "k.content_hash FROM visit v "
+    "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
+    "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
+    "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id AND g.id = v.current_agreement_id "
+    "JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
+    "LEFT JOIN visit_known_content k ON k.tenant_id = v.tenant_id AND k.visit_id = v.id AND k.operator_id = :op "
+    "WHERE v.tenant_id = :t AND v.id = ANY(:ids)"
 )
 _SEDE = text("SELECT name, timezone FROM site WHERE tenant_id = :t AND id = :s")
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
@@ -352,7 +380,7 @@ async def _eventi(
     return [
         esecuzione.VisEventoEsecuzione(
             id=x[0], event_type=x[1], occurred_at=x[2], operator_id=x[3], operator_name=x[4],
-            reason_code=x[5], note=x[6],
+            reason_code=x[5], note=x[6], received_at=x[7],
         )
         for x in await conn.execute(_EVENTI, {"t": t, "i": visita})
     ]  # fmt: skip
@@ -554,6 +582,7 @@ class ServizioVisite:
         nome, fuso = (await conn.execute(_SEDE, {"t": t, "s": sede_v})).one()
         dotazioni = (await conn.execute(_DOTAZIONI, {"t": t, "o": r[1]})).scalars().all()
         stato = _stato_esecuzione(r)
+        visto = (await conn.execute(_IMPRONTE, {"t": t, "op": op, "ids": [visita]})).one()
         registra = r[4] == "confermata" and permessi.consentito(attore, esecuzione.CH_ESECUZIONE, sede_v)
         return VisMiaDettaglio(
             id=r[0],
@@ -574,6 +603,10 @@ class ServizioVisite:
             execution_events=await _eventi(conn, t, visita),
             actions=esecuzione.azioni_ammesse(stato, ora, ass[0][4], ass[0][5]) if registra else [],
             actions_from=ass[0][4],
+            actions_until=ass[0][5] + esecuzione.SCADENZA_APERTURA if registra else None,
+            agreement_revision=visto[1],
+            revision=visto[2],
+            modified=visto[3] is not None and visto[3] != visto[2],
             assignment_execution_state=NON_APPLICABILE,
             delivery_state=NON_APPLICABILE,
             address=indirizzo,

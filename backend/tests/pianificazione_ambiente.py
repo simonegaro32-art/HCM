@@ -20,6 +20,8 @@ from typing import Any
 import psycopg
 
 TABELLE_IN_ORDINE = (
+    "sync_conflict",  # 0060: citano la visita
+    "visit_known_content",
     "visit_execution",  # 0059: cita la visita e il suo ultimo evento
     "visit_execution_event",
     "personal_draft",  # 0052: cita visite, sedi e account

@@ -11,7 +11,6 @@ import type { Biometria } from "../src/auth/biometria-pura";
 import type { ArchivioRefresh } from "../src/auth/sessione-pura";
 import { MIGRAZIONI } from "../src/db/schema";
 import { ArchivioMemoria, AzioneNegata, Coda, type Porta, type Trasporto, type Voce } from "../src/sync/coda";
-import { ArchivioOperazioneMemoria } from "../src/sync/operazione-aperta";
 
 const BASE = "https://api.prova";
 const T0 = Date.parse("2026-12-07T10:00:00Z");
@@ -85,7 +84,6 @@ interface Persistenti {
   refresh: Mem;
   ident: Mem;
   archivio: ArchivioMemoria;
-  operazioni: ArchivioOperazioneMemoria;
   titoli: TitoliMem;
   inst: Inst;
   flag: FlagMem;
@@ -144,12 +142,11 @@ function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }) {
     refresh: new Mem(),
     ident: new Mem(),
     archivio: new ArchivioMemoria(),
-    operazioni: new ArchivioOperazioneMemoria(),
     titoli: new TitoliMem(),
     inst: new Inst(),
     flag: new FlagMem(),
   };
-  const { refresh, ident, archivio, operazioni } = p;
+  const { refresh, ident, archivio } = p;
   let n = 0;
   let id = 0;
   const g: GestoreAccesso = new GestoreAccesso({
@@ -170,10 +167,7 @@ function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }) {
   const porta: Porta = {
     vista: () => g.vistaPorta(),
     istanti: () => g.istantiCorrenti(),
-    oraServerStimata: () => g.oraServerStimata(),
-    grantId: () => g.grantCorrente(),
     handshakeRiuscito: () => g.handshakeRiuscito,
-    operazioni,
   };
   const coda = (ambito: Identita = IDENT) => new Coda({ archivio, porta, ambito, nuovoId: () => `v${++id}` });
   const trasporto: Trasporto = {
@@ -186,7 +180,7 @@ function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }) {
     refresh.valore = "R0";
     ident.valore = JSON.stringify(IDENT);
   }
-  return { g, s, p, archivio, coda, trasporto, operazioni };
+  return { g, s, p, archivio, coda, trasporto };
 }
 
 async function avviatoOk() {
@@ -246,7 +240,7 @@ describe("revoca alla riconnessione: voci da_verificare", () => {
     it(`${nome}: tutto chiuso, voci da_verificare conservate e mai inviate`, async () => {
       const x = await avviatoOk();
       const c = x.coda();
-      await c.apriOperazione();
+      await c.accoda("visit.arrival_confirmed", { target_id: "vis-1" }, { id: "vis-1", aperta: false });
       await c.accoda("prova", { n: 1 });
       await c.accoda("prova", { n: 2 });
       const prima = (await x.archivio.elenca()).map((v) => ({ id: v.id, dati: v.dati }));
@@ -269,11 +263,9 @@ describe("revoca alla riconnessione: voci da_verificare", () => {
       expect(esito.inviate).toBe(0);
       expect(x.s.log).not.toContain("invia");
       await expect(c.accoda("prova", {})).rejects.toBeInstanceOf(AzioneNegata);
-      await expect(c.chiudiOperazione()).rejects.toBeInstanceOf(AzioneNegata);
+      await expect(c.accoda("visit.completed", { target_id: "vis-1" }, { id: "vis-1", aperta: true })).rejects.toBeInstanceOf(AzioneNegata);
       expect(await c.pendenti()).toHaveLength(0);
       expect(await c.nonInviate()).toBe(3);
-      // Il marcatore dell'operazione aperta resta.
-      expect(await x.operazioni.leggi(IDENT)).not.toBeNull();
     });
   }
 
@@ -350,7 +342,7 @@ describe("dopo la revoca un titolo nuovo non rimette in invio le da_verificare",
   it("grant nuovo dopo un nuovo accesso: titolo valido, ma le da_verificare restano tali e non partono", async () => {
     const x = await avviatoOk();
     const c = x.coda();
-    await c.apriOperazione();
+    await c.accoda("visit.arrival_confirmed", { target_id: "vis-1" }, { id: "vis-1", aperta: false });
     await c.accoda("prova", {});
     x.s.modo = "device_revoked";
     await x.g.handshake();
@@ -373,9 +365,9 @@ describe("dopo la revoca un titolo nuovo non rimette in invio le da_verificare",
     expect((await c2.sincronizza(x.trasporto)).inviate).toBe(0);
     expect(x.s.log).not.toContain("invia");
     expect(statiVoci(await x.archivio.elenca())).toEqual(["da_verificare", "da_verificare"]);
-    // L'operazione la cui apertura è da verificare non si chiude dal telefono.
-    await expect(c2.chiudiOperazione()).rejects.toMatchObject({ motivo: "revocato" });
-    expect(await c2.operazioneDaVerificare()).toBe(true);
+    // La visita il cui arrivo è da verificare non si continua dal telefono, nemmeno col titolo nuovo; le altre sì.
+    await expect(c2.accoda("visit.completed", { target_id: "vis-1" }, { id: "vis-1", aperta: true })).rejects.toMatchObject({ motivo: "revocato" });
+    expect((await x.archivio.elenca()).length).toBe(2);
     // Un evento nuovo, col titolo nuovo, è una voce nuova e ordinaria.
     await c2.accoda("prova", { nuovo: true });
     expect((await c2.sincronizza(x.trasporto)).confermate).toBe(1);
@@ -693,7 +685,7 @@ describe("marcatura in sospeso", () => {
 describe("testo in Home e migrazione locale 4", () => {
   it("il testo della revoca è quello concordato", () => {
     expect(MSG_REVOCATO).toBe(
-      "Accesso revocato: le operazioni non inviate restano sul telefono e saranno verificate dall'amministrativo.",
+      "Accesso revocato: le registrazioni non inviate restano sul telefono e saranno verificate dall'amministrativo.",
     );
   });
 
@@ -706,7 +698,7 @@ describe("testo in Home e migrazione locale 4", () => {
         ('b','prova','{}',2,2,2,'conflitto','x','t-1','a-1'),
         ('c','prova','{}',3,0,3,'in_attesa',NULL,NULL,NULL)`,
     );
-    expect(MIGRAZIONI).toHaveLength(5);
+    expect(MIGRAZIONI).toHaveLength(6);
     db.exec(MIGRAZIONI[3]!);
     const righe = db.prepare("SELECT id, stato, motivo, tenant_id, account_id, tentativi FROM coda_sync ORDER BY creata").all();
     expect(righe).toEqual([

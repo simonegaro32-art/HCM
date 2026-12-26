@@ -167,6 +167,22 @@
         "title": "AgeAgenda",
         "type": "object"
       },
+      "AgeAperto": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "description": "`revision` del dettaglio mostrato",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "AgeAperto",
+        "type": "object"
+      },
       "AgeEsito": {
         "description": "`repeated`: l'invio era gia arrivato, niente di nuovo. `visit`: la visita com'e adesso.",
         "properties": {
@@ -323,6 +339,10 @@
             "title": "Id",
             "type": "string"
           },
+          "modified": {
+            "title": "Modified",
+            "type": "boolean"
+          },
           "operators": {
             "items": {
               "$ref": "#/components/schemas/VisOperatore"
@@ -347,6 +367,10 @@
               "urgente"
             ],
             "title": "Priority",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
             "type": "string"
           },
           "service_date": {
@@ -405,6 +429,8 @@
           "vehicle",
           "execution_state",
           "execution",
+          "revision",
+          "modified",
           "version"
         ],
         "title": "AgeVisita",
@@ -3327,6 +3353,10 @@
             ],
             "title": "Operators"
           },
+          "phone_records_to_check": {
+            "title": "Phone Records To Check",
+            "type": "integer"
+          },
           "to_schedule": {
             "anyOf": [
               {
@@ -3360,6 +3390,7 @@
           "as_of",
           "alerts_total",
           "alerts",
+          "phone_records_to_check",
           "visits",
           "to_schedule",
           "operators",
@@ -14378,6 +14409,401 @@
         "title": "Sforamento",
         "type": "object"
       },
+      "SincComando": {
+        "additionalProperties": false,
+        "description": "Un comando dell'app. Il tipo e il contenuto si controllano uno per uno: un tipo che questo server non conosce e\n`rejected`, non un rifiuto di tutto l'invio.",
+        "properties": {
+          "agreement_revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Accordo col paziente che l'operatore vedeva",
+            "title": "Agreement Revision"
+          },
+          "client_event_id": {
+            "description": "Id generato dall'app: rende l'invio idempotente",
+            "format": "uuid",
+            "title": "Client Event Id",
+            "type": "string"
+          },
+          "observed_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Versione della visita che l'operatore vedeva",
+            "title": "Observed Version"
+          },
+          "occurred_at": {
+            "description": "Quando e avvenuto: ora del server stimata dal telefono",
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxProperties": 4,
+            "title": "Payload",
+            "type": "object"
+          },
+          "schema_version": {
+            "minimum": 1.0,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "target_id": {
+            "description": "La visita o la checklist",
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "type": {
+            "description": "`visit.…` o `checklist.item_checked`",
+            "maxLength": 60,
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_event_id",
+          "schema_version",
+          "type",
+          "target_id",
+          "occurred_at"
+        ],
+        "title": "SincComando",
+        "type": "object"
+      },
+      "SincConflitti": {
+        "description": "Al piu 100 righe, dalla piu recente; `open_count`: quante restano da controllare nella sede.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SincConflitto"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "open_count": {
+            "title": "Open Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "open_count",
+          "as_of"
+        ],
+        "title": "SincConflitti",
+        "type": "object"
+      },
+      "SincConflitto": {
+        "description": "Registrazione dal telefono da controllare. `execution_state`: com'e la visita adesso.",
+        "properties": {
+          "action": {
+            "enum": [
+              "arrivo",
+              "inizio",
+              "fine",
+              "interruzione",
+              "non_eseguita"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "agreed_start": {
+            "format": "date-time",
+            "title": "Agreed Start",
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "visita_cambiata",
+              "azione_non_ammessa",
+              "giro_non_partito",
+              "registrazione_scaduta",
+              "altra_visita_aperta",
+              "non_assegnata",
+              "ora_non_valida",
+              "titolo_non_valido"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "execution_state": {
+            "enum": [
+              "non_applicabile",
+              "da_eseguire",
+              "arrivata",
+              "in_corso",
+              "completata",
+              "interrotta",
+              "non_eseguita"
+            ],
+            "title": "Execution State",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "operator_name": {
+            "title": "Operator Name",
+            "type": "string"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "paziente_assente",
+                  "contatto_non_riuscito",
+                  "paziente_rifiuta",
+                  "accesso_impossibile",
+                  "attrezzatura_mancante",
+                  "paziente",
+                  "attrezzatura",
+                  "operatore",
+                  "ambiente",
+                  "altro"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "enum": [
+                  "valida",
+                  "non_valida"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "aperto",
+              "controllato"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "visit_id",
+          "agreed_start",
+          "service_name",
+          "operator_id",
+          "operator_name",
+          "action",
+          "reason_code",
+          "note",
+          "occurred_at",
+          "received_at",
+          "code",
+          "execution_state",
+          "state",
+          "resolution",
+          "resolved_at"
+        ],
+        "title": "SincConflitto",
+        "type": "object"
+      },
+      "SincControllo": {
+        "additionalProperties": false,
+        "properties": {
+          "resolution": {
+            "enum": [
+              "valida",
+              "non_valida"
+            ],
+            "title": "Resolution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolution"
+        ],
+        "title": "SincControllo",
+        "type": "object"
+      },
+      "SincEsito": {
+        "properties": {
+          "client_event_id": {
+            "format": "uuid",
+            "title": "Client Event Id",
+            "type": "string"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "conflict_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Id"
+          },
+          "outcome": {
+            "enum": [
+              "applied",
+              "duplicate",
+              "conflict",
+              "rejected",
+              "retryable",
+              "dependency_pending"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_event_id",
+          "outcome",
+          "code",
+          "conflict_id",
+          "received_at"
+        ],
+        "title": "SincEsito",
+        "type": "object"
+      },
+      "SincInvio": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/SincComando"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Commands",
+            "type": "array"
+          }
+        },
+        "required": [
+          "commands"
+        ],
+        "title": "SincInvio",
+        "type": "object"
+      },
+      "SincRisposta": {
+        "description": "Un esito per comando, nello stesso ordine.",
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SincEsito"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "SincRisposta",
+        "type": "object"
+      },
       "SostituisciDeleghe": {
         "additionalProperties": false,
         "properties": {
@@ -15740,6 +16166,7 @@
         "type": "object"
       },
       "VisEventoEsecuzione": {
+        "description": "`received_at` dopo `occurred_at`: registrata senza rete e arrivata quando il telefono si e ricollegato.",
         "properties": {
           "event_type": {
             "enum": [
@@ -15804,12 +16231,18 @@
               }
             ],
             "title": "Reason Code"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "event_type",
           "occurred_at",
+          "received_at",
           "operator_id",
           "operator_name",
           "reason_code",
@@ -15957,7 +16390,7 @@
         "type": "object"
       },
       "VisMiaDettaglio": {
-        "description": "Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `actions`: cio che si puo registrare\nadesso; `actions_from`: da quando (la partenza prevista del giro).",
+        "description": "Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `actions`: cio che si puo registrare\nadesso; `actions_from`: da quando (la partenza prevista del giro); `actions_until`: fino a quando si puo ancora cominciare,\nnullo se questo account non registra. `agreement_revision`: l'accordo col paziente che l'app aveva davanti. `revision`:\nimpronta di cio che l'operatore legge; `modified`: e cambiata da quando l'ha vista (REQ-APP-009).",
         "properties": {
           "actions": {
             "items": {
@@ -15978,6 +16411,18 @@
             "title": "Actions From",
             "type": "string"
           },
+          "actions_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actions Until"
+          },
           "address": {
             "$ref": "#/components/schemas/VisIndirizzo"
           },
@@ -15985,6 +16430,10 @@
             "format": "date-time",
             "title": "Agreed Start",
             "type": "string"
+          },
+          "agreement_revision": {
+            "title": "Agreement Revision",
+            "type": "integer"
           },
           "assignment_execution_state": {
             "const": "non_applicabile",
@@ -16065,6 +16514,10 @@
             "title": "Id",
             "type": "string"
           },
+          "modified": {
+            "title": "Modified",
+            "type": "boolean"
+          },
           "operators": {
             "items": {
               "$ref": "#/components/schemas/VisOperatore"
@@ -16089,6 +16542,10 @@
               "urgente"
             ],
             "title": "Priority",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
             "type": "string"
           },
           "service_date": {
@@ -16159,6 +16616,10 @@
           "execution_events",
           "actions",
           "actions_from",
+          "actions_until",
+          "agreement_revision",
+          "revision",
+          "modified",
           "assignment_execution_state",
           "delivery_state",
           "address",
@@ -19212,6 +19673,106 @@
         ]
       }
     },
+    "/api/v1/me/sync/commands": {
+      "post": {
+        "description": "Registrazioni fatte sul telefono, con o senza rete, nell'ordine in cui sono avvenute: un esito per\nognuna. Idempotente per `client_event_id`. Cio che non si puo applicare resta conservato per l'ufficio\n(`conflict`): la visita non cambia da sola.",
+        "operationId": "me_sync_comandi",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SincInvio"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SincRisposta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Serve prima l'handshake da questo telefono"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Sync Comandi",
+        "tags": [
+          "offline"
+        ]
+      }
+    },
     "/api/v1/me/sync/handshake": {
       "post": {
         "description": "Handshake di sincronizzazione (O, Android): stato del titolo offline presentato e nuovi titoli,\nuno per sede nell'ambito, solo se sessione, account, azienda e dispositivo sono validi. Un titolo\nscaduto o revocato non si riattiva mai: ne nasce uno nuovo. L'azienda e quella della sessione.",
@@ -19861,6 +20422,119 @@
           }
         },
         "summary": "Me Visita Dettaglio",
+        "tags": [
+          "visite"
+        ]
+      }
+    },
+    "/api/v1/me/visits/{visit_id}/detail-opened": {
+      "post": {
+        "description": "L'operatore ha aperto il dettaglio mostrato (`revision`): la visita non e piu «modificata» per lui.\nCambiata ancora nel frattempo: 409 `visita_cambiata`, il segno resta.",
+        "operationId": "me_visita_aperta",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "visit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Visit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgeAperto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Visita non disponibile (anche se altrui)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "La visita e cambiata ancora"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Visita Aperta",
         "tags": [
           "visite"
         ]
@@ -41795,6 +42469,280 @@
         "summary": "Turni Modifica",
         "tags": [
           "turni"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts": {
+      "get": {
+        "description": "Registrazioni arrivate dai telefoni che il server non ha applicato: la visita non e cambiata,\nl'ufficio le controlla (PER-028). Al piu 100, dalla piu recente.",
+        "operationId": "sync_conflitti_elenco",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "aperto",
+              "enum": [
+                "aperto",
+                "controllato"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SincConflitti"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Sync Conflitti Elenco",
+        "tags": [
+          "visite"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts/{conflict_id}/review": {
+      "post": {
+        "description": "Segna controllata una registrazione, valida o non valida, una volta sola (PER-027). Non cambia la\nvisita. Gia controllata: 409 `registrazione_gia_controllata`.",
+        "operationId": "sync_conflitto_controlla",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conflict_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conflict Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SincControllo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SincConflitto"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Sync Conflitto Controlla",
+        "tags": [
+          "visite"
         ]
       }
     },

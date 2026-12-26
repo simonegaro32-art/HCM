@@ -89,6 +89,7 @@ from hcm_backend import (
     sessioni_altrui,
     sforamenti,
     sicurezza,
+    sincronizzazione,
     storico,
     titolo_offline,
     totp,
@@ -430,6 +431,11 @@ def create_app(
     )
     servizio_checklist = (
         checklist.ServizioChecklist(engine, registro, orologio) if engine is not None else None
+    )
+    servizio_sincronizzazione = (
+        sincronizzazione.ServizioSincronizzazione(servizio_agenda, servizio_checklist)
+        if servizio_agenda is not None and servizio_checklist is not None
+        else None
     )
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
@@ -2656,6 +2662,11 @@ def create_app(
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
         return servizio_agenda
 
+    def sincronizzazione_o_503() -> sincronizzazione.ServizioSincronizzazione:
+        if servizio_sincronizzazione is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_sincronizzazione
+
     def visite_o_503() -> visite.ServizioVisite:
         if servizio_visite is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
@@ -3043,6 +3054,36 @@ def create_app(
         )
         con_etag_numero(response, c.version)
         return c
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts",
+        response_model=sincronizzazione.SincConflitti,
+        tags=["visite"],
+        operation_id="sync_conflitti_elenco",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def sync_conflitti_elenco(
+        state: Literal["aperto", "controllato"] = "aperto", sede: sedi.SedeAttiva = guardia_sede
+    ) -> sincronizzazione.SincConflitti:
+        """Registrazioni arrivate dai telefoni che il server non ha applicato: la visita non e cambiata,
+        l'ufficio le controlla (PER-028). Al piu 100, dalla piu recente."""
+        return await sincronizzazione_o_503().elenco(sede, state)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts/{conflict_id}/review",
+        response_model=sincronizzazione.SincConflitto,
+        tags=["visite"],
+        operation_id="sync_conflitto_controlla",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def sync_conflitto_controlla(
+        conflict_id: uuid.UUID,
+        dati: sincronizzazione.SincControllo,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> sincronizzazione.SincConflitto:
+        """Segna controllata una registrazione, valida o non valida, una volta sola (PER-027). Non cambia la
+        visita. Gia controllata: 409 `registrazione_gia_controllata`."""
+        return await sincronizzazione_o_503().controlla(sede, conflict_id, dati)
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",
@@ -5507,6 +5548,49 @@ def create_app(
         quella del server. Idempotente per `client_event_id`. 409: `visita_cambiata`, `azione_non_ammessa`,
         `giro_non_partito`, `registrazione_scaduta`, `altra_visita_aperta`, `evento_duplicato`."""
         return await agenda_o_503().registra(sessione, visit_id, dati)
+
+    @app.post(
+        "/api/v1/me/visits/{visit_id}/detail-opened",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["visite"],
+        operation_id="me_visita_aperta",
+        responses={
+            401: ERRORI_ME[401],
+            403: {"model": errori.Problema, "description": "Solo il ruolo Operatore"},
+            404: {"model": errori.Problema, "description": "Visita non disponibile (anche se altrui)"},
+            409: {"model": errori.Problema, "description": "La visita e cambiata ancora"},
+            422: ERRORI_ME[422],
+            503: ERRORI_ME[503],
+        },
+    )
+    async def me_visita_aperta(
+        visit_id: uuid.UUID, dati: agenda.AgeAperto, sessione: realtime.Sessione = identita_me
+    ) -> Response:
+        """L'operatore ha aperto il dettaglio mostrato (`revision`): la visita non e piu «modificata» per lui.
+        Cambiata ancora nel frattempo: 409 `visita_cambiata`, il segno resta."""
+        await agenda_o_503().aperta(sessione, visit_id, dati)
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    @app.post(
+        "/api/v1/me/sync/commands",
+        response_model=sincronizzazione.SincRisposta,
+        tags=["offline"],
+        operation_id="me_sync_comandi",
+        responses={
+            401: ERRORI_ME[401],
+            403: {"model": errori.Problema, "description": "Solo il ruolo Operatore"},
+            409: {"model": errori.Problema, "description": "Serve prima l'handshake da questo telefono"},
+            422: ERRORI_ME[422],
+            503: ERRORI_ME[503],
+        },
+    )
+    async def me_sync_comandi(
+        dati: sincronizzazione.SincInvio, sessione: realtime.Sessione = identita_me
+    ) -> sincronizzazione.SincRisposta:
+        """Registrazioni fatte sul telefono, con o senza rete, nell'ordine in cui sono avvenute: un esito per
+        ognuna. Idempotente per `client_event_id`. Cio che non si puo applicare resta conservato per l'ufficio
+        (`conflict`): la visita non cambia da sola."""
+        return await sincronizzazione_o_503().invia(sessione, dati)
 
     @app.post(
         "/api/v1/me/checklists/{checklist_id}/events",

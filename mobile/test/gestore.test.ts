@@ -337,7 +337,7 @@ describe("logout", () => {
     await x.g.avvia();
     const e = await x.g.esci();
     expect(e).toMatchObject({ ok: false });
-    expect(!e.ok && e.messaggio).toContain("2 operazioni");
+    expect(!e.ok && e.messaggio).toContain("2 registrazioni");
     expect(x.g.corrente.fase).toBe("attiva");
     expect(x.refresh.valore).not.toBeNull();
     expect(x.srv.s.chiamate.some((c) => c.url.endsWith("/logout"))).toBe(false);

@@ -8,6 +8,7 @@ import type { Rotte } from "../rotte";
 import { bersaglioMinimo, colori, spazio, testoBase } from "../tema";
 import { Agenda } from "./Agenda";
 import { Checklist } from "./Checklist";
+import { BarraLavoro } from "./Lavoro";
 import { Profilo } from "./Profilo";
 
 const SEZIONI = ["Agenda", "Checklist", "Profilo"] as const;
@@ -24,6 +25,7 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
   const bordi = useSafeAreaInsets();
   return (
     <View style={stili.pagina}>
+      <BarraLavoro apri={() => navigation.navigate("Coda")} />
       <View style={[stili.contenuto, sezione !== "Agenda" && stili.nascosta]}>
         <Agenda attiva={davanti && sezione === "Agenda"} apri={(id) => navigation.navigate("Visita", { id })} />
       </View>

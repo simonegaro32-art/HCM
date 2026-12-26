@@ -598,8 +598,8 @@ export class GestoreAccesso {
         ok: false,
         messaggio:
           pendenti === 1
-            ? "C'è 1 operazione non ancora inviata. Collega il telefono alla rete e sincronizza prima di uscire."
-            : `Ci sono ${pendenti} operazioni non ancora inviate. Collega il telefono alla rete e sincronizza prima di uscire.`,
+            ? "C'è 1 registrazione non ancora inviata. Collega il telefono alla rete: parte da sola, poi puoi uscire."
+            : `Ci sono ${pendenti} registrazioni non ancora inviate. Collega il telefono alla rete: partono da sole, poi puoi uscire.`,
       };
     }
     await this.sessione.esci();

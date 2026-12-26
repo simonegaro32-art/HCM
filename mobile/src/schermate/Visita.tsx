@@ -1,111 +1,100 @@
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useIsFocused } from "@react-navigation/native";
-import { randomUUID } from "expo-crypto";
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  chiaveInvio, chiusa, dividiAzioni, FATTO, giaRegistrata, leggiVisita, linkNavigazione, linkTelefono, mancanza, MOTIVI, NOTA_MASSIMA, orario, previsto, registra,
-  testoEsito, testoEvento, testoMotivo, testoStato, TITOLO_AZIONE, type Azione, type Motivo, type Visita as Dati,
+  aperta, azioniAmmesse, chiusa, dividiAzioni, linkNavigazione, linkTelefono, mancanza, MOTIVI, NOTA_MASSIMA, orario, previsto, testoEvento, testoFatto, testoMotivo, testoRespinta,
+  testoStato, TITOLO_AZIONE, type Azione, type Motivo,
 } from "../agenda/agenda-pura";
 import { giornoLungo, ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
-import { URL_API } from "../config";
+import { testoNegato } from "../auth/porta-offline-pura";
+import { esitoVoce, NonPossibile, proietta, testoNonPossibile } from "../lavoro/lavoro-pura";
+import { useLavoro } from "../lavoro/uso";
 import type { Rotte } from "../rotte";
-import { useAzioniSessione } from "../stato";
+import { AzioneNegata } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
+import { BarraLavoro, Respinta, Segno } from "./Lavoro";
+
+/** Quanto si aspetta la risposta della sede prima di dire che la registrazione è solo sul telefono. */
+const ATTESA_RISPOSTA_MS = 4_000;
 
 /**
  * Scheda della visita assegnata (W-APP-002) con la registrazione di arrivo, inizio e fine, oppure del perché non si è fatta
  * (W-OPS-005, W-OPS-006, W-HUB-023). L'azione principale sta sempre in basso, da sola. Ogni azione si conferma, perché vale per
- * tutta la squadra e non si può annullare dal telefono. Le azioni possibili le dice il server.
+ * tutta la squadra e non si può annullare dal telefono. Funziona anche senza rete: si salva sul telefono e parte da sola
+ * (W-OPS-007). Una visita modificata dalla sede lo dice finché non la si apre (W-APP-009).
  */
-export function Visita({ route }: NativeStackScreenProps<Rotte, "Visita">) {
+export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Visita">) {
   const { id } = route.params;
-  const { gestore } = useAzioniSessione();
+  const { lavoro, s } = useLavoro();
   const davanti = useIsFocused();
   const bordi = useSafeAreaInsets();
-  const adesso = useAdesso();
-  const [visita, setVisita] = useState<Dati | null>(null);
-  const [alle, setAlle] = useState(0);
+  useAdesso();
+  const adesso = lavoro.adesso();
   const [problema, setProblema] = useState<"rete" | "errore" | "tolta" | null>(null);
-  const [messaggio, setMessaggio] = useState<{ testo: string; errore: boolean } | null>(null);
+  const [avviso, setAvviso] = useState<string | null>(null);
+  const [fatta, setFatta] = useState<{ voce: string; azione: Azione; attesa: boolean } | null>(null);
+  const [modificata, setModificata] = useState(false);
   const [azione, setAzione] = useState<Azione | null>(null);
   const [motivo, setMotivo] = useState<Motivo | undefined>(undefined);
   const [nota, setNota] = useState("");
   const [invio, setInvio] = useState(false);
   const inCorso = useRef(false);
-  const tentativi = useRef(new Map<string, string>()); // stesso contenuto -> stesso id, anche dopo un errore di rete
-  const sospesa = useRef<{ visita: Dati; azione: Azione } | null>(null); // inviata senza sapere com'è finita
-  const turno = useRef(0); // una lettura partita prima di una registrazione non deve riportare indietro lo stato
-  const fetch = useCallback((u: string, i?: RequestInit) => gestore.sessione.fetch(u, i), [gestore]);
 
-  const mostra = useCallback((v: Dati) => {
-    setVisita(v);
-    setAlle(Date.now());
-    setProblema(null);
-  }, []);
   const carica = useCallback(async () => {
-    const mio = ++turno.current;
-    const e = await leggiVisita(fetch, URL_API, id);
-    if (mio !== turno.current) return;
-    if (e.tipo === "ok") {
-      const s = sospesa.current;
-      if (s !== null && giaRegistrata(s.visita, e.dati, s.azione)) {
-        // la risposta si era persa, ma la registrazione era arrivata
-        sospesa.current = null;
-        setAzione(null);
-        setMessaggio({ testo: FATTO[s.azione], errore: false });
-      }
-      mostra(e.dati);
-    }
-    else if (e.tipo === "rete") setProblema("rete");
-    else if (e.stato === 403 || e.stato === 404) {
-      setVisita(null); // non è più sua: i dati del paziente si tolgono dallo schermo
-      setAzione(null);
-      setProblema("tolta");
-    } else setProblema("errore");
-  }, [fetch, id, mostra]);
-  useRilettura(davanti && !invio, carica);
+    const e = await lavoro.leggi(id);
+    setProblema(e === "ok" ? null : e);
+    if (e === "tolta") setAzione(null);
+  }, [lavoro, id]);
+  useRilettura(davanti, carica);
+
+  const letta = s.visite.get(id);
+  const visibilita = lavoro.visibilita();
+  const intera = letta === undefined || visibilita === "nulla" ? null : proietta(s, letta);
+  const visita = intera !== null && (visibilita === "tutto" || aperta(intera.execution_state)) ? intera : null;
+
+  // la si sta guardando: il segno «Modificata» si toglie dall'agenda, ma qui resta scritto finché non si esce
+  const daSegnare = davanti && visita?.modified === true ? visita.revision : null;
+  useEffect(() => {
+    if (daSegnare === null) return;
+    setModificata(true);
+    void lavoro.vista(id, daSegnare);
+  }, [lavoro, id, daSegnare]);
 
   function apriAzione(a: Azione | null) {
     setAzione(a);
     setMotivo(undefined);
     setNota("");
-    setMessaggio(null);
+    setAvviso(null);
+    setFatta(null);
   }
 
-  async function conferma(v: Dati, a: Azione) {
+  async function conferma(a: Azione) {
     const r = { azione: a, ...(motivo ? { motivo } : {}), nota };
     const manca = mancanza(r);
     if (manca !== null) {
-      setMessaggio({ testo: manca, errore: true });
+      setAvviso(manca);
       return;
     }
     if (inCorso.current) return;
     inCorso.current = true;
     setInvio(true);
-    setMessaggio(null);
-    turno.current += 1;
-    const chiave = chiaveInvio(v, r);
-    const evento = tentativi.current.get(chiave) ?? randomUUID();
-    tentativi.current.set(chiave, evento);
-    sospesa.current = null;
-    const e = await registra(fetch, URL_API, v, r, evento);
-    if (e.tipo === "ok") {
+    setAvviso(null);
+    try {
+      const voce = await lavoro.registra(id, r);
       apriAzione(null);
-      mostra(e.visita);
-      setMessaggio({ testo: FATTO[a], errore: false });
-    } else {
-      if (e.tipo === "rete") sospesa.current = { visita: v, azione: a };
-      if (e.tipo === "rifiutata") {
-        tentativi.current.delete(chiave);
+      setFatta({ voce, azione: a, attesa: false });
+      // dopo qualche secondo senza risposta si dice che è salvata sul telefono; quando parte il testo cambia da solo
+      void Promise.race([lavoro.invia(), new Promise((ok) => setTimeout(ok, ATTESA_RISPOSTA_MS))]).then(() => setFatta((f) => (f?.voce === voce ? { ...f, attesa: true } : f)));
+    } catch (e) {
+      if (e instanceof NonPossibile) {
         apriAzione(null);
-        await carica();
-      }
-      setMessaggio({ testo: testoEsito(e), errore: true });
+        setAvviso(testoNonPossibile(e));
+      } else setAvviso(e instanceof AzioneNegata ? testoNegato(e.motivo) : "Non riesco a salvare la registrazione sul telefono. Riprova.");
     }
     inCorso.current = false;
     setInvio(false);
@@ -114,29 +103,33 @@ export function Visita({ route }: NativeStackScreenProps<Rotte, "Visita">) {
   if (visita === null) {
     return (
       <View style={stili.pagina}>
-        {problema === null ? (
+        {problema === "tolta" ? (
+          <Text style={stili.avviso}>Questa visita non è più tra le tue: torna all'agenda.</Text>
+        ) : letta !== undefined ? (
+          <Text style={stili.avviso}>Il lavoro senza rete non è più valido: collegati a internet per rivedere la visita.</Text>
+        ) : problema === null ? (
           <Text style={stili.testo}>Caricamento della visita…</Text>
         ) : (
-          <>
-            <Text style={stili.avviso}>
-              {problema === "tolta" ? "Questa visita non è più tra le tue: torna all'agenda." : problema === "rete" ? "Senza rete la visita non si carica: riprova quando c'è connessione." : "Visita non disponibile. Riprova più tardi."}
-            </Text>
-            {problema !== "tolta" && <Pulsante titolo="Riprovare" onPress={() => void carica()} />}
-          </>
+          <Text style={stili.avviso}>{problema === "rete" ? "Senza rete questa visita non si carica: riprova quando c'è connessione." : "Visita non disponibile. Riprova più tardi."}</Text>
         )}
+        {problema !== null && problema !== "tolta" && <Pulsante titolo="Riprovare" onPress={() => void lavoro.giro().then(carica)} />}
       </View>
     );
   }
 
   const v = visita;
-  const esito = messaggio !== null && (
-    <Text style={messaggio.errore ? stili.errore : stili.fatto} accessibilityLiveRegion="polite">
-      {messaggio.testo}
+  const azioni = azioniAmmesse(v, adesso);
+  const come = fatta === null ? null : esitoVoce(s, fatta.voce);
+  const errore = avviso ?? (come?.tipo === "respinta" ? `La sede non ha accettato la registrazione. ${testoRespinta(come.codice)}` : null);
+  const fatto = fatta === null || come === null || come.tipo === "respinta" ? null : testoFatto(fatta.azione, come.tipo === "inviata" || !fatta.attesa);
+  const esito = (errore ?? fatto) !== null && (
+    <Text style={errore !== null ? stili.errore : stili.fatto} accessibilityLiveRegion="polite">
+      {errore ?? fatto}
     </Text>
   );
   const chi = v.patient_name ?? "Paziente non visibile";
 
-  if (azione !== null && v.actions.includes(azione)) {
+  if (azione !== null && azioni.includes(azione)) {
     const conMotivo = azione === "non_eseguita" || azione === "interruzione";
     return (
       <ScrollView contentContainerStyle={stili.pagina} keyboardShouldPersistTaps="handled">
@@ -168,27 +161,28 @@ export function Visita({ route }: NativeStackScreenProps<Rotte, "Visita">) {
           </>
         )}
         {esito}
-        <Pulsante titolo={invio ? "Registrazione in corso…" : "Confermare"} disabilitato={invio} onPress={() => void conferma(v, azione)} />
+        <Pulsante titolo={invio ? "Registrazione in corso…" : "Confermare"} disabilitato={invio} onPress={() => void conferma(azione)} />
         <Pulsante titolo="Tornare alla visita" secondario disabilitato={invio} onPress={() => apriAzione(null)} />
       </ScrollView>
     );
   }
 
-  const { principale, altre } = dividiAzioni(v.actions);
+  const { principale, altre } = dividiAzioni(azioni);
   const nuovoOrario = previsto(v);
   const telefono = linkTelefono(v.address.contact_phone);
-  const presto = v.actions.length === 0 && v.execution_state === "da_eseguire" && adesso < Date.parse(v.actions_from);
-  const apri = (url: string, nonRiuscito: string) => void Linking.openURL(url).catch(() => setMessaggio({ testo: nonRiuscito, errore: true }));
+  const presto = azioni.length === 0 && v.confirmation_state === "confermata" && v.actions_until !== null && v.execution_state === "da_eseguire" && adesso < Date.parse(v.actions_from);
+  const apri = (url: string, nonRiuscito: string) => void Linking.openURL(url).catch(() => setAvviso(nonRiuscito));
 
   return (
     <View style={stili.schermo}>
+      <BarraLavoro apri={() => navigation.navigate("Coda")} />
       <ScrollView contentContainerStyle={stili.pagina}>
         {esito}
-        {problema !== null && (
-          <Text style={stili.avviso}>
-            {problema === "rete" ? "Senza rete" : "Aggiornamento non riuscito"}: questi dati sono delle {ora(alle, v.timezone)}.
-          </Text>
-        )}
+        {problema === "errore" && letta !== undefined && <Text style={stili.avviso}>Aggiornamento non riuscito: questi dati sono delle {ora(letta.alle, v.timezone)}.</Text>}
+        {modificata && <Text style={stili.avviso}>La sede ha modificato questa visita: ricontrolla orario, luogo, squadra e materiale.</Text>}
+        {v.daControllare.map((x) => (
+          <Respinta key={x.id} voce={x} conNomi={false} />
+        ))}
         <View style={stili.gruppo}>
           <Text style={stili.titolo} accessibilityRole="header">
             {chi}
@@ -198,6 +192,7 @@ export function Visita({ route }: NativeStackScreenProps<Rotte, "Visita">) {
             {v.service_name}
           </Text>
           <Text style={chiusa(v.execution_state) && v.execution_state !== "completata" ? stili.avviso : stili.nome}>Stato: {testoStato(v.execution_state)}</Text>
+          <Segno v={{ ...v, modified: false, daControllare: [] }} />
           {v.execution?.reason_code && <Text style={stili.testo}>Motivo: {testoMotivo(v.execution.reason_code)}</Text>}
           {v.confirmation_state === "annullata" && <Text style={stili.avviso}>La sede ha annullato questa visita: non andare.</Text>}
         </View>

@@ -250,6 +250,13 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
               </>
             )}
           </section>
+          {d.phone_records_to_check > 0 && (
+            <section className="avvisi avvisi-aperti" aria-labelledby={`${uid}-r`}>
+              <h3 id={`${uid}-r`}>Registrazioni dal telefono da controllare ({d.phone_records_to_check})</h3>
+              <p>Sono arrivate senza rete e le visite non le potevano più accettare: serve una persona che dica com'è andata.</p>
+              <div className="azioni"><button type="button" onClick={() => vai({ t: "conflitti" })}>Controlla le registrazioni</button></div>
+            </section>
+          )}
           {d.visits.not_done.length > 0 && (
             <section className="avvisi avvisi-aperti" aria-labelledby={`${uid}-n`}>
               <h3 id={`${uid}-n`}>Visite non eseguite o interrotte oggi ({d.visits.not_done_total})</h3>

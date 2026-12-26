@@ -69,3 +69,18 @@ export async function leggiNomi(client: Client, tenantId: string, siteId: string
   await Promise.all([operatori(), veicoli()]);
   return nomi;
 }
+
+// --- Registrazioni fatte dal telefono senza rete, che la visita non poteva più accettare ------------------------------------------
+export type Registrazioni = components["schemas"]["SincConflitti"];
+export type Registrazione = components["schemas"]["SincConflitto"];
+
+export const registrazioniDaControllare = (client: Client, tenantId: string, siteId: string, segnale?: AbortSignal) =>
+  prova<Registrazioni>(() =>
+    client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts", { params: { path: sede(tenantId, siteId), query: { state: "aperto" } }, ...(segnale ? { signal: segnale } : {}) }),
+  );
+
+/** Dice una volta sola se la registrazione era vera. La visita non cambia. */
+export const controllaRegistrazione = (client: Client, tenantId: string, siteId: string, id: string, resolution: "valida" | "non_valida") =>
+  prova<Registrazione>(() =>
+    client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts/{conflict_id}/review", { params: { path: { ...sede(tenantId, siteId), conflict_id: id } }, body: { resolution } }),
+  );

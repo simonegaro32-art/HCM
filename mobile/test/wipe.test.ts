@@ -25,7 +25,7 @@ import {
 } from "../src/auth/wipe-pura";
 import { ArchivioMarchioMemoria, type ArchivioMarchio } from "../src/marchio/marchio-pura";
 import { ArchivioMemoria, type Voce } from "../src/sync/coda";
-import { ArchivioOperazioneMemoria } from "../src/sync/operazione-aperta";
+import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 
 const BASE = "https://api.prova";
 const T0 = Date.parse("2026-12-07T10:00:00Z");
@@ -106,7 +106,7 @@ interface Persistenti {
   refresh: Mem;
   ident: Mem;
   voci: ArchivioMemoria;
-  operazioni: ArchivioOperazioneMemoria;
+  copie: ArchivioCopieMemoria;
   titoli: TitoliMem;
   inst: Inst;
   rev: RevMem;
@@ -166,7 +166,7 @@ function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }, opzioni:
     refresh: new Mem(),
     ident: new Mem(),
     voci: new ArchivioMemoria(),
-    operazioni: new ArchivioOperazioneMemoria(),
+    copie: new ArchivioCopieMemoria(),
     titoli: new TitoliMem(),
     inst: new Inst(),
     rev: new RevMem(),
@@ -205,7 +205,7 @@ function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }, opzioni:
         return n;
       },
       cancellaDati: async (i) => {
-        await p.operazioni.rimuoviTutte();
+        await p.copie.cancellaTutto(); // come in stato.tsx: agenda, visite e checklist (W-APP-010)
         await opzioni.marchio?.cancellaTutto(); // come in stato.tsx: logo e nome dell'azienda (W-CFG-005)
         if (i !== null) {
           await p.titoli.cancella(i);
@@ -258,7 +258,7 @@ describe("wipe: esecuzione (DEC-44)", () => {
     await x.p.inst.salva("00000000-0000-4000-8000-0000000000aa");
     await x.p.titoli.salva(IDENT, "{\"titolo\":1}");
     await x.p.rev.imposta(IDENT);
-    await x.p.operazioni.salva(IDENT, { operazioneId: "o1", apertaIlServerStimato: T0, apertaConGrantId: "g1" });
+    await x.p.copie.salva(IDENT, { tipo: "visita", chiave: "v1", dati: "{}", letta: T0 });
     await x.g.avvia();
 
     expect(vista(x.g)).toEqual({ passo: "concluso", pendenti: 0, confermato: true, errore: null });
@@ -266,7 +266,7 @@ describe("wipe: esecuzione (DEC-44)", () => {
     expect(x.p.inst.v).toBe("00000000-0000-4000-8000-0000000000aa"); // conservato
     expect(x.p.titoli.m.size).toBe(0);
     expect(x.p.rev.m.size).toBe(0);
-    expect(await x.p.operazioni.leggi(IDENT)).toBeNull();
+    expect(x.p.copie.righe.size).toBe(0);
     expect(x.s.biometriaDisattivata).toBeGreaterThan(0);
     expect(x.p.refresh.valore).toBeNull(); // credenziali cancellate dopo l'ack
     expect(x.p.ident.valore).toBeNull();

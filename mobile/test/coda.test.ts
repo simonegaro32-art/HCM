@@ -199,6 +199,75 @@ describe("coda di sincronizzazione offline", () => {
     expect(chiamate).toEqual([1]);
   });
 
+  it("nessuna voce supera quella prima: un arrivo che aspetta trattiene l'inizio", async () => {
+    const { coda, tempo } = nuovaCoda();
+    const server = new ServerFinto();
+    server.rete = false;
+    const arrivo = await coda.accoda("evento", { n: 1 });
+    await coda.sincronizza(server); // l'arrivo ora aspetta un nuovo tentativo
+    server.rete = true;
+    const inizio = await coda.accoda("evento", { n: 2 });
+    expect((await coda.sincronizza(server)).inviate).toBe(0);
+    tempo.avanza(1_000);
+    await coda.sincronizza(server);
+    expect(server.richieste.flat().map((v) => v.id)).toEqual([arrivo, inizio]);
+  });
+
+  it("subito: con il server tornato non si aspetta il prossimo tentativo", async () => {
+    const { coda } = nuovaCoda();
+    const server = new ServerFinto();
+    server.rete = false;
+    await coda.accoda("evento", {});
+    await coda.sincronizza(server);
+    server.rete = true;
+    expect((await coda.sincronizza(server)).inviate).toBe(0);
+    expect((await coda.sincronizza(server, { subito: true })).confermate).toBe(1);
+  });
+
+  it("l'ordine è quello di inserimento anche se l'orologio del telefono torna indietro", async () => {
+    const { coda, tempo } = nuovaCoda();
+    await coda.accoda("evento", { n: 1 });
+    tempo.avanza(-500_000);
+    await coda.accoda("evento", { n: 2 });
+    expect((await coda.pendenti()).map((v) => v.dati)).toEqual(['{"n":1}', '{"n":2}']);
+  });
+
+  it("se il telefono non riesce ad annotare la conferma la voce resta, e il reinvio è un duplicato", async () => {
+    const archivio = new ArchivioMemoria();
+    const tempo = orologio();
+    let rotto = true;
+    const viste: string[] = [];
+    const coda = new Coda({
+      porta: portaAperta(), ambito: AMBITO, archivio, nuovoId: contatoreId(), ora: tempo.ora, attesaBaseMs: 1_000,
+      suConferma: async (v) => {
+        if (rotto) throw new Error("disco pieno");
+        viste.push(v.id);
+      },
+    });
+    const server = new ServerFinto();
+    const id = await coda.accoda("evento", {});
+    expect(await coda.sincronizza(server)).toMatchObject({ confermate: 0, daRitentare: 1 });
+    expect(await coda.pendenti()).toHaveLength(1);
+    rotto = false;
+    tempo.avanza(1_000);
+    expect(await coda.sincronizza(server)).toMatchObject({ confermate: 1 });
+    expect(viste).toEqual([id]);
+    expect(server.applicati.size).toBe(1);
+  });
+
+  it("scarta toglie solo una voce respinta, mai una in attesa", async () => {
+    const { coda } = nuovaCoda();
+    const server = new ServerFinto();
+    const ko = await coda.accoda("evento", {});
+    server.conflitti.add(ko);
+    await coda.sincronizza(server);
+    const attesa = await coda.accoda("evento", {});
+    expect(await coda.scarta(attesa)).toBe(false);
+    expect(await coda.scarta(ko)).toBe(true);
+    expect(await coda.conflitti()).toHaveLength(0);
+    expect(await coda.pendenti()).toHaveLength(1);
+  });
+
   it("rispetta la dimensione del lotto", async () => {
     const archivio = new ArchivioMemoria();
     const coda = new Coda({ porta: portaAperta(), ambito: AMBITO, archivio, nuovoId: contatoreId(), lotto: 2 });

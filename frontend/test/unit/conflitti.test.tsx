@@ -8,7 +8,7 @@ import { altriMotivi, CAUSE, testoCausa } from "../../src/conflitti/testi";
 import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
 import Conflitti from "../../src/pagine/Conflitti";
 import { creaServitore, json, problema, sedeA, TENANT } from "./servitore";
-import { conflitto, creaServitoreConflitti, OPA, RIC, rimedio, type OpzioniConflitti } from "./servitoreConflitti";
+import { conflitto, creaServitoreConflitti, OPA, registrazione, RIC, rimedio, type OpzioniConflitti } from "./servitoreConflitti";
 import { creaServitoreRichieste } from "./servitoreRichieste";
 
 beforeEach(() => { for (const m of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, m).mockImplementation(() => undefined); });
@@ -201,4 +201,32 @@ test("menu: senza permesso la voce si nasconde; con un errore resta senza numero
   cleanup();
   await hub("D", { forza: { [percorso]: () => problema(503, "x") } });
   expect(screen.getByRole("button", { name: "Conflitti operativi" })).toBeTruthy();
+});
+
+test("registrazioni dal telefono: perché sono da controllare, conferma esplicita, la visita non cambia; senza registrazioni niente sezione", async () => {
+  const s = monta({ telefono: [registrazione(1), registrazione(2, { action: "non_eseguita", reason_code: "altro", note: "cancello chiuso", code: "non_assegnata" })] });
+  const titolo = await screen.findByRole("heading", { name: "Registrazioni dal telefono da controllare (2)" });
+  const zona = within(titolo.closest("section") as HTMLElement);
+  expect(zona.getByText(/intanto la visita era stata cambiata/)).toBeTruthy();
+  expect(zona.getByText(/Altro motivo. Nota: cancello chiuso/)).toBeTruthy();
+  fireEvent.click(zona.getByRole("button", { name: /^È andata così: Arrivo/ }));
+  expect(s.chiamate.filter((c) => c.metodo === "POST")).toEqual([]); // prima si conferma
+  fireEvent.click(zona.getByRole("button", { name: "Conferma" }));
+  await screen.findByText("Fatto: registrazione segnata come valida. La visita non è cambiata.");
+  await screen.findByRole("heading", { name: "Registrazioni dal telefono da controllare (1)" });
+  expect(s.chiamate.filter((c) => c.metodo === "POST").map((c) => c.percorso)).toEqual([`/api/v1/tenants/${TENANT}/sites/${sedeA.id}/sync-conflicts/${registrazione(1).id}/review`]);
+  cleanup();
+  monta();
+  await screen.findByRole("table");
+  expect(screen.queryByRole("heading", { name: /dal telefono/ })).toBeNull();
+});
+
+test("registrazioni dal telefono: se un'altra persona l'ha già controllata lo dice e rilegge", async () => {
+  const r1 = registrazione(1);
+  monta({ telefono: [r1] });
+  fireEvent.click(await screen.findByRole("button", { name: /^Non è andata così/ }));
+  r1.state = "controllato";
+  clic("Conferma");
+  await screen.findByText(/già stata controllata da un'altra persona/);
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Non è andata così/ })).toBeNull());
 });

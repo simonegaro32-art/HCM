@@ -1,57 +1,75 @@
-import { useEffect, useState } from "react";
-import { FlatList, StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { puoMostrareContenuto } from "../auth/porta-offline-pura";
-import { useAzioniSessione, useStatoApp } from "../stato";
-import type { Voce } from "../sync/coda";
+import { useAdesso } from "../agenda/usoAgenda";
+import { MSG_REVOCATO, puoMostrareContenuto } from "../auth/porta-offline-pura";
+import { useLavoro } from "../lavoro/uso";
+import { useAzioniSessione } from "../stato";
+import { colori, spazio, testoBase } from "../tema";
+import { Pulsante } from "./Accesso";
+import { descrivi, Respinta } from "./Lavoro";
 
+/** Le registrazioni ancora sul telefono. Partono da sole: qui si vedono, si può provare subito e si leggono quelle non accettate. */
 export function Coda() {
-  const stato = useStatoApp();
   const { gestore } = useAzioniSessione();
-  const [voci, setVoci] = useState<Voce[]>([]);
-  // V5 si rivaluta col tempo: la scadenza passa anche senza altri eventi (stesso intervallo della Home).
-  const [, setTic] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setTic((n) => n + 1), 30_000);
-    return () => clearInterval(id);
-  }, []);
-  const mostra = puoMostrareContenuto(gestore.vistaPorta());
-
-  useEffect(() => {
-    if (stato.fase !== "pronta") return;
-    void Promise.all([stato.coda.pendenti(), stato.coda.conflitti(), stato.coda.daVerificare()]).then(([p, c, d]) =>
-      setVoci([...p, ...c, ...d]),
-    );
-  }, [stato]);
-
-  // V5: con il lavoro offline non valido restano solo i conteggi; il contenuto non si mostra.
-  if (!mostra) {
-    const attesa = voci.filter((v) => v.stato === "in_attesa").length;
-    const conflitti = voci.length - attesa;
-    return (
-      <View style={stili.riga}>
-        <Text>Operazioni in attesa di invio: {attesa}</Text>
-        <Text>Operazioni da verificare: {conflitti}</Text>
-        <Text>Il contenuto si vede solo con il lavoro offline valido: collegati a internet.</Text>
-      </View>
-    );
-  }
+  const { lavoro, s } = useLavoro();
+  useAdesso(); // V5 si rivaluta col tempo: la scadenza passa anche senza altri eventi
+  const [invio, setInvio] = useState(false);
+  // V5: con il lavoro offline non valido restano i conteggi e i motivi; nomi di pazienti e attrezzature non si mostrano.
+  const conNomi = puoMostrareContenuto(gestore.vistaPorta());
+  const vuota = s.inAttesa.length + s.daControllare.length + s.daVerificare.length === 0;
 
   return (
-    <FlatList
-      data={voci}
-      keyExtractor={(v) => v.id}
-      ListEmptyComponent={<Text style={stili.riga}>Nessuna operazione in coda.</Text>}
-      renderItem={({ item }) => (
-        <View style={stili.riga}>
-          <Text>{item.tipo} · {item.stato} · tentativi {item.tentativi}</Text>
-          {item.motivo !== null && <Text>{item.motivo}</Text>}
+    <ScrollView contentContainerStyle={stili.pagina}>
+      {vuota && <Text style={stili.testo}>La sede ha ricevuto tutto: sul telefono non resta niente da inviare.</Text>}
+      {s.daControllare.length > 0 && (
+        <View style={stili.gruppo}>
+          <Text style={stili.titolo} accessibilityRole="header">
+            Non accettate dalla sede: {s.daControllare.length}
+          </Text>
+          {s.daControllare.map((v) => (
+            <Respinta key={v.id} voce={v} conNomi={conNomi} />
+          ))}
         </View>
       )}
-    />
+      {s.inAttesa.length > 0 && (
+        <View style={stili.gruppo}>
+          <Text style={stili.titolo} accessibilityRole="header">
+            In attesa di invio: {s.inAttesa.length}
+          </Text>
+          <Text style={stili.testo}>Partono da sole appena c'è rete.</Text>
+          {s.inAttesa.map((v) => (
+            <Text key={v.id} style={stili.voce}>
+              {descrivi(s, v, lavoro.fuso(), conNomi)}
+            </Text>
+          ))}
+          <Pulsante
+            secondario
+            titolo={invio ? "Invio in corso…" : "Provare adesso"}
+            disabilitato={invio}
+            onPress={() => {
+              setInvio(true);
+              void lavoro.giro().finally(() => setInvio(false));
+            }}
+          />
+        </View>
+      )}
+      {s.daVerificare.length > 0 && (
+        <View style={stili.gruppo}>
+          <Text style={stili.titolo} accessibilityRole="header">
+            Da verificare: {s.daVerificare.length}
+          </Text>
+          <Text style={stili.testo}>{MSG_REVOCATO}</Text>
+        </View>
+      )}
+    </ScrollView>
   );
 }
 
 const stili = StyleSheet.create({
-  riga: { padding: 12, borderBottomWidth: StyleSheet.hairlineWidth },
+  pagina: { flexGrow: 1, gap: spazio.l, padding: spazio.m, backgroundColor: colori.sfondo },
+  gruppo: { gap: spazio.s },
+  titolo: { color: colori.testo, fontSize: 18, fontWeight: "700" },
+  testo: { color: colori.testo, fontSize: testoBase },
+  voce: { color: colori.testo, fontSize: testoBase, borderTopWidth: 1, borderColor: colori.bordo, paddingVertical: spazio.s },
 });

@@ -11,7 +11,8 @@
  * - una voce lascia la coda solo con una conferma esplicita del server;
  * - un conflitto o un rifiuto non cancella e non sovrascrive nulla: la voce
  *   resta in coda in stato "conflitto" con il motivo, per una scelta umana;
- * - errori di rete: nuovo tentativo con attesa esponenziale limitata;
+ * - le voci partono nell'ordine in cui sono state fatte: nessuna supera quella prima, anche se è in attesa di un nuovo tentativo;
+ * - errori di rete: nuovo tentativo con attesa esponenziale limitata, che chi chiama può saltare quando il server è tornato;
  * - ogni voce appartiene a un account (tenant_id, account_id; W-APP-011): la coda lavora
  *   solo sull'ambito dell'account autenticato, le voci altrui restano cifrate ma non si
  *   leggono, non si contano e non si inviano (anche quelle senza proprietario, precedenti
@@ -21,14 +22,10 @@
 import {
   puoOperare,
   puoInviare,
-  type DecisionePorta,
   type MotivoNegato,
-  type OperazioneAperta,
-  type TipoAzione,
   type VistaPorta,
 } from "../auth/porta-offline-pura";
 import type { Istanti } from "../auth/titolo-offline-pura";
-import type { ArchivioOperazione } from "./operazione-aperta";
 
 /** Account autenticato a cui la coda è legata. */
 export interface Ambito {
@@ -64,7 +61,7 @@ export interface Voce {
 
 export interface Archivio {
   inserisci(voce: Voce): Promise<void>;
-  /** Tutte le voci, in ordine di creazione (poi per ID). */
+  /** Tutte le voci, nell'ordine in cui sono state inserite: l'orologio del telefono può tornare indietro. */
   elenca(): Promise<Voce[]>;
   aggiorna(voce: Voce): Promise<void>;
   /** Aggiorna solo se la voce è ancora nello stato atteso (UPDATE ... WHERE id=? AND stato=?); `false` se no. */
@@ -94,17 +91,12 @@ export interface Trasporto {
 
 /**
  * Porta del lavoro offline (W-OFF-001): ogni accodamento e ogni invio passano da qui. Obbligatoria.
- * `grantId` è il grant da registrare all'apertura di un'operazione.
  */
 export interface Porta {
   vista(): VistaPorta;
   istanti(): Istanti;
-  /** Ora del server stimata (ms epoch) e grant corrente, per l'apertura. */
-  oraServerStimata(): number | null;
-  grantId(): string | null;
   /** `true` solo dopo un handshake riuscito nella stessa connessione (V4). */
   handshakeRiuscito(): boolean;
-  readonly operazioni: ArchivioOperazione;
 }
 
 /** Azione negata dalla porta: nulla è stato accodato né cancellato. */
@@ -114,11 +106,19 @@ export class AzioneNegata extends Error {
   }
 }
 
+/** La visita a cui la voce si riferisce, e se ci si è già arrivati (una visita aperta si termina anche dopo la scadenza). */
+export interface SuVisita {
+  readonly id: string;
+  readonly aperta: boolean;
+}
+
 export interface Opzioni {
   readonly archivio: Archivio;
   readonly porta: Porta;
   readonly ambito: Ambito;
   readonly nuovoId: () => string;
+  /** Chiamata PRIMA di togliere dalla coda una voce confermata. Se fallisce la voce resta: il reinvio è un duplicato. */
+  readonly suConferma?: (voce: Voce) => Promise<void>;
   readonly ora?: () => number;
   readonly lotto?: number;
   readonly attesaBaseMs?: number;
@@ -146,6 +146,7 @@ export class Coda {
   private readonly attesaBaseMs: number;
   private readonly attesaMassimaMs: number;
   private readonly porta: Porta;
+  private readonly suConferma: (voce: Voce) => Promise<void>;
   private inCorso = false;
   private giroCorrente: Promise<unknown> = Promise.resolve();
   private serie: Promise<unknown> = Promise.resolve();
@@ -155,6 +156,7 @@ export class Coda {
     this.porta = opzioni.porta;
     this.ambito = opzioni.ambito;
     this.nuovoId = opzioni.nuovoId;
+    this.suConferma = opzioni.suConferma ?? (async () => undefined);
     this.ora = opzioni.ora ?? Date.now;
     this.lotto = opzioni.lotto ?? 50;
     this.attesaBaseMs = opzioni.attesaBaseMs ?? 2_000;
@@ -162,75 +164,31 @@ export class Coda {
     if (this.lotto < 1) throw new Error("lotto deve essere almeno 1");
   }
 
-  /** Esegue le azioni della porta una alla volta (apri/chiudi/evento non si sovrappongono). */
+  /** Esegue le scritture una alla volta. */
   private inSerie<T>(lavoro: () => Promise<T>): Promise<T> {
     const r = this.serie.then(lavoro, lavoro);
     this.serie = r.catch(() => undefined);
     return r;
   }
 
-  private async decidi(tipo: TipoAzione): Promise<{ decisione: DecisionePorta; aperta: OperazioneAperta | null }> {
-    const aperta = await this.porta.operazioni.leggi(this.ambito);
-    return { decisione: puoOperare(this.porta.vista(), aperta, tipo, this.porta.istanti()), aperta };
-  }
-
-  /** L'operazione aperta dell'account (marcatore locale), o `null`. */
-  operazioneAperta(): Promise<OperazioneAperta | null> {
-    return this.porta.operazioni.leggi(this.ambito);
-  }
-
-  /** Accoda un evento. Passa dalla porta: con titolo non valido lancia `AzioneNegata`. */
-  accoda(tipo: string, dati: unknown): Promise<string> {
-    return this.inSerie(async () => {
-      const { decisione } = await this.decidi("evento");
-      if (decisione.esito !== "consenti") throw new AzioneNegata(decisione.esito === "nega" ? decisione.motivo : "scaduto");
-      return this.inserisci(tipo, dati);
-    });
-  }
-
-  /** Apre l'operazione (una sola per account): accoda "operazione_apri" e salva il marcatore. */
-  apriOperazione(): Promise<string> {
-    return this.inSerie(async () => {
-      const { decisione } = await this.decidi("apri");
-      if (decisione.esito !== "consenti") throw new AzioneNegata(decisione.esito === "nega" ? decisione.motivo : "scaduto");
-      const grantId = this.porta.grantId();
-      const server = this.porta.oraServerStimata();
-      if (grantId === null || server === null) throw new AzioneNegata("grant_mancante");
-      const operazioneId = this.nuovoId();
-      // Voce e marcatore in un'unica transazione: o entrambi o nessuno (niente voce orfana, niente doppia apertura).
-      const voce = this.creaVoce("operazione_apri", { operazione_id: operazioneId, grant_id: grantId });
-      await this.porta.operazioni.apriConVoce(
-        this.ambito,
-        { operazioneId, apertaIlServerStimato: server, apertaConGrantId: grantId },
-        voce,
-        this.archivio,
-      );
-      return operazioneId;
-    });
-  }
-
   /**
-   * Chiude l'operazione aperta. Dopo la scadenza (solo_chiusura) il payload porta `dopo_scadenza: true`; in ogni
-   * caso riporta il grant usato all'apertura. Negata: il marcatore resta (l'operazione è "da verificare").
+   * Accoda una registrazione. Passa dalla porta: se non è consentita lancia `AzioneNegata` e non scrive nulla.
+   * Revoca (V3): una visita con registrazioni "da verificare" non si continua dal telefono, nemmeno con un nuovo titolo.
    */
-  chiudiOperazione(): Promise<string> {
+  accoda(tipo: string, dati: unknown, visita?: SuVisita): Promise<string> {
     return this.inSerie(async () => {
-      const { decisione, aperta } = await this.decidi("chiudi");
-      // Revoca (V3): l'apertura è "da verificare", quindi l'operazione non si chiude più dal telefono, nemmeno con un nuovo titolo.
-      if (aperta !== null && (await this.apertaDaVerificare(aperta))) throw new AzioneNegata("revocato");
-      if (decisione.esito === "nega" || aperta === null) throw new AzioneNegata(decisione.esito === "nega" ? decisione.motivo : "nessuna_operazione");
-      const dati: Record<string, unknown> = { operazione_id: aperta.operazioneId, grant_id: aperta.apertaConGrantId };
-      if (decisione.esito === "solo_chiusura") dati["dopo_scadenza"] = true;
-      const voce = this.creaVoce("operazione_chiudi", dati);
-      await this.porta.operazioni.chiudiConVoce(this.ambito, voce, this.archivio);
+      const decisione = puoOperare(this.porta.vista(), visita?.aperta === true ? "aperta" : "nuova", this.porta.istanti());
+      if (decisione.esito === "nega") throw new AzioneNegata(decisione.motivo);
+      if (visita !== undefined && (await this.daVerificare()).some((v) => bersaglio(v) === visita.id)) throw new AzioneNegata("revocato");
+      const voce = this.creaVoce(tipo, dati);
+      await this.archivio.inserisci(voce);
       return voce.id;
     });
   }
 
-  private async inserisci(tipo: string, dati: unknown): Promise<string> {
-    const voce = this.creaVoce(tipo, dati);
-    await this.archivio.inserisci(voce);
-    return voce.id;
+  /** Toglie dal telefono una voce respinta dal server, dopo che l'operatore l'ha letta. Le altre non si toccano. */
+  scarta(id: string): Promise<boolean> {
+    return this.inSerie(async () => (await this.conflitti()).some((v) => v.id === id) && (await this.archivio.rimuoviSe(id, "conflitto")));
   }
 
   private creaVoce(tipo: string, dati: unknown): Voce {
@@ -273,24 +231,6 @@ export class Coda {
     return (await this.proprie()).filter((v) => v.stato === "in_attesa" || v.stato === "da_verificare").length;
   }
 
-  /** `true` se l'apertura dell'operazione aperta è tra le voci da verificare. */
-  private async apertaDaVerificare(aperta: OperazioneAperta): Promise<boolean> {
-    return (await this.daVerificare()).some((v) => {
-      if (v.tipo !== "operazione_apri") return false;
-      try {
-        return (JSON.parse(v.dati) as { operazione_id?: unknown }).operazione_id === aperta.operazioneId;
-      } catch {
-        return false;
-      }
-    });
-  }
-
-  /** `true` se l'operazione aperta è bloccata dalla revoca (per la Home). */
-  async operazioneDaVerificare(): Promise<boolean> {
-    const aperta = await this.operazioneAperta();
-    return aperta !== null && (await this.apertaDaVerificare(aperta));
-  }
-
   /**
    * Revoca certa (`device_revoked`, regola A; DEC-30): le voci in attesa dell'account diventano "da_verificare".
    * Nessuna si cancella né si invia; le voci di altri account e i conflitti non si toccano. Idempotente. Ritorna
@@ -314,14 +254,17 @@ export class Coda {
     return (await this.proprie()).filter((v) => v.stato === "conflitto");
   }
 
-  /** Un giro di invio. Chiamate sovrapposte non inviano due volte le stesse voci. */
-  async sincronizza(trasporto: Trasporto): Promise<Resoconto> {
+  /**
+   * Un giro di invio. Chiamate sovrapposte non inviano due volte le stesse voci. `subito`: salta l'attesa dopo un errore (il
+   * server ha appena risposto, o lo chiede l'operatore).
+   */
+  async sincronizza(trasporto: Trasporto, opzioni: { readonly subito?: boolean } = {}): Promise<Resoconto> {
     // V4: nessun invio senza handshake riuscito nella stessa connessione (e senza revoca). La coda non si tocca.
     if (!puoInviare(this.porta.handshakeRiuscito(), this.porta.vista())) return { ...VUOTO, bloccato: true };
     if (this.inCorso) return VUOTO;
     this.inCorso = true;
     try {
-      const g = this.giro(trasporto);
+      const g = this.giro(trasporto, opzioni.subito === true);
       this.giroCorrente = g.catch(() => undefined);
       return await g;
     } finally {
@@ -340,11 +283,12 @@ export class Coda {
     await this.archivio.aggiornaSe({ ...voce, tentativi, prossimoTentativo: adesso + this.attesa(tentativi) }, "in_attesa");
   }
 
-  private async giro(trasporto: Trasporto): Promise<Resoconto> {
+  private async giro(trasporto: Trasporto, subito: boolean): Promise<Resoconto> {
     const adesso = this.ora();
-    const pronte = (await this.pendenti())
-      .filter((v) => v.prossimoTentativo <= adesso)
-      .slice(0, this.lotto);
+    const attesa = await this.pendenti();
+    // Si ferma alla prima non pronta: un inizio non deve partire prima dell'arrivo che lo precede.
+    const ferma = subito ? -1 : attesa.findIndex((v) => v.prossimoTentativo > adesso);
+    const pronte = attesa.slice(0, ferma < 0 ? this.lotto : Math.min(ferma, this.lotto));
     if (pronte.length === 0) return VUOTO;
 
     let esiti: readonly Esito[];
@@ -370,6 +314,13 @@ export class Coda {
         await this.rinvia(voce, adesso);
         daRitentare += 1;
       } else if (esito.esito === "applicato" || esito.esito === "duplicato") {
+        try {
+          await this.suConferma(voce);
+        } catch {
+          await this.rinvia(voce, adesso);
+          daRitentare += 1;
+          continue;
+        }
         // Condizionale: se nel frattempo è "da_verificare" la voce resta (la riconcilia il server, duplicato per ID).
         if (await this.archivio.rimuoviSe(voce.id, "in_attesa")) confermate += 1;
       } else {
@@ -379,6 +330,16 @@ export class Coda {
       }
     }
     return { inviate: pronte.length, confermate, conflitti, daRitentare, erroreRete: false, bloccato: false };
+  }
+}
+
+/** La visita (o la checklist) a cui si riferisce la voce, `null` se non si legge. */
+export function bersaglio(voce: Voce): string | null {
+  try {
+    const id = (JSON.parse(voce.dati) as { target_id?: unknown } | null)?.target_id;
+    return typeof id === "string" ? id : null;
+  } catch {
+    return null;
   }
 }
 
@@ -392,7 +353,7 @@ export class ArchivioMemoria implements Archivio {
   }
 
   async elenca(): Promise<Voce[]> {
-    return [...this.voci.values()].sort((a, b) => a.creata - b.creata || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return [...this.voci.values()];
   }
 
   async aggiorna(voce: Voce): Promise<void> {

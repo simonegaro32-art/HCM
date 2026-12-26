@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import uuid
 import zoneinfo
-from collections.abc import AsyncIterator, Iterable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -451,6 +451,12 @@ _EVENTO_CREA = text(
     "INSERT INTO checklist_event (tenant_id, checklist_item_id, actor_account_id, previous_status, "
     "new_status, "
     "client_event_id) VALUES (:t, :i, :a, :prima, :stato, :cid) RETURNING id"
+)
+# spunta fatta senza rete: l'istante e quello del telefono, gia riportato all'ora del server (0060)
+_EVENTO_CREA_SENZA_RETE = text(
+    "INSERT INTO checklist_event (tenant_id, checklist_item_id, actor_account_id, previous_status, "
+    "new_status, client_event_id, occurred_at, received_at) "
+    "VALUES (:t, :i, :a, :prima, :stato, :cid, :ora, :ricevuta)"
 )
 _EVENTO_PER_CLIENTE = text(
     "SELECT e.id, e.checklist_item_id, e.new_status, e.actor_account_id, i.checklist_id "
@@ -947,6 +953,66 @@ class ServizioChecklist:
             return EsitoSpunta(
                 item=_voce_mia(aggiornata, tipi), event_id=evento, shortage=nuovo[0] == "non_disponibile"
             )
+
+    async def spunta_senza_rete(
+        self,
+        conn: AsyncConnection,
+        sessione: Sessione,
+        checklist: uuid.UUID,
+        voce: uuid.UUID,
+        stato: Spunta,
+        cliente: uuid.UUID,
+        istanti: tuple[datetime, datetime],
+        coperta: Callable[[identita.Attore, uuid.UUID], Awaitable[None]],
+    ) -> Literal["applicata", "ripetuta", "superata"]:
+        """La spunta fatta senza rete, nella transazione del chiamante (W-OPS-007, DEC-151). `istanti`: quando
+        e avvenuta e quando e arrivata. Vale il controllo piu recente: uno piu vecchio di quello presente
+        resta solo nella cronologia. `coperta` rifiuta se il titolo offline non la copriva."""
+        attore, op = await self._operatore_m(conn, sessione)
+        t = attore.tenant_id
+        testata = (await conn.execute(_CHECKLIST_PER_ID, {"t": t, "i": checklist})).one_or_none()
+        if testata is None or op is None or testata[2] != op[0]:
+            raise account.NonTrovato(M_CHECKLIST, None, attore.site_ids, CH_CHECKLIST)
+        gia = (await conn.execute(_EVENTO_PER_CLIENTE, {"t": t, "cid": cliente})).first()
+        if gia is not None:
+            if (gia[1], gia[2], gia[3], gia[4]) != (voce, stato, attore.account_id, checklist):
+                raise EventoDuplicato(M_DUPLICATO, None, attore.site_ids, CH_CHECKLIST)
+            return "ripetuta"
+        sede, giorno = testata[1], testata[3]
+        if sede not in attore.site_ids or not permessi.consentito(attore, CH_CHECKLIST, sede):
+            raise account.NonTrovato(M_CHECKLIST, None, attore.site_ids, CH_CHECKLIST)
+        ora, ricevuta = istanti
+        await coperta(attore, sede)
+        # il giorno si guarda a quando la spunta e stata fatta: il telefono puo ricollegarsi anche dopo
+        fuso = zoneinfo.ZoneInfo(str((await conn.execute(_FUSO, {"t": t, "s": sede})).scalar_one()))
+        quel_giorno = ora.astimezone(fuso).date()
+        if not quel_giorno - timedelta(days=GIORNI_SPUNTA_INDIETRO) <= giorno <= quel_giorno:
+            raise account.RichiestaNonValida(M_GIORNO, None, {sede}, CH_CHECKLIST, "service_date")
+        await conn.execute(_BLOCCA, _blocco_sede(attore, sede))
+        # i giorni passati restano come sono: si allineano alle fonti solo oggi e ieri
+        if giorno >= await self._oggi(conn, attore, sede) - timedelta(days=GIORNI_SPUNTA_INDIETRO):
+            confini = await self._confini(conn, attore, sede, giorno)
+            if not await self._lavora_per(conn, attore, op[0], op[1], sede, confini):
+                raise account.NonTrovato(M_CHECKLIST, None, {sede}, CH_CHECKLIST)
+            _, voci = await self._allinea(conn, attore, sede, op[0], giorno)
+            pertinente = any(v.item_id == voce for v in voci)
+        else:
+            pertinente = True
+        riga = (await conn.execute(_VOCE_PER_ID, {"t": t, "i": voce})).one_or_none()
+        if riga is None or riga[1] != checklist:
+            raise account.NonTrovato(M_CHECKLIST, None, {sede}, CH_CHECKLIST)
+        if not pertinente:
+            raise VoceNonPertinente(M_NON_PERTINENTE, None, {sede}, CH_CHECKLIST)
+        evento = {
+            "t": t, "i": voce, "a": attore.account_id, "prima": riga[3], "stato": stato, "cid": cliente,
+            "ora": ora, "ricevuta": ricevuta,
+        }  # fmt: skip
+        await conn.execute(_EVENTO_CREA_SENZA_RETE, evento)
+        superata = riga[4] is not None and riga[4] > ora
+        if not superata:
+            await conn.execute(_VOCE_SPUNTA, {"t": t, "i": voce, "stato": stato})
+        await self._audit(conn, attore, A_SPUNTA, voce, sede, CH_CHECKLIST)
+        return "superata" if superata else "applicata"
 
     async def _ripetuta(
         self,

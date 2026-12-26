@@ -29,6 +29,7 @@ from hcm_backend import account, audit, contesto, esecuzione, identita, permessi
 from hcm_backend.conflitti_operativi import Causa
 from hcm_backend.pazienti import _like
 from hcm_backend.realtime import Sessione
+from hcm_backend.sincronizzazione import APERTI
 
 CH_CALENDARIO = "operativo.calendario.consultare"  # PER-028
 CH_RICERCA = "operativo.ricerca.esportare"  # PER-039
@@ -116,6 +117,8 @@ class CruQuadro(BaseModel):
     as_of: datetime
     alerts_total: int
     alerts: list[CruAvviso]
+    # registrazioni arrivate dai telefoni che l'ufficio deve controllare (W-ARC-009)
+    phone_records_to_check: int
     visits: CruVisite
     # None: l'account non puo vedere le richieste, gli operatori o i mezzi di questa sede
     to_schedule: CruPendenti | None
@@ -321,6 +324,7 @@ class ServizioCruscotto:
             da = datetime.combine(oggi, time.min, z).astimezone(UTC)
             a = datetime.combine(oggi + timedelta(days=1), time.min, z).astimezone(UTC)
             totale = (await conn.execute(_AVVISI_TOTALE, p)).scalar_one()
+            dai_telefoni = (await conn.execute(APERTI, p)).scalar_one()
             avvisi = (await conn.execute(_AVVISI, {**p, "ora": ora, "lim": AVVISI_MOSTRATI})).all()
             v = (await conn.execute(_VISITE, {**p, "da": da, "a": a})).one()
             giorno = {**p, "da": da, "a": a, "lim": RIGHE_MOSTRATE}
@@ -349,6 +353,7 @@ class ServizioCruscotto:
                 day=oggi,
                 as_of=ora,
                 alerts_total=totale,
+                phone_records_to_check=dai_telefoni,
                 alerts=[
                     CruAvviso(
                         id=r[0],

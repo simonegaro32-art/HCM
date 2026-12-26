@@ -104,6 +104,8 @@ ATTESE = {
     "planning_check",  # W-HUB-034 (0058)
     "visit_execution",  # W-OPS-005 (0059)
     "visit_execution_event",
+    "sync_conflict",  # W-ARC-009, W-APP-009 (0060)
+    "visit_known_content",
     "visit_feasibility_current",  # W-VIS-001 (0049)
     "operational_conflict",
     "occurrence_review_outcome",

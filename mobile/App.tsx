@@ -23,7 +23,7 @@ function Navigazione() {
       {stato.fase === "pronta" ? (
         <>
           <Stack.Screen name="Principale" component={Principale} options={{ title: "HCM", headerTitle: () => <IntestazioneAzienda /> }} />
-          <Stack.Screen name="Coda" component={Coda} options={{ title: "Coda di invio", headerRight: () => <IntestazioneAzienda /> }} />
+          <Stack.Screen name="Coda" component={Coda} options={{ title: "Registrazioni", headerRight: () => <IntestazioneAzienda /> }} />
           <Stack.Screen name="Visita" component={Visita} options={{ title: "Visita" }} />
         </>
       ) : stato.fase === "accesso" ? (

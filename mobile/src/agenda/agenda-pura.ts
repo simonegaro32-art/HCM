@@ -1,14 +1,14 @@
 /**
  * Agenda dell'operatore e scheda della visita (W-HUB-031, W-APP-001/002/003, W-OPS-005/006, W-HUB-023, DEC-145…147). Logica pura,
- * senza moduli nativi: lettura di `GET /me/agenda` e `GET /me/visits/{id}`, registrazione con `POST /me/visits/{id}/events`.
+ * senza moduli nativi: lettura di `GET /me/agenda` e `GET /me/visits/{id}`, regole e testi. Le registrazioni partono dalla coda
+ * (`lavoro/lavoro-pura.ts`): prima si salvano sul telefono, poi si inviano.
  *
  * - Sola lettura per la pianificazione: da qui nessun orario cambia.
- * - Che cosa si può registrare adesso lo dice il server (`actions`): l'app non lo indovina.
- * - Un invio porta un `client_event_id`: ripetere lo STESSO tocco dopo un errore di rete non registra due volte.
- * - In questa ondata serve la rete: senza risposta l'app dice che non sa se la registrazione è arrivata. La copia sul telefono e la
- *   coda arrivano con l'ondata 2 (W-OPS-007, W-APP-010).
+ * - Che cosa si può registrare adesso si calcola con le stesse regole del server (`azioniAmmesse`), così vale anche senza rete; chi
+ *   decide davvero resta il server.
  * - Nessun conteggio del lavoro svolto (REQ-APP-012).
  */
+import { chiama, type Fetch } from "../rete-pura";
 import { giorniDa, lunedi, ora, piuGiorni, piuMesi, primoDelMese } from "./date-pura";
 
 export type StatoEsecuzione = "non_applicabile" | "da_eseguire" | "arrivata" | "in_corso" | "completata" | "interrotta" | "non_eseguita";
@@ -43,6 +43,9 @@ interface Base {
   vehicle: { id: string; code: string } | null;
   execution_state: StatoEsecuzione;
   execution: Esecuzione | null;
+  /** Impronta di ciò che l'operatore legge (orario, luogo, squadra, materiale): se cambia, la visita è «Modificata». */
+  revision: string;
+  modified: boolean;
   version: number;
 }
 export interface VoceAgenda extends Base { address: string; city: string }
@@ -51,12 +54,14 @@ export interface Indirizzo {
   street: string; civic: string; city: string; postal_code: string | null; floor: string | null; lift: boolean | null; parking: string | null;
   intercom: string | null; access_notes: string | null; contact_name: string | null; contact_phone: string | null;
 }
-export interface Evento { id: string; event_type: Azione; occurred_at: string; operator_name: string; reason_code: Motivo | null; note: string | null }
+export interface Evento { id: string; event_type: Azione; occurred_at: string; operator_name: string; reason_code: Motivo | null; note: string | null; /** Quando è arrivato alla sede; `null` se la registrazione è ancora sul telefono. */ received_at: string | null }
 export interface Visita extends Base {
   confirmation_state: "confermata" | "annullata";
   execution_events: Evento[];
-  actions: Azione[];
   actions_from: string;
+  /** Oltre questo istante una visita ancora da fare non si registra più; null: qui non si registra nulla. */
+  actions_until: string | null;
+  agreement_revision: number;
   address: Indirizzo;
   equipment: string[];
 }
@@ -79,7 +84,7 @@ function baseValida(v: unknown): v is Oggetto {
   return (
     testi(v, "id", "site_id", "site_name", "timezone", "service_name") && /^\d{4}-\d{2}-\d{2}$/.test(String(v["service_date"])) &&
     istante(v["agreed_start"]) && istante(v["expected_start"]) && testoONullo(v["patient_name"]) &&
-    typeof v["duration_s"] === "number" && typeof v["version"] === "number" && (v["priority"] === "ordinaria" || v["priority"] === "urgente") &&
+    typeof v["duration_s"] === "number" && typeof v["revision"] === "string" && typeof v["modified"] === "boolean" && typeof v["version"] === "number" && (v["priority"] === "ordinaria" || v["priority"] === "urgente") &&
     STATI.has(String(v["execution_state"])) && Array.isArray(v["operators"]) && v["operators"].every((o) => oggetto(o) && testi(o, "id", "name")) &&
     (v["vehicle"] === null || (oggetto(v["vehicle"]) && testi(v["vehicle"], "code"))) &&
     (d === null || (oggetto(d) && istante(d["expected_start"]) && istante(d["expected_end"]))) &&
@@ -95,10 +100,10 @@ export function validaVisita(v: unknown): Visita | null {
   const a = v["address"];
   const ok =
     (v["confirmation_state"] === "confermata" || v["confirmation_state"] === "annullata") && istante(v["actions_from"]) &&
-    Array.isArray(v["actions"]) && v["actions"].every((x) => AZIONI.has(String(x))) &&
+    istanteONullo(v["actions_until"]) && typeof v["agreement_revision"] === "number" &&
     Array.isArray(v["equipment"]) && v["equipment"].every((x) => typeof x === "string") &&
     Array.isArray(v["execution_events"]) &&
-    v["execution_events"].every((x) => oggetto(x) && testi(x, "id", "operator_name") && AZIONI.has(String(x["event_type"])) && istante(x["occurred_at"]) && testoONullo(x["reason_code"]) && testoONullo(x["note"])) &&
+    v["execution_events"].every((x) => oggetto(x) && testi(x, "id", "operator_name") && AZIONI.has(String(x["event_type"])) && istante(x["occurred_at"]) && testoONullo(x["reason_code"]) && testoONullo(x["note"]) && istanteONullo(x["received_at"])) &&
     oggetto(a) && testi(a, "street", "civic", "city") &&
     ["postal_code", "floor", "parking", "intercom", "access_notes", "contact_name", "contact_phone"].every((k) => testoONullo(a[k])) && (a["lift"] === null || typeof a["lift"] === "boolean");
   return ok ? (v as unknown as Visita) : null;
@@ -106,37 +111,8 @@ export function validaVisita(v: unknown): Visita | null {
 
 // --- Chiamate ----------------------------------------------------------------------------------------------------------
 
-type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 export type EsitoLettura<T> = { tipo: "ok"; dati: T } | { tipo: "rete" } | { tipo: "errore"; stato: number };
 const CLIENT = { "X-HCM-Client": "android" };
-
-export const ATTESA_MS = 20_000;
-
-/** Con una rete pessima non si aspetta per sempre: oltre `ATTESA_MS` vale come senza rete. */
-async function chiama(fetch: Fetch, url: string, init: RequestInit): Promise<{ r: Response; corpo: unknown } | null> {
-  const c = new AbortController();
-  let fine: ReturnType<typeof setTimeout> | undefined;
-  // la corsa ferma l'attesa anche se è il rinnovo della sessione, dentro `fetch`, a non rispondere
-  const scaduta = new Promise<null>((ok) => {
-    fine = setTimeout(() => {
-      c.abort();
-      ok(null);
-    }, ATTESA_MS);
-  });
-  const lettura = async () => {
-    try {
-      const r = await fetch(url, { ...init, signal: c.signal });
-      return { r, corpo: (await r.json().catch(() => null)) as unknown };
-    } catch {
-      return null;
-    }
-  };
-  try {
-    return await Promise.race([lettura(), scaduta]);
-  } finally {
-    clearTimeout(fine);
-  }
-}
 
 async function leggi<T>(fetch: Fetch, url: string, valida: (corpo: unknown) => T | null): Promise<EsitoLettura<T>> {
   const x = await chiama(fetch, url, { headers: CLIENT });
@@ -150,45 +126,53 @@ export const leggiAgenda = (fetch: Fetch, base: string, da: string, a: string) =
   leggi(fetch, `${base}/api/v1/me/agenda?from=${encodeURIComponent(da)}&to=${encodeURIComponent(a)}`, validaAgenda);
 export const leggiVisita = (fetch: Fetch, base: string, id: string) => leggi(fetch, `${base}/api/v1/me/visits/${encodeURIComponent(id)}`, validaVisita);
 
-export interface Registrazione { azione: Azione; motivo?: Motivo; nota?: string }
-export type EsitoRegistrazione = { tipo: "ok"; visita: Visita } | { tipo: "rete" } | { tipo: "rifiutata"; codice: string } | { tipo: "errore"; stato: number };
+/** Dice alla sede che l'operatore ha aperto la visita modificata. Se non arriva si ripete alla prossima lettura; se intanto la visita
+ * è cambiata ancora il server lo rifiuta, e resta «Modificata». */
+export async function segnaAperta(fetch: Fetch, base: string, id: string, revision: string): Promise<void> {
+  await chiama(fetch, `${base}/api/v1/me/visits/${encodeURIComponent(id)}/detail-opened`, { method: "POST", headers: { "content-type": "application/json", ...CLIENT }, body: JSON.stringify({ revision }) });
+}
 
-/** Lo stesso contenuto sulla stessa visita: la chiave con cui si ritrova l'id dell'invio dopo un errore di rete. */
-export const chiaveInvio = (v: Pick<Visita, "id" | "version">, r: Registrazione) => JSON.stringify([v.id, v.version, r.azione, r.motivo ?? "", notaPulita(r.nota) ?? ""]);
+// --- Regole (le stesse di backend/src/hcm_backend/esecuzione.py) --------------------------------------------------------
+
+export interface Registrazione { azione: Azione; motivo?: Motivo; nota?: string }
 export const NOTA_MASSIMA = 300;
 export const notaPulita = (n: string | undefined) => n?.trim().replace(/\s+/g, " ") || undefined;
 
-export async function registra(fetch: Fetch, base: string, v: Pick<Visita, "id" | "version">, r: Registrazione, clientEventId: string): Promise<EsitoRegistrazione> {
-  const nota = notaPulita(r.nota);
-  const corpo = { action: r.azione, observed_version: v.version, client_event_id: clientEventId, ...(r.motivo ? { reason: r.motivo } : {}), ...(nota ? { note: nota } : {}) };
-  const x = await chiama(fetch, `${base}/api/v1/me/visits/${encodeURIComponent(v.id)}/events`, { method: "POST", headers: { "content-type": "application/json", ...CLIENT }, body: JSON.stringify(corpo) });
-  if (x === null) return { tipo: "rete" };
-  const { r: risposta, corpo: dati } = x;
-  if (risposta.status === 409) return { tipo: "rifiutata", codice: oggetto(dati) && typeof dati["code"] === "string" ? dati["code"] : "" };
-  if (!risposta.ok) return { tipo: "errore", stato: risposta.status };
-  const visita = oggetto(dati) ? validaVisita(dati["visit"]) : null;
-  // registrata, ma la risposta non si legge: non e un fallimento, la visita si rilegge
-  return visita === null ? { tipo: "rifiutata", codice: "da_rileggere" } : { tipo: "ok", visita };
+const TRANSIZIONI: Partial<Record<StatoEsecuzione, Partial<Record<Azione, StatoEsecuzione>>>> = {
+  da_eseguire: { arrivo: "arrivata", non_eseguita: "non_eseguita" },
+  arrivata: { inizio: "in_corso", non_eseguita: "non_eseguita" },
+  in_corso: { fine: "completata", interruzione: "interrotta" },
+};
+export const statoDopo = (s: StatoEsecuzione, a: Azione): StatoEsecuzione | undefined => TRANSIZIONI[s]?.[a];
+
+/** Che cosa si può registrare a quest'ora (ora del server stimata). */
+export function azioniAmmesse(v: Pick<Visita, "confirmation_state" | "execution_state" | "actions_from" | "actions_until">, adesso: number): Azione[] {
+  if (v.confirmation_state !== "confermata" || v.actions_until === null || adesso < Date.parse(v.actions_from)) return [];
+  if (v.execution_state === "da_eseguire" && adesso > Date.parse(v.actions_until)) return [];
+  return Object.keys(TRANSIZIONI[v.execution_state] ?? {}) as Azione[];
 }
 
-export function testoEsito(e: Exclude<EsitoRegistrazione, { tipo: "ok" }>): string {
-  if (e.tipo === "rete") return "La sede non ha risposto: non so se la registrazione è arrivata. Riprova quando c'è rete, non si registra due volte.";
-  if (e.tipo === "errore") return e.stato === 404 || e.stato === 403 ? "Questa visita non è più tua: torna all'agenda." : "Registrazione non riuscita. Riprova.";
-  switch (e.codice) {
+/** Perché la sede non ha preso una registrazione, e che cosa fare. */
+export function testoRespinta(codice: string): string {
+  switch (codice) {
     case "azione_non_ammessa":
-      return "Qualcuno della squadra l'ha già registrato: controlla lo stato qui sotto.";
+      return "Per la sede la visita era già in un altro stato.";
     case "visita_cambiata":
-      return "La sede ha cambiato la visita: rileggi i dati e riprova.";
+      return "La sede aveva cambiato la visita.";
     case "giro_non_partito":
-      return "È troppo presto: puoi registrare dalla partenza prevista del giro.";
+      return "L'ora registrata è prima della partenza del giro.";
     case "registrazione_scaduta":
-      return "È passato troppo tempo: chiama la sede.";
+      return "È passato troppo tempo dalla visita.";
     case "altra_visita_aperta":
-      return "La squadra ha un'altra visita aperta: chiudi prima quella.";
-    case "da_rileggere":
-      return "Controlla lo stato della visita qui sotto.";
+      return "La squadra aveva un'altra visita aperta.";
+    case "non_assegnata":
+      return "La visita non era più tua.";
+    case "ora_non_valida":
+      return "L'ora registrata non torna: controlla l'orologio del telefono.";
+    case "titolo_non_valido":
+      return "Il lavoro senza rete non era più valido.";
     default:
-      return "Registrazione non riuscita. Riprova.";
+      return "La sede non ha potuto leggerla.";
   }
 }
 
@@ -210,11 +194,6 @@ export const MOTIVI: Record<"non_eseguita" | "interruzione", readonly Motivo[]> 
   non_eseguita: ["paziente_assente", "contatto_non_riuscito", "paziente_rifiuta", "accesso_impossibile", "attrezzatura_mancante", "altro"],
   interruzione: ["paziente", "attrezzatura", "operatore", "ambiente", "altro"],
 };
-/** Dopo un errore di rete: la visita riletta mostra che l'azione era arrivata lo stesso. */
-export function giaRegistrata(prima: Pick<Visita, "execution_events">, dopo: Pick<Visita, "execution_events">, azione: Azione): boolean {
-  const note = new Set(prima.execution_events.map((e) => e.id));
-  return dopo.execution_events.some((e) => e.event_type === azione && !note.has(e.id));
-}
 /** Che cosa manca prima di poter registrare; null se è tutto a posto. */
 export function mancanza(r: Registrazione): string | null {
   if (r.azione !== "non_eseguita" && r.azione !== "interruzione") return null;
@@ -224,11 +203,16 @@ export function mancanza(r: Registrazione): string | null {
 export const TITOLO_AZIONE: Record<Azione, string> = {
   arrivo: "Confermare l'arrivo", inizio: "Iniziare la visita", fine: "Terminare la visita", interruzione: "Interrompere la visita", non_eseguita: "Segnare come non eseguita",
 };
-export const FATTO: Record<Azione, string> = {
-  arrivo: "Fatto: arrivo registrato.", inizio: "Fatto: visita iniziata.", fine: "Fatto: visita completata.", interruzione: "Fatto: visita interrotta, la sede lo vede.", non_eseguita: "Fatto: visita non eseguita, la sede lo vede.",
+const FATTO: Record<Azione, string> = {
+  arrivo: "Fatto: arrivo registrato.", inizio: "Fatto: visita iniziata.", fine: "Fatto: visita completata.", interruzione: "Fatto: visita interrotta.", non_eseguita: "Fatto: visita non eseguita.",
 };
-const EVENTO: Record<Azione, string> = { arrivo: "Arrivo", inizio: "Inizio", fine: "Fine", interruzione: "Interrotta", non_eseguita: "Non eseguita" };
-export const testoEvento = (e: Evento, fuso: string) => `${EVENTO[e.event_type]} alle ${ora(e.occurred_at, fuso)}, registrato da ${e.operator_name}${e.reason_code ? `. ${testoMotivo(e.reason_code)}` : ""}${e.note ? `. ${e.note}` : ""}`;
+/** `inviata`: la sede l'ha ricevuta. Se no si dice che è al sicuro sul telefono. */
+export const testoFatto = (a: Azione, inviata: boolean) =>
+  `${FATTO[a]}${!inviata ? " È salvata sul telefono e parte da sola appena c'è rete." : a === "interruzione" || a === "non_eseguita" ? " La sede lo vede." : ""}`;
+export const EVENTO: Record<Azione, string> = { arrivo: "Arrivo", inizio: "Inizio", fine: "Fine", interruzione: "Interrotta", non_eseguita: "Non eseguita" };
+/** Con la rete arriva in pochi secondi: oltre due minuti la registrazione era rimasta sul telefono. */
+const arrivataDopo = (e: Evento) => e.received_at !== null && Date.parse(e.received_at) - Date.parse(e.occurred_at) > 120_000;
+export const testoEvento = (e: Evento, fuso: string) => `${EVENTO[e.event_type]} alle ${ora(e.occurred_at, fuso)}, registrato da ${e.operator_name}${arrivataDopo(e) ? ` senza rete, arrivato alla sede alle ${ora(e.received_at as string, fuso)}` : ""}${e.reason_code ? `. ${testoMotivo(e.reason_code)}` : ""}${e.note ? `. ${e.note}` : ""}`;
 
 /** La principale sta da sola in basso: arrivo, poi inizio, poi fine. Le altre sono secondarie. */
 export function dividiAzioni(azioni: readonly Azione[]): { principale: Azione | undefined; altre: Azione[] } {
@@ -280,7 +264,7 @@ export const sposta = (vista: Vista, giorno: string, verso: 1 | -1) => (vista ==
 
 const senzaAccenti = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 /** Ogni parola cercata deve comparire nel paziente, nella prestazione, nell'indirizzo o nello stato. */
-export function filtra(voci: readonly VoceAgenda[], cerca: string, filtro: Filtro): VoceAgenda[] {
+export function filtra<T extends VoceAgenda>(voci: readonly T[], cerca: string, filtro: Filtro): T[] {
   const parole = senzaAccenti(cerca).split(/\s+/).filter(Boolean);
   return voci.filter((v) => {
     if (filtro !== "tutte" && chiusa(v.execution_state) !== (filtro === "concluse")) return false;
@@ -291,6 +275,6 @@ export function filtra(voci: readonly VoceAgenda[], cerca: string, filtro: Filtr
 const DI_IERI_MS = 2 * 3_600_000;
 /** Quella da guardare adesso: la visita aperta, anche di ieri, altrimenti la prima ancora da fare. Di una visita di ieri si
  * tiene conto solo se doveva finire da meno di due ore: chi è in ritardo a mezzanotte la ritrova. */
-export function prossima(voci: readonly VoceAgenda[], adesso: number, oggi: string): VoceAgenda | undefined {
+export function prossima<T extends VoceAgenda>(voci: readonly T[], adesso: number, oggi: string): T | undefined {
   return voci.find((v) => aperta(v.execution_state)) ?? voci.find((v) => v.execution_state === "da_eseguire" && fineConcordata(v) + (v.service_date >= oggi ? 12 * 3_600_000 : DI_IERI_MS) >= adesso);
 }

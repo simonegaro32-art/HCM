@@ -73,9 +73,12 @@ class VisEsecuzione(BaseModel):
 
 
 class VisEventoEsecuzione(BaseModel):
+    """`received_at` dopo `occurred_at`: registrata senza rete e arrivata quando il telefono si e ricollegato."""
+
     id: uuid.UUID
     event_type: Azione
     occurred_at: datetime
+    received_at: datetime
     operator_id: uuid.UUID
     operator_name: str
     reason_code: MotivoEsecuzione | None

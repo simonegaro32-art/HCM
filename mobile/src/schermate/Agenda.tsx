@@ -2,42 +2,50 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { aperta, chiusa, filtra, giorniVista, leggiAgenda, orario, periodo, previsto, prossima, sposta, testoStato, type Agenda as Dati, type Filtro, type Vista, type VoceAgenda } from "../agenda/agenda-pura";
-import { FUSO_PREDEFINITO, GIORNI_BREVI, giornoLungo, meseLungo, oggiIn, ora } from "../agenda/date-pura";
+import { GIORNI_BREVI, giornoLungo, meseLungo, oggiIn, ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { URL_API } from "../config";
+import { proietta, type Segni } from "../lavoro/lavoro-pura";
+import { useLavoro } from "../lavoro/uso";
 import { useAzioniSessione } from "../stato";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
+import { Segno } from "./Lavoro";
 
 const VISTE: readonly (readonly [Vista, string])[] = [["giorno", "Giorno"], ["settimana", "Settimana"], ["mese", "Mese"]];
 const FILTRI: readonly (readonly [Filtro, string])[] = [["tutte", "Tutte"], ["da_fare", "Da fare"], ["concluse", "Concluse"]];
 
+type VoceVista = VoceAgenda & Segni;
 interface Letta { chiave: string; dati: Dati; alle: number }
 
 /**
- * L'agenda dell'operatore (W-APP-003): giorno, settimana e mese, in sola lettura. Si rilegge da sola: una visita confermata dalla
- * sede compare entro 30 secondi (W-HUB-031). Senza rete restano gli ultimi dati letti, con l'ora in cui sono stati letti; se il
- * permesso non c'è più, i dati si tolgono dallo schermo.
+ * L'agenda dell'operatore (W-APP-003): giorno, settimana e mese, in sola lettura. I giorni da ieri ai prossimi 7 arrivano dalla copia
+ * sul telefono, che si aggiorna da sola ogni 30 secondi (W-HUB-031) e resta anche senza rete (W-APP-010); gli altri si leggono
+ * quando si guardano. Se il permesso non c'è più, i dati si tolgono dallo schermo.
  */
 export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) => void }) {
   const { gestore } = useAzioniSessione();
-  const adesso = useAdesso();
+  const { lavoro, s } = useLavoro();
+  useAdesso();
+  const adesso = lavoro.adesso();
   const [vista, setVista] = useState<Vista>("giorno");
   const [scelto, setScelto] = useState<string | null>(null); // null = oggi, anche dopo mezzanotte
   const [letta, setLetta] = useState<Letta | null>(null);
-  const [problema, setProblema] = useState<"rete" | "errore" | "negato" | null>(null);
+  const [problemaLettura, setProblema] = useState<"rete" | "errore" | "negato" | null>(null);
   const [tira, setTira] = useState(false);
   const [cercaAperta, setCercaAperta] = useState(false);
   const [cerca, setCerca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("tutte");
-  const [fuso, setFuso] = useState(FUSO_PREDEFINITO);
 
+  const fuso = lavoro.fuso();
   const oggi = oggiIn(fuso, adesso);
   const giorno = scelto ?? oggi;
   const p = periodo(vista, giorno, oggi);
   const chiave = p === undefined ? "" : `${p.da}/${p.a}`;
   const chiaveAttuale = useRef(chiave);
   chiaveAttuale.current = chiave;
+  const finestra = lavoro.finestra();
+  const dallaCopia = p !== undefined && p.da >= finestra.da && p.a <= finestra.a;
 
   const turno = useRef(0); // una risposta vecchia non copre una più nuova
   const carica = useCallback(async () => {
@@ -49,21 +57,31 @@ export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) =
     if (e.tipo === "ok") {
       setLetta({ chiave, dati: e.dati, alle: Date.now() });
       setProblema(null);
-      const f = e.dati.items[0]?.timezone;
-      if (f !== undefined) setFuso(f);
     } else if (e.tipo === "rete") setProblema("rete");
     else if (e.stato === 403) {
       setLetta(null);
       setProblema("negato");
     } else setProblema("errore");
   }, [chiave, gestore]);
-  useRilettura(attiva, carica);
+  useRilettura(attiva && !dallaCopia, carica); // la copia si rilegge da sola
+  const riprova = () => (dallaCopia ? lavoro.giro() : carica());
   useEffect(() => setProblema(null), [chiave]);
 
-  const voci = useMemo(() => (letta?.chiave === chiave ? letta.dati.items : null), [letta, chiave]);
+  const visibilita = lavoro.visibilita();
+  const problema = dallaCopia ? s.problema : problemaLettura;
+  const propria = !dallaCopia && letta?.chiave === chiave ? letta : null;
+  // fuori dai giorni della copia, senza rete, si mostra almeno la parte che c'è
+  const parziale = !dallaCopia && propria === null && problema === "rete" && s.agenda !== null && p !== undefined;
+  const fonte = dallaCopia || parziale ? s.agenda : propria;
+  const { da, a } = p ?? { da: "", a: "" };
+  const voci = useMemo(() => {
+    if (fonte === null || visibilita === "nulla") return null;
+    const tutte = fonte.dati.items.filter((v) => v.service_date >= da && v.service_date <= a).map((v) => proietta(s, { dati: v, alle: fonte.alle }));
+    return visibilita === "tutto" ? tutte : tutte.filter((v) => aperta(v.execution_state));
+  }, [fonte, visibilita, s, da, a]);
   const visibili = useMemo(() => filtra(voci ?? [], cerca, filtro), [voci, cerca, filtro]);
   const perGiorno = useMemo(() => {
-    const m = new Map<string, VoceAgenda[]>();
+    const m = new Map<string, VoceVista[]>();
     for (const v of visibili) m.set(v.service_date, [...(m.get(v.service_date) ?? []), v]);
     return m;
   }, [visibili]);
@@ -84,7 +102,7 @@ export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) =
           refreshing={tira}
           onRefresh={() => {
             setTira(true);
-            void carica().finally(() => setTira(false));
+            void riprova().finally(() => setTira(false));
           }}
         />
       }
@@ -107,16 +125,24 @@ export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) =
         </View>
       )}
 
-      {problema === "rete" && <Text style={stili.avviso}>{voci !== null && letta !== null ? `Senza rete: questi dati sono delle ${ora(letta.alle, fuso)}.` : "Senza rete l'agenda non si carica: riprova quando c'è connessione."}</Text>}
-      {problema === "errore" && <Text style={stili.avviso}>{voci !== null && letta !== null ? `Aggiornamento non riuscito: questi dati sono delle ${ora(letta.alle, fuso)}.` : "Agenda non disponibile. Riprova più tardi."}</Text>}
+      {visibilita === "nulla" && problema !== "negato" && <Text style={stili.avviso}>Il lavoro senza rete non è più valido: collegati a internet per rivedere l'agenda.</Text>}
+      {visibilita === "solo_aperta" && <Text style={stili.avviso}>Il lavoro senza rete è scaduto: puoi solo terminare la visita aperta. Collegati a internet.</Text>}
+      {problema === "rete" && visibilita !== "nulla" && voci === null && <Text style={stili.avviso}>Senza rete l'agenda non si carica: riprova quando c'è connessione.</Text>}
+      {parziale && voci !== null && s.agenda !== null && (
+        <Text style={stili.avviso}>
+          Senza rete si vedono solo le visite da {giornoLungo(s.agenda.finestra.da)} a {giornoLungo(s.agenda.finestra.a)}.
+        </Text>
+      )}
+      {propria !== null && problema === "rete" && <Text style={stili.avviso}>Senza rete: questi dati sono delle {ora(propria.alle, fuso)}.</Text>}
+      {problema === "errore" && <Text style={stili.avviso}>{voci !== null && fonte !== null ? `Aggiornamento non riuscito: questi dati sono delle ${ora(fonte.alle, fuso)}.` : "Agenda non disponibile. Riprova più tardi."}</Text>}
       {problema === "negato" && <Text style={stili.avviso}>Non hai più accesso all'agenda. Chiama la sede.</Text>}
-      {problema !== null && <Pulsante titolo="Riprovare" secondario onPress={() => void carica()} />}
-      {letta?.chiave === chiave && letta.dati.truncated && <Text style={stili.avviso}>Ci sono troppe visite per mostrarle tutte: guarda un periodo più breve.</Text>}
+      {problema !== null && <Pulsante titolo="Riprovare" secondario onPress={() => void riprova()} />}
+      {fonte?.dati.truncated === true && <Text style={stili.avviso}>Ci sono troppe visite per mostrarle tutte: guarda un periodo più breve.</Text>}
 
       {p === undefined ? (
         <Text style={stili.testo}>L'agenda mostra da 31 giorni fa fino ai prossimi 90 giorni.</Text>
       ) : voci === null ? (
-        problema === null && <Text style={stili.testo}>Caricamento dell'agenda…</Text>
+        problema === null && visibilita !== "nulla" && <Text style={stili.testo}>Caricamento dell'agenda…</Text>
       ) : vista === "mese" ? (
         <Mese giorni={giorni} mese={giorno.slice(0, 7)} oggi={oggi} perGiorno={perGiorno} apri={(g) => { setScelto(g === oggi ? null : g); setVista("giorno"); }} />
       ) : (
@@ -152,7 +178,7 @@ export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) =
   );
 }
 
-function Scheda({ v, prossima: evidenza, apri }: { v: VoceAgenda; prossima: boolean; apri: (id: string) => void }) {
+function Scheda({ v, prossima: evidenza, apri }: { v: VoceVista; prossima: boolean; apri: (id: string) => void }) {
   const alle = previsto(v);
   const stato = testoStato(v.execution_state);
   const chi = v.patient_name ?? "Paziente non visibile";
@@ -160,7 +186,7 @@ function Scheda({ v, prossima: evidenza, apri }: { v: VoceAgenda; prossima: bool
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${evidenza ? `${nota}. ` : ""}${orario(v)}, ${chi}, ${v.service_name}. ${stato}. ${v.priority === "urgente" ? "Urgente. " : ""}${v.address}, ${v.city}`}
+      accessibilityLabel={`${evidenza ? `${nota}. ` : ""}${orario(v)}, ${chi}, ${v.service_name}. ${stato}. ${v.modified ? "Modificata dalla sede. " : ""}${v.inAttesa > 0 ? "In attesa di invio. " : ""}${v.daControllare.length > 0 ? "Registrazione non accettata. " : ""}${v.priority === "urgente" ? "Urgente. " : ""}${v.address}, ${v.city}`}
       onPress={() => apri(v.id)}
       style={({ pressed }) => [stili.scheda, evidenza && stili.evidenza, pressed && stili.premuta]}
     >
@@ -176,11 +202,12 @@ function Scheda({ v, prossima: evidenza, apri }: { v: VoceAgenda; prossima: bool
         {v.priority === "urgente" ? "Urgente · " : ""}
         {stato}
       </Text>
+      <Segno v={v} />
     </Pressable>
   );
 }
 
-function Mese(p: { giorni: string[]; mese: string; oggi: string; perGiorno: Map<string, VoceAgenda[]>; apri: (g: string) => void }) {
+function Mese(p: { giorni: string[]; mese: string; oggi: string; perGiorno: Map<string, VoceVista[]>; apri: (g: string) => void }) {
   const settimane = Array.from({ length: 6 }, (_, i) => p.giorni.slice(i * 7, i * 7 + 7));
   return (
     <View>
