@@ -42,6 +42,7 @@ Dati: audit con soli codici e UUID (mai nomi), nessun dato personale nei messagg
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 import zoneinfo
 from collections.abc import AsyncIterator, Iterable, Sequence
@@ -177,6 +178,25 @@ def attivita_ammessa(segmenti: Iterable[Segmento], inizio: datetime, fine: datet
     if not inizio < fine:
         raise ValueError("intervallo vuoto")
     return any(s.tipo == "lavoro" and s.inizio <= inizio and fine <= s.fine for s in segmenti)
+
+
+def senza_assenze(
+    segmenti: Iterable[Segmento], assenze: Iterable[tuple[datetime, datetime | None]]
+) -> tuple[Segmento, ...]:
+    """I segmenti del turno senza le parti coperte da un'assenza `[da, a)` (a None = senza fine). Pura."""
+    restano = list(segmenti)
+    for da, a in assenze:
+        nuovi: list[Segmento] = []
+        for s in restano:
+            if s.fine <= da or (a is not None and a <= s.inizio):
+                nuovi.append(s)
+                continue
+            if s.inizio < da:
+                nuovi.append(dataclasses.replace(s, fine=da))
+            if a is not None and a < s.fine:
+                nuovi.append(dataclasses.replace(s, inizio=a))
+        restano = nuovi
+    return tuple(sorted(restano, key=lambda s: (s.inizio, s.fine)))
 
 
 def intervalli_effettivi(

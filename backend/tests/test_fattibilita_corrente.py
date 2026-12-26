@@ -56,9 +56,9 @@ def _con_occupazioni_proprie(r: slot.Risorse, c: CambioProposto) -> slot.Risorse
 
 
 def test_i_codici_del_codice_coincidono_con_la_migrazione() -> None:
-    m = importlib.import_module("hcm_backend.migrations.versions.0049_fattibilita_conflitti")
+    m = importlib.import_module("hcm_backend.migrations.versions.0058_assenze_scenari")
     assert tuple(m.MOTIVI) == MOTIVI
-    assert tuple(m.CAUSE) == conflitti.CAUSE
+    assert conflitti.CAUSE == (*(x for x in MOTIVI if x != "non_valutata"), *m.SCADENZE)
     assert len(set(MOTIVI)) == len(MOTIVI)
     assert "non_valutata" in MOTIVI and "non_valutata" not in conflitti.CAUSE
 

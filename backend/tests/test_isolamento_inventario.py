@@ -97,6 +97,11 @@ ATTESE = {
     "proposal_scope",
     "proposal_acceptance",
     "urgent_impact",  # W-URG-002 (0056)
+    "operator_unavailability",  # W-STA-004 (0058)
+    "scenario_visit",
+    "visit_delay_report",  # W-OPT-014 (0058)
+    "visit_eta",
+    "planning_check",  # W-HUB-034 (0058)
     "visit_feasibility_current",  # W-VIS-001 (0049)
     "operational_conflict",
     "occurrence_review_outcome",

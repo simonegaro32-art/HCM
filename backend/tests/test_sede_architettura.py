@@ -86,6 +86,14 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/urgent-searches",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/slot-searches/{search_id}",
+    # M07 onda 6: assenze, scenari, ritardi e controlli
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/unavailability",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/unavailability/{unavailability_id}/end",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/scenario-searches",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/scenario-searches/{search_id}",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/scenarios/{scenario_id}/confirm",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/checks",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/delays",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/search-remedies",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/conflicts/{conflict_id}/verify",
@@ -248,6 +256,16 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/visits/{{visit_id}}/cancel", "POST"),
         (f"{base}/planning/manual-previews", "POST"),
         (f"{base}/planning/manual-previews/{{preview_id}}/confirm", "POST"),
+        (f"{base}/operators/{{operator_id}}/unavailability", "GET"),  # W-STA-004
+        (f"{base}/operators/{{operator_id}}/unavailability", "POST"),
+        (f"{base}/operators/{{operator_id}}/unavailability/{{unavailability_id}}/end", "POST"),
+        (f"{base}/planning/scenario-searches", "GET"),  # W-STA-004, W-STA-010, W-VEH-005
+        (f"{base}/planning/scenario-searches", "POST"),
+        (f"{base}/planning/scenario-searches/{{search_id}}", "GET"),
+        (f"{base}/planning/scenarios/{{scenario_id}}/confirm", "POST"),
+        (f"{base}/planning/checks", "GET"),  # W-HUB-034
+        (f"{base}/planning/checks", "POST"),
+        (f"{base}/visits/{{visit_id}}/delays", "POST"),  # W-OPT-014
         (f"{base}/planning/slot-searches", "POST"),
         (f"{base}/planning/urgent-searches", "POST"),
         (f"{base}/planning/slot-searches/{{search_id}}", "GET"),

@@ -184,7 +184,8 @@ class PianImpatto(BaseModel):
 
 class PianLivello(BaseModel):
     """Come e finito un livello della ricerca urgente (HCM-06 MAT-018). `complete` falso: il tempo e finito prima di guardare
-    tutti gli orari. `riorganizzazione` non e ancora disponibile e lo dice."""
+    tutti gli orari. La `riorganizzazione` (liberare un giro ordinario) si prova solo se gli altri due non trovano niente:
+    altrimenti `non_disponibile`."""
 
     level: Literal["territorio", "sede", "riorganizzazione"]
     outcome: Literal["trovati", "esaurito", "parziale", "dati_mancanti", "non_disponibile"]
@@ -259,6 +260,7 @@ class PianRicerca(BaseModel):
     alternative_dates: list[PianDataAlternativa]
     uncovered: list[PianScoperta]
     levels: list[PianLivello] = Field(default_factory=list)
+    reorganization_search_id: uuid.UUID | None = None  # gli scenari che fanno posto all'urgenza
 
 
 # --- Funzioni pure di costruzione -------------------------------------------------------------------------------
@@ -538,7 +540,7 @@ _CONTATORI = text(
 )
 _CORSA = text(
     "SELECT id, request_id, run_kind, reference_at, result_class, diagnostic_codes FROM optimization_run "
-    "WHERE tenant_id = :t AND site_id = :s AND id = :i AND run_kind <> 'manuale'"
+    "WHERE tenant_id = :t AND site_id = :s AND id = :i AND run_kind NOT IN ('manuale', 'scenario')"
 )
 _STATO = (
     "CASE WHEN p.state <> 'disponibile' THEN p.state WHEN p.expires_at < :now OR EXISTS ("
@@ -553,7 +555,8 @@ _PROPOSTE_DI_CORSA = text(
 )
 _PROPOSTA_PER_ID = text(
     f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest, p.search_level "
-    "FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i AND p.kind <> 'manuale'"  # le anteprime manuali hanno rotte proprie
+    "FROM planning_proposal p WHERE p.tenant_id = :t AND p.site_id = :s AND p.id = :i "
+    "AND p.kind NOT IN ('manuale', 'scenario')"  # anteprime manuali e scenari hanno rotte proprie
 )
 _CAMBI = text(
     "SELECT c.proposal_id, c.id, c.occurrence_id, c.proposed_start, c.duration_s, c.vehicle_id, c.planned_departure, "
@@ -576,7 +579,7 @@ _TAPPE = text(
 _ELENCO = (
     f"SELECT p.id, p.run_id, p.rank, p.kind, {_STATO}, p.expires_at, p.digest, p.created_at FROM planning_proposal p "
     "JOIN optimization_run r ON r.tenant_id = p.tenant_id AND r.id = p.run_id "
-    "WHERE p.tenant_id = :t AND p.site_id = :s AND p.kind <> 'manuale' "
+    "WHERE p.tenant_id = :t AND p.site_id = :s AND p.kind NOT IN ('manuale', 'scenario') "
     "AND (CAST(:richiesta AS uuid) IS NULL OR r.request_id = CAST(:richiesta AS uuid)) "
     "AND (CAST(:occ AS uuid) IS NULL OR EXISTS (SELECT 1 FROM proposal_change c WHERE c.tenant_id = p.tenant_id "
     "AND c.proposal_id = p.id AND c.occurrence_id = CAST(:occ AS uuid))) "

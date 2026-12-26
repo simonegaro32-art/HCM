@@ -15,7 +15,8 @@ Scelte dichiarate:
   si valuta, non l'anagrafica di oggi.
 - Motivi che il validatore non conosce, ricavati dai dati a ogni valutazione (mai ricordati): `account_sospeso`,
   `trasferimento_dopo_conferma` (il blocco non e coperto dalla sede effettiva dell'operatore), `oltre_turno` (uno
-  sforamento registrato si sovrappone al blocco).
+  sforamento registrato si sovrappone al blocco), `assenza_dopo_conferma` (DEC-136), `orario_mancato` e `rischio_turno`
+  (il ritardo segnalato per la revisione corrente, DEC-138).
 - Un evento apre il conflitto con la PROPRIA causa solo se il motivo e pertinente (un turno cambiato non si accusa di
   un mezzo fermo). Gli altri motivi comparsi ora aprono un conflitto con il motivo stesso come causa: niente resta
   senza segnalazione. Un motivo gia noto e non pertinente non riapre e non incrementa nulla.
@@ -24,7 +25,7 @@ Scelte dichiarate:
 Solo UUID e codici in conflitti, storico, outbox e log.
 """
 
-# ruff: noqa: E501 (SQL; i frammenti sono costanti)
+# ruff: noqa: E501, S608 (SQL; i frammenti sono costanti)
 from __future__ import annotations
 
 import dataclasses
@@ -64,6 +65,8 @@ PERTINENTI: dict[str, frozenset[str]] = {
     "trasferimento": frozenset({"trasferimento_dopo_conferma"}),
     "sforamento": frozenset({"oltre_turno"}),
     "sospensione_account": frozenset({"account_sospeso"}),
+    # un'assenza toglie il turno: i motivi del turno che ne nascono non aprono un secondo conflitto
+    "assenza_operatore": frozenset({"assenza_dopo_conferma"}) | _TURNO,
 }
 
 
@@ -92,11 +95,17 @@ async def evento(sede: uuid.UUID) -> AsyncIterator[None]:
 
 # --- SQL ---------------------------------------------------------------------------------------------------------
 
+# la visita non e ancora finita: in un giro in corso quelle gia fatte non le tocca nessun evento (DEC-136)
+NON_CONCLUSA = (
+    "b.planned_return > :ora AND NOT EXISTS (SELECT 1 FROM route_stop f WHERE f.tenant_id = a.tenant_id "
+    "AND f.route_block_id = b.id AND f.visit_schedule_revision_id = v.current_schedule_revision_id "
+    "AND f.planned_departure <= :ora)"
+)
 _VISITE = text(
     "SELECT v.id FROM visit v "
     "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
     "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
-    "WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' AND b.planned_return > :ora "
+    f"WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' AND {NON_CONCLUSA} "
     "AND (a.operator_id = ANY(:operatori) OR b.vehicle_id = ANY(:veicoli)) "
     "AND tstzrange(b.planned_departure, b.planned_return) && tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz)) "
     "GROUP BY v.id ORDER BY v.id"
@@ -143,6 +152,17 @@ _SFORAMENTI = text(
     "SELECT operator_id, planned_end, occurred_at FROM operator_operational_event WHERE tenant_id = :t "
     "AND operator_id = ANY(:ids) AND type = 'sforamento' AND planned_end < CAST(:a AS timestamptz) "
     "AND occurred_at > CAST(:da AS timestamptz)"
+).bindparams(bindparam("ids", type_=_IDS))
+_ASSENZE = text(
+    "SELECT operator_id, lower(period), upper(period) FROM operator_unavailability WHERE tenant_id = :t "
+    "AND operator_id = ANY(:ids) AND cancelled_at IS NULL "
+    "AND period && tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz))"
+).bindparams(bindparam("ids", type_=_IDS))
+# l'orario previsto vale per la revisione a cui e stato segnalato: dopo una modifica non dice piu nulla (DEC-138)
+_ORARI_PREVISTI = text(
+    "SELECT e.visit_id, e.state FROM visit_eta e JOIN visit v ON v.tenant_id = e.tenant_id AND v.id = e.visit_id "
+    "AND v.current_schedule_revision_id = e.schedule_revision_id "
+    "WHERE e.tenant_id = :t AND e.visit_id = ANY(:ids) AND e.state <> 'assorbito'"
 ).bindparams(bindparam("ids", type_=_IDS))
 _SCRIVI_FATTIBILITA = text(
     "INSERT INTO visit_feasibility_current (tenant_id, site_id, visit_id, evaluated_schedule_revision_id, "
@@ -201,21 +221,52 @@ class VisitaValutata:
     motivi_operatore: dict[uuid.UUID, frozenset[str]]
 
 
-def _motivi_operatore(
-    cambio: CambioProposto,
-    effettivi: dict[uuid.UUID, list[Intervallo]],
-    sforati: dict[uuid.UUID, list[Intervallo]],
-    sospesi: Collection[uuid.UUID],
-) -> dict[uuid.UUID, frozenset[str]]:
+@dataclass(frozen=True)
+class StatoOperatori:
+    """Cio che di un operatore il validatore non conosce, nel periodo letto."""
+
+    sospesi: frozenset[uuid.UUID]
+    effettivi: dict[uuid.UUID, list[Intervallo]]  # quando lavora per la sede
+    sforati: dict[uuid.UUID, list[Intervallo]]
+    assenti: dict[uuid.UUID, list[tuple[datetime, datetime | None]]]
+
+
+async def stato_operatori(
+    conn: AsyncConnection,
+    tenant: uuid.UUID,
+    sede: uuid.UUID,
+    operatori: Collection[uuid.UUID],
+    da: datetime,
+    a: datetime,
+) -> StatoOperatori:
+    ids = list(operatori)
+    valori = {"t": tenant, "ids": ids, "da": da, "a": a}
+    sforati: dict[uuid.UUID, list[Intervallo]] = defaultdict(list)
+    for op, prevista, reale in await conn.execute(_SFORAMENTI, valori):
+        sforati[op].append((prevista, reale))
+    assenti: dict[uuid.UUID, list[tuple[datetime, datetime | None]]] = defaultdict(list)
+    for op, inizio, fine in await conn.execute(_ASSENZE, valori):
+        assenti[op].append((inizio, fine))
+    return StatoOperatori(
+        await sospesi_fra(conn, tenant, ids),
+        await sedi_effettive(conn, tenant, sede, ids, da, a),
+        sforati,
+        assenti,
+    )
+
+
+def _motivi_operatore(cambio: CambioProposto, x: StatoOperatori) -> dict[uuid.UUID, frozenset[str]]:
     esito: dict[uuid.UUID, frozenset[str]] = {}
     for _, op in cambio.assegnati:
         motivi: set[str] = set()
-        if op in sospesi:
+        if op in x.sospesi:
             motivi.add("account_sospeso")
-        if not any(da <= cambio.partenza and cambio.rientro <= a for da, a in effettivi.get(op, [])):
+        if not any(da <= cambio.partenza and cambio.rientro <= a for da, a in x.effettivi.get(op, [])):
             motivi.add("trasferimento_dopo_conferma")
-        if any(da < cambio.rientro and cambio.partenza < a for da, a in sforati.get(op, [])):
+        if any(da < cambio.rientro and cambio.partenza < a for da, a in x.sforati.get(op, [])):
             motivi.add("oltre_turno")
+        if any(da < cambio.rientro and (a is None or cambio.partenza < a) for da, a in x.assenti.get(op, [])):
+            motivi.add("assenza_dopo_conferma")
         if motivi:
             esito[op] = frozenset(motivi)
     return esito
@@ -249,15 +300,10 @@ async def motivi_operatore(
     conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, cambio: CambioProposto
 ) -> dict[uuid.UUID, frozenset[str]]:
     """Motivi che dipendono dagli operatori di un cambio PROPOSTO e che il validatore non conosce (account sospeso,
-    trasferimento, sforamento): gli stessi della fattibilita corrente."""
+    trasferimento, sforamento, assenza): gli stessi della fattibilita corrente."""
     ids = [o for _, o in cambio.assegnati]
-    da, a = cambio.partenza, cambio.rientro
-    sospesi = await sospesi_fra(conn, tenant, ids)
-    effettivi = await sedi_effettive(conn, tenant, sede, ids, da, a)
-    sforati: dict[uuid.UUID, list[Intervallo]] = defaultdict(list)
-    for op, prevista, reale in await conn.execute(_SFORAMENTI, {"t": tenant, "ids": ids, "da": da, "a": a}):
-        sforati[op].append((prevista, reale))
-    return _motivi_operatore(cambio, effettivi, sforati, sospesi)
+    stato = await stato_operatori(conn, tenant, sede, ids, cambio.partenza, cambio.rientro)
+    return _motivi_operatore(cambio, stato)
 
 
 async def risorse_proponibili(
@@ -288,6 +334,23 @@ async def risorse_proponibili(
     return dataclasses.replace(risorse, operatori=tuple(operatori))
 
 
+async def con_sforamenti(
+    conn: AsyncConnection, tenant: uuid.UUID, risorse: Risorse, da: datetime, a: datetime
+) -> Risorse:
+    """Il lavoro finito davvero oltre il turno e un impegno come gli altri: chi pianifica non lo vede altrove."""
+    ids = [o.id for o in risorse.operatori]
+    sforati: dict[uuid.UUID, list[Intervallo]] = defaultdict(list)
+    for op, prevista, reale in await conn.execute(_SFORAMENTI, {"t": tenant, "ids": ids, "da": da, "a": a}):
+        sforati[op].append((prevista, reale))
+    return dataclasses.replace(
+        risorse,
+        operatori=tuple(
+            dataclasses.replace(o, occupazioni=(*o.occupazioni, *sforati[o.id])) if o.id in sforati else o
+            for o in risorse.operatori
+        ),
+    )
+
+
 async def valuta_visite(
     conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID, ids: Sequence[uuid.UUID]
 ) -> tuple[dict[uuid.UUID, VisitaValutata], Risorse | None]:
@@ -309,13 +372,8 @@ async def valuta_visite(
     risorse = await caricamento.carica_risorse(conn, tenant, sede, inizio, fine)
     giri_attivi = {g.id: g for g in risorse.giri}
     operatori = {r[2] for righe in squadre.values() for r in righe}
-    sospesi = await sospesi_fra(conn, tenant, operatori)
-    effettivi = await sedi_effettive(conn, tenant, sede, operatori, inizio, fine)
-    sforati: dict[uuid.UUID, list[Intervallo]] = defaultdict(list)
-    for op, prevista, reale in await conn.execute(
-        _SFORAMENTI, {"t": tenant, "ids": list(operatori), "da": inizio, "a": fine}
-    ):
-        sforati[op].append((prevista, reale))
+    stato = await stato_operatori(conn, tenant, sede, operatori, inizio, fine)
+    previsti = {r[0]: str(r[1]) for r in await conn.execute(_ORARI_PREVISTI, {"t": tenant, "ids": list(ids)})}
     esito: dict[uuid.UUID, VisitaValutata] = {}
     for vid, oid, rev, concordato, durata, x, y in dati:
         righe = squadre[vid]
@@ -339,8 +397,9 @@ async def valuta_visite(
             vicine=tuple(f for f in fermate if f.visita != vid),
             ritardo_s=next((f.ritardo_s for f in fermate if f.visita == vid), 0),
         )
-        per_operatore = _motivi_operatore(cambio, effettivi, sforati, sospesi)
-        base = fattibilita_corrente.valuta(cambio, risorse, sospesi, proprie[blocco])
+        per_operatore = _motivi_operatore(cambio, stato)
+        base = fattibilita_corrente.valuta(cambio, risorse, stato.sospesi, proprie[blocco])
+        ritardo = [previsti[vid]] if vid in previsti else []
         esito[vid] = VisitaValutata(
             id=vid,
             occorrenza=oid,
@@ -349,7 +408,7 @@ async def valuta_visite(
             cambio=cambio,
             proprie=tuple(proprie[blocco]),
             valutazione=fattibilita_corrente.da_codici(
-                [*base.motivi, *(m for ms in per_operatore.values() for m in ms)]
+                [*base.motivi, *ritardo, *(m for ms in per_operatore.values() for m in ms)]
             ),
             motivi_operatore=per_operatore,
         )
@@ -810,6 +869,47 @@ _SEDI_DI_VISITE = text(
 )
 
 
+async def sedi_con_visite(
+    conn: AsyncConnection, tenant: uuid.UUID, operatore: uuid.UUID, adesso: datetime
+) -> list[uuid.UUID]:
+    righe = await conn.execute(_SEDI_DI_VISITE, {"t": tenant, "o": operatore, "ora": adesso})
+    return list(righe.scalars())
+
+
+async def assenza_cambiata(
+    conn: AsyncConnection,
+    attore: Any,
+    sede: uuid.UUID,
+    riferimento: uuid.UUID,
+    adesso: datetime,
+    operatore: uuid.UUID,
+    da: datetime,
+    a: datetime | None,
+    ripristino: bool,
+) -> list[uuid.UUID]:
+    """Un'assenza vale in ogni sede (DEC-136): si rivalutano le visite di tutte. Restituisce quelle non fattibili della
+    sola sede di chi registra: le altre si aggiornano ma non si rivelano."""
+    qui: list[uuid.UUID] = []
+    async with evento(sede):
+        for s in sorted({sede, *await sedi_con_visite(conn, attore.tenant_id, operatore, adesso)}, key=str):
+            esito = await rivaluta(
+                conn,
+                attore.tenant_id,
+                s,
+                "assenza_operatore",
+                riferimento,
+                attore.account_id,
+                adesso,
+                da=da,
+                a=a,
+                operatori=[operatore],
+                ripristino=ripristino,
+            )
+            if s == sede:
+                qui = esito.impattate
+    return qui
+
+
 class ImpattiSospensione:
     """Aggancio `account.AnalisiImpattiSospensione` (SV-12): le visite future dell'operatore collegato diventano
     `da_verificare` con `account_sospeso`. Vale anche per la riattivazione, che le riporta a `fattibile`. L'autore
@@ -827,9 +927,7 @@ class ImpattiSospensione:
         operatore, principale, autore = riga
         visibili = set((await conn.execute(_AMBITO, {"t": tenant_id, "a": autore})).scalars())
         adesso = self.orologio()
-        sedi = (
-            await conn.execute(_SEDI_DI_VISITE, {"t": tenant_id, "o": operatore, "ora": adesso})
-        ).scalars()
+        sedi = await sedi_con_visite(conn, tenant_id, operatore, adesso)
         impatti: list[account.Impatto] = []
         for s in sorted({principale, *sedi}, key=str):
             esito = await rivaluta(

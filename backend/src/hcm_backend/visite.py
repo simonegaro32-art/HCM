@@ -60,6 +60,14 @@ class VisOperatore(BaseModel):
     name: str
 
 
+class VisRitardo(BaseModel):
+    """Ultimo orario previsto dopo una segnalazione di ritardo (DEC-138). L'orario concordato non cambia."""
+
+    expected_start: datetime
+    expected_end: datetime
+    state: Literal["assorbito", "orario_mancato", "rischio_turno"]
+
+
 class VisRiga(BaseModel):
     id: uuid.UUID
     occurrence_id: uuid.UUID
@@ -82,6 +90,7 @@ class VisRiga(BaseModel):
     agreed_start: datetime
     # quando comincia secondo il giro: dopo `agreed_start` solo per il ritardo di un'urgenza, approvato col paziente (DEC-129)
     expected_start: datetime
+    delay: VisRitardo | None
     duration_s: int
     operator_ids: list[uuid.UUID]
     version: int
@@ -215,7 +224,11 @@ _BASE = (
     "FROM visit_role_assignment a JOIN operator w ON w.tenant_id = a.tenant_id AND w.id = a.operator_id "
     "WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id), '[]'::jsonb), "
     "GREATEST(g.agreed_start, (SELECT max(st.planned_start) FROM route_stop st WHERE st.tenant_id = v.tenant_id "
-    "AND st.visit_schedule_revision_id = v.current_schedule_revision_id)) "
+    "AND st.visit_schedule_revision_id = v.current_schedule_revision_id)), "
+    # riguarda la revisione corrente: quando il giro si riscrive non vale piu
+    "(SELECT jsonb_build_object('expected_start', e.expected_start, 'expected_end', e.expected_end, 'state', e.state) "
+    "FROM visit_eta e WHERE e.tenant_id = v.tenant_id AND e.visit_id = v.id "
+    "AND e.schedule_revision_id = v.current_schedule_revision_id) "
     "FROM visit v "
     "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
@@ -310,6 +323,7 @@ def _riga(r: Any) -> VisRiga:
         delivery_state=NON_APPLICABILE,
         agreed_start=r[6],
         expected_start=r[18],
+        delay=r[19],
         duration_s=r[7],
         operator_ids=list(r[9]),
         version=r[8],

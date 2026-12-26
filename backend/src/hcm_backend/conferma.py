@@ -426,6 +426,34 @@ def _codice_ora(istante: datetime) -> str:
     return istante.astimezone(UTC).strftime("%Y-%m-%dt%H:%M:%Sz")
 
 
+async def crea_visita(
+    conn: AsyncConnection,
+    x: percorso.Contesto,
+    c: pianificazione.PianCambio,
+    d: caricamento.DatiOccorrenza,
+    v: ConfVerifica,
+) -> percorso.VisitaNuova:
+    """La prima revisione di una visita: domicilio fotografato, verifica col paziente, accordo. Il giro lo scrive poi
+    `percorso.scrivi_giro`."""
+    t, s, by, o = x.tenant, x.sede, x.autore, c.occurrence_id
+    visita, accordo, snap, ver, rv_id = (uuid.uuid4() for _ in range(5))
+    await conn.execute(_VISITA, {"id": visita, "t": t, "s": s, "o": o, "ag": accordo, "rv": rv_id})
+    await conn.execute(_SNAPSHOT, {"id": snap, "t": t, "s": s, "ind": d.indirizzo})
+    await conn.execute(
+        _VERIFICA_DB,
+        {"id": ver, "t": t, "s": s, "v": visita, "ch": v.channel, "dc": v.declared_at, "by": by, "imp": None},
+    )
+    await conn.execute(
+        _ACCORDO,
+        {"id": accordo, "t": t, "s": s, "v": visita, "st": c.proposed_start, "d": c.duration_s,
+         "sr": d.revisione_prestazione, "sn": snap, "ver": ver, "by": by},
+    )  # fmt: skip
+    await conn.execute(
+        _REV_VISITA, {"id": rv_id, "t": t, "s": s, "v": visita, "rev": x.revisione, "ag": accordo}
+    )
+    return percorso.VisitaNuova(o, visita, rv_id, pianificazione.posti_assegnati(c))
+
+
 class ServizioConferma:
     def __init__(self, base: pianificazione.ServizioPianificazione) -> None:
         self.base = base
@@ -627,8 +655,8 @@ class ServizioConferma:
                 if not ora_db - VERIFICA_PASSATO <= v.declared_at <= ora_db + VERIFICA_FUTURO:
                     raise VerificaPazienteFuoriFinestra(s)
             riga = (await conn.execute(_PROPOSTA, {"t": t, "s": s, "i": proposta})).one_or_none()
-            if riga is None or (riga[4] == "manuale") != (
-                controllo is not None
+            if (
+                riga is None or riga[4] == "scenario" or (riga[4] == "manuale") != (controllo is not None)
             ):  # altra sede, altra azienda, altro tipo
                 raise account.NonTrovato(M_PROPOSTA, None, {s}, CH_CONFERMA)
             replica = await self._replica(conn, attore, s, chiave, h)  # due invii con la stessa chiave: qui
@@ -748,47 +776,10 @@ class ServizioConferma:
             for x in proposti:
                 o = x.occorrenza.id
                 c, d = pcambi[o], occ[o]
-                visita, accordo, snap, ver, rv_id = (uuid.uuid4() for _ in range(5))
-                await conn.execute(
-                    _VISITA, {"id": visita, "t": t, "s": s, "o": o, "ag": accordo, "rv": rv_id}
-                )
                 if d.indirizzo is None:  # garantito dal validatore (domicilio con coordinate)
                     raise SelezioneNonValida(s)
-                await conn.execute(_SNAPSHOT, {"id": snap, "t": t, "s": s, "ind": d.indirizzo})
-                v = verifiche[o]
-                await conn.execute(
-                    _VERIFICA_DB,
-                    {
-                        "id": ver,
-                        "t": t,
-                        "s": s,
-                        "v": visita,
-                        "ch": v.channel,
-                        "dc": v.declared_at,
-                        "by": by,
-                        "imp": None,
-                    },
-                )
-                await conn.execute(
-                    _ACCORDO,
-                    {
-                        "id": accordo,
-                        "t": t,
-                        "s": s,
-                        "v": visita,
-                        "st": c.proposed_start,
-                        "d": c.duration_s,
-                        "sr": d.revisione_prestazione,
-                        "sn": snap,
-                        "ver": ver,
-                        "by": by,
-                    },
-                )
-                await conn.execute(
-                    _REV_VISITA, {"id": rv_id, "t": t, "s": s, "v": visita, "rev": rev, "ag": accordo}
-                )
-                da_scrivere[o] = percorso.VisitaNuova(o, visita, rv_id, pianificazione.posti_assegnati(c))
-                visite.append((o, visita))
+                da_scrivere[o] = await crea_visita(conn, contesto_giri, c, d, verifiche[o])
+                visite.append((o, da_scrivere[o].visita))
             # un giro per volta, anche quando porta piu visite nuove
             for x in proposti:
                 insieme = [x.occorrenza.id, *(f.occorrenza for f in x.compagne)]

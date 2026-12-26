@@ -27,6 +27,9 @@ Regole:
   (HCM-09 UI-RES-07: il fatto reale non si blocca; impatti e scenari sulle visite: M06, W-VEH-008).
   `POST .../unavailability/{uid}/end`: prima dell'inizio ANNULLA (o accorcia se si indica una fine dopo
   l'inizio), dopo l'inizio chiude in anticipo (adesso o alla fine indicata, mai nel passato).
+- Guasto con mezzo IMMOBILIZZATO (W-VEH-005, DEC-137): vale da adesso; se il mezzo era in giro si dice quando la squadra
+  torna in sede, e fino ad allora la squadra risulta assente (`recupero_mezzo`). Le visite rimaste diventano non fattibili,
+  e gli scenari non riusano ne il mezzo ne la squadra prima del rientro.
 - Disponibilita (CA-VEH-002-01): `disponibile` e l'ORACOLO puro (attivo e nessuna indisponibilita non
   annullata che si sovrapponga all'intervallo); `GET S/vehicles?from=&to=&available=` ne applica la stessa
   regola IN SQL. L'assegnazione automatica ai turni e alle visite (W-VEH-001) usera lo stesso predicato.
@@ -37,6 +40,7 @@ Dati: codice e targa compaiono SOLO nelle risposte della rotta e nella tabella `
 fissi, UUID, chiave di permesso), `vehicle_event` (codici e UUID), log, outbox o messaggi d'errore.
 """
 
+# ruff: noqa: E501 (testo lungo)
 from __future__ import annotations
 
 import re
@@ -71,6 +75,7 @@ M_TARGA_ESISTENTE = "targa_esistente"
 M_INDISPONIBILITA = "indisponibilita_non_disponibile"
 M_PERIODO = "periodo_non_valido"
 M_FINESTRA = "finestra_non_valida"
+M_RIENTRO_SQUADRA = "rientro_squadra_non_valido"
 M_STATO = "stato_cambiato"
 INIZIO_DA_ADESSO = "inizio_da_adesso"  # motivo di audit: inizio passato, l'indisponibilita parte da adesso
 
@@ -178,11 +183,22 @@ class NuovaIndisponibilita(BaseModel):
     reason_code: Motivo
     starts_at: AwareDatetime | None = None
     ends_at: AwareDatetime | None = None
+    immobilized: bool = Field(
+        default=False, description="Il mezzo guasto e fermo sul posto: non torna in sede da solo"
+    )
+    crew_return_at: AwareDatetime | None = Field(
+        default=None,
+        description="Quando la squadra sara di nuovo in sede. Obbligatorio se il mezzo immobilizzato era in giro",
+    )
 
     @model_validator(mode="after")
     def _ordine(self) -> NuovaIndisponibilita:
         if self.starts_at is not None and self.ends_at is not None and not self.starts_at < self.ends_at:
             raise ValueError("inizio dopo la fine")
+        if self.immobilized and self.reason_code != "guasto":
+            raise ValueError("solo un mezzo guasto puo essere immobilizzato")
+        if self.crew_return_at is not None and not self.immobilized:
+            raise ValueError("il rientro della squadra riguarda solo un mezzo immobilizzato")
         return self
 
 
@@ -206,6 +222,8 @@ class Indisponibilita(BaseModel):
     ends_at: datetime | None
     state: StatoIndisponibilita
     ended_early: bool
+    immobilized: bool = Field(description="Mezzo guasto fermo sul posto (W-VEH-005)")
+    crew_return_at: datetime | None
     created_by: uuid.UUID
     created_at: datetime
 
@@ -286,7 +304,8 @@ _ELENCO = text(
 )
 _BLOCCHI_COLONNE = (
     "u.id, u.vehicle_id, u.reason_code, u.source, lower(u.period), upper(u.period), "
-    "u.ended_early_at IS NOT NULL, u.cancelled_at IS NOT NULL, u.created_by, u.created_at"
+    "u.ended_early_at IS NOT NULL, u.cancelled_at IS NOT NULL, u.created_by, u.created_at, "
+    "u.immobilized, u.crew_return_at"
 )
 _BLOCCHI_FINESTRA = text(
     f"SELECT {_BLOCCHI_COLONNE} FROM vehicle_unavailability u "  # noqa: S608
@@ -306,9 +325,16 @@ _BLOCCO_PER_ID = text(
     "WHERE u.tenant_id = :t AND u.vehicle_id = :v AND u.id = :i"
 )
 _BLOCCO_CREA = text(
-    "INSERT INTO vehicle_unavailability (tenant_id, vehicle_id, period, reason_code, source, created_by) "
+    "INSERT INTO vehicle_unavailability (tenant_id, vehicle_id, period, reason_code, source, created_by, "
+    "immobilized, crew_return_at) "
     "VALUES (:t, :v, tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz), '[)'), :motivo, "
-    "'manuale', :by) RETURNING id"
+    "'manuale', :by, :fermo_sul_posto, :rientro) RETURNING id"
+)
+# chi e in giro col mezzo in questo momento
+_SQUADRA_FUORI = text(
+    "SELECT m.operator_id FROM vehicle_commitment c JOIN route_block_member m ON m.tenant_id = c.tenant_id "
+    "AND m.route_block_id = c.route_block_id WHERE c.tenant_id = :t AND c.site_id = :s AND c.active "
+    "AND c.vehicle_id = :v AND c.occupied_range @> CAST(:ora AS timestamptz) ORDER BY m.operator_id"
 )
 _BLOCCO_ANNULLA = text(
     "UPDATE vehicle_unavailability SET cancelled_at = :now, cancelled_by = :by "
@@ -360,6 +386,8 @@ def _blocco(riga: Any, adesso: datetime) -> Indisponibilita:
         ended_early=bool(riga[6]),
         created_by=riga[8],
         created_at=riga[9],
+        immobilized=bool(riga[10]),
+        crew_return_at=riga[11],
     )
 
 
@@ -699,6 +727,34 @@ class ServizioVeicoli:
             conn, attore, sede, origine, riferimento, self.orologio(), veicolo, da, a, ripristino
         )
 
+    async def _squadra_ferma(
+        self,
+        conn: AsyncConnection,
+        attore: identita.Attore,
+        sede: uuid.UUID,
+        veicolo: uuid.UUID,
+        dati: NuovaIndisponibilita,
+        inizio: datetime,
+        adesso: datetime,
+    ) -> list[uuid.UUID]:
+        """W-VEH-005: chi e rimasto sulla strada con un mezzo immobilizzato, con le righe gia bloccate. Un mezzo si
+        immobilizza adesso, non in futuro; se era in giro serve sapere quando la squadra torna in sede."""
+        if not dati.immobilized:
+            return []
+        if inizio > adesso:
+            raise account.RichiestaNonValida(M_PERIODO, veicolo, {sede}, CH_RISORSE, "starts_at")
+        if dati.crew_return_at is not None and dati.crew_return_at <= adesso:
+            raise account.RichiestaNonValida(M_RIENTRO_SQUADRA, veicolo, {sede}, CH_RISORSE, "crew_return_at")
+        valori = {"t": attore.tenant_id, "s": sede, "v": veicolo, "ora": adesso}
+        squadra = list((await conn.execute(_SQUADRA_FUORI, valori)).scalars())
+        if squadra and dati.crew_return_at is None:
+            raise account.RichiestaNonValida(M_RIENTRO_SQUADRA, veicolo, {sede}, CH_RISORSE, "crew_return_at")
+        if squadra:
+            from hcm_backend import assenze  # ciclo: come `rivalutazione`
+
+            await assenze.blocca_operatori(conn, attore.tenant_id, squadra)
+        return squadra
+
     async def crea_indisponibilita(
         self,
         conn: AsyncConnection,
@@ -715,6 +771,7 @@ class ServizioVeicoli:
         inizio = adesso if dati.starts_at is None or dati.starts_at < adesso else dati.starts_at
         if dati.ends_at is not None and dati.ends_at <= inizio:
             raise account.RichiestaNonValida(M_PERIODO, veicolo, {sede}, CH_RISORSE, "ends_at")
+        squadra = await self._squadra_ferma(conn, attore, sede, veicolo, dati, inizio, adesso)
         try:
             async with conn.begin_nested():
                 nuovo = (
@@ -726,6 +783,8 @@ class ServizioVeicoli:
                             "da": inizio,
                             "a": dati.ends_at,
                             "motivo": dati.reason_code,
+                            "fermo_sul_posto": dati.immobilized,
+                            "rientro": dati.crew_return_at,
                             "by": attore.account_id,
                         },
                     )
@@ -738,6 +797,12 @@ class ServizioVeicoli:
         motivo = INIZIO_DA_ADESSO if dati.starts_at is not None and inizio > dati.starts_at else ""
         await self._audit(conn, attore, A_INDISPONIBILITA_CREA, veicolo, sede, motivo)
         await self._rivaluta(conn, attore, sede, "fermo_veicolo", nuovo, veicolo, inizio, dati.ends_at, False)
+        if squadra and dati.crew_return_at is not None:
+            from hcm_backend import assenze  # ciclo: come `rivalutazione`
+
+            await assenze.registra_recupero(
+                conn, attore, sede, squadra, veicolo, nuovo, inizio, dati.crew_return_at, adesso
+            )
         riga = (await conn.execute(_BLOCCO_PER_ID, {"t": attore.tenant_id, "v": veicolo, "i": nuovo})).one()
         return _blocco(riga, adesso)
 

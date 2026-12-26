@@ -47,6 +47,7 @@ from hcm_backend import (
     caricamento,
     conflitti,
     contesto,
+    controlli,
     jobs,
     osservabilita,
     parametri,
@@ -124,6 +125,9 @@ _VISITE_FUTURE = text(
     "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
     "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
     "WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
+    # quelle gia finite di un giro in corso non si rivalutano (DEC-136)
+    "AND NOT EXISTS (SELECT 1 FROM route_stop f WHERE f.tenant_id = b.tenant_id AND f.route_block_id = b.id "
+    "AND f.visit_schedule_revision_id = v.current_schedule_revision_id AND f.planned_departure <= :da) "
     "GROUP BY v.id HAVING max(b.planned_return) > :da AND min(b.planned_departure) < :a "
     "ORDER BY min(b.planned_departure), v.id"
 )
@@ -179,10 +183,14 @@ async def situazione(conn: AsyncConnection, tenant: uuid.UUID, sede: uuid.UUID) 
 
 
 def accoda(dsn: str, tenant: uuid.UUID, d: DaAccodare, adesso: datetime) -> jobs.Invio:
-    """Un job per (sede, revisione, finestra), da chiunque arrivi la richiesta. Con il broker irraggiungibile il job
-    resta salvato in coda e il tick lo ripubblica (`jobs.riconcilia`)."""
+    """Un job per (sede, revisione, finestra), da chiunque arrivi la richiesta."""
     chiave = riesame.chiave_da_istante(d.sede, d.revisione, adesso, d.minuti)
-    argomenti = (dsn, tenant, TIPO, jobs.Priorita.P2, chiave, {"sede": str(d.sede)}, TENTATIVI)
+    return _invia(dsn, tenant, TIPO, chiave, d.sede)
+
+
+def _invia(dsn: str, tenant: uuid.UUID, tipo: str, chiave: str, sede: uuid.UUID) -> jobs.Invio:
+    """Con il broker irraggiungibile il job resta salvato in coda e il tick lo ripubblica (`jobs.riconcilia`)."""
+    argomenti = (dsn, tenant, tipo, jobs.Priorita.P2, chiave, {"sede": str(sede)}, TENTATIVI)
     try:
         return jobs.invia(*argomenti)
     except BrokerNonRaggiungibile:
@@ -190,7 +198,10 @@ def accoda(dsn: str, tenant: uuid.UUID, d: DaAccodare, adesso: datetime) -> jobs
         return jobs.Invio(jobs.invia(*argomenti).job_id, True)  # gia salvato: il secondo invio lo rilegge
 
 
-async def _sedi_da_accodare(dsn: str, tenant: uuid.UUID, adesso: datetime) -> list[DaAccodare]:
+async def _da_accodare(
+    dsn: str, tenant: uuid.UUID, adesso: datetime
+) -> tuple[list[DaAccodare], list[tuple[uuid.UUID, str]]]:
+    """I riesami di questa finestra e i controlli programmati dovuti (sede e chiave)."""
     engine = motore(dsn)
     try:
         async with contesto.transazione_async(engine, tenant) as conn:
@@ -198,7 +209,11 @@ async def _sedi_da_accodare(dsn: str, tenant: uuid.UUID, adesso: datetime) -> li
             giro = (
                 int(adesso.timestamp() // 60) % len(ids) if ids else 0
             )  # con la coda piena non aspettano sempre le stesse
-            return [await situazione(conn, tenant, s) for s in (*ids[giro:], *ids[:giro])]
+            sedi = [*ids[giro:], *ids[:giro]]
+            controlli_dovuti = [
+                (s, c) for s in sedi for c in await controlli.da_accodare(conn, tenant, s, adesso)
+            ]
+            return [await situazione(conn, tenant, s) for s in sedi], controlli_dovuti
     finally:
         await engine.dispose()
 
@@ -209,7 +224,10 @@ _ULTIMA_RIPUBBLICAZIONE: dict[uuid.UUID, datetime] = {}  # del solo processo pro
 def programma_azienda(dsn: str, tenant: uuid.UUID, adesso: datetime) -> int:
     """Accoda i job mancanti di un'azienda, col ruolo applicativo. Restituisce quanti sono nuovi."""
     nuovi = 0
-    for d in asyncio.run(_sedi_da_accodare(dsn, tenant, adesso)):
+    riesami, controlli_dovuti = asyncio.run(_da_accodare(dsn, tenant, adesso))
+    for sede, chiave in controlli_dovuti:
+        nuovi += _invia(dsn, tenant, controlli.TIPO, chiave, sede).nuovo
+    for d in riesami:
         nuovi += accoda(dsn, tenant, d, adesso).nuovo
     ultima = _ULTIMA_RIPUBBLICAZIONE.get(tenant)
     if ultima is None or adesso - ultima >= RIPUBBLICA_OGNI:  # pubblicazioni perse, worker caduti

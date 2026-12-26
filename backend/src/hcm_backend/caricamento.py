@@ -13,6 +13,7 @@ Scelte dichiarate:
   ricorrente contano prima quelli della stessa serie, con quante visite hanno ciascuno (`storia`, DEC-133).
 - `giorni_con_turni`: i giorni con almeno un turno corrente della sede, anche vuoto, o dentro il periodo di un file dei
   turni confermato: li la sede ha detto che non lavora nessuno (DEC-135).
+- I turni si leggono MENO le assenze dell'operatore, in qualunque sede siano registrate (DEC-136).
 - Con `blocca` i turni, gli operatori e i veicoli letti si prendono `FOR SHARE`: una modifica concorrente di turno,
   stato o fermo attende la fine della conferma (DoR §7.8).
 """
@@ -45,7 +46,7 @@ from hcm_backend.idoneita import (
     RuoloRichiesto,
     posti,
 )
-from hcm_backend.turni import Segmento
+from hcm_backend.turni import Segmento, senza_assenze
 
 _IDS = ARRAY(PGUUID(as_uuid=True))
 
@@ -229,6 +230,10 @@ _OCC_OPERATORI = text(
     "WHERE tenant_id = :t AND active AND operator_id = ANY(:ids) "
     "AND occupied_range && tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz), '[)')"
 ).bindparams(bindparam("ids", type_=_IDS))
+_ASSENZE = text(
+    "SELECT operator_id, lower(period), upper(period) FROM operator_unavailability "
+    "WHERE tenant_id = :t AND cancelled_at IS NULL AND operator_id = ANY(:ids)"
+).bindparams(bindparam("ids", type_=_IDS))
 _VEICOLI = "SELECT id, code, status FROM vehicle WHERE tenant_id = :t AND site_id = :s ORDER BY id"
 _FERMI = text(
     "SELECT vehicle_id, lower(period), upper(period) FROM vehicle_unavailability "
@@ -406,6 +411,9 @@ async def carica_risorse(
         occupazioni: dict[uuid.UUID, list[tuple[datetime, datetime]]] = defaultdict(list)
         for oid, i, f in await conn.execute(_OCC_OPERATORI, {"t": tenant, "ids": ids_op, "da": da, "a": a}):
             occupazioni[oid].append((i, f))
+        assenti: dict[uuid.UUID, list[tuple[datetime, datetime | None]]] = defaultdict(list)
+        for oid, i, f in await conn.execute(_ASSENZE, {"t": tenant, "ids": ids_op}):
+            assenti[oid].append((i, f))
         for oid in ids_op:
             if oid not in stato:
                 continue
@@ -422,7 +430,7 @@ async def carica_risorse(
                     ),
                     autorizzato_guida=guida,
                     nella_sede=True,
-                    segmenti=tuple(tutti),
+                    segmenti=senza_assenze(tutti, assenti[oid]),
                     occupazioni=tuple(sorted(occupazioni[oid])),
                     dotazioni=tuple(
                         sorted(dotazioni[oid], key=lambda d: (d.equipment_type_id.int, d.valid_from))

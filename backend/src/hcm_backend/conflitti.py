@@ -29,11 +29,13 @@ CAUSA_DA_ORIGINE: dict[str, str] = {
     "trasferimento": "trasferimento_dopo_conferma",
     "sforamento": "oltre_turno",
     "sospensione_account": "account_sospeso",
+    "assenza_operatore": "assenza_dopo_conferma",
 }
 CAUSE_DI_OPERATORE: frozenset[str] = frozenset(
     {
         "fuori_turno", "in_pausa", "rientro_oltre_turno", "qualifica_mancante", "sovrapposizione", "guida_mancante",
         "professionista_assente", "turno_cambiato", "trasferimento_dopo_conferma", "oltre_turno", "account_sospeso",
+        "assenza_dopo_conferma", "rischio_turno",
     }
 )  # fmt: skip
 CAUSE_DI_VEICOLO: frozenset[str] = frozenset({"veicolo_indisponibile", "fermo_dopo_conferma"})
