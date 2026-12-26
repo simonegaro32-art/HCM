@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Client } from "../api/client";
 import type { Sede } from "../api/accesso";
 import { leggiCentro, RILETTURA_AVVISI_MS, segnaGestito, segnaLetto, type Avviso, type Centro, type Filtri } from "../avvisi/api";
-import { CATEGORIE, dettaglio, GRAVITA, mete, testoErroreAvvisi, titolo } from "../avvisi/testi";
+import { CATEGORIE, daControllareAMano, dettaglio, GRAVITA, mete, testoErroreAvvisi, titolo } from "../avvisi/testi";
 import { Messaggio, Selezione } from "../componenti/moduli";
 import type { Meta } from "../hub/contesto";
 import type { Esito } from "../operatori/api";
@@ -158,6 +158,7 @@ export default function Avvisi({ client, tenantId, attiva, fuso, inCorso, suCont
                   <th scope="row" id={idRiga}>
                     {titolo(a)}
                     <div className="aiuto">{dettaglio(a)}</div>
+                    {daControllareAMano(a) && <div><strong>{daControllareAMano(a)}</strong></div>}
                     {a.report?.note && <div className="aiuto testo-libero">Nota: {a.report.note}</div>}
                     {a.report && Date.parse(a.report.received_at) - Date.parse(a.report.occurred_at) > 120_000 && <div className="aiuto">Successo il {quandoSede(a.report.occurred_at, a.timezone)}, arrivato il {quandoSede(a.report.received_at, a.timezone)} quando è tornata la rete.</div>}
                   </th>

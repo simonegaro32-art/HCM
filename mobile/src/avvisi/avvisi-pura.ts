@@ -16,7 +16,7 @@ export interface Avviso {
   last_at: string;
   read: boolean;
 }
-export interface Avvisi { items: Avviso[]; unread_count: number; on_shift: boolean; as_of: string }
+export interface Avvisi { items: Avviso[]; /** Ce ne sono altri: qui i più importanti. */ truncated?: boolean; unread_count: number; on_shift: boolean; as_of: string }
 
 const istante = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
 const GRAVITA = new Set<unknown>(["urgente", "importante", "informativa"]);
@@ -24,7 +24,7 @@ const GRAVITA = new Set<unknown>(["urgente", "importante", "informativa"]);
 export function validaAvvisi(corpo: unknown): Avvisi | null {
   if (typeof corpo !== "object" || corpo === null) return null;
   const c = corpo as Record<string, unknown>;
-  if (!Array.isArray(c["items"]) || typeof c["on_shift"] !== "boolean" || typeof c["unread_count"] !== "number" || !istante(c["as_of"])) return null;
+  if (!Array.isArray(c["items"]) || typeof c["on_shift"] !== "boolean" || typeof c["unread_count"] !== "number" || (c["truncated"] !== undefined && typeof c["truncated"] !== "boolean") || !istante(c["as_of"])) return null;
   const buono = (c["items"] as unknown[]).every((v) => {
     if (typeof v !== "object" || v === null) return false;
     const x = v as Record<string, unknown>;
@@ -54,6 +54,13 @@ export function conLetti(a: Avvisi, letti: ReadonlyMap<string, string>): Avviso[
   const tutti = a.items.map((x) => (x.read || letti.get(x.id) !== x.last_at ? x : { ...x, read: true }));
   const primi = (x: Avviso) => !x.read && x.severity === "urgente";
   return [...tutti.filter(primi), ...tutti.filter((x) => !primi(x))];
+}
+
+/** La striscia: solo in turno e solo per ciò che cambia il lavoro (REQ-APP-008). */
+export function testoBanda(avvisi: readonly Avviso[], turno: boolean): string | null {
+  const nuovi = avvisi.filter((a) => !a.read && a.severity !== "informativa");
+  if (!turno || nuovi[0] === undefined) return null;
+  return nuovi.length === 1 ? `${titoloAvviso(nuovi[0])}.` : `${nuovi.length} avvisi da leggere. ${titoloAvviso(nuovi[0])}.`;
 }
 
 // --- Testi -------------------------------------------------------------------------------------------------------------

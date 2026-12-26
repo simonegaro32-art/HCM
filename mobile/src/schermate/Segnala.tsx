@@ -55,7 +55,9 @@ export function Segnala({ route, navigation }: NativeStackScreenProps<Rotte, "Se
   }
 
   if (fatta !== null) {
-    const come = esitoVoce(s, fatta.voce);
+    const esito = esitoVoce(s, fatta.voce);
+    // «ricevuta» solo se la sede l'ha detto: se il telefono non ritrova la voce non è una prova
+    const come = esito.tipo === "inviata" && !s.inviate.some((i) => i.voce.id === fatta.voce) ? ({ tipo: "in_attesa" } as const) : esito;
     return (
       <ScrollView contentContainerStyle={stili.pagina}>
         <Text style={come.tipo === "respinta" ? stili.errore : stili.fatto} accessibilityLiveRegion="polite">

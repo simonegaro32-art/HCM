@@ -4,6 +4,7 @@ DEC-161, DEC-162; DoR M08 §8). Sessioni reali, ruolo applicativo, RLS FORCE. Da
 # ruff: noqa: E501, F811 (righe lunghe nei test; fixture importate)
 from __future__ import annotations
 
+import importlib
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -82,6 +83,28 @@ def annulla(amb: Amb, m: SimpleNamespace, v: SimpleNamespace) -> None:
     assert r.status_code == 200, r.text
 
 
+def rinasce(amb: Amb, m: SimpleNamespace, categoria: str) -> None:
+    """Come al passaggio a 0063: cio che e gia aperto entra nel centro avvisi, uguale a come sarebbe nato."""
+
+    def aperti() -> list[Any]:
+        return amb.righe(
+            m.az,
+            "SELECT site_id, code, dedup_key, cause_code, visit_id, subject_operator_id, subject_vehicle_id, request_id FROM notification "
+            "WHERE state = 'aperto' AND operator_id IS NULL AND category = %s ORDER BY dedup_key",
+            categoria,
+        )
+
+    prima = aperti()
+    with psycopg.connect(amb.owner) as k:
+        k.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(m.az.id),))
+        k.execute(
+            "UPDATE notification SET state = 'risolto', resolved_at = clock_timestamp() WHERE state = 'aperto' AND operator_id IS NULL"
+        )
+        k.execute(importlib.import_module("hcm_backend.migrations.versions.0063_avvisi").GIA_APERTI)
+        k.commit()
+    assert prima and aperti() == prima
+
+
 # --- hub ---------------------------------------------------------------------------------------------------------------
 
 
@@ -95,6 +118,9 @@ def test_ca_lif_006_un_mezzo_fermo_fa_un_solo_avviso_che_resta_dopo_la_lettura(a
     assert n["category"] == "conflitto" and n["count"] == 3 and n["vehicle_id"] == str(m.veicolo)
     assert [v["visit_id"] for v in n["visits"]] == [v.id for v in visite]
     assert n["severity"] == "importante" and not n["can_resolve"] and n["vehicle_code"]
+    rinasce(amb, m, "conflitto")
+    x = centro(amb, m)
+    [n] = [v for v in x["items"] if v["cause_code"] == "fermo_dopo_conferma"]
     assert x["unread_count"] == x["open_count"] == len(x["items"])
     # leggere non risolve: resta, solo non e piu da leggere
     assert leggi_avviso(amb, m, n).status_code == 204
@@ -224,6 +250,7 @@ def test_registrazioni_da_controllare_un_avviso_per_operatore_e_l_esito_al_telef
     assert [e for e, _ in invia(amb, p, c, d)] == ["conflict"] * 2
     [n] = centro(amb, g.m, category="registrazione")["items"]
     assert (n["count"], n["occurrences"], n["operator_id"]) == (2, 2, p.op)
+    rinasce(amb, g.m, "registrazione")
     ids = [str(r[0]) for r in amb.righe(g.az, "SELECT id FROM sync_conflict ORDER BY occurred_at")]
     assert controlla(amb, g, ids[0], "valida").status_code == 200
     assert centro(amb, g.m, category="registrazione")["items"][0]["count"] == 1
@@ -234,6 +261,16 @@ def test_registrazioni_da_controllare_un_avviso_per_operatore_e_l_esito_al_telef
         ("registrazione_accettata", "informativa"),
         ("registrazione_non_accettata", "importante"),
     ]
+
+
+def test_visita_interrotta_avvisa_subito(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    quando(amb, g.m, "09:00", p)
+    for azione in ("arrivo", "inizio"):
+        ok(registra(amb, p, g.a.id, azione))
+    ok(registra(amb, p, g.a.id, "interruzione", reason="ambiente"))
+    [n] = centro(amb, g.m, category="esecuzione")["items"]
+    assert (n["code"], n["severity"], n["can_resolve"]) == ("visita_interrotta", "urgente", True)
 
 
 def test_visita_non_eseguita_la_chiude_una_persona_una_volta(amb: Amb, giro: SimpleNamespace) -> None:
@@ -271,6 +308,7 @@ def test_richiesta_trasferita_avvisa_la_sede_che_la_riceve_finche_non_la_prende(
     assert r.status_code in (200, 201), r.text
     [n] = centro(amb, b, category="trasferimento")["items"]
     assert (n["site_id"], n["request_id"], n["code"]) == (str(az.s2), rid, "richiesta_trasferita")
+    rinasce(amb, b, "trasferimento")
     [(tid,)] = amb.righe(az, "SELECT id FROM request_transfer")
     assert prendi(amb, b, str(tid)).status_code == 200
     assert centro(amb, b, category="trasferimento")["items"] == []
@@ -283,6 +321,7 @@ def test_passaggio_che_blocca_si_chiude_con_la_verifica(amb: Amb, giro: SimpleNa
     passa_a(amb, g.m, g.c, altro)
     [n] = centro(amb, g.m, category="passaggio")["items"]
     assert n["code"] == "passaggio_da_comunicare" and n["severity"] == "urgente" and n["operator_id"] == p.op
+    rinasce(amb, g.m, "passaggio")
     [(i,)] = amb.righe(g.az, "SELECT id FROM assignment_handover WHERE blocking AND state = 'aperto'")
     r = amb.client.post(
         amb.s(g.az, g.m.sede, "planning", "assignment-notices", i, "verify-communication"), headers=g.m.h, json={"channel": "telefono"}
@@ -413,6 +452,53 @@ def test_riaperta_lo_sa_la_squadra(amb: Amb, giro: SimpleNamespace) -> None:
     assert r.status_code == 200, r.text
     [n] = [v for v in miei(amb, p)["items"] if v["code"] == "visita_riaperta"]
     assert n["severity"] == "urgente" and n["visit_id"] == g.a.id
+
+
+def test_spostata_e_poi_modificata_prima_di_leggere_resta_spostata(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az, veicoli=2)
+    a = fissa(amb, m, "10:30", "12:00")
+    p = persona(amb, m, a.ops[0])
+
+    def suo() -> dict[str, Any]:
+        [n] = [x for x in miei(amb, p)["items"] if x["visit_id"] == a.id]
+        return dict(n)
+
+    n = suo()
+    assert n["code"] == "visita_assegnata" and mio_letto(amb, p, n).status_code == 204
+    sposta(amb, m, a, "11:30")
+    assert suo()["code"] == "visita_spostata"
+    altro = amb.righe(az, "SELECT id FROM vehicle WHERE site_id = %s AND id <> %s", m.sede, a.veicolo)[0][0]
+    r = applica(amb, m, anteprima(amb, m, visit_id=a.id, vehicle_id=str(altro)))
+    assert r.status_code == 200, r.text
+    n = suo()
+    assert (n["code"], istante(n["starts_at"]), n["read"]) == (
+        "visita_spostata",
+        istante(alle("11:30")),
+        False,
+    )
+    assert mio_letto(amb, p, n).status_code == 204
+    r = applica(amb, m, anteprima(amb, m, visit_id=a.id, vehicle_id=str(a.veicolo)))
+    assert r.status_code == 200 and suo()["code"] == "visita_modificata"
+
+
+def test_oltre_il_limite_restano_quelli_urgenti_e_lo_si_dice(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m, (a, *_) = tre(amb, az)
+    p = persona(amb, m, a.ops[0])
+    assert (miei(amb, p)["truncated"], miei(amb, p)["unread_count"]) == (False, 3)
+    annulla(amb, m, a)
+    with come(amb.owner, az.id) as k:
+        k.execute(
+            "SELECT notification_apri(%s, %s, %s, 'istruzioni', 'istruzioni_cambiate', 'importante', 'prova', "
+            "NULL, NULL, NULL, NULL, NULL, NULL, now() + interval '30 years')",
+            (az.id, m.sede, p.op),
+        )
+        k.execute("UPDATE notification SET severity = 'urgente' WHERE code = 'visita_annullata'")
+        k.commit()
+    monkeypatch.setattr(notifiche, "LIMITE_OPERATORE", 1)
+    x = miei(amb, p)
+    assert codici(x) == ["visita_annullata"] and x["truncated"] and x["unread_count"] == 4
 
 
 def test_visite_passate_e_avvisi_vecchi_non_si_mostrano(amb: Amb, az: Azienda) -> None:

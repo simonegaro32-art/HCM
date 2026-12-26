@@ -35,6 +35,12 @@ const MarchioPagina = lazy(() => import("./pagine/Marchio"));
 const FormatiPagina = lazy(() => import("./pagine/Formati"));
 const OnboardingPagina = lazy(() => import("./pagine/Onboarding"));
 
+type ContoAvvisi = { daLeggere: number; urgenti: number } | "non_letti" | undefined;
+function testoMenuAvvisi(a: ContoAvvisi): string {
+  if (a === "non_letti") return "Avvisi (non aggiornati)";
+  const parti = [a?.daLeggere ? `${a.daLeggere} da leggere` : "", a?.urgenti ? `${a.urgenti} ${a.urgenti === 1 ? "urgente" : "urgenti"}` : ""].filter(Boolean);
+  return parti.length ? `Avvisi (${parti.join(", ")})` : "Avvisi";
+}
 type Vista = "lavoro" | "avvisi" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
@@ -76,7 +82,7 @@ export default function App({ client: dato }: { client?: Client }) {
   /** Scheda da aprire arrivando da un'altra pagina (mai nell'indirizzo del browser). */
   const [daAprire, setDaAprire] = useState<{ sede: string; t: Meta["t"]; id: string } | undefined>();
   // Avvisi di tutte le sedi (W-LIF-006): numero nel menu, riletto da ogni pagina; voce nascosta dopo un 403.
-  const [avvisi, setAvvisi] = useState<{ daLeggere: number; urgenti: number } | undefined>();
+  const [avvisi, setAvvisi] = useState<ContoAvvisi>();
   const [senzaAvvisi, setSenzaAvvisi] = useState(false);
   const [senzaChecklist, setSenzaChecklist] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.turni.importare` (403 sui turni): la voce si nasconde.
@@ -218,7 +224,7 @@ export default function App({ client: dato }: { client?: Client }) {
       if (c.signal.aborted) return;
       if (e.tipo === "ok") return contaAvvisi(e.dati);
       if (e.tipo === "scaduta") return sessioneScaduta();
-      setAvvisi(undefined); // un numero vecchio direbbe che va tutto bene
+      setAvvisi("non_letti"); // un numero vecchio, o nessun numero, direbbe che va tutto bene
       if (e.tipo === "problema" && e.problema.stato === 403) setSenzaAvvisi(true);
     }, () => undefined);
     leggi();
@@ -379,7 +385,7 @@ export default function App({ client: dato }: { client?: Client }) {
           <button type="button" aria-current={vista === "onboarding" ? "page" : undefined} onClick={() => setVista("onboarding")}>Configurazione iniziale</button>
         )}
         {gestore && (!senzaAvvisi || vista === "avvisi") && (
-          <button type="button" aria-current={vista === "avvisi" ? "page" : undefined} onClick={() => setVista("avvisi")}>Avvisi{avvisi?.daLeggere ? ` (${avvisi.daLeggere} da leggere${avvisi.urgenti ? `, ${avvisi.urgenti} ${avvisi.urgenti === 1 ? "urgente" : "urgenti"}` : ""})` : avvisi?.urgenti ? ` (${avvisi.urgenti} ${avvisi.urgenti === 1 ? "urgente" : "urgenti"})` : ""}</button>
+          <button type="button" aria-current={vista === "avvisi" ? "page" : undefined} onClick={() => setVista("avvisi")}>{testoMenuAvvisi(avvisi)}</button>
         )}
         {gestore && (
           <button type="button" aria-current={vista === "account" ? "page" : undefined} onClick={() => setVista("account")}>Account</button>

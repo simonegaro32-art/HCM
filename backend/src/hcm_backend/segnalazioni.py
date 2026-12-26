@@ -95,6 +95,11 @@ _TURNO = text(
     "GROUP BY r.id, r.site_id, r.service_date HAVING min(lower(g.period)) <= :ora "
     "AND max(upper(g.period)) FILTER (WHERE g.kind = 'lavoro') > :ora ORDER BY r.service_date DESC LIMIT 1"
 )
+# la stessa fine turno detta di nuovo (due tocchi, o un altro telefono), senza niente in piu
+_STESSA_FINE = text(
+    "SELECT 1 FROM operator_operational_event WHERE tenant_id = :t AND operator_id = :op AND type = 'fine_turno' "
+    "AND shift_revision_id = :turno AND structured_reason = :motivo AND (CAST(:nota AS text) IS NULL OR note = :nota) LIMIT 1"
+)
 _GIA_FINITO = text(
     "SELECT 1 FROM operator_unavailability WHERE tenant_id = :t AND operator_id = :op AND reason_code = :motivo "
     "AND cancelled_at IS NULL AND period @> CAST(:ora AS timestamptz) AND (upper(period) IS NULL OR upper(period) >= :fine) LIMIT 1"
@@ -155,7 +160,7 @@ async def registra(
         raise account.NonConsentito("permesso_negato", None, attore.site_ids, CH_SEGNALA)
     ora = min(accaduto.astimezone(UTC), ricevuta)
     sede: uuid.UUID = (await conn.execute(_SEDE_ALLORA, {"t": t, "op": op, "ora": ora})).scalar_one()
-    visita, turno = None, None
+    visita, turno, gia_assente = None, None, False
     if isinstance(dati, Imprevisto) and dati.visit_id is not None:
         sua = (await conn.execute(_SUA_VISITA, {"t": t, "v": dati.visit_id, "op": op})).scalar_one_or_none()
         if sua is not None:  # mai stata sua: la segnalazione vale lo stesso, senza la visita
@@ -164,10 +169,12 @@ async def registra(
         turno = (await conn.execute(_TURNO, {"t": t, "op": op, "ora": ora})).one_or_none()
         if turno is not None:
             sede = turno[1]
-            # gia assente fino alla fine di quel turno: non c'e niente di nuovo. Se l'ufficio l'aveva accorciata, invece, vale
-            gia_assente = {"t": t, "op": op, "motivo": MOTIVO_ASSENZA, "ora": ricevuta, "fine": turno[3]}
-            if (await conn.execute(_GIA_FINITO, gia_assente)).first() is not None:
-                return "duplicate", None
+            # gia assente fino alla fine di quel turno (se l'ufficio l'aveva accorciata, invece, si riparte)
+            assente = {"t": t, "op": op, "motivo": MOTIVO_ASSENZA, "ora": ricevuta, "fine": turno[3]}
+            gia_assente = (await conn.execute(_GIA_FINITO, assente)).first() is not None
+            uguale = {"t": t, "op": op, "turno": turno[0], "motivo": motivo, "nota": dati.note}
+            if gia_assente and (await conn.execute(_STESSA_FINE, uguale)).first() is not None:
+                return "duplicate", None  # con un altro motivo o un'altra nota l'ufficio la riceve lo stesso
     fuso = ZoneInfo(str((await conn.execute(_FUSO, {"t": t, "s": sede})).scalar_one()))
     creata = await conn.execute(
         _CREA,
@@ -179,7 +186,7 @@ async def registra(
     )  # fmt: skip
     evento: uuid.UUID = creata.scalar_one()
     await _traccia(servizio.registro, conn, attore, evento, sede)
-    if turno is None or turno[3] <= ricevuta or solo_segnalazione:
+    if turno is None or turno[3] <= ricevuta or solo_segnalazione or gia_assente:
         return "applied", None
     await assenze.blocca_operatori(conn, t, [op])
     assenza = uuid.uuid4()

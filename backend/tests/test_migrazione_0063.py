@@ -165,6 +165,15 @@ def test_la_lettura_non_torna_indietro(schema: str, app_dsn: str) -> None:
     with come(app_dsn, altra.id) as c:
         assert uno(c, "SELECT count(*) FROM notification") == (0,)
         assert uno(c, "SELECT count(*) FROM notification_recipient") == (0,)
+        assert c.execute("UPDATE notification_recipient SET seen_through = now()").rowcount == 0
+    with come(schema, k.m.az.id) as c:
+        [avviso] = c.execute("SELECT id FROM notification WHERE operator_id IS NULL").fetchone() or [None]
+    for chi, errore in ((k.m.az.id, psycopg.errors.InsufficientPrivilege), (altra.id, RIFIUTO)):
+        with come(app_dsn, altra.id) as c, pytest.raises(errore):
+            c.execute(
+                "INSERT INTO notification_recipient (tenant_id, notification_id, account_id, seen_through) VALUES (%s, %s, %s, now())",
+                (chi, avviso, k.m.ua),
+            )
 
 
 def test_downgrade_rifiutato_con_segnalazioni_e_andata_e_ritorno(schema: str, app_dsn: str) -> None:

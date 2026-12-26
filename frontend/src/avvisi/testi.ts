@@ -37,6 +37,10 @@ export function dettaglio(a: Avviso): string {
   return t.join(" · ");
 }
 
+/** Una fine turno arrivata tardi, senza turno o da un accesso revocato non segna nessuna visita: l'ufficio deve saperlo. */
+export const daControllareAMano = (a: Avviso) =>
+  a.code === "turno_finito_prima" && a.report && !a.report.operator_absent ? "Attenzione: l'operatore non risulta assente e le sue visite non sono state segnate. Controllale tu." : undefined;
+
 /** Dove si va per occuparsene. */
 export function mete(a: Avviso): { testo: string; meta: Meta }[] {
   const m: { testo: string; meta: Meta }[] = [];

@@ -12,15 +12,15 @@ from typing import Any
 
 import pytest
 
-from hcm_backend import rivalutazione, segnalazioni
-from tests.parametri_ambiente import Amb
+from hcm_backend import agenda, notifiche, rivalutazione, segnalazioni
+from tests.parametri_ambiente import A, Amb
 from tests.pian_ambiente import GIORNO, conta
 from tests.previsioni_ambiente import ricalcola
 from tests.test_agenda_api import ok, quando, registra
 from tests.test_conflitti_api import impronta, leggi
 from tests.test_giri_api import alle, istante
 from tests.test_notifiche_api import centro, miei, risolvi
-from tests.test_sincronizzazione_api import giro, invia, rientra  # noqa: F401
+from tests.test_sincronizzazione_api import fatto, giro, invia, rientra  # noqa: F401
 from tests.variazioni_ambiente import amb, az  # noqa: F401
 from tests.visite_ambiente import come
 
@@ -141,7 +141,7 @@ def test_fine_turno_arrivata_tardi_e_solo_una_segnalazione(
         c["to_review"] = True
     assert invia(amb, p, c) == [("applied", None)]
     [n] = centro(amb, g.m, category="segnalazione")["items"]
-    assert n["code"] == "turno_finito_prima"
+    assert n["code"] == "turno_finito_prima" and not n["report"]["operator_absent"]
     assert conta(amb, g.az, "operator_unavailability", "tec_job") == [0, 0]
     assert impronta(amb, g.az) == prima
     [(fine,)] = amb.righe(g.az, "SELECT planned_end FROM operator_operational_event")
@@ -166,6 +166,12 @@ def test_seconda_fine_turno_dopo_che_l_ufficio_aveva_accorciato_l_assenza(
     [(fine,)] = amb.righe(g.az, "SELECT max(upper(period)) FROM operator_unavailability")
     assert fine == istante(alle("18:00"))
     assert invia(amb, p, fine_turno("09:33")) == [("duplicate", None)]
+    # un altro motivo non e un doppione: l'ufficio lo riceve, l'assenza resta una
+    assert invia(amb, p, fine_turno("09:34", "mezzo", note="Non parte")) == [("applied", None)]
+    assert conta(amb, g.az, "operator_unavailability") == [2]
+    due = centro(amb, g.m, category="segnalazione")["items"]
+    assert {x["report"]["reason_code"] for x in due} == {"motivo_personale", "mezzo"}
+    assert all(x["report"]["operator_absent"] for x in due)
 
 
 def test_un_guasto_passeggero_non_perde_la_fine_turno(
@@ -206,7 +212,72 @@ def test_arrivata_dopo_un_cambio_di_sede_va_alla_sede_di_allora(amb: Amb, giro: 
     assert conta(amb, g.az, "notification_recipient") == [0]
 
 
-def test_una_segnalazione_non_aspetta_le_visite_e_serve_il_permesso(amb: Amb, giro: SimpleNamespace) -> None:
+def test_una_segnalazione_non_aspetta_le_visite(
+    amb: Amb, giro: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "10:10", p)
+
+    async def rotta(*_: Any, **__: Any) -> None:
+        raise RuntimeError("guasto")
+
+    monkeypatch.setattr(agenda.ServizioAgenda, "applica", rotta)
+    lotto = [fatto(p, g.a.id, "arrivo", "09:02"), fatto(p, g.b.id, "arrivo", "09:46"), imprevisto("09:50", "sicurezza")]  # fmt: skip
+    assert [e for e, _ in invia(amb, p, *lotto)] == ["retryable", "dependency_pending", "applied"]
+    [n] = centro(amb, g.m, category="segnalazione")["items"]
+    assert n["report"]["reason_code"] == "sicurezza"
+
+
+def test_la_nota_solo_a_chi_vede_il_calendario(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "09:00", p)
+    assert invia(amb, p, imprevisto("09:00", note="NOTARISERVATA")) == [("applied", None)]
+    chi, h = amb.utente(g.az, A, [g.m.sede])
+    assert "NOTARISERVATA" in str(centro(amb, g.m, h))
+    amb.nega(g.az, chi, g.m.d, "operativo.calendario.consultare", g.m.sede)
+    x = centro(amb, g.m, h)
+    assert x["items"][0]["report"]["note"] is None and "NOTARISERVATA" not in str(x)
+
+
+def test_chiudere_una_segnalazione_solo_dalla_sua_sede_e_col_permesso(
+    amb: Amb, giro: SimpleNamespace
+) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "09:00", p)
+    assert invia(amb, p, imprevisto("09:00")) == [("applied", None)]
+    [n] = centro(amb, g.m, category="segnalazione")["items"]
+    chi, h = amb.utente(g.az, A, [g.az.s1, g.az.s2])
+
+    def chiudi(sede: Any, da: Any) -> Any:
+        return amb.client.post(amb.s(g.az, sede, "notifications", n["id"], "resolve"), headers=da)
+
+    assert chiudi(g.az.s2, amb.sede(h, g.az.s2)).status_code == 404
+    amb.nega(g.az, chi, g.m.d, notifiche.CH_NOTIFICHE, g.az.s1)
+    assert chiudi(g.az.s1, amb.sede(h, g.az.s1)).status_code == 403
+    # l'operatore non tocca gli avvisi dell'ufficio, un'altra azienda nemmeno
+    corpo = {"last_at": n["last_at"]}
+    assert amb.client.post(f"/api/v1/me/notifications/{n['id']}/read", headers=p.h, json=corpo).status_code == 404  # fmt: skip
+    assert [v["state"] for v in centro(amb, g.m, category="segnalazione")["items"]] == ["aperto"]
+    assert conta(amb, g.az, "notification_recipient") == [0]
+
+
+def test_fine_turno_con_una_visita_aperta_si_cercano_solo_le_altre(
+    amb: Amb, giro: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Il telefono chiede di chiuderla prima; la sede la accetta comunque e non sostituisce chi sta lavorando."""
+    g, p = giro, giro.p
+    for ora, azione in (("09:00", "arrivo"), ("09:01", "inizio")):
+        quando(amb, g.m, ora, p)
+        ok(registra(amb, p, g.a.id, azione))
+    rientra(amb, g.m, "09:10", p)
+    prima = impronta(amb, g.az)
+    ricalcola(amb, g.m, monkeypatch)
+    assert invia(amb, p, fine_turno("09:10")) == [("applied", None)]
+    [(stato, esito)] = ricalcola(amb, g.m, monkeypatch)
+    assert (stato, esito["da_sistemare"]) == ("completato", 2) and impronta(amb, g.az) == prima
+
+
+def test_serve_il_permesso(amb: Amb, giro: SimpleNamespace) -> None:
     g, p = giro, giro.p
     amb.nega(g.az, p.id, g.m.d, segnalazioni.CH_SEGNALA, g.m.sede)
     rientra(amb, g.m, "09:00", p)
@@ -242,7 +313,10 @@ def test_ca_app_006_profilo_e_turni_durante_un_trasferimento(amb: Amb, giro: Sim
     assert turni["absences"] == []
     # tolta oggi: da oggi non c'e piu, come per la pianificazione
     with come(amb.owner, g.az.id) as k:
-        k.execute("UPDATE operator_qualification SET valid_to = %s, closed_by = %s WHERE operator_id = %s", (GIORNO, g.m.d, p.op))
+        k.execute(
+            "UPDATE operator_qualification SET valid_to = %s, closed_by = %s WHERE operator_id = %s",
+            (GIORNO, g.m.d, p.op),
+        )
         k.commit()
     assert ok(amb.client.get("/api/v1/me/profile", headers=p.h))["operator"]["qualifications"] == []
 

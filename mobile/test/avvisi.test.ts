@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { conLetti, perQuando, titoloAvviso, validaAvvisi, type Avviso } from "../src/avvisi/avvisi-pura";
+import { conLetti, perQuando, testoBanda, titoloAvviso, validaAvvisi, type Avviso } from "../src/avvisi/avvisi-pura";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { avvisiVisti, esitoVoce, Lavoro, NonPossibile } from "../src/lavoro/lavoro-pura";
 import { assenzeDel, finestraTurni, giorniPeriodo, inTurno, orarioTurno, turnoDiAdesso, validaProfilo, validaTurni, type Turni } from "../src/profilo/profilo-pura";
@@ -296,6 +296,12 @@ describe("in turno anche senza rete", () => {
   it("la risposta della sede resta ferma, l'ora no", () => {
     const durante = Date.parse("2026-12-07T10:00:00Z");
     const dopo = Date.parse("2026-12-07T13:30:00Z");
-    expect([inTurno(true, TURNI, durante), inTurno(true, TURNI, dopo), inTurno(false, TURNI, durante), inTurno(true, null, dopo)]).toEqual([true, false, false, true]);
+    expect([inTurno(true, 0, TURNI, durante), inTurno(true, 0, TURNI, dopo), inTurno(false, 0, TURNI, durante), inTurno(true, 0, null, dopo), inTurno(true, dopo - 30_000, TURNI, dopo)]).toEqual([true, false, false, true, true]);
+  });
+  it("la striscia solo in turno e mai per una notizia informativa", () => {
+    const letto = avviso("c", { read: true });
+    expect(testoBanda([avviso("a"), letto], true)).toBe("Visita spostata.");
+    expect(testoBanda([avviso("a"), avviso("b")], true)).toBe("2 avvisi da leggere. Visita spostata.");
+    expect([testoBanda([avviso("a")], false), testoBanda([avviso("a", { severity: "informativa" }), letto], true)]).toEqual([null, null]);
   });
 });

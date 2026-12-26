@@ -12,6 +12,8 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 const CONFLITTO = { category: "conflitto", code: "conflitto_aperto", cause_code: "fermo_dopo_conferma", severity: "urgente", can_resolve: false, report: null, operator_id: null, operator_name: null, vehicle_code: "MEZZO-1" } as const;
 const altrove = { site_id: sedeB.id, site_name: sedeB.name };
 
+const CHIUDI = `POST /notifications/${avviso(1).id}/resolve`;
+
 function avvia(hub: Opzioni["hub"], opz: Partial<Opzioni> = {}) {
   const s = creaServitore({ sedi: [sedeA, sedeB], autenticato: true, contesto: sedeA.id, hub: hub!, ...opz });
   render(<App client={creaClient("http://api.prova", s.fetchFinto)} />);
@@ -146,13 +148,15 @@ test("il numero si rilegge da solo; se la lettura non riesce non resta un numero
   await screen.findByRole("button", { name: "Avvisi (2 da leggere)" });
   forza["GET /notifications"] = [() => problema(503, "x")];
   await act(() => vi.advanceTimersByTimeAsync(30_000));
-  await screen.findByRole("button", { name: "Avvisi" });
+  await screen.findByRole("button", { name: "Avvisi (non aggiornati)" });
   await act(() => vi.advanceTimersByTimeAsync(30_000));
   await screen.findByRole("button", { name: "Avvisi (2 da leggere)" });
 });
 
 test("permesso negato: la voce sparisce; all'operatore non si chiede nulla", async () => {
-  avvia({ forza: { "GET /notifications": [() => problema(403, "permesso_negato")] } });
+  const s = avvia({ forza: { "GET /notifications": [() => problema(403, "permesso_negato")] } });
+  await waitFor(() => expect(s.hub.chiamate.some((c) => c.coda === "/notifications")).toBe(true));
+  await screen.findByRole("button", { name: "Esci" });
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Avvisi/ })).toBeNull());
   cleanup();
   const o = avvia({}, { ruolo: "O", contesto: null });
@@ -162,17 +166,31 @@ test("permesso negato: la voce sparisce; all'operatore non si chiede nulla", asy
 });
 
 test("la lettura non riesce: lo si dice e i dati di prima restano; nessun avviso è uno stato chiaro", async () => {
-  const forza: Record<string, (() => Response)[]> = {};
-  avvia({ avvisi: [], forza });
+  avvia({ avvisi: [] });
   fireEvent.click(await screen.findByRole("button", { name: "Avvisi" }));
   await screen.findByText(/Nessun avviso aperto/);
+  cleanup();
+  const forza: Record<string, (() => Response)[]> = {};
+  avvia({ avvisi: [avviso(1)], forza });
+  fireEvent.click(await screen.findByRole("button", { name: /^Avvisi/ }));
+  await riga(/Imprevisto segnalato/);
   forza["GET /notifications"] = [() => problema(503, "x")];
   clic("Aggiorna l'elenco");
   expect((await screen.findByRole("alert")).textContent).toContain("il servizio non è disponibile");
+  expect(screen.getByRole("row", { name: /Imprevisto segnalato/ })).toBeTruthy();
+});
+
+test("una fine turno che non ha segnato le visite lo dice; quella che le ha segnate no", async () => {
+  const fine: Parameters<typeof avviso>[1] = { code: "turno_finito_prima", visits: [] };
+  const report = avviso(1).report!;
+  avvia({ avvisi: [avviso(1, { ...fine, report: { ...report, reason_code: "mezzo" } }), avviso(2, { ...fine, report: { ...report, reason_code: "motivo_personale", operator_absent: true } })] });
+  fireEvent.click(await screen.findByRole("button", { name: /^Avvisi/ }));
+  expect(within(await riga(/Problema col veicolo/)).getByText(/non risulta assente e le sue visite non sono state segnate/)).toBeTruthy();
+  expect(within(await riga(/Motivo personale/)).queryByText(/non risulta assente/)).toBeNull();
 });
 
 test("se la chiusura non riesce, l'errore resta anche dopo la rilettura dell'elenco", async () => {
-  const s = avvia({ avvisi: [avviso(1)], chiusuraNegata: [503, "servizio_non_disponibile"] });
+  const s = avvia({ avvisi: [avviso(1)], forza: { [CHIUDI]: [() => problema(503, "servizio_non_disponibile")] } });
   fireEvent.click(await screen.findByRole("button", { name: /^Avvisi/ }));
   await riga(/Imprevisto segnalato/);
   const prima = s.conteggio("GET", `/api/v1/tenants/${TENANT}/notifications`);
@@ -185,7 +203,7 @@ test("se la chiusura non riesce, l'errore resta anche dopo la rilettura dell'ele
 });
 
 test("sede cambiata in un'altra finestra: lo si dice e si può ripassare alla sede dell'avviso", async () => {
-  const s = avvia({ avvisi: [avviso(1)], chiusuraNegata: [409, "contesto_sede_diverso"] });
+  const s = avvia({ avvisi: [avviso(1)], forza: { [CHIUDI]: [() => problema(409, "contesto_sede_diverso")] } });
   fireEvent.click(await screen.findByRole("button", { name: /^Avvisi/ }));
   await riga(/Imprevisto segnalato/);
   clic("Segna come gestito");

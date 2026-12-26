@@ -4,7 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "r
 
 import { useAdesso } from "../agenda/usoAgenda";
 import { ora } from "../agenda/date-pura";
-import { arrivato, perQuando, testoArgomento, testoGravita, titoloAvviso, type Avviso } from "../avvisi/avvisi-pura";
+import { arrivato, perQuando, testoArgomento, testoBanda, testoGravita, titoloAvviso, type Avviso } from "../avvisi/avvisi-pura";
 import { avvisiVisti } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
 import { inTurno } from "../profilo/profilo-pura";
@@ -30,11 +30,9 @@ export function Campanella({ apri }: { apri: () => void }) {
 export function BandaAvvisi({ apri }: { apri: () => void }) {
   const { lavoro, s } = useLavoro();
   useAdesso();
-  if (s.avvisi === null || lavoro.visibilita() !== "tutto" || !inTurno(s.avvisi.dati.on_shift, s.turni?.dati ?? null, lavoro.adesso())) return null;
-  const nuovi = avvisiVisti(s).filter((a) => !a.read && a.severity !== "informativa");
-  const primo = nuovi[0];
-  if (primo === undefined) return null;
-  const testo = nuovi.length === 1 ? `${titoloAvviso(primo)}.` : `${nuovi.length} avvisi da leggere. ${titoloAvviso(primo)}.`;
+  if (s.avvisi === null || lavoro.visibilita() !== "tutto") return null;
+  const testo = testoBanda(avvisiVisti(s), inTurno(s.avvisi.dati.on_shift, s.avvisi.alle, s.turni?.dati ?? null, lavoro.adesso()));
+  if (testo === null) return null;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`${testo} Leggere gli avvisi`} onPress={apri} style={({ pressed }) => [stili.banda, pressed && stili.premuta]}>
       <Text style={stili.avviso} accessibilityLiveRegion="polite">
@@ -79,6 +77,7 @@ export function Avvisi({ navigation }: NativeStackScreenProps<Rotte, "Avvisi">) 
       )}
       {(s.problemaAvvisi === "rete" || s.problemaAvvisi === "errore") && <Pulsante titolo="Riprovare" secondario onPress={() => void lavoro.giro()} />}
       {visibile && letti !== null && avvisi.length === 0 && <Text style={stili.testo}>Nessun avviso negli ultimi 14 giorni.</Text>}
+      {visibile && letti?.dati.truncated === true && <Text style={stili.testo}>Sono tanti: qui ci sono i più importanti.</Text>}
       {avvisi.map((a) => (
         <Scheda
           key={a.id}

@@ -7281,6 +7281,8 @@ export interface components {
             items: components["schemas"]["NotMio"][];
             /** On Shift */
             on_shift: boolean;
+            /** Truncated */
+            truncated: boolean;
             /** Unread Count */
             unread_count: number;
         };
@@ -7385,6 +7387,11 @@ export interface components {
              * Format: date-time
              */
             occurred_at: string;
+            /**
+             * Operator Absent
+             * @description Quando e arrivata l'operatore risultava assente: se no, le sue visite non sono state segnate
+             */
+            operator_absent: boolean;
             /** Reason Code */
             reason_code: string;
             /**

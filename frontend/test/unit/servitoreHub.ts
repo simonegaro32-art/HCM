@@ -26,12 +26,10 @@ export const evento = (over: Partial<S["EventoStoricoPubblico"]> = {}): S["Event
 export const avviso = (n: number, over: Partial<S["NotAvviso"]> = {}): S["NotAvviso"] => ({
   id: `ab000000-0000-4000-8000-${String(n).padStart(12, "0")}`, site_id: "aaaaaaaa-0000-4000-8000-00000000000a", site_name: "Sede Alfa", timezone: "Europe/Rome", category: "segnalazione", code: "imprevisto_segnalato", cause_code: null, severity: "importante", state: "aperto",
   count: 1, occurrences: 1, visits: [{ visit_id: VIS, request_id: null, starts_at: "2026-12-21T08:00:00Z" }], operator_id: OPA, operator_name: "Neri Anna", vehicle_id: null, vehicle_code: null, request_id: null,
-  report: { reason_code: "traffico", note: "Strada chiusa", occurred_at: "2026-12-14T08:00:00Z", received_at: "2026-12-14T08:00:05Z" }, first_at: "2026-12-14T08:00:05Z", last_at: "2026-12-14T08:00:05Z", read: false, can_resolve: true, resolved_at: null, ...over,
+  report: { reason_code: "traffico", note: "Strada chiusa", occurred_at: "2026-12-14T08:00:00Z", received_at: "2026-12-14T08:00:05Z", operator_absent: false }, first_at: "2026-12-14T08:00:05Z", last_at: "2026-12-14T08:00:05Z", read: false, can_resolve: true, resolved_at: null, ...over,
 });
 
 export interface OpzioniHub {
-  /** Codice d'errore alla chiusura di un avviso. */
-  chiusuraNegata?: [number, string];
   visite?: Visita[];
   quadro?: Partial<S["CruQuadro"]>;
   /** Che cosa hanno registrato gli operatori sulla visita aperta. */
@@ -92,7 +90,6 @@ export function creaHub(opz: OpzioniHub = {}) {
       const a = tutti.find((x) => x.id === quale);
       if (!a) return problema(404, "avviso_non_disponibile");
       if (azione === "read") { a.read = a.last_at <= (corpo!["last_at"] as string); return new Response(null, { status: 204 }); }
-      if (opz.chiusuraNegata) return problema(...opz.chiusuraNegata);
       if (a.state !== "aperto") return problema(409, "avviso_gia_risolto");
       a.state = "risolto";
       a.can_resolve = false;

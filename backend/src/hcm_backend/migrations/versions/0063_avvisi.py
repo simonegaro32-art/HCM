@@ -246,6 +246,7 @@ BEGIN
 END
 $$
 """
+# Una visita nuova o spostata che l'operatore non ha ancora letto resta tale se poi cambia solo altro (mezzo, squadra).
 # Un lock solo per azienda: chi avvisa piu sedi non puo incrociarsi con un altro che le prende in ordine diverso.
 # Il lock dura fino alla fine della transazione, che e gia alla fine: i trigger che la chiamano sono differiti.
 APRI = """
@@ -258,7 +259,10 @@ BEGIN
         subject_operator_id, subject_vehicle_id, request_id, event_id, starts_at)
     VALUES (p_tenant, p_site, p_operator, p_category, p_code, p_severity, p_key, p_cause, p_visit, p_subject, p_vehicle, p_request,
         p_event, p_starts)
-    ON CONFLICT (tenant_id, site_id, dedup_key) WHERE state = 'aperto' DO UPDATE SET code = EXCLUDED.code,
+    ON CONFLICT (tenant_id, site_id, dedup_key) WHERE state = 'aperto' DO UPDATE SET
+        code = CASE WHEN EXCLUDED.code = 'visita_modificata' AND n.code IN ('visita_spostata', 'visita_assegnata')
+            AND NOT EXISTS (SELECT 1 FROM public.notification_recipient r WHERE r.tenant_id = n.tenant_id AND r.notification_id = n.id
+                AND r.seen_through >= n.last_at) THEN n.code ELSE EXCLUDED.code END,
         severity = EXCLUDED.severity, starts_at = EXCLUDED.starts_at, visit_id = EXCLUDED.visit_id, request_id = EXCLUDED.request_id,
         event_id = EXCLUDED.event_id, subject_operator_id = EXCLUDED.subject_operator_id, occurrences = n.occurrences + 1, last_at = clock_timestamp();
 END

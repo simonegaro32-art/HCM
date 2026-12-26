@@ -116,8 +116,12 @@ prova() {
   # M08 ondata 5: il profilo dice chi è l'operatore e in quale sede lavora; il centro avvisi si apre dall'intestazione.
   ui attendi "Operatore Sintetico" 30 || return 1
   ui attendi "Sede di adesso: Sede sintetica" 10 || return 1
-  ui tocca_esatto "Avvisi" || return 1
-  ui attendi "Nessun avviso negli ultimi 14 giorni" 30 || return 1
+  ui tocca "Avvisi" || return 1
+  ui attendi "Istruzioni della sede cambiate" 30 || return 1
+  ui tocca "Istruzioni della sede cambiate" || return 1  # dall'avviso si apre la visita
+  ui attendi "Suonare due volte al cancello" 30 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Istruzioni della sede cambiate" 30 || return 1
   "$ADB" shell input keyevent 4
   ui attendi "Sede di adesso" 30 || return 1
   in_fondo || return 1

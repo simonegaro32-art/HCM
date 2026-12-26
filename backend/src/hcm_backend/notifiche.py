@@ -82,6 +82,9 @@ class NotSegnalazione(BaseModel):
     note: str | None
     occurred_at: datetime
     received_at: datetime
+    operator_absent: bool = Field(
+        description="Quando e arrivata l'operatore risultava assente: se no, le sue visite non sono state segnate"
+    )
 
 
 class NotAvviso(BaseModel):
@@ -157,6 +160,7 @@ class NotMiei(BaseModel):
     """Prima quelli urgenti da leggere, poi dal piu recente. `on_shift`: chi chiede e in turno adesso."""
 
     items: list[NotMio]
+    truncated: bool
     unread_count: int
     on_shift: bool
     as_of: datetime
@@ -165,7 +169,9 @@ class NotMiei(BaseModel):
 _BASE = (
     "SELECT n.id, n.site_id, s.name, s.timezone, n.category, n.code, n.cause_code, n.severity, n.state, n.occurrences, n.dedup_key, "
     "n.visit_id, g.agreed_start, n.subject_operator_id, o.last_name || ' ' || o.first_name, n.subject_vehicle_id, m.code, n.request_id, "
-    "e.structured_reason, e.note, e.occurred_at, e.received_at, n.first_at, n.last_at, COALESCE(r.seen_through >= n.last_at, false), n.resolved_at "
+    "e.structured_reason, e.note, e.occurred_at, e.received_at, n.first_at, n.last_at, COALESCE(r.seen_through >= n.last_at, false), n.resolved_at, "
+    "EXISTS (SELECT 1 FROM operator_unavailability u WHERE u.tenant_id = e.tenant_id AND u.operator_id = e.operator_id "
+    "AND u.period @> e.received_at) "
     "FROM notification n JOIN site s ON s.tenant_id = n.tenant_id AND s.id = n.site_id "
     "LEFT JOIN visit v ON v.tenant_id = n.tenant_id AND v.id = n.visit_id "
     "LEFT JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
@@ -216,12 +222,16 @@ _MIEI = text(
     "(SELECT v.id FROM visit v JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id "
     "AND a.visit_schedule_revision_id = v.current_schedule_revision_id AND a.operator_id = :op "
     "WHERE v.tenant_id = n.tenant_id AND v.id = n.visit_id AND v.lifecycle_state = 'confermata' AND v.site_id = ANY(:sedi) LIMIT 1), "
-    "n.last_at, COALESCE(r.seen_through >= n.last_at, false) AS letto "
+    "n.last_at, COALESCE(r.seen_through >= n.last_at, false) AS letto, count(*) OVER (), "
+    "count(*) FILTER (WHERE COALESCE(r.seen_through >= n.last_at, false) = false) OVER () "
     "FROM notification n JOIN site s ON s.tenant_id = n.tenant_id AND s.id = n.site_id "
     "LEFT JOIN notification_recipient r ON r.tenant_id = n.tenant_id AND r.notification_id = n.id AND r.account_id = :a "
     "WHERE n.tenant_id = :t AND n.operator_id = :op AND n.state = 'aperto' "
     "AND n.last_at > clock_timestamp() - make_interval(days => :giorni) "
-    "AND (n.starts_at IS NULL OR n.starts_at > :soglia) ORDER BY n.last_at DESC, n.id LIMIT :lim"
+    "AND (n.starts_at IS NULL OR n.starts_at > :soglia) "
+    # se non ci stanno tutti, prima quelli urgenti da leggere
+    "ORDER BY (COALESCE(r.seen_through >= n.last_at, false) = false AND (n.severity = 'urgente' "
+    "OR (n.severity = 'importante' AND COALESCE(n.starts_at <= :vicina, false)))) DESC, n.last_at DESC, n.id LIMIT :lim"
 )
 _IN_TURNO = text(
     "SELECT EXISTS (SELECT 1 FROM shift_revision r JOIN shift_segment g ON g.tenant_id = r.tenant_id AND g.shift_revision_id = r.id "
@@ -301,7 +311,7 @@ class ServizioNotifiche:
                     operator_id=r[13], operator_name=r[14] if vede else None, vehicle_id=r[15], vehicle_code=r[16] if vede else None,
                     request_id=r[17],
                     report=None if r[18] is None else NotSegnalazione(
-                        reason_code=r[18], note=r[19] if vede else None, occurred_at=r[20], received_at=r[21]
+                        reason_code=r[18], note=r[19] if vede else None, occurred_at=r[20], received_at=r[21], operator_absent=r[26]
                     ),
                     first_at=r[22], last_at=r[23], read=r[24], can_resolve=r[8] == "aperto" and r[4] in A_MANO, resolved_at=r[25],
                 )
@@ -419,10 +429,10 @@ class ServizioNotifiche:
             attore, op, ammesse = await self._mio(conn, sessione)
             ora = self.orologio()
             if op is None:
-                return NotMiei(items=[], unread_count=0, on_shift=False, as_of=ora)
+                return NotMiei(items=[], truncated=False, unread_count=0, on_shift=False, as_of=ora)
             valori = {
                 "t": attore.tenant_id, "a": attore.account_id, "op": op, "sedi": ammesse, "giorni": GIORNI_OPERATORE,
-                "soglia": ora - VISITA_PASSATA, "lim": LIMITE_OPERATORE,
+                "soglia": ora - VISITA_PASSATA, "vicina": ora + URGENTE_ENTRO, "lim": LIMITE_OPERATORE,
             }  # fmt: skip
             righe = (await conn.execute(_MIEI, valori)).all()
             turno = await in_turno(conn, attore.tenant_id, op, ora)
@@ -434,7 +444,10 @@ class ServizioNotifiche:
             for r in righe
         ]  # fmt: skip
         voci.sort(key=lambda x: x.read or x.severity != "urgente")
-        return NotMiei(items=voci, unread_count=sum(not x.read for x in voci), on_shift=turno, as_of=ora)
+        return NotMiei(
+            items=voci, truncated=bool(righe) and righe[0][10] > len(righe), unread_count=righe[0][11] if righe else 0,
+            on_shift=turno, as_of=ora,
+        )  # fmt: skip
 
     async def mio_letto(self, sessione: Sessione, avviso: uuid.UUID, dati: NotLetto) -> None:
         async with self.visite.scrittura(sessione, A_LETTO) as conn:

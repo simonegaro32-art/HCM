@@ -91,8 +91,10 @@ export function turnoDiAdesso(t: Turni, adesso: number): { fine: string; timezon
   }
   return null;
 }
-/** In turno secondo l'ultima risposta della sede e secondo i turni sul telefono: senza rete la risposta resta ferma, l'ora no. */
-export const inTurno = (secondoLaSede: boolean, t: Turni | null, adesso: number): boolean => secondoLaSede && (t === null || turnoDiAdesso(t, adesso) !== null);
+const RISPOSTA_FRESCA_MS = 2 * 60_000;
+/** In turno: vale la risposta della sede finché è fresca; poi, senza rete, resta ferma mentre l'ora va avanti e valgono i turni sul telefono. */
+export const inTurno = (secondoLaSede: boolean, alle: number, t: Turni | null, adesso: number): boolean =>
+  secondoLaSede && (adesso - alle < RISPOSTA_FRESCA_MS || t === null || turnoDiAdesso(t, adesso) !== null);
 /** Le assenze di quel giorno, nell'ora della sede. */
 export function assenzeDel(t: Turni, giorno: string): string[] {
   return t.absences.flatMap((a) => {

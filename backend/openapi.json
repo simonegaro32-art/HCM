@@ -8313,6 +8313,10 @@
             "title": "On Shift",
             "type": "boolean"
           },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
           "unread_count": {
             "title": "Unread Count",
             "type": "integer"
@@ -8320,6 +8324,7 @@
         },
         "required": [
           "items",
+          "truncated",
           "unread_count",
           "on_shift",
           "as_of"
@@ -8585,6 +8590,11 @@
             "title": "Occurred At",
             "type": "string"
           },
+          "operator_absent": {
+            "description": "Quando e arrivata l'operatore risultava assente: se no, le sue visite non sono state segnate",
+            "title": "Operator Absent",
+            "type": "boolean"
+          },
           "reason_code": {
             "title": "Reason Code",
             "type": "string"
@@ -8599,7 +8609,8 @@
           "reason_code",
           "note",
           "occurred_at",
-          "received_at"
+          "received_at",
+          "operator_absent"
         ],
         "title": "NotSegnalazione",
         "type": "object"
