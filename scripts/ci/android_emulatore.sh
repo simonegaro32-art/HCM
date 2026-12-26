@@ -133,6 +133,8 @@ prova() {
 
   # M08 ondata 2: il server non si raggiunge più. Spunta e inizio visita si salvano sul telefono.
   "$ADB" reverse --remove tcp:18000 || return 1
+  # Una connessione già aperta sopravvive qualche secondo: si continua solo quando è l'app a dire che la rete non c'è.
+  ui attendi "Senza rete: dati delle" 75 || return 1
   ui tocca "Manca" || return 1
   ui attendi "Salvato sul telefono: manca Borsa di prova" 30 || return 1
   ui tocca_esatto "Agenda" || return 1
