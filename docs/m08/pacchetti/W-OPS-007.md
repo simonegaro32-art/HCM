@@ -30,6 +30,8 @@ Revisione DEC-26 (`domain-architect`): nessun bloccante, 2 rilievi alti, 6 medi,
 - Medi: lavoro applicato dopo che l'ufficio aveva chiuso l'accesso; spunta ripetuta in parallelo data per non valida; due colleghi con orari poco diversi generavano casi da controllare; lavoro di un operatore poi disattivato perso; «Provare adesso» che non provava; sede nuova senza titolo.
 - Bassi: visita chiusa con una registrazione giudicata non valida, «La sede lo vede» detto troppo presto, conferma persa se cambia la sessione, note rimaste dopo un accesso negato, orologio fermo col telefono in riposo, nota leggibile con il solo permesso di decidere.
 
+Seconda revisione (`/code-review`, livello alto): 7 rilievi, tutti nell'app e tutti corretti. Visita dei giorni passati che spariva dallo schermo; registrazione ferma fino a 30 secondi durante una rilettura; rete muta che bloccava tutti gli invii (ora ogni chiamata ha un limite di 20 secondi); ora del telefono corretta indietro o in avanti; checklist senza messaggio d'errore; checklist legata al permesso dell'agenda.
+
 ## Residui
 
 - la schermata «Registrazioni» è solo l'elenco di ciò che resta sul telefono e «Provare adesso» è facoltativo: tutto parte da solo (REQ-APP-010);
