@@ -48,6 +48,7 @@ LIMITE_PAGINA = 100
 TOLLERANZA_FUTURO = timedelta(minutes=5)  # stima dell'ora del server fatta dal telefono
 TOLLERANZA_ORDINE = timedelta(minutes=2)  # due registrazioni della stessa persona
 STESSA_AZIONE = timedelta(minutes=15)  # due colleghi della squadra sulla stessa visita
+PASSATO_MASSIMO = timedelta(days=365)  # piu indietro e un orologio guasto
 CHIUSURA_OLTRE_TITOLO = timedelta(hours=2)  # DEC-41
 
 M_HANDSHAKE = "handshake_richiesto"
@@ -296,8 +297,13 @@ class ServizioSincronizzazione:
             if fila in ferme:
                 esiti.append(self._esito(c, "dependency_pending", ricevuta))
                 continue
+            if c.occurred_at < ricevuta - PASSATO_MASSIMO:
+                esiti.append(self._esito(c, "rejected", ricevuta, M_ORA))
+                continue
             try:
                 esiti.append(await self._uno(sessione, dispositivo, c, ricevuta))
+            except account.ErroreAccount:
+                raise  # sessione chiusa: vale per tutto l'invio
             except DBAPIError as exc:
                 # mai in silenzio; niente testo dell'errore: puo contenere la nota
                 log.error(
@@ -311,6 +317,16 @@ class ServizioSincronizzazione:
                 ):  # dato che il database non sa leggere: riprovare non serve
                     esiti.append(self._esito(c, "rejected", ricevuta, M_NON_VALIDO))
                     continue
+                ferme.add(fila)
+                esiti.append(self._esito(c, "retryable", ricevuta))
+            except Exception as exc:
+                # un difetto su un comando non deve far fallire gli altri dell'invio; si vede nel log, senza il contenuto
+                log.error(
+                    "sync_comando_difetto tipo=%s comando=%s errore=%s",
+                    c.type[:60],
+                    c.client_event_id,
+                    type(exc).__name__,
+                )
                 ferme.add(fila)
                 esiti.append(self._esito(c, "retryable", ricevuta))
         return SincRisposta(results=esiti)
@@ -337,8 +353,6 @@ class ServizioSincronizzazione:
         if c.schema_version != 1 or (c.type != T_SPUNTA and c.type not in AZIONI):
             return self._esito(c, "rejected", ricevuta, M_TIPO)
         try:
-            if c.type == T_SPUNTA and c.to_review:
-                return self._esito(c, "rejected", ricevuta, M_REVOCATO)
             if c.type == T_SPUNTA:
                 return await self._spunta(
                     sessione, dispositivo, c, _Spunta.model_validate(c.payload), ricevuta
@@ -386,6 +400,8 @@ class ServizioSincronizzazione:
         async with self.checklist.scrittura(sessione, checklist.A_SPUNTA) as conn:
 
             async def coperta(attore: identita.Attore, sede: uuid.UUID) -> None:
+                if c.to_review:  # dopo il controllo dei doppioni: una gia arrivata si riconosce
+                    raise account.ConflittoRisorsa(M_REVOCATO, None, {sede}, checklist.CH_CHECKLIST)
                 if not await self._coperta(conn, attore, sede, dispositivo, ora, timedelta(0)):
                     raise account.ConflittoRisorsa(M_TITOLO, None, {sede}, checklist.CH_CHECKLIST)
 

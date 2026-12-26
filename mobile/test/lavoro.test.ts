@@ -11,7 +11,7 @@ import { statoDopo } from "../src/agenda/agenda-pura";
 import { MIGRAZIONI } from "../src/db/schema";
 import { ArchivioCopieSqlite } from "../src/lavoro/archivio-sqlite";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
-import { azioneDi, altraAperta, esitoVoce, Lavoro, NonPossibile, proietta, proiettaChecklist } from "../src/lavoro/lavoro-pura";
+import { azioneDi, altraAperta, esitoVoce, Lavoro, NonPossibile, proietta, proiettaChecklist, schedaVecchia } from "../src/lavoro/lavoro-pura";
 import { ArchivioMemoria, AzioneNegata, Coda, type Voce } from "../src/sync/coda";
 import { conLimite } from "../src/rete-pura";
 import { HandshakeRichiesto, trasportoHttp } from "../src/sync/trasporto";
@@ -37,6 +37,8 @@ class Server {
   rete = true;
   statoAgenda = 200;
   statoChecklist = 200;
+  statoVisita = 200;
+  statoInvio = 200;
   visite = new Map<string, Visita>();
   spunte = new Map<string, string>();
   applicati = new Map<string, Comando>();
@@ -76,6 +78,7 @@ class Server {
     const una = /^\/api\/v1\/me\/visits\/([^/]+)$/.exec(url.pathname);
     if (una) {
       this.log.push(`visita ${una[1]}`);
+      if (this.statoVisita !== 200) return json(this.statoVisita);
       const v = this.visite.get(una[1]!);
       return v ? json(200, v) : json(404);
     }
@@ -87,6 +90,7 @@ class Server {
     }
     if (url.pathname === "/api/v1/me/sync/commands") {
       this.log.push("invio");
+      if (this.statoInvio !== 200) return json(this.statoInvio);
       if (this.handshakeRichiesto) return json(409, { code: "handshake_richiesto" });
       const { commands } = JSON.parse(String(i?.body)) as { commands: Comando[] };
       this.invii.push(commands);
@@ -118,6 +122,8 @@ let p: ReturnType<typeof portaDiProva>;
 let sessione: { attiva: boolean };
 let errori: string[];
 let n = 0;
+/** Quanto il telefono è indietro rispetto al server. */
+let sfasamento = 0;
 
 function nuovo(): Lavoro {
   const lavoro: Lavoro = new Lavoro({
@@ -129,7 +135,7 @@ function nuovo(): Lavoro {
     base: "http://x",
     vista: p.porta.vista,
     istanti: p.porta.istanti,
-    oraServerStimata: () => p.stato.titolo === null ? null : p.stato.sistema,
+    oraServerStimata: () => p.stato.titolo === null ? null : p.stato.sistema + sfasamento,
     handshakeRiuscito: () => p.stato.handshake,
     ricontrolla: async () => {
       server.log.push("handshake");
@@ -156,6 +162,7 @@ beforeEach(() => {
   p = portaDiProva();
   sessione = { attiva: true };
   errori = [];
+  sfasamento = 0;
 });
 
 describe("una giornata senza rete (CA-OPS-007-01, CA-ARC-009-01, CA-APP-010-01)", () => {
@@ -642,6 +649,94 @@ describe("checklist senza rete (DEC-151)", () => {
     const dopo = proiettaChecklist(l.istantanea(), l.istantanea().checklist!);
     expect(dopo.checklists[0]!.items[0]!.status).toBe("disponibile");
     expect(dopo.inAttesa.size).toBe(0);
+  });
+});
+
+describe("l'ora di una registrazione", () => {
+  it("è quella del server stimata, non quella del telefono; se la stima torna indietro l'ordine resta", async () => {
+    const l = nuovo();
+    await l.giro();
+    server.rete = false;
+    sfasamento = 10 * 60_000;
+    await l.spunta("c1", { item_id: "i1" }, "disponibile");
+    await l.registra("v-a", { azione: "arrivo" });
+    sfasamento = 9 * 60_000; // un nuovo controllo ha corretto la stima di un minuto
+    await l.registra("v-a", { azione: "inizio" });
+    const ore = (await archivio.elenca()).map((v) => (JSON.parse(v.dati) as { occurred_at: string }).occurred_at);
+    expect(ore).toEqual(Array(3).fill(iso(p.stato.sistema + 10 * 60_000)));
+  });
+});
+
+describe("errori che non si nascondono", () => {
+  it("salvata ma coda non riletta: vale come salvata, una volta sola, e parte al giro dopo", async () => {
+    const l = nuovo();
+    await l.giro();
+    const vera = archivio.elenca.bind(archivio);
+    let guasti = 3; // le tre letture di `rileggiCoda`
+    archivio.elenca = async () => {
+      if ((await vera()).length > 0 && guasti-- > 0) throw new Error("SQLITE_BUSY");
+      return vera();
+    };
+    const id = await l.registra("v-a", { azione: "arrivo" });
+    expect(errori).toEqual(["coda_lettura"]);
+    expect(l.istantanea().inAttesa.map((v) => v.id)).toEqual([id]);
+    await expect(l.registra("v-a", { azione: "arrivo" })).rejects.toBeInstanceOf(NonPossibile);
+    await l.giro();
+    expect(server.applicati.size).toBe(1);
+  });
+
+  it("un errore di lettura all'avvio non ferma l'app fino al riavvio", async () => {
+    const vera = archivio.elenca.bind(archivio);
+    archivio.elenca = async () => {
+      throw new Error("SQLITE_BUSY");
+    };
+    const l = nuovo();
+    await l.giro();
+    expect(errori).toEqual(["coda_lettura"]);
+    archivio.elenca = vera;
+    await l.giro();
+    expect(l.istantanea()).toMatchObject({ pronta: true, problema: null });
+  });
+
+  it("il server risponde con un errore: si segnala e non si chiama «senza rete»", async () => {
+    const l = nuovo();
+    await l.giro();
+    await l.registra("v-a", { azione: "arrivo" });
+    server.statoInvio = 500;
+    await l.giro();
+    expect(l.istantanea()).toMatchObject({ invioFallito: true, problema: null });
+    expect(errori).toEqual(["invio"]);
+    server.statoInvio = 200;
+    await l.giro(true);
+    expect(l.istantanea()).toMatchObject({ invioFallito: false, inAttesa: [] });
+  });
+
+  it("una voce rovinata si mette da parte e le altre partono", async () => {
+    const l = nuovo();
+    await l.giro();
+    await l.registra("v-a", { azione: "arrivo" });
+    const [v] = await archivio.elenca();
+    await archivio.aggiorna({ ...v!, dati: "{" });
+    await l.spunta("c1", { item_id: "i1" }, "disponibile");
+    await l.invia();
+    expect(server.applicati.size).toBe(1);
+    expect(l.istantanea().daControllare.map((x) => x.id)).toEqual([v!.id]);
+  });
+
+  it("agenda nuova ma scheda non arrivata: si dice di quando sono i dati", async () => {
+    const l = nuovo();
+    await l.giro();
+    expect(schedaVecchia(l.istantanea(), "v-a")).toBeNull();
+    server.visite.set("v-a", visita("v-a", { revision: "r2" }));
+    server.statoVisita = 500;
+    const lette = p.stato.sistema;
+    p.avanza(60_000);
+    await l.giro();
+    expect(l.istantanea().problema).toBe("errore");
+    expect(schedaVecchia(l.istantanea(), "v-a")).toBe(lette);
+    server.statoVisita = 200;
+    await l.giro();
+    expect(schedaVecchia(l.istantanea(), "v-a")).toBeNull();
   });
 });
 

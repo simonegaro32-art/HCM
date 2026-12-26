@@ -132,7 +132,7 @@ prova() {
   ui tocca_esatto "Profilo" || return 1
   ui attendi "Registrazioni in attesa di invio: 3" 10 || return 1
 
-  # Torna la rete: parte tutto, una volta sola e nell'ordine giusto. «Segnalate in sede» compare solo se la sede ha ricevuto.
+  # Torna la rete: parte tutto da solo. «Segnalate in sede» compare solo se la sede ha ricevuto.
   "$ADB" reverse tcp:18000 tcp:18000 || return 1
   ui attendi "Registrazioni in attesa di invio: 0" 90 || return 1
   ui tocca "Vedere le registrazioni" || return 1
@@ -142,6 +142,10 @@ prova() {
   ui attendi "mancanti: 1 (segnalate in sede)" 30 || return 1
   ui tocca_esatto "Agenda" || return 1
   ui attendi "Completata" 30 || return 1
+  # Niente resta da inviare: si può uscire, e si torna all'accesso.
+  ui tocca_esatto "Profilo" || return 1
+  ui tocca "Uscire dall'account" || return 1
+  ui attendi "Codice azienda" 60 || return 1
 }
 esito=0
 prova || esito=1

@@ -11,7 +11,7 @@ import {
 import { giornoLungo, ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { testoNegato } from "../auth/porta-offline-pura";
-import { esitoVoce, NonPossibile, proietta, testoNonPossibile } from "../lavoro/lavoro-pura";
+import { esitoVoce, schedaVecchia, NonPossibile, proietta, testoNonPossibile } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
 import type { Rotte } from "../rotte";
 import { AzioneNegata } from "../sync/coda";
@@ -119,6 +119,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
 
   const v = visita;
   const azioni = azioniAmmesse(v, adesso);
+  const vecchia = schedaVecchia(s, v.id);
   const come = fatta === null ? null : esitoVoce(s, fatta.voce);
   const errore = avviso ?? (come?.tipo === "respinta" ? `La sede non ha accettato la registrazione. ${testoRespinta(come.codice)}` : null);
   const fatto = fatta === null || come === null || come.tipo === "respinta" ? null : testoFatto(fatta.azione, come.tipo === "inviata" ? "inviata" : fatta.attesa ? "in_attesa" : "in_corso");
@@ -178,7 +179,8 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
       <BarraLavoro apri={() => navigation.navigate("Coda")} />
       <ScrollView contentContainerStyle={stili.pagina}>
         {esito}
-        {problema === "errore" && letta !== undefined && <Text style={stili.avviso}>Aggiornamento non riuscito: questi dati sono delle {ora(letta.alle, v.timezone)}.</Text>}
+        {vecchia !== null && <Text style={stili.avviso}>La sede ha modificato questa visita. Questi dati sono delle {ora(vecchia, v.timezone)}: collegati per vedere quelli nuovi.</Text>}
+        {vecchia === null && problema === "errore" && letta !== undefined && <Text style={stili.avviso}>Aggiornamento non riuscito: questi dati sono delle {ora(letta.alle, v.timezone)}.</Text>}
         {modificata && <Text style={stili.avviso}>La sede ha modificato questa visita: ricontrolla orario, luogo, squadra e materiale.</Text>}
         {v.daControllare.map((x) => (
           <Respinta key={x.id} voce={x} conNomi={false} />

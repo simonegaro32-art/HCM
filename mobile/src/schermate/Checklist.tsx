@@ -42,7 +42,7 @@ export function Checklist() {
     return (
       <View style={stili.pagina}>
         <Text style={s.problemaChecklist === null ? stili.testo : stili.avviso}>
-          {s.problemaChecklist === null ? "Caricamento della checklist…" : s.problemaChecklist === "rete" ? "La checklist di oggi si carica con la rete: riprova quando c'è connessione." : "Checklist non disponibile. Riprova più tardi."}
+          {s.problemaChecklist === null ? "Caricamento della checklist…" : s.problemaChecklist === "rete" ? "La checklist di oggi si carica con la rete: riprova quando c'è connessione." : s.problemaChecklist === "negato" ? "Non hai più accesso alla checklist. Chiama la sede." : "Checklist non disponibile. Riprova più tardi."}
         </Text>
         {s.problemaChecklist !== null && <Pulsante titolo="Riprovare" onPress={() => void lavoro.giro()} />}
       </View>

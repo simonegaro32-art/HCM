@@ -593,10 +593,10 @@ export class GestoreAccesso {
     } catch {
       return { ok: false, messaggio: "Non riesco a controllare le operazioni da inviare. Riprova tra poco." };
     }
-    if (pendenti > 0 && this.titolo.stato === "revocato") {
+    if (pendenti > 0 && (this.titolo.stato === "revocato" || this.titolo.stato === "non_disponibile")) {
       return {
         ok: false,
-        messaggio: "Su questo telefono ci sono registrazioni che la sede non ha ancora ricevuto e il suo accesso è stato chiuso: chiama la sede.",
+        messaggio: "Su questo telefono ci sono registrazioni che la sede non ha ancora ricevuto, e da qui non possono più partire: chiama la sede.",
       };
     }
     if (pendenti > 0) {
@@ -604,8 +604,8 @@ export class GestoreAccesso {
         ok: false,
         messaggio:
           pendenti === 1
-            ? "C'è 1 registrazione non ancora inviata. Collega il telefono alla rete: parte da sola, poi puoi uscire."
-            : `Ci sono ${pendenti} registrazioni non ancora inviate. Collega il telefono alla rete: partono da sole, poi puoi uscire.`,
+            ? "C'è 1 registrazione non ancora inviata. Con la rete parte da sola, appena la sede risponde: poi puoi uscire."
+            : `Ci sono ${pendenti} registrazioni non ancora inviate. Con la rete partono da sole, appena la sede risponde: poi puoi uscire.`,
       };
     }
     await this.sessione.esci();

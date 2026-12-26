@@ -63,10 +63,12 @@ export interface Istantanea {
   /** Perché l'ultima lettura dell'agenda non è riuscita. La checklist è un altro permesso e un'altra lettura. */
   readonly problema: Problema;
   readonly problemaChecklist: Problema;
+  /** L'ultimo invio non è riuscito, e non per la rete: il server ha risposto con un errore o il telefono non ha potuto scrivere. */
+  readonly invioFallito: boolean;
 }
 
 const VUOTA: Istantanea = {
-  pronta: false, agenda: null, visite: new Map(), checklist: null, inAttesa: [], daControllare: [], daVerificare: [], inviate: [], respinte: [], aperte: new Map(), problema: null, problemaChecklist: null,
+  pronta: false, agenda: null, visite: new Map(), checklist: null, inAttesa: [], daControllare: [], daVerificare: [], inviate: [], respinte: [], aperte: new Map(), problema: null, problemaChecklist: null, invioFallito: false,
 };
 
 // --- Lettura delle voci ------------------------------------------------------------------------------------------------
@@ -151,6 +153,13 @@ export function proiettaChecklist(s: Istantanea, letta: Letta<ChecklistDelGiorno
     return { ...k, items: k.items.map((v) => (spunte.has(v.item_id) ? { ...v, status: spunte.get(v.item_id)! } : v)) };
   });
   return { ...letta.dati, checklists, inAttesa };
+}
+
+/** L'ora dei dati della scheda, se la sede l'ha cambiata e il telefono non ha ancora letto la versione nuova. */
+export function schedaVecchia(s: Istantanea, id: string): number | null {
+  const letta = s.visite.get(id);
+  const voce = s.agenda?.dati.items.find((v) => v.id === id);
+  return letta !== undefined && voce !== undefined && s.agenda!.alle > letta.alle && voce.revision !== letta.dati.revision ? letta.alle : null;
 }
 
 /** Un'altra visita aperta che impedisce di arrivare a questa. Non conta quella chiusa dal telefono con una registrazione respinta:
@@ -272,7 +281,11 @@ export class Lavoro {
 
   /** Carica la copia locale e la coda: dopo un riavvio si ritrova tutto, anche senza rete. */
   avvia(): Promise<void> {
-    this.caricamento ??= this.carica();
+    this.caricamento ??= this.carica().catch((e: unknown) => {
+      this.caricamento = null; // un errore passeggero non deve fermare l'app fino al riavvio
+      this.errore("coda_lettura", e);
+      throw e;
+    });
     return this.caricamento;
   }
 
@@ -352,6 +365,17 @@ export class Lavoro {
     this.imposta({ inviate: [...this.s.inviate.filter((i) => i.voce.id !== voce.id), { voce, quando }] });
   }
 
+  /** La registrazione è già salvata: se rileggere la coda non riesce non si dice «riprova», o se ne farebbero due. */
+  private async accodata(id: string): Promise<void> {
+    try {
+      await this.rileggiCoda();
+    } catch (e) {
+      this.errore("coda_lettura", e);
+      const voce = await this.o.coda.trova(id).catch(() => undefined);
+      if (voce !== undefined) this.imposta({ inAttesa: [...this.s.inAttesa, voce] });
+    }
+  }
+
   // --- Registrare --------------------------------------------------------------------------------------------------------
 
   private inFila<T>(lavoro: () => Promise<T>): Promise<T> {
@@ -386,7 +410,7 @@ export class Lavoro {
         payload: { ...(r.motivo ? { reason: r.motivo } : {}), ...(nota ? { note: nota } : {}) },
       };
       const voce = await this.o.coda.accoda(TIPO_AZIONE[r.azione], dati, { id, aperta: giaAperta });
-      await this.rileggiCoda();
+      await this.accodata(voce);
       return voce;
     });
   }
@@ -396,7 +420,7 @@ export class Lavoro {
     return this.inFila(async () => {
       const dati: DatiComando = { target_id: checklist, occurred_at: this.istante("nuova", this.s.inAttesa), payload: { item_id: voce.item_id, status: stato } };
       const id = await this.o.coda.accoda(TIPO_SPUNTA, dati);
-      await this.rileggiCoda();
+      await this.accodata(id);
       return id;
     });
   }
@@ -468,6 +492,9 @@ export class Lavoro {
           subito ||= this.o.handshakeRiuscito(); // il server ha appena risposto: non serve aspettare ancora
         }
         const esito = await this.o.coda.sincronizza(trasporto, { subito });
+        const guasto = esito.errore !== undefined && !(esito.errore instanceof ReteAssente) && !(esito.errore instanceof HandshakeRichiesto);
+        if (guasto) this.errore("invio", esito.errore);
+        if (guasto !== this.s.invioFallito && (guasto || esito.inviate > 0)) this.imposta({ invioFallito: guasto });
         if (esito.confermate + esito.conflitti > 0) {
           mosse = true;
           this.ancora = true; // più voci di quante ne stiano in un invio
@@ -494,7 +521,12 @@ export class Lavoro {
 
   /** Il giro automatico: prima si invia, poi si rilegge. */
   async giro(subito = false): Promise<void> {
-    await this.avvia();
+    try {
+      await this.avvia();
+      await this.rileggiCoda();
+    } catch {
+      return; // già segnalato da `avvia`, o si ritenta al prossimo giro
+    }
     if (!this.o.attiva()) return;
     const { stato, titolo } = this.o.vista();
     // titolo scaduto o sostituito, oppure ora del telefono corretta: con la rete se ne prende uno nuovo
@@ -563,7 +595,17 @@ export class Lavoro {
     const daLeggere = e.dati.items.filter((v) => this.cambiata(v, alle)).map((v) => v.id);
     for (let i = 0; i < daLeggere.length; i += LETTURE_INSIEME) {
       const esiti = await Promise.all(daLeggere.slice(i, i + LETTURE_INSIEME).map((id) => this.leggi(id)));
-      if (esiti.includes("rete") || !this.o.attiva()) return null;
+      if (!this.o.attiva()) return null;
+      // l'agenda è nuova ma una scheda no: si dice, altrimenti quella vecchia sembrerebbe aggiornata
+      if (esiti.includes("rete")) {
+        this.o.suReteAssente();
+        this.imposta({ problema: "rete" });
+        return null;
+      }
+      if (esiti.includes("errore")) {
+        this.errore("dettaglio", new Error("scheda non letta"));
+        this.imposta({ problema: "errore" });
+      }
     }
     return e.dati.items;
   }

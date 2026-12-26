@@ -599,6 +599,13 @@ describe("R4: scritture condizionali della coda", () => {
   });
 });
 
+/** Che cosa parte: per ogni voce, se è segnata per l'ufficio. */
+async function inviateSegnate(c: Coda): Promise<boolean[]> {
+  const segnate: boolean[] = [];
+  await c.sincronizza({ invia: async (voci) => (segnate.push(...voci.map((v) => v.daVerificare)), []) });
+  return segnate;
+}
+
 describe("R5: marcatura in sospeso persistente", () => {
   it("suRevoca fallito, riavvio: il flag su disco blocca l'invio finché la marcatura non riesce", async () => {
     const x = await avviatoOk();
@@ -627,7 +634,7 @@ describe("R5: marcatura in sospeso persistente", () => {
     expect(statiVoci(await y.archivio.elenca())).toEqual(["da_verificare"]);
     expect(y.p.flag.m.size).toBe(0);
     expect(y.g.handshakeRiuscito).toBe(true);
-    expect((await y.coda().sincronizza({ invia: async (voci) => (expect(voci.every((v) => v.daVerificare)).toBe(true), []) })).inviate).toBe(1);
+    expect(await inviateSegnate(y.coda())).toEqual([true]);
   });
 
   it("flag non scrivibile: il titolo revocato non si salva, l'invio resta chiuso e si ritenta", async () => {
@@ -669,7 +676,7 @@ describe("marcatura in sospeso", () => {
     await x.g.handshake();
     expect(statiVoci(await x.archivio.elenca())).toEqual(["da_verificare"]);
     expect(x.g.handshakeRiuscito).toBe(true);
-    expect((await c.sincronizza({ invia: async (voci) => (expect(voci.every((v) => v.daVerificare)).toBe(true), []) })).inviate).toBe(1);
+    expect(await inviateSegnate(c)).toEqual([true]);
   });
 
   it("la rete assente non è una revoca: nessuna voce cambia stato", async () => {

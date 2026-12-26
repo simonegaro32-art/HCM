@@ -37,7 +37,13 @@ export function Coda() {
           <Text style={stili.titolo} accessibilityRole="header">
             In attesa di invio: {s.inAttesa.length}
           </Text>
-          <Text style={stili.testo}>Partono da sole appena c'è rete.</Text>
+          <Text style={stili.testo}>
+            {gestore.titolo.stato === "non_disponibile"
+              ? "Questo telefono non può più inviare: chiama la sede."
+              : s.invioFallito
+                ? "La sede ha un problema tecnico. Le registrazioni sono al sicuro sul telefono e ripartono da sole."
+                : "Partono da sole appena c'è rete."}
+          </Text>
           {s.inAttesa.map((v) => (
             <Text key={v.id} style={stili.voce}>
               {descrivi(s, v, lavoro.fuso(), conNomi)}

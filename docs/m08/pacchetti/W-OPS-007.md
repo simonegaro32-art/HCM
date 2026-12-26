@@ -32,6 +32,12 @@ Revisione DEC-26 (`domain-architect`): nessun bloccante, 2 rilievi alti, 6 medi,
 
 Seconda revisione (`/code-review`, livello alto): 7 rilievi, tutti nell'app e tutti corretti. Visita dei giorni passati che spariva dallo schermo; registrazione ferma fino a 30 secondi durante una rilettura; rete muta che bloccava tutti gli invii (ora ogni chiamata ha un limite di 20 secondi); ora del telefono corretta indietro o in avanti; checklist senza messaggio d'errore; checklist legata al permesso dell'agenda.
 
+Terza revisione (`silent-failure-hunter`): 7 rilievi (1 alto, 3 medi, 3 bassi), tutti corretti. Fra questi: una registrazione illeggibile nella coda fermava le altre; un errore inatteso su un comando faceva fallire tutto l'invio; un avvio non riuscito non si ritentava; un'ora di oltre un anno fa ora è rifiutata.
+
+Quarta revisione (`pr-test-analyzer`): 8 rilievi, tutti corretti. Un difetto vero: una spunta già arrivata e rimandata da un telefono cancellato risultava respinta invece che doppia. Gli altri sono prove rafforzate: isolamento fra sedi, giudizio dell'ufficio e visita aperta, ora del server diversa da quella del telefono, cancellazione vera delle copie, scelta ricevuta dal server dell'hub, downgrade della 0060 con un solo tipo di dato, uscita sull'emulatore.
+
+`/security-review` non eseguita come passo a sé (NOT_RUN): sicurezza e isolamento sono stati guardati nella revisione DEC-26 e nella terza.
+
 ## Residui
 
 - la schermata «Registrazioni» è solo l'elenco di ciò che resta sul telefono e «Provare adesso» è facoltativo: tutto parte da solo (REQ-APP-010);

@@ -5,6 +5,7 @@ registrazione da controllare, l'istante delle spunte e l'isolamento. Ruolo appli
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -134,6 +135,43 @@ def test_l_istante_della_spunta_con_e_senza_rete(schema: str, app_dsn: str) -> N
     # con la rete l'istante resta quello del database, qualunque cosa dica il chiamante
     evento, voce_ora = spunta(prima - timedelta(days=9), None)
     assert evento == voce_ora and evento >= adesso
+
+
+def _solo_registrazione_dal_telefono(owner: str, app: str) -> None:
+    k = Caso(owner, app)
+    d = telefono(owner, k)
+    with come(app, k.m.az.id) as c:
+        c.execute(
+            "INSERT INTO visit_execution_event (tenant_id, site_id, visit_id, visit_schedule_revision_id, actor_account_id, operator_id, "
+            "event_type, occurred_at, received_at, client_event_id, device_id) VALUES (%s, %s, %s, %s, %s, %s, 'arrivo', %s, %s, %s, %s)",
+            (k.m.az.id, k.m.az.s1, k.v.visita, k.v.rev_visita, k.conti[0], k.m.ops[0], PARTENZA, PARTENZA, uuid.uuid4(), d),
+        )  # fmt: skip
+        c.commit()
+
+
+def _solo_spunta_senza_rete(owner: str, app: str) -> None:
+    k = Caso(owner, app)
+    tipo = inserisci_voce(owner, k.m.az.id, "equipment_type", "KIT")
+    adesso = datetime.now(UTC)
+    with come(app, k.m.az.id) as c:
+        cid = uno(c, "INSERT INTO daily_checklist (tenant_id, site_id, operator_id, service_date) VALUES (%s, %s, %s, current_date) RETURNING id", k.m.az.id, k.m.az.s1, k.m.ops[0])[0]  # fmt: skip
+        voce = uno(c, "INSERT INTO daily_checklist_item (tenant_id, checklist_id, equipment_type_id) VALUES (%s, %s, %s) RETURNING id", k.m.az.id, cid, tipo)[0]  # fmt: skip
+        c.execute(
+            "INSERT INTO checklist_event (tenant_id, checklist_item_id, actor_account_id, previous_status, new_status, client_event_id, "
+            "occurred_at, received_at) VALUES (%s, %s, %s, 'non_controllato', 'disponibile', %s, %s, %s)",
+            (k.m.az.id, voce, k.conti[0], uuid.uuid4(), adesso - timedelta(hours=1), adesso),
+        )  # fmt: skip
+        c.commit()
+
+
+@pytest.mark.parametrize("dato", [_solo_registrazione_dal_telefono, _solo_spunta_senza_rete])
+def test_downgrade_rifiutato_anche_con_un_solo_tipo_di_dato(
+    owner_dsn: str, app_dsn: str, schema: str, dato: Callable[[str, str], None]
+) -> None:
+    dato(schema, app_dsn)
+    with pytest.raises(Exception, match="downgrade 0060 rifiutato"):
+        migrate.run(owner_dsn, "downgrade", "0059")
+    assert versione(owner_dsn) == VERSIONE_TESTA
 
 
 def test_downgrade_rifiuta_con_dati_e_riesce_senza(owner_dsn: str, app_dsn: str, schema: str) -> None:

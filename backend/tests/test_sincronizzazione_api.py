@@ -339,6 +339,12 @@ def test_rimaste_sul_telefono_cancellato_arrivano_all_ufficio_e_non_si_applicano
     amb: Amb, giro: SimpleNamespace
 ) -> None:
     g, p = giro, giro.p
+    kit, lett = (str(inserisci_voce(amb.owner, g.az.id, "equipment_type", x)) for x in ("KIT", "LET"))
+    extra(amb, g, kit)
+    extra(amb, g, lett)
+    mie = voci(amb, p)
+    arrivata = spunta(mie[kit], "disponibile", "07:00")
+    assert invia(amb, p, arrivata) == [("applied", None)]
     with come(amb.owner, g.az.id) as conn:
         conn.execute(
             "UPDATE device SET revoked_at = %s, revoked_reason = 'admin' WHERE account_id = %s",
@@ -347,13 +353,17 @@ def test_rimaste_sul_telefono_cancellato_arrivano_all_ufficio_e_non_si_applicano
         conn.commit()
     p.istanza = uuid.uuid4()  # dopo la cancellazione il telefono e un dispositivo nuovo (DEC-46)
     rientra(amb, g.m, "10:00", p)
-    voce = spunta({"checklist_id": str(uuid.uuid4()), "item_id": str(uuid.uuid4())}, "disponibile", "08:00")
+    voce = spunta(mie[lett], "disponibile", "08:00")
     c = fatto(p, g.a.id, "arrivo", "09:02", to_review=True)
     assert invia(amb, p, c, {**voce, "to_review": True}) == [
         ("conflict", "telefono_revocato"),
         ("rejected", "telefono_revocato"),
     ]
-    assert invia(amb, p, c) == [("conflict", "telefono_revocato")]
+    assert invia(amb, p, c, {**arrivata, "to_review": True}) == [
+        ("conflict", "telefono_revocato"),
+        ("duplicate", None),
+    ]
+    assert voci(amb, p)[lett]["status"] == "non_controllato"
     [k] = ok(conflitti(amb, g))["items"]
     assert (k["code"], k["execution_state"]) == ("telefono_revocato", "da_eseguire")
     # gia arrivata prima della revoca: si riconosce e non diventa un caso da controllare
@@ -428,6 +438,16 @@ def test_errore_passeggero_ferma_le_visite_dopo_e_si_riprova(
     with monkeypatch.context() as mp:
         mp.setattr(modulo_agenda.ServizioAgenda, "applica", rotta)
         assert invia(amb, p, *lotto) == [("applied", None), ("retryable", None), ("dependency_pending", None)]
+
+        # un difetto del codice su un comando: stesso esito, mai un 500 per tutto l'invio
+        async def difetto(*_: Any, **__: Any) -> Any:
+            raise RuntimeError("NOTARISERVATA")
+
+        mp.setattr(modulo_agenda.ServizioAgenda, "applica", difetto)
+        assert invia(amb, p, lotto[1]) == [("retryable", None)]
+    antico = {**fatto(p, g.a.id, "arrivo", "09:02"), "occurred_at": "0001-01-01T00:00:00+14:00"}
+    assert invia(amb, p, antico) == [("rejected", "ora_non_valida")]
+    assert "sync_comando_difetto" in caplog.text
     assert "sync_comando_non_riuscito" in caplog.text and "NOTARISERVATA" not in caplog.text
     assert invia(amb, p, *lotto) == [("duplicate", None), ("applied", None), ("applied", None)]
 
@@ -467,6 +487,14 @@ def test_l_ufficio_vede_le_registrazioni_da_controllare_e_le_segna_una_volta(
     assert controlla(amb, g, k["id"], h=h2).status_code == 403  # chi non puo vederla non la legge decidendo
     assert conflitti(amb, g, h=p.h).status_code in (403, 404, 409)
     assert controlla(amb, g, str(uuid.uuid4())).status_code == 404
+    altra = g.az.s2 if g.m.sede == g.az.s1 else g.az.s1
+    _, hb = amb.utente(g.az, A, [altra])
+    amb.sede(hb, altra)
+    via = SimpleNamespace(az=g.az, m=SimpleNamespace(sede=altra, h=hb))
+    x = ok(conflitti(amb, via))
+    assert (x["items"], x["open_count"]) == ([], 0)
+    assert controlla(amb, via, k["id"]).status_code == 404
+    assert quadro() == 1
     assert controlla(amb, g, k["id"], "forse").status_code == 422
     prima = impronta(amb, g.az)
     y = ok(controlla(amb, g, k["id"], "non_valida"))
@@ -493,6 +521,25 @@ def test_una_chiusura_da_controllare_non_blocca_la_visita_dopo(amb: Amb, giro: S
         fatto(p, g.a.id, "arrivo", "09:02"), fatto(p, g.a.id, "inizio", "09:30"), fatto(p, g.a.id, "fine", "09:20"),
         fatto(p, g.b.id, "arrivo", "09:46"),
     ) == [("applied", None), ("applied", None), ("conflict", "ora_non_valida"), ("applied", None)]  # fmt: skip
+
+
+@pytest.mark.parametrize(("giudizio", "esito"), [("valida", ("applied", None)), ("non_valida", ("conflict", "altra_visita_aperta"))])  # fmt: skip
+def test_una_visita_alla_volta_dopo_il_giudizio_dell_ufficio(
+    amb: Amb, giro: SimpleNamespace, giudizio: str, esito: tuple[str, str | None]
+) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "12:00", p)
+    # la seconda e aperta: non si arriva alla terza, ma a una cominciata PRIMA si (registrazione rimasta indietro)
+    assert invia(amb, p, fatto(p, g.b.id, "arrivo", "09:46"), fatto(p, g.c.id, "arrivo", "10:31")) == [
+        ("applied", None),
+        ("conflict", "altra_visita_aperta"),
+    ]
+    assert invia(amb, p, fatto(p, g.a.id, "arrivo", "09:02"), fatto(p, g.a.id, "inizio", "09:05"), fatto(p, g.a.id, "fine", "09:40")) == [("applied", None)] * 3  # fmt: skip
+    # chiusa dal telefono con un'ora che non torna: conta il giudizio dell'ufficio
+    assert invia(amb, p, fatto(p, g.b.id, "interruzione", "09:30", reason="ambiente")) == [("conflict", "azione_non_ammessa")]  # fmt: skip
+    [k] = [x for x in ok(conflitti(amb, g))["items"] if x["visit_id"] == g.b.id]
+    ok(controlla(amb, g, k["id"], giudizio))
+    assert invia(amb, p, fatto(p, g.c.id, "arrivo", "10:32")) == [esito]
 
 
 # --- checklist ---------------------------------------------------------------------------------------------------------------

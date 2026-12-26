@@ -25,7 +25,7 @@ import {
 } from "../src/auth/wipe-pura";
 import { ArchivioMarchioMemoria, type ArchivioMarchio } from "../src/marchio/marchio-pura";
 import { ArchivioMemoria, type Voce } from "../src/sync/coda";
-import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
+import { ArchivioCopieMemoria, cancellaCopie, senzaCopie } from "../src/lavoro/copia-pura";
 
 const BASE = "https://api.prova";
 const T0 = Date.parse("2026-12-07T10:00:00Z");
@@ -205,8 +205,7 @@ function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }, opzioni:
         return n;
       },
       cancellaDati: async (i) => {
-        await p.copie.cancellaTutto(); // come in stato.tsx: agenda, visite e checklist (W-APP-010)
-        await opzioni.marchio?.cancellaTutto(); // come in stato.tsx: logo e nome dell'azienda (W-CFG-005)
+        await cancellaCopie(p.copie, opzioni.marchio ?? { cancellaTutto: async () => undefined }); // la stessa funzione di stato.tsx
         if (i !== null) {
           await p.titoli.cancella(i);
           await p.rev.cancella(i);
@@ -713,5 +712,18 @@ describe("pure: conteggio e testi", () => {
     const una = await m.elenca();
     await marcaPendentiWipe(m);
     expect(await m.elenca()).toEqual(una);
+  });
+});
+
+describe("copie sul telefono fuori dall'account (DEC-149)", () => {
+  it("si tolgono all'accesso e in cancellazione, non mentre si lavora", () => {
+    expect(["accesso", "wipe", "attiva", "sblocco", "blocco_schermo", "avvio"].filter(senzaCopie)).toEqual(["accesso", "wipe"]);
+  });
+  it("se una cancellazione non riesce l'altra si fa lo stesso, e l'errore si sa", async () => {
+    const copie = new ArchivioCopieMemoria();
+    await copie.salva({ tenantId: "t", accountId: "a" }, { tipo: "visita", chiave: "v", dati: "{}", letta: 1 });
+    const rotto = { cancellaTutto: async () => Promise.reject(new Error("db")) };
+    await expect(cancellaCopie(copie, rotto)).rejects.toThrow("db");
+    expect(copie.righe.size).toBe(0);
   });
 });

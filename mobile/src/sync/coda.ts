@@ -136,6 +136,8 @@ export interface Resoconto {
   readonly erroreRete: boolean;
   /** `true`: nessun invio perché manca un handshake riuscito (V4); la coda è intatta. */
   readonly bloccato: boolean;
+  /** Che cosa è andato storto, se l'invio o la scrittura sul telefono non sono riusciti: chi chiama lo segnala. */
+  readonly errore?: unknown;
 }
 
 const VUOTO: Resoconto = { inviate: 0, confermate: 0, conflitti: 0, daRitentare: 0, erroreRete: false, bloccato: false };
@@ -220,6 +222,10 @@ export class Coda {
     );
   }
 
+  async trova(id: string): Promise<Voce | undefined> {
+    return (await this.proprie()).find((v) => v.id === id);
+  }
+
   async pendenti(): Promise<Voce[]> {
     return (await this.proprie()).filter((v) => v.stato === "in_attesa");
   }
@@ -297,25 +303,38 @@ export class Coda {
     const attesa = await this.daInviare();
     // Si ferma alla prima non pronta: un inizio non deve partire prima dell'arrivo che lo precede.
     const ferma = subito ? -1 : attesa.findIndex((v) => v.prossimoTentativo > adesso);
-    const pronte = attesa.slice(0, ferma < 0 ? this.lotto : Math.min(ferma, this.lotto));
-    if (pronte.length === 0) return VUOTO;
+    const candidate = attesa.slice(0, ferma < 0 ? this.lotto : Math.min(ferma, this.lotto));
+    const pronte: Voce[] = [];
+    const contenuti = new Map<string, unknown>();
+    let illeggibili = 0;
+    for (const v of candidate) {
+      try {
+        contenuti.set(v.id, JSON.parse(v.dati));
+        pronte.push(v);
+      } catch {
+        // Una voce rovinata non ferma le altre: si mette da parte e l'operatore la vede.
+        if (await this.archivio.aggiornaSe({ ...v, stato: "conflitto", motivo: "rifiutato: comando_non_valido" }, v.stato)) illeggibili += 1;
+      }
+    }
+    if (pronte.length === 0) return { ...VUOTO, conflitti: illeggibili };
 
     let esiti: readonly Esito[];
     try {
       esiti = await trasporto.invia(
-        pronte.map((v) => ({ id: v.id, tipo: v.tipo, dati: JSON.parse(v.dati) as unknown, creata: v.creata, daVerificare: v.stato === "da_verificare" })),
+        pronte.map((v) => ({ id: v.id, tipo: v.tipo, dati: contenuti.get(v.id), creata: v.creata, daVerificare: v.stato === "da_verificare" })),
       );
-    } catch {
+    } catch (errore) {
       for (const voce of pronte) await this.rinvia(voce, adesso);
-      return { ...VUOTO, inviate: pronte.length, daRitentare: pronte.length, erroreRete: true, bloccato: false };
+      return { ...VUOTO, inviate: pronte.length, conflitti: illeggibili, daRitentare: pronte.length, erroreRete: true, errore };
     }
 
     const perId = new Map<string, Esito>();
     for (const esito of esiti) perId.set(esito.id, esito);
 
     let confermate = 0;
-    let conflitti = 0;
+    let conflitti = illeggibili;
     let daRitentare = 0;
+    let errore: unknown;
     for (const voce of pronte) {
       const esito = perId.get(voce.id);
       if (esito === undefined) {
@@ -325,7 +344,8 @@ export class Coda {
       } else if (esito.esito === "applicato" || esito.esito === "duplicato") {
         try {
           await this.suConferma(voce);
-        } catch {
+        } catch (e) {
+          errore = e;
           await this.rinvia(voce, adesso);
           daRitentare += 1;
           continue;
@@ -338,7 +358,7 @@ export class Coda {
         }
       }
     }
-    return { inviate: pronte.length, confermate, conflitti, daRitentare, erroreRete: false, bloccato: false };
+    return { inviate: pronte.length, confermate, conflitti, daRitentare, erroreRete: false, bloccato: false, ...(errore !== undefined ? { errore } : {}) };
   }
 }
 

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { EVENTO, testoRespinta } from "../agenda/agenda-pura";
@@ -78,6 +79,7 @@ export function descrivi(s: Istantanea, voce: Voce, fuso: string, conNomi: boole
 export function Respinta({ voce, conNomi }: { voce: Voce; conNomi: boolean }) {
   const { lavoro, s } = useLavoro();
   // «conflitto»: la sede ne ha una copia da controllare. «rifiutato»: non ce l'ha.
+  const [errore, setErrore] = useState(false);
   const inSede = voce.motivo?.startsWith("conflitto") === true;
   return (
     <View style={stili.respinta}>
@@ -85,7 +87,12 @@ export function Respinta({ voce, conNomi }: { voce: Voce; conNomi: boolean }) {
       <Text style={stili.testo}>
         {testoRespinta(codiceDi(voce))} {inSede ? "La sede l'ha ricevuta e la controlla." : "La sede non ce l'ha: se è importante, chiamala."}
       </Text>
-      <Pulsante secondario titolo="Ho capito" onPress={() => void lavoro.hoCapito(voce.id)} />
+      <Pulsante secondario titolo="Ho capito" onPress={() => void lavoro.hoCapito(voce.id).then(() => setErrore(false), () => setErrore(true))} />
+      {errore && (
+        <Text style={stili.avviso} accessibilityLiveRegion="polite">
+          Non riesco a toglierla dal telefono. Riprova.
+        </Text>
+      )}
     </View>
   );
 }

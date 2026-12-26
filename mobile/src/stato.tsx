@@ -15,6 +15,7 @@ import { ArchivioMarchioSqlite } from "./marchio/archivio-sqlite";
 import { aggiornaMarchio, reteMarchioHttp, type MarchioLocale } from "./marchio/marchio-pura";
 import { conLimite } from "./rete-pura";
 import { ArchivioCopieSqlite } from "./lavoro/archivio-sqlite";
+import { cancellaCopie, senzaCopie } from "./lavoro/copia-pura";
 import { Lavoro } from "./lavoro/lavoro-pura";
 import { ArchivioSqlite } from "./sync/archivio-sqlite";
 import { Coda, type Porta } from "./sync/coda";
@@ -119,8 +120,8 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
           marcaPendenti: async () => marcaPendentiWipe(new ArchivioSqlite((await ottieniDb()).db)),
           contaTenute: async () => contaVociTenute(new ArchivioSqlite((await ottieniDb()).db)),
           cancellaDati: async (ambito) => {
-            await new ArchivioCopieSqlite((await ottieniDb()).db).cancellaTutto(); // agenda, visite e checklist
-            await new ArchivioMarchioSqlite((await ottieniDb()).db).cancellaTutto(); // logo e nome dell'azienda
+            const { db } = await ottieniDb();
+            await cancellaCopie(new ArchivioCopieSqlite(db), new ArchivioMarchioSqlite(db));
             // Tutti gli account del telefono (indice persistente), non solo il corrente; e, per le installazioni
             // scritte prima dell'indice, anche le chiavi dell'account corrente.
             await cancellaTitoliERevoche();
@@ -213,9 +214,8 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
   // Uscita o sessione chiusa: le copie locali (agenda, visite, checklist, marchio) si cancellano. La coda resta.
   const fase = sessione.fase;
   useEffect(() => {
-    if (db === null || (fase !== "accesso" && fase !== "wipe")) return;
-    void new ArchivioMarchioSqlite(db.db).cancellaTutto().catch(() => undefined);
-    void new ArchivioCopieSqlite(db.db).cancellaTutto().catch((e: unknown) => segnalaErrore("copia_cancellazione", e));
+    if (db === null || !senzaCopie(fase)) return;
+    void cancellaCopie(new ArchivioCopieSqlite(db.db), new ArchivioMarchioSqlite(db.db)).catch((e: unknown) => segnalaErrore("copia_cancellazione", e));
   }, [db, fase]);
 
   const lavorante = useMemo(
@@ -232,7 +232,6 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
     const giro = () => {
       if (AppState.currentState === "active") void lavoro.giro();
     };
-    void lavoro.avvia();
     giro();
     const id = setInterval(giro, GIRO_MS);
     const app = AppState.addEventListener("change", (s) => {

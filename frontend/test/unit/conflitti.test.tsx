@@ -204,7 +204,8 @@ test("menu: senza permesso la voce si nasconde; con un errore resta senza numero
 });
 
 test("registrazioni dal telefono: perché sono da controllare, conferma esplicita, la visita non cambia; senza registrazioni niente sezione", async () => {
-  const s = monta({ telefono: [registrazione(1), registrazione(2, { action: "non_eseguita", reason_code: "altro", note: "cancello chiuso", code: "non_assegnata" })] });
+  const telefono = [registrazione(1), registrazione(2, { action: "non_eseguita", reason_code: "altro", note: "cancello chiuso", code: "non_assegnata" })];
+  const s = monta({ telefono });
   const titolo = await screen.findByRole("heading", { name: "Registrazioni dal telefono da controllare (2)" });
   const zona = within(titolo.closest("section") as HTMLElement);
   expect(zona.getByText(/intanto la visita era stata cambiata/)).toBeTruthy();
@@ -215,6 +216,12 @@ test("registrazioni dal telefono: perché sono da controllare, conferma esplicit
   await screen.findByText("Fatto: registrazione segnata come valida. La visita non è cambiata.");
   await screen.findByRole("heading", { name: "Registrazioni dal telefono da controllare (1)" });
   expect(s.chiamate.filter((c) => c.metodo === "POST").map((c) => c.percorso)).toEqual([`/api/v1/tenants/${TENANT}/sites/${sedeA.id}/sync-conflicts/${registrazione(1).id}/review`]);
+  // il server ha ricevuto proprio la scelta fatta: non si può correggere
+  expect(telefono.map((t) => t.resolution)).toEqual(["valida", null]);
+  fireEvent.click(await screen.findByRole("button", { name: /^Non è andata così/ }));
+  clic("Conferma");
+  await screen.findByText("Fatto: registrazione segnata come non valida. La visita non è cambiata.");
+  expect(telefono.map((t) => t.resolution)).toEqual(["valida", "non_valida"]);
   cleanup();
   monta();
   await screen.findByRole("table");
