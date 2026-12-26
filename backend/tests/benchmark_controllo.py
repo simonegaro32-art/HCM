@@ -2,12 +2,17 @@
 """Controllo delle proposte del benchmark con conti PROPRI (MAT-027, MAT-029; TST-016 «violazioni hard»).
 
 Il validatore della conferma e gia indipendente da chi genera, ma usa le stesse funzioni di `giri.py`. Qui si rifanno i conti
-con l'aritmetica dell'oracolo (`test_giri_oracolo`): strada, margini, partenza, rientro, turni, qualifiche, guida,
-sovrapposizioni di persone e mezzi, finestra e griglia, ritardi ammessi. Una proposta che ne viola uno conta come
-violazione dura, e l'obiettivo e zero."""
+con l'aritmetica dell'oracolo (`test_giri_oracolo`): strada, margini, partenza, rientro, turni, qualifiche, guida, persone
+sospese o di un'altra sede, impegni e fermi, sovrapposizioni di persone e mezzi, finestra e griglia, durate, ritardi
+ammessi. Una proposta che ne viola uno conta come violazione dura, e l'obiettivo e zero.
+
+Non guarda le dotazioni (sono un avviso, non un'esclusione, e i casi non ne hanno) ne l'uso di un secondo mezzo nello stesso
+turno (lo approva una persona, DEC-105). Negli scenari il resto dei giri toccati lo calcola il prodotto
+(`scenari.dopo`): qui se ne rifanno i conti."""
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import uuid
 from collections.abc import Iterable, Sequence
@@ -91,11 +96,17 @@ def _uscita(
     for o in x.equipaggio:
         if not _nel_turno(per_id[o], da, a):
             yield "fuori turno"
+        if not per_id[o].profilo.attivo or not per_id[o].nella_sede:
+            yield "persona non disponibile"
     if x.conducente not in x.equipaggio or not per_id[x.conducente].autorizzato_guida:
         yield "chi guida non puo guidare"
     mezzo = next((m for m in r.mezzi if m.id == x.veicolo), None)
     if mezzo is None or mezzo.dati.stato != "attivo":
         yield "mezzo fermo"
+    elif mezzo.dati.sede != r.sede.id:
+        yield "mezzo di un'altra sede"
+    elif any(b < x.rientro and (e is None or x.partenza < e) for b, e in mezzo.dati.blocchi):
+        yield "mezzo con un fermo programmato"
     for i, assegnati in x.assegnati:
         chiesta = occ[i]
         inizio = next(f.inizio for f in x.fermate if f.occorrenza == i)
@@ -123,6 +134,22 @@ def _sovrapposte(uscite: Sequence[Uscita]) -> Iterable[str]:
             yield "persona in due posti"
 
 
+def _impegnate(uscite: Sequence[Uscita], r: slot.Risorse) -> Iterable[str]:
+    """Impegni che non vengono dai giri della sede: quelli dei giri si guardano in `_sovrapposte`."""
+    dei_giri: dict[uuid.UUID, list[tuple[datetime, datetime]]] = {}
+    for g in r.giri:
+        for k in (g.veicolo, *g.equipaggio):
+            dei_giri.setdefault(k, []).append((g.partenza, g.rientro))
+    occupati = {o.id: o.occupazioni for o in r.operatori} | {m.id: m.dati.occupazioni for m in r.mezzi}
+    for x in uscite:
+        for k in (x.veicolo, *x.equipaggio):
+            altri = list(occupati.get(k, ()))
+            for i in dei_giri.get(k, ()):
+                altri.remove(i)
+            if any(da < x.rientro and x.partenza < a for da, a in altri):
+                yield "impegno gia preso"
+
+
 def _da_giro(g: giri.GiroAttivo) -> Uscita:
     return Uscita(g.veicolo, g.equipaggio, g.conducente, g.partenza, g.rientro, g.fermate, nuova=False)
 
@@ -130,6 +157,9 @@ def _da_giro(g: giri.GiroAttivo) -> Uscita:
 def _ritardi(prima: Iterable[giri.GiroAttivo], x: Uscita, urgente: bool, soglia: int) -> Iterable[str]:
     """Le visite gia confermate non si muovono; per un'urgenza cominciano al massimo un po' dopo, mai prima."""
     orari = {f.occorrenza: f.inizio for g in prima for f in g.fermate}
+    uguali = {(f.occorrenza, f.durata_s, f.domicilio) for g in prima for f in g.fermate}
+    if not uguali <= {(f.occorrenza, f.durata_s, f.domicilio) for f in x.fermate}:
+        yield "una visita confermata ha cambiato durata o domicilio"
     ora = {f.occorrenza: f.inizio for f in x.fermate}
     ritardi = [(ora[k] - v) / MIN for k, v in orari.items() if k in ora]
     if len(ritardi) != len(orari):
@@ -151,6 +181,12 @@ def _nuove(
     trovate: list[str] = []
     sostituiti: set[uuid.UUID] = set()
     nuove = uscite_di(cambi, occ)
+    trovate += [
+        "fine sbagliata"
+        for s in cambi
+        if isinstance(s, slot.Slot) and s.fine != s.inizio + timedelta(seconds=occ[s.occorrenza].durata_s)
+    ]
+    trovate += _impegnate(nuove, c.risorse)
     for x in nuove:
         trovate += _uscita(x, occ, c.risorse, c.adesso)
         blocchi = {b for s in cambi if (s.veicolo, s.partenza) == (x.veicolo, x.partenza) for b in s.blocchi}
@@ -180,6 +216,26 @@ def violazioni(c: Caso, cambi: Sequence[slot.Slot]) -> list[str]:
     ]
 
 
+def _solo_a(o: slot.Occorrenza, quando: datetime) -> slot.Occorrenza:
+    return dataclasses.replace(o, inizio_finestra=quando, fine_finestra=quando + MIN)
+
+
+def _resto_giusto(
+    c: Caso, riscritti: Iterable[tuple[giri.GiroAttivo, list[giri.Percorso]]], irrisolte: set[uuid.UUID]
+) -> Iterable[str]:
+    """I conti di cio che resta di un giro toccato: stessi orari, strada fattibile, squadra in turno e mezzo in servizio. Un
+    pezzo con una visita irrisolta e lasciato com'e, ed e dichiarato cosi."""
+    for g, percorsi in riscritti:
+        prima = {(f.visita, f.inizio, f.durata_s, f.domicilio) for f in g.fermate}
+        for p in percorsi:
+            if {f.visita for f in p.fermate} & irrisolte:
+                continue
+            if not {(f.visita, f.inizio, f.durata_s, f.domicilio) for f in p.fermate} <= prima:
+                yield "una visita rimasta e cambiata"
+            x = Uscita(g.veicolo, g.equipaggio, g.conducente, p.partenza, p.rientro, p.fermate, nuova=False)
+            yield from (f"resto del giro: {v}" for v in _uscita(x, {}, c.risorse, c.adesso))
+
+
 def violazioni_scenario(c: Caso, s: scenari.Scenario) -> list[str]:
     """Come `violazioni`, per uno scenario: ogni visita dei giri colpiti e spostata, irrisolta o rimasta dov'era."""
     visite = {v.occorrenza.id: v for g in c.colpiti for v in g.visite}
@@ -188,7 +244,7 @@ def violazioni_scenario(c: Caso, s: scenari.Scenario) -> list[str]:
         return ["visite dello scenario sbagliate"]
     # chi resta allo stesso orario non deve rispettare la finestra di oggi: conta l'accordo gia preso
     occ = {
-        x.occorrenza.id: scenari.allo_stesso_orario(x.occorrenza, x.inizio)
+        x.occorrenza.id: _solo_a(visite[x.occorrenza.id].occorrenza, x.inizio)
         if x.inizio == visite[x.occorrenza.id].fermata.concordato
         else visite[x.occorrenza.id].occorrenza
         for x in s.cambi
@@ -207,6 +263,7 @@ def violazioni_scenario(c: Caso, s: scenari.Scenario) -> list[str]:
         for g, percorsi in riscritti
         for p in percorsi
     ]
+    trovate += _resto_giusto(c, riscritti, irrisolte)
     if {f.visita for x in restano for f in x.fermate} | cambiate != {
         f.visita for g in toccati for f in g.fermate
     }:

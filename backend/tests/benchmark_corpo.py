@@ -15,7 +15,7 @@ import hashlib
 import json
 import random
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
@@ -67,7 +67,7 @@ class Caso:
     risorse: slot.Risorse
     adesso: datetime = ADESSO
     colpiti: tuple[scenari.Giro, ...] = ()
-    # classi di esito ammesse; None = qualunque esito con almeno una proposta
+    # classi di esito ammesse; None = qualunque esito con almeno una proposta (lo controlla `misura`)
     atteso: frozenset[str] | None = None
     tetto_s: float | None = None  # None = quello del prodotto
 
@@ -145,6 +145,33 @@ def _sede() -> slot.SedeDati:
     )
 
 
+def _ore(rnd: random.Random, giorni: Sequence[date]) -> tuple[datetime, datetime]:
+    da = locale(rnd.choice(giorni), rnd.randint(9, 15))
+    return da, da + timedelta(hours=2)
+
+
+def _con_impedimento(rnd: random.Random, o: slot.OperatoreDati, giorni: Sequence[date]) -> slot.OperatoreDati:
+    """Ogni tanto una persona che non si puo usare, o non sempre: sospesa, in un'altra sede, impegnata per due ore."""
+    caso = rnd.random()
+    if caso < 0.04:
+        return dataclasses.replace(o, profilo=dataclasses.replace(o.profilo, attivo=False))
+    if caso < 0.08:
+        return dataclasses.replace(o, nella_sede=False)
+    return dataclasses.replace(o, occupazioni=(_ore(rnd, giorni),)) if caso < 0.18 else o
+
+
+def _mezzo_con_impedimento(rnd: random.Random, m: slot.MezzoDati, giorni: Sequence[date]) -> slot.MezzoDati:
+    """Come sopra per un mezzo: di un'altra sede, con un fermo programmato, gia preso per due ore."""
+    caso = rnd.random()
+    if caso < 0.05:
+        return dataclasses.replace(m, dati=dataclasses.replace(m.dati, sede=u(9)))
+    if caso < 0.15:
+        return dataclasses.replace(m, dati=dataclasses.replace(m.dati, blocchi=(_ore(rnd, giorni),)))
+    if caso < 0.2:
+        return dataclasses.replace(m, dati=dataclasses.replace(m.dati, occupazioni=(_ore(rnd, giorni),)))
+    return m
+
+
 def _risorse(rnd: random.Random, t: Taglia) -> slot.Risorse:
     giorni = [GIORNO + timedelta(days=k) for k in range(t.giorni)]
     ops = []
@@ -158,8 +185,10 @@ def _risorse(rnd: random.Random, t: Taglia) -> slot.Risorse:
         )
         # una per qualifica in ogni fascia, le altre a caso
         qualifiche = ((Q1,), (Q2,), (Q1, Q2))[(i // 3) % 3]
-        ops.append(operatore(100 + i, qualifiche, segmenti, guida=rnd.random() < 0.85))
-    mezzi = tuple(mezzo(5000 + i, f"V{i:03d}") for i in range(t.mezzi))
+        ops.append(
+            _con_impedimento(rnd, operatore(100 + i, qualifiche, segmenti, guida=rnd.random() < 0.85), giorni)
+        )
+    mezzi = tuple(_mezzo_con_impedimento(rnd, mezzo(5000 + i, f"V{i:03d}"), giorni) for i in range(t.mezzi))
     return slot.Risorse(_sede(), tuple(ops), mezzi, giorni_con_turni=frozenset(giorni))
 
 

@@ -15,6 +15,7 @@ import json
 import os
 import random
 import time
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -62,6 +63,7 @@ class Cronometro:
 
 
 def test_tempi_attraverso_l_api(amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch) -> None:
+    avvio = time.monotonic()
     servizio = Servizio()
     monkeypatch.setattr(stime.adattatore_predefinito(), "provider", servizio)
     misura = Cronometro(servizio)
@@ -119,7 +121,9 @@ def test_tempi_attraverso_l_api(amb: Amb, az: Azienda, monkeypatch: pytest.Monke
     if uscita := os.environ.get("HCM_BENCHMARK_USCITA"):
         pg = amb.righe(az, "SHOW server_version")[0][0]
         dati = {
-            "che": "api", "semi": str(SEME), "requisiti": ["REQ-ARC-019", "REQ-OPT-015"], "esito": "PASS",
+            "id": str(uuid.uuid4()), "test_id": ["TV-ARC-019", "TV-OPT-015"], "che": "api", "semi": str(SEME),
+            "requisiti": ["REQ-ARC-019", "REQ-OPT-015"], "accettazione": ["CA-OPT-015-01"],
+            "durata_s": round(time.monotonic() - avvio), "esito": "PASS",
             "ambiente": {**ambiente(1), "postgresql": pg}, "righe": misura.righe,
             "limiti": "server nello stesso processo, nessuna rete; una richiesta alla volta; servizio dei viaggi finto",
         }  # fmt: skip

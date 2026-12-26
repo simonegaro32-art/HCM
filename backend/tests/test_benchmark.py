@@ -7,8 +7,10 @@ supera il validatore e il controllo con conti propri, che gli esiti sono distint
 from __future__ import annotations
 
 import dataclasses
+import json
 from collections.abc import Callable
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
@@ -22,9 +24,10 @@ from tests.benchmark_corpo import (
     impronta,
     limiti,
 )
-from tests.benchmark_motore import misura, percentile, tabella_corpo, tabella_strategie
+from tests.benchmark_motore import a_vuoto, misura, percentile, tabella_corpo, tabella_strategie
 from tests.slot_ambiente import OrologioFinto, u
 
+DOCS = Path(__file__).parents[2] / "docs" / "m07" / "benchmark"
 SEME = 11  # ne di calibrazione ne di validazione
 VELOCI = (
     "slot_piccola", "slot_media", "giornata_4", "serie_30", "urgenza_media", "assenza_media", "guasto_media",
@@ -126,6 +129,77 @@ def test_il_controllo_vede_turni_qualifiche_e_sovrapposizioni() -> None:
     doppio = dataclasses.replace(c, occorrenze=(*c.occorrenze, altra))
     x = dataclasses.replace(s, occorrenza=altra.id, partenza=s.partenza - timedelta(minutes=1))
     assert {"mezzo in due posti", "persona in due posti"} <= set(controllo.violazioni(doppio, [s, x]))
+
+
+def test_il_controllo_vede_persone_e_mezzi_non_disponibili() -> None:
+    c = CLASSI["slot_piccola"].caso(SEME)
+    [s] = _piano(c)
+    ore = (s.partenza - timedelta(hours=1), s.partenza + timedelta(minutes=1))
+
+    def persone(cambia: Callable[[slot.OperatoreDati], slot.OperatoreDati]) -> Caso:
+        ops = tuple(cambia(o) if o.id in s.operatori else o for o in c.risorse.operatori)
+        return dataclasses.replace(c, risorse=dataclasses.replace(c.risorse, operatori=ops))
+
+    def mezzi(**cambia: object) -> Caso:
+        ms = tuple(
+            dataclasses.replace(m, dati=dataclasses.replace(m.dati, **cambia)) if m.id == s.veicolo else m  # type: ignore[arg-type]
+            for m in c.risorse.mezzi
+        )
+        return dataclasses.replace(c, risorse=dataclasses.replace(c.risorse, mezzi=ms))
+
+    [preso] = [m.dati.occupazioni for m in c.risorse.mezzi if m.id == s.veicolo]
+    for caso, attesa in (
+        (persone(lambda o: dataclasses.replace(o, nella_sede=False)), "persona non disponibile"),
+        (persone(lambda o: dataclasses.replace(o, profilo=dataclasses.replace(o.profilo, attivo=False))), "persona non disponibile"),
+        (persone(lambda o: dataclasses.replace(o, occupazioni=(*o.occupazioni, ore))), "impegno gia preso"),
+        (mezzi(sede=u(9)), "mezzo di un'altra sede"),
+        (mezzi(blocchi=((ore[0], None),)), "mezzo con un fermo programmato"),
+        (mezzi(occupazioni=(*preso, ore)), "impegno gia preso"),
+    ):  # fmt: skip
+        assert attesa in controllo.violazioni(caso, [s])
+    assert "fine sbagliata" in controllo.violazioni(
+        c, [dataclasses.replace(s, fine=s.fine + timedelta(minutes=1))]
+    )
+
+
+def test_il_controllo_vede_una_visita_confermata_piu_corta() -> None:
+    for seme in range(SEME, SEME + 20):
+        c = CLASSI["slot_media"].caso(seme)
+        s = next((p.cambi[0] for p in risolvi(c).piani if p.cambi[0].vicine), None)
+        if s is not None:
+            break
+    else:
+        pytest.fail("nessuna visita che entra in un giro confermato")
+    corta = tuple(dataclasses.replace(f, durata_s=f.durata_s - 60) for f in s.vicine)
+    assert "una visita confermata ha cambiato durata o domicilio" in controllo.violazioni(
+        c, [dataclasses.replace(s, vicine=corta)]
+    )
+
+
+def test_i_casi_hanno_persone_e_mezzi_non_disponibili() -> None:
+    """Le regole qui sopra servono a qualcosa solo se i casi le mettono alla prova."""
+    r = [CLASSI[n].caso(s).risorse for n in ("giornata_4", "slot_media") for s in SEMI_CALIBRAZIONE]
+    ops, mezzi = [o for x in r for o in x.operatori], [m.dati for x in r for m in x.mezzi]
+    assert any(not o.profilo.attivo for o in ops) and any(not o.nella_sede for o in ops)
+    assert any(m.sede != r[0].sede.id for m in mezzi) and any(m.blocchi for m in mezzi)
+    liberi = [o for x in r if not x.giri for o in x.operatori]
+    assert any(o.occupazioni for o in liberi)
+
+
+def test_un_motore_che_non_risponde_non_passa_a_vuoto(monkeypatch: pytest.MonkeyPatch) -> None:
+    muto = motore.Soluzione("SEARCH_EXHAUSTED_SUBDOMAIN")
+    monkeypatch.setattr(motore, "risolvi", lambda *_: muto)
+    assert misura(CLASSI["giornata_4"].caso(SEME))["violazioni"] == ["nessuna proposta"]
+    r = misura(CLASSI["urgenza_media"].caso(SEME))
+    assert r["violazioni"] == [] and a_vuoto([r]) == ["urgenza_media"]
+
+
+def test_i_risultati_consegnati_vengono_da_questi_casi() -> None:
+    """Se il generatore cambia, i file in docs/m07/benchmark vanno rifatti."""
+    dati = json.loads((DOCS / "corpo.json").read_text(encoding="utf-8"))
+    assert dati["esito"] == "PASS"
+    for n in ("giornata_4", "slot_piccola", "serie_30"):
+        assert dati["impronte"][n] == impronta(CLASSI[n].caso(s) for s in SEMI_VALIDAZIONE)
 
 
 def test_il_controllo_vede_un_ritardo_oltre_il_limite() -> None:

@@ -51,6 +51,9 @@ from tests.slot_ambiente import ADESSO
 
 Riga = dict[str, Any]
 SEMI = {"calibrazione": SEMI_CALIBRAZIONE, "validazione": SEMI_VALIDAZIONE}
+LIMITI = (
+    "dati e strade inventati, una macchina sola, un calcolo alla volta per processo; nessuna prova di carico"
+)
 PER_CHIAMATA = 100  # come `stime.TRATTE_PER_CHIAMATA`
 
 # Le strategie a confronto, a parita di caso e di tetto. `adattivo` e il prodotto com'e.
@@ -71,6 +74,8 @@ CLASSI_STRATEGIE = (
     "giornata_60",
     "settimana_90",
     "serie_30",
+    "assenza_media",
+    "guasto_media",
 )
 TETTI = (2.0, 5.0, 15.0)
 
@@ -165,11 +170,13 @@ def misura(c: Caso, tetto_s: float | None = None) -> Riga:
     violate = list(r.violazioni)
     if c.atteso is not None and r.classe not in c.atteso:
         violate.append(f"esito {r.classe} non atteso")
+    if c.atteso is None and not r.proposte:
+        violate.append("nessuna proposta")  # un motore che non risponde non passa a vuoto
     return {
         "classe": c.classe, "seme": c.seme, "esito": r.classe, "metodo": r.algoritmo.split("/")[-1],
         "secondi": round(secondi, 4), "cpu_s": round(cpu, 4), "eleggibili": c.eleggibili, "servite": r.servite,
         "urgenti_chieste": sum(o.urgente for o in c.occorrenze), "urgenti": r.urgenti, "proposte": r.proposte,
-        "continuita": r.continuita, "continuita_massima": sum(o.serie is not None for o in c.occorrenze),
+        "continuita": r.continuita,
         "ritardate": sum(len(s.impatti) for s in r.cambi[:1] if isinstance(s, slot.Slot)),
         "tratte": tratte, "chiamate": -(-tratte // PER_CHIAMATA), "violazioni": violate, **_componenti(c, r.cambi),
     }  # fmt: skip
@@ -202,7 +209,7 @@ def _misure(lavoro: tuple[Caso, int, dict[str, float], float | None, str]) -> li
 
 def _tutte(lavori: Sequence[Any], processi: int) -> list[Riga]:
     righe: list[Riga] = []
-    # un caso per processo nuovo: la memoria massima e la sua, e il primo giro parte sempre a freddo
+    # un caso per processo nuovo: nessuno eredita qualcosa dal precedente (la memoria comprende i casi gia caricati)
     with ProcessPoolExecutor(processi, max_tasks_per_child=1) as squadra:
         for n, r in enumerate(squadra.map(_misure, lavori), 1):
             righe += r
@@ -252,6 +259,21 @@ def strategie(casi: Sequence[Caso], processi: int) -> list[Riga]:
     lavori: list[Any] = [(c, 1, v, tetto, n) for c in casi for n, v in STRATEGIE.items()]
     lavori += [(c, 1, {}, t, f"tetto_{t:g}") for c in casi for t in TETTI if t != tetto]
     return _tutte(lavori, processi)
+
+
+SENZA_PIANO = ("impossibile", "senza_strada")  # classi in cui nessuna proposta e la risposta giusta
+
+
+def a_vuoto(righe: Sequence[Riga]) -> list[str]:
+    """Le classi in cui nessun caso ha dato una proposta: zero violazioni non proverebbe nulla."""
+    classi = dict.fromkeys(r["classe"] for r in righe if "classe" in r and r["classe"] not in SENZA_PIANO)
+    return [k for k in classi if not any(r["proposte"] for r in righe if r["classe"] == k)]
+
+
+def _impronta_oracolo(semi: Sequence[int]) -> str:
+    from tests.test_motore_oracolo import _istanza
+
+    return impronta(Caso("oracolo", s, "insieme", tuple(o), r) for s in semi for o, r in [_istanza(s)])
 
 
 def _oracolo(seme: int) -> Riga:
@@ -387,11 +409,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         with ProcessPoolExecutor(a.processi) as squadra:
             righe = list(squadra.map(_oracolo, semi))
     violate = sum(len(r["violazioni"]) for r in righe) + sum(not r.get("uguale", True) for r in righe)
+    vuote = a_vuoto(righe)
     dati = {
-        "id": str(uuid.uuid4()), "che": a.che, "semi": f"{min(semi)}-{max(semi)}", "requisiti": ["REQ-ARC-018", "REQ-OPT-015"],
+        "id": str(uuid.uuid4()), "test_id": ["TV-ARC-018", "TV-OPT-015"], "che": a.che, "semi": f"{min(semi)}-{max(semi)}", "requisiti": ["REQ-ARC-018", "REQ-OPT-015"],
         "accettazione": ["CA-ARC-018-01", "CA-OPT-015-01"], "ambiente": ambiente(a.processi),
-        "impronta_casi": impronta(casi) if casi else "tests/test_motore_oracolo.py", "durata_s": round(time.monotonic() - avvio),
-        "esito": "FAIL" if violate else "PASS", "righe": righe,
+        "impronte": {k: impronta(c for c in casi if c.classe == k) for k in dict.fromkeys(c.classe for c in casi)}
+        or {"oracolo": _impronta_oracolo(semi)},
+        "limiti": LIMITI, "durata_s": round(time.monotonic() - avvio),
+        "esito": "FAIL" if violate or vuote else "PASS", "righe": righe,
     }  # fmt: skip
     if a.uscita:
         testata = {k: v for k, v in dati.items() if k != "righe"}
@@ -408,7 +433,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 f"VIOLAZIONI {r.get('classe', 'oracolo')}/{r['seme']}: {Counter(r['violazioni'])}",
                 file=sys.stderr,
             )
-    return 1 if violate else 0
+    if vuote:
+        print(f"SENZA PROPOSTE: {', '.join(vuote)}", file=sys.stderr)
+    return 1 if violate or vuote else 0
 
 
 if __name__ == "__main__":
