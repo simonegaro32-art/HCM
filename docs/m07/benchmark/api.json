@@ -1,15 +1,24 @@
 {
+ "id": "1803c450-f348-443f-a532-dbca6f2f0b36",
+ "test_id": [
+  "TV-ARC-019",
+  "TV-OPT-015"
+ ],
  "che": "api",
  "semi": "7",
  "requisiti": [
   "REQ-ARC-019",
   "REQ-OPT-015"
  ],
+ "accettazione": [
+  "CA-OPT-015-01"
+ ],
+ "durata_s": 71,
  "esito": "PASS",
  "ambiente": {
-  "commit": "5b9b2583101f718617e5a34fc2604f3492353386",
+  "commit": "6be6d0a280f1157a62349a61db5e3f5e7b6752c0",
   "modifiche_locali": false,
-  "quando": "2026-12-26T03:41:57+00:00",
+  "quando": "2026-12-26T04:25:10+00:00",
   "cpu": "Intel(R) Xeon(R) Processor @ 2.60GHz",
   "architettura": "x86_64",
   "cpu_disponibili": 4,
@@ -43,224 +52,126 @@
  "righe": [
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.089,
+   "secondi": 0.0892,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0566,
+   "secondi": 0.0588,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0539,
+   "secondi": 0.0558,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0541,
+   "secondi": 0.0585,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0908,
+   "secondi": 0.0964,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0568,
+   "secondi": 0.0617,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0479,
+   "secondi": 0.0492,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0783,
+   "secondi": 0.0839,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0783,
+   "secondi": 0.08,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0488,
+   "secondi": 0.0503,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.1859,
+   "secondi": 0.0922,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0544,
+   "secondi": 0.0462,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0831,
+   "secondi": 0.0829,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0458,
+   "secondi": 0.0489,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0424,
+   "secondi": 0.0461,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0468,
+   "secondi": 0.0466,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0806,
+   "secondi": 0.0818,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0764,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0474,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0834,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0766,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0473,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.046,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0778,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0853,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0487,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0468,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0793,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0883,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.087,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.0815,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "conferma di una visita",
-   "secondi": 0.077,
+   "secondi": 0.0768,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
@@ -274,485 +185,569 @@
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0496,
+   "secondi": 0.0867,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0888,
+   "secondi": 0.0786,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0889,
+   "secondi": 0.0473,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.0968,
+   "secondi": 0.0487,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.1022,
+   "secondi": 0.0783,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.1212,
+   "secondi": 0.0859,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "conferma di una visita",
-   "secondi": 0.1368,
+   "secondi": 0.0479,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0473,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0757,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0933,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0912,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0853,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0812,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0524,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.05,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0918,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0907,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0849,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.0994,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.1224,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "conferma di una visita",
+   "secondi": 0.1379,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3384,
+   "secondi": 0.3491,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1554,
+   "secondi": 0.276,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3415,
+   "secondi": 0.3769,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1556,
+   "secondi": 0.1775,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3423,
+   "secondi": 0.362,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1653,
+   "secondi": 0.1716,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3375,
+   "secondi": 0.4099,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1522,
+   "secondi": 0.1781,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3374,
+   "secondi": 0.3639,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.155,
+   "secondi": 0.1659,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3424,
+   "secondi": 0.3763,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1513,
+   "secondi": 0.1658,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3411,
+   "secondi": 0.3642,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1562,
+   "secondi": 0.1635,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3401,
+   "secondi": 0.3845,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1543,
+   "secondi": 0.1793,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3367,
+   "secondi": 0.3741,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.151,
+   "secondi": 0.1622,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3464,
+   "secondi": 0.3666,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1581,
+   "secondi": 0.1771,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3482,
+   "secondi": 0.3647,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1796,
+   "secondi": 0.1755,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3501,
+   "secondi": 0.3675,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1598,
+   "secondi": 0.1687,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3541,
+   "secondi": 0.3649,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1602,
+   "secondi": 0.1845,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3502,
+   "secondi": 0.3726,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1577,
+   "secondi": 0.1864,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3477,
+   "secondi": 0.3727,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1577,
+   "secondi": 0.1678,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3545,
+   "secondi": 0.3828,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1634,
+   "secondi": 0.1848,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.4709,
+   "secondi": 0.3776,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1626,
+   "secondi": 0.1845,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3535,
+   "secondi": 0.3582,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1599,
+   "secondi": 0.1683,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3658,
+   "secondi": 0.3929,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1636,
+   "secondi": 0.2181,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, casa mai vista",
-   "secondi": 0.3558,
+   "secondi": 0.4009,
    "chiamate": 2,
    "tratte": 77,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "orari per una visita, strade gia note",
-   "secondi": 0.1579,
+   "secondi": 0.1967,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "urgenza, casa mai vista",
-   "secondi": 0.2444,
+   "secondi": 0.2726,
    "chiamate": 2,
    "tratte": 45,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "urgenza, casa mai vista",
-   "secondi": 0.241,
+   "secondi": 0.2541,
    "chiamate": 2,
    "tratte": 44,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "urgenza, casa mai vista",
-   "secondi": 0.2536,
+   "secondi": 0.2582,
    "chiamate": 2,
    "tratte": 43,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "urgenza, casa mai vista",
-   "secondi": 0.2494,
+   "secondi": 0.266,
    "chiamate": 2,
    "tratte": 43,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "urgenza, casa mai vista",
-   "secondi": 0.2524,
+   "secondi": 0.2552,
    "chiamate": 2,
    "tratte": 43,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "urgenza, casa mai vista",
-   "secondi": 0.2472,
+   "secondi": 0.258,
    "chiamate": 2,
    "tratte": 43,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "urgenza, casa mai vista",
-   "secondi": 0.2516,
+   "secondi": 0.259,
    "chiamate": 2,
    "tratte": 28,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "urgenza, casa mai vista",
-   "secondi": 0.2599,
+   "secondi": 0.2663,
    "chiamate": 2,
    "tratte": 38,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "urgenza, casa mai vista",
-   "secondi": 0.2426,
+   "secondi": 0.2464,
    "chiamate": 2,
    "tratte": 40,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "urgenza, casa mai vista",
-   "secondi": 0.2516,
+   "secondi": 0.2577,
    "chiamate": 2,
    "tratte": 43,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "otto visite insieme",
-   "secondi": 5.1106,
+   "secondi": 5.1576,
    "chiamate": 2,
    "tratte": 74,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "otto visite insieme",
-   "secondi": 5.2359,
+   "secondi": 4.5406,
    "chiamate": 2,
    "tratte": 74,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "otto visite insieme",
-   "secondi": 5.0218,
+   "secondi": 4.844,
    "chiamate": 2,
    "tratte": 74,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "otto visite insieme",
-   "secondi": 3.7643,
+   "secondi": 3.6329,
    "chiamate": 2,
    "tratte": 74,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "otto visite insieme",
-   "secondi": 3.7657,
+   "secondi": 3.5717,
    "chiamate": 2,
    "tratte": 74,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "otto visite insieme",
-   "secondi": 5.6989,
+   "secondi": 5.6747,
    "chiamate": 2,
    "tratte": 74,
    "esito": "TIME_LIMIT_FEASIBLE"
   },
   {
    "operazione": "assenza di un operatore",
-   "secondi": 0.093,
+   "secondi": 0.086,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "scenari per le sue visite",
-   "secondi": 3.1458,
+   "secondi": 3.2243,
    "chiamate": 1,
    "tratte": 88,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "assenza di un operatore",
-   "secondi": 0.0855,
+   "secondi": 0.0777,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "scenari per le sue visite",
-   "secondi": 4.611,
+   "secondi": 4.5996,
    "chiamate": 1,
    "tratte": 91,
-   "esito": "FEASIBLE"
-  },
-  {
-   "operazione": "assenza di un operatore",
-   "secondi": 0.083,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "scenari per le sue visite",
-   "secondi": 2.3355,
-   "chiamate": 1,
-   "tratte": 67,
    "esito": "FEASIBLE"
   },
   {
@@ -764,73 +759,52 @@
   },
   {
    "operazione": "scenari per le sue visite",
-   "secondi": 3.5883,
+   "secondi": 2.2802,
+   "chiamate": 1,
+   "tratte": 67,
+   "esito": "FEASIBLE"
+  },
+  {
+   "operazione": "assenza di un operatore",
+   "secondi": 0.0747,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "scenari per le sue visite",
+   "secondi": 3.553,
    "chiamate": 1,
    "tratte": 66,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "assenza di un operatore",
-   "secondi": 0.0711,
+   "secondi": 0.0701,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "scenari per le sue visite",
-   "secondi": 0.6395,
+   "secondi": 0.6038,
    "chiamate": 1,
    "tratte": 29,
    "esito": "FEASIBLE"
   },
   {
    "operazione": "assenza di un operatore",
-   "secondi": 0.0544,
+   "secondi": 0.052,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "scenari per le sue visite",
-   "secondi": 0.1739,
+   "secondi": 0.1619,
    "chiamate": 0,
    "tratte": 0,
    "esito": "FEASIBLE"
-  },
-  {
-   "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0264,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0248,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0247,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0232,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
-  },
-  {
-   "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0229,
-   "chiamate": 0,
-   "tratte": 0,
-   "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
@@ -841,168 +815,203 @@
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0228,
+   "secondi": 0.0215,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0226,
+   "secondi": 0.0218,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0223,
+   "secondi": 0.0222,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0233,
+   "secondi": 0.022,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0236,
+   "secondi": 0.0224,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0175,
+   "secondi": 0.1423,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0177,
+   "secondi": 0.0212,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0167,
+   "secondi": 0.0207,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0174,
+   "secondi": 0.0222,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0173,
+   "secondi": 0.0212,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0171,
+   "secondi": 0.016,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0179,
+   "secondi": 0.0158,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.018,
+   "secondi": 0.0158,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0179,
+   "secondi": 0.0158,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0176,
+   "secondi": 0.0153,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0178,
+   "secondi": 0.0157,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0172,
+   "secondi": 0.0159,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0178,
+   "secondi": 0.0159,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0188,
+   "secondi": 0.0161,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0185,
+   "secondi": 0.0162,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0187,
+   "secondi": 0.0156,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0188,
+   "secondi": 0.0163,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0177,
+   "secondi": 0.0164,
    "chiamate": 0,
    "tratte": 0,
    "esito": null
   },
   {
    "operazione": "elenco delle visite del giorno",
-   "secondi": 0.0175,
+   "secondi": 0.0163,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "elenco delle visite del giorno",
+   "secondi": 0.016,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "elenco delle visite del giorno",
+   "secondi": 0.0158,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "elenco delle visite del giorno",
+   "secondi": 0.0157,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "elenco delle visite del giorno",
+   "secondi": 0.0155,
+   "chiamate": 0,
+   "tratte": 0,
+   "esito": null
+  },
+  {
+   "operazione": "elenco delle visite del giorno",
+   "secondi": 0.0154,
    "chiamate": 0,
    "tratte": 0,
    "esito": null

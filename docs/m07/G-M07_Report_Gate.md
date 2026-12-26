@@ -26,27 +26,27 @@ Chiusa anche la parte di W-HUB-005 (M06) sulle proposte per più visite (#159).
 
 | Criterio | Evidenza | Esito |
 |---|---|---|
-| Soluzioni valide prima di essere mostrate | Ogni piano passa dal validatore della conferma (`test_motore.py`); nel benchmark un secondo controllo, scritto a parte, trova 0 violazioni su 1.115 misure | PASS |
+| Soluzioni valide prima di essere mostrate | Ogni piano passa dal validatore della conferma (`test_motore.py`); nel benchmark un secondo controllo, scritto a parte, trova 0 violazioni in 1.205 misure, di cui 1.138 con un piano da controllare | PASS |
 | Confronto con oracoli piccoli | 200 casi su 200 uguali all'ottimo trovato elencando tutto (`benchmark/oracolo.json`); in CI `test_motore_oracolo.py`, `test_giri_oracolo.py`, `test_motore_ricorrenze.py`, `test_urgenze.py` | PASS |
-| Esiti di tempo scaduto distinti | Impossibile, dati mancanti e tempo finito danno tre esiti diversi in tutti i casi del benchmark e in `test_benchmark.py`; un tempo scaduto non è mai un'impossibilità | PASS |
+| Esiti di tempo scaduto distinti | Impossibile, dati mancanti e tempo finito danno tre esiti diversi in tutti i casi del benchmark e in `test_benchmark.py`; il tempo finito senza nessuna soluzione è provato in `test_motore.py`; un tempo scaduto non è mai un'impossibilità | PASS |
 | Fino a tre scenari dove previsto | Assenze e guasti: da 1 a 3 scenari a confronto (`test_scenari.py`, `test_scenari_api.py`) | PASS |
 | Costi e ritardi entro le regole | Ritardo urgente ammesso solo entro la soglia e approvato (`test_urgenze_api.py`); costo in più per la continuità entro la tolleranza (`test_motore_ricorrenze.py`). I valori sono provvisori | PASS sulle regole; valori da confermare |
 | Nessuna modifica senza approvazione | Scenari, urgenze e ritardi cambiano solo con la conferma, tutto o niente (`test_scenari_api.py`); prova nel browser contro il server vero | PASS |
-| Benchmark ripetibili con metriche e parametri | Stesso seme, stesso caso (impronta verificata in CI); file con macchina, versioni, parametri, semi e commit | PASS |
+| Benchmark ripetibili con metriche e parametri | Stesso seme, stesso caso (impronta dei casi consegnati verificata in CI su tre classi); file con macchina, versioni, parametri, semi e commit | PASS |
 
 ## 3. Che cosa dicono le misure
 
 Numeri e tabelle in [benchmark/README.md](benchmark/README.md).
 
 **Dimostrano**, sui casi provati:
-- nessuna regola dura violata, con nessun metodo;
+- nessuna delle regole controllate è violata, con nessun metodo (elenco in DoR §10.2; restano fuori le dotazioni, che sono un avviso);
 - sui casi piccoli il motore trova davvero l'ottimo;
-- una visita sola e un'urgenza hanno risposta in meno di mezzo secondo, anche passando dal server e dal database; una serie, nel solo motore, in meno di un secondo fino a 180 giorni con 20 operatori;
-- i limiti scelti sui primi semi valgono anche sui semi mai visti.
+- una visita sola e un'urgenza hanno risposta in meno di mezzo secondo, anche passando dal server e dal database; una serie, nel solo motore, in meno di 2 secondi fino a 180 giorni con 20 operatori;
+- sui casi mai usati per scegliere i limiti: nessuna violazione; servite tutte le 230 visite delle giornate da 8 e 15, tutte quelle delle serie, 210 su 211 di assenze e guasti.
 
 **Non dimostrano**:
 - che i piani grandi siano ottimi: sono confrontati col migliore *conosciuto*, non col migliore possibile;
-- che 5 secondi bastino per pianificare un giorno intero da zero: con 60 visite nuove se ne servono 572 su 600, e anche con 8 è capitato che una restasse fuori (DEC-142). Oggi nessuna funzione lo fa;
+- che 5 secondi bastino per pianificare un giorno intero da zero: con 60 visite nuove se ne servono 483 su 600 (DEC-142). Oggi nessuna funzione lo fa;
 - che i tempi reggano con molti utenti insieme: una richiesta per volta, una macchina sola, nessuna rete. La prova di carico è di M11/M12;
 - che i giri siano convenienti nella realtà: minuti di strada, costi e volumi sono inventati.
 
