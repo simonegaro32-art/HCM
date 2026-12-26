@@ -307,7 +307,7 @@ export default function Dettaglio({ ctx, id, esordio, suTorna, suTrasferita }: {
 
       {r.state !== "bozza" && (
         <>
-          <Pianifica key={`${variazioni}-${attiva}`} bloccata={comando} suInvio={setComando} ctx={ctx} requestId={r.id} urgente={r.priority === "urgente"} ferma={!attiva} righe={serieVive} suSposta={(l, o) => apriSerie(l, { tipo: "occorrenza", occorrenza: o })} suAnnullata={(e) => void dopoAnnullo(e)} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suModificata={(e, v) => void dopoModifica(e, v)} suGiaConfermata={() => void ricarica()} suAggiorna={() => { setFatto(undefined); void ricarica(); }} />
+          <Pianifica key={`${variazioni}-${attiva}`} bloccata={comando} suInvio={setComando} ctx={ctx} requestId={r.id} urgente={r.priority === "urgente"} ferma={!attiva} righe={serieVive} suSposta={(l, o) => apriSerie(l, { tipo: "occorrenza", occorrenza: o })} suAnnullata={(e) => void dopoAnnullo(e)} occorrenze={occ} errOccorrenze={errOcc} altreOccorrenze={occSeg !== null} suAltreOccorrenze={() => { if (occSeg) void leggiOcc(occSeg); }} suConfermata={(e) => void dopoConferma(e)} suModificata={(e, v) => void dopoModifica(e, v)} suRiorganizzata={(t) => void dopoVariazione(t)} suGiaConfermata={() => void ricarica()} suAggiorna={() => { setFatto(undefined); void ricarica(); }} />
         </>
       )}
 

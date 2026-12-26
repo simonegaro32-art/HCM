@@ -81,6 +81,7 @@ const CAMPI: Record<string, string> = {
 /** Che cosa ha fatto ricontrollare una visita. */
 const ORIGINI: Record<string, string> = {
   conferma: "una conferma", turno: "un cambio di turno", fermo_veicolo: "un fermo del veicolo", trasferimento: "un trasferimento", account: "un cambio dell'account",
+  assenza_operatore: "un'assenza", ritardo_giro: "un ritardo", scenario: "una riorganizzazione",
 };
 export const testoCampo = (k: string) => CAMPI[k] ?? (/^operatore_\d$/.test(k) ? "Operatore" : "Altro dato");
 const STATI_NOTI: Record<string, string> = { confermata: "confermata", annullata: "annullata", non_valutata: "non ancora controllata", fattibile: "fattibile", non_fattibile: "non fattibile", da_verificare: "da verificare" };

@@ -129,6 +129,8 @@ export function creaServitoreOperatori(opz: OpzioniOperatori = {}) {
       sforamenti.set(so[1]!, [...lista, voce]);
       return json(201, voce);
     }
+    // Assenze (W-STA-004): qui nessuna; le prove dedicate usano servitoreScenari.
+    if (r.method === "GET" && /\/operators\/[^/]+\/unavailability$/.test(percorso)) return json(200, { items: [] });
     const m = /^\/operators\/([^/]+)(\/qualifications|\/equipment|\/account)?$/.exec(percorso.slice(base.length - "/operators".length));
     const o = m ? operatori.find((x) => x.id === m[1]) : undefined;
     if (!m || !o) return problema(404, "operatore_non_disponibile");

@@ -17,8 +17,9 @@ import type { EsitoModifica } from "./modApi";
 import type { Bersaglio as BersaglioModifica } from "./modModello";
 import { altriSlot, cercaSlot, cercaUrgente, proposteDisponibili, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
 import { dataSede, giroProposto, intervallo, operatoriDellaSerie, oraSede, stessoGiro } from "./pianModello";
-import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, mancanoTurni, motiviScarto, NOTA_SERIE_NESSUNA, NOTA_SERIE_SENZA_TURNI, NOTA_URGENTE_ESAURITA, SCADENZA, spiegaEsito, testoErrorePian, testoLivello, testoRiesame, testoScarto } from "./pianTesti";
+import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, mancanoTurni, motiviScarto, NOTA_SERIE_NESSUNA, NOTA_SERIE_SENZA_TURNI, NOTA_URGENTE_ESAURITA, NOTA_URGENTE_RIORGANIZZA, SCADENZA, spiegaEsito, testoErrorePian, testoLivello, testoRiesame, testoScarto } from "./pianTesti";
 import { dataIt, TESTO_RETE } from "./testi";
+import Scenari from "../scenari/Scenari";
 import Urgenza from "./Urgenza";
 import type { EsitoAnnulla } from "./varApi";
 import { testoMotivoAnnulla } from "./varTesti";
@@ -49,6 +50,8 @@ export interface PropsPianifica {
   suConfermata(esito: EsitoConferma): void;
   /** Dopo la risposta 200 di una modifica o di un'assegnazione a mano. */
   suModificata(esito: EsitoModifica, visita: boolean): void;
+  /** Dopo la conferma di uno scenario che fa posto a un'urgenza. */
+  suRiorganizzata(testo: string): void;
   /** La proposta risulta gia confermata: rileggere richiesta e occorrenze (nessun esito da mostrare). */
   suGiaConfermata(): void;
   /** Rilegge richiesta e occorrenze (dopo un riesame). */
@@ -84,7 +87,7 @@ function StatoOccorrenza({ o, fuso }: { o: Occorrenza; fuso: string }) {
 /** A mano si cambia una visita sola, senza ritardarne altre e non in un giro gia partito. */
 const aManoSiPuo = (p: Proposta) => p.changes.length === 1 && p.state === "disponibile" && !(p.urgent_impacts ?? []).length && !p.route_in_progress;
 
-export default function Pianifica({ ctx, requestId, urgente, ferma, bloccata, suInvio, righe, suSposta, suAnnullata, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suModificata, suGiaConfermata, suAggiorna }: PropsPianifica) {
+export default function Pianifica({ ctx, requestId, urgente, ferma, bloccata, suInvio, righe, suSposta, suAnnullata, occorrenze, errOccorrenze, altreOccorrenze, suAltreOccorrenze, suConfermata, suModificata, suRiorganizzata, suGiaConfermata, suAggiorna }: PropsPianifica) {
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const [vista, setVista] = useState<Vista | null>(null);
   const [occupato, setOccupato] = useState<string | null>(null);
@@ -201,7 +204,7 @@ export default function Pianifica({ ctx, requestId, urgente, ferma, bloccata, su
 
   const bersaglioTesto = vista ? (vista.bersaglio.tipo === "serie" ? "tutta la serie" : `l'occorrenza del ${vista.bersaglio.etichetta}`) : "";
   const conSlot = !!vista && vista.proposte.length > 0;
-  const spiegazione = vista ? (vista.bersaglio.tipo === "serie" && !conSlot && ["SEARCH_EXHAUSTED_SUBDOMAIN", "INFEASIBLE_PROVEN"].includes(vista.ricerca.result_class) ? NOTA_SERIE_NESSUNA : vista.ricerca.kind === "urgente" && !conSlot && vista.ricerca.result_class === "SEARCH_EXHAUSTED_SUBDOMAIN" ? NOTA_URGENTE_ESAURITA : vista.bersaglio.tipo === "serie" && !conSlot && vista.ricerca.result_class === "DATA_UNAVAILABLE" && mancanoTurni(vista.ricerca.diagnostic_codes) ? NOTA_SERIE_SENZA_TURNI : spiegaEsito(vista.ricerca.result_class, conSlot, false, Object.fromEntries(vista.ricerca.diagnostic_codes.map((c) => [c, 1])))) : undefined;
+  const spiegazione = vista ? (vista.bersaglio.tipo === "serie" && !conSlot && ["SEARCH_EXHAUSTED_SUBDOMAIN", "INFEASIBLE_PROVEN"].includes(vista.ricerca.result_class) ? NOTA_SERIE_NESSUNA : vista.ricerca.kind === "urgente" && !conSlot && vista.ricerca.reorganization_search_id ? NOTA_URGENTE_RIORGANIZZA : vista.ricerca.kind === "urgente" && !conSlot && vista.ricerca.result_class === "SEARCH_EXHAUSTED_SUBDOMAIN" ? NOTA_URGENTE_ESAURITA : vista.bersaglio.tipo === "serie" && !conSlot && vista.ricerca.result_class === "DATA_UNAVAILABLE" && mancanoTurni(vista.ricerca.diagnostic_codes) ? NOTA_SERIE_SENZA_TURNI : spiegaEsito(vista.ricerca.result_class, conSlot, false, Object.fromEntries(vista.ricerca.diagnostic_codes.map((c) => [c, 1])))) : undefined;
   const senzaTurni = (vista?.ricerca.uncovered ?? []).filter((u) => u.result_class === "DATA_UNAVAILABLE" && mancanoTurni(Object.keys(u.codes)));
   const scoperte = (vista?.ricerca.uncovered ?? []).filter((u) => !senzaTurni.includes(u));
   const alternative: DataAlternativa[] = vista?.ricerca.alternative_dates ?? [];
@@ -289,6 +292,10 @@ export default function Pianifica({ ctx, requestId, urgente, ferma, bloccata, su
             <p>Perché gli orari sono stati scartati: {vista.ricerca.diagnostic_codes.map(testoScarto).join("; ")}.</p>
           )}
 
+          {vista.ricerca.reorganization_search_id && (
+            <Scenari key={vista.ricerca.reorganization_search_id} ctx={ctx} avvio={{ t: "leggi", id: vista.ricerca.reorganization_search_id }} titolo="Fare posto all'urgenza" ripetibile={false} suInvio={setInInvio}
+              suConfermato={(testo) => { setVista(null); suRiorganizzata(testo); }} suChiudi={(rileggi) => { setVista(null); if (rileggi) suGiaConfermata(); }} />
+          )}
           {conSlot && (
             <ol className="slot">
               {vista.proposte.map((p) => (

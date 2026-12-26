@@ -27,6 +27,7 @@ const PER_CODICE: Record<string, string> = {
   stato_cambiato: "La situazione è cambiata nel frattempo. Ricarica il veicolo e riprova.",
   periodo_non_valido: "Il periodo non è valido: la fine deve essere dopo l'inizio e non nel passato, e non può allungare il fermo.",
   finestra_non_valida: "Il periodo del calendario non è valido. Ricarica la pagina.",
+  rientro_squadra_non_valido: "La squadra è fuori con questo veicolo: scrivi quando sarà di nuovo in sede, in un'ora futura.",
   rientro_non_valido: "L'ora del rientro non è valida: non può essere nel futuro né più di 24 ore fa.",
 };
 
@@ -36,6 +37,7 @@ const PER_CAMPO: Record<string, string> = {
   reason_code: "Scegli un motivo dall'elenco.",
   ends_at: PER_CODICE["periodo_non_valido"]!,
   starts_at: PER_CODICE["periodo_non_valido"]!,
+  crew_return_at: PER_CODICE["rientro_squadra_non_valido"]!,
   returned_at: PER_CODICE["rientro_non_valido"]!,
   preparation_minutes: "La preparazione va da 0 a 60 minuti.",
 };

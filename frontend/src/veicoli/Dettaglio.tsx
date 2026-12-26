@@ -1,10 +1,12 @@
 // Dettaglio di un veicolo (UI-RES-06/07): targa (facoltativa, DEC-74) e stato con If-Match; fermi in corso e programmati
 // con motivo e orari nel fuso della sede; registrazione immediata di un fermo (il fatto reale non aspetta: nessuna
-// conferma delle visite qui, impatti e scenari arrivano con W-VEH-008); fine anticipata e annullamento; storico.
+// conferma delle visite qui); poi le visite colpite e gli scenari per riorganizzarle (W-VEH-005, UI-RES-07); fine anticipata e annullamento; storico.
 // Rientro in sede (W-VEH-007, DEC-75): lo registra una persona, mai dedotto da un orario stimato; la preparazione
 // facoltativa (vuota = parametro della sede) diventa un fermo «Preparazione» fino alla sua fine.
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Messaggio, Selezione } from "../componenti/moduli";
+import { visiteColpite } from "../scenari/api";
+import Colpite from "../scenari/Colpite";
 import { daOraLocale, quandoSede } from "../trasferimenti/ora";
 import { leggiRientri, leggiVeicolo, modificaVeicolo, registraFermo, registraRientro, terminaFermo, type EventoVeicolo, type Indisponibilita, type Motivo, type Rientro, type VeicoloDettaglio } from "./api";
 import type { Esito } from "../operatori/api";
@@ -35,6 +37,10 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
   const [motivo, setMotivo] = useState<Motivo>("manutenzione");
   const [inizio, setInizio] = useState("");
   const [fine, setFine] = useState("");
+  const [sulPosto, setSulPosto] = useState(false);
+  const [rientroSquadra, setRientroSquadra] = useState("");
+  /** Visite confermate che l'ultimo fermo ha reso non fattibili; `null` = non si e riusciti a leggerle. */
+  const [colpite, setColpite] = useState<{ ids: string[] | null; n: number } | undefined>();
   const [nuoveFini, setNuoveFini] = useState<Record<string, string>>({});
   const [rientri, setRientri] = useState<Rientro[]>([]);
   const [rientriErrore, setRientriErrore] = useState<string | null>(null);
@@ -112,12 +118,22 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
     const daIso = da?.tipo === "ok" ? da : undefined;
     const aIso = a?.tipo === "ok" ? a : undefined;
     if (daIso && aIso && aIso.istante <= daIso.istante) return setErrore("Errore: la fine deve essere dopo l'inizio.");
+    const fermoLi = motivo === "guasto" && sulPosto;
+    const squadra = fermoLi && rientroSquadra ? daOraLocale(rientroSquadra, fuso) : undefined;
+    if (squadra?.tipo === "errore") return setErrore("Errore: l'ora scelta non esiste nel fuso della sede (cambio dell'ora legale). Scegli un'altra ora.");
+    setColpite(undefined);
+    let creato: Indisponibilita | undefined;
     const ok = await scrivi(
       "La registrazione del fermo",
-      () => registraFermo(client, tenantId, siteId, id, { reason_code: motivo, ...(daIso ? { starts_at: daIso.iso } : {}), ...(aIso ? { ends_at: aIso.iso } : {}) }),
-      "fermo registrato",
+      () => registraFermo(client, tenantId, siteId, id, {
+        reason_code: motivo, immobilized: fermoLi, ...(!fermoLi && daIso ? { starts_at: daIso.iso } : {}), ...(aIso ? { ends_at: aIso.iso } : {}), ...(squadra ? { crew_return_at: squadra.iso } : {}),
+      }),
+      (dati: Indisponibilita) => { creato = dati; return "fermo registrato"; },
     );
-    if (ok) { setInizio(""); setFine(""); }
+    if (!ok || !creato) return;
+    setInizio(""); setFine(""); setSulPosto(false); setRientroSquadra("");
+    const ids = await visiteColpite(client, tenantId, siteId, id, creato.created_at);
+    if (viva.current) setColpite((x) => ({ ids, n: (x?.n ?? 0) + 1 }));
   }
 
   async function termina(f: Indisponibilita, conFine: boolean) {
@@ -192,15 +208,30 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
       </div>
       <p className="aiuto">Un veicolo non attivo non è mai disponibile. Nulla si cancella: fermi e storico restano.</p>
 
+      {colpite && <Colpite key={`${colpite.ids?.join() ?? ""}-${colpite.n}`} ctx={ctx} visite={colpite.ids} chi="questo veicolo" suConfermato={(testo) => { setColpite(undefined); setFatto(testo); void ricarica(); }} />}
       <form className="modulo" onSubmit={(ev) => void registra(ev)} aria-labelledby={`${uid}-fermo`}>
         <h4 id={`${uid}-fermo`}>Registra un fermo</h4>
         <p>Il fermo vale subito: dal suo inizio il veicolo non si usa. Orari nel fuso della sede.</p>
         <Selezione id={`${uid}-motivo`} etichetta="Motivo" valore={motivo} suCambio={(x) => setMotivo(x as Motivo)} opzioni={MOTIVI.map((m) => ({ valore: m.valore, testo: m.testo }))} />
-        <div className="campo">
+        {motivo === "guasto" && (
+          <div className="campo">
+            <input id={`${uid}-posto`} type="checkbox" checked={sulPosto} aria-describedby={`${uid}-posto-aiuto`} onChange={(ev) => setSulPosto(ev.target.checked)} />
+            <label htmlFor={`${uid}-posto`}>Il veicolo è fermo sul posto e non torna in sede da solo</label>
+            <p id={`${uid}-posto-aiuto`} className="aiuto">Vale da adesso. Le visite che restano nel giro diventano da riorganizzare.</p>
+          </div>
+        )}
+        {motivo === "guasto" && sulPosto && (
+          <div className="campo">
+            <label htmlFor={`${uid}-squadra`}>Quando la squadra torna in sede</label>
+            <input id={`${uid}-squadra`} type="datetime-local" value={rientroSquadra} aria-describedby={`${uid}-squadra-aiuto`} onChange={(ev) => setRientroSquadra(ev.target.value)} />
+            <p id={`${uid}-squadra-aiuto`} className="aiuto">Obbligatorio se il veicolo era in giro. Fino a quell'ora la squadra non viene proposta per altre visite.</p>
+          </div>
+        )}
+        {!(motivo === "guasto" && sulPosto) && <div className="campo">
           <label htmlFor={`${uid}-inizio`}>Inizio (facoltativo)</label>
           <input id={`${uid}-inizio`} type="datetime-local" value={inizio} aria-describedby={`${uid}-inizio-aiuto`} onChange={(ev) => setInizio(ev.target.value)} />
           <p id={`${uid}-inizio-aiuto`} className="aiuto">Se vuoto o già passato, il fermo parte da adesso.</p>
-        </div>
+        </div>}
         <div className="campo">
           <label htmlFor={`${uid}-fine`}>Fine (facoltativa)</label>
           <input id={`${uid}-fine`} type="datetime-local" value={fine} aria-describedby={`${uid}-fine-aiuto`} onChange={(ev) => setFine(ev.target.value)} />
@@ -235,7 +266,7 @@ export default function Dettaglio({ ctx, id, suTorna, suCambiato }: { ctx: Conte
           <tbody>
             {fermi.map((f) => (
               <tr key={f.id}>
-                <th scope="row">{testoMotivo(f.reason_code)}{f.source === "rientro" ? " (dopo il rientro)" : ""}</th>
+                <th scope="row">{testoMotivo(f.reason_code)}{f.source === "rientro" ? " (dopo il rientro)" : ""}{f.immobilized ? " (fermo sul posto)" : ""}</th>
                 <td>{quandoSede(f.starts_at, fuso)}</td>
                 <td>{f.ends_at ? quandoSede(f.ends_at, fuso) : "Non nota"}{f.ended_early ? " (anticipata)" : ""}</td>
                 <td>{STATO_FERMO[f.state] ?? f.state}</td>

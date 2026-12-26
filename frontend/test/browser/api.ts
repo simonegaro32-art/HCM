@@ -3,6 +3,7 @@
 // Il server finto e autoritativo come quello vero: la UI mostra l'esito solo dopo la risposta.
 import { createHash } from "node:crypto";
 import type { Page, Route } from "@playwright/test";
+import { ricerca } from "../unit/datiScenari";
 import { creaHub, type OpzioniHub } from "../unit/servitoreHub";
 
 export const RICORRENZA = "ab000000-0000-4000-8000-000000000001";
@@ -263,6 +264,8 @@ export function simulaApi(page: Page, opz: Opzioni) {
     const basePian = `${radice}/sites/${stato.contesto}/planning`;
     if (percorso.startsWith(`${basePian}/`)) {
       const resto = percorso.slice(basePian.length);
+      if (resto === "/scenario-searches" && metodo === "POST") return json(route, 200, ricerca());
+      if (/^\/scenarios\/[^/]+\/confirm$/.test(resto)) { conflittoChiuso.v = true; return json(route, 200, { scenario_id: resto.split("/")[2], schedule_revision_id: ANTEPRIMA, revision_no: 9, revalidated: false, visits: ricerca().scenarios[1]!.changes.map((x) => ({ visit_id: x.visit_id, occurrence_id: x.change.occurrence_id })), unresolved_visit_ids: [] }); }
       if (resto.startsWith("/conflicts")) {
         const items = opz.conflitto && !conflittoChiuso.v ? [CONFLITTO] : [];
         if (resto === "/conflicts") return json(route, 200, { items, next_cursor: null, open_count: items.length, as_of: ISO });

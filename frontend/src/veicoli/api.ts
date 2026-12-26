@@ -51,7 +51,7 @@ export const modificaVeicolo = (client: Client, tenantId: string, siteId: string
     }),
   );
 
-export const registraFermo = (client: Client, tenantId: string, siteId: string, id: string, corpo: { reason_code: Motivo; starts_at?: string; ends_at?: string }) =>
+export const registraFermo = (client: Client, tenantId: string, siteId: string, id: string, corpo: components["schemas"]["NuovaIndisponibilita"]) =>
   prova<Indisponibilita>(() =>
     client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/vehicles/{vehicle_id}/unavailability", {
       params: { path: { ...sede(tenantId, siteId), vehicle_id: id } },

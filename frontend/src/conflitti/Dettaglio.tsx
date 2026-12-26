@@ -8,6 +8,7 @@ import type { Esito } from "../operatori/api";
 import { intervallo, oraSede } from "../richieste/pianModello";
 import type { EsitoModifica } from "../richieste/modApi";
 import Modifica from "../richieste/Modifica";
+import Scenari from "../scenari/Scenari";
 import { quandoSede } from "../trasferimenti/ora";
 import { cercaRimedi, segnaVerificato, type Conflitto, type Nomi, type Rimedi, type Rimedio } from "./api";
 import { altriMotivi, AVVISO_CONFERMA, AVVISO_RIMEDI, eScadenza, FATTIBILITA, RISOLUZIONE, testoCausa, TIPO_RIMEDIO } from "./testi";
@@ -23,6 +24,8 @@ export interface PropsDettaglio {
   suVerificato(c: Conflitto): void;
   /** Dopo la risposta 200 di una modifica (o della prima conferma) partita da qui. */
   suModificata(e: EsitoModifica, visita: boolean): void;
+  /** Dopo la conferma di uno scenario partito da qui. */
+  suRiorganizzata(testo: string): void;
   /** Una conferma potrebbe essere arrivata senza risposta: rilegge l'elenco. */
   suRileggi(): void;
   /** Mentre la verifica e in volo la pagina non cambia dettaglio: l'esito non deve andare perso. */
@@ -39,13 +42,14 @@ export const risorsa = (c: Conflitto, nomi: Nomi): string => {
   return parti.join(", ") || "Nessuna in particolare";
 };
 
-export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c, nomi, fallimento, suVerificato, suModificata, suRileggi, suInvio, suApriRichiesta, suChiudi }: PropsDettaglio) {
+export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c, nomi, fallimento, suVerificato, suModificata, suRiorganizzata, suRileggi, suInvio, suApriRichiesta, suChiudi }: PropsDettaglio) {
   const uid = useId();
   const [rimedi, setRimedi] = useState<Rimedi | null>(null);
   const [occupato, setOccupato] = useState<"rimedi" | "verifica" | null>(null);
   const [errore, setErrore] = useState<string | undefined>();
   const [chiede, setChiede] = useState(false);
   const [modifica, setModifica] = useState<{ da?: Rimedio["change"]; n: number } | null>(null);
+  const [scenari, setScenari] = useState(false);
   const [inInvio, setInInvio] = useState(false);
   const aperture = useRef(0); // ogni apertura riparte da capo
   const viva = useRef(true);
@@ -60,6 +64,7 @@ export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c
     setErrore(undefined);
     setRimedi(null);
     setModifica(null);
+    setScenari(false);
     const e = await cercaRimedi(client, tenantId, siteId, c.id);
     if (!viva.current) return;
     setOccupato(null);
@@ -82,7 +87,7 @@ export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c
   }
 
   const fermo = occupato !== null || inInvio;
-  const apri = (da?: Rimedio["change"]) => setModifica({ ...(da ? { da } : {}), n: (aperture.current += 1) });
+  const apri = (da?: Rimedio["change"]) => { setScenari(false); setModifica({ ...(da ? { da } : {}), n: (aperture.current += 1) }); };
   const aperto = c.state === "aperto";
   const altri = altriMotivi(c);
   const richiesta = c.request_id;
@@ -103,6 +108,7 @@ export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c
       <div className="azioni sezione">
         {aperto && c.occurrence_id && <button type="button" className="primaria" disabled={fermo} onClick={() => void cerca()}>{occupato === "rimedi" ? "Ricerca in corso…" : "Cerca rimedi"}</button>}
         {aperto && c.visit_id && <button type="button" disabled={fermo} onClick={() => apri()}>Modifica la visita</button>}
+        {aperto && c.visit_id && c.feasibility_state !== "fattibile" && !scenari && <button type="button" disabled={fermo} onClick={() => { setModifica(null); setScenari(true); }}>Riorganizza il giro</button>}
         {aperto && !eScadenza(c.cause_code) && !chiede && <button type="button" disabled={fermo} onClick={() => setChiede(true)}>Segna verificato</button>}
         {richiesta && suApriRichiesta && <button type="button" disabled={fermo} onClick={() => suApriRichiesta(richiesta)}>Apri la richiesta</button>}
         <button type="button" disabled={fermo} onClick={suChiudi}>Chiudi il dettaglio</button>
@@ -144,6 +150,11 @@ export default function Dettaglio({ client, tenantId, siteId, fuso, conflitto: c
             </ol>
           )}
         </section>
+      )}
+      {scenari && c.visit_id && (
+        <Scenari ctx={{ client, tenantId, siteId, fuso, fallimento }} avvio={{ t: "cerca", corpo: { visit_ids: [c.visit_id] } }} titolo="Riorganizzare il giro di questa visita"
+          suInvio={(x) => { setInInvio(x); suInvio(x); }} suConfermato={(testo) => { setScenari(false); suRiorganizzata(testo); }}
+          suChiudi={(rileggi) => { setScenari(false); if (rileggi) suRileggi(); }} />
       )}
       {modifica && (c.visit_id || modifica.da) && (
         <Modifica
