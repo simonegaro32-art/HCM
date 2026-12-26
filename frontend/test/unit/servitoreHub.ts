@@ -29,6 +29,11 @@ export interface OpzioniHub {
   /** Che cosa hanno registrato gli operatori sulla visita aperta. */
   esecuzione?: S["VisEventoEsecuzione"][];
   storia?: S["EventoStoricoPubblico"][];
+  /** Campi in piu del dettaglio aperto (recupero, modificabile). */
+  dettaglio?: Partial<S["VisDettaglio"]>;
+  note?: S["NotNote"];
+  /** Ricerche di scenari gia fatte dal server. */
+  ricerche?: S["SceRiga"][];
   /** Il giro della visita aperta; senza, un'uscita solo per lei. */
   giro?: Partial<S["VisBlocco"]>;
   ricerca?: S["RicEsito"];
@@ -48,21 +53,27 @@ export function creaHub(opz: OpzioniHub = {}) {
   let n = 0;
   const id = () => `ee000000-0000-4000-8000-${String((n += 1)).padStart(12, "0")}`;
   const TS = "2026-12-14T09:05:00Z";
+  const vuota = (): S["NotTesto"] => ({ body: null, revision: 0, editable: true, history: [] });
+  const note: S["NotNote"] = opz.note ?? { internal: vuota(), instructions: vuota() };
   const voce = ({ new_request: _a, visit_change: _b, ...v }: S["BozDettaglio"]) => v;
 
   /** undefined: la rotta non e dell'hub. */
   async function risposta(r: Request): Promise<Response | undefined> {
     const u = new URL(r.url);
-    const m = /\/(?:sites\/[^/]+\/)?(dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks)(\/.*)?$/.exec(u.pathname);
+    const m = /\/(?:sites\/[^/]+\/)?(dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
     if (!m) return undefined;
     const coda = `/${m[1]}${m[2] ?? ""}`;
-    const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? ((await r.clone().json()) as Record<string, unknown>) : undefined;
+    const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? (JSON.parse((await r.clone().text()) || "{}") as Record<string, unknown>) : undefined;
     const ifMatch = r.headers.get("if-match");
     chiamate.push({ metodo: r.method, coda, query: u.searchParams, ifMatch, ...(corpo ? { corpo } : {}) });
     const forzata = opz.forza?.[`${r.method} ${coda}`]?.shift();
     if (forzata) return forzata();
     const figlio = m[2]?.slice(1);
     if (m[1] === "planning/checks") return json(200, { items: opz.controlli ?? [] });
+    if (m[1] === "planning/scenario-searches") {
+      if (figlio) return json(200, { id: figlio, source: "ritardo", reference_at: TS, result_class: "INFEASIBLE_PROVEN", diagnostic_codes: [], affected: [], scenarios: [] } satisfies S["SceRicerca"]);
+      return r.method === "GET" ? json(200, { items: (opz.ricerche ?? []).filter((x) => x.affected_visit_ids.includes(u.searchParams.get("visit_id") ?? "")) }) : undefined;
+    }
     if (m[1] === "dashboard") return json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 0, not_feasible: 0, to_check: 0, completed: 0, in_progress: 0, ready: 0, not_done: [], not_done_total: 0 }, to_schedule: { total: 0, urgent: 0, items: [] }, operators: [], vehicles: [], phone_records_to_check: 0, ...opz.quadro });
     if (m[1] === "dashboard-preference") {
       if (r.method === "GET") return json(200, disposizione);
@@ -74,11 +85,22 @@ export function creaHub(opz: OpzioniHub = {}) {
       const tutte = opz.visite ?? [];
       if (!figlio) return json(200, { items: tutte, next_cursor: null, as_of: "2026-12-14T09:00:00Z" });
       if (figlio.endsWith("/history")) return json(200, { items: opz.storia ?? [], next_cursor: null, labels: { [IO]: "Utente Prova", [VEA]: "MEZZO-1", [VEB]: "MEZZO-2", [VIS]: "Rosa Bianchi" } });
+      if (figlio.endsWith("/recovery")) return !opz.dettaglio?.recoverable ? problema(409, "visita_non_recuperabile") : json(200, { request_id: RIC, occurrence_id: id(), created: true });
+      if (figlio.endsWith("/notes")) {
+        if (r.method === "GET") return json(200, note);
+        const { kind, body, observed_revision: letta } = corpo as unknown as S["NotModifica"];
+        const campo = kind === "interna" ? "internal" : "instructions";
+        const ora = note[campo]!;
+        if (letta !== ora.revision) return problema(409, "nota_cambiata");
+        note[campo] = { ...ora, body, revision: letta + 1, history: [{ revision: letta + 1, body, author_name: "Utente Prova", created_at: TS }, ...ora.history] };
+        return json(200, note);
+      }
       const v = tutte.find((x) => x.id === figlio);
       if (!v) return problema(404, "visita_non_disponibile");
       return json(200, {
         ...v, agreement_revision_no: 1, confirmed_at: TS, service_revision_id: id(), cancellation: null, revisions: [], execution_events: opz.esecuzione ?? [], verification: { channel: "telefono", outcome: "accettato", declared_at: TS, verified_by: IO },
         address: { street: "Via Prova", civic: "1", city: "Roma", postal_code: null, access_notes: null, contact_name: null, contact_phone: null, floor: null, intercom: null, lift: null, parking: null },
+        changeable: v.confirmation_state === "confermata" && !(opz.esecuzione ?? []).length, recoverable: false, recovery: null, recovers_visit_id: null, ...opz.dettaglio,
         assignments: v.operator_ids.map((o, i) => ({ occurrence_role_slot_id: POSTO, operator_id: o, member_role: i ? "passeggero" : "conducente" })),
         route_block: { vehicle_id: VEA, planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", return_travel_min: 15, return_buffer_min: 5, stops: [{ visit_id: v.id, travel_min: 15, buffer_min: 5, arrival: v.agreed_start, start: v.agreed_start, end: "2026-12-21T08:30:00Z" }], ...opz.giro },
       });
@@ -120,5 +142,5 @@ export function creaHub(opz: OpzioniHub = {}) {
     viste[i] = { ...viste[i]!, ...corpo, version: viste[i]!.version + 1 } as S["VistaSalvata"];
     return json(200, viste[i]);
   }
-  return { risposta, chiamate, bozze, viste, disposizione: () => disposizione };
+  return { risposta, chiamate, note, bozze, viste, disposizione: () => disposizione };
 }

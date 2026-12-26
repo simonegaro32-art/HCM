@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  azioniAmmesse, dividiAzioni, filtra, fineConcordata, giorniVista, leggiAgenda, leggiVisita, linkNavigazione, linkTelefono, mancanza, MOTIVI, orario, periodo, previsto, prossima, sposta,
+  azioniAmmesse, dividiAzioni, filtra, fineConcordata, giorniVista, leggiAgenda, leggiVisita, linkNavigazione, linkTelefono, mancanza, MOTIVI, orario, periodo, previsto, prossima, rientroPossibile, sposta,
   statoDopo, testoEvento, testoFatto, testoRespinta, validaAgenda, validaVisita, type StatoEsecuzione, type Visita, type VoceAgenda,
 } from "../src/agenda/agenda-pura";
 import { ATTESA_MS } from "../src/rete-pura";
@@ -85,6 +85,20 @@ describe("viste e periodo (W-APP-003)", () => {
     expect(orario(voce())).toBe("09:00–09:30");
     expect(previsto(voce())).toBeUndefined();
     expect(previsto(voce({ delay: { expected_start: "2027-01-12T08:20:00Z", expected_end: "2027-01-12T08:50:00Z", state: "assorbito" } }))).toBe("2027-01-12T08:20:00Z");
+  });
+  it("il consiglio di rientrare in sede c'è solo prima di cominciare (W-OPS-002)", () => {
+    const delay = { expected_start: "2027-01-12T08:00:00Z", expected_end: "2027-01-12T08:30:00Z", state: "assorbito" as const, return_to_site_possible: true };
+    expect(rientroPossibile(voce({ delay }))).toBe(true);
+    expect(previsto(voce({ delay }))).toBeUndefined();
+    expect(rientroPossibile(voce({ delay, execution_state: "arrivata" }))).toBe(false);
+    expect(rientroPossibile(voce({ delay: { ...delay, return_to_site_possible: false } }))).toBe(false);
+    expect(rientroPossibile(voce())).toBe(false);
+  });
+  it("istruzioni della sede: testo, nessuna, o copia salvata da una versione vecchia (W-HUB-020)", () => {
+    expect(validaVisita(visita({ instructions: "Suonare due volte" }))?.instructions).toBe("Suonare due volte");
+    expect(validaVisita(visita({ instructions: null }))).not.toBeNull();
+    expect(validaVisita(visita())).not.toBeNull();
+    expect(validaVisita({ ...visita(), instructions: 3 })).toBeNull();
   });
 });
 

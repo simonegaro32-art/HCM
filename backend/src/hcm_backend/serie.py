@@ -233,7 +233,8 @@ _OCCORRENZE = text(
     "LEFT JOIN visit v ON v.tenant_id = o.tenant_id AND v.occurrence_id = o.id AND v.lifecycle_state = 'confermata' "
     "LEFT JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
     "LEFT JOIN occurrence_cancellation n ON n.tenant_id = o.tenant_id AND n.occurrence_id = o.id "
-    "WHERE o.tenant_id = :t AND o.request_line_id = :l ORDER BY o.intended_date, o.id"
+    # il recupero in giornata di una visita non eseguita non fa parte della regola: lo decide l'ufficio a mano (DEC-156)
+    "WHERE o.tenant_id = :t AND o.request_line_id = :l AND o.recovers_visit_id IS NULL ORDER BY o.intended_date, o.id"
 )
 _TOTALI = text(
     "SELECT count(*), (SELECT count(*) FROM occurrence_role_slot p JOIN occurrence q ON q.tenant_id = p.tenant_id "
@@ -671,7 +672,13 @@ class ServizioSerie:
                 conn, t, s, r.richiesta, r.riga, rev, r.revisione_prestazione, e.nuove
             )
         await annullamenti.applica(
-            conn, attore, s, "modifica", annullamenti.MOTIVO_MODIFICA, [(o.id, None) for o in e.tolte]
+            conn,
+            attore,
+            s,
+            "modifica",
+            annullamenti.MOTIVO_MODIFICA,
+            [(o.id, None) for o in e.tolte],
+            self.servizio.orologio(),
         )
         await richieste.registra_evento(
             conn, attore, s, r.richiesta, "ricorrenza_modificata",
@@ -699,7 +706,7 @@ class ServizioSerie:
                 (o.id, o.visita) for o, via in c.visite if via
             ]
             attesa: list[tuple[uuid.UUID, uuid.UUID | None]] = [(o.id, None) for o in c.effetti.tolte]
-            await annullamenti.applica(conn, attore, s, "termine", dati.reason_code, visite + attesa)
+            await annullamenti.applica(conn, attore, s, "termine", dati.reason_code, visite + attesa, adesso)
             await annullamenti.incrementa_giorni(conn, t, s, giorni)
             await richieste.registra_evento(
                 conn, attore, s, r.richiesta, "ricorrenza_terminata", None,

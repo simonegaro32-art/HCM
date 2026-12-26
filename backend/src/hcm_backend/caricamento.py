@@ -249,7 +249,7 @@ _OCC_VEICOLI = text(
 
 # giri confermati della sede: quelli con il mezzo ancora impegnato nel periodo, oppure quelli chiesti
 _GIRI = (
-    "SELECT DISTINCT b.id, b.vehicle_id, b.planned_departure, b.planned_return FROM vehicle_commitment c "
+    "SELECT DISTINCT b.id, b.vehicle_id, b.planned_departure, b.planned_return, b.rewritten_en_route FROM vehicle_commitment c "
     "JOIN route_block b ON b.tenant_id = c.tenant_id AND b.id = c.route_block_id "
     "WHERE c.tenant_id = :t AND c.site_id = :s AND c.active "
 )
@@ -325,8 +325,9 @@ async def carica_giri(
             fermate=giri.ordina(fermate[b]),
             partenza=partenza,
             rientro=rientro,
+            in_corsa=in_corsa,
         )
-        for b, veicolo, partenza, rientro in sorted(righe, key=lambda r: (r[2], r[0]))
+        for b, veicolo, partenza, rientro, in_corsa in sorted(righe, key=lambda r: (r[2], r[0]))
         if fermate[b]
     )
 

@@ -19,6 +19,9 @@ export type Evento = S["EventoStoricoPubblico"];
 export type PaginaStoria = S["PaginaStorico"];
 export type Risultati = S["RicEsito"];
 export type Altro = S["PreAltro"];
+export type NoteVisita = S["NotNote"];
+export type TestoNota = S["NotTesto"];
+export type TipoNota = S["NotModifica"]["kind"];
 
 const SEDE = "/api/v1/tenants/{tenant_id}/sites/{site_id}" as const;
 /** Dove si lavora: arriva dal contesto della sede attiva. */
@@ -55,6 +58,11 @@ export async function leggiVisite(l: Luogo, da: string, a: string, segnale?: Abo
 export const leggiVisita = (l: Luogo, id: string, s?: AbortSignal) => prova<VisitaDettaglio>(() => l.client.GET(`${SEDE}/visits/{visit_id}`, { params: { path: { ...path(l), visit_id: id } }, ...con(s) }));
 export const leggiStoria = (l: Luogo, id: string, cursore?: string, s?: AbortSignal) =>
   prova<PaginaStoria>(() => l.client.GET(`${SEDE}/visits/{visit_id}/history`, { params: { path: { ...path(l), visit_id: id }, query: cursore ? { cursor: cursore } : {} }, ...con(s) }));
+
+export const leggiNote = (l: Luogo, id: string, s?: AbortSignal) => prova<NoteVisita>(() => l.client.GET(`${SEDE}/visits/{visit_id}/notes`, { params: { path: { ...path(l), visit_id: id } }, ...con(s) }));
+export const salvaNota = (l: Luogo, id: string, corpo: S["NotModifica"]) => prova<NoteVisita>(() => l.client.PATCH(`${SEDE}/visits/{visit_id}/notes`, { params: { path: { ...path(l), visit_id: id } }, body: corpo }));
+/** Nasce un'occorrenza in attesa nella stessa richiesta: niente si prenota da solo (DEC-156). */
+export const chiediRecupero = (l: Luogo, id: string) => prova<S["RecEsito"]>(() => l.client.POST(`${SEDE}/visits/{visit_id}/recovery`, { params: { path: { ...path(l), visit_id: id } } }));
 
 export interface FiltriStorico { da: string; a: string; evento?: string | undefined; operatore?: string | undefined; veicolo?: string | undefined; paziente?: string | undefined; autore?: string | undefined }
 export const leggiStoricoSede = (l: Luogo, f: FiltriStorico, cursore?: string, s?: AbortSignal) =>

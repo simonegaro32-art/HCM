@@ -533,8 +533,8 @@ _EXTRA_RIGA = text(
 )
 _INSERISCI_OCCORRENZE = text(
     "INSERT INTO occurrence (tenant_id, site_id, request_id, request_line_id, recurrence_revision_id, "
-    "occurrence_key, intended_date, window_start, window_end) "
-    "SELECT :t, :s, :r, :l, :v, k, d, a, b FROM unnest(CAST(:chiavi AS text[]), CAST(:date AS date[]), "
+    "occurrence_key, intended_date, window_start, window_end, recovers_visit_id) "
+    "SELECT :t, :s, :r, :l, :v, k, d, a, b, CAST(:recupera AS uuid) FROM unnest(CAST(:chiavi AS text[]), CAST(:date AS date[]), "
     "CAST(:inizi AS timestamptz[]), CAST(:fini AS timestamptz[])) AS u(k, d, a, b) "
     "ON CONFLICT (tenant_id, request_line_id, occurrence_key) DO NOTHING RETURNING id, occurrence_key"
 )
@@ -676,8 +676,10 @@ async def inserisci_occorrenze(
     id_rev: uuid.UUID | None,
     revisione_prestazione: uuid.UUID,
     previste: Sequence[ricorrenze.OccorrenzaPrevista],
-) -> None:
-    """Occorrenze di UNA riga con posti da catalogo piu extra (anche per una nuova revisione della regola, `serie.py`)."""
+    recupera: uuid.UUID | None = None,
+) -> list[uuid.UUID]:
+    """Occorrenze di UNA riga con posti da catalogo piu extra (anche per una nuova revisione della regola, `serie.py`, e per il
+    recupero in giornata della visita `recupera`, `recupero_visita.py`). Restituisce gli id delle nuove."""
     ruoli = (await conn.execute(_RUOLI_CATALOGO, {"t": t, "v": revisione_prestazione})).all()
     dotazioni = (await conn.execute(_DOTAZIONI_CATALOGO, {"t": t, "v": revisione_prestazione})).all()
     extra = (await conn.execute(_EXTRA_RIGA, {"t": t, "l": riga})).all()
@@ -701,13 +703,14 @@ async def inserisci_occorrenze(
                     "date": [o.data for o in previste],
                     "inizi": [o.inizio for o in previste],
                     "fini": [o.fine for o in previste],
+                    "recupera": recupera,
                 },
             )
         ).all()
     }  # chiave -> id; le gia generate (chiave stabile) non tornano: nulla da duplicare
     nuove = [i for i in (create.get(o.chiave) for o in previste) if i is not None]
     if not nuove:
-        return
+        return []
     if posti:
         await conn.execute(
             _INSERISCI_POSTI,
@@ -749,6 +752,7 @@ async def inserisci_occorrenze(
                 "origini": dot_origine,
             },
         )
+    return nuove
 
 
 class ServizioRichieste:

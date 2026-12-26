@@ -66,6 +66,7 @@ from hcm_backend import (
     marchio,
     metriche,
     modifiche,
+    note_visita,
     onboarding,
     operatori,
     osservabilita,
@@ -75,9 +76,11 @@ from hcm_backend import (
     permessi_servizio,
     pianificazione,
     piattaforma,
+    previsioni_job,
     privacy_export,
     realtime,
     recupero,
+    recupero_visita,
     richieste,
     riesame_job,
     ritardi_giro,
@@ -215,6 +218,9 @@ AZIONI_AUDIT = {
     "visite_ritardo_registra": ritardi_giro.A_REGISTRA,
     "visite_elenco": visite.A_ELENCO,
     "visite_dettaglio": visite.A_DETTAGLIO,
+    "visite_note": note_visita.A_LEGGI,
+    "visite_nota_modifica": note_visita.A_SCRIVI,
+    "visite_recupero": recupero_visita.A_RECUPERO,
     "visite_storia": storico.A_CONSULTAZIONE,
     "hub_quadro": cruscotto.A_QUADRO,
     "hub_ricerca": cruscotto.A_RICERCA,
@@ -402,7 +408,11 @@ def create_app(
         conferma.ServizioConferma(servizio_pianificazione) if servizio_pianificazione is not None else None
     )
     servizio_visite = visite.ServizioVisite(engine, registro, orologio) if engine is not None else None
-    servizio_agenda = agenda.ServizioAgenda(servizio_visite) if servizio_visite is not None else None
+    servizio_agenda = (
+        agenda.ServizioAgenda(servizio_visite, previsioni_job.pubblica if settings.broker_url else None)
+        if servizio_visite is not None
+        else None
+    )
     servizio_cruscotto = (
         cruscotto.ServizioCruscotto(engine, registro, orologio) if engine is not None else None
     )
@@ -3120,6 +3130,50 @@ def create_app(
         return d
 
     @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/notes",
+        response_model=note_visita.NotNote,
+        tags=["visite"],
+        operation_id="visite_note",
+        responses=erroripian(401, 403, 404, 409, 503),
+    )
+    async def visite_note(visit_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede) -> note_visita.NotNote:
+        """Nota interna (solo con PER-026) e istruzioni per l'operatore, con chi le ha scritte e quando."""
+        return await note_visita.ServizioNote(visite_o_503()).leggi(sede, visit_id)
+
+    @app.patch(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/notes",
+        response_model=note_visita.NotNote,
+        tags=["visite"],
+        operation_id="visite_nota_modifica",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def visite_nota_modifica(
+        visit_id: uuid.UUID, dati: note_visita.NotModifica, sede: sedi.SedeAttiva = guardia_sede
+    ) -> note_visita.NotNote:
+        """Salva una revisione nuova di una delle due note (PER-026), anche a visita cominciata. Se un altro
+        ha salvato dopo `observed_revision`: 409 `nota_cambiata`."""
+        return await note_visita.ServizioNote(visite_o_503()).modifica(
+            conferma_o_503(), sede, visit_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/recovery",
+        response_model=recupero_visita.RecEsito,
+        tags=["visite"],
+        operation_id="visite_recupero",
+        responses=erroripian(401, 403, 404, 409, 503),
+    )
+    async def visite_recupero(
+        visit_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> recupero_visita.RecEsito:
+        """Chiede il recupero in giornata di una visita non eseguita: nasce un'occorrenza in attesa, da adesso
+        a fine giornata. Non prenota niente: si cerca e si conferma come sempre.
+        Ripetuta: lo stesso recupero."""
+        return await recupero_visita.recupera(
+            conferma_o_503(), sede, visit_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/history",
         response_model=storico.PaginaStorico,
         tags=["visite"],
@@ -3397,7 +3451,7 @@ def create_app(
         if_match: str | None = Header(default=None),
         sede: sedi.SedeAttiva = guardia_sede,
     ) -> annullamenti.AnnEsito:
-        """Annulla UNA visita confermata non ancora partita, col motivo (`If-Match` = versione della
+        """Annulla UNA visita confermata non ancora cominciata, col motivo (`If-Match` = versione della
         visita). Definitivo: libera le risorse e chiude i conflitti; non propone ne sposta altro."""
         versione = account.versione_da_if_match(if_match)
         return await annullamenti.ServizioAnnullamenti(conferma_o_503()).visita(

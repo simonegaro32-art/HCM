@@ -167,6 +167,7 @@ beforeEach(() => {
 
 describe("una giornata senza rete (CA-OPS-007-01, CA-ARC-009-01, CA-APP-010-01)", () => {
   it("arrivo, inizio e fine senza rete, app riavviata, invio in ordine con l'ora in cui sono avvenuti, niente doppioni", async () => {
+    server.visite.set("v-a", visita("v-a", { instructions: "Suonare due volte" }));
     const l = nuovo();
     await l.giro();
     server.rete = false;
@@ -186,7 +187,7 @@ describe("una giornata senza rete (CA-OPS-007-01, CA-ARC-009-01, CA-APP-010-01)"
     const s = m.istantanea();
     expect(s.problema).toBe("rete");
     expect(s.agenda?.dati.items.map((v) => v.id)).toEqual(["v-a", "v-b"]);
-    expect(proietta(s, s.visite.get("v-a")!)).toMatchObject({ execution_state: "completata", inAttesa: 3 });
+    expect(proietta(s, s.visite.get("v-a")!)).toMatchObject({ execution_state: "completata", inAttesa: 3, instructions: "Suonare due volte" });
     expect(proietta(s, { dati: s.agenda!.dati.items[0]!, alle: s.agenda!.alle }).execution_state).toBe("completata");
     await m.registra("v-b", { azione: "arrivo" }); // la prima è chiusa sul telefono: si può arrivare alla seconda
 

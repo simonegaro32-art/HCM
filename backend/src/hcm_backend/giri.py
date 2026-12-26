@@ -110,6 +110,8 @@ class Percorso:
     partenza: datetime  # preparazione del mezzo compresa
     rientro: datetime
     in_orario: bool
+    # riscritto con la squadra gia fuori: partenza e rientro sono quelli veri, non quelli del ricalcolo (DEC-154)
+    in_corsa: bool = False
 
     @property
     def viaggio_min(self) -> int:
@@ -139,6 +141,7 @@ class GiroAttivo:
     fermate: tuple[Fermata, ...]
     partenza: datetime
     rientro: datetime
+    in_corsa: bool = field(default=False, compare=False)  # come `Percorso.in_corsa`
 
     @property
     def intervallo(self) -> Intervallo:
@@ -151,8 +154,9 @@ class GiroAttivo:
     @property
     def impegno_reale(self) -> Intervallo:
         """Fin quando squadra e mezzo sono fuori davvero, mai meno di `intervallo`."""
-        ultima = self.fermate[-1]
-        return (self.partenza, self.rientro + max(timedelta(0), ultima.fine_reale - ultima.fine))
+        # chi finisce davvero per ultimo puo non essere l'ultima: quella dopo e saltata o segnata «non eseguita» al telefono
+        ritardo = max(f.fine_reale for f in self.fermate) - self.fermate[-1].fine
+        return (self.partenza, self.rientro + max(timedelta(0), ritardo))
 
 
 def ordina(fermate: Iterable[Fermata]) -> tuple[Fermata, ...]:
@@ -339,6 +343,61 @@ def impegni_reali(
     except viaggi.DatiNonDisponibili:
         return [g.impegno_reale]
     return esito
+
+
+def resta_fuori(
+    g: GiroAttivo, restano: Collection[uuid.UUID], sede: SedeDati, adesso: datetime
+) -> Percorso | None:
+    """Cio che resta di un giro GIA PARTITO quando le altre visite ne escono (DEC-154): stessa partenza, stessi orari, nessuna
+    divisione. Se la squadra sta gia andando da una visita tolta resta occupata finche non e di nuovo in sede, anche senza altre
+    visite. Il rientro e quello vero, anche dopo quello di prima: se poi c'e un altro impegno lo accorcia chi scrive
+    (`percorso.scrivi_resto`). None: non resta niente."""
+    rimaste = [f for f in g.fermate if f.visita in restano]
+    try:
+        p = calcola(rimaste, sede) if rimaste else None
+        fine = [libera for _, libera in _per_le_tolte(g, restano, sede, adesso)]
+    except viaggi.DatiNonDisponibili:
+        return Percorso(ordina(rimaste), (), *g.intervallo, False, True)
+    if p is not None:
+        fine.append(p.rientro)
+    rientro = max(fine, default=g.partenza)
+    if rientro <= g.partenza:
+        return None
+    if p is None:
+        return Percorso((), (), g.partenza, rientro, True, True)
+    return Percorso(p.fermate, p.tratte, g.partenza, rientro, p.in_orario, True)
+
+
+def accorcia(p: Percorso, rientro: datetime) -> Percorso:
+    """Lo stesso percorso, finito entro `rientro`: c'e un altro impegno, e il ritardo resta segnalato dagli orari previsti."""
+    if p.rientro <= rientro:
+        return p
+    ultima = [dataclasses.replace(x, arrivo=min(x.arrivo, rientro)) for x in p.tratte[-1:]]
+    return dataclasses.replace(p, rientro=rientro, tratte=(*p.tratte[:-1], *ultima))
+
+
+def raggiungibile(g: GiroAttivo, f: Fermata, sede: SedeDati, adesso: datetime) -> bool:
+    """La squadra di un giro gia partito arriva a `f` in tempo, partendo da dove puo essere ADESSO. Finita la visita prima sta
+    andando alla prossima, ma nessuno sa a che punto e: deve farcela sia da dove e partita sia dall'indirizzo verso cui va. Chi
+    la aspetta gia li puo solo aspettare di piu. No se una visita successiva e gia cominciata (una segnata «non eseguita» non
+    dice dov'e la squadra)."""
+    altre = [x for x in g.fermate if x.visita != f.visita]
+    if any(x.inizio > f.inizio and x.esecuzione not in (None, "non_eseguita") for x in altre):
+        return False
+    prima = catena(
+        g, {x.visita for x in altre if x.inizio <= f.inizio and x.visita is not None}, sede, adesso
+    )
+    u = prima[-1] if prima else None
+    if u is not None and u.fine > adesso:
+        return arrivo_a(u, f, sede) <= f.inizio
+    verso = next((x for x in g.fermate if not x.cominciata(adesso)), None)
+    if verso is not None and verso.domicilio == f.domicilio and f.inizio >= verso.inizio_reale:
+        return True
+    ferma = [_reale(x, adesso, adesso) for x in (u, verso) if x is not None and x.domicilio != f.domicilio]
+    if any(arrivo_a(x, f, sede) > f.inizio for x in ferma):
+        return False
+    dalla_sede = u is None or (verso is not None and passa_dalla_sede(u, verso, sede))
+    return not dalla_sede or calcola([f], sede).tratte[0].partenza >= adesso
 
 
 def _entro(p: Percorso, intervallo: Intervallo) -> Percorso:

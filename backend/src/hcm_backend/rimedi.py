@@ -88,19 +88,20 @@ def _da_sola(
     risorse: Risorse,
     proprie: Collection[tuple[uuid.UUID, Intervallo]],
     giro: uuid.UUID | None,
+    adesso: datetime,
 ) -> tuple[CambioProposto, Risorse]:
     """I rimedi spostano SOLO questa visita: se sta in un giro si parte dalla sua uscita separata, e le altre visite del
     giro restano dove sono, con il loro mezzo e le loro persone."""
     propria = collocazione.Propria(giro or uuid.UUID(int=0), c, tuple(proprie))
-    if not c.vicine:
+    if not c.vicine and collocazione.partito(risorse, propria, adesso) is None:
         return c, collocazione.senza_propria(risorse, propria)
     try:
         # all'orario previsto, che dopo un'urgenza approvata puo venire dopo il concordato
         partenza, rientro = validatore.blocco(c.occorrenza, c.fermata.inizio, risorse.sede)
     except viaggi.DatiNonDisponibili:
         return c, collocazione.senza_propria(risorse, propria)
-    sola = dataclasses.replace(c, partenza=partenza, rientro=rientro, vicine=(), blocchi=())
-    x = collocazione.sola(sola, risorse, propria)
+    sola = dataclasses.replace(c, partenza=partenza, rientro=rientro, vicine=(), blocchi=(), in_corsa=False)
+    x = collocazione.sola(sola, risorse, adesso, propria)
     return x.cambio, x.risorse
 
 
@@ -114,7 +115,7 @@ def proponi(
     giro: uuid.UUID | None = None,
 ) -> list[Rimedio]:
     """Fino a 3 rimedi verificati, in ordine stabile. Lista vuota = risorse insufficienti (resta la motivazione)."""
-    corrente, r = _da_sola(corrente, risorse, proprie, giro)
+    corrente, r = _da_sola(corrente, risorse, proprie, giro, adesso)
     esito: list[Rimedio] = []
     if any(m in CAUSE_DI_VEICOLO for m in motivi):
         esito = _per_veicolo(corrente, r, adesso)

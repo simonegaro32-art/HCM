@@ -114,6 +114,9 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/saved-views/{view_id}",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/edit-presence",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/history",
+    # M08 ondata 3: note e recupero in giornata
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/notes",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/recovery",
 )
 
 
@@ -296,6 +299,9 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/saved-views/{{view_id}}", "DELETE"),
         (f"{base}/edit-presence", "POST"),
         (f"{base}/visits/{{visit_id}}/history", "GET"),
+        (f"{base}/visits/{{visit_id}}/notes", "GET"),  # M08 ondata 3
+        (f"{base}/visits/{{visit_id}}/notes", "PATCH"),
+        (f"{base}/visits/{{visit_id}}/recovery", "POST"),
     }
     assert difetti(app) == []
 

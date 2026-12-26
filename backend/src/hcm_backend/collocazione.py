@@ -49,14 +49,32 @@ def senza_propria(risorse: Risorse, p: Propria | None) -> Risorse:
     return dataclasses.replace(altrui, giri=tuple(g for g in altrui.giri if g.id != p.giro))
 
 
+def partito(risorse: Risorse, p: Propria | None, adesso: datetime) -> giri.GiroAttivo | None:
+    """Il giro della visita, se la squadra e gia partita (DEC-154)."""
+    if p is None:
+        return None
+    return next((g for g in risorse.giri if g.id == p.giro and g.partenza <= adesso), None)
+
+
 def _lascia(
-    altrui: Risorse, p: Propria | None, rimaste: Sequence[giri.Fermata]
+    risorse: Risorse, p: Propria | None, rimaste: Sequence[giri.Fermata], adesso: datetime
 ) -> tuple[Risorse, tuple[giri.Percorso, ...]]:
-    if p is None or not rimaste:
+    altrui = senza_propria(risorse, p)
+    if p is None:
         return altrui, ()
     prima = p.cambio
-    resto = tuple(giri.ricomponi(rimaste, altrui.sede, (prima.partenza, prima.rientro)))
     equipaggio = {o for _, o in prima.assegnati}
+    g = partito(risorse, p, adesso)
+    if g is not None:
+        restano = {f.visita for f in rimaste if f.visita is not None}
+        fuori = giri.resta_fuori(g, restano, altrui.sede, adesso)
+        resto: tuple[giri.Percorso, ...] = (fuori,) if fuori is not None else ()
+        veri = giri.impegni_reali(g, restano, altrui.sede, adesso)
+        intervalli = [*((x.partenza, x.rientro) for x in resto), *veri]
+        return con_occupazioni(altrui, prima.veicolo, equipaggio, intervalli), resto
+    if not rimaste:
+        return altrui, ()
+    resto = tuple(giri.ricomponi(rimaste, altrui.sede, (prima.partenza, prima.rientro)))
     intervalli = [(x.partenza, x.rientro) for x in resto]
     return con_occupazioni(altrui, prima.veicolo, equipaggio, intervalli), resto
 
@@ -71,9 +89,9 @@ def _col_ritardo(c: CambioProposto, sede: SedeDati, p: Propria | None) -> Cambio
     return dataclasses.replace(c, partenza=x.partenza, rientro=x.rientro)
 
 
-def sola(c: CambioProposto, risorse: Risorse, p: Propria | None = None) -> Collocazione:
+def sola(c: CambioProposto, risorse: Risorse, adesso: datetime, p: Propria | None = None) -> Collocazione:
     """Un'uscita sua. `c` ha gia partenza e rientro dell'uscita sua, senza vicine."""
-    r, resto = _lascia(senza_propria(risorse, p), p, p.cambio.vicine if p is not None else ())
+    r, resto = _lascia(risorse, p, p.cambio.vicine if p is not None else (), adesso)
     return Collocazione(c, r, (), resto)
 
 
@@ -85,12 +103,17 @@ def _stessa_squadra(c: CambioProposto, altro: CambioProposto) -> bool:
     )
 
 
-def resta(c: CambioProposto, risorse: Risorse, p: Propria) -> Collocazione | None:
+def resta(c: CambioProposto, risorse: Risorse, p: Propria, adesso: datetime) -> Collocazione | None:
     """La visita nel suo giro con il nuovo orario, la nuova durata o il nuovo domicilio. None se cambia la squadra o il
     mezzo, se si sovrappone alle altre o se da sola nel suo gruppo (allora e `sola`)."""
-    if not p.cambio.vicine or not _stessa_squadra(c, p.cambio):
+    if not _stessa_squadra(c, p.cambio):
         return None
     sede = risorse.sede
+    g = partito(risorse, p, adesso)
+    if g is not None:
+        return _nel_giro_partito(c, risorse, p, g, adesso)
+    if not p.cambio.vicine:
+        return None
     tutte = giri.ordina([c.fermata, *p.cambio.vicine])
     if any(i.fine > j.inizio for i, j in pairwise(tutte)):
         return None
@@ -98,8 +121,28 @@ def resta(c: CambioProposto, risorse: Risorse, p: Propria) -> Collocazione | Non
     percorso = giri.calcola(gruppo, sede)
     if len(gruppo) == 1 or not percorso.in_orario:
         return None
-    r, resto = _lascia(senza_propria(risorse, p), p, [f for f in p.cambio.vicine if f not in gruppo])
+    r, resto = _lascia(risorse, p, [f for f in p.cambio.vicine if f not in gruppo], adesso)
     return Collocazione(_nel_giro(c, percorso), r, (p.giro,), resto)
+
+
+def _nel_giro_partito(
+    c: CambioProposto, risorse: Risorse, p: Propria, g: giri.GiroAttivo, adesso: datetime
+) -> Collocazione | None:
+    """Come `resta`, con la squadra gia fuori: il giro non si divide e parte quando e partito davvero. Un orario o un luogo nuovo
+    vale solo se la squadra ci arriva da dov'e. None altrimenti."""
+    sede = risorse.sede
+    tutte = giri.ordina([c.fermata, *p.cambio.vicine])
+    if any(i.fine > j.inizio for i, j in pairwise(tutte)):
+        return None
+    percorso = giri.calcola(tutte, sede)
+    spostata = c.inizio != p.cambio.inizio or c.occorrenza.domicilio != p.cambio.occorrenza.domicilio
+    mia = dataclasses.replace(
+        c.fermata, visita=next(f.visita for f in g.fermate if f.occorrenza == c.occorrenza.id)
+    )
+    if not percorso.in_orario or (spostata and not giri.raggiungibile(g, mia, sede, adesso)):
+        return None
+    dentro = dataclasses.replace(_nel_giro(c, percorso), partenza=g.partenza, in_corsa=True)
+    return Collocazione(dentro, senza_propria(risorse, p), (p.giro,))
 
 
 def _nel_giro(
@@ -143,7 +186,7 @@ def scegli(
     mancanza l'uscita sua, con le sue violazioni. `DatiNonDisponibili` se nessuna e valida e di un giro non si conosce la
     strada: non si puo dire che la visita non ci stia."""
     c = _col_ritardo(c, risorse.sede, p)
-    da_sola = sola(c, risorse, p)
+    da_sola = sola(c, risorse, adesso, p)
     sede = risorse.sede
     persone = len(c.assegnati)
     alternative: list[tuple[int, int, Collocazione]] = [
@@ -159,7 +202,7 @@ def scegli(
         if unita is not None:
             costo = validatore.percorso(unita.cambio, sede).costo(persone) - giri.costo_giri(basi, sede)
             alternative.append((costo, len(basi), unita))
-    nel_suo = resta(c, risorse, p) if p is not None else None
+    nel_suo = resta(c, risorse, p, adesso) if p is not None else None
     ordine = [x for *_, x in sorted(alternative, key=lambda a: a[:2])]
     if nel_suo is not None:
         ordine.insert(0, nel_suo)
@@ -179,9 +222,9 @@ def ricostruisci(
     """La collocazione dell'anteprima, dai soli giri uniti. None se nel frattempo e cambiato uno di quei giri."""
     c = _col_ritardo(c, risorse.sede, p)
     if not uniti:
-        return sola(c, risorse, p)
+        return sola(c, risorse, adesso, p)
     if p is not None and tuple(uniti) == (p.giro,):
-        return resta(c, risorse, p)
-    da_sola = sola(c, risorse, p)
+        return resta(c, risorse, p, adesso)
+    da_sola = sola(c, risorse, adesso, p)
     basi = [g for g in _compatibili(c, da_sola.risorse, adesso) if g.id in uniti]
     return _unita(da_sola, basi) if len(basi) == len(uniti) else None

@@ -289,6 +289,7 @@ class ServizioSincronizzazione:
             if dispositivo is None:
                 raise HandshakeRichiesto(M_HANDSHAKE, None, attore.site_ids, esecuzione.CH_ESECUZIONE)
         esiti: list[SincEsito] = []
+        eventi: list[uuid.UUID] = []  # registrazioni nuove, da ricalcolare a invio finito
         ferme: set[object] = set()  # cio che aspetta un comando precedente
         for c in invio.commands:
             # le visite di un operatore vanno in ordine fra loro: non si arriva alla seconda prima di aver chiuso la prima
@@ -301,7 +302,7 @@ class ServizioSincronizzazione:
                 esiti.append(self._esito(c, "rejected", ricevuta, M_ORA))
                 continue
             try:
-                esiti.append(await self._uno(sessione, dispositivo, c, ricevuta))
+                esiti.append(await self._uno(sessione, dispositivo, c, ricevuta, eventi))
             except account.ErroreAccount:
                 raise  # sessione chiusa: vale per tutto l'invio
             except DBAPIError as exc:
@@ -329,6 +330,7 @@ class ServizioSincronizzazione:
                 )
                 ferme.add(fila)
                 esiti.append(self._esito(c, "retryable", ricevuta))
+        self.agenda.ricalcola(attore.tenant_id, eventi)
         return SincRisposta(results=esiti)
 
     @staticmethod
@@ -348,7 +350,12 @@ class ServizioSincronizzazione:
         )
 
     async def _uno(
-        self, sessione: Sessione, dispositivo: uuid.UUID, c: SincComando, ricevuta: datetime
+        self,
+        sessione: Sessione,
+        dispositivo: uuid.UUID,
+        c: SincComando,
+        ricevuta: datetime,
+        eventi: list[uuid.UUID],
     ) -> SincEsito:
         if c.schema_version != 1 or (c.type != T_SPUNTA and c.type not in AZIONI):
             return self._esito(c, "rejected", ricevuta, M_TIPO)
@@ -374,7 +381,10 @@ class ServizioSincronizzazione:
             raise  # sessione chiusa nel frattempo: tutto l'invio si ripete dopo l'accesso
         except account.ErroreAccount as exc:
             return self._esito(c, "rejected", ricevuta, exc.motivo or M_NON_VALIDO)
-        return await self._visita(sessione, dispositivo, c, dati, ricevuta)
+        esito, evento = await self._visita(sessione, dispositivo, c, dati, ricevuta)
+        if evento is not None:
+            eventi.append(evento)
+        return esito
 
     async def _coperta(
         self,
@@ -419,7 +429,8 @@ class ServizioSincronizzazione:
         c: SincComando,
         dati: agenda.AgeEvento,
         ricevuta: datetime,
-    ) -> SincEsito:
+    ) -> tuple[SincEsito, uuid.UUID | None]:
+        """L'esito e, se e nata una registrazione, il suo evento."""
         v = c.target_id
         async with self.visite.scrittura(sessione, A_INVIO) as conn:
             attore, op = await self.visite.operatore_m(conn, sessione, esecuzione.CH_ESECUZIONE)
@@ -429,19 +440,18 @@ class ServizioSincronizzazione:
             gia = (await conn.execute(agenda._PER_CLIENTE, chiave)).one_or_none()
             if gia is not None:
                 uguale = tuple(gia)[1:] == firma
-                return self._esito(
-                    c, "duplicate" if uguale else "rejected", ricevuta, None if uguale else agenda.M_DUPLICATO
-                )
+                codice = None if uguale else agenda.M_DUPLICATO
+                return self._esito(c, "duplicate" if uguale else "rejected", ricevuta, codice), None
             sospesa = (await conn.execute(_CONFLITTO_PER_CLIENTE, chiave)).one_or_none()
             if sospesa is not None:
                 if tuple(sospesa)[1:6] != firma:
-                    return self._esito(c, "rejected", ricevuta, agenda.M_DUPLICATO)
-                return self._esito(c, "conflict", ricevuta, sospesa[6], sospesa[0])
+                    return self._esito(c, "rejected", ricevuta, agenda.M_DUPLICATO), None
+                return self._esito(c, "conflict", ricevuta, sospesa[6], sospesa[0]), None
             suo = op or (await conn.execute(_SUO_OPERATORE, {"t": t, "a": attore.account_id})).scalar_one()
             riga = (await conn.execute(_VISITA, {"t": t, "v": v, "op": suo})).one_or_none()
             if riga is None or suo is None or not riga[3]:  # mai stata sua, di un'altra azienda o inesistente
                 await self._traccia(conn, attore, v, None, visite.M_NON_TROVATA)
-                return self._esito(c, "rejected", ricevuta, visite.M_NON_TROVATA)
+                return self._esito(c, "rejected", ricevuta, visite.M_NON_TROVATA), None
             sede = riga[0]
             try:
                 # un conflitto annulla solo cio che il comando aveva scritto: la riga da controllare resta in questa transazione
@@ -449,8 +459,10 @@ class ServizioSincronizzazione:
                     if c.to_review:
                         raise _DaControllare(M_REVOCATO)
                     accaduto = await self._accaduto(conn, attore, sede, dispositivo, c, ricevuta)
-                    _, ripetuta = await self.agenda.applica(conn, attore, op, v, dati, accaduto)
-                return self._esito(c, "duplicate" if ripetuta else "applied", ricevuta)
+                    evento, ripetuta = await self.agenda.applica(conn, attore, op, v, dati, accaduto)
+                return self._esito(
+                    c, "duplicate" if ripetuta else "applied", ricevuta
+                ), None if ripetuta else evento
             except _DaControllare as exc:
                 codice = exc.codice
             except account.NonAutenticato:
@@ -470,11 +482,11 @@ class ServizioSincronizzazione:
                 )
             if codice not in CODICI_CONFLITTO:
                 await self._traccia(conn, attore, v, sede, codice)
-                return self._esito(c, "rejected", ricevuta, codice)
+                return self._esito(c, "rejected", ricevuta, codice), None
             if codice == agenda.M_NON_AMMESSA and await self._gia_registrata(
                 conn, attore, v, dati, c.occurred_at
             ):
-                return self._esito(c, "duplicate", ricevuta, M_GIA)
+                return self._esito(c, "duplicate", ricevuta, M_GIA), None
             nuovo = {
                 "id": uuid.uuid4(), "t": t, "s": sede, "v": v, "op": suo, "a": attore.account_id, "d": dispositivo,
                 "cid": c.client_event_id, "tipo": dati.action, "motivo": dati.reason, "nota": dati.note,
@@ -484,10 +496,10 @@ class ServizioSincronizzazione:
             if creato is None:  # lo stesso invio, in parallelo
                 sospesa = (await conn.execute(_CONFLITTO_PER_CLIENTE, chiave)).one()
                 if tuple(sospesa)[1:6] != firma:
-                    return self._esito(c, "rejected", ricevuta, agenda.M_DUPLICATO)
-                return self._esito(c, "conflict", ricevuta, sospesa[6], sospesa[0])
+                    return self._esito(c, "rejected", ricevuta, agenda.M_DUPLICATO), None
+                return self._esito(c, "conflict", ricevuta, sospesa[6], sospesa[0]), None
             await self._traccia(conn, attore, v, sede, codice)
-            return self._esito(c, "conflict", ricevuta, codice, creato)
+            return self._esito(c, "conflict", ricevuta, codice, creato), None
 
     async def _accaduto(
         self,

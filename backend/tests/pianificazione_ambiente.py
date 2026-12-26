@@ -20,6 +20,7 @@ from typing import Any
 import psycopg
 
 TABELLE_IN_ORDINE = (
+    "visit_note_revision",  # 0061: cita la visita
     "sync_conflict",  # 0060: citano la visita
     "visit_known_content",
     "visit_execution",  # 0059: cita la visita e il suo ultimo evento
@@ -72,6 +73,15 @@ def svuota_pianificazione_di_prova(owner_dsn: str) -> None:
             conn.execute(f"ALTER TABLE {tabella} DISABLE TRIGGER USER")
         for (tenant,) in conn.execute("SELECT id FROM tenant").fetchall():
             conn.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(tenant),))
+            if (
+                "visit_note_revision" in tabelle
+            ):  # 0061: un recupero cita la visita, che cita la sua occorrenza
+                conn.execute("ALTER TABLE occurrence DISABLE TRIGGER USER")
+                conn.execute(
+                    "UPDATE occurrence SET recovers_visit_id = NULL, occurrence_key = 'r9' || substr(occurrence_key, 2) "
+                    "WHERE recovers_visit_id IS NOT NULL"
+                )
+                conn.execute("ALTER TABLE occurrence ENABLE TRIGGER USER")
             for tabella in tabelle:
                 conn.execute(f"DELETE FROM {tabella}")
             if "occurrence_cancellation" in tabelle:  # 0051: le origini `visita` citano le occorrenze

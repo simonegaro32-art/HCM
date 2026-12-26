@@ -109,6 +109,7 @@ button.visita { width: 100%; display: grid; gap: var(--spazio-1); text-align: le
 button.visita[aria-pressed="true"] { outline: 3px solid var(--colore-accento); }
 button.visita-problema { background: var(--colore-attenzione-sfondo); color: var(--colore-attenzione); border-color: var(--colore-attenzione); }
 button.visita-annullata { border-style: dashed; color: var(--colore-testo-secondario); }
+.testo-libero { white-space: pre-line; overflow-wrap: anywhere; }
 .scorrevole { overflow-x: auto; margin-bottom: var(--spazio-4); }
 tr.riga-scelta { background: var(--colore-ok-sfondo); }
 summary { cursor: pointer; min-height: 2.5rem; padding: var(--spazio-2) 0; font-weight: var(--peso-forte); }

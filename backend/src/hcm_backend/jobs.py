@@ -78,7 +78,7 @@ class ErroreTransitorio(Exception):
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
 HANDLERS: dict[str, Handler] = {}
 # Moduli che registrano gli handler di produzione: caricati alla prima esecuzione, mai dal processo API.
-MODULI_HANDLER = ("hcm_backend.riesame_job", "hcm_backend.controlli")
+MODULI_HANDLER = ("hcm_backend.riesame_job", "hcm_backend.controlli", "hcm_backend.previsioni_job")
 
 
 @dataclass(frozen=True)

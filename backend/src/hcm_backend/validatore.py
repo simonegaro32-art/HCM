@@ -20,6 +20,7 @@ o rientro diversi dal ricalcolo) e `ritardo_oltre_soglia` (un'urgenza ritarda tr
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -70,6 +71,8 @@ class CambioProposto:
     ritardo_s: int = 0
     # il giro proposto non si puo piu fare com'era perche mancano visite non scelte (`pianificazione.cambi_scelti`)
     giro_da_rifare: bool = False
+    # giro gia partito e riscritto (DEC-154): partenza e rientro sono quelli veri, mai piu stretti del ricalcolo
+    in_corsa: bool = False
 
     @property
     def fermata(self) -> giri.Fermata:
@@ -99,9 +102,17 @@ class Violazione:
     codice: str
 
 
-def percorso(c: CambioProposto, sede: SedeDati) -> giri.Percorso:
-    """Il giro della visita ricalcolato da capo; `DatiNonDisponibili` senza coordinate."""
+def _ricalcolo(c: CambioProposto, sede: SedeDati) -> giri.Percorso:
     return giri.calcola([c.fermata, *c.vicine, *c.compagne], sede)
+
+
+def percorso(c: CambioProposto, sede: SedeDati) -> giri.Percorso:
+    """Il giro della visita ricalcolato da capo; `DatiNonDisponibili` senza coordinate. Per un giro gia partito partenza e
+    rientro restano quelli veri."""
+    p = _ricalcolo(c, sede)
+    if not c.in_corsa:
+        return p
+    return dataclasses.replace(p, partenza=c.partenza, rientro=c.rientro, in_corsa=True)
 
 
 def blocco(occ: Occorrenza, inizio: datetime, sede: SedeDati) -> tuple[datetime, datetime]:
@@ -168,7 +179,7 @@ def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]
     ):
         return ["fuori_finestra"]
     try:
-        p = percorso(c, sede)
+        p, da_capo = percorso(c, sede), _ricalcolo(c, sede)
     except viaggi.DatiNonDisponibili:
         return ["dati_non_disponibili"]
     visita, partenza, rientro = visita_del_percorso(p), p.partenza, p.rientro
@@ -176,9 +187,18 @@ def _codici_cambio(c: CambioProposto, r: Risorse, adesso: datetime) -> list[str]
     basi = [g for g in r.giri if g.id in c.blocchi]
     partite = any(g.partenza <= adesso for g in basi)
     # la stessa regola di `slot.cerca` e `urgenze.cerca`: il mezzo dovrebbe essere gia partito
-    if (partenza < adesso or partite) and not (partite and _gia_partito(c, basi, partenza, adesso)):
+    if (
+        not c.in_corsa
+        and (partenza < adesso or partite)
+        and not (partite and _gia_partito(c, basi, partenza, adesso))
+    ):
         codici.append("blocco_incoerente" if partite else "fuori_finestra")
-    if (c.partenza, c.rientro) != (partenza, rientro) or not p.in_orario or c.giro_da_rifare:
+    coerente = (
+        c.partenza <= da_capo.partenza and da_capo.rientro <= c.rientro and not c.blocchi and not c.compagne
+        if c.in_corsa
+        else (c.partenza, c.rientro) == (partenza, rientro)
+    )
+    if not coerente or not p.in_orario or c.giro_da_rifare:
         codici.append("blocco_incoerente")
     if c.blocchi:
         ritardo = _ritardi(c, basi, sede) if _basi_valide(c, basi) else "blocco_incoerente"

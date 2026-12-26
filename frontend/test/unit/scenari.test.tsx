@@ -277,7 +277,7 @@ describe("dettaglio della visita", () => {
     await waitFor(() => expect(s.dopo("/planning/scenario-searches")[0]!.corpo).toEqual({ visit_ids: [VIS], replaced_operator_id: OPA, substitute_operator_id: OPB }));
   });
   test("ritardo già segnalato: si vede accanto all'orario concordato", async () => {
-    montaV({ hub: { visite: [{ ...VISITE[0]!, delay: { expected_start: "2026-12-21T08:20:00Z", expected_end: "2026-12-21T08:50:00Z", state: "orario_mancato" } }] } });
+    montaV({ hub: { visite: [{ ...VISITE[0]!, delay: { expected_start: "2026-12-21T08:20:00Z", expected_end: "2026-12-21T08:50:00Z", state: "orario_mancato", return_to_site_possible: false } }] } });
     expect(await screen.findByText(/comincerà alle 09:20 e finirà alle 09:50\. Orario mancato \(!\)/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Riorganizza il giro" })).toBeTruthy();
   });

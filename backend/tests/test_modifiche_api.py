@@ -815,7 +815,9 @@ def test_errore_dopo_le_scritture_annulla_tutto(
 # --- Visita partita, permessi, isolamento, dati personali ----------------------------------------------------------------
 
 
-def test_visita_gia_partita_non_si_modifica_ne_in_anteprima_ne_in_conferma(amb: Amb, az: Azienda) -> None:
+def test_a_giro_partito_un_altro_mezzo_non_ci_arriva_e_a_visita_cominciata_non_si_modifica(
+    amb: Amb, az: Azienda
+) -> None:
     m = mondo(amb, az, veicoli=2)
     v = visita(amb, m)
     partenza = datetime.fromisoformat(v.cambio["planned_departure"]).astimezone(UTC)
@@ -827,7 +829,14 @@ def test_visita_gia_partita_non_si_modifica_ne_in_anteprima_ne_in_conferma(amb: 
     assert p.status_code == 200 and p.json()["feasible"], p.text
     amb.banco.orologio.ora += timedelta(minutes=6)
     r = applica(amb, m, p.json(), h=h)
-    assert (r.status_code, r.json()["code"]) == (409, "visita_non_modificabile"), r.text
+    # l'altro mezzo sarebbe dovuto uscire prima, e la squadra e gia in strada con il suo (DEC-154)
+    assert (r.status_code, r.json()["code"]) == (409, "proposta_non_valida"), r.text
+    assert {x["code"] for x in r.json()["violations"]} == {"fuori_finestra", "sovrapposizione"}
+    assert chiedi(amb, m, h, visit_id=v.id, vehicle_id=altro).json()["feasible"] is False
+    # all'ora della visita non si modifica piu niente
+    amb.banco.orologio.ora = datetime.fromisoformat(v.cambio["proposed_start"]).astimezone(UTC)
+    _, h = amb.utente(az, A, [m.sede])
+    amb.sede(h, m.sede)
     n = chiedi(amb, m, h, visit_id=v.id, vehicle_id=altro)
     assert (n.status_code, n.json()["code"]) == (409, "visita_non_modificabile"), n.text
 

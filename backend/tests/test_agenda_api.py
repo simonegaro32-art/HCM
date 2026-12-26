@@ -358,6 +358,7 @@ def test_la_visita_sintetica_dell_emulatore_si_vede_e_si_registra(amb: Amb, az: 
     oggi = str(amb.banco.orologio.ora.astimezone(ZoneInfo("Europe/Rome")).date())
     [v] = ok(agenda(amb, p, oggi, oggi))["items"]
     assert (v["patient_name"], v["execution_state"]) == ("Sintetico Paziente", "da_eseguire")
+    assert mia(amb, p, v["id"])["instructions"] == "Suonare due volte al cancello"
     for azione in ("arrivo", "inizio", "fine"):
         ok(registra(amb, p, v["id"], azione))
     assert mia(amb, p, v["id"])["execution_state"] == "completata"

@@ -62,11 +62,13 @@ class VisOperatore(BaseModel):
 
 
 class VisRitardo(BaseModel):
-    """Ultimo orario previsto dopo una segnalazione di ritardo (DEC-138). L'orario concordato non cambia."""
+    """Ultimo orario previsto, da una segnalazione dell'ufficio (DEC-138) o da cio che la squadra ha registrato (DEC-153).
+    L'orario concordato non cambia. `return_to_site_possible`: prima di questa visita c'e il tempo di rientrare in sede."""
 
     expected_start: datetime
     expected_end: datetime
     state: Literal["assorbito", "orario_mancato", "rischio_turno"]
+    return_to_site_possible: bool = False
 
 
 class VisRiga(BaseModel):
@@ -169,7 +171,22 @@ class VisAnnullamento(BaseModel):
     cancelled_by: uuid.UUID
 
 
+class VisRecupero(BaseModel):
+    """Recupero in giornata di una visita non eseguita (DEC-156): l'occorrenza nata per questo e, se confermata, la sua visita."""
+
+    occurrence_id: uuid.UUID
+    planning_state: Literal["da_pianificare", "non_pianificabile", "confermata"]
+    visit_id: uuid.UUID | None
+
+
 class VisDettaglio(VisRiga):
+    """`changeable`: si puo ancora annullare o modificare, perche non e cominciata (DEC-154). `recoverable`: non eseguita oggi e
+    senza un recupero vivo. `recovers_visit_id`: la visita non eseguita che questa recupera."""
+
+    changeable: bool
+    recoverable: bool
+    recovery: VisRecupero | None
+    recovers_visit_id: uuid.UUID | None
     cancellation: VisAnnullamento | None
     agreement_revision_no: int
     service_revision_id: uuid.UUID
@@ -183,7 +200,8 @@ class VisDettaglio(VisRiga):
 
 
 class VisMiaDettaglio(BaseModel):
-    """Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `actions`: cio che si puo registrare
+    """Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `instructions`: cio che l'ufficio ha scritto
+    per lui (DEC-155). `actions`: cio che si puo registrare
     adesso; `actions_from`: da quando (la partenza prevista del giro); `actions_until`: fino a quando si puo ancora cominciare,
     nullo se questo account non registra. `agreement_revision`: l'accordo col paziente che l'app aveva davanti. `revision`:
     impronta di cio che l'operatore legge; `modified`: e cambiata da quando l'ha vista (REQ-APP-009)."""
@@ -218,6 +236,7 @@ class VisMiaDettaglio(BaseModel):
     vehicle_id: uuid.UUID
     vehicle: VisMezzo | None
     equipment: list[str]
+    instructions: str | None
     version: int
 
 
@@ -250,8 +269,8 @@ _BASE = (
     "GREATEST(g.agreed_start, (SELECT max(st.planned_start) FROM route_stop st WHERE st.tenant_id = v.tenant_id "
     "AND st.visit_schedule_revision_id = v.current_schedule_revision_id)), "
     # riguarda la revisione corrente: quando il giro si riscrive non vale piu
-    "(SELECT jsonb_build_object('expected_start', e.expected_start, 'expected_end', e.expected_end, 'state', e.state) "
-    "FROM visit_eta e WHERE e.tenant_id = v.tenant_id AND e.visit_id = v.id "
+    "(SELECT jsonb_build_object('expected_start', e.expected_start, 'expected_end', e.expected_end, 'state', e.state, "
+    "'return_to_site_possible', e.intermediate_return) FROM visit_eta e WHERE e.tenant_id = v.tenant_id AND e.visit_id = v.id "
     "AND e.schedule_revision_id = v.current_schedule_revision_id), "
     f"{esecuzione.ESECUZIONE_SQL} "
     "FROM visit v "
@@ -330,18 +349,26 @@ _DOTAZIONI = text(
 )
 # Cio che l'operatore legge di una visita: orario, durata, prestazione, luogo, dotazioni, squadra e mezzo. L'ultima colonna e
 # l'impronta che quell'operatore conosce gia (nulla: visita mai ricevuta). Chi registra sul posto non la cambia.
+# Di un orario previsto conta solo cio che l'ufficio ha segnalato su quella visita prima che la squadra arrivasse: i ricalcoli
+# automatici non fanno comparire «modificata» (DEC-155 p.6). Le istruzioni entrano nell'impronta solo se ci sono.
 _IMPRONTE = text(
-    "SELECT v.id, g.revision_no, encode(sha256(convert_to(jsonb_build_array(extract(epoch FROM g.agreed_start), "
+    "SELECT v.id, g.revision_no, encode(sha256(convert_to((jsonb_build_array(extract(epoch FROM g.agreed_start), "
     "extract(epoch FROM GREATEST(g.agreed_start, (SELECT max(st.planned_start) FROM route_stop st WHERE st.tenant_id = v.tenant_id "
-    "AND st.visit_schedule_revision_id = v.current_schedule_revision_id), (SELECT e.expected_start FROM visit_eta e "
-    "WHERE e.tenant_id = v.tenant_id AND e.visit_id = v.id AND e.schedule_revision_id = v.current_schedule_revision_id))), "
+    "AND st.visit_schedule_revision_id = v.current_schedule_revision_id), (SELECT p.expected_start FROM visit_eta e "
+    "JOIN visit_delay_report p ON p.tenant_id = e.tenant_id AND p.id = e.report_id AND p.visit_id = e.visit_id "
+    "WHERE e.tenant_id = v.tenant_id AND e.visit_id = v.id AND e.schedule_revision_id = v.current_schedule_revision_id "
+    "AND NOT EXISTS (SELECT 1 FROM visit_execution_event y WHERE y.tenant_id = p.tenant_id AND y.visit_id = p.visit_id "
+    "AND y.received_at <= p.created_at)))), "
     "g.duration_s, q.priority, (SELECT c.name FROM request_line l JOIN service_catalog c ON c.tenant_id = l.tenant_id AND c.id = l.service_id "
     "WHERE l.tenant_id = o.tenant_id AND l.id = o.request_line_id), "
     "jsonb_build_array(n.street, n.civic, n.city, n.postal_code, n.floor, n.lift, n.parking, n.intercom, n.access_notes, n.contact_name, n.contact_phone), "
     "(SELECT jsonb_agg(DISTINCT t.equipment_type_id) FROM occurrence_equipment_requirement t WHERE t.tenant_id = v.tenant_id AND t.occurrence_id = v.occurrence_id), "
     "(SELECT jsonb_agg(DISTINCT jsonb_build_array(a.operator_id, b.vehicle_id)) FROM visit_role_assignment a "
     "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
-    "WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id))::text, 'UTF8')), 'hex'), "
+    "WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id)) "
+    "|| COALESCE((SELECT CASE WHEN x.body IS NOT NULL THEN jsonb_build_array(x.body) END FROM visit_note_revision x "
+    "WHERE x.tenant_id = v.tenant_id AND x.visit_id = v.id AND x.note_kind = 'istruzioni' ORDER BY x.revision_no DESC LIMIT 1), '[]'::jsonb)"
+    ")::text, 'UTF8')), 'hex'), "
     "k.content_hash FROM visit v "
     "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
@@ -349,6 +376,18 @@ _IMPRONTE = text(
     "JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
     "LEFT JOIN visit_known_content k ON k.tenant_id = v.tenant_id AND k.visit_id = v.id AND k.operator_id = :op "
     "WHERE v.tenant_id = :t AND v.id = ANY(:ids)"
+)
+_ISTRUZIONI = text(
+    "SELECT body FROM visit_note_revision WHERE tenant_id = :t AND visit_id = :i AND note_kind = 'istruzioni' "
+    "ORDER BY revision_no DESC LIMIT 1"
+)
+_RECUPERO = text(
+    "SELECT o.id, o.planning_state, v.id FROM occurrence o LEFT JOIN visit v ON v.tenant_id = o.tenant_id AND v.occurrence_id = o.id "
+    "AND v.lifecycle_state = 'confermata' WHERE o.tenant_id = :t AND o.recovers_visit_id = :i AND o.planning_state <> 'annullata'"
+)
+_RECUPERA = text(
+    "SELECT o.recovers_visit_id, o.intended_date, (CAST(:ora AS timestamptz) AT TIME ZONE s.timezone)::date FROM occurrence o "
+    "JOIN site s ON s.tenant_id = o.tenant_id AND s.id = o.site_id WHERE o.tenant_id = :t AND o.id = :o"
 )
 _SEDE = text("SELECT name, timezone FROM site WHERE tenant_id = :t AND id = :s")
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
@@ -386,6 +425,13 @@ async def _eventi(
     ]  # fmt: skip
 
 
+def _ritardo(r: Any) -> VisRitardo | None:
+    """Di una visita conclusa o annullata non si prevede piu niente."""
+    if r[19] is None or r[4] != "confermata" or (r[20] and r[20]["state"] in esecuzione.CHIUSE):
+        return None
+    return VisRitardo.model_validate(r[19])
+
+
 def _riga(r: Any) -> VisRiga:
     return VisRiga(
         id=r[0],
@@ -408,7 +454,7 @@ def _riga(r: Any) -> VisRiga:
         delivery_state=NON_APPLICABILE,
         agreed_start=r[6],
         expected_start=r[18],
-        delay=r[19],
+        delay=_ritardo(r),
         duration_s=r[7],
         operator_ids=list(r[9]),
         version=r[8],
@@ -483,13 +529,12 @@ class ServizioVisite:
     async def dettaglio(self, sede: sedi.SedeAttiva, visita: uuid.UUID) -> VisDettaglio:
         t, s = sede.sessione.tenant_id, sede.site_id
         async with self.scrittura(sede.sessione, A_DETTAGLIO) as conn:
-            attore = await sedi.verifica_in(conn, sede, self.orologio())
+            adesso = self.orologio()
+            attore = await sedi.verifica_in(conn, sede, adesso)
             self._consentito(attore, s)
             vede = permessi.consentito(attore, CH_PAZIENTE, s)
             r = (
-                await conn.execute(
-                    _PER_ID, {"t": t, "s": s, "i": visita, "ora": self.orologio(), "paz": vede}
-                )
+                await conn.execute(_PER_ID, {"t": t, "s": s, "i": visita, "ora": adesso, "paz": vede})
             ).one_or_none()
             if r is None:  # altra sede, altra azienda o inesistente: la stessa risposta
                 raise account.NonTrovato(M_NON_TROVATA, None, {s}, CH_CALENDARIO)
@@ -501,8 +546,22 @@ class ServizioVisite:
             indirizzo = None
             if vede and await self._accesso(conn, t, s, r[3]):
                 indirizzo = _indirizzo((await conn.execute(_INDIRIZZO, {"t": t, "i": d[7]})).one())
+            riga = _riga(r)
+            rec = (await conn.execute(_RECUPERO, {"t": t, "i": visita})).one_or_none()
+            recuperata, giorno, oggi = (
+                await conn.execute(_RECUPERA, {"t": t, "o": r[1], "ora": adesso})
+            ).one()
+            inizio = max(
+                riga.expected_start, riga.delay.expected_start if riga.delay else riga.expected_start
+            )
             return VisDettaglio(
-                **_riga(r).model_dump(),
+                **riga.model_dump(),
+                changeable=r[4] == "confermata" and r[20] is None and inizio > adesso,
+                recoverable=riga.execution_state == "non_eseguita" and giorno == oggi and rec is None,
+                recovery=None
+                if rec is None
+                else VisRecupero(occurrence_id=rec[0], planning_state=rec[1], visit_id=rec[2]),
+                recovers_visit_id=recuperata,
                 cancellation=None
                 if ann is None
                 else VisAnnullamento(
@@ -593,7 +652,7 @@ class ServizioVisite:
             patient_name=r[13],
             service_name=r[14],
             priority=r[15],
-            delay=r[19],
+            delay=_ritardo(r),
             agreed_start=r[6],
             expected_start=r[18],
             duration_s=r[7],
@@ -617,5 +676,6 @@ class ServizioVisite:
             vehicle_id=ass[0][3],
             vehicle=r[16],
             equipment=list(dotazioni),
+            instructions=(await conn.execute(_ISTRUZIONI, {"t": t, "i": visita})).scalar_one_or_none(),
             version=r[8],
         )

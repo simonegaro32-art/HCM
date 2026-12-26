@@ -9,7 +9,8 @@ CA-REQ-009-01; PER-025; HCM-08:182; BR-ADM-007, BR-REC-004; DEC-106; DoR M06 §1
   cosi una proposta gia calcolata si rivalida.
 - Se la visita stava in un giro con altre, le altre restano confermate com'erano (orario, persone, mezzo) e il loro giro
   si ricompone nella stessa transazione, senza occupare tempo in piu (`giri.ricomponi`, DEC-119 p.8).
-- Una visita il cui mezzo e gia dovuto partire non si annulla (esecuzione: M08).
+- Con il giro gia partito si annulla finche la visita non e cominciata: chi resta conserva partenza e orari, e la squadra
+  resta occupata finche non rientra davvero (`giri.resta_fuori`, DEC-154).
 
 `applica` e la parte comune, usata anche dal termine e dalla modifica di una ricorrenza (`serie.py`). Il cambio di stato lo
 fa il database, inserendo una riga di `occurrence_cancellation` (migrazione 0051). Solo UUID, codici e istanti.
@@ -22,7 +23,7 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Literal, get_args
 from zoneinfo import ZoneInfo
 
@@ -45,9 +46,11 @@ from hcm_backend import (
     occupazioni,
     percorso,
     permessi,
+    previsioni,
     richieste,
     rivalutazione,
     sedi,
+    slot,
     storico,
 )
 from hcm_backend.pianificazione import Verifica
@@ -196,6 +199,15 @@ async def blocca_richiesta(
     return str(r[0])
 
 
+def _resto(
+    g: giri.GiroAttivo, rimaste: Sequence[giri.Fermata], sede: slot.SedeDati, adesso: datetime
+) -> list[giri.Percorso]:
+    if g.partenza > adesso:
+        return giri.ricomponi(rimaste, sede, g.intervallo)
+    fuori = giri.resta_fuori(g, {f.visita for f in rimaste if f.visita is not None}, sede, adesso)
+    return [fuori] if fuori is not None else []
+
+
 async def applica(
     conn: AsyncConnection,
     attore: identita.Attore,
@@ -203,6 +215,7 @@ async def applica(
     ampiezza: Ampiezza,
     motivo: str,
     occorrenze: Sequence[tuple[uuid.UUID, uuid.UUID | None]],
+    adesso: datetime,
 ) -> None:
     """Annulla (occorrenza, visita o None) gia verificate, con ambiti e richiesta gia bloccati dal chiamante: risorse
     libere, conflitti chiusi, storico e outbox di ogni visita."""
@@ -226,6 +239,12 @@ async def applica(
         toccate = [*visite, *altre]
         await conn.execute(_VISITE_BLOCCO, {"t": t, "s": s, "ids": toccate})
         await conn.execute(_FATTIBILITA_BLOCCO, {"t": t, "ids": toccate})
+        # con le visite bloccate nessuno registra piu: si rilegge che cosa e gia cominciato
+        lasciati = await caricamento.carica_giri(conn, t, s, ids=list(blocchi))
+        rimaste = {
+            g.id: [f for f in g.fermate if f.visita is not None and f.visita not in set(visite)]
+            for g in lasciati
+        }
     await conn.execute(
         _ANNULLA,
         {
@@ -241,16 +260,17 @@ async def applica(
     if blocchi:
         vecchie = await percorso.occupazioni_dei_blocchi(conn, t, blocchi)
         nuove: list[occupazioni.NuovaOccupazione] = []
-        if altre:
+        if altre or any(g.partenza <= adesso for g in lasciati):
             sede = await caricamento.con_tempi(
                 conn,
                 t,
                 await caricamento.carica_sede(conn, t, s, blocca=True),
                 min(g.partenza for g in lasciati),
-                max(g.rientro for g in lasciati),
+                # chi e in ritardo torna piu tardi del previsto: servono anche i tempi di strada di quelle ore
+                max(*(g.impegno_reale[1] for g in lasciati), adesso) + timedelta(days=1),
                 lasciati,
             )
-            resto = [(g, giri.ricomponi(rimaste[g.id], sede, g.intervallo)) for g in lasciati]
+            resto = [(g, _resto(g, rimaste[g.id], sede, adesso)) for g in lasciati]
             nuove = await percorso.scrivi_resto(conn, t, s, by, resto)
         await occupazioni.conferma(conn, t, by, nuove, vecchie)
     aperti = await conn.execute(
@@ -276,6 +296,8 @@ async def applica(
         )
     if altre:  # confermate come prima: si aggiorna solo la fattibilita del loro giro nuovo
         await rivalutazione.applica(conn, t, s, sorted(altre, key=str), "conferma", None, by)
+        if any(g.partenza <= adesso for g in lasciati):
+            await previsioni.aggiorna_e_accoda(conn, t, s, altre, adesso, by)
 
 
 async def stato_richiesta(
@@ -372,10 +394,9 @@ class ServizioAnnullamenti:
             occ, _, _, attuale = await leggi(conn, t)  # riletta sotto lock
             if attuale != versione:
                 raise account.VersioneDiversa("versione_diversa", visita, {s}, CH_ANNULLA)
-            uscita = (await uscite(conn, t, s, [visita]))[visita]
-            if uscita.partenza <= adesso:
+            if await previsioni.cominciata(conn, t, s, visita, adesso):
                 raise self._non_modificabile(visita, s)
-            await applica(conn, attore, s, "singola", motivo, [(occ, visita)])
+            await applica(conn, attore, s, "singola", motivo, [(occ, visita)], adesso)
             await incrementa_giorni(conn, t, s, giorni)
             return await self._esito(conn, attore, s, richiesta, occ, visita, motivo, "visita_annullata")
 
@@ -416,7 +437,7 @@ class ServizioAnnullamenti:
             attuale, giorno = await leggi(conn, t)  # riletta sotto lock
             if attuale != versione:
                 raise account.VersioneDiversa("versione_diversa", occorrenza, {s}, CH_ANNULLA)
-            await applica(conn, attore, s, "singola", motivo, [(occorrenza, None)])
+            await applica(conn, attore, s, "singola", motivo, [(occorrenza, None)], adesso)
             await incrementa_giorni(conn, t, s, [giorno])
             return await self._esito(
                 conn, attore, s, richiesta, occorrenza, None, motivo, "occorrenza_annullata"

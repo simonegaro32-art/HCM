@@ -5,7 +5,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  aperta, azioniAmmesse, chiusa, dividiAzioni, linkNavigazione, linkTelefono, mancanza, MOTIVI, NOTA_MASSIMA, orario, previsto, testoEvento, testoFatto, testoMotivo, testoRespinta,
+  aperta, azioniAmmesse, chiusa, dividiAzioni, linkNavigazione, linkTelefono, mancanza, MOTIVI, NOTA_MASSIMA, orario, previsto, rientroPossibile, testoEvento, testoFatto, testoMotivo, testoRespinta,
   testoStato, TITOLO_AZIONE, type Azione, type Motivo,
 } from "../agenda/agenda-pura";
 import { giornoLungo, ora } from "../agenda/date-pura";
@@ -181,7 +181,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
         {esito}
         {vecchia !== null && <Text style={stili.avviso}>La sede ha modificato questa visita. Questi dati sono delle {ora(vecchia, v.timezone)}: collegati per vedere quelli nuovi.</Text>}
         {vecchia === null && problema === "errore" && letta !== undefined && <Text style={stili.avviso}>Aggiornamento non riuscito: questi dati sono delle {ora(letta.alle, v.timezone)}.</Text>}
-        {modificata && <Text style={stili.avviso}>La sede ha modificato questa visita: ricontrolla orario, luogo, squadra e materiale.</Text>}
+        {modificata && <Text style={stili.avviso}>La sede ha modificato questa visita: ricontrolla orario, luogo, squadra, materiale e istruzioni.</Text>}
         {v.daControllare.map((x) => (
           <Respinta key={x.id} voce={x} conNomi={false} />
         ))}
@@ -198,12 +198,18 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
           {v.execution?.reason_code && <Text style={stili.testo}>Motivo: {testoMotivo(v.execution.reason_code)}</Text>}
           {v.confirmation_state === "annullata" && <Text style={stili.avviso}>La sede ha annullato questa visita: non andare.</Text>}
         </View>
+        {v.instructions != null && (
+          <Sezione titolo="Istruzioni della sede">
+            <Text style={stili.testo}>{v.instructions}</Text>
+          </Sezione>
+        )}
         <Sezione titolo="Quando">
           <Text style={stili.testo}>{giornoLungo(v.service_date)}</Text>
           <Text style={stili.testo}>
             Concordata: {orario(v)} ({Math.round(v.duration_s / 60)} minuti)
           </Text>
-          {nuovoOrario !== undefined && !chiusa(v.execution_state) && <Text style={stili.avviso}>Inizio previsto alle {ora(nuovoOrario, v.timezone)}</Text>}
+          {nuovoOrario !== undefined && (v.execution_state === "da_eseguire" || v.execution_state === "arrivata") && <Text style={stili.avviso}>Inizio previsto alle {ora(nuovoOrario, v.timezone)}</Text>}
+          {rientroPossibile(v) && <Text style={stili.testo}>Prima di questa visita c'è il tempo di rientrare in sede.</Text>}
         </Sezione>
         <Sezione titolo="Dove">
           <Text style={stili.testo}>

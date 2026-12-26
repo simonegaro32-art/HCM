@@ -10,18 +10,20 @@ import type { ContestoRichieste } from "../richieste/contesto";
 import Modifica from "../richieste/Modifica";
 import { oraSede, ritardoPrevisto } from "../richieste/pianModello";
 import { testoPriorita } from "../richieste/testi";
+import { scenariPronti } from "../scenari/api";
 import Scenari from "../scenari/Scenari";
 import { ESITO_RITARDO } from "../scenari/testi";
 import { quandoSede } from "../trasferimenti/ora";
-import { leggiStoria, leggiVisita, type Evento, type VisitaDettaglio } from "./api";
+import { chiediRecupero, leggiStoria, leggiVisita, type Evento, type VisitaDettaglio } from "./api";
 import type { ContestoHub, Vai } from "./contesto";
 import Giro from "./Giro";
+import Note from "./Note";
 import Ritardo from "./Ritardo";
 import Sostituisci from "./Sostituisci";
 import Storia from "./Storia";
-import { AZIONE_ESECUZIONE, chiusa, MOTIVI_ESECUZIONE, SENZA_PAZIENTE, statoVisita, testoFattibilita, testoMotivo } from "./testi";
+import { AZIONE_ESECUZIONE, chiusa, MOTIVI_ESECUZIONE, SENZA_PAZIENTE, statoVisita, testoErroreHub, testoFattibilita, testoMotivo } from "./testi";
 
-type Pannello = "modifica" | "annulla" | "ritardo" | "sostituisci" | "riorganizza";
+type Pannello = "modifica" | "annulla" | "ritardo" | "sostituisci" | "riorganizza" | "pronti";
 
 /** Con la rete la registrazione arriva subito: oltre due minuti vuol dire che era rimasta sul telefono. */
 const arrivataDopo = (e: { occurred_at: string; received_at: string }) => Date.parse(e.received_at) - Date.parse(e.occurred_at) > 120_000;
@@ -44,6 +46,9 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
   const [pannello, setPannello] = useState<{ t: Pannello; n: number; bozza?: string | undefined } | null>(bozza ? { t: "modifica", n: 0, bozza } : null);
   const [inInvio, setStatoInvio] = useState(false);
   const setInInvio = (x: boolean) => { setStatoInvio(x); suInvio?.(x); };
+  const [lettura, setLettura] = useState(0);
+  /** Una ricerca gia fatta dal server per questa visita, con proposte ancora valide. */
+  const [pronti, setPronti] = useState<string | undefined>();
   const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
   const suLettaRef = useRef(suLetta);
@@ -75,6 +80,9 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
     }
     setErrore(undefined);
     setV(e.dati);
+    setLettura((n) => n + 1);
+    const inRitardo = e.dati.delay !== null && e.dati.delay.state !== "assorbito";
+    void (inRitardo ? scenariPronti(l.current, id, segnale) : Promise.resolve(undefined)).then((x) => { if (viva.current && !segnale?.aborted) setPronti(x); }).catch(() => undefined);
     suLettaRef.current?.(e.dati.agreed_start);
     await storia(undefined, segnale);
   }, [id, storia]);
@@ -91,6 +99,17 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
     suCambiata();
     void leggi();
   }
+  async function recupera() {
+    if (!v) return;
+    setFatto(undefined);
+    setInInvio(true);
+    const e = await chiediRecupero(l.current, v.id);
+    if (!viva.current) return;
+    setInInvio(false);
+    if (e.tipo !== "ok") return setErrore(fallimento(e, "La richiesta del recupero", testoErroreHub));
+    suCambiata();
+    vai({ t: "richiesta", id: e.dati.request_id });
+  }
   const chiudiPannello = (rileggi: boolean) => { setPannello(null); titolo.current?.focus(); if (rileggi) { suCambiata(); void leggi(); } };
   const apri = (t: Pannello) => { setFatto(undefined); setPannello((x) => ({ t, n: (x?.n ?? 0) + 1 })); };
   const ctxR: ContestoRichieste = { client, tenantId, siteId, fuso, fallimento, suNegato: () => undefined };
@@ -98,6 +117,8 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
   // cominciata o chiusa sul posto: piano, squadra e orario non cambiano piu
   const cominciata = v !== null && v.execution_events.length > 0;
   const a = v?.address;
+  const oraFine = v ? Date.parse(v.expected_start) + v.duration_s * 1000 : 0;
+  const nuoviOrari = v?.delay && (Date.parse(v.delay.expected_start) !== Date.parse(v.expected_start) || Date.parse(v.delay.expected_end) !== oraFine) ? v.delay : undefined;
   const ritardo = v && viva_ ? ritardoPrevisto(v, fuso) : undefined;
   return (
     <section className="anteprima" aria-labelledby={`${uid}-t`}>
@@ -116,7 +137,8 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             <div><dt>Prestazione:</dt> <dd>{v.service_name}</dd></div>
             <div><dt>Orario concordato:</dt> <dd>{oraSede(v.agreed_start, fuso)}–{oraSede(new Date(Date.parse(v.agreed_start) + v.duration_s * 1000).toISOString(), fuso)} ({Math.round(v.duration_s / 60)} min)</dd></div>
             {ritardo && <div><dt>Orario previsto:</dt> <dd>{ritardo.ora}, {ritardo.minuti} dopo il concordato: ritardo per un'urgenza, approvato col paziente</dd></div>}
-            {v.delay && viva_ && !chiusa(v) && <div><dt>Ritardo segnalato:</dt> <dd>comincerà alle {oraSede(v.delay.expected_start, fuso)} e finirà alle {oraSede(v.delay.expected_end, fuso)}. {ESITO_RITARDO[v.delay.state]}</dd></div>}
+            {nuoviOrari && <div><dt>Orario previsto adesso:</dt> <dd>{v.execution?.started_at ? "cominciata" : "comincerà"} alle {oraSede(nuoviOrari.expected_start, fuso)} e finirà alle {oraSede(nuoviOrari.expected_end, fuso)}. {ESITO_RITARDO[nuoviOrari.state]}</dd></div>}
+            {v.delay?.return_to_site_possible && <div><dt>Prima di questa visita:</dt> <dd>la squadra ha il tempo di rientrare in sede. È un consiglio, il giro non cambia</dd></div>}
             <div><dt>Stato:</dt> <dd>{statoVisita(v)}</dd></div>
             <div><dt>Fattibilità:</dt> <dd>{testoFattibilita(v)}</dd></div>
             <div><dt>Priorità:</dt> <dd>{v.priority === "urgente" ? "Urgente (!)" : testoPriorita(v.priority)}</dd></div>
@@ -145,20 +167,39 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             </div>
           )}
           {(v.execution_state === "non_eseguita" || v.execution_state === "interrotta") && (
-            <p className="messaggio attenzione">Attenzione: questa visita {v.execution_state === "interrotta" ? "è stata interrotta" : "non è stata eseguita"}. Niente si riprogramma da solo: senti il paziente e, se serve, crea una nuova richiesta.</p>
+            <p className="messaggio attenzione">Attenzione: questa visita {v.execution_state === "interrotta" ? "è stata interrotta" : "non è stata eseguita"}. Niente si riprogramma da solo{v.recovery ? "" : `: senti il paziente e, se serve, ${v.recoverable ? "chiedi il recupero in giornata" : "crea una nuova richiesta"}`}.</p>
           )}
-          {cominciata && !chiusa(v) && <p>La visita è già cominciata: orario, squadra e veicolo non si possono più cambiare.</p>}
+          {v.recoverable && (
+            <div className="azioni sezione"><button type="button" className="primaria" disabled={inInvio} onClick={() => void recupera()}>{inInvio ? "Richiesta in corso…" : "Recupera in giornata"}</button></div>
+          )}
+          {v.recovery && (
+            <div className="messaggio">
+              <p>{v.recovery.visit_id ? "Il recupero in giornata è confermato." : "Recupero in giornata chiesto: va ancora cercato un orario e sentito il paziente."}</p>
+              <button type="button" onClick={() => vai(v.recovery!.visit_id ? { t: "visita", id: v.recovery!.visit_id } : { t: "richiesta", id: v.request_id })}>{v.recovery.visit_id ? "Apri la visita di recupero" : "Cerca un orario"}</button>
+            </div>
+          )}
+          {v.recovers_visit_id && (
+            <p>Questa visita ne recupera una non eseguita. <button type="button" className="collegamento" onClick={() => vai({ t: "visita", id: v.recovers_visit_id! })}>Apri quella di prima</button></p>
+          )}
+          {cominciata && !chiusa(v) && <p>La visita è già cominciata: orario, squadra e veicolo non si possono più cambiare. Puoi cambiare le note e dire quando finirà.</p>}
+          {viva_ && !cominciata && !v.changeable && <p>L'ora d'inizio è passata: orario, squadra e veicolo non si possono più cambiare. Se la squadra è in ritardo, segnalalo.</p>}
+          {pronti && !pannello && !chiusa(v) && (
+            <div className="messaggio attenzione">
+              <p>Attenzione: questa visita è in ritardo e ci sono già proposte per riorganizzare il giro. Niente cambia finché non ne confermi una.</p>
+              <button type="button" onClick={() => apri("pronti")}>Vedi le proposte</button>
+            </div>
+          )}
           {viva_ && !cominciata && !pannello && (
             <div className="azioni sezione">
-              <button type="button" onClick={() => apri("modifica")}>Modifica la visita</button>
+              {v.changeable && <button type="button" onClick={() => apri("modifica")}>Modifica la visita</button>}
               <button type="button" onClick={() => apri("ritardo")}>Segnala un ritardo</button>
-              <button type="button" onClick={() => apri("sostituisci")}>Sostituisci una persona</button>
+              {v.changeable && <button type="button" onClick={() => apri("sostituisci")}>Sostituisci una persona</button>}
               {v.feasibility_state !== "fattibile" && <button type="button" onClick={() => apri("riorganizza")}>Riorganizza il giro</button>}
-              <button type="button" className="pericolo" onClick={() => apri("annulla")}>Annulla la visita</button>
+              {v.changeable && <button type="button" className="pericolo" onClick={() => apri("annulla")}>Annulla la visita</button>}
             </div>
           )}
           {viva_ && cominciata && !chiusa(v) && !pannello && (
-            <div className="azioni sezione"><button type="button" onClick={() => apri("ritardo")}>Segnala un ritardo</button></div>
+            <div className="azioni sezione"><button type="button" onClick={() => apri("ritardo")}>{v.execution?.started_at ? "Cambia la fine prevista" : "Segnala un ritardo"}</button></div>
           )}
           {viva_ && pannello?.t === "modifica" && (
             <Modifica key={pannello.n} ctx={ctxR} bersaglio={{ visitId: v.id }} versione={v.version} riprendi={pannello.bozza} etichetta={quandoSede(v.agreed_start, fuso)} nomi={nomi} suInvio={setInInvio}
@@ -166,7 +207,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
           )}
           {viva_ && pannello?.t === "annulla" && (
             <Annulla key={pannello.n} ctx={ctxR} requestId={v.request_id} bersaglio={{ visita: v.id, versione: v.version }} etichetta={quandoSede(v.agreed_start, fuso)} suInvio={setInInvio}
-              suFatto={() => dopo("Fatto: visita annullata. Operatori e veicolo sono di nuovo liberi.")} suChiudi={chiudiPannello} />
+              suFatto={() => dopo("Fatto: visita annullata. Operatori e veicolo sono di nuovo liberi, o lo saranno appena rientrano in sede.")} suChiudi={chiudiPannello} />
           )}
           {viva_ && pannello?.t === "ritardo" && (
             <Ritardo key={pannello.n} ctx={ctx} visita={v} suInvio={setInInvio} suSegnalato={() => { suCambiata(); void leggi(); }} suFatto={dopo} suChiudi={chiudiPannello} />
@@ -175,6 +216,10 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
           {viva_ && pannello?.t === "riorganizza" && (
             <Scenari key={pannello.n} ctx={ctx} avvio={{ t: "cerca", corpo: { visit_ids: [v.id] } }} titolo="Riorganizzare il giro di questa visita" suInvio={setInInvio} suConfermato={dopo} suChiudi={chiudiPannello} />
           )}
+          {viva_ && pannello?.t === "pronti" && pronti && (
+            <Scenari key={pannello.n} ctx={ctx} avvio={{ t: "leggi", id: pronti }} titolo="Riorganizzare le visite dopo il ritardo" suInvio={setInInvio} suConfermato={dopo} suChiudi={chiudiPannello} />
+          )}
+          <Note ctx={ctx} visita={v.id} lettura={lettura} suSalvata={() => void storia()} />
           <h4>Storia della visita</h4>
           <Messaggio testo={errStoria} />
           {leggoStoria && eventi.length === 0 && <p role="status">Caricamento della storia…</p>}

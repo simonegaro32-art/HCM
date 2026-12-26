@@ -20,9 +20,11 @@ Nessun conteggio e nessuna misura di chi lavora (REQ-APP-012).
 # ruff: noqa: E501, S608 (testo lungo; SQL composto solo da frammenti costanti)
 from __future__ import annotations
 
+import asyncio
 import json
 import unicodedata
 import uuid
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
@@ -33,7 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, esecuzione, identita, percorso, permessi, storico, visite
+from hcm_backend import account, esecuzione, identita, percorso, permessi, previsioni_job, storico, visite
 from hcm_backend.realtime import Sessione
 from hcm_backend.turni import _BLOCCA
 
@@ -226,9 +228,14 @@ _OUTBOX = text(
 )
 
 
+Pubblica = Callable[[uuid.UUID, uuid.UUID], None]
+
+
 class ServizioAgenda:
-    def __init__(self, servizio: visite.ServizioVisite) -> None:
-        self.visite = servizio
+    def __init__(self, servizio: visite.ServizioVisite, pubblica: Pubblica | None = None) -> None:
+        """`pubblica`: manda al worker il ricalcolo degli orari previsti (id = id dell'evento), a transazione conclusa."""
+        self.visite, self._pubblica = servizio, pubblica
+        self._invii: set[asyncio.Task[None]] = set()
         self.registro, self.orologio = servizio.registro, servizio.orologio
 
     async def agenda(self, sessione: Sessione, da: date, a: date) -> AgeAgenda:
@@ -310,12 +317,23 @@ class ServizioAgenda:
                 {"t": attore.tenant_id, "s": vista.site_id, "v": visita, "op": op, "h": dati.revision, "ora": self.orologio()},
             )  # fmt: skip
 
+    def ricalcola(self, tenant: uuid.UUID, eventi: Sequence[uuid.UUID]) -> None:
+        """Dopo il commit, senza far aspettare chi registra: se il broker non risponde ci pensa il tick."""
+        if self._pubblica is None:
+            return
+        for e in eventi:
+            invio = asyncio.create_task(asyncio.to_thread(self._pubblica, tenant, e))
+            self._invii.add(invio)
+            invio.add_done_callback(self._invii.discard)
+
     async def registra(self, sessione: Sessione, visita: uuid.UUID, dati: AgeEvento) -> AgeEsito:
         async with self.visite.scrittura(sessione, A_REGISTRA) as conn:
             attore, op = await self.visite.operatore_m(conn, sessione, esecuzione.CH_ESECUZIONE)
             evento, ripetuta = await self.applica(conn, attore, op, visita, dati)
             vista = await self.visite.leggi_mia(conn, attore, op, visita)
-            return AgeEsito(event_id=evento, repeated=ripetuta, visit=vista)
+        if not ripetuta:
+            self.ricalcola(attore.tenant_id, [evento])
+        return AgeEsito(event_id=evento, repeated=ripetuta, visit=vista)
 
     async def applica(
         self,
@@ -390,6 +408,7 @@ class ServizioAgenda:
             if getattr(exc.orig, "sqlstate", None) != "23505":
                 raise
             raise EventoDuplicato(M_DUPLICATO, visita, {s}, ch) from exc
+        await previsioni_job.accoda(conn, t, s, evento)
         await storico.registra(
             conn,
             tenant_id=t,

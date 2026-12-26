@@ -13,11 +13,13 @@ from typing import Any
 import psycopg
 import pytest
 
-from hcm_backend import integrazioni, stime, viaggi
+from hcm_backend import integrazioni, jobs, stime, viaggi
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import Amb
 from tests.pian_ambiente import CASA_XY, SEDE_XY, cerca, conferma, conta, coords_sede, mondo, sede_con_turni
 from tests.pian_ambiente import richiesta_pianificabile as richiesta
+from tests.previsioni_ambiente import ricalcola
+from tests.test_agenda_api import ok, persona, quando, registra
 from tests.test_conflitti_api import aperti, cambia_turno, leggi, rimedi, verifica_c, visita
 from tests.test_giri_api import (
     VICINO_XY,
@@ -33,6 +35,7 @@ from tests.test_giri_api import (
 from tests.test_modifiche_api import anteprima, applica
 from tests.test_riesame_api import VIGILIA, entra, occorrenze, proposte, pubblicati, riesame_forzato
 from tests.variazioni_ambiente import amb, annulla_visita, az
+from tests.visite_ambiente import come
 
 __all__ = ["amb", "az", "pubblicati"]
 pytestmark = pytest.mark.db
@@ -491,3 +494,37 @@ def test_spostare_a_mano_in_un_altro_giro_con_la_strada_ignota(
     stime.adattatore_predefinito().circuito.successo()
     assert applica(amb, m, r, verificata=True).status_code == 200
     assert tappe(amb, m, a) == [a.id, b.id]
+
+
+def test_dec_153_a_servizio_fermo_il_ricalcolo_del_giro_si_ripete(
+    amb: Amb, az: Azienda, servizio: Servizio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m, (a, b, _c) = tre(amb, az)
+    p = persona(amb, m, a.ops[0])
+    monkeypatch.setattr(jobs, "pubblica", lambda *_, **__: None)
+    scadono(amb, az)
+    servizio.acceso = False
+    quando(amb, m, "09:50", p)
+    ok(registra(amb, p, a.id, "arrivo"))
+    [(stato, _)] = ricalcola(amb, m, monkeypatch)
+    assert stato == "in_coda" and leggi(amb, m, b)["delay"] is None
+    servizio.acceso = True
+    [(stato, _)] = ricalcola(amb, m, monkeypatch)
+    assert stato == "completato" and leggi(amb, m, b)["delay"]["state"] == "orario_mancato"
+
+
+def test_dec_153_senza_le_coordinate_della_sede_nessun_orario_inventato_e_nessun_errore(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m, (a, _b, c) = tre(amb, az)
+    p = persona(amb, m, a.ops[0])
+    scadono(amb, az)
+    with come(amb.owner, az.id) as k:
+        k.execute("UPDATE site SET coordinates = NULL, coordinates_quality = NULL WHERE id = %s", (m.sede,))
+        k.commit()
+    quando(amb, m, "09:25", p)
+    ok(registra(amb, p, a.id, "arrivo"))
+    [(stato, esito)] = ricalcola(amb, m, monkeypatch)
+    assert (stato, esito["orari_cambiati"]) == ("completato", 0)
+    r = annulla_visita(amb, m, c.id, versione=leggi(amb, m, c)["version"])
+    assert r.status_code == 200, r.text

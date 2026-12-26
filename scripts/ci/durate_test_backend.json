@@ -1,6 +1,11 @@
 {
  "_nota": "Secondi per file della suite backend misurati in locale (PostgreSQL 16, 2026-12-25, 2506 test verdi); pesi della ripartizione DEC-87. In CI le macchine variano da 0,75 a 1,15 volte questi tempi. Aggiornare quando una parte si avvicina al limite di 25 minuti.",
  "secondi": {
+  "tests/test_giro_in_corso_api.py": 140,
+  "tests/test_note_visita_api.py": 60,
+  "tests/test_recupero_visita_api.py": 21,
+  "tests/test_migrazione_0061.py": 7,
+  "tests/test_previsioni.py": 1,
   "tests/test_sincronizzazione_api.py": 98,
   "tests/test_migrazione_0060.py": 7,
   "tests/test_agenda_api.py": 85,
