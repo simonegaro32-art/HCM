@@ -164,5 +164,5 @@ def test_downgrade_rifiuta_con_dati_e_riesce_senza(owner_dsn: str, app_dsn: str,
     migrate.run(owner_dsn, "downgrade", "0058")
     with psycopg.connect(owner_dsn) as c:
         assert uno(c, "SELECT to_regclass('visit_execution'), to_regclass('visit_execution_event')") == (None, None)  # fmt: skip
-        assert uno(c, "SELECT count(*) FROM pg_proc WHERE proname IN ('visit_execution_event_applica', 'visit_con_esecuzione_ferma')") == (0,)  # fmt: skip
+        assert uno(c, "SELECT count(*) FROM pg_proc WHERE proname IN ('visit_execution_event_applica', 'visit_con_esecuzione_ferma', 'visit_con_esecuzione_stesso_piano')") == (0,)  # fmt: skip
     migrate.run(owner_dsn, "upgrade", "head")

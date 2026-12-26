@@ -141,7 +141,7 @@ export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) =
           {altrove !== undefined && (
             <View style={stili.gruppo}>
               <Text style={stili.sottotitolo} accessibilityRole="header">
-                {altrove.service_date < oggi ? "Ancora aperta" : "Poi"}, {giornoLungo(altrove.service_date)}
+                {altrove.service_date < oggi ? "Ancora da chiudere" : "Poi"}, {giornoLungo(altrove.service_date)}
               </Text>
               <Scheda v={altrove} prossima apri={apri} />
             </View>
@@ -156,14 +156,15 @@ function Scheda({ v, prossima: evidenza, apri }: { v: VoceAgenda; prossima: bool
   const alle = previsto(v);
   const stato = testoStato(v.execution_state);
   const chi = v.patient_name ?? "Paziente non visibile";
+  const nota = aperta(v.execution_state) ? "Visita aperta" : "Prossima visita";
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${evidenza ? "Prossima visita. " : ""}${orario(v)}, ${chi}, ${v.service_name}. ${stato}. ${v.priority === "urgente" ? "Urgente. " : ""}${v.address}, ${v.city}`}
+      accessibilityLabel={`${evidenza ? `${nota}. ` : ""}${orario(v)}, ${chi}, ${v.service_name}. ${stato}. ${v.priority === "urgente" ? "Urgente. " : ""}${v.address}, ${v.city}`}
       onPress={() => apri(v.id)}
       style={({ pressed }) => [stili.scheda, evidenza && stili.evidenza, pressed && stili.premuta]}
     >
-      {evidenza && <Text style={stili.accento}>{aperta(v.execution_state) ? "Visita aperta" : "Prossima visita"}</Text>}
+      {evidenza && <Text style={stili.accento}>{nota}</Text>}
       <Text style={stili.ora}>{orario(v)}</Text>
       {alle !== undefined && !chiusa(v.execution_state) && <Text style={stili.avviso}>Inizio previsto alle {ora(alle, v.timezone)}</Text>}
       <Text style={stili.nome}>{chi}</Text>

@@ -288,7 +288,9 @@ export function filtra(voci: readonly VoceAgenda[], cerca: string, filtro: Filtr
     return parole.every((p) => dove.includes(p));
   });
 }
-/** Quella da guardare adesso: la visita aperta, anche di ieri, altrimenti la prima ancora da fare da `oggi` in poi. */
+const DI_IERI_MS = 2 * 3_600_000;
+/** Quella da guardare adesso: la visita aperta, anche di ieri, altrimenti la prima ancora da fare. Di una visita di ieri si
+ * tiene conto solo se doveva finire da meno di due ore: chi è in ritardo a mezzanotte la ritrova. */
 export function prossima(voci: readonly VoceAgenda[], adesso: number, oggi: string): VoceAgenda | undefined {
-  return voci.find((v) => aperta(v.execution_state)) ?? voci.find((v) => v.service_date >= oggi && v.execution_state === "da_eseguire" && fineConcordata(v) + 12 * 3_600_000 >= adesso);
+  return voci.find((v) => aperta(v.execution_state)) ?? voci.find((v) => v.execution_state === "da_eseguire" && fineConcordata(v) + (v.service_date >= oggi ? 12 * 3_600_000 : DI_IERI_MS) >= adesso);
 }

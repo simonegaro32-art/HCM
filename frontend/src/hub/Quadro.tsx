@@ -12,7 +12,7 @@ import { elencoBozze, leggiDisposizione, leggiQuadro, leggiVisite, salvaDisposiz
 import { useHub, type Vai } from "./contesto";
 import Controlli from "./Controlli";
 import { nomeOperatori, ordina } from "./vista";
-import { ESECUZIONE, MOTIVI_ESECUZIONE, RIQUADRI, SCADENZA, SENZA_PAZIENTE, statoVisita, testoFattibilita } from "./testi";
+import { chiusa, ESECUZIONE, MOTIVI_ESECUZIONE, RIQUADRI, SCADENZA, SENZA_PAZIENTE, statoVisita, testoFattibilita } from "./testi";
 
 export const RILETTURA_MS = 60_000;
 const PREDEFINITI: Riquadro[] = [
@@ -109,6 +109,8 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
     }
   }
 
+  // una visita di un altro giorno può chiudersi oggi: allora si dice anche la data
+  const quandoPrevista = (iso: string) => (new Date(iso).toLocaleDateString("en-CA", { timeZone: fuso }) === d?.day ? `alle ${oraSede(iso, fuso)}` : `il ${quandoSede(iso, fuso)}`);
   const riquadri = complete(disposizione?.panels.length ? disposizione.panels : PREDEFINITI);
   const sposta = (i: number, verso: 1 | -1) => setModulo((m) => {
     if (!m || !m[i + verso]) return m;
@@ -143,7 +145,7 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
           <thead><tr><th scope="col">Ora</th><th scope="col">Paziente</th><th scope="col">Prestazione</th><th scope="col">Operatori</th><th scope="col">Stato</th><th scope="col">Fattibilità</th><th scope="col">Azioni</th></tr></thead>
           <tbody>{righe.map((v) => (
             <tr key={v.id}>
-              <th scope="row">{oraSede(v.agreed_start, fuso)}{ritardoPrevisto(v, fuso) ? ` (prevista alle ${ritardoPrevisto(v, fuso)!.ora})` : ""}{v.delay && v.delay.state !== "assorbito" ? ` (in ritardo, alle ${oraSede(v.delay.expected_start, fuso)}) (!)` : ""}</th><td>{v.patient_name ?? SENZA_PAZIENTE}</td><td>{v.service_name}</td><td>{nomeOperatori(v)}</td><td>{statoVisita(v)}</td><td>{testoFattibilita(v)}</td>
+              <th scope="row">{oraSede(v.agreed_start, fuso)}{ritardoPrevisto(v, fuso) ? ` (prevista alle ${ritardoPrevisto(v, fuso)!.ora})` : ""}{v.delay && !chiusa(v) && v.delay.state !== "assorbito" ? ` (in ritardo, alle ${oraSede(v.delay.expected_start, fuso)}) (!)` : ""}</th><td>{v.patient_name ?? SENZA_PAZIENTE}</td><td>{v.service_name}</td><td>{nomeOperatori(v)}</td><td>{statoVisita(v)}</td><td>{testoFattibilita(v)}</td>
               <td><button type="button" aria-label={`Apri la visita delle ${oraSede(v.agreed_start, fuso)}, ${v.patient_name ?? v.service_name}`} onClick={() => vai({ t: "visita", id: v.id })}>Apri</button></td>
             </tr>
           ))}</tbody>
@@ -250,13 +252,13 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
           </section>
           {d.visits.not_done.length > 0 && (
             <section className="avvisi avvisi-aperti" aria-labelledby={`${uid}-n`}>
-              <h3 id={`${uid}-n`}>Visite di oggi non eseguite o interrotte ({d.visits.not_done_total})</h3>
+              <h3 id={`${uid}-n`}>Visite non eseguite o interrotte oggi ({d.visits.not_done_total})</h3>
               {d.visits.not_done_total > d.visits.not_done.length && <p>Qui vedi le ultime {d.visits.not_done.length}.</p>}
               <p>Niente si riprogramma da solo: senti il paziente e, se serve, crea una nuova richiesta.</p>
               <ul>{d.visits.not_done.map((x) => (
                 <li key={x.visit_id}>
-                  <strong>{ESECUZIONE[x.execution_state]}</strong> alle {oraSede(x.closed_at, fuso)}: {x.service_name}, prevista alle {oraSede(x.agreed_start, fuso)}. {MOTIVI_ESECUZIONE[x.reason_code]}.{" "}
-                  <button type="button" className="collegamento" aria-label={`Apri la visita delle ${oraSede(x.agreed_start, fuso)}: ${ESECUZIONE[x.execution_state]}`} onClick={() => vai({ t: "visita", id: x.visit_id })}>Apri la visita</button>
+                  <strong>{ESECUZIONE[x.execution_state]}</strong> alle {oraSede(x.closed_at, fuso)}: {x.service_name}, prevista {quandoPrevista(x.agreed_start)}. {MOTIVI_ESECUZIONE[x.reason_code]}.{" "}
+                  <button type="button" className="collegamento" aria-label={`Apri la visita prevista ${quandoPrevista(x.agreed_start)}: ${ESECUZIONE[x.execution_state]}`} onClick={() => vai({ t: "visita", id: x.visit_id })}>Apri la visita</button>
                 </li>
               ))}</ul>
             </section>

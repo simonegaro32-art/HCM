@@ -128,7 +128,7 @@ def regola(
 
 
 def peggiore(previsti: Collection[Previsto]) -> EsitoRitardo:
-    return max((p.stato for p in previsti), key=ESITI.index)
+    return max((p.stato for p in previsti), key=ESITI.index, default="assorbito")
 
 
 def serve_uno_scenario(previsti: Collection[Previsto], tolleranza_min: int) -> bool:
@@ -279,7 +279,7 @@ class ServizioRitardi:
         risorse = await caricamento.carica_risorse(
             conn, t, s, g.partenza - timedelta(days=1), g.rientro + timedelta(days=1)
         )
-        if f.esecuzione in esecuzione.CHIUSE:
+        if gia is None and f.esecuzione in esecuzione.CHIUSE:
             raise modifiche.VisitaNonModificabile("visita_non_modificabile", visita, {s}, CH_CONFERMA)
         previsti = regola(g, visita, *chiesti, slot.senza_giri(risorse, {g.id}, ritardi=True))
         viaggi.esigi_completi()

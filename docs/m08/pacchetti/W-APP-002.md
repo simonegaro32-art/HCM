@@ -38,7 +38,10 @@ Revisione DEC-26 (`domain-architect`): 1 rilievo bloccante, 1 alto, 5 medi, 7 ba
 - Medi: una visita chiusa si ricontrollava ancora con il riesame, i controlli e i ritardi, e accettava ritardi; l'app diceva «non è partita» quando non lo sapeva; il quadro contava due volte le visite in corso; le visite a cavallo della mezzanotte sparivano.
 - Bassi: orologio del server che torna indietro, limiti dell'agenda con fusi diversi, letture sovrapposte e attesa senza fine nell'app, contatto visibile senza PER-021, una prova Android debole, frasi inesatte nei documenti.
 
-@@REVISIONE2@@
+Seconda revisione (`code-reviewer`): nessun rilievo grave, 8 fra medi, minori e note. Tutti corretti.
+- Un'urgenza può entrare prima di una visita già chiusa, se non la sposta; alle 00:05 la visita delle 23:45 è ancora la prossima.
+- «Controlla» non riusa un risultato che contava una visita poi chiusa; il quadro dice la data delle visite di altri giorni; l'hub non annuncia più il ritardo di una visita conclusa; il lettore di schermo dice «Visita aperta».
+- Un ritardo ripetuto dopo la chiusura riceve la risposta di prima; la prova del ritorno indietro cerca anche il trigger nuovo.
 
 ## Residui
 

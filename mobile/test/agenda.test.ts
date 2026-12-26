@@ -70,9 +70,13 @@ describe("viste e periodo (W-APP-003)", () => {
     const inCorso = voce({ id: "c", execution_state: "in_corso" });
     expect(prossima([fatta, daFare, inCorso], adesso, "2027-01-12")?.id).toBe("c");
     expect(prossima([fatta, daFare], adesso, "2027-01-12")?.id).toBe("b");
-    const ieri = { service_date: "2027-01-11" };
+    const ieri = { service_date: "2027-01-11", agreed_start: "2027-01-11T08:00:00Z" };
     expect(prossima([voce({ id: "i", ...ieri }), daFare], adesso, "2027-01-12")?.id).toBe("b");
     expect(prossima([voce({ id: "i", ...ieri, execution_state: "arrivata" }), daFare], adesso, "2027-01-12")?.id).toBe("i");
+    // alle 00:05 quella delle 23:45 di ieri è ancora la prossima, quella delle 20:00 no
+    const notte = Date.parse("2027-01-11T23:05:00Z");
+    const tardi = voce({ id: "t", ...ieri, agreed_start: "2027-01-11T22:45:00Z" });
+    expect(prossima([voce({ id: "s", ...ieri, agreed_start: "2027-01-11T19:00:00Z" }), tardi, daFare], notte, "2027-01-12")?.id).toBe("t");
     expect(prossima([fatta], adesso, "2027-01-12")).toBeUndefined();
     expect(prossima([daFare], fineConcordata(daFare) + 13 * 3_600_000, "2027-01-12")).toBeUndefined();
   });

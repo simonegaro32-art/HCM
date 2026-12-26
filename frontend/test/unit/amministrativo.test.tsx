@@ -121,9 +121,9 @@ test("eseguite sul posto: il quadro avvisa di quelle non eseguite, il dettaglio 
   const passo = (event_type: "arrivo" | "non_eseguita", occurred_at: string) => ({ id: `e-${event_type}`, event_type, occurred_at, operator_id: OPA, operator_name: "Neri Anna", reason_code: event_type === "arrivo" ? null : ("paziente_assente" as const), note: event_type === "arrivo" ? null : "Nessuno risponde" });
   const s = monta({
     visite: [chiusa], esecuzione: [passo("arrivo", "2026-12-21T08:05:00Z"), passo("non_eseguita", "2026-12-21T08:20:00Z")],
-    quadro: { visits: { total: 3, not_feasible: 0, to_check: 0, completed: 1, in_progress: 1, ready: 0, not_done_total: 1, not_done: [{ visit_id: V2, agreed_start: "2026-12-21T08:00:00Z", service_name: "Medicazione", execution_state: "non_eseguita", reason_code: "paziente_assente", closed_at: "2026-12-21T08:20:00Z" }] } },
+    quadro: { day: "2026-12-21", visits: { total: 3, not_feasible: 0, to_check: 0, completed: 1, in_progress: 1, ready: 0, not_done_total: 1, not_done: [{ visit_id: V2, agreed_start: "2026-12-21T08:00:00Z", service_name: "Medicazione", execution_state: "non_eseguita", reason_code: "paziente_assente", closed_at: "2026-12-21T08:20:00Z" }] } },
   });
-  const avviso = await screen.findByRole("region", { name: "Visite di oggi non eseguite o interrotte (1)" });
+  const avviso = await screen.findByRole("region", { name: "Visite non eseguite o interrotte oggi (1)" });
   expect(avviso.textContent).toContain("Non eseguita (!) alle 09:20: Medicazione, prevista alle 09:00. Paziente assente.");
   const riepilogo = screen.getByRole("region", { name: "Riepilogo di oggi" }).textContent;
   expect(riepilogo).toContain("Completate: 1");

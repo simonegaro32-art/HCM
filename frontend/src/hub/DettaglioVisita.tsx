@@ -113,7 +113,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             <div><dt>Prestazione:</dt> <dd>{v.service_name}</dd></div>
             <div><dt>Orario concordato:</dt> <dd>{oraSede(v.agreed_start, fuso)}–{oraSede(new Date(Date.parse(v.agreed_start) + v.duration_s * 1000).toISOString(), fuso)} ({Math.round(v.duration_s / 60)} min)</dd></div>
             {ritardo && <div><dt>Orario previsto:</dt> <dd>{ritardo.ora}, {ritardo.minuti} dopo il concordato: ritardo per un'urgenza, approvato col paziente</dd></div>}
-            {v.delay && viva_ && <div><dt>Ritardo segnalato:</dt> <dd>comincerà alle {oraSede(v.delay.expected_start, fuso)} e finirà alle {oraSede(v.delay.expected_end, fuso)}. {ESITO_RITARDO[v.delay.state]}</dd></div>}
+            {v.delay && viva_ && !chiusa(v) && <div><dt>Ritardo segnalato:</dt> <dd>comincerà alle {oraSede(v.delay.expected_start, fuso)} e finirà alle {oraSede(v.delay.expected_end, fuso)}. {ESITO_RITARDO[v.delay.state]}</dd></div>}
             <div><dt>Stato:</dt> <dd>{statoVisita(v)}</dd></div>
             <div><dt>Fattibilità:</dt> <dd>{testoFattibilita(v)}</dd></div>
             <div><dt>Priorità:</dt> <dd>{v.priority === "urgente" ? "Urgente (!)" : testoPriorita(v.priority)}</dd></div>

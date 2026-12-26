@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from hcm_backend import giri
+from hcm_backend import esecuzione, giri
 
 if TYPE_CHECKING:
     from hcm_backend.slot import SedeDati
@@ -65,11 +65,13 @@ def inserisci(
     squadra non arriva all'urgenza in orario, o se una visita dopo e gia registrata sul posto: non si ritarda. `DatiNonDisponibili` se di una tratta non si conosce la strada."""
     if prima and giri.arrivo_a(prima[-1], nuova, sede) > nuova.inizio:
         return None
-    if any(f.esecuzione is not None for f in dopo):
+    if any(f.esecuzione in esecuzione.APERTE for f in dopo):  # la squadra e gia li
         return None
     esito = [*prima, nuova]
     for f in dopo:
         arrivo = giri.arrivo_a(esito[-1], f, sede)
+        if f.esecuzione is not None and arrivo > f.inizio:
+            return None
         esito.append(f.prevista(max(f.inizio, arrivo)))
     return tuple(esito)
 

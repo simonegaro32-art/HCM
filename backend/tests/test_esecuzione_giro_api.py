@@ -82,6 +82,18 @@ def test_un_urgenza_non_si_mette_davanti_a_una_visita_gia_registrata() -> None:
     assert ritardi.inserisci(nuova, [], [dopo], sede) is None
 
 
+def test_un_urgenza_prima_di_una_visita_gia_chiusa_solo_se_non_la_sposta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    t = istante(alle("10:00"))
+    nuova = giri.Fermata(uuid.uuid4(), t, 1800, None)
+    sede = slot.SedeDati(uuid.uuid4(), "Europe/Rome", None)
+    monkeypatch.setattr(giri, "arrivo_a", lambda da, a, sede: da.fine + timedelta(minutes=10))
+    for minuti, entra in ((40, True), (39, False)):
+        dopo = giri.Fermata(uuid.uuid4(), t + timedelta(minutes=minuti), 1800, None, uuid.uuid4(), esecuzione="non_eseguita")  # fmt: skip
+        assert (ritardi.inserisci(nuova, [], [dopo], sede) == (nuova, dopo)) is entra
+
+
 def test_uno_scenario_lascia_dove_sono_le_visite_registrate_anche_in_anticipo(amb: Amb, az: Azienda) -> None:
     m, (a, b, c) = tre(amb, az, veicoli=2, operatori=2)
     p = persona(amb, m, a.ops[0])
@@ -167,8 +179,8 @@ def test_una_visita_chiusa_resta_fuori_da_riesame_controlli_e_ritardi(amb: Amb, 
     ok(registra(amb, p, b.id, "non_eseguita", reason="paziente_rifiuta"))
     assert cambia_turno(amb, m, p.op, ("08:00", "09:20")).status_code == 200
     riesame_forzato(amb, m, amb.banco.orologio.ora)
-    r = controlla(amb, m)
-    assert r.status_code in (200, 201), r.text
+    x = ok(controlla(amb, m))
+    assert (x["repeated"], ok(controlla(amb, m))["repeated"]) == (False, True)
     # un ritardo della prima ricalcola quelle dopo, non quella gia chiusa
     x = ok(ritardo(amb, m, a.id, "09:20", "10:20"))
     assert b.id not in {v["visit_id"] for v in x["visits"]} and c.id in {v["visit_id"] for v in x["visits"]}
