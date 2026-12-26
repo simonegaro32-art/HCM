@@ -142,10 +142,15 @@ describe("chi va avvisato", () => {
     expect(s.inviate().map((c) => [c.coda, c.corpo])).toEqual([[VERIFICA, { channel: "di_persona" }]]);
   });
   test("avvisato, ma poi arriva una sua registrazione: la squadra e ferma e si va a controllarla", async () => {
-    const s = monta(blocco, { dettaglio: { handovers: [passaggio({ state: "comunicato", channel: "telefono", verified_at: "2026-12-21T07:20:00Z", verified_by_name: "Carla Verdi" })] } });
+    const s = monta(blocco, { dettaglio: { previous_registration: "da_controllare", handovers: [passaggio({ state: "comunicato", channel: "telefono", verified_at: "2026-12-21T07:20:00Z", verified_by_name: "Carla Verdi" })] } });
     expect(await screen.findByText(/Chi aveva la visita prima ha registrato qualcosa/)).toBeTruthy();
     clic("Vedi le registrazioni dal telefono");
     expect(s.vai).toHaveBeenCalledWith({ t: "conflitti" });
+  });
+  test("registrazione gia ritenuta valida: non si rimanda all'elenco vuoto, si dice che resta solo l'annullamento", async () => {
+    monta(blocco, { dettaglio: { previous_registration: "valida", handovers: [passaggio()] } });
+    expect(await screen.findByText(/l'ha già cominciata.*puoi annullare la visita/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Vedi le registrazioni dal telefono" })).toBeNull();
   });
   test("l'operatore di prima ha registrato la visita: prima si guarda quella registrazione", async () => {
     const s = monta(blocco, { dettaglio: { handovers: [passaggio()] }, forza: { [`POST ${VERIFICA}`]: [() => problema(409, "registrazione_da_controllare")] } });

@@ -125,7 +125,7 @@ def test_ca_hub_021_si_corregge_la_fine_e_gli_orari_di_prima_restano(amb: Amb, g
     assert "telefono" not in json.dumps(y) and "execution_changes" not in y
     # seconda rettifica: parte da quella di prima
     assert ok(rettifica(amb, g, orari("09:01", "09:05", "09:41", rev=2)))["execution_revision"] == 3
-    assert [veri(m["before"]) for m in leggi(amb, g.m, g.a)["execution_changes"]] == [ore("09:02", "09:05", "09:31"), ore("09:02", "09:05", "09:41")]  # fmt: skip
+    assert [veri(m["before"]) for m in leggi(amb, g.m, g.a)["execution_changes"]] == [ore("09:02", "09:05", "09:41"), ore("09:02", "09:05", "09:31")]  # fmt: skip
 
 
 def test_storico_e_audit_senza_la_nota(amb: Amb, giro: SimpleNamespace, caplog: Any) -> None:
@@ -318,9 +318,9 @@ def test_una_fine_di_prima_arrivata_tardi_non_richiude(amb: Amb, az: Azienda) ->
     assert invia(amb, uno, *(fatto(uno, v.id, a, o) for a, o in (("arrivo", "09:02"), ("inizio", "09:05"), ("fine", "09:30")))) == [("applied", None)] * 3  # fmt: skip
     rientra(amb, m, "09:40", uno, due)
     ok(riapri(amb, g))
-    # il collega aveva chiuso senza rete la stessa volta: e la fine gia tolta. Un'ora diversa la guarda l'ufficio.
+    # il collega aveva chiuso senza rete la stessa volta: non la richiude, ma forse e quella vera: la guarda l'ufficio.
     assert invia(amb, due, fatto(due, v.id, "fine", "09:33"), fatto(due, v.id, "interruzione", "09:34", reason="ambiente")) == [
-        ("duplicate", "gia_registrata"), ("conflict", "azione_non_ammessa"),
+        ("conflict", "azione_non_ammessa"), ("conflict", "azione_non_ammessa"),
     ]  # fmt: skip
     assert leggi(amb, m, v)["execution_state"] == "in_corso"
     rientra(amb, m, "10:00", due)

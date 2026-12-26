@@ -47,7 +47,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
 
   const carica = useCallback(async () => {
     const e = await lavoro.leggi(id);
-    setProblema(e === "ok" ? null : e);
+    setProblema(e === "ok" || e === "non_salvata" ? null : e);
     if (e === "tolta") setAzione(null);
   }, [lavoro, id]);
   useRilettura(davanti, carica);

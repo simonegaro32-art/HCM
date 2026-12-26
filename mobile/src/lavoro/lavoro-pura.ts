@@ -229,6 +229,8 @@ export class Lavoro {
   private ultimoIstante = 0; // l'ora del telefono più avanti vista finora
   /** `as_of` dell'ultima agenda salvata per intero, con le schede cambiate: si dice alla sede alla lettura dopo (DEC-160). */
   private noto: string | null = null;
+  /** Schede lette che l'archivio non ha preso: si rileggono al giro dopo. */
+  private readonly nonSalvate = new Set<string>();
   private sediChieste = ""; // sedi per cui si è già chiesto un titolo nuovo
   private caricamento: Promise<void> | null = null;
 
@@ -608,7 +610,7 @@ export class Lavoro {
     let schede = true;
     this.imposta({ agenda: { dati: e.dati, alle, finestra }, problema: null });
     await this.togliVisite(finestra, new Set(e.dati.items.map((v) => v.id)), e.dati.truncated);
-    const daLeggere = e.dati.items.filter((v) => this.cambiata(v, alle)).map((v) => v.id);
+    const daLeggere = e.dati.items.filter((v) => this.nonSalvate.has(v.id) || this.cambiata(v, alle)).map((v) => v.id);
     for (let i = 0; i < daLeggere.length; i += LETTURE_INSIEME) {
       const esiti = await Promise.all(daLeggere.slice(i, i + LETTURE_INSIEME).map((id) => this.leggi(id)));
       if (!this.o.attiva()) return null;
@@ -623,6 +625,7 @@ export class Lavoro {
         this.imposta({ problema: "errore" });
         schede = false;
       }
+      if (esiti.includes("non_salvata")) schede = false;
     }
     if (salvata && schede && !e.dati.truncated) this.noto = e.dati.as_of;
     return e.dati.items;
@@ -674,8 +677,8 @@ export class Lavoro {
     for (const v of [...via, ...ferme.filter((x) => x.service_date < f.da)]) await this.provaRimuovi("visita", v.id);
   }
 
-  /** Legge una visita. Fuori dai giorni della copia resta solo in memoria. */
-  async leggi(id: string): Promise<"ok" | "rete" | "errore" | "tolta"> {
+  /** Legge una visita. Fuori dai giorni della copia resta solo in memoria. `non_salvata`: letta, ma dopo un riavvio non c'è. */
+  async leggi(id: string): Promise<"ok" | "rete" | "errore" | "tolta" | "non_salvata"> {
     await this.avvia();
     const prima = this.telefono();
     const e = await leggiVisita(this.o.fetch, this.o.base, id);
@@ -695,7 +698,11 @@ export class Lavoro {
     visite.set(id, { dati: e.dati, alle });
     this.imposta({ visite });
     const f = this.finestra();
-    if (e.dati.service_date >= f.da && e.dati.service_date <= f.a) await this.provaSalva("visita", id, e.dati, alle);
+    if (e.dati.service_date >= f.da && e.dati.service_date <= f.a && !(await this.provaSalva("visita", id, e.dati, alle))) {
+      this.nonSalvate.add(id);
+      return "non_salvata";
+    }
+    this.nonSalvate.delete(id);
     return "ok";
   }
 

@@ -274,6 +274,7 @@ def test_ca_ops_008_se_l_aveva_gia_cominciata_la_verifica_si_ferma(amb: Amb, g: 
     for k in elenco:
         ok(controlla(amb, g, k["id"], "valida"))
     assert codice(verifica(amb, g, h["id"])) == "registrazione_da_controllare"  # l'ha fatta lui
+    assert leggi(amb, g.m, g.v)["previous_registration"] == "valida"
     assert leggi(amb, g.m, g.v)["assignment_execution_state"] == "in_attesa_comunicazione"
 
 
@@ -350,7 +351,9 @@ def test_registrazione_arrivata_dopo_l_avviso_ferma_di_nuovo_la_squadra(amb: Amb
     quando(amb, g.m, "08:55", g.due)
     assert codice(registra(amb, g.due, g.v.id, "arrivo")) == "assegnazione_non_eseguibile"
     [k] = ok(amb.client.get(amb.s(g.az, g.m.sede, "sync-conflicts"), headers=g.m.h))["items"]
+    assert leggi(amb, g.m, g.v)["previous_registration"] == "da_controllare"
     ok(controlla(amb, g, k["id"], "non_valida"))
+    assert leggi(amb, g.m, g.v)["previous_registration"] is None
     ok(registra(amb, g.due, g.v.id, "arrivo"))
 
 

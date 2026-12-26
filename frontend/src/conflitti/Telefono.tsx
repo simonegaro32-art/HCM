@@ -53,7 +53,7 @@ export default function Telefono({ client, tenantId, siteId, fuso, fallimento, g
     if (!viva.current) return;
     setInvio(false);
     setScelta(null);
-    if (e.tipo === "ok") setFatto(`Fatto: registrazione segnata come ${esito === "valida" ? "valida" : "non valida"}. La visita non è cambiata${esito === "valida" ? ": se serve, aprila e correggi gli orari" : ""}.`);
+    if (e.tipo === "ok") setFatto(`Fatto: registrazione segnata come ${esito === "valida" ? "valida" : "non valida"}. La visita non è cambiata${esito === "valida" ? ": se serve, aprila e decidi che cosa fare" : ""}.`);
     else setErrore(fallimento(e, "Il controllo della registrazione", testoErroreTelefono));
     titolo.current?.focus();
     if (e.tipo === "ok" || (e.tipo === "problema" && (e.problema.stato === 409 || e.problema.stato === 404))) {

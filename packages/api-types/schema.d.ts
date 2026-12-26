@@ -10747,7 +10747,8 @@ export interface components {
         };
         /**
          * VisDettaglio
-         * @description `changeable`: si puo ancora modificare, perche non e cominciata (DEC-154). `cancellable`: anche annullare; passata l'ora solo
+         * @description `changeable`: si puo ancora modificare, perche non e cominciata (DEC-154). `previous_registration`: la squadra di prima ha registrato
+         *     qualcosa e la nuova e ferma; `valida`: la visita l'ha gia cominciata lei. `cancellable`: anche annullare; passata l'ora solo
          *     se la squadra nuova e ferma (DEC-159). `recoverable`: non eseguita oggi e
          *     senza un recupero vivo. `recovers_visit_id`: la visita non eseguita che questa recupera.
          */
@@ -10841,6 +10842,8 @@ export interface components {
             patient_id: string;
             /** Patient Name */
             patient_name: string | null;
+            /** Previous Registration */
+            previous_registration: ("da_controllare" | "valida") | null;
             /**
              * Priority
              * @enum {string}

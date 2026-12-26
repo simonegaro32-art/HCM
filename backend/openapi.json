@@ -16399,7 +16399,7 @@
         "type": "object"
       },
       "VisDettaglio": {
-        "description": "`changeable`: si puo ancora modificare, perche non e cominciata (DEC-154). `cancellable`: anche annullare; passata l'ora solo\nse la squadra nuova e ferma (DEC-159). `recoverable`: non eseguita oggi e\nsenza un recupero vivo. `recovers_visit_id`: la visita non eseguita che questa recupera.",
+        "description": "`changeable`: si puo ancora modificare, perche non e cominciata (DEC-154). `previous_registration`: la squadra di prima ha registrato\nqualcosa e la nuova e ferma; `valida`: la visita l'ha gia cominciata lei. `cancellable`: anche annullare; passata l'ora solo\nse la squadra nuova e ferma (DEC-159). `recoverable`: non eseguita oggi e\nsenza un recupero vivo. `recovers_visit_id`: la visita non eseguita che questa recupera.",
         "properties": {
           "address": {
             "anyOf": [
@@ -16613,6 +16613,21 @@
             ],
             "title": "Patient Name"
           },
+          "previous_registration": {
+            "anyOf": [
+              {
+                "enum": [
+                  "da_controllare",
+                  "valida"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Registration"
+          },
           "priority": {
             "enum": [
               "ordinaria",
@@ -16731,7 +16746,8 @@
           "execution_events",
           "execution_changes",
           "deliveries",
-          "handovers"
+          "handovers",
+          "previous_registration"
         ],
         "title": "VisDettaglio",
         "type": "object"

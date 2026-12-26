@@ -19,13 +19,13 @@ export default function Consegne({ ctx, visita: v, fermo, suAvvisato, suInvio, s
   // a visita conclusa non c'e piu nessuno da fermare
   const daAvvisare = chiusa(v) ? [] : v.handovers.filter((h) => h.state === "aperto");
   const avvisati = v.handovers.filter((h) => h.state === "comunicato" || h.state === "consegnato");
-  // nessuno da avvisare che la fermi: chi c'era prima ha registrato qualcosa, forse l'ha gia cominciata
-  const registrata = !chiusa(v) && v.assignment_execution_state === "in_attesa_comunicazione" && !daAvvisare.some((h) => h.blocking);
+  // chi c'era prima ha registrato qualcosa: finche e cosi avvisarlo non basta
+  const registrata = v.confirmation_state === "confermata" ? v.previous_registration : null;
   if (!registrata && !daAvvisare.length && !avvisati.length && !v.deliveries.length) return null;
   return (
     <>
       {registrata && (
-        <div className="messaggio attenzione">
+        registrata === "valida" ? <p className="messaggio attenzione">Attenzione: chi aveva la visita prima l'ha già cominciata, e la sua registrazione è stata ritenuta valida. La squadra di adesso non può farla: puoi annullare la visita.</p> : <div className="messaggio attenzione">
           <p>Attenzione: la squadra non può cominciare. Chi aveva la visita prima ha registrato qualcosa dal telefono: forse l'ha già cominciata. Controlla prima la registrazione.</p>
           <button type="button" onClick={suConflitti}>Vedi le registrazioni dal telefono</button>
         </div>
@@ -90,7 +90,7 @@ function DaAvvisare({ ctx, passaggio: h, fermo, suAvvisato, suInvio, suConflitti
   }
   return (
     <li>
-      <p><strong>{h.operator_name}</strong> aveva questa visita, ora {h.cause === "annullata" ? "annullata" : "affidata ad altri"} (modifica del {quandoSede(h.created_at, fuso)}). {h.informed_at ? `Il suo telefono ha ricevuto la modifica il ${quandoSede(h.informed_at, fuso)}, ma tardi: chiamalo lo stesso.` : "Il suo telefono non ha ancora ricevuto la modifica: chiamalo."}</p>
+      <p><strong>{h.operator_name}</strong> aveva questa visita, ora {h.cause === "annullata" ? "annullata" : "affidata ad altri"} (modifica del {quandoSede(h.created_at, fuso)}). {h.informed_at ? `Il suo telefono ha ricevuto la modifica il ${quandoSede(h.informed_at, fuso)}, ma non basta per esserne sicuri: chiamalo lo stesso.` : "Il suo telefono non ha ancora ricevuto la modifica: chiamalo."}</p>
       {errore && <Messaggio testo={errore.testo} />}
       {errore?.registrata && <div className="azioni"><button type="button" onClick={suConflitti}>Vedi le registrazioni dal telefono</button></div>}
       {aperta ? (

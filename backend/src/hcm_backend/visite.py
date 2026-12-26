@@ -205,7 +205,8 @@ class VisModificaOrari(BaseModel):
 
 
 class VisDettaglio(VisRiga):
-    """`changeable`: si puo ancora modificare, perche non e cominciata (DEC-154). `cancellable`: anche annullare; passata l'ora solo
+    """`changeable`: si puo ancora modificare, perche non e cominciata (DEC-154). `previous_registration`: la squadra di prima ha registrato
+    qualcosa e la nuova e ferma; `valida`: la visita l'ha gia cominciata lei. `cancellable`: anche annullare; passata l'ora solo
     se la squadra nuova e ferma (DEC-159). `recoverable`: non eseguita oggi e
     senza un recupero vivo. `recovers_visit_id`: la visita non eseguita che questa recupera."""
 
@@ -227,6 +228,7 @@ class VisDettaglio(VisRiga):
     execution_changes: list[VisModificaOrari]
     deliveries: list[VisConsegna]
     handovers: list[passaggi.VisPassaggio]
+    previous_registration: passaggi.Registrata | None
 
 
 class VisMiaDettaglio(BaseModel):
@@ -416,7 +418,7 @@ _MODIFICHE_ORARI = text(
     "FROM visit_reopen_event) m "
     "JOIN visit_execution p ON p.tenant_id = m.tenant_id AND p.visit_id = m.visit_id AND p.execution_revision = m.observed_revision "
     "JOIN account c ON c.tenant_id = m.tenant_id AND c.id = m.actor_account_id "
-    "WHERE m.tenant_id = :t AND m.visit_id = :i ORDER BY m.observed_revision"
+    "WHERE m.tenant_id = :t AND m.visit_id = :i ORDER BY m.observed_revision DESC"
 )
 _NOTI = text(
     "SELECT visit_id, operator_id, received_hash, received_at, content_hash, opened_at, sent_hash, sent_at FROM visit_known_content "
@@ -737,6 +739,9 @@ class ServizioVisite:
                 execution_changes=await _modifiche_orari(conn, t, visita),
                 deliveries=consegne,
                 handovers=await passaggi.di_visita(conn, t, visita),
+                previous_registration=None
+                if r[20] is not None
+                else await passaggi.registrata(conn, t, visita),
             )
 
     async def mia(self, sessione: Sessione, visita: uuid.UUID) -> VisMiaDettaglio:

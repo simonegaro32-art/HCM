@@ -43,6 +43,7 @@ Canale = Literal["telefono", "di_persona", "altro"]
 CANALI: tuple[str, ...] = get_args(Canale)  # copia congelata nella migrazione 0062
 StatoAssegnazione = Literal["non_applicabile", "eseguibile", "in_attesa_comunicazione", "non_fattibile"]
 StatoPassaggio = Literal["aperto", "consegnato", "comunicato", "superato"]
+Registrata = Literal["da_controllare", "valida"]
 ASSENTE = "assente"
 DI_RITARDO = (
     "orario_mancato",
@@ -51,10 +52,15 @@ DI_RITARDO = (
 _IDS = ARRAY(PGUUID(as_uuid=True))
 
 # Perche `v` (visit) non si puo cominciare; nullo se si puo. Copia congelata nella migrazione 0062 (trigger degli eventi).
+_DI_PRIMA = (
+    "sync_conflict k JOIN visit_role_assignment p ON p.tenant_id = k.tenant_id AND p.operator_id = k.operator_id "
+    "AND p.visit_schedule_revision_id = h.old_visit_revision_id"
+)
+_CONTA = (
+    "(k.state = 'aperto' OR (k.resolution = 'valida' AND k.event_type IN ('inizio', 'fine', 'interruzione')))"
+)
 REGISTRATA_SQL = (  # `h`: il passaggio. Di chiunque fosse nella squadra di prima, anche se e rimasto
-    "EXISTS (SELECT 1 FROM sync_conflict k JOIN visit_role_assignment p ON p.tenant_id = k.tenant_id AND p.operator_id = k.operator_id "
-    "AND p.visit_schedule_revision_id = h.old_visit_revision_id WHERE k.tenant_id = h.tenant_id AND k.visit_id = h.visit_id "
-    "AND (k.state = 'aperto' OR (k.resolution = 'valida' AND k.event_type IN ('inizio', 'fine', 'interruzione'))))"
+    f"EXISTS (SELECT 1 FROM {_DI_PRIMA} WHERE k.tenant_id = h.tenant_id AND k.visit_id = h.visit_id AND {_CONTA})"
 )
 STATO_SQL = (
     f"(SELECT CASE WHEN bool_or((h.blocking AND h.state = 'aperto') OR {REGISTRATA_SQL}) THEN 'in_attesa_comunicazione' "
@@ -147,6 +153,10 @@ _ASSENTI = text(
 _FERMA = text(
     f"SELECT NOT EXISTS (SELECT 1 FROM visit_execution y WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id) AND {STATO_SQL} IS NOT NULL "
     "FROM visit v WHERE v.tenant_id = :t AND v.id = :v"
+)
+_REGISTRATA = text(
+    f"SELECT bool_or(k.state = 'aperto') FROM assignment_handover h CROSS JOIN LATERAL (SELECT k.* FROM {_DI_PRIMA}) k WHERE h.tenant_id = :t AND h.visit_id = :v "
+    f"AND h.cause = 'riassegnata' AND h.state <> 'superato' AND k.tenant_id = h.tenant_id AND k.visit_id = h.visit_id AND {_CONTA}"
 )
 _MANDATI = text(
     "UPDATE visit_known_content k SET sent_hash = x.h, sent_at = :ora FROM unnest(CAST(:visite AS uuid[]), CAST(:impronte AS text[])) AS x(v, h) "
@@ -304,6 +314,12 @@ def _passaggio(r: Any) -> VisPassaggio:
 
 async def di_visita(conn: AsyncConnection, t: uuid.UUID, visita: uuid.UUID) -> list[VisPassaggio]:
     return [_passaggio(r) for r in await conn.execute(_ELENCO, {"t": t, "v": visita})]
+
+
+async def registrata(conn: AsyncConnection, t: uuid.UUID, visita: uuid.UUID) -> Registrata | None:
+    """Che cosa tiene ferma la visita, oltre a chi va avvisato: una registrazione della squadra di prima."""
+    aperta = (await conn.execute(_REGISTRATA, {"t": t, "v": visita})).scalar_one()
+    return None if aperta is None else "da_controllare" if aperta else "valida"
 
 
 async def uno(conn: AsyncConnection, t: uuid.UUID, passaggio: uuid.UUID) -> VisPassaggio:

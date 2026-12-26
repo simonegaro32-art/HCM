@@ -215,7 +215,7 @@ test("registrazioni dal telefono: perché sono da controllare, conferma esplicit
   fireEvent.click(zona.getByRole("button", { name: /^È andata così: Arrivo/ }));
   expect(s.chiamate.filter((c) => c.metodo === "POST")).toEqual([]); // prima si conferma
   fireEvent.click(zona.getByRole("button", { name: "Conferma" }));
-  await screen.findByText("Fatto: registrazione segnata come valida. La visita non è cambiata: se serve, aprila e correggi gli orari.");
+  await screen.findByText("Fatto: registrazione segnata come valida. La visita non è cambiata: se serve, aprila e decidi che cosa fare.");
   await screen.findByRole("heading", { name: "Registrazioni dal telefono da controllare (1)" });
   expect(s.chiamate.filter((c) => c.metodo === "POST").map((c) => c.percorso)).toEqual([`/api/v1/tenants/${TENANT}/sites/${sedeA.id}/sync-conflicts/${registrazione(1).id}/review`]);
   // il server ha ricevuto proprio la scelta fatta: non si può correggere

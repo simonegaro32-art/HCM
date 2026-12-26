@@ -253,7 +253,7 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
           {d.to_inform.length > 0 && (
             <section className="avvisi avvisi-aperti" aria-labelledby={`${uid}-i`}>
               <h3 id={`${uid}-i`}>Operatori da avvisare</h3>
-              <p>Avevano una visita che non è più loro e il telefono non l'ha confermato in tempo. Chiamali, poi segnalo nella visita.</p>
+              <p>Avevano una visita che non è più loro e il telefono non l'ha ancora confermato, o non abbastanza presto. Chiamali, poi segnalo nella visita.</p>
               <ul>{d.to_inform.map((x) => (
                 <li key={x.notice_id}>
                   <strong>{x.operator_name}</strong>: visita del {quandoSede(x.agreed_start, fuso)}, {x.cause === "annullata" ? "annullata" : "affidata ad altri"}.{x.blocking ? " La squadra nuova non può cominciare (!)." : ""}{" "}

@@ -100,7 +100,7 @@ export function creaHub(opz: OpzioniHub = {}) {
       return json(200, {
         ...v, agreement_revision_no: 1, confirmed_at: TS, service_revision_id: id(), cancellation: null, revisions: [], execution_events: opz.esecuzione ?? [], verification: { channel: "telefono", outcome: "accettato", declared_at: TS, verified_by: IO },
         address: { street: "Via Prova", civic: "1", city: "Roma", postal_code: null, access_notes: null, contact_name: null, contact_phone: null, floor: null, intercom: null, lift: null, parking: null },
-        changeable: v.confirmation_state === "confermata" && !(opz.esecuzione ?? []).length, cancellable: v.confirmation_state === "confermata" && !(opz.esecuzione ?? []).length, recoverable: false, recovery: null, recovers_visit_id: null, execution_changes: [], deliveries: [], handovers: [], ...opz.dettaglio,
+        changeable: v.confirmation_state === "confermata" && !(opz.esecuzione ?? []).length, cancellable: v.confirmation_state === "confermata" && !(opz.esecuzione ?? []).length, recoverable: false, recovery: null, recovers_visit_id: null, execution_changes: [], deliveries: [], handovers: [], previous_registration: null, ...opz.dettaglio,
         assignments: v.operator_ids.map((o, i) => ({ occurrence_role_slot_id: POSTO, operator_id: o, member_role: i ? "passeggero" : "conducente" })),
         route_block: { vehicle_id: VEA, planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", return_travel_min: 15, return_buffer_min: 5, stops: [{ visit_id: v.id, travel_min: 15, buffer_min: 5, arrival: v.agreed_start, start: v.agreed_start, end: "2026-12-21T08:30:00Z" }], ...opz.giro },
       });

@@ -666,6 +666,17 @@ describe("che cosa è arrivato al telefono (CA-COM-001-01, DEC-160)", () => {
     await l.giro();
     expect(dette()).toEqual([null, null, null, 3]);
   });
+  it("agenda salvata ma una scheda no: non la dà per arrivata", async () => {
+    const l = nuovo();
+    const salva = copie.salva.bind(copie);
+    copie.salva = async (a, c) => (c.tipo === "visita" ? Promise.reject(new Error("disco pieno")) : salva(a, c));
+    await l.giro();
+    await l.giro();
+    copie.salva = salva;
+    await l.giro(); // rilegge la scheda e la salva
+    await l.giro();
+    expect(dette()).toEqual([null, null, null, 3]);
+  });
   it("con registrazioni ancora da mandare non conferma: la sede le deve ricevere prima di far cominciare altri", async () => {
     const l = nuovo();
     await l.giro();

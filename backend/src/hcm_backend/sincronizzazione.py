@@ -221,9 +221,11 @@ _VISITA = text(
 )
 # anche se intanto e stato disattivato: cio che ha fatto prima non si perde
 _SUO_OPERATORE = text("SELECT operator_id FROM account WHERE tenant_id = :t AND id = :a")
+# una fine tolta dalla riapertura non conta: quella del collega, anche se di prima, l'ufficio la deve vedere (DEC-158)
 _STESSA_AZIONE = text(
     "SELECT EXISTS (SELECT 1 FROM visit_execution_event x WHERE x.tenant_id = :t AND x.visit_id = :v AND x.event_type = :tipo "
-    "AND x.actor_account_id <> :a AND x.reason_code IS NOT DISTINCT FROM CAST(:motivo AS text) AND x.occurred_at BETWEEN :da AND :fino)"
+    "AND x.actor_account_id <> :a AND x.reason_code IS NOT DISTINCT FROM CAST(:motivo AS text) AND x.occurred_at BETWEEN :da AND :fino "
+    "AND NOT EXISTS (SELECT 1 FROM visit_reopen_event u WHERE u.tenant_id = x.tenant_id AND u.invalidated_end_event_id = x.id))"
 )
 _CONFLITTO_PER_CLIENTE = text(
     "SELECT id, visit_id, event_type, actor_account_id, reason_code, note, conflict_code FROM sync_conflict "
