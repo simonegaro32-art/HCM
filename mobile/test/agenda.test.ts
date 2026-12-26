@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   azioniAmmesse, dividiAzioni, filtra, fineConcordata, giorniVista, leggiAgenda, leggiVisita, linkNavigazione, linkTelefono, mancanza, MOTIVI, orario, periodo, previsto, prossima, rientroPossibile, sposta,
-  statoDopo, testoEvento, testoFatto, testoRespinta, validaAgenda, validaVisita, type StatoEsecuzione, type Visita, type VoceAgenda,
+  statoDopo, testoEvento, testoFatto, testoRespinta, validaAgenda, validaVisita, type StatoEsecuzione, type Visita, type VoceAgenda, cambiataDopo, ferma,
 } from "../src/agenda/agenda-pura";
 import { ATTESA_MS } from "../src/rete-pura";
 import { giornoLungo, giornoSettimana, lunedi, meseLungo, oggiIn, ora, piuGiorni, piuMesi } from "../src/agenda/date-pura";
@@ -115,11 +115,44 @@ describe("letture", () => {
     expect(validaVisita({ ...visita(), actions_until: "domani" })).toBeNull();
     expect(validaVisita({ ...visita(), revision: undefined })).toBeNull();
     expect(validaVisita(visita())).not.toBeNull();
+    // un blocco che questa versione non conosce non diventa «si può cominciare»
+    expect(validaAgenda({ ...agenda, items: [{ ...voce(), assignment_execution_state: "boh" }] })).toBeNull();
+    expect(validaAgenda({ ...agenda, items: [voce({ assignment_execution_state: "in_attesa_comunicazione" })] })).not.toBeNull();
+  });
+  it("solo chi conserva la risposta dice che cosa ha già (DEC-160)", async () => {
+    const urls: string[] = [];
+    const f = async (u: string) => (urls.push(u), risposta(200, agenda));
+    await leggiAgenda(f, "http://x", "2027-01-11", "2027-01-17", { noto: null });
+    await leggiAgenda(f, "http://x", "2027-01-11", "2027-01-17", { noto: "2027-01-12T08:00:00.123456+01:00" });
+    expect(urls.map((u) => u.split("&to=2027-01-17")[1])).toEqual(["&keep=true", "&keep=true&known_as_of=2027-01-12T08%3A00%3A00.123456%2B01%3A00"]);
   });
   it("rete assente, permesso tolto e risposta illeggibile sono tre cose diverse", async () => {
     expect(await leggiVisita(async () => Promise.reject(new Error("rete")), "http://x", "v1")).toEqual({ tipo: "rete" });
     expect(await leggiVisita(async () => risposta(403, {}), "http://x", "v1")).toEqual({ tipo: "errore", stato: 403 });
     expect(await leggiVisita(async () => risposta(200, "ciao"), "http://x", "v1")).toEqual({ tipo: "errore", stato: 200 });
+  });
+});
+
+describe("che cosa ha deciso la sede (DEC-157…159)", () => {
+  const vera = { arrived_at: "2027-01-12T08:00:00Z", started_at: "2027-01-12T08:05:00Z", ended_at: null, closed_at: null, reason_code: null, revision: 4, corrected: false, reopened_at: "2027-01-12T09:10:00Z" };
+  it("squadra ferma: nessuna azione e si dice di chiamare la sede; una visita cominciata si finisce", () => {
+    const adesso = Date.parse("2027-01-12T08:00:00Z");
+    for (const s of ["in_attesa_comunicazione", "non_fattibile"] as const) {
+      expect(azioniAmmesse(visita({ assignment_execution_state: s }), adesso)).toEqual([]);
+      expect(ferma(voce({ assignment_execution_state: s }))).toMatch(/Chiama la sede/);
+      expect(azioniAmmesse(visita({ assignment_execution_state: s, execution_state: "in_corso" }), adesso)).toEqual(["fine", "interruzione"]);
+      expect(ferma(voce({ assignment_execution_state: s, execution_state: "in_corso" }))).toBeNull();
+    }
+    expect(ferma(voce())).toBeNull(); // copia di una versione vecchia
+    expect(testoRespinta("assegnazione_non_eseguibile")).toMatch(/avvisare chi aveva la visita/);
+  });
+  it("riaperta e corretta si dicono a parole, con l'ora della sede", () => {
+    expect(cambiataDopo(voce({ execution_state: "in_corso", execution: vera }))).toBe("La sede ha riaperto questa visita alle 10:10: quando finite, registrate di nuovo la fine.");
+    expect(cambiataDopo(voce({ execution_state: "completata", execution: { ...vera, ended_at: "2027-01-12T09:30:00Z" } }))).toBeNull();
+    expect(cambiataDopo(voce({ execution_state: "completata", execution: { ...vera, ended_at: "2027-01-12T09:30:00Z", corrected: true } }))).toBe("Orari corretti dalla sede: arrivo 09:00, inizio 09:05, fine 10:30.");
+    const fine = { id: "e", event_type: "fine" as const, occurred_at: "2027-01-12T09:00:00Z", received_at: null, operator_name: "Ada Finta", reason_code: null, note: null };
+    expect(testoEvento({ ...fine, invalidated: true }, "Europe/Rome")).toMatch(/Non vale più: la sede ha riaperto la visita$/);
+    expect(testoEvento(fine, "Europe/Rome")).not.toMatch(/Non vale/);
   });
 });
 

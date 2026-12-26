@@ -12,8 +12,8 @@ API-013, API-016; DEC-96; DoR M06 §7.4).
   paziente solo con PER-021 (DEC-147); nessuna nota interna, nessun margine di viaggio (API-013, API-016).
 - Stati distinti (API-013): `confirmation_state` (confermata), `feasibility_state` (fattibilita CORRENTE con i suoi
   motivi e il numero di conflitti aperti, W-VIS-001/002: cambia senza toccare la conferma); `execution_state` (cio che e
-  successo sul posto, `esecuzione.py`; `non_applicabile` se annullata); `assignment_execution_state` e `delivery_state` =
-  `non_applicabile` fino all'ondata 4 di M08.
+  successo sul posto, `esecuzione.py`; `non_applicabile` se annullata); `assignment_execution_state` (la squadra di adesso puo
+  cominciare?, `passaggi.py`); `delivery_state` (i telefoni hanno confermato cio che vale adesso? non dice che qualcuno l'ha letto).
 
 Solo UUID, codici e i campi di indirizzo richiesti: mai nel log, nell'audit o nello storico.
 """
@@ -32,7 +32,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, esecuzione, identita, permessi, sedi
+from hcm_backend import account, audit, contesto, esecuzione, identita, passaggi, permessi, sedi
 from hcm_backend.realtime import Sessione
 
 CH_CALENDARIO = "operativo.calendario.consultare"  # PER-028
@@ -45,9 +45,12 @@ TIPO = "visit"
 M_NON_TROVATA = "visita_non_disponibile"
 M_FINESTRA = "finestra_non_valida"
 GIORNI_MASSIMI = 31
+# le visite che il telefono tiene con se: di quelle piu avanti la consegna non si aspetta ancora
+CONSEGNA_DA, CONSEGNA_A = timedelta(days=1), timedelta(days=7)
 LIMITE_PAGINA = 100
 NON_APPLICABILE: Literal["non_applicabile"] = "non_applicabile"
-Stato = Literal["non_applicabile"]
+# `aggiornamento_non_consegnato`: qualcuno ha ancora davanti una versione vecchia, o una visita che non e piu sua
+StatoConsegna = Literal["non_applicabile", "consegnata", "non_consegnata", "aggiornamento_non_consegnato"]
 Fattibilita = Literal["fattibile", "non_fattibile", "da_verificare"]
 
 
@@ -89,8 +92,8 @@ class VisRiga(BaseModel):
     address_changed: bool
     execution_state: esecuzione.StatoEsecuzione
     execution: esecuzione.VisEsecuzione | None
-    assignment_execution_state: Stato
-    delivery_state: Stato
+    assignment_execution_state: passaggi.StatoAssegnazione
+    delivery_state: StatoConsegna
     agreed_start: datetime
     # quando comincia secondo il giro: dopo `agreed_start` solo per il ritardo di un'urgenza, approvato col paziente (DEC-129)
     expected_start: datetime
@@ -179,11 +182,36 @@ class VisRecupero(BaseModel):
     visit_id: uuid.UUID | None
 
 
+class VisConsegna(BaseModel):
+    """Un operatore assegnato: il suo telefono ha confermato la visita com'e adesso? `opened`: ne ha aperto il dettaglio."""
+
+    operator_id: uuid.UUID
+    operator_name: str
+    state: Literal["consegnata", "non_consegnata", "aggiornamento_non_consegnato"]
+    received_at: datetime | None
+    opened: bool
+
+
+class VisModificaOrari(BaseModel):
+    """Una rettifica o una riapertura dell'ufficio, con gli orari di prima e di dopo. La fine manca dopo una riapertura."""
+
+    kind: Literal["rettifica", "riapertura"]
+    changed_at: datetime
+    changed_by_name: str
+    reason_code: str
+    note: str | None
+    before: esecuzione.VisOrari
+    after: esecuzione.VisOrari
+
+
 class VisDettaglio(VisRiga):
-    """`changeable`: si puo ancora annullare o modificare, perche non e cominciata (DEC-154). `recoverable`: non eseguita oggi e
+    """`changeable`: si puo ancora modificare, perche non e cominciata (DEC-154). `previous_registration`: la squadra di prima ha registrato
+    qualcosa e la nuova e ferma; `valida`: la visita l'ha gia cominciata lei. `cancellable`: anche annullare; passata l'ora solo
+    se la squadra nuova e ferma (DEC-159). `recoverable`: non eseguita oggi e
     senza un recupero vivo. `recovers_visit_id`: la visita non eseguita che questa recupera."""
 
     changeable: bool
+    cancellable: bool
     recoverable: bool
     recovery: VisRecupero | None
     recovers_visit_id: uuid.UUID | None
@@ -197,6 +225,10 @@ class VisDettaglio(VisRiga):
     revisions: list[VisRevisione]
     address: VisIndirizzo | None
     execution_events: list[esecuzione.VisEventoEsecuzione]
+    execution_changes: list[VisModificaOrari]
+    deliveries: list[VisConsegna]
+    handovers: list[passaggi.VisPassaggio]
+    previous_registration: passaggi.Registrata | None
 
 
 class VisMiaDettaglio(BaseModel):
@@ -228,8 +260,8 @@ class VisMiaDettaglio(BaseModel):
     agreement_revision: int
     revision: str
     modified: bool
-    assignment_execution_state: Stato
-    delivery_state: Stato
+    assignment_execution_state: passaggi.StatoAssegnazione
+    delivery_state: StatoConsegna
     address: VisIndirizzo
     team: list[VisAssegnazione]
     operators: list[VisOperatore]
@@ -272,7 +304,7 @@ _BASE = (
     "(SELECT jsonb_build_object('expected_start', e.expected_start, 'expected_end', e.expected_end, 'state', e.state, "
     "'return_to_site_possible', e.intermediate_return) FROM visit_eta e WHERE e.tenant_id = v.tenant_id AND e.visit_id = v.id "
     "AND e.schedule_revision_id = v.current_schedule_revision_id), "
-    f"{esecuzione.ESECUZIONE_SQL} "
+    f"{esecuzione.ESECUZIONE_SQL}, {passaggi.STATO_SQL} "
     "FROM visit v "
     "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
@@ -339,7 +371,8 @@ _ANNULLAMENTO = text(
     "WHERE tenant_id = :t AND visit_id = :i"
 )
 _EVENTI = text(
-    "SELECT x.id, x.event_type, x.occurred_at, x.operator_id, w.last_name || ' ' || w.first_name, x.reason_code, x.note, x.received_at "
+    "SELECT x.id, x.event_type, x.occurred_at, x.operator_id, w.last_name || ' ' || w.first_name, x.reason_code, x.note, x.received_at, "
+    "EXISTS (SELECT 1 FROM visit_reopen_event u WHERE u.tenant_id = x.tenant_id AND u.invalidated_end_event_id = x.id) "
     "FROM visit_execution_event x JOIN operator w ON w.tenant_id = x.tenant_id AND w.id = x.operator_id "
     "WHERE x.tenant_id = :t AND x.visit_id = :i ORDER BY x.occurred_at, x.created_at"
 )
@@ -369,13 +402,31 @@ _IMPRONTE = text(
     "|| COALESCE((SELECT CASE WHEN x.body IS NOT NULL THEN jsonb_build_array(x.body) END FROM visit_note_revision x "
     "WHERE x.tenant_id = v.tenant_id AND x.visit_id = v.id AND x.note_kind = 'istruzioni' ORDER BY x.revision_no DESC LIMIT 1), '[]'::jsonb)"
     ")::text, 'UTF8')), 'hex'), "
-    "k.content_hash FROM visit v "
+    "k.content_hash, k.received_hash FROM visit v "
     "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
     "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id AND g.id = v.current_agreement_id "
     "JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
     "LEFT JOIN visit_known_content k ON k.tenant_id = v.tenant_id AND k.visit_id = v.id AND k.operator_id = :op "
     "WHERE v.tenant_id = :t AND v.id = ANY(:ids)"
+)
+_MODIFICHE_ORARI = text(
+    "SELECT m.tipo, m.quando, c.display_name, m.reason_code, m.note, p.arrived_at, p.started_at, p.ended_at, m.arrivo, m.inizio, m.fine "
+    "FROM (SELECT 'rettifica' AS tipo, tenant_id, visit_id, observed_revision, corrected_at AS quando, actor_account_id, reason_code, note, "
+    "arrived_at AS arrivo, started_at AS inizio, ended_at AS fine FROM visit_execution_correction "
+    "UNION ALL SELECT 'riapertura', tenant_id, visit_id, observed_revision, reopened_at, actor_account_id, reason_code, note, NULL, NULL, NULL "
+    "FROM visit_reopen_event) m "
+    "JOIN visit_execution p ON p.tenant_id = m.tenant_id AND p.visit_id = m.visit_id AND p.execution_revision = m.observed_revision "
+    "JOIN account c ON c.tenant_id = m.tenant_id AND c.id = m.actor_account_id "
+    "WHERE m.tenant_id = :t AND m.visit_id = :i ORDER BY m.observed_revision DESC"
+)
+_NOTI = text(
+    "SELECT visit_id, operator_id, received_hash, received_at, content_hash, opened_at, sent_hash, sent_at FROM visit_known_content "
+    "WHERE tenant_id = :t AND visit_id = ANY(:ids)"
+)
+_DA_AVVISARE = text(
+    "SELECT DISTINCT visit_id FROM assignment_handover WHERE tenant_id = :t AND visit_id = ANY(:ids) AND state = 'aperto' "
+    "AND informed_at IS NULL"
 )
 _ISTRUZIONI = text(
     "SELECT body FROM visit_note_revision WHERE tenant_id = :t AND visit_id = :i AND note_kind = 'istruzioni' "
@@ -419,7 +470,7 @@ async def _eventi(
     return [
         esecuzione.VisEventoEsecuzione(
             id=x[0], event_type=x[1], occurred_at=x[2], operator_id=x[3], operator_name=x[4],
-            reason_code=x[5], note=x[6], received_at=x[7],
+            reason_code=x[5], note=x[6], received_at=x[7], invalidated=x[8],
         )
         for x in await conn.execute(_EVENTI, {"t": t, "i": visita})
     ]  # fmt: skip
@@ -430,6 +481,86 @@ def _ritardo(r: Any) -> VisRitardo | None:
     if r[19] is None or r[4] != "confermata" or (r[20] and r[20]["state"] in esecuzione.CHIUSE):
         return None
     return VisRitardo.model_validate(r[19])
+
+
+def _stato_assegnazione(r: Any) -> passaggi.StatoAssegnazione:
+    if _stato_esecuzione(r) in ("non_applicabile", *esecuzione.CHIUSE):
+        return "non_applicabile"
+    # cominciata: chi l'aveva prima e gia stato avvisato
+    stato: passaggi.StatoAssegnazione = (r[21] if r[20] is None else None) or "eseguibile"
+    return stato
+
+
+async def _modifiche_orari(conn: AsyncConnection, t: uuid.UUID, visita: uuid.UUID) -> list[VisModificaOrari]:
+    esito = []
+    for r in await conn.execute(_MODIFICHE_ORARI, {"t": t, "i": visita}):
+        prima = esecuzione.VisOrari(arrived_at=r[5], started_at=r[6], ended_at=r[7])
+        dopo = esecuzione.VisOrari(arrived_at=r[8] or r[5], started_at=r[9] or r[6], ended_at=r[10])
+        esito.append(
+            VisModificaOrari(
+                kind=r[0], changed_at=r[1], changed_by_name=r[2], reason_code=r[3], note=r[4], before=prima, after=dopo
+            )
+        )  # fmt: skip
+    return esito
+
+
+def _consegna(
+    x: Any, attuale: str
+) -> Literal["consegnata", "non_consegnata", "aggiornamento_non_consegnato"]:
+    """`x`: riga di `_NOTI`. «Consegnata» solo se l'ultima cosa mandata e quella di adesso e il telefono l'ha confermata dopo."""
+    if x is None or x[2] is None or x[2] == passaggi.ASSENTE:
+        return "non_consegnata"
+    if x[2] != attuale:
+        return "aggiornamento_non_consegnato"
+    if x[6] == passaggi.ASSENTE:
+        return "non_consegnata"
+    return "consegnata" if x[6] == attuale and x[3] >= x[7] else "aggiornamento_non_consegnato"
+
+
+async def con_consegne(
+    conn: AsyncConnection, t: uuid.UUID, righe: list[VisRiga], adesso: datetime
+) -> dict[uuid.UUID, list[VisConsegna]]:
+    """Scrive `delivery_state` in `righe` (nate `non_applicabile`) e restituisce la consegna di ogni operatore assegnato. Conta solo
+    cio che un telefono ha ancora davanti: visite non concluse, da ieri ai prossimi 7 giorni, e quelle spostate piu avanti che un
+    telefono mostra ancora col giorno di prima."""
+    aperte = [
+        r for r in righe
+        if adesso - CONSEGNA_DA <= r.agreed_start and r.execution_state not in esecuzione.CHIUSE
+    ]  # fmt: skip
+    if not aperte:
+        return {}
+    ids = {"t": t, "ids": [r.id for r in aperte]}
+    noti = {(x[0], x[1]): x for x in await conn.execute(_NOTI, ids)}
+    da_avvisare = set((await conn.execute(_DA_AVVISARE, ids)).scalars())
+    sul_telefono = da_avvisare | {v for (v, _), x in noti.items() if x[2] not in (None, passaggi.ASSENTE)}
+    vicine = [r for r in aperte if r.agreed_start <= adesso + CONSEGNA_A or r.id in sul_telefono]
+    ids["ids"] = [r.id for r in vicine]
+    impronte = {x[0]: x[2] for x in await conn.execute(_IMPRONTE, {**ids, "op": None})}
+    esito: dict[uuid.UUID, list[VisConsegna]] = {}
+    for r in vicine:
+        consegne: list[VisConsegna] = []
+        for o in r.operators if r.confirmation_state == "confermata" else []:
+            x = noti.get((r.id, o.id))
+            attuale = impronte[r.id]
+            stato = _consegna(x, attuale)
+            if r.agreed_start > adesso + CONSEGNA_A and stato == "non_consegnata":
+                continue  # troppo avanti: arrivera con i suoi giorni
+            consegne.append(
+                VisConsegna(
+                    operator_id=o.id,
+                    operator_name=o.name,
+                    state=stato,
+                    received_at=x[3] if x is not None and stato != "non_consegnata" else None,
+                    opened=x is not None and x[5] is not None and x[4] == attuale,
+                )
+            )
+        stati = {c.state for c in consegne}
+        if r.id in da_avvisare or "aggiornamento_non_consegnato" in stati:
+            r.delivery_state = "aggiornamento_non_consegnato"
+        elif consegne:
+            r.delivery_state = "non_consegnata" if "non_consegnata" in stati else "consegnata"
+        esito[r.id] = consegne
+    return esito
 
 
 def _riga(r: Any) -> VisRiga:
@@ -450,7 +581,7 @@ def _riga(r: Any) -> VisRiga:
         address_changed=bool(r[12]) and r[4] == "confermata",  # annullata: nulla da aggiornare
         execution_state=_stato_esecuzione(r),
         execution=r[20],
-        assignment_execution_state=NON_APPLICABILE,
+        assignment_execution_state=_stato_assegnazione(r),
         delivery_state=NON_APPLICABILE,
         agreed_start=r[6],
         expected_start=r[18],
@@ -520,8 +651,10 @@ class ServizioVisite:
                 )
             ).all()
             pagina = righe[:limite]
+            voci = [_riga(r) for r in pagina]
+            await con_consegne(conn, t, voci, adesso)
             return VisElenco(
-                items=[_riga(r) for r in pagina],
+                items=voci,
                 next_cursor=pagina[-1][0] if len(righe) > limite else None,
                 as_of=adesso,
             )
@@ -547,6 +680,7 @@ class ServizioVisite:
             if vede and await self._accesso(conn, t, s, r[3]):
                 indirizzo = _indirizzo((await conn.execute(_INDIRIZZO, {"t": t, "i": d[7]})).one())
             riga = _riga(r)
+            consegne = (await con_consegne(conn, t, [riga], adesso)).get(visita, [])
             rec = (await conn.execute(_RECUPERO, {"t": t, "i": visita})).one_or_none()
             recuperata, giorno, oggi = (
                 await conn.execute(_RECUPERA, {"t": t, "o": r[1], "ora": adesso})
@@ -557,6 +691,7 @@ class ServizioVisite:
             return VisDettaglio(
                 **riga.model_dump(),
                 changeable=r[4] == "confermata" and r[20] is None and inizio > adesso,
+                cancellable=r[4] == "confermata" and r[20] is None and (inizio > adesso or r[21] is not None),
                 recoverable=riga.execution_state == "non_eseguita" and giorno == oggi and rec is None,
                 recovery=None
                 if rec is None
@@ -601,6 +736,12 @@ class ServizioVisite:
                 ],
                 address=indirizzo,
                 execution_events=await _eventi(conn, t, visita),
+                execution_changes=await _modifiche_orari(conn, t, visita),
+                deliveries=consegne,
+                handovers=await passaggi.di_visita(conn, t, visita),
+                previous_registration=None
+                if r[20] is not None
+                else await passaggi.registrata(conn, t, visita),
             )
 
     async def mia(self, sessione: Sessione, visita: uuid.UUID) -> VisMiaDettaglio:
@@ -642,6 +783,8 @@ class ServizioVisite:
         dotazioni = (await conn.execute(_DOTAZIONI, {"t": t, "o": r[1]})).scalars().all()
         stato = _stato_esecuzione(r)
         visto = (await conn.execute(_IMPRONTE, {"t": t, "op": op, "ids": [visita]})).one()
+        assegnazione = _stato_assegnazione(r)
+        ferma = assegnazione in ("in_attesa_comunicazione", "non_fattibile")
         registra = r[4] == "confermata" and permessi.consentito(attore, esecuzione.CH_ESECUZIONE, sede_v)
         return VisMiaDettaglio(
             id=r[0],
@@ -660,14 +803,20 @@ class ServizioVisite:
             execution_state=stato,
             execution=r[20],
             execution_events=await _eventi(conn, t, visita),
-            actions=esecuzione.azioni_ammesse(stato, ora, ass[0][4], ass[0][5]) if registra else [],
+            actions=esecuzione.azioni_ammesse(stato, ora, ass[0][4], ass[0][5])
+            if registra and not ferma
+            else [],
             actions_from=ass[0][4],
             actions_until=ass[0][5] + esecuzione.SCADENZA_APERTURA if registra else None,
             agreement_revision=visto[1],
             revision=visto[2],
             modified=visto[3] is not None and visto[3] != visto[2],
-            assignment_execution_state=NON_APPLICABILE,
-            delivery_state=NON_APPLICABILE,
+            assignment_execution_state=assegnazione,
+            delivery_state="consegnata"
+            if visto[4] == visto[2]
+            else "non_consegnata"
+            if visto[4] is None
+            else "aggiornamento_non_consegnato",
             address=indirizzo,
             team=[
                 VisAssegnazione(occurrence_role_slot_id=x[0], operator_id=x[1], member_role=x[2]) for x in ass

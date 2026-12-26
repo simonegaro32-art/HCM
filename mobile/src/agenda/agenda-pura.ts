@@ -23,7 +23,13 @@ export interface Esecuzione {
   ended_at: string | null;
   closed_at: string | null;
   reason_code: Motivo | null;
+  /** Cambiano quando la sede corregge gli orari o riapre la visita (DEC-157, DEC-158). Assenti nelle copie di versioni vecchie. */
+  revision?: number;
+  corrected?: boolean;
+  reopened_at?: string | null;
 }
+/** `in_attesa_comunicazione`: la sede deve prima sentire chi aveva la visita: non sa che è di altri, oppure ha registrato qualcosa. `non_fattibile`: avvisato, ma così non si può fare. */
+export type StatoAssegnazione = "non_applicabile" | "eseguibile" | "in_attesa_comunicazione" | "non_fattibile";
 interface Ritardo { expected_start: string; expected_end: string; state: "assorbito" | "orario_mancato" | "rischio_turno"; /** C'è il tempo di rientrare in sede prima di questa visita. Assente nelle copie salvate da versioni vecchie. */ return_to_site_possible?: boolean }
 interface Persona { id: string; name: string }
 interface Base {
@@ -43,6 +49,8 @@ interface Base {
   vehicle: { id: string; code: string } | null;
   execution_state: StatoEsecuzione;
   execution: Esecuzione | null;
+  /** Assente nelle copie salvate da versioni vecchie. */
+  assignment_execution_state?: StatoAssegnazione;
   /** Impronta di ciò che l'operatore legge (orario, luogo, squadra, materiale): se cambia, la visita è «Modificata». */
   revision: string;
   modified: boolean;
@@ -54,7 +62,7 @@ export interface Indirizzo {
   street: string; civic: string; city: string; postal_code: string | null; floor: string | null; lift: boolean | null; parking: string | null;
   intercom: string | null; access_notes: string | null; contact_name: string | null; contact_phone: string | null;
 }
-export interface Evento { id: string; event_type: Azione; occurred_at: string; operator_name: string; reason_code: Motivo | null; note: string | null; /** Quando è arrivato alla sede; `null` se la registrazione è ancora sul telefono. */ received_at: string | null }
+export interface Evento { id: string; event_type: Azione; occurred_at: string; operator_name: string; reason_code: Motivo | null; note: string | null; /** Quando è arrivato alla sede; `null` se la registrazione è ancora sul telefono. */ received_at: string | null; /** Una fine tolta dalla sede riaprendo la visita. */ invalidated?: boolean }
 export interface Visita extends Base {
   confirmation_state: "confermata" | "annullata";
   execution_events: Evento[];
@@ -71,6 +79,7 @@ export interface Visita extends Base {
 // --- Forma delle risposte: un campo inatteso non deve diventare uno stato mostrato come vero ---------------------------
 
 const STATI = new Set<string>(["non_applicabile", "da_eseguire", "arrivata", "in_corso", "completata", "interrotta", "non_eseguita"]);
+const ASSEGNAZIONI = new Set<unknown>([undefined, "non_applicabile", "eseguibile", "in_attesa_comunicazione", "non_fattibile"]);
 const AZIONI = new Set<string>(["arrivo", "inizio", "fine", "interruzione", "non_eseguita"]);
 type Oggetto = Record<string, unknown>;
 const oggetto = (v: unknown): v is Oggetto => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -87,10 +96,11 @@ function baseValida(v: unknown): v is Oggetto {
     testi(v, "id", "site_id", "site_name", "timezone", "service_name") && /^\d{4}-\d{2}-\d{2}$/.test(String(v["service_date"])) &&
     istante(v["agreed_start"]) && istante(v["expected_start"]) && testoONullo(v["patient_name"]) &&
     typeof v["duration_s"] === "number" && typeof v["revision"] === "string" && typeof v["modified"] === "boolean" && typeof v["version"] === "number" && (v["priority"] === "ordinaria" || v["priority"] === "urgente") &&
-    STATI.has(String(v["execution_state"])) && Array.isArray(v["operators"]) && v["operators"].every((o) => oggetto(o) && testi(o, "id", "name")) &&
+    STATI.has(String(v["execution_state"])) && ASSEGNAZIONI.has(v["assignment_execution_state"]) && Array.isArray(v["operators"]) && v["operators"].every((o) => oggetto(o) && testi(o, "id", "name")) &&
     (v["vehicle"] === null || (oggetto(v["vehicle"]) && testi(v["vehicle"], "code"))) &&
     (d === null || (oggetto(d) && istante(d["expected_start"]) && istante(d["expected_end"]) && ["undefined", "boolean"].includes(typeof d["return_to_site_possible"]))) &&
-    (e === null || (oggetto(e) && ["arrived_at", "started_at", "ended_at", "closed_at"].every((k) => istanteONullo(e[k])) && testoONullo(e["reason_code"])))
+    (e === null || (oggetto(e) && ["arrived_at", "started_at", "ended_at", "closed_at"].every((k) => istanteONullo(e[k])) && testoONullo(e["reason_code"]) &&
+      ["undefined", "number"].includes(typeof e["revision"]) && ["undefined", "boolean"].includes(typeof e["corrected"]) && (e["reopened_at"] === undefined || istanteONullo(e["reopened_at"]))))
   );
 }
 export function validaAgenda(corpo: unknown): Agenda | null {
@@ -106,7 +116,7 @@ export function validaVisita(v: unknown): Visita | null {
     Array.isArray(v["equipment"]) && v["equipment"].every((x) => typeof x === "string") &&
     (v["instructions"] === undefined || testoONullo(v["instructions"])) &&
     Array.isArray(v["execution_events"]) &&
-    v["execution_events"].every((x) => oggetto(x) && testi(x, "id", "operator_name") && AZIONI.has(String(x["event_type"])) && istante(x["occurred_at"]) && testoONullo(x["reason_code"]) && testoONullo(x["note"]) && istanteONullo(x["received_at"])) &&
+    v["execution_events"].every((x) => oggetto(x) && testi(x, "id", "operator_name") && AZIONI.has(String(x["event_type"])) && istante(x["occurred_at"]) && testoONullo(x["reason_code"]) && testoONullo(x["note"]) && istanteONullo(x["received_at"]) && ["undefined", "boolean"].includes(typeof x["invalidated"])) &&
     oggetto(a) && testi(a, "street", "civic", "city") &&
     ["postal_code", "floor", "parking", "intercom", "access_notes", "contact_name", "contact_phone"].every((k) => testoONullo(a[k])) && (a["lift"] === null || typeof a["lift"] === "boolean");
   return ok ? (v as unknown as Visita) : null;
@@ -125,8 +135,12 @@ async function leggi<T>(fetch: Fetch, url: string, valida: (corpo: unknown) => T
   const dati = valida(x.corpo);
   return dati === null ? { tipo: "errore", stato: r.status } : { tipo: "ok", dati };
 }
-export const leggiAgenda = (fetch: Fetch, base: string, da: string, a: string) =>
-  leggi(fetch, `${base}/api/v1/me/agenda?from=${encodeURIComponent(da)}&to=${encodeURIComponent(a)}`, validaAgenda);
+/**
+ * `copia`: questa risposta si salva sul telefono; `noto` è l'`as_of`, uguale a come è arrivato, dell'ultima salvata per intero: così la
+ * sede sa che cosa è arrivato (DEC-160). Le schermate che leggono soltanto non lo mandano.
+ */
+export const leggiAgenda = (fetch: Fetch, base: string, da: string, a: string, copia?: { noto: string | null }) =>
+  leggi(fetch, `${base}/api/v1/me/agenda?from=${encodeURIComponent(da)}&to=${encodeURIComponent(a)}${copia ? `&keep=true${copia.noto === null ? "" : `&known_as_of=${encodeURIComponent(copia.noto)}`}` : ""}`, validaAgenda);
 export const leggiVisita = (fetch: Fetch, base: string, id: string) => leggi(fetch, `${base}/api/v1/me/visits/${encodeURIComponent(id)}`, validaVisita);
 
 /** Dice alla sede che l'operatore ha aperto la visita modificata. Se non arriva si ripete alla prossima lettura; se intanto la visita
@@ -149,10 +163,24 @@ const TRANSIZIONI: Partial<Record<StatoEsecuzione, Partial<Record<Azione, StatoE
 export const statoDopo = (s: StatoEsecuzione, a: Azione): StatoEsecuzione | undefined => TRANSIZIONI[s]?.[a];
 
 /** Che cosa si può registrare a quest'ora (ora del server stimata). */
-export function azioniAmmesse(v: Pick<Visita, "confirmation_state" | "execution_state" | "actions_from" | "actions_until">, adesso: number): Azione[] {
+export function azioniAmmesse(v: Pick<Visita, "confirmation_state" | "execution_state" | "actions_from" | "actions_until" | "assignment_execution_state">, adesso: number): Azione[] {
   if (v.confirmation_state !== "confermata" || v.actions_until === null || adesso < Date.parse(v.actions_from)) return [];
   if (v.execution_state === "da_eseguire" && adesso > Date.parse(v.actions_until)) return [];
+  if (ferma(v) !== null) return [];
   return Object.keys(TRANSIZIONI[v.execution_state] ?? {}) as Azione[];
+}
+/** Perché la squadra non può ancora cominciare, e che cosa fare (CON-02, DEC-159); null se può. Una visita cominciata si finisce. */
+export function ferma(v: Pick<Base, "execution_state" | "assignment_execution_state">): string | null {
+  if (v.execution_state !== "da_eseguire") return null;
+  if (v.assignment_execution_state === "in_attesa_comunicazione") return "Non cominciare ancora: la sede deve prima sentire chi aveva questa visita. Chiama la sede.";
+  return v.assignment_execution_state === "non_fattibile" ? "Non cominciare: la visita così non si può fare. Chiama la sede." : null;
+}
+/** Che cosa ha cambiato la sede dopo la chiusura: gli orari o la visita riaperta. */
+export function cambiataDopo(v: Pick<Base, "execution" | "execution_state" | "timezone">): string | null {
+  const e = v.execution;
+  if (e?.reopened_at && aperta(v.execution_state)) return `La sede ha riaperto questa visita alle ${ora(e.reopened_at, v.timezone)}: quando finite, registrate di nuovo la fine.`;
+  if (e?.corrected !== true || !e.arrived_at || !e.started_at || !e.ended_at) return null;
+  return `Orari corretti dalla sede: arrivo ${ora(e.arrived_at, v.timezone)}, inizio ${ora(e.started_at, v.timezone)}, fine ${ora(e.ended_at, v.timezone)}.`;
 }
 
 /** Perché la sede non ha preso una registrazione, e che cosa fare. */
@@ -174,6 +202,8 @@ export function testoRespinta(codice: string): string {
       return "L'ora registrata non torna: controlla l'orologio del telefono.";
     case "titolo_non_valido":
       return "Il lavoro senza rete non era più valido.";
+    case "assegnazione_non_eseguibile":
+      return "La sede doveva ancora avvisare chi aveva la visita prima.";
     case "telefono_revocato":
       return "L'accesso di questo telefono era stato chiuso prima dell'invio.";
     default:
@@ -217,7 +247,7 @@ export const testoFatto = (a: Azione, invio: "inviata" | "in_corso" | "in_attesa
 export const EVENTO: Record<Azione, string> = { arrivo: "Arrivo", inizio: "Inizio", fine: "Fine", interruzione: "Interrotta", non_eseguita: "Non eseguita" };
 /** Con la rete arriva in pochi secondi: oltre due minuti la registrazione era rimasta sul telefono. */
 const arrivataDopo = (e: Evento) => e.received_at !== null && Date.parse(e.received_at) - Date.parse(e.occurred_at) > 120_000;
-export const testoEvento = (e: Evento, fuso: string) => `${EVENTO[e.event_type]} alle ${ora(e.occurred_at, fuso)}, registrato da ${e.operator_name}${arrivataDopo(e) ? ` senza rete, arrivato alla sede alle ${ora(e.received_at as string, fuso)}` : ""}${e.reason_code ? `. ${testoMotivo(e.reason_code)}` : ""}${e.note ? `. ${e.note}` : ""}`;
+export const testoEvento = (e: Evento, fuso: string) => `${EVENTO[e.event_type]} alle ${ora(e.occurred_at, fuso)}, registrato da ${e.operator_name}${arrivataDopo(e) ? ` senza rete, arrivato alla sede alle ${ora(e.received_at as string, fuso)}` : ""}${e.reason_code ? `. ${testoMotivo(e.reason_code)}` : ""}${e.note ? `. ${e.note}` : ""}${e.invalidated === true ? ". Non vale più: la sede ha riaperto la visita" : ""}`;
 
 /** La principale sta da sola in basso: arrivo, poi inizio, poi fine. Le altre sono secondarie. */
 export function dividiAzioni(azioni: readonly Azione[]): { principale: Azione | undefined; altre: Azione[] } {

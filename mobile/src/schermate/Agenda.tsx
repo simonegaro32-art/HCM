@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { aperta, chiusa, filtra, giorniVista, leggiAgenda, orario, periodo, previsto, prossima, sposta, testoStato, type Agenda as Dati, type Filtro, type Vista, type VoceAgenda } from "../agenda/agenda-pura";
+import { aperta, chiusa, ferma, filtra, giorniVista, leggiAgenda, orario, periodo, previsto, prossima, sposta, testoStato, type Agenda as Dati, type Filtro, type Vista, type VoceAgenda } from "../agenda/agenda-pura";
 import { GIORNI_BREVI, giornoLungo, meseLungo, oggiIn, ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { URL_API } from "../config";
@@ -186,7 +186,7 @@ function Scheda({ v, prossima: evidenza, apri }: { v: VoceVista; prossima: boole
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${evidenza ? `${nota}. ` : ""}${orario(v)}, ${chi}, ${v.service_name}. ${stato}. ${v.modified ? "Modificata dalla sede. " : ""}${v.inAttesa > 0 ? "In attesa di invio. " : ""}${v.daControllare.length > 0 ? "Registrazione non accettata. " : ""}${v.priority === "urgente" ? "Urgente. " : ""}${v.address}, ${v.city}`}
+      accessibilityLabel={`${evidenza ? `${nota}. ` : ""}${orario(v)}, ${chi}, ${v.service_name}. ${stato}. ${ferma(v) !== null ? "Non cominciare, chiama la sede. " : ""}${v.modified ? "Modificata dalla sede. " : ""}${v.inAttesa > 0 ? "In attesa di invio. " : ""}${v.daControllare.length > 0 ? "Registrazione non accettata. " : ""}${v.priority === "urgente" ? "Urgente. " : ""}${v.address}, ${v.city}`}
       onPress={() => apri(v.id)}
       style={({ pressed }) => [stili.scheda, evidenza && stili.evidenza, pressed && stili.premuta]}
     >

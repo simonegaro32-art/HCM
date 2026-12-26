@@ -22,9 +22,10 @@ export interface PropsConflitti {
   /** Numero di conflitti aperti letto dal server: aggiorna la voce di menu. */
   suAperti?: ((n: number) => void) | undefined;
   suApriRichiesta?: ((id: string) => void) | undefined;
+  suApriVisita?: ((id: string) => void) | undefined;
 }
 
-export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta }: PropsConflitti) {
+export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta, suApriVisita }: PropsConflitti) {
   const { tenantId, sede, sessioneScaduta, sedeNonValida } = useSede();
   const siteId = sede.id;
   const fuso = sede.timezone;
@@ -142,7 +143,7 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta 
     <section aria-labelledby={`${id}-t`}>
       <h2 id={`${id}-t`}>Conflitti operativi</h2>
       <p>Visite, richieste e turni della sede {sede.name} ({sede.code}) che hanno un problema da guardare. Una visita confermata resta confermata: qui vedi se adesso si può ancora fare.</p>
-      <Telefono client={client} tenantId={tenantId} siteId={siteId} fuso={fuso} fallimento={fallimento} giro={giro} />
+      <Telefono client={client} tenantId={tenantId} siteId={siteId} fuso={fuso} fallimento={fallimento} giro={giro} suApriVisita={suApriVisita} />
       {aperti !== undefined && <p>Conflitti aperti nella sede: <strong>{aperti}</strong></p>}
       <form role="search" aria-label="Filtri dei conflitti" onSubmit={(e) => e.preventDefault()}>
         <fieldset className="filtri" disabled={inInvio}>

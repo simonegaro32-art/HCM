@@ -117,6 +117,12 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     # M08 ondata 3: note e recupero in giornata
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/notes",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/recovery",
+    # M08 ondata 4: rettifica, riapertura, passaggio ad altri
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/actual-time-corrections",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/actual-time-corrections/preview",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/reopen",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/assignment-notices/{notice_id}",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/assignment-notices/{notice_id}/verify-communication",
 )
 
 
@@ -302,6 +308,11 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/visits/{{visit_id}}/notes", "GET"),  # M08 ondata 3
         (f"{base}/visits/{{visit_id}}/notes", "PATCH"),
         (f"{base}/visits/{{visit_id}}/recovery", "POST"),
+        (f"{base}/visits/{{visit_id}}/actual-time-corrections", "POST"),  # M08 ondata 4
+        (f"{base}/visits/{{visit_id}}/actual-time-corrections/preview", "POST"),
+        (f"{base}/visits/{{visit_id}}/reopen", "POST"),
+        (f"{base}/planning/assignment-notices/{{notice_id}}", "GET"),
+        (f"{base}/planning/assignment-notices/{{notice_id}}/verify-communication", "POST"),
     }
     assert difetti(app) == []
 

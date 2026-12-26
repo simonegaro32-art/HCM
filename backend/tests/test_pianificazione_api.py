@@ -217,7 +217,7 @@ def test_hub_006_con_risorse_visita_completa_con_tutte_le_scritture(amb: Amb, az
     dj = d.json()
     assert (dj["execution_state"], dj["assignment_execution_state"], dj["delivery_state"]) == (
         "da_eseguire",  # lo stato vero arriva dall'app (DEC-145)
-        "non_applicabile",
+        "eseguibile",  # nessuno da avvisare (DEC-159)
         "non_applicabile",
     )
     assert dj["confirmation_state"] == "confermata" and dj["feasibility_state"] == "fattibile"

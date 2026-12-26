@@ -12,11 +12,12 @@ import { MOTIVI_TELEFONO, testoErroreTelefono } from "./testi";
 
 type Giudizio = "valida" | "non_valida";
 
-export default function Telefono({ client, tenantId, siteId, fuso, fallimento, giro }: {
+export default function Telefono({ client, tenantId, siteId, fuso, fallimento, giro, suApriVisita }: {
   client: Client; tenantId: string; siteId: string; fuso: string;
   fallimento(e: Exclude<Esito<unknown>, { tipo: "ok" }>, azione: string, spiega?: typeof testoErroreTelefono): string;
   /** Cambia quando si preme «Aggiorna l'elenco». */
   giro: number;
+  suApriVisita?: ((id: string) => void) | undefined;
 }) {
   const uid = useId();
   const [dati, setDati] = useState<Registrazioni | null>(null);
@@ -52,7 +53,7 @@ export default function Telefono({ client, tenantId, siteId, fuso, fallimento, g
     if (!viva.current) return;
     setInvio(false);
     setScelta(null);
-    if (e.tipo === "ok") setFatto(`Fatto: registrazione segnata come ${esito === "valida" ? "valida" : "non valida"}. La visita non è cambiata.`);
+    if (e.tipo === "ok") setFatto(`Fatto: registrazione segnata come ${esito === "valida" ? "valida" : "non valida"}. La visita non è cambiata${esito === "valida" ? ": se serve, aprila e decidi che cosa fare" : ""}.`);
     else setErrore(fallimento(e, "Il controllo della registrazione", testoErroreTelefono));
     titolo.current?.focus();
     if (e.tipo === "ok" || (e.tipo === "problema" && (e.problema.stato === 409 || e.problema.stato === 404))) {
@@ -94,6 +95,7 @@ export default function Telefono({ client, tenantId, siteId, fuso, fallimento, g
                   <div className="azioni">
                     <button type="button" disabled={invio} aria-label={`È andata così: ${nome}`} onClick={() => { setFatto(undefined); setScelta({ id: r.id, esito: "valida" }); }}>È andata così</button>
                     <button type="button" disabled={invio} aria-label={`Non è andata così: ${nome}`} onClick={() => { setFatto(undefined); setScelta({ id: r.id, esito: "non_valida" }); }}>Non è andata così</button>
+                    {suApriVisita && <button type="button" disabled={invio} aria-label={`Apri la visita: ${nome}`} onClick={() => suApriVisita(r.visit_id)}>Apri la visita</button>}
                   </div>
                 )}
               </li>

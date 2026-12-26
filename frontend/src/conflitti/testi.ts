@@ -81,6 +81,7 @@ export const MOTIVI_TELEFONO: Record<Registrazione["code"], string> = {
   non_assegnata: "la visita non era più di quell'operatore.",
   ora_non_valida: "l'ora registrata non torna.",
   titolo_non_valido: "in quel momento il telefono non poteva lavorare senza rete.",
+  assegnazione_non_eseguibile: "la visita aspettava ancora che l'operatore di prima fosse avvisato.",
   telefono_revocato: "l'accesso di quel telefono era stato chiuso prima dell'invio.",
 };
 export function testoErroreTelefono(p: Problema, azione: string): string {

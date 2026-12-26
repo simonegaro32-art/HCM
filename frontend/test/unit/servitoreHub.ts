@@ -60,7 +60,7 @@ export function creaHub(opz: OpzioniHub = {}) {
   /** undefined: la rotta non e dell'hub. */
   async function risposta(r: Request): Promise<Response | undefined> {
     const u = new URL(r.url);
-    const m = /\/(?:sites\/[^/]+\/)?(dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
+    const m = /\/(?:sites\/[^/]+\/)?(dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
     if (!m) return undefined;
     const coda = `/${m[1]}${m[2] ?? ""}`;
     const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? (JSON.parse((await r.clone().text()) || "{}") as Record<string, unknown>) : undefined;
@@ -74,7 +74,7 @@ export function creaHub(opz: OpzioniHub = {}) {
       if (figlio) return json(200, { id: figlio, source: "ritardo", reference_at: TS, result_class: "INFEASIBLE_PROVEN", diagnostic_codes: [], affected: [], scenarios: [] } satisfies S["SceRicerca"]);
       return r.method === "GET" ? json(200, { items: (opz.ricerche ?? []).filter((x) => x.affected_visit_ids.includes(u.searchParams.get("visit_id") ?? "")) }) : undefined;
     }
-    if (m[1] === "dashboard") return json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 0, not_feasible: 0, to_check: 0, completed: 0, in_progress: 0, ready: 0, not_done: [], not_done_total: 0 }, to_schedule: { total: 0, urgent: 0, items: [] }, operators: [], vehicles: [], phone_records_to_check: 0, ...opz.quadro });
+    if (m[1] === "dashboard") return json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 0, not_feasible: 0, to_check: 0, completed: 0, in_progress: 0, ready: 0, not_done: [], not_done_total: 0 }, to_schedule: { total: 0, urgent: 0, items: [] }, operators: [], vehicles: [], phone_records_to_check: 0, to_inform: [], ...opz.quadro });
     if (m[1] === "dashboard-preference") {
       if (r.method === "GET") return json(200, disposizione);
       if (ifMatch !== `"${disposizione.version}"`) return problema(412, "versione_superata");
@@ -100,7 +100,7 @@ export function creaHub(opz: OpzioniHub = {}) {
       return json(200, {
         ...v, agreement_revision_no: 1, confirmed_at: TS, service_revision_id: id(), cancellation: null, revisions: [], execution_events: opz.esecuzione ?? [], verification: { channel: "telefono", outcome: "accettato", declared_at: TS, verified_by: IO },
         address: { street: "Via Prova", civic: "1", city: "Roma", postal_code: null, access_notes: null, contact_name: null, contact_phone: null, floor: null, intercom: null, lift: null, parking: null },
-        changeable: v.confirmation_state === "confermata" && !(opz.esecuzione ?? []).length, recoverable: false, recovery: null, recovers_visit_id: null, ...opz.dettaglio,
+        changeable: v.confirmation_state === "confermata" && !(opz.esecuzione ?? []).length, cancellable: v.confirmation_state === "confermata" && !(opz.esecuzione ?? []).length, recoverable: false, recovery: null, recovers_visit_id: null, execution_changes: [], deliveries: [], handovers: [], previous_registration: null, ...opz.dettaglio,
         assignments: v.operator_ids.map((o, i) => ({ occurrence_role_slot_id: POSTO, operator_id: o, member_role: i ? "passeggero" : "conducente" })),
         route_block: { vehicle_id: VEA, planned_departure: "2026-12-21T07:40:00Z", planned_return: "2026-12-21T08:50:00Z", return_travel_min: 15, return_buffer_min: 5, stops: [{ visit_id: v.id, travel_min: 15, buffer_min: 5, arrival: v.agreed_start, start: v.agreed_start, end: "2026-12-21T08:30:00Z" }], ...opz.giro },
       });

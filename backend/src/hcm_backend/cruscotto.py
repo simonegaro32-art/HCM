@@ -11,7 +11,7 @@ CA-HUB-014-01, CA-HUB-018-01; PER-028, PER-039, PER-021, PER-029, PER-031; HCM-0
 Il testo cercato non finisce in log, audit o errori.
 """
 
-# ruff: noqa: E501 (testo lungo; SQL composto solo da frammenti costanti)
+# ruff: noqa: E501, S608 (testo lungo; SQL composto solo da frammenti costanti)
 from __future__ import annotations
 
 import uuid
@@ -25,7 +25,17 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, esecuzione, identita, permessi, scadenze, sedi
+from hcm_backend import (
+    account,
+    audit,
+    contesto,
+    esecuzione,
+    identita,
+    permessi,
+    scadenze,
+    sedi,
+    visite,
+)
 from hcm_backend.conflitti_operativi import Causa
 from hcm_backend.pazienti import _like
 from hcm_backend.realtime import Sessione
@@ -66,6 +76,17 @@ class CruNonConclusa(BaseModel):
     execution_state: Literal["interrotta", "non_eseguita"]
     reason_code: esecuzione.MotivoEsecuzione
     closed_at: datetime
+
+
+class CruDaAvvisare(BaseModel):
+    """Un operatore che ha ancora davanti una visita non piu sua. `blocking`: finche non e avvisato nessuno la puo cominciare."""
+
+    notice_id: uuid.UUID
+    visit_id: uuid.UUID
+    agreed_start: datetime
+    operator_name: str
+    cause: Literal["riassegnata", "annullata"]
+    blocking: bool
 
 
 class CruVisite(BaseModel):
@@ -119,6 +140,8 @@ class CruQuadro(BaseModel):
     alerts: list[CruAvviso]
     # registrazioni arrivate dai telefoni che l'ufficio deve controllare (W-ARC-009)
     phone_records_to_check: int
+    # al piu 50, prima quelli che tengono ferma una visita
+    to_inform: list[CruDaAvvisare]
     visits: CruVisite
     # None: l'account non puo vedere le richieste, gli operatori o i mezzi di questa sede
     to_schedule: CruPendenti | None
@@ -224,6 +247,19 @@ _NON_CONCLUSE = text(
     "WHERE y.tenant_id = :t AND y.site_id = :s AND y.active AND y.state IN ('interrotta', 'non_eseguita') "
     "AND ((g.agreed_start >= :da AND g.agreed_start < :a) OR (y.closed_at >= :da AND y.closed_at < :a)) "
     "ORDER BY y.closed_at DESC, v.id LIMIT :lim"
+)
+# riassegnate: finche non si comincia; annullate: finche il telefono non lo sa. Solo cio che un telefono ha con se
+_DA_AVVISARE = text(
+    "SELECT h.id, h.visit_id, g.agreed_start, w.last_name || ' ' || w.first_name, h.cause, h.blocking AND v.lifecycle_state = 'confermata' "
+    "FROM assignment_handover h JOIN visit v ON v.tenant_id = h.tenant_id AND v.id = h.visit_id "
+    "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
+    "JOIN operator w ON w.tenant_id = h.tenant_id AND w.id = h.affected_operator_id "
+    "WHERE h.tenant_id = :t AND h.site_id = :s AND h.state = 'aperto' "
+    "AND (h.informed_at IS NULL OR (h.blocking AND v.lifecycle_state = 'confermata')) "
+    "AND (g.agreed_start BETWEEN :da AND :a OR EXISTS (SELECT 1 FROM visit_role_assignment p JOIN route_block b ON b.tenant_id = p.tenant_id "
+    "AND b.id = p.route_block_id WHERE p.tenant_id = h.tenant_id AND p.visit_schedule_revision_id = h.old_visit_revision_id "
+    "AND b.planned_departure BETWEEN :da AND :a)) "
+    f"AND {esecuzione.NON_CHIUSA_SQL} ORDER BY 6 DESC, g.agreed_start, h.id LIMIT :lim"
 )
 _PENDENTI_DA = (
     "FROM occurrence o JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
@@ -336,6 +372,13 @@ class ServizioCruscotto:
                 )
                 for r in righe_nc
             ]  # fmt: skip
+            periodo = {"da": ora - visite.CONSEGNA_DA, "a": ora + visite.CONSEGNA_A, "lim": RIGHE_MOSTRATE}
+            da_avvisare = [
+                CruDaAvvisare(
+                    notice_id=r[0], visit_id=r[1], agreed_start=r[2], operator_name=r[3], cause=r[4], blocking=r[5]
+                )
+                for r in await conn.execute(_DA_AVVISARE, {**p, **periodo})
+            ]  # fmt: skip
             pendenti = operatori = mezzi = None
             if permessi.consentito(attore, CH_RICHIESTE, s):
                 n = (await conn.execute(_PENDENTI_TOTALE, p)).one()
@@ -354,6 +397,7 @@ class ServizioCruscotto:
                 as_of=ora,
                 alerts_total=totale,
                 phone_records_to_check=dai_telefoni,
+                to_inform=da_avvisare,
                 alerts=[
                     CruAvviso(
                         id=r[0],

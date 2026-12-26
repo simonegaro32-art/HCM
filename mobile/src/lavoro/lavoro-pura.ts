@@ -107,6 +107,9 @@ export function proietta(s: Istantanea, letta: Letta<Visita>): Visita & Segni;
 export function proietta(s: Istantanea, letta: Letta<VoceAgenda>): VoceAgenda & Segni;
 export function proietta(s: Istantanea, letta: Letta<VoceAgenda | Visita>): (VoceAgenda | Visita) & Segni {
   let v: VoceAgenda | Visita = letta.dati;
+  // il blocco della sede vale appena arriva con l'agenda, anche se la scheda è ancora quella di prima (DEC-159)
+  const voce = s.agenda !== null && s.agenda.alle > letta.alle ? s.agenda.dati.items.find((x) => x.id === v.id) : undefined;
+  if (voce?.assignment_execution_state !== undefined) v = { ...v, assignment_execution_state: voce.assignment_execution_state };
   let inAttesa = 0;
   for (const { voce, attesa } of daAggiungere(s, v.id, letta.alle)) {
     if (attesa) inAttesa += 1;
@@ -115,6 +118,8 @@ export function proietta(s: Istantanea, letta: Letta<VoceAgenda | Visita>): (Voc
     const stato = azione === undefined ? undefined : statoDopo(v.execution_state, azione);
     if (azione === undefined || c === null || stato === undefined) continue; // già compresa nei dati letti
     const quando = c.occurred_at;
+    // registrata prima che la sede riaprisse la visita: non la chiude (stessa regola del server)
+    if (v.execution?.reopened_at && Date.parse(quando) < Date.parse(v.execution.reopened_at)) continue;
     const motivo = (c.payload["reason"] as Motivo | undefined) ?? null;
     const prima = v.execution ?? { arrived_at: null, started_at: null, ended_at: null, closed_at: null, reason_code: null };
     v = {
@@ -166,7 +171,8 @@ export function schedaVecchia(s: Istantanea, id: string): number | null {
   const letta = s.visite.get(id);
   const voce = s.agenda?.dati.items.find((v) => v.id === id);
   if (letta === undefined || voce === undefined || s.agenda!.alle <= letta.alle) return null;
-  return voce.revision !== letta.dati.revision || altriOrari(voce, letta.dati) ? letta.alle : null;
+  const cambiata = voce.revision !== letta.dati.revision || voce.execution?.revision !== letta.dati.execution?.revision;
+  return cambiata || altriOrari(voce, letta.dati) ? letta.alle : null;
 }
 
 /** Un'altra visita aperta che impedisce di arrivare a questa. Non conta quella chiusa dal telefono con una registrazione respinta:
@@ -225,6 +231,10 @@ export class Lavoro {
   private serie: Promise<unknown> = Promise.resolve();
   private lettaAlle: Istanti | null = null; // l'ultima lettura riuscita
   private ultimoIstante = 0; // l'ora del telefono più avanti vista finora
+  /** `as_of` dell'ultima agenda salvata per intero, con le schede cambiate: si dice alla sede alla lettura dopo (DEC-160). */
+  private noto: string | null = null;
+  /** Schede lette che l'archivio non ha preso: si rileggono al giro dopo. */
+  private readonly nonSalvate = new Set<string>();
   private sediChieste = ""; // sedi per cui si è già chiesto un titolo nuovo
   private caricamento: Promise<void> | null = null;
 
@@ -343,11 +353,13 @@ export class Lavoro {
     await this.o.copie.salva(this.o.ambito, { tipo, chiave, dati: JSON.stringify(dati), letta });
     if (!this.o.attiva()) await this.o.copie.rimuovi(this.o.ambito, tipo, chiave);
   }
-  private async provaSalva(tipo: TipoCopia, chiave: string, dati: unknown, letta: number): Promise<void> {
+  private async provaSalva(tipo: TipoCopia, chiave: string, dati: unknown, letta: number): Promise<boolean> {
     try {
       await this.salva(tipo, chiave, dati, letta);
+      return true;
     } catch (e) {
       this.errore("copia_scrittura", e);
+      return false;
     }
   }
   private async provaRimuovi(tipo: TipoCopia, chiave: string): Promise<void> {
@@ -582,7 +594,9 @@ export class Lavoro {
   private async leggiGiorni(): Promise<readonly VoceAgenda[] | null> {
     const finestra = this.finestra();
     const prima = this.telefono();
-    const e = await leggiAgenda(this.o.fetch, this.o.base, finestra.da, finestra.a);
+    // con registrazioni ancora da mandare non si conferma: la sede le deve ricevere prima di far cominciare altri
+    const vuota = this.s.inAttesa.length + this.s.daVerificare.length === 0;
+    const e = await leggiAgenda(this.o.fetch, this.o.base, finestra.da, finestra.a, { noto: vuota ? this.noto : null });
     if (!this.o.attiva()) return null;
     if (e.tipo === "rete") {
       this.o.suReteAssente();
@@ -596,10 +610,11 @@ export class Lavoro {
     }
     this.letto();
     const alle = Math.min(prima, this.telefono());
-    await this.provaSalva("agenda", "corrente", { finestra, agenda: e.dati }, alle);
+    const salvata = await this.provaSalva("agenda", "corrente", { finestra, agenda: e.dati }, alle);
+    let schede = true;
     this.imposta({ agenda: { dati: e.dati, alle, finestra }, problema: null });
     await this.togliVisite(finestra, new Set(e.dati.items.map((v) => v.id)), e.dati.truncated);
-    const daLeggere = e.dati.items.filter((v) => this.cambiata(v, alle)).map((v) => v.id);
+    const daLeggere = e.dati.items.filter((v) => this.nonSalvate.has(v.id) || this.cambiata(v, alle)).map((v) => v.id);
     for (let i = 0; i < daLeggere.length; i += LETTURE_INSIEME) {
       const esiti = await Promise.all(daLeggere.slice(i, i + LETTURE_INSIEME).map((id) => this.leggi(id)));
       if (!this.o.attiva()) return null;
@@ -612,8 +627,11 @@ export class Lavoro {
       if (esiti.includes("errore")) {
         this.errore("dettaglio", new Error("scheda non letta"));
         this.imposta({ problema: "errore" });
+        schede = false;
       }
+      if (esiti.includes("non_salvata")) schede = false;
     }
+    if (salvata && schede && !e.dati.truncated) this.noto = e.dati.as_of;
     return e.dati.items;
   }
 
@@ -632,6 +650,7 @@ export class Lavoro {
     const { visite: lette, inviate, respinte } = this.s;
     const visite = [...lette.keys()];
     this.lettaAlle = null;
+    this.noto = null;
     this.imposta({ agenda: null, visite: new Map(), inviate: [], respinte: [], problema: "negato" });
     for (const i of inviate) await this.provaRimuovi("inviata", i.voce.id);
     for (const r of respinte) await this.provaRimuovi("respinta", r.voce.id);
@@ -643,7 +662,7 @@ export class Lavoro {
     const d = this.s.visite.get(v.id);
     return (
       d === undefined || d.dati.revision !== v.revision || d.dati.version !== v.version || d.dati.execution_state !== v.execution_state ||
-      d.dati.modified !== v.modified || altriOrari(v, d.dati) || alle - d.alle > RILETTURA_DETTAGLIO_MS
+      d.dati.execution?.revision !== v.execution?.revision || d.dati.assignment_execution_state !== v.assignment_execution_state || d.dati.modified !== v.modified || altriOrari(v, d.dati) || alle - d.alle > RILETTURA_DETTAGLIO_MS
     );
   }
 
@@ -662,8 +681,8 @@ export class Lavoro {
     for (const v of [...via, ...ferme.filter((x) => x.service_date < f.da)]) await this.provaRimuovi("visita", v.id);
   }
 
-  /** Legge una visita. Fuori dai giorni della copia resta solo in memoria. */
-  async leggi(id: string): Promise<"ok" | "rete" | "errore" | "tolta"> {
+  /** Legge una visita. Fuori dai giorni della copia resta solo in memoria. `non_salvata`: letta, ma dopo un riavvio non c'è. */
+  async leggi(id: string): Promise<"ok" | "rete" | "errore" | "tolta" | "non_salvata"> {
     await this.avvia();
     const prima = this.telefono();
     const e = await leggiVisita(this.o.fetch, this.o.base, id);
@@ -683,7 +702,11 @@ export class Lavoro {
     visite.set(id, { dati: e.dati, alle });
     this.imposta({ visite });
     const f = this.finestra();
-    if (e.dati.service_date >= f.da && e.dati.service_date <= f.a) await this.provaSalva("visita", id, e.dati, alle);
+    if (e.dati.service_date >= f.da && e.dati.service_date <= f.a && !(await this.provaSalva("visita", id, e.dati, alle))) {
+      this.nonSalvate.add(id);
+      return "non_salvata";
+    }
+    this.nonSalvate.delete(id);
     return "ok";
   }
 

@@ -5,7 +5,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  aperta, azioniAmmesse, chiusa, dividiAzioni, linkNavigazione, linkTelefono, mancanza, MOTIVI, NOTA_MASSIMA, orario, previsto, rientroPossibile, testoEvento, testoFatto, testoMotivo, testoRespinta,
+  aperta, azioniAmmesse, cambiataDopo, chiusa, dividiAzioni, ferma, linkNavigazione, linkTelefono, mancanza, MOTIVI, NOTA_MASSIMA, orario, previsto, rientroPossibile, testoEvento, testoFatto, testoMotivo, testoRespinta,
   testoStato, TITOLO_AZIONE, type Azione, type Motivo,
 } from "../agenda/agenda-pura";
 import { giornoLungo, ora } from "../agenda/date-pura";
@@ -47,7 +47,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
 
   const carica = useCallback(async () => {
     const e = await lavoro.leggi(id);
-    setProblema(e === "ok" ? null : e);
+    setProblema(e === "ok" || e === "non_salvata" ? null : e);
     if (e === "tolta") setAzione(null);
   }, [lavoro, id]);
   useRilettura(davanti, carica);
@@ -171,7 +171,9 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
   const { principale, altre } = dividiAzioni(azioni);
   const nuovoOrario = previsto(v);
   const telefono = linkTelefono(v.address.contact_phone);
-  const presto = azioni.length === 0 && v.confirmation_state === "confermata" && v.actions_until !== null && v.execution_state === "da_eseguire" && adesso < Date.parse(v.actions_from);
+  const blocco = v.confirmation_state === "confermata" ? ferma(v) : null;
+  const dopo = cambiataDopo(v);
+  const presto = blocco === null && azioni.length === 0 && v.confirmation_state === "confermata" && v.actions_until !== null && v.execution_state === "da_eseguire" && adesso < Date.parse(v.actions_from);
   const apri = (url: string, nonRiuscito: string) => void Linking.openURL(url).catch(() => setAvviso(nonRiuscito));
 
   return (
@@ -194,7 +196,8 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
             {v.service_name}
           </Text>
           <Text style={chiusa(v.execution_state) && v.execution_state !== "completata" ? stili.avviso : stili.nome}>Stato: {testoStato(v.execution_state)}</Text>
-          <Segno v={{ ...v, modified: false, daControllare: [] }} />
+          <Segno v={{ inAttesa: v.inAttesa, modified: false, daControllare: [], execution_state: "non_applicabile" }} />
+          {dopo !== null && <Text style={stili.avviso}>{dopo}</Text>}
           {v.execution?.reason_code && <Text style={stili.testo}>Motivo: {testoMotivo(v.execution.reason_code)}</Text>}
           {v.confirmation_state === "annullata" && <Text style={stili.avviso}>La sede ha annullato questa visita: non andare.</Text>}
         </View>
@@ -249,10 +252,14 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
           <Pulsante key={a} titolo={TITOLO_AZIONE[a]} secondario onPress={() => apriAzione(a)} />
         ))}
       </ScrollView>
-      {(principale !== undefined || presto) && (
+      {(principale !== undefined || presto || blocco !== null) && (
         <View style={[stili.barra, { paddingBottom: spazio.m + bordi.bottom }]}>
           {principale !== undefined ? (
             <Pulsante titolo={TITOLO_AZIONE[principale]} onPress={() => apriAzione(principale)} />
+          ) : blocco !== null ? (
+            <Text style={stili.avviso} accessibilityLiveRegion="polite">
+              {blocco}
+            </Text>
           ) : (
             <Text style={stili.testo}>
               Potrai registrare dalle {ora(v.actions_from, v.timezone)}, quando parte il giro.

@@ -20,6 +20,9 @@ from typing import Any
 import psycopg
 
 TABELLE_IN_ORDINE = (
+    "assignment_handover",  # 0062: citano la visita e la sua esecuzione
+    "visit_reopen_event",
+    "visit_execution_correction",
     "visit_note_revision",  # 0061: cita la visita
     "sync_conflict",  # 0060: citano la visita
     "visit_known_content",

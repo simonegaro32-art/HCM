@@ -106,6 +106,9 @@ ATTESE = {
     "visit_execution_event",
     "sync_conflict",  # W-ARC-009, W-APP-009 (0060)
     "visit_known_content",
+    "visit_execution_correction",  # W-HUB-021 (0062)
+    "visit_reopen_event",  # W-HUB-022
+    "assignment_handover",  # W-OPS-008
     "visit_feasibility_current",  # W-VIS-001 (0049)
     "operational_conflict",
     "occurrence_review_outcome",

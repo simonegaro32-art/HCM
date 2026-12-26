@@ -72,7 +72,7 @@ export default function App({ client: dato }: { client?: Client }) {
   const [senzaConflitti, setSenzaConflitti] = useState<string | undefined>();
   const [apertiConflitti, setApertiConflitti] = useState<{ sede: string; n: number } | undefined>();
   /** Scheda da aprire arrivando da un'altra pagina (mai nell'indirizzo del browser). */
-  const [daAprire, setDaAprire] = useState<{ sede: string; t: Exclude<Meta["t"], "visita">; id: string } | undefined>();
+  const [daAprire, setDaAprire] = useState<{ sede: string; t: Meta["t"]; id: string } | undefined>();
   const [senzaChecklist, setSenzaChecklist] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.turni.importare` (403 sui turni): la voce si nasconde.
   const [senzaTurni, setSenzaTurni] = useState<string | undefined>();
@@ -378,7 +378,7 @@ export default function App({ client: dato }: { client?: Client }) {
           <button type="button" aria-current={vista === "permessi" ? "page" : undefined} onClick={() => { setPermessiDi(undefined); setVista("permessi"); }}>Permessi e deleghe</button>
         )}
         <button type="button" aria-current={vista === "mio" ? "page" : undefined} onClick={() => setVista("mio")}>Il mio account</button>
-        {vista !== "lavoro" && <button type="button" onClick={() => { setPaginaLavoro(undefined); setVista("lavoro"); }}>Torna al lavoro</button>}
+        {vista !== "lavoro" && <button type="button" onClick={() => { setPaginaLavoro(undefined); setDaAprire(undefined); setVista("lavoro"); }}>Torna al lavoro</button>}
         {sedi.length > 1 && fase === "lavoro" && vista === "lavoro" && (
           <button type="button" onClick={() => { setAvviso(undefined); setFase("scelta"); }}>Cambia sede</button>
         )}
@@ -456,6 +456,7 @@ export default function App({ client: dato }: { client?: Client }) {
                   suNegato={() => setSenzaConflitti(contesto.sede.id)}
                   suAperti={(n) => setApertiConflitti({ sede: contesto.sede.id, n })}
                   suApriRichiesta={(id) => { setDaAprire({ sede: contesto.sede.id, t: "richiesta", id }); setVista("richieste"); }}
+                  suApriVisita={(id) => { setPaginaLavoro(undefined); setDaAprire({ sede: contesto.sede.id, t: "visita", id }); setVista("lavoro"); }}
                 />
               </Suspense>
             </ProviderSede>
@@ -510,7 +511,7 @@ export default function App({ client: dato }: { client?: Client }) {
           />
         ) : contesto ? (
           <ProviderSede value={contesto}>
-            <Lavoro key={contesto.sede.id} client={client} paginaIniziale={paginaLavoro} vai={vaiDaLavoro} />
+            <Lavoro key={contesto.sede.id} client={client} paginaIniziale={paginaLavoro} visitaIniziale={scheda("visita")} vai={vaiDaLavoro} />
           </ProviderSede>
         ) : (
           <p>Nessuna sede selezionabile con questo accesso.</p>

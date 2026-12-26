@@ -35,7 +35,19 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, esecuzione, identita, percorso, permessi, previsioni_job, storico, visite
+from hcm_backend import (
+    account,
+    ambito,
+    conferma,
+    esecuzione,
+    identita,
+    passaggi,
+    percorso,
+    permessi,
+    previsioni_job,
+    storico,
+    visite,
+)
 from hcm_backend.realtime import Sessione
 from hcm_backend.turni import _BLOCCA
 
@@ -55,6 +67,7 @@ M_NON_AMMESSA = "azione_non_ammessa"
 M_NON_PARTITO = "giro_non_partito"
 M_SCADUTA = "registrazione_scaduta"
 M_ALTRA_APERTA = "altra_visita_aperta"
+M_NON_ESEGUIBILE = "assegnazione_non_eseguibile"
 M_MOTIVO = "motivo_non_valido"
 M_NOTA = "nota_obbligatoria"
 
@@ -81,6 +94,10 @@ class RegistrazioneScaduta(account.ConflittoRisorsa):
 
 class AltraVisitaAperta(account.ConflittoRisorsa):
     voce = (M_ALTRA_APERTA, "La squadra ha un'altra visita aperta: va chiusa prima")
+
+
+class AssegnazioneNonEseguibile(account.ConflittoRisorsa):
+    voce = (M_NON_ESEGUIBILE, "L'ufficio deve ancora avvisare chi aveva questa visita prima")
 
 
 # --- Modelli ---------------------------------------------------------------------------------------------------------
@@ -114,6 +131,7 @@ class AgeVisita(BaseModel):
     vehicle: visite.VisMezzo | None
     execution_state: esecuzione.StatoEsecuzione
     execution: esecuzione.VisEsecuzione | None
+    assignment_execution_state: passaggi.StatoAssegnazione
     revision: str
     modified: bool
     version: int
@@ -181,8 +199,10 @@ _LUOGHI = text(
 _CORRENTE = text(
     "SELECT v.site_id, v.version, v.lifecycle_state, v.current_schedule_revision_id, b.planned_departure, b.planned_return, "
     "COALESCE((SELECT y.state FROM visit_execution y WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active), 'da_eseguire'), "
-    "(SELECT GREATEST(y.arrived_at, y.started_at) FROM visit_execution y WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active), "
-    "(SELECT g.revision_no FROM visit_agreement_revision g WHERE g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id) "
+    "(SELECT GREATEST(y.arrived_at, y.started_at, y.reopened_at) FROM visit_execution y WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active), "
+    "(SELECT g.revision_no FROM visit_agreement_revision g WHERE g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id), "
+    "(SELECT y.reopened_at FROM visit_execution y WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active), "
+    f"{passaggi.STATO_SQL} "
     "FROM visit v JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
     "AND a.operator_id = :op JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
     "WHERE v.tenant_id = :t AND v.id = :v LIMIT 1"
@@ -212,6 +232,10 @@ _REGISTRA = text(
     "event_type, occurred_at, received_at, client_event_id, reason_code, note, device_id) "
     "VALUES (:id, :t, :s, :v, :rev, :by, :op, :tipo, :ora, :ricevuta, :cid, :motivo, :nota, :dispositivo)"
 )
+# in fila con una modifica in corso: se la visita sta passando ad altri si rilegge, altrimenti chi modifica sa che e gia consegnata
+_FERME = text(
+    "SELECT id FROM visit WHERE tenant_id = :t AND id = ANY(CAST(:visite AS uuid[])) ORDER BY id FOR SHARE"
+)
 _CONSEGNA = text(
     "INSERT INTO visit_known_content (tenant_id, site_id, visit_id, operator_id, content_hash, delivered_at) "
     "SELECT :t, :s, x.v, :op, x.h, :ora FROM unnest(CAST(:visite AS uuid[]), CAST(:impronte AS text[])) AS x(v, h) "
@@ -238,7 +262,21 @@ class ServizioAgenda:
         self._invii: set[asyncio.Task[None]] = set()
         self.registro, self.orologio = servizio.registro, servizio.orologio
 
-    async def agenda(self, sessione: Sessione, da: date, a: date) -> AgeAgenda:
+    async def agenda(
+        self, sessione: Sessione, da: date, a: date, conserva: bool = False, noto: datetime | None = None
+    ) -> AgeAgenda:
+        """`conserva`: il telefono salva questa risposta. `noto`: `as_of` dell'ultima che ha salvato (`passaggi.ricevuta`).
+        Blocca visite e passaggi, e chi modifica non segue un ordine solo: in caso di stallo si ripete."""
+        try:
+            return await ambito.ripeti_su_stallo(lambda: self._agenda(sessione, da, a, conserva, noto))
+        except ambito.ConflittoConcorrente as exc:
+            raise conferma.ConflittoConcorrente(
+                "conflitto_concorrente", None, set(), visite.CH_AGENDA
+            ) from exc
+
+    async def _agenda(
+        self, sessione: Sessione, da: date, a: date, conserva: bool, noto: datetime | None
+    ) -> AgeAgenda:
         async with self.visite.scrittura(sessione, A_AGENDA) as conn:
             attore, op = await self.visite.operatore_m(conn, sessione)
             adesso = self.orologio()
@@ -248,6 +286,14 @@ class ServizioAgenda:
             if not 0 <= (a - da).days < GIORNI_MASSIMI:
                 raise account.RichiestaNonValida(visite.M_FINESTRA, None, set(sedi), visite.CH_AGENDA, "to")
             voci: list[AgeVisita] = []
+            if conserva and op is not None:
+                if noto is not None and noto <= adesso:
+                    dispositivo = identita.id_sessione(sessione)
+                    await passaggi.ricevuta(
+                        conn, attore.tenant_id, op, attore.account_id, dispositivo, noto, adesso
+                    )
+                periodo = visite.confini(da, a, ZoneInfo("UTC"))
+                await passaggi.manda_passaggi(conn, attore.tenant_id, op, *periodo, adesso)
             for s in sedi:
                 nome, fuso = (await conn.execute(visite._SEDE, {"t": attore.tenant_id, "s": s})).one()
                 z = ZoneInfo(fuso)
@@ -259,6 +305,9 @@ class ServizioAgenda:
                     raise account.RichiestaNonValida(visite.M_FINESTRA, None, {s}, visite.CH_AGENDA, "from")
                 if op is not None:
                     voci += await self._di_sede(conn, attore, op, s, nome, z, (da, a), adesso)
+            if conserva and op is not None:
+                impronte = {v.id: v.revision for v in voci}
+                await passaggi.mandate(conn, attore.tenant_id, op, impronte, adesso)
             voci.sort(key=lambda v: (v.agreed_start, v.id.int))
             return AgeAgenda(items=voci[:VOCI_MASSIME], truncated=len(voci) > VOCI_MASSIME, as_of=adesso)
 
@@ -279,13 +328,21 @@ class ServizioAgenda:
             "t": t, "s": s, "op": op, "da": inizio, "a": fine, "ora": adesso, "lim": VOCI_MASSIME + 1,
             "paz": permessi.consentito(attore, visite.CH_PAZIENTE, s),
         }  # fmt: skip
-        righe = [visite._riga(r) for r in await conn.execute(_AGENDA, valori)]
+        bloccate: set[uuid.UUID] = set()
+        while True:
+            righe = [visite._riga(r) for r in await conn.execute(_AGENDA, valori)]
+            viste = {
+                r[0]: (r[2], r[3])
+                for r in await conn.execute(
+                    visite._IMPRONTE, {"t": t, "op": op, "ids": [r.id for r in righe]}
+                )
+            }
+            nuove = sorted((v for v, (_, nota) in viste.items() if nota is None), key=str)
+            if bloccate.issuperset(nuove):
+                break
+            await conn.execute(_FERME, {"t": t, "visite": nuove})
+            bloccate.update(nuove)
         luoghi = {r[0]: (r[1], r[2]) for r in await conn.execute(_LUOGHI, {"t": t, "ids": [r.id for r in righe]})}  # fmt: skip
-        viste = {
-            r[0]: (r[2], r[3])
-            for r in await conn.execute(visite._IMPRONTE, {"t": t, "op": op, "ids": [r.id for r in righe]})
-        }
-        nuove = sorted((v for v, (_, nota) in viste.items() if nota is None), key=str)
         if nuove:
             consegna = {"t": t, "s": s, "op": op, "ora": adesso, "visite": nuove}
             await conn.execute(_CONSEGNA, {**consegna, "impronte": [viste[v][0] for v in nuove]})
@@ -378,6 +435,11 @@ class ServizioAgenda:
         nuovo = esecuzione.TRANSIZIONI.get((stato, dati.action))
         if v[2] != "confermata" or nuovo is None:
             raise AzioneNonAmmessa(M_NON_AMMESSA, visita, {s}, ch)
+        if v[9] is not None and accaduto is not None and ora < v[9]:
+            # una fine registrata prima che l'ufficio riaprisse la visita: non la richiude
+            raise AzioneNonAmmessa(M_NON_AMMESSA, visita, {s}, ch)
+        if stato == "da_eseguire" and v[10] is not None:
+            raise AssegnazioneNonEseguibile(M_NON_ESEGUIBILE, visita, {s}, ch)
         if ora < v[4]:
             raise GiroNonPartito(M_NON_PARTITO, visita, {s}, ch)
         if esecuzione.scaduta(stato, ora, v[5]):

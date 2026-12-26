@@ -16,17 +16,23 @@ import { ESITO_RITARDO } from "../scenari/testi";
 import { quandoSede } from "../trasferimenti/ora";
 import { chiediRecupero, leggiStoria, leggiVisita, type Evento, type VisitaDettaglio } from "./api";
 import type { ContestoHub, Vai } from "./contesto";
+import Consegne from "./Consegne";
 import Giro from "./Giro";
 import Note from "./Note";
+import Orari from "./Orari";
+import Riapri from "./Riapri";
 import Ritardo from "./Ritardo";
 import Sostituisci from "./Sostituisci";
 import Storia from "./Storia";
 import { AZIONE_ESECUZIONE, chiusa, MOTIVI_ESECUZIONE, SENZA_PAZIENTE, statoVisita, testoErroreHub, testoFattibilita, testoMotivo } from "./testi";
 
-type Pannello = "modifica" | "annulla" | "ritardo" | "sostituisci" | "riorganizza" | "pronti";
+type Pannello = "modifica" | "annulla" | "ritardo" | "sostituisci" | "riorganizza" | "pronti" | "orari" | "riapri";
 
 /** Con la rete la registrazione arriva subito: oltre due minuti vuol dire che era rimasta sul telefono. */
 const arrivataDopo = (e: { occurred_at: string; received_at: string }) => Date.parse(e.received_at) - Date.parse(e.occurred_at) > 120_000;
+
+const treOrari = (o: VisitaDettaglio["execution_changes"][number]["before"], fuso: string) =>
+  `Arrivo ${quandoSede(o.arrived_at, fuso)}; inizio ${quandoSede(o.started_at, fuso)}; ${o.ended_at ? `fine ${quandoSede(o.ended_at, fuso)}` : "senza fine"}`;
 
 export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, suCambiata, suLetta, suInvio }: {
   ctx: ContestoHub; id: string; nomi: Nomi; /** Apre subito la modifica e riprende questa bozza. */ bozza?: string | undefined; vai: Vai;
@@ -113,6 +119,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
   const chiudiPannello = (rileggi: boolean) => { setPannello(null); titolo.current?.focus(); if (rileggi) { suCambiata(); void leggi(); } };
   const apri = (t: Pannello) => { setFatto(undefined); setPannello((x) => ({ t, n: (x?.n ?? 0) + 1 })); };
   const ctxR: ContestoRichieste = { client, tenantId, siteId, fuso, fallimento, suNegato: () => undefined };
+  const vera = v?.execution;
   const viva_ = v?.confirmation_state === "confermata";
   // cominciata o chiusa sul posto: piano, squadra e orario non cambiano piu
   const cominciata = v !== null && v.execution_events.length > 0;
@@ -139,7 +146,8 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             {ritardo && <div><dt>Orario previsto:</dt> <dd>{ritardo.ora}, {ritardo.minuti} dopo il concordato: ritardo per un'urgenza, approvato col paziente</dd></div>}
             {nuoviOrari && <div><dt>Orario previsto adesso:</dt> <dd>{v.execution?.started_at ? "cominciata" : "comincerà"} alle {oraSede(nuoviOrari.expected_start, fuso)} e finirà alle {oraSede(nuoviOrari.expected_end, fuso)}. {ESITO_RITARDO[nuoviOrari.state]}</dd></div>}
             {v.delay?.return_to_site_possible && <div><dt>Prima di questa visita:</dt> <dd>la squadra ha il tempo di rientrare in sede. È un consiglio, il giro non cambia</dd></div>}
-            <div><dt>Stato:</dt> <dd>{statoVisita(v)}</dd></div>
+            {vera?.started_at && vera.arrived_at && <div><dt>Orari veri:</dt> <dd>arrivo {quandoSede(vera.arrived_at, fuso)}, inizio {quandoSede(vera.started_at, fuso)}{vera.ended_at ? `, fine ${quandoSede(vera.ended_at, fuso)}` : ""}{vera.corrected ? ". Corretti dall'ufficio" : ""}</dd></div>}
+            <div><dt>Stato:</dt> <dd>{statoVisita(v)}{vera?.reopened_at && !chiusa(v) ? `. Riaperta il ${quandoSede(vera.reopened_at, fuso)}: la squadra deve chiuderla di nuovo dall'app` : ""}</dd></div>
             <div><dt>Fattibilità:</dt> <dd>{testoFattibilita(v)}</dd></div>
             <div><dt>Priorità:</dt> <dd>{v.priority === "urgente" ? "Urgente (!)" : testoPriorita(v.priority)}</dd></div>
             <div><dt>Operatori:</dt> <dd>{v.operators.map((o) => `${o.name}${v.assignments.some((x) => x.operator_id === o.id && x.member_role === "conducente") ? " (guida)" : ""}`).join(", ")}</dd></div>
@@ -148,6 +156,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             {v.cancellation && <div><dt>Annullata il:</dt> <dd>{quandoSede(v.cancellation.cancelled_at, fuso)}. Motivo: {testoMotivo(v.cancellation.reason_code)}</dd></div>}
           </dl>
           <Giro giro={v.route_block} visita={v.id} fuso={fuso} fermo={inInvio} annullata={v.cancellation !== null} suApri={(x) => vai({ t: "visita", id: x })} />
+          <Consegne ctx={ctx} visita={v} fermo={inInvio || pannello !== null} suAvvisato={dopo} suInvio={setInInvio} suConflitti={() => vai({ t: "conflitti" })} />
           {v.address_changed && viva_ && !cominciata && <p className="messaggio attenzione">Attenzione: il domicilio del paziente è cambiato dopo la conferma. Questa visita vale ancora per quello di prima: per aggiornarla usa «Modifica la visita».</p>}
           {v.open_conflicts > 0 && !chiusa(v) && (
             <div className="messaggio attenzione">
@@ -161,11 +170,30 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
                 <caption>Che cosa è successo sul posto, registrato dagli operatori con l'app. L'orario concordato resta quello di prima.</caption>
                 <thead><tr><th scope="col">Che cosa</th><th scope="col">Quando</th><th scope="col">Chi l'ha registrato</th><th scope="col">Motivo e nota</th></tr></thead>
                 <tbody>{v.execution_events.map((e) => (
-                  <tr key={e.id}><th scope="row">{AZIONE_ESECUZIONE[e.event_type]}</th><td>{quandoSede(e.occurred_at, fuso)}{arrivataDopo(e) ? ` (senza rete, arrivato il ${quandoSede(e.received_at, fuso)})` : ""}</td><td>{e.operator_name}</td><td>{e.reason_code ? MOTIVI_ESECUZIONE[e.reason_code] : "Nessuno"}{e.note ? `. ${e.note}` : ""}</td></tr>
+                  <tr key={e.id}><th scope="row">{AZIONE_ESECUZIONE[e.event_type]}{e.invalidated ? " (non vale più: visita riaperta)" : ""}</th><td>{quandoSede(e.occurred_at, fuso)}{arrivataDopo(e) ? ` (senza rete, arrivato il ${quandoSede(e.received_at, fuso)})` : ""}</td><td>{e.operator_name}</td><td>{e.reason_code ? MOTIVI_ESECUZIONE[e.reason_code] : "Nessuno"}{e.note ? `. ${e.note}` : ""}</td></tr>
                 ))}</tbody>
               </table>
             </div>
           )}
+          {v.execution_changes.length > 0 && (
+            <div className="scorrevole" role="region" aria-label="Orari cambiati dall'ufficio" tabIndex={0}>
+              <table>
+                <caption>Orari cambiati dall'ufficio dopo la chiusura, dal più recente.</caption>
+                <thead><tr><th scope="col">Quando</th><th scope="col">Che cosa</th><th scope="col">Prima</th><th scope="col">Dopo</th><th scope="col">Motivo e nota</th><th scope="col">Chi</th></tr></thead>
+                <tbody>{v.execution_changes.map((c) => (
+                  <tr key={`${c.kind}-${c.changed_at}`}><th scope="row">{quandoSede(c.changed_at, fuso)}</th><td>{c.kind === "rettifica" ? "Orari corretti" : "Visita riaperta"}</td><td>{treOrari(c.before, fuso)}</td><td>{treOrari(c.after, fuso)}</td><td>{testoMotivo(c.reason_code)}{c.note ? `. ${c.note}` : ""}</td><td>{c.changed_by_name}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+          {viva_ && v.execution_state === "completata" && !pannello && (
+            <div className="azioni sezione">
+              <button type="button" onClick={() => apri("orari")}>Correggi gli orari veri</button>
+              <button type="button" onClick={() => apri("riapri")}>Riapri la visita</button>
+            </div>
+          )}
+          {viva_ && pannello?.t === "orari" && <Orari key={pannello.n} ctx={ctx} visita={v} suInvio={setInInvio} suFatto={dopo} suChiudi={chiudiPannello} />}
+          {viva_ && pannello?.t === "riapri" && <Riapri key={pannello.n} ctx={ctx} visita={v} suInvio={setInInvio} suFatto={dopo} suChiudi={chiudiPannello} />}
           {(v.execution_state === "non_eseguita" || v.execution_state === "interrotta") && (
             <p className="messaggio attenzione">Attenzione: questa visita {v.execution_state === "interrotta" ? "è stata interrotta" : "non è stata eseguita"}. Niente si riprogramma da solo{v.recovery ? "" : `: senti il paziente e, se serve, ${v.recoverable ? "chiedi il recupero in giornata" : "crea una nuova richiesta"}`}.</p>
           )}
@@ -182,7 +210,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             <p>Questa visita ne recupera una non eseguita. <button type="button" className="collegamento" onClick={() => vai({ t: "visita", id: v.recovers_visit_id! })}>Apri quella di prima</button></p>
           )}
           {cominciata && !chiusa(v) && <p>La visita è già cominciata: orario, squadra e veicolo non si possono più cambiare. Puoi cambiare le note e dire quando finirà.</p>}
-          {viva_ && !cominciata && !v.changeable && <p>L'ora d'inizio è passata: orario, squadra e veicolo non si possono più cambiare. Se la squadra è in ritardo, segnalalo.</p>}
+          {viva_ && !cominciata && !v.changeable && <p>L'ora d'inizio è passata: orario, squadra e veicolo non si possono più cambiare. {v.cancellable ? "La squadra è ancora ferma: puoi annullare la visita." : "Se la squadra è in ritardo, segnalalo."}</p>}
           {pronti && !pannello && !chiusa(v) && (
             <div className="messaggio attenzione">
               <p>Attenzione: questa visita è in ritardo e ci sono già proposte per riorganizzare il giro. Niente cambia finché non ne confermi una.</p>
@@ -195,7 +223,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
               <button type="button" onClick={() => apri("ritardo")}>Segnala un ritardo</button>
               {v.changeable && <button type="button" onClick={() => apri("sostituisci")}>Sostituisci una persona</button>}
               {v.feasibility_state !== "fattibile" && <button type="button" onClick={() => apri("riorganizza")}>Riorganizza il giro</button>}
-              {v.changeable && <button type="button" className="pericolo" onClick={() => apri("annulla")}>Annulla la visita</button>}
+              {v.cancellable && <button type="button" className="pericolo" onClick={() => apri("annulla")}>Annulla la visita</button>}
             </div>
           )}
           {viva_ && cominciata && !chiusa(v) && !pannello && (

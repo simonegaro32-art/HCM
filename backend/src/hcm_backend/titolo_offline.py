@@ -56,7 +56,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, osservabilita
+from hcm_backend import account, audit, contesto, identita, osservabilita, passaggi
 from hcm_backend.realtime import Sessione
 from hcm_backend.sessioni import ripeti_su_stallo
 
@@ -330,6 +330,9 @@ class ServizioTitoloOffline:
         )  # fmt: skip
 
     async def handshake(self, sessione: Sessione, dati: RichiestaHandshake) -> EsitoHandshake:
+        return await ripeti_su_stallo(lambda: self._handshake(sessione, dati))
+
+    async def _handshake(self, sessione: Sessione, dati: RichiestaHandshake) -> EsitoHandshake:
         """`POST /me/sync/handshake` (O, client Android). Ogni rifiuto ha il suo audit con codice fisso."""
         async with (
             account.registra_negazioni(self.registro, sessione, A_HANDSHAKE, "device"),
@@ -380,6 +383,7 @@ class ServizioTitoloOffline:
 
             nuovi: list[TitoloPubblico] = []
             if not revocato and wipe is None:  # Q6: dispositivo revocato, nessun titolo nuovo
+                await passaggi.in_fila(conn, attore.tenant_id, attore.account_id)
                 scadenza = min(adesso + VALIDITA, scade_sessione)
                 if attore.confine is not None:  # SV-05: mai oltre il cambio di sede
                     scadenza = min(scadenza, attore.confine)
@@ -396,6 +400,9 @@ class ServizioTitoloOffline:
                          "s": sid, "site": sede, "now": adesso, "scade": scadenza,
                          "rev": attore.revisione},
                     )  # fmt: skip
+                    await passaggi.titolo_nuovo(
+                        conn, attore.tenant_id, sede, attore.account_id, scadenza, adesso
+                    )
                     nuovi.append(
                         TitoloPubblico(id=nuovo, site_id=sede, issued_at=adesso, expires_at=scadenza)
                     )
