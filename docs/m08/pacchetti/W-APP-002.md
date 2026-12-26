@@ -55,3 +55,8 @@ Seconda revisione (`code-reviewer`): nessun rilievo grave, 8 fra medi, minori e 
 - mappa, stima del tragitto e posizione: ondata 6. Chat: M09. Nel menu dell'app compaiono quando esistono;
 - la scheda non mostra un codice della visita e l'elenco delle visite dell'hub non ha un filtro per stato di esecuzione;
 - valori provvisori: 12 ore per aprire una visita dopo il rientro previsto, nota di 300 caratteri, agenda da 31 giorni fa a 90 giorni avanti, elenchi dei motivi.
+
+## Correzioni dopo la prima CI (PR 161)
+
+- Il vincolo differito della migrazione 0059 si chiama `visit_con_esecuzione_invariata`: il nome di prima conteneva una parola vietata da TV-CFG-006.
+- `tests/benchmark_corpo.py`: l'impronta dei casi salta `Fermata.esecuzione` solo quando e vuota. I casi di M07 non sono cambiati: tutte le 20 impronte consegnate in `docs/m07/benchmark/corpo.json` coincidono e i file non sono stati toccati.

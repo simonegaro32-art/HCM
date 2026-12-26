@@ -203,7 +203,7 @@ PIANO = """
             AND f.visit_schedule_revision_id = a.visit_schedule_revision_id
         WHERE a.tenant_id = OLD.tenant_id AND a.visit_schedule_revision_id = {rev}"""
 PROTEGGI_PIANO = f"""
-CREATE FUNCTION visit_con_esecuzione_stesso_piano() RETURNS trigger LANGUAGE plpgsql
+CREATE FUNCTION visit_con_esecuzione_invariata() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM public.visit_execution x WHERE x.tenant_id = OLD.tenant_id AND x.visit_id = OLD.id)
@@ -232,9 +232,9 @@ def upgrade() -> None:
     )
     op.execute(PROTEGGI_PIANO)
     op.execute(
-        "CREATE CONSTRAINT TRIGGER visit_con_esecuzione_stesso_piano AFTER UPDATE ON visit DEFERRABLE INITIALLY DEFERRED "
+        "CREATE CONSTRAINT TRIGGER visit_con_esecuzione_invariata AFTER UPDATE ON visit DEFERRABLE INITIALLY DEFERRED "
         "FOR EACH ROW WHEN (OLD.current_schedule_revision_id IS DISTINCT FROM NEW.current_schedule_revision_id) "
-        "EXECUTE FUNCTION visit_con_esecuzione_stesso_piano()"
+        "EXECUTE FUNCTION visit_con_esecuzione_invariata()"
     )
     op.execute(
         "CREATE TRIGGER visit_execution_event_no_change BEFORE UPDATE OR DELETE ON visit_execution_event "
@@ -297,8 +297,8 @@ def downgrade() -> None:
         $$
         """
     )
-    op.execute("DROP TRIGGER visit_con_esecuzione_stesso_piano ON visit")
-    op.execute("DROP FUNCTION visit_con_esecuzione_stesso_piano()")
+    op.execute("DROP TRIGGER visit_con_esecuzione_invariata ON visit")
+    op.execute("DROP FUNCTION visit_con_esecuzione_invariata()")
     op.execute("DROP TRIGGER visit_con_esecuzione_ferma ON visit")
     op.execute("DROP FUNCTION visit_con_esecuzione_ferma()")
     op.execute("DROP TABLE visit_execution")

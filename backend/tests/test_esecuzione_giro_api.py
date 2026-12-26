@@ -166,9 +166,9 @@ def test_il_database_non_lascia_cambiare_il_piano_di_una_visita_cominciata(amb: 
                 with pytest.raises(
                     psycopg.errors.CheckViolation, match="persone, mezzo e orario non cambiano"
                 ):
-                    c.execute("SET CONSTRAINTS visit_con_esecuzione_stesso_piano IMMEDIATE")
+                    c.execute("SET CONSTRAINTS visit_con_esecuzione_invariata IMMEDIATE")
             else:
-                c.execute("SET CONSTRAINTS visit_con_esecuzione_stesso_piano IMMEDIATE")
+                c.execute("SET CONSTRAINTS visit_con_esecuzione_invariata IMMEDIATE")
             c.rollback()
 
 
