@@ -28,6 +28,12 @@ export const VISITE_MASSIME = 20;
 export const cercaScenari = (l: Luogo, corpo: CorpoRicerca) => prova<Ricerca>(() => l.client.POST(`${SEDE}/planning/scenario-searches`, { params: { path: path(l) }, body: corpo }));
 export const leggiScenari = (l: Luogo, id: string, s?: AbortSignal) =>
   prova<Ricerca>(() => l.client.GET(`${SEDE}/planning/scenario-searches/{search_id}`, { params: { path: { ...path(l), search_id: id } }, ...con(s) }));
+/** La ricerca piu recente per questa visita, se ha ancora proposte: di solito l'ha fatta il server da solo dopo un ritardo. */
+export async function scenariPronti(l: Luogo, visita: string, s?: AbortSignal): Promise<string | undefined> {
+  const e = await prova<S["SceElenco"]>(() => l.client.GET(`${SEDE}/planning/scenario-searches`, { params: { path: path(l), query: { visit_id: visita } }, ...con(s) }));
+  const ultima = e.tipo === "ok" ? e.dati.items[0] : undefined;
+  return ultima && ultima.available_scenarios > 0 ? ultima.id : undefined;
+}
 export const confermaScenario = (l: Luogo, id: string, digest: string, corpo: CorpoConferma, chiave: string) =>
   prova<EsitoConferma>(() =>
     l.client.POST(`${SEDE}/planning/scenarios/{scenario_id}/confirm`, {

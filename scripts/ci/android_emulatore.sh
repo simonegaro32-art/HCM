@@ -126,6 +126,7 @@ prova() {
   ui attendi "Cerca e filtra" 60 || return 1
   ui attendi "2 registrazioni in attesa di invio" 30 || return 1
   ui tocca "Sintetico Paziente" || return 1
+  ui attendi "Suonare due volte al cancello" 30 || return 1  # W-HUB-020: le istruzioni si leggono anche senza rete
   registra "Terminare la visita" "Fatto: visita completata. È salvata sul telefono" || return 1
   "$ADB" shell input keyevent 4
   ui attendi "Cerca e filtra" 30 || return 1

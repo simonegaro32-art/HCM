@@ -12,6 +12,8 @@ import type { Colonna } from "./vista";
 const PER_CODICE: Record<string, string> = {
   limite_raggiunto: "hai raggiunto il numero massimo. Elimina qualcosa che non ti serve più e riprova.",
   vista_nome_usato: "hai già una vista con questo nome. Scegline un altro.",
+  visita_non_recuperabile: "si recupera solo una visita non eseguita, e solo nello stesso giorno. Chiudi e riapri la visita.",
+  recupero_troppo_tardi: "la visita non sta più nel resto della giornata. Crea una nuova richiesta per un altro giorno.",
   bozza_gia_presente: "hai già una bozza per questa visita.",
 };
 export function testoErroreHub(p: Problema, azione: string): string {
@@ -69,6 +71,8 @@ export const EVENTI: Record<string, string> = {
   "visita.completata": "Visita completata",
   "visita.interrotta": "Visita interrotta",
   "visita.non_eseguita": "Visita non eseguita",
+  "visita.nota_cambiata": "Nota o istruzioni cambiate",
+  "visita.recupero_chiesto": "Recupero in giornata chiesto",
   rettifica: "Rettifica",
   "richiesta.creata": "Richiesta creata",
   "richiesta.priorita_modificata": "Priorità della richiesta cambiata",
@@ -79,6 +83,7 @@ export const EVENTI: Record<string, string> = {
   "richiesta.arrivata": "Richiesta arrivata da un'altra sede",
   "richiesta.presa_in_carico": "Richiesta presa in carico",
   "richiesta.occorrenza_modificata": "Occorrenza spostata",
+  "richiesta.recupero_chiesto": "Recupero in giornata aggiunto alla richiesta",
   "richiesta.occorrenza_annullata": "Occorrenza annullata",
   "richiesta.ricorrenza_modificata": "Ricorrenza cambiata",
   "richiesta.ricorrenza_terminata": "Ricorrenza terminata",
@@ -96,7 +101,7 @@ export const testoMotivo = (m: string) => MOTIVI_NOTI[m] ?? (MOTIVI_ESECUZIONE a
 const CAMPI: Record<string, string> = {
   stato: "Stato", state: "Stato", inizio: "Inizio", durata_s: "Durata", veicolo: "Veicolo", operatore: "Operatore", conducente: "Conducente", domicilio: "Domicilio",
   partenza: "Partenza dalla sede", rientro: "Rientro in sede", revisione: "Revisione del calendario", ampiezza: "Ampiezza", sede: "Sede", motivo: "Motivo", data: "Data", da: "Dalla data",
-  occorrenze: "Occorrenze", occorrenza: "Occorrenza", motivi: "Motivi", priorita: "Priorità", priority: "Priorità", fattibilita: "Fattibilità", origine: "Controllata dopo",
+  occorrenze: "Occorrenze", occorrenza: "Occorrenza", motivi: "Motivi", priorita: "Priorità", priority: "Priorità", fattibilita: "Fattibilità", origine: "Controllata dopo", nota: "Testo cambiato",
 };
 /** Che cosa ha fatto ricontrollare una visita. */
 const ORIGINI: Record<string, string> = {
@@ -119,6 +124,7 @@ export function testoValore(campo: string, valore: string, nomi: Record<string, 
   if (campo === "ampiezza") return valore === "termine" ? "con il termine della ricorrenza" : "solo questa visita";
   if (campo === "motivo") return testoMotivo(valore);
   if (campo === "motivi") return valore.split(".").map(testoCausa).join(", ");
+  if (campo === "nota") return valore === "interna" ? "nota interna" : "istruzioni per l'operatore";
   if (campo === "origine") return ORIGINI[valore] ?? "un cambiamento di risorse";
   if (campo === "priority" || campo === "priorita") return testoPriorita(valore);
   if (campo === "stato" || campo === "state" || campo === "fattibilita") return STATI_NOTI[valore] ?? testoStato(valore);

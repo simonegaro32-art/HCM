@@ -60,6 +60,7 @@ from hcm_backend import (
     percorso,
     permessi,
     pianificazione,
+    previsioni,
     rimedi,
     rivalutazione,
     sedi,
@@ -343,7 +344,7 @@ def violazioni(
 ) -> list[str]:
     """Codici del validatore piu quelli delle persone scelte; un'uscita gia passata non si propone."""
     codici = validatore.codici(c, r, adesso)
-    if c.partenza < adesso:
+    if c.partenza < adesso and not c.in_corsa:
         codici.append("fuori_finestra")
     noti = {o.id for o in r.operatori}  # chi non ha un turno qui ha gia il codice del validatore
     codici.extend(m for op in sorted(per_operatore, key=str) if op in noti for m in sorted(per_operatore[op]))
@@ -520,7 +521,7 @@ class ServizioModifiche:
             if riga[1] != "confermata":
                 raise VisitaNonModificabile("visita_non_modificabile", dati.visit_id, {s}, CH_SLOT)
             corrente = (await rivalutazione.valuta_visite(conn, t, s, [dati.visit_id]))[0][dati.visit_id]
-            if corrente.cambio.partenza <= adesso:
+            if await previsioni.cominciata(conn, t, s, dati.visit_id, adesso):
                 raise VisitaNonModificabile("visita_non_modificabile", dati.visit_id, {s}, CH_SLOT)
             oid = corrente.occorrenza
         else:
@@ -992,7 +993,7 @@ class ServizioModifiche:
             risorse = await caricamento.carica_risorse(conn, t, s, da, a, blocca=True)
             corrente = (await rivalutazione.valuta_visite(conn, t, s, [visita]))[0][visita]
             prima = corrente.cambio
-            if riga[1] != "confermata" or prima.partenza <= adesso:
+            if riga[1] != "confermata" or await previsioni.cominciata(conn, t, s, visita, adesso):
                 raise VisitaNonModificabile("visita_non_modificabile", visita, {s}, CH_CONFERMA)
             occ = dataclasses.replace(
                 prima.occorrenza,
@@ -1017,6 +1018,15 @@ class ServizioModifiche:
                     [Violazione(oid, "dati_non_disponibili")], {s}, revalidated
                 ) from exc
             if scelta is None:  # un giro unito e cambiato dopo l'anteprima
+                raise conferma.PropostaSuperata("proposta_superata", visita, {s}, CH_CONFERMA)
+            if (
+                scelta.cambio.in_corsa
+                and (scelta.cambio.partenza, scelta.cambio.rientro)
+                != (
+                    pc.planned_departure,
+                    pc.planned_return,
+                )
+            ):  # il giro in corso e cambiato: qui il validatore ammette un giro piu largo, quindi si confronta prima
                 raise conferma.PropostaSuperata("proposta_superata", visita, {s}, CH_CONFERMA)
             # partenza e rientro restano quelli dell'anteprima: se il ricalcolo e diverso lo rifiuta il validatore
             dopo = dataclasses.replace(
@@ -1127,6 +1137,8 @@ class ServizioModifiche:
             await conferma.registra_cambi_mezzo(conn, t, s, visita, dopo.veicolo, cambi_mezzo, by)
             # fattibilita della nuova revisione e chiusura dei conflitti che la modifica ha risolto
             await rivalutazione.applica(conn, t, s, sorted({visita, *altre}, key=str), "conferma", rev, by)
+            if any(g.partenza <= adesso for g, _ in lasciato):
+                await previsioni.aggiorna_e_accoda(conn, t, s, [visita, *altre], adesso, by)
             evento = account.evento_audit(
                 attore, A_CONFERMA, "consentito", anteprima, [s], "", oggetto=CH_CONFERMA, tipo=TIPO
             )

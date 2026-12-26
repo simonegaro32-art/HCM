@@ -12,6 +12,7 @@ accordo e le STESSE persone: cambia solo il giro a cui appartengono. Per ognuna 
 # ruff: noqa: E501 (SQL; i frammenti sono costanti)
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
@@ -27,9 +28,17 @@ from hcm_backend.occupazioni import NuovaOccupazione, Sostituita
 
 EVENTO_GIRO = "visita.giro_aggiornato"
 _IDS = ARRAY(PGUUID(as_uuid=True))
+_STESSA_USCITA = (
+    "FROM route_block o WHERE CAST(:corsa AS boolean) AND o.tenant_id = :t AND o.site_id = :s AND o.vehicle_id = :v "
+    "AND o.planned_departure = :pd"
+)
 _BLOCCO = text(
-    "INSERT INTO route_block (id, tenant_id, site_id, schedule_revision_id, vehicle_id, planned_departure, "
-    "planned_return, start_anchor_kind, end_anchor_kind) VALUES (:id, :t, :s, :rev, :v, :pd, :pr, 'sede', 'sede')"
+    "INSERT INTO route_block (id, tenant_id, site_id, schedule_revision_id, vehicle_id, planned_departure, "  # noqa: S608 (frammento costante)
+    "planned_return, start_anchor_kind, end_anchor_kind, rewritten_en_route, out_until, next_from) "
+    "VALUES (:id, :t, :s, :rev, :v, :pd, :pr, 'sede', 'sede', :corsa, "
+    # la stessa uscita riscritta piu volte non dimentica la deviazione gia nota
+    f"GREATEST(CAST(:fuori AS timestamptz), (SELECT max(o.out_until) {_STESSA_USCITA})), "
+    f"GREATEST(CAST(:dal AS timestamptz), (SELECT max(o.next_from) {_STESSA_USCITA})))"
 )
 _MEMBRO = text(
     "INSERT INTO route_block_member (tenant_id, site_id, route_block_id, operator_id, member_role) "
@@ -92,6 +101,15 @@ class VisitaNuova:
     posti: tuple[tuple[uuid.UUID, uuid.UUID], ...]
 
 
+# il primo impegno della squadra o del mezzo dopo il giro `b`
+_IMPEGNO_DOPO = text(
+    "SELECT min(x.da) FROM (SELECT min(lower(occupied_range)) da FROM vehicle_commitment WHERE tenant_id = :t AND active "
+    "AND vehicle_id = :v AND route_block_id IS DISTINCT FROM :b AND lower(occupied_range) >= :dopo "
+    "UNION ALL SELECT min(lower(occupied_range)) FROM operator_commitment WHERE tenant_id = :t AND active "
+    "AND operator_id = ANY(:ops) AND route_block_id IS DISTINCT FROM :b AND lower(occupied_range) >= :dopo) x"
+)
+
+
 @dataclass(frozen=True)
 class Contesto:
     """Azienda, sede, chi conferma e la revisione di calendario a cui appartengono i giri scritti."""
@@ -120,7 +138,18 @@ async def scrivi_giro(
     base = {"t": t, "s": s, "b": blocco}
     await conn.execute(
         _BLOCCO,
-        {"id": blocco, "t": t, "s": s, "rev": x.revisione, "v": veicolo, "pd": p.partenza, "pr": p.rientro},
+        {
+            "id": blocco,
+            "t": t,
+            "s": s,
+            "rev": x.revisione,
+            "v": veicolo,
+            "pd": p.partenza,
+            "pr": p.rientro,
+            "corsa": p.in_corsa,
+            "fuori": p.fuori_fino,
+            "dal": p.prossima_dal,
+        },
     )
     squadra = sorted(equipaggio, key=str)
     for o in squadra:
@@ -205,6 +234,12 @@ async def scrivi_resto(
     x = Contesto(tenant, sede, autore, rev, int(numero))
     nuove: list[NuovaOccupazione] = []
     for g, p in da_scrivere:
+        if p.in_corsa and p.rientro > g.rientro:
+            valori = {"t": tenant, "b": g.id, "v": g.veicolo, "ops": list(g.equipaggio), "dopo": g.rientro}
+            limite = (await conn.execute(_IMPEGNO_DOPO, valori)).scalar_one()
+            p = giri.accorcia(p, max(limite, g.rientro)) if limite is not None else p
+        if g.in_corsa and not p.in_corsa:  # uno scenario riscrive un giro gia riscritto in corsa: resta tale
+            p = dataclasses.replace(p, in_corsa=True)
         nuove += await scrivi_giro(conn, x, p, g.veicolo, g.equipaggio, g.conducente)
     return nuove
 

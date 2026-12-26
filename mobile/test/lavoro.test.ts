@@ -167,6 +167,7 @@ beforeEach(() => {
 
 describe("una giornata senza rete (CA-OPS-007-01, CA-ARC-009-01, CA-APP-010-01)", () => {
   it("arrivo, inizio e fine senza rete, app riavviata, invio in ordine con l'ora in cui sono avvenuti, niente doppioni", async () => {
+    server.visite.set("v-a", visita("v-a", { instructions: "Suonare due volte" }));
     const l = nuovo();
     await l.giro();
     server.rete = false;
@@ -186,7 +187,7 @@ describe("una giornata senza rete (CA-OPS-007-01, CA-ARC-009-01, CA-APP-010-01)"
     const s = m.istantanea();
     expect(s.problema).toBe("rete");
     expect(s.agenda?.dati.items.map((v) => v.id)).toEqual(["v-a", "v-b"]);
-    expect(proietta(s, s.visite.get("v-a")!)).toMatchObject({ execution_state: "completata", inAttesa: 3 });
+    expect(proietta(s, s.visite.get("v-a")!)).toMatchObject({ execution_state: "completata", inAttesa: 3, instructions: "Suonare due volte" });
     expect(proietta(s, { dati: s.agenda!.dati.items[0]!, alle: s.agenda!.alle }).execution_state).toBe("completata");
     await m.registra("v-b", { azione: "arrivo" }); // la prima è chiusa sul telefono: si può arrivare alla seconda
 
@@ -736,6 +737,21 @@ describe("errori che non si nascondono", () => {
     expect(schedaVecchia(l.istantanea(), "v-a")).toBe(lette);
     server.statoVisita = 200;
     await l.giro();
+    expect(schedaVecchia(l.istantanea(), "v-a")).toBeNull();
+  });
+
+  it("un orario previsto ricalcolato da solo aggiorna anche la scheda salvata", async () => {
+    const l = nuovo();
+    await l.giro();
+    const delay = { expected_start: iso(T0 + 1_200_000), expected_end: iso(T0 + 3_000_000), state: "orario_mancato" as const, return_to_site_possible: true };
+    server.visite.set("v-a", visita("v-a", { delay })); // stessa versione della visita
+    server.statoVisita = 500;
+    p.avanza(60_000);
+    await l.giro();
+    expect(schedaVecchia(l.istantanea(), "v-a")).not.toBeNull();
+    server.statoVisita = 200;
+    await l.giro();
+    expect(l.istantanea().visite.get("v-a")!.dati.delay).toEqual(delay);
     expect(schedaVecchia(l.istantanea(), "v-a")).toBeNull();
   });
 });

@@ -55,4 +55,6 @@ INSERT INTO route_block_member (tenant_id, site_id, route_block_id, operator_id,
 INSERT INTO visit_role_assignment (tenant_id, site_id, visit_id, visit_schedule_revision_id, occurrence_id,
     occurrence_role_slot_id, operator_id, route_block_id)
   SELECT t, s, visita, vrev, occ, posto, op, giro FROM prova;
+INSERT INTO visit_note_revision (tenant_id, site_id, visit_id, note_kind, revision_no, body, author_account_id)
+  SELECT t, s, visita, 'istruzioni', 1, 'Suonare due volte al cancello', acc FROM prova;
 SET LOCAL session_replication_role = origin;

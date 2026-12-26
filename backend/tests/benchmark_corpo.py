@@ -42,6 +42,7 @@ from tests.slot_ambiente import (
 )
 
 Azione = Literal["singola", "insieme", "urgenza", "scenari"]
+NATI_IN_M08 = ("esecuzione", "in_corsa", "fuori_fino", "prossima_dal", "ritorno")
 SEMI_CALIBRAZIONE = tuple(range(1, 6))
 SEMI_VALIDAZIONE = tuple(range(101, 111))
 
@@ -86,11 +87,11 @@ def _semplice(x: Any) -> Any:
     if isinstance(x, Tempi):
         return "matrice_finta"
     if dataclasses.is_dataclass(x) and not isinstance(x, type):
-        # `Fermata.esecuzione` e nata in M08: finche e vuota non cambia il caso, e le misure di M07 restano confrontabili
+        # questi campi sono nati in M08: finche sono vuoti non cambia il caso, e le misure di M07 restano confrontabili
         return {
             f.name: _semplice(getattr(x, f.name))
             for f in dataclasses.fields(x)
-            if not (isinstance(x, giri.Fermata) and f.name == "esecuzione" and x.esecuzione is None)
+            if not (f.name in NATI_IN_M08 and not getattr(x, f.name))
         }
     if isinstance(x, (set, frozenset)):
         return sorted((_semplice(y) for y in x), key=str)

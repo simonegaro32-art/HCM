@@ -6,8 +6,8 @@ Lo stato di esecuzione e una dimensione a parte: non tocca la conferma, l'orario
          |                     |                     \\--interruzione--> interrotta
          \\----non_eseguita-----/
 
-- Le azioni si aprono alla partenza prevista del giro: da quel momento il piano della visita e gia fermo, quindi nessuna modifica
-  dell'ufficio si incrocia con l'esecuzione.
+- Le azioni si aprono alla partenza prevista del giro. Da li l'ufficio puo ancora modificare o annullare le visite non cominciate
+  (DEC-154): registrazione e modifica si mettono in fila col blocco sulla visita.
 - Una visita mai aperta si puo registrare fino a `SCADENZA_APERTURA` dal rientro previsto del giro; una gia aperta si puo sempre
   chiudere, anche tardi: nessuna visita resta «in corso» per forza.
 - Nessuna ripresa, nessun orario ricavato, nessuna nuova visita creata da sola (REQ-OPS-005, REQ-HUB-023).

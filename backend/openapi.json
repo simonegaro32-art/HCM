@@ -7848,6 +7848,143 @@
         "title": "MotivoStato",
         "type": "object"
       },
+      "NotModifica": {
+        "additionalProperties": false,
+        "description": "`observed_revision`: la revisione che si aveva davanti. `body` vuoto o nullo: la nota si toglie, le revisioni restano.",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "kind": {
+            "enum": [
+              "interna",
+              "istruzioni"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "observed_revision": {
+            "minimum": 0.0,
+            "title": "Observed Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "body",
+          "observed_revision"
+        ],
+        "title": "NotModifica",
+        "type": "object"
+      },
+      "NotNote": {
+        "description": "`internal` e nulla per chi non puo vederla (PER-026).",
+        "properties": {
+          "instructions": {
+            "$ref": "#/components/schemas/NotTesto"
+          },
+          "internal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotTesto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "internal",
+          "instructions"
+        ],
+        "title": "NotNote",
+        "type": "object"
+      },
+      "NotRevisione": {
+        "properties": {
+          "author_name": {
+            "title": "Author Name",
+            "type": "string"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "body",
+          "author_name",
+          "created_at"
+        ],
+        "title": "NotRevisione",
+        "type": "object"
+      },
+      "NotTesto": {
+        "description": "`revision` 0: mai scritta. `history`: dalla piu recente, quella in vigore compresa.",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/NotRevisione"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "body",
+          "revision",
+          "editable",
+          "history"
+        ],
+        "title": "NotTesto",
+        "type": "object"
+      },
       "NuovaAssegnazione": {
         "additionalProperties": false,
         "description": "Corpo di `POST S/operators/{id}/site-assignments`: S e l'origine; la fine e obbligatoria.",
@@ -8311,7 +8448,7 @@
       },
       "NuovoRitardo": {
         "additionalProperties": false,
-        "description": "`expected_start`: quando la visita comincia o e cominciata. `expected_end`: quando finira. Con gli orari di prima\nsi dice che il ritardo e rientrato.",
+        "description": "`expected_start`: quando la visita comincia; si puo lasciare vuoto solo se la squadra ha gia registrato l'inizio, che vale in\nogni caso. `expected_end`: quando finira. Con gli orari di prima si dice che il ritardo e rientrato.",
         "properties": {
           "client_event_id": {
             "description": "Id generato da chi invia: rende l'invio idempotente",
@@ -8325,9 +8462,16 @@
             "type": "string"
           },
           "expected_start": {
-            "format": "date-time",
-            "title": "Expected Start",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Start"
           },
           "reason": {
             "enum": [
@@ -8342,7 +8486,6 @@
           }
         },
         "required": [
-          "expected_start",
           "expected_end",
           "reason",
           "client_event_id"
@@ -10893,6 +11036,32 @@
         "title": "QualificaCandidato",
         "type": "object"
       },
+      "RecEsito": {
+        "description": "`created` falso: il recupero c'era gia.",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "occurrence_id",
+          "created"
+        ],
+        "title": "RecEsito",
+        "type": "object"
+      },
       "ReimpostazionePassword": {
         "description": "Reset manuale (HCM-04 §5.3): nuova password temporanea mostrata una sola volta, come alla creazione.",
         "properties": {
@@ -13162,7 +13331,7 @@
         "type": "object"
       },
       "SceRicerca": {
-        "description": "Al piu tre scenari, in ordine. `source`: chi l'ha chiesta (`controllo` = verifica programmata).",
+        "description": "Al piu tre scenari, in ordine. `source`: chi l'ha chiesta (`controllo` = verifica\nprogrammata, `ritardo` = orari previsti cambiati da una registrazione sul posto).",
         "properties": {
           "affected": {
             "items": {
@@ -13212,7 +13381,8 @@
           "source": {
             "enum": [
               "richiesta",
-              "controllo"
+              "controllo",
+              "ritardo"
             ],
             "title": "Source",
             "type": "string"
@@ -13316,7 +13486,8 @@
           "source": {
             "enum": [
               "richiesta",
-              "controllo"
+              "controllo",
+              "ritardo"
             ],
             "title": "Source",
             "type": "string"
@@ -15789,6 +15960,7 @@
         "type": "object"
       },
       "VisDettaglio": {
+        "description": "`changeable`: si puo ancora annullare o modificare, perche non e cominciata (DEC-154). `recoverable`: non eseguita oggi e\nsenza un recupero vivo. `recovers_visit_id`: la visita non eseguita che questa recupera.",
         "properties": {
           "address": {
             "anyOf": [
@@ -15834,6 +16006,10 @@
                 "type": "null"
               }
             ]
+          },
+          "changeable": {
+            "title": "Changeable",
+            "type": "boolean"
           },
           "confirmation_state": {
             "enum": [
@@ -15971,6 +16147,32 @@
             "title": "Priority",
             "type": "string"
           },
+          "recoverable": {
+            "title": "Recoverable",
+            "type": "boolean"
+          },
+          "recovers_visit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovers Visit Id"
+          },
+          "recovery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisRecupero"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "request_id": {
             "format": "uuid",
             "title": "Request Id",
@@ -16038,6 +16240,10 @@
           "duration_s",
           "operator_ids",
           "version",
+          "changeable",
+          "recoverable",
+          "recovery",
+          "recovers_visit_id",
           "cancellation",
           "agreement_revision_no",
           "service_revision_id",
@@ -16397,7 +16603,7 @@
         "type": "object"
       },
       "VisMiaDettaglio": {
-        "description": "Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `actions`: cio che si puo registrare\nadesso; `actions_from`: da quando (la partenza prevista del giro); `actions_until`: fino a quando si puo ancora cominciare,\nnullo se questo account non registra. `agreement_revision`: l'accordo col paziente che l'app aveva davanti. `revision`:\nimpronta di cio che l'operatore legge; `modified`: e cambiata da quando l'ha vista (REQ-APP-009).",
+        "description": "Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `instructions`: cio che l'ufficio ha scritto\nper lui (DEC-155). `actions`: cio che si puo registrare\nadesso; `actions_from`: da quando (la partenza prevista del giro); `actions_until`: fino a quando si puo ancora cominciare,\nnullo se questo account non registra. `agreement_revision`: l'accordo col paziente che l'app aveva davanti. `revision`:\nimpronta di cio che l'operatore legge; `modified`: e cambiata da quando l'ha vista (REQ-APP-009).",
         "properties": {
           "actions": {
             "items": {
@@ -16521,6 +16727,17 @@
             "title": "Id",
             "type": "string"
           },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
           "modified": {
             "title": "Modified",
             "type": "boolean"
@@ -16635,6 +16852,7 @@
           "vehicle_id",
           "vehicle",
           "equipment",
+          "instructions",
           "version"
         ],
         "title": "VisMiaDettaglio",
@@ -16657,6 +16875,44 @@
           "name"
         ],
         "title": "VisOperatore",
+        "type": "object"
+      },
+      "VisRecupero": {
+        "description": "Recupero in giornata di una visita non eseguita (DEC-156): l'occorrenza nata per questo e, se confermata, la sua visita.",
+        "properties": {
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "planning_state": {
+            "enum": [
+              "da_pianificare",
+              "non_pianificabile",
+              "confermata"
+            ],
+            "title": "Planning State",
+            "type": "string"
+          },
+          "visit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Id"
+          }
+        },
+        "required": [
+          "occurrence_id",
+          "planning_state",
+          "visit_id"
+        ],
+        "title": "VisRecupero",
         "type": "object"
       },
       "VisRevisione": {
@@ -16903,7 +17159,7 @@
         "type": "object"
       },
       "VisRitardo": {
-        "description": "Ultimo orario previsto dopo una segnalazione di ritardo (DEC-138). L'orario concordato non cambia.",
+        "description": "Ultimo orario previsto, da una segnalazione dell'ufficio (DEC-138) o da cio che la squadra ha registrato (DEC-153).\nL'orario concordato non cambia. `return_to_site_possible`: prima di questa visita c'e il tempo di rientrare in sede.",
         "properties": {
           "expected_end": {
             "format": "date-time",
@@ -16914,6 +17170,11 @@
             "format": "date-time",
             "title": "Expected Start",
             "type": "string"
+          },
+          "return_to_site_possible": {
+            "default": false,
+            "title": "Return To Site Possible",
+            "type": "boolean"
           },
           "state": {
             "enum": [
@@ -45506,7 +45767,7 @@
     },
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/cancel": {
       "post": {
-        "description": "Annulla UNA visita confermata non ancora partita, col motivo (`If-Match` = versione della\nvisita). Definitivo: libera le risorse e chiude i conflitti; non propone ne sposta altro.",
+        "description": "Annulla UNA visita confermata non ancora cominciata, col motivo (`If-Match` = versione della\nvisita). Definitivo: libera le risorse e chiude i conflitti; non propone ne sposta altro.",
         "operationId": "visite_annulla",
         "parameters": [
           {
@@ -45974,6 +46235,404 @@
           }
         },
         "summary": "Visite Storia",
+        "tags": [
+          "visite"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/notes": {
+      "get": {
+        "description": "Nota interna (solo con PER-026) e istruzioni per l'operatore, con chi le ha scritte e quando.",
+        "operationId": "visite_note",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "visit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Visit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotNote"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Visite Note",
+        "tags": [
+          "visite"
+        ]
+      },
+      "patch": {
+        "description": "Salva una revisione nuova di una delle due note (PER-026), anche a visita cominciata. Se un altro\nha salvato dopo `observed_revision`: 409 `nota_cambiata`.",
+        "operationId": "visite_nota_modifica",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "visit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Visit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotModifica"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotNote"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Visite Nota Modifica",
+        "tags": [
+          "visite"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/recovery": {
+      "post": {
+        "description": "Chiede il recupero in giornata di una visita non eseguita: nasce un'occorrenza in attesa, da adesso\na fine giornata. Non prenota niente: si cerca e si conferma come sempre.\nRipetuta: lo stesso recupero.",
+        "operationId": "visite_recupero",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "visit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Visit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfProblema"
+                }
+              }
+            },
+            "description": "Conflitto"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Visite Recupero",
         "tags": [
           "visite"
         ]

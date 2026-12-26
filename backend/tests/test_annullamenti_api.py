@@ -109,10 +109,10 @@ def test_ripetuta_versione_diversa_motivo_e_corpo(amb: Amb, az: Azienda) -> None
     assert conta(amb, az, "occurrence_cancellation") == [1]
 
 
-def test_gia_partita_non_si_annulla(amb: Amb, az: Azienda) -> None:
+def test_gia_cominciata_non_si_annulla(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az)
     v = visita(amb, m)
-    amb.banco.orologio.ora = datetime.fromisoformat(v.cambio["planned_departure"]) + timedelta(seconds=1)
+    amb.banco.orologio.ora = datetime.fromisoformat(v.cambio["proposed_start"])
     m.h = amb.sede(amb.accesso(az, amb.righe(az, "SELECT username_normalized FROM account WHERE id = %s", m.d)[0][0]), m.sede)  # fmt: skip
     r = annulla_visita(amb, m, v.id)
     assert r.status_code == 409 and r.json()["code"] == "visita_non_modificabile", r.text

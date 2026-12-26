@@ -411,6 +411,7 @@ async def valuta_visite(
             rientro=righe[0][7],
             vicine=tuple(f for f in fermate if f.visita != vid),
             ritardo_s=next((f.ritardo_s for f in fermate if f.visita == vid), 0),
+            in_corsa=giro is not None and giro.in_corsa,
         )
         per_operatore = _motivi_operatore(cambio, stato)
         base = fattibilita_corrente.valuta(cambio, risorse, stato.sospesi, proprie[blocco])

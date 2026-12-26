@@ -9,7 +9,7 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | Milestone | M08 — Esecuzione e logistica (HCM-15 §M08, r.191-199; tabella r.517-564) |
 | Prerequisiti | G-M06 e G-M07 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-26 |
-| Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152 |
+| Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152; ondata 3 = DEC-153…156 |
 | Gate | G-M08: report nell'ondata 7 |
 | Revisione baseline | 1.1 |
 
@@ -22,7 +22,7 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | 1 | W-APP-001 Home e navigazione | IMPLEMENTED in parte: Agenda, Checklist, Profilo | come sopra, CA parziale: Mappa nell'ondata 6, Chat in M09 |
 | 1 | W-APP-003 Agenda multiorizzonte | IMPLEMENTED con la rete, e senza rete dall'ondata 2 | come sopra |
 | 1 | W-APP-012 Nessuna statistica | IMPLEMENTED | come sopra |
-| 1 | W-OPS-005 Visita non eseguita | IMPLEMENTED (registrazione); recupero nell'ondata 3 | come sopra, CA parziale |
+| 1 | W-OPS-005 Visita non eseguita | IMPLEMENTED; recupero in giornata dall'ondata 3 | come sopra |
 | 1 | W-OPS-006 Contatto non riuscito | IMPLEMENTED | come sopra |
 | 1 | W-HUB-023 Visita interrotta | IMPLEMENTED con la rete, e senza rete dall'ondata 2 | come sopra |
 | 1 | W-SCH-003 Orario effettivo | IMPLEMENTED (registrazione); rettifica nell'ondata 4 | come sopra, CA parziale |
@@ -32,4 +32,11 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | 2 | W-APP-010 Indicazione di sincronizzazione | IMPLEMENTED | come sopra |
 | 2 | W-APP-005 Checklist giornaliera unificata | IMPLEMENTED | come sopra |
 | 2 | W-APP-009 Visita modificata | IMPLEMENTED; avviso nell'ondata 5 | come sopra, CA parziale |
-| 3-7 | Gli altri pacchetti (DoR §2) | NOT_STARTED | NOT_RUN |
+| 3 | W-OPS-001 Ricalcolo a visita terminata (record dell'ondata: [W-OPS-001.md](pacchetti/W-OPS-001.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 3 | W-OPS-002 Rientro intermedio | IMPLEMENTED come consiglio | come sopra |
+| 3 | W-OPS-003 Finire prima | IMPLEMENTED | come sopra |
+| 3 | W-STA-013 Gestione del ritardo | IMPLEMENTED; avviso nell'ondata 5 | come sopra |
+| 3 | W-SCH-001, W-SCH-002 Orario concordato e previsto | IMPLEMENTED | come sopra |
+| 3 | W-HUB-020 Modifiche durante la visita | IMPLEMENTED | come sopra |
+| 3 | W-HUB-019 Note separate | IMPLEMENTED | come sopra |
+| 4-7 | Gli altri pacchetti (DoR §2) | NOT_STARTED | NOT_RUN |

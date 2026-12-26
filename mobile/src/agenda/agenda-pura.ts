@@ -24,7 +24,7 @@ export interface Esecuzione {
   closed_at: string | null;
   reason_code: Motivo | null;
 }
-interface Ritardo { expected_start: string; expected_end: string; state: "assorbito" | "orario_mancato" | "rischio_turno" }
+interface Ritardo { expected_start: string; expected_end: string; state: "assorbito" | "orario_mancato" | "rischio_turno"; /** C'è il tempo di rientrare in sede prima di questa visita. Assente nelle copie salvate da versioni vecchie. */ return_to_site_possible?: boolean }
 interface Persona { id: string; name: string }
 interface Base {
   id: string;
@@ -64,6 +64,8 @@ export interface Visita extends Base {
   agreement_revision: number;
   address: Indirizzo;
   equipment: string[];
+  /** Istruzioni della sede per chi va (DEC-155). Assente nelle copie salvate da versioni vecchie. La nota interna qui non arriva mai. */
+  instructions?: string | null;
 }
 
 // --- Forma delle risposte: un campo inatteso non deve diventare uno stato mostrato come vero ---------------------------
@@ -87,7 +89,7 @@ function baseValida(v: unknown): v is Oggetto {
     typeof v["duration_s"] === "number" && typeof v["revision"] === "string" && typeof v["modified"] === "boolean" && typeof v["version"] === "number" && (v["priority"] === "ordinaria" || v["priority"] === "urgente") &&
     STATI.has(String(v["execution_state"])) && Array.isArray(v["operators"]) && v["operators"].every((o) => oggetto(o) && testi(o, "id", "name")) &&
     (v["vehicle"] === null || (oggetto(v["vehicle"]) && testi(v["vehicle"], "code"))) &&
-    (d === null || (oggetto(d) && istante(d["expected_start"]) && istante(d["expected_end"]))) &&
+    (d === null || (oggetto(d) && istante(d["expected_start"]) && istante(d["expected_end"]) && ["undefined", "boolean"].includes(typeof d["return_to_site_possible"]))) &&
     (e === null || (oggetto(e) && ["arrived_at", "started_at", "ended_at", "closed_at"].every((k) => istanteONullo(e[k])) && testoONullo(e["reason_code"])))
   );
 }
@@ -102,6 +104,7 @@ export function validaVisita(v: unknown): Visita | null {
     (v["confirmation_state"] === "confermata" || v["confirmation_state"] === "annullata") && istante(v["actions_from"]) &&
     istanteONullo(v["actions_until"]) && typeof v["agreement_revision"] === "number" &&
     Array.isArray(v["equipment"]) && v["equipment"].every((x) => typeof x === "string") &&
+    (v["instructions"] === undefined || testoONullo(v["instructions"])) &&
     Array.isArray(v["execution_events"]) &&
     v["execution_events"].every((x) => oggetto(x) && testi(x, "id", "operator_name") && AZIONI.has(String(x["event_type"])) && istante(x["occurred_at"]) && testoONullo(x["reason_code"]) && testoONullo(x["note"]) && istanteONullo(x["received_at"])) &&
     oggetto(a) && testi(a, "street", "civic", "city") &&
@@ -227,6 +230,8 @@ export function previsto(v: Pick<Base, "agreed_start" | "expected_start" | "dela
   const quando = v.delay !== null && Date.parse(v.delay.expected_start) > Date.parse(v.expected_start) ? v.delay.expected_start : v.expected_start;
   return Date.parse(quando) >= Date.parse(v.agreed_start) + 60_000 ? quando : undefined;
 }
+/** Il consiglio di rientrare in sede vale solo finché la visita è ancora da fare (W-OPS-002, DEC-153). */
+export const rientroPossibile = (v: Pick<Base, "delay" | "execution_state">) => v.execution_state === "da_eseguire" && v.delay?.return_to_site_possible === true;
 export const fineConcordata = (v: Pick<Base, "agreed_start" | "duration_s">) => Date.parse(v.agreed_start) + v.duration_s * 1000;
 export const orario = (v: Pick<Base, "agreed_start" | "duration_s" | "timezone">) => `${ora(v.agreed_start, v.timezone)}–${ora(fineConcordata(v), v.timezone)}`;
 

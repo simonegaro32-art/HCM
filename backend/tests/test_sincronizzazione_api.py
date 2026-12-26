@@ -700,3 +700,25 @@ def test_dettaglio_dice_fino_a_quando_si_registra(amb: Amb, giro: SimpleNamespac
     assert v["agreement_revision"] == 1 and date.fromisoformat(v["service_date"])
     amb.nega(g.az, p.id, g.m.d, "operativo.esecuzione.confermare", g.m.sede)
     assert mia(amb, p, g.a.id)["actions_until"] is None
+
+
+def test_dec_153_il_ricalcolo_parte_a_transazione_conclusa_una_volta_per_registrazione(
+    amb: Amb, az: Azienda, giro: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, p = giro, giro.p
+    visti: list[uuid.UUID] = []
+
+    def segna(_: Any, tenant: uuid.UUID, eventi: Any) -> None:
+        for e in eventi:  # da un'altra connessione: se si vede, la transazione e conclusa
+            assert amb.righe(az, "SELECT 1 FROM visit_execution_event WHERE id = %s", e) == [(1,)]
+            visti.append(e)
+
+    monkeypatch.setattr(modulo_agenda.ServizioAgenda, "ricalcola", segna)
+    rientra(amb, g.m, "10:00", p)
+    comandi = [
+        fatto(p, g.a.id, x, o) for x, o in (("arrivo", "09:00"), ("inizio", "09:05"), ("fine", "09:40"))
+    ]
+    invia(amb, p, *comandi)
+    invia(amb, p, *comandi)  # la risposta si era persa
+    lavori = amb.righe(az, "SELECT id FROM tec_job WHERE tipo = 'pianificazione.previsioni'")
+    assert len(visti) == 3 and {r[0] for r in lavori} == set(visti)

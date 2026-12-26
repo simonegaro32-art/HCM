@@ -814,3 +814,32 @@ test("visite e ricerca solo da tastiera: il titolo della visita riceve il focus,
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });
+
+test("giro in corso solo da tastiera: note separate e recupero in giornata; nulla parte prima del salvataggio", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: {
+    visite: [visita({ agreed_start: new Date().toISOString(), execution_state: "non_eseguita", execution: { arrived_at: null, started_at: null, ended_at: null, closed_at: new Date().toISOString(), reason_code: "paziente_assente" } })],
+    dettaglio: { changeable: false, recoverable: true },
+  } });
+  await api.pronto;
+  await page.goto("/");
+  const premi = async (nome: string) => { await page.getByRole("button", { name: nome, exact: true }).focus(); await page.keyboard.press("Enter"); };
+  const scritture = () => api.chiamate.filter((c) => /notes$|recovery$/.test(c.percorso) && c.metodo !== "GET");
+  await premi("Visite");
+  const apri = page.getByRole("table").getByRole("button").first();
+  await expect(apri).toBeVisible();
+  await apri.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Istruzioni per l'operatore" })).toBeVisible();
+  await premi("Scrivi la nota interna");
+  await expect(page.getByLabel("Testo")).toBeFocused();
+  await page.keyboard.type("Richiamare alle 15");
+  expect(scritture()).toEqual([]);
+  await premi("Salva la nota");
+  await expect(page.getByText("Fatto: nota salvata.")).toBeVisible();
+  await expect(page.getByText("Richiamare alle 15")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Annulla la visita" })).toHaveCount(0);
+  await premi("Recupera in giornata");
+  await expect.poll(() => scritture().map((c) => `${c.metodo} ${c.percorso.split("/").at(-1)}`)).toEqual(["PATCH notes", "POST recovery"]);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});

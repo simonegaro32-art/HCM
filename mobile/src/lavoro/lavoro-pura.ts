@@ -155,11 +155,18 @@ export function proiettaChecklist(s: Istantanea, letta: Letta<ChecklistDelGiorno
   return { ...letta.dati, checklists, inAttesa };
 }
 
+/** Gli orari previsti cambiano anche da soli, senza una versione nuova della visita. */
+function altriOrari(a: Pick<Visita, "expected_start" | "delay">, b: Pick<Visita, "expected_start" | "delay">): boolean {
+  const chiave = (v: typeof a) => [v.expected_start, v.delay?.expected_start, v.delay?.expected_end, v.delay?.state, v.delay?.return_to_site_possible === true].join("|");
+  return chiave(a) !== chiave(b);
+}
+
 /** L'ora dei dati della scheda, se la sede l'ha cambiata e il telefono non ha ancora letto la versione nuova. */
 export function schedaVecchia(s: Istantanea, id: string): number | null {
   const letta = s.visite.get(id);
   const voce = s.agenda?.dati.items.find((v) => v.id === id);
-  return letta !== undefined && voce !== undefined && s.agenda!.alle > letta.alle && voce.revision !== letta.dati.revision ? letta.alle : null;
+  if (letta === undefined || voce === undefined || s.agenda!.alle <= letta.alle) return null;
+  return voce.revision !== letta.dati.revision || altriOrari(voce, letta.dati) ? letta.alle : null;
 }
 
 /** Un'altra visita aperta che impedisce di arrivare a questa. Non conta quella chiusa dal telefono con una registrazione respinta:
@@ -636,7 +643,7 @@ export class Lavoro {
     const d = this.s.visite.get(v.id);
     return (
       d === undefined || d.dati.revision !== v.revision || d.dati.version !== v.version || d.dati.execution_state !== v.execution_state ||
-      d.dati.modified !== v.modified || alle - d.alle > RILETTURA_DETTAGLIO_MS
+      d.dati.modified !== v.modified || altriOrari(v, d.dati) || alle - d.alle > RILETTURA_DETTAGLIO_MS
     );
   }
 

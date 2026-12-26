@@ -1,5 +1,5 @@
 // Segnalare il ritardo di una visita (W-OPT-014, CA-OPT-014-01, DEC-138). Chi lo usa: l'Amministrativo al telefono con la
-// squadra, finche non lo fara l'app. L'orario concordato non cambia: si salva quello previsto e il server dice se il ritardo si
+// squadra. A visita cominciata si dice solo quando finira: l'inizio e quello registrato (DEC-155). L'orario concordato non cambia: si salva quello previsto e il server dice se il ritardo si
 // assorbe, se fa mancare un orario o se mette a rischio il turno, per questa visita e per quelle dopo nello stesso giro.
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Messaggio, Selezione } from "../componenti/moduli";
@@ -35,8 +35,10 @@ export default function Ritardo({ ctx, visita: v, suSegnalato, suFatto, suChiudi
   const { client, tenantId, siteId, fuso, fallimento } = ctx;
   const uid = useId();
   const da = v.delay?.expected_start ?? v.expected_start;
-  const a = v.delay?.expected_end ?? new Date(Date.parse(v.expected_start) + v.duration_s * 1000).toISOString();
-  const [inizio, setInizio] = useState(() => aOraLocale(da, fuso));
+  /** Gia cominciata: resta da dire solo la fine. */
+  const iniziata = v.execution?.started_at ?? null;
+  const a = v.delay?.expected_end ?? new Date(Date.parse(iniziata ?? v.expected_start) + v.duration_s * 1000).toISOString();
+  const [inizio, setInizio] = useState(() => aOraLocale(iniziata ?? da, fuso));
   const [fine, setFine] = useState(() => aOraLocale(a, fuso));
   const [motivo, setMotivo] = useState<NuovoRitardo["reason"] | "">("");
   const [errori, setErrori] = useState<{ inizio?: string; fine?: string; motivo?: string }>({});
@@ -79,7 +81,7 @@ export default function Ritardo({ ctx, visita: v, suSegnalato, suFatto, suChiudi
       document.getElementById(`${uid}-${err.inizio ? "da" : err.fine ? "a" : "m"}`)?.focus();
       return setErrore("Errore: controlla i campi segnati. Il ritardo non è stato inviato.");
     }
-    const corpo = { expected_start: i.iso, expected_end: f.iso, reason: motivo };
+    const corpo = { ...(iniziata ? {} : { expected_start: i.iso }), expected_end: f.iso, reason: motivo };
     if (evento.current.corpo && evento.current.corpo !== JSON.stringify(corpo)) evento.current.id = crypto.randomUUID();
     evento.current.corpo = JSON.stringify(corpo);
     setErrore(undefined);
@@ -97,19 +99,19 @@ export default function Ritardo({ ctx, visita: v, suSegnalato, suFatto, suChiudi
   const colpite = esito?.visits.filter((x) => x.state !== "assorbito").map((x) => x.visit_id) ?? [];
   return (
     <section className="anteprima" aria-labelledby={`${uid}-t`}>
-      <h4 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Segnalare un ritardo</h4>
+      <h4 id={`${uid}-t`} tabIndex={-1} ref={titolo}>{iniziata ? "Dire quando finirà" : "Segnalare un ritardo"}</h4>
       {!esito && (
         <form className="modulo modulo-largo" noValidate aria-labelledby={`${uid}-t`} onSubmit={(ev) => void invia(ev)}>
-          <p>L'orario concordato col paziente non cambia. Il sistema ricalcola quando arriverà la squadra, qui e alle visite dopo. Se il ritardo è rientrato, scrivi di nuovo l'orario di prima.</p>
+          <p>{iniziata ? `La visita è cominciata alle ${oraSede(iniziata, fuso)}: puoi dire quando finirà, anche prima del previsto. ` : ""}L'orario concordato col paziente non cambia. Il sistema ricalcola quando arriverà la squadra, qui e alle visite dopo. Se il ritardo è rientrato, scrivi di nuovo l'orario di prima.</p>
           <Messaggio testo={errore} />
           <fieldset disabled={invio} className="filtri">
             <legend>Orari previsti, nell'ora della sede</legend>
-            <CampoR id={`${uid}-da`} etichetta="Inizio previsto" tipo="datetime-local" valore={inizio} errore={errori.inizio} suCambio={sposta} />
+            {!iniziata && <CampoR id={`${uid}-da`} etichetta="Inizio previsto" tipo="datetime-local" valore={inizio} errore={errori.inizio} suCambio={sposta} />}
             <CampoR id={`${uid}-a`} etichetta="Fine prevista" tipo="datetime-local" valore={fine} errore={errori.fine} suCambio={(x) => { setFine(x); setErrori({}); }} />
-            <Selezione id={`${uid}-m`} etichetta="Motivo del ritardo" valore={motivo} vuota="Scegli il motivo" errore={errori.motivo} opzioni={MOTIVI_RITARDO} suCambio={(x) => { setMotivo(MOTIVI_RITARDO.find((m) => m.valore === x)?.valore ?? ""); setErrori({}); }} />
+            <Selezione id={`${uid}-m`} etichetta={iniziata ? "Motivo" : "Motivo del ritardo"} valore={motivo} vuota="Scegli il motivo" errore={errori.motivo} opzioni={MOTIVI_RITARDO} suCambio={(x) => { setMotivo(MOTIVI_RITARDO.find((m) => m.valore === x)?.valore ?? ""); setErrori({}); }} />
           </fieldset>
           <div className="azioni sezione">
-            <button type="submit" className="primaria" disabled={invio}>{invio ? "Invio in corso…" : "Segnala il ritardo"}</button>
+            <button type="submit" className="primaria" disabled={invio}>{invio ? "Invio in corso…" : iniziata ? "Salva la fine prevista" : "Segnala il ritardo"}</button>
             <button type="button" disabled={invio} onClick={() => suChiudi(errore !== undefined)}>Chiudi senza segnalare</button>
           </div>
         </form>

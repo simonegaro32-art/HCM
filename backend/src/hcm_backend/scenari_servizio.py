@@ -13,7 +13,7 @@ mezzo nel turno vanno approvati uno per uno. Le visite irrisolte restano conferm
 Una visita gia finita di un giro riscritto non ha piu niente da pianificare: i suoi conflitti si chiudono.
 """
 
-# ruff: noqa: E501 (SQL; i frammenti sono costanti)
+# ruff: noqa: E501, S608 (SQL; i frammenti sono costanti)
 from __future__ import annotations
 
 import asyncio
@@ -87,6 +87,9 @@ class NienteDaSistemare(account.ConflittoRisorsa):
 # --- Modelli (nomi unici nel contratto) ------------------------------------------------------------------------
 
 
+Origine = Literal["richiesta", "controllo", "ritardo"]
+
+
 class SceRicercaIn(BaseModel):
     """Le visite da rimettere in piedi: con loro si guardano i giri interi in cui stanno. Con la coppia
     `replaced_operator_id` e `substitute_operator_id` si prova solo quella sostituzione, sull'intero giro."""
@@ -151,10 +154,11 @@ class Scenario(BaseModel):
 
 
 class SceRicerca(BaseModel):
-    """Al piu tre scenari, in ordine. `source`: chi l'ha chiesta (`controllo` = verifica programmata)."""
+    """Al piu tre scenari, in ordine. `source`: chi l'ha chiesta (`controllo` = verifica
+    programmata, `ritardo` = orari previsti cambiati da una registrazione sul posto)."""
 
     id: uuid.UUID
-    source: Literal["richiesta", "controllo"]
+    source: Origine
     reference_at: datetime
     result_class: motore.ClasseEsito
     diagnostic_codes: list[str]
@@ -164,7 +168,7 @@ class SceRicerca(BaseModel):
 
 class SceRiga(BaseModel):
     id: uuid.UUID
-    source: Literal["richiesta", "controllo"]
+    source: Origine
     reference_at: datetime
     result_class: motore.ClasseEsito
     affected_visit_ids: list[uuid.UUID]
@@ -215,12 +219,17 @@ _VISITA_COLPITA = text(
     "INSERT INTO scenario_visit (tenant_id, site_id, run_id, proposal_id, visit_id, reason_codes) "
     "VALUES (:t, :s, :run, :p, :v, CAST(:motivi AS text[]))"
 )
+# chi ha chiesto la ricerca, dal lavoro che l'ha fatta: `r` = optimization_run
+_ORIGINE = (
+    "CASE WHEN r.source_job_id IS NULL THEN 'richiesta' WHEN (SELECT j.tipo FROM tec_job j WHERE j.tenant_id = r.tenant_id "
+    "AND j.id = r.source_job_id) = 'pianificazione.previsioni' THEN 'ritardo' ELSE 'controllo' END"
+)
 _CORSA = text(
-    "SELECT id, reference_at, result_class, diagnostic_codes, source_job_id IS NOT NULL FROM optimization_run "
-    "WHERE tenant_id = :t AND site_id = :s AND id = :i AND run_kind = 'scenario'"
+    f"SELECT r.id, r.reference_at, r.result_class, r.diagnostic_codes, {_ORIGINE} FROM optimization_run r "
+    "WHERE r.tenant_id = :t AND r.site_id = :s AND r.id = :i AND r.run_kind = 'scenario'"
 )
 _ELENCO = text(
-    "SELECT r.id, r.source_job_id IS NOT NULL, r.reference_at, r.result_class, "
+    f"SELECT r.id, {_ORIGINE}, r.reference_at, r.result_class, "
     "ARRAY(SELECT x.visit_id FROM scenario_visit x WHERE x.tenant_id = r.tenant_id AND x.run_id = r.id "
     "AND x.proposal_id IS NULL ORDER BY x.visit_id), "
     "(SELECT count(*) FROM planning_proposal p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id "
@@ -714,7 +723,7 @@ class ServizioScenari:
                 items=[
                     SceRiga(
                         id=r[0],
-                        source="controllo" if r[1] else "richiesta",
+                        source=r[1],
                         reference_at=r[2],
                         result_class=r[3],
                         affected_visit_ids=list(r[4]),
@@ -742,7 +751,7 @@ class ServizioScenari:
         completi = await self._completi(conn, t, s, righe, irrisolte)
         return SceRicerca(
             id=corsa[0],
-            source="controllo" if corsa[4] else "richiesta",
+            source=corsa[4],
             reference_at=corsa[1],
             result_class=corsa[2],
             diagnostic_codes=list(corsa[3]),
