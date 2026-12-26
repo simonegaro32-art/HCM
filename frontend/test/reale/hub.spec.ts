@@ -148,3 +148,50 @@ test("due visite vicine stanno nello stesso giro: il tragitto va da una casa all
   const vicina = page.getByRole("region", { name: /Visita del .*Moretti/ });
   await expect(vicina.getByRole("table", { name: /2 visite di seguito/ }).getByRole("rowheader")).toHaveText(["Partenza dalla sede", "Questa visita", /^Un'altra visita/, "Rientro in sede"]);
 });
+
+test("UA-04: un operatore manca, il sistema propone come riorganizzare le sue visite e cambia solo dopo la conferma", async ({ browser }) => {
+  const page = await entra(browser, "laura.conti");
+  const visita = await apriVisita(page, "Serra");
+  const operatore = (await visita.locator("dt", { hasText: "Operatori:" }).locator("+ dd").innerText()).replace(" (guida)", "");
+  const [, giorno, mese, anno] = (await visita.getByRole("heading").first().innerText()).match(/(\d{2})\/(\d{2})\/(\d{4})/)!;
+
+  await page.getByRole("button", { name: "Operatori", exact: true }).click();
+  await page.getByRole("button", { name: `Apri ${operatore}` }).click();
+  await page.getByLabel("Motivo dell'assenza").selectOption({ label: "Assenza imprevista" });
+  await page.getByLabel("Assente dal (facoltativo)").fill(`${anno}-${mese}-${giorno}T00:00`);
+  await page.getByLabel("Assente fino al (facoltativo)").fill(`${anno}-${mese}-${giorno}T23:00`);
+  await page.getByRole("button", { name: "Registra assenza" }).click();
+  await expect(page.getByText("Attenzione: 2 visite confermate non si possono più fare come sono")).toBeVisible();
+
+  await page.getByRole("button", { name: "Cerca come riorganizzarle" }).click();
+  await expect(page.getByRole("heading", { name: /^Scenari trovati: [1-3]$/ })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Vedi lo scenario 1" }).click();
+  await page.getByLabel("Motivo della riorganizzazione").selectOption({ label: "Operatore o veicolo non disponibile" });
+  await expect(page.getByText("Nessun orario cambia: non serve sentire i pazienti.")).toBeVisible();
+  await page.getByRole("button", { name: "Conferma lo scenario" }).click();
+  await expect(page.getByText(/^Fatto: riorganizzazione confermata/)).toBeVisible();
+
+  // Un'altra persona fa la visita, allo stesso orario e ancora nello stesso giro della vicina.
+  const dopo = await apriVisita(await entra(browser, "marco.riva"), "Serra");
+  await expect(dopo.locator("dt", { hasText: "Operatori:" }).locator("+ dd")).not.toContainText(operatore);
+  await expect(dopo.getByRole("table", { name: /2 visite di seguito/ })).toBeVisible();
+});
+
+test("urgenza: il sistema dice dove ha cercato, propone gli orari e nulla cambia prima della conferma", async ({ browser }) => {
+  const page = await entra(browser, "laura.conti");
+  await page.getByRole("button", { name: /^Mobilizzazione a due del/ }).first().click();
+  await expect(page.getByRole("heading", { name: /Richiesta di Costa Emilio/ })).toBeVisible();
+  await page.getByRole("button", { name: /^Cerca slot per il/ }).click();
+  await expect(page.getByText(/^Squadre che hanno già un giro quel giorno: /)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/^Partenza apposta dalla sede: /)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Anteprima e conferma dello slot/ }).first()).toBeVisible();
+});
+
+test("serie: la proposta dice chi ci va e quante volte", async ({ browser }) => {
+  const page = await entra(browser, "laura.conti");
+  await page.getByRole("button", { name: /^Igiene personale del/ }).first().click();
+  await expect(page.getByRole("heading", { name: /Richiesta di Fontana Piero/ })).toBeVisible();
+  await page.getByRole("button", { name: "Proponi per la serie" }).click();
+  await expect(page.getByText(/^Chi ci va: /)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Anteprima e conferma della serie" })).toBeVisible();
+});

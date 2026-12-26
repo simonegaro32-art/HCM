@@ -124,6 +124,10 @@ sede, la casa di un'altra paziente, quella di Serra e il rientro, con i minuti d
 Prova «Cerca», «Storico» e le viste salvate in «Visite». Segna tutto quello che non capisci: parole, colori, pulsanti,
 ordine delle cose. È la parte più utile.
 
+### 8. Le novità di M07
+
+Giri, serie, urgenze e assenze hanno una guida a parte: [prova di M07](../m07/L13_Guida_Prova_M07.md). Si fa sulla stessa demo.
+
 ## E. Spegnere, ricominciare, problemi
 
 | Cosa vuoi fare | Comando nel Terminale |

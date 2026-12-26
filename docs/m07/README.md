@@ -9,8 +9,8 @@ Questo file è l'**indice** di M07: piani, evidenze, revisioni e residui stanno 
 | Milestone | M07 — Ottimizzazione avanzata (HCM-15 §M07, r.177-185; tabella r.485-511) |
 | Prerequisiti | G-M06 **non ancora firmato**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-25 |
-| Decisioni | Ondata 1 = DEC-119…121; ondata 2 = DEC-122…124; ondata 3 = DEC-125…128; ondata 4 = DEC-129…132; ondata 5 = DEC-133…135; ondata 6 = DEC-136…140 |
-| Gate | G-M07 (ondata 7) |
+| Decisioni | Ondata 1 = DEC-119…121; ondata 2 = DEC-122…124; ondata 3 = DEC-125…128; ondata 4 = DEC-129…132; ondata 5 = DEC-133…135; ondata 6 = DEC-136…140; ondata 7 = DEC-141, DEC-142 |
+| Gate | G-M07: [report](G-M07_Report_Gate.md), **in attesa di firma**; prova del titolare: [guida](L13_Guida_Prova_M07.md) |
 | Revisione baseline | 1.1 |
 
 ## Pacchetti
@@ -44,4 +44,4 @@ Questo file è l'**indice** di M07: piani, evidenze, revisioni e residui stanno 
 | 6 | W-OPT-014 Ritardi del giro | IMPLEMENTED (backend e hub) | come sopra; le segnalazioni dall'app sono di M08 |
 | 6 | W-HUB-034 Controlli programmati | IMPLEMENTED (backend e hub) | come sopra |
 | 6 | W-HUB-005 (M06, parte rimasta) Proposte su più visite | IMPLEMENTED (backend e hub) | come sopra |
-| 7 | Benchmark, demo aggiornata, report di G-M07 | NOT_STARTED | NOT_RUN |
+| 7 | Benchmark ([risultati](benchmark/README.md)), demo aggiornata, report di G-M07 (record: [Ondata-7.md](pacchetti/Ondata-7.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata; L13 NOT_RUN |
