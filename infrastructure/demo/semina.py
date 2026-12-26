@@ -274,7 +274,7 @@ def main() -> None:
     lunga = {"weekdays": [1, 3, 5], "start_date": (oggi + timedelta(days=1)).isoformat()}
     lunga["end_date"] = (oggi + timedelta(days=28)).isoformat()
     richiesta("Sartori", "LOG", oggi, "10:00", "14:00", ricorrenza=lunga)
-    # Una serie che possono fare persone diverse: la proposta dice chi ci va e quante volte (continuita, DEC-133).
+    # Una serie che possono fare persone diverse: la proposta dice chi ci va e quante volte (DEC-133).
     breve = {**lunga, "end_date": (oggi + timedelta(days=14)).isoformat()}
     richiesta("Fontana", "IGI", oggi, "10:00", "13:00", ricorrenza=breve)
     richiesta("Costa", "MOB", prossimi[0], "10:00", "15:00", urgente=True)

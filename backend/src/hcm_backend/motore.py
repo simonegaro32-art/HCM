@@ -60,7 +60,8 @@ from hcm_backend.uscite import (
 )
 
 VERSIONE = "motore-1"
-# PROVVISORI (TBD-26, DEC-127), misurati con `backend/tests/benchmark_motore.py`
+# PROVVISORI (TBD-26, DEC-127, DEC-142), misurati con `backend/tests/benchmark_motore.py`; da 30 visite nuove in un
+# giorno in su il tetto e corto: chi le cerca passi un `tetto_s` piu lungo (docs/m07/benchmark/README.md)
 TETTO_SECONDI = slot.TETTO_SECONDI  # costruzione, solver e controllo finale insieme
 QUOTA_CONTROLLO = 0.1  # parte del tetto che il calcolo non puo usare: serve al validatore
 VISITE_PER_SOLVER = 10  # in un gruppo; oltre, le uscite possibili sono troppe
