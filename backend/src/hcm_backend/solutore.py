@@ -7,7 +7,8 @@ posto; almeno chi guida; nessun operatore e nessun mezzo in due uscite sovrappos
 
 Obiettivi lessicografici risolti UNO PER VOLTA, fissando il valore trovato prima di passare al successivo: urgenti
 servite, visite servite, costo, continuita; per ultimo l'orario piu presto, solo per scegliere sempre la stessa fra
-soluzioni pari. Mai un punteggio unico con pesi, che potrebbe scambiare una visita con dei minuti di strada.
+soluzioni pari. Con visite ricorrenti (CON-04, DEC-134), trovato il costo minimo si cerca la massima continuita delle sole
+ricorrenti fra le soluzioni che costano al piu `tolleranza` in piu, e fra quelle di nuovo la meno cara. Mai un punteggio unico con pesi, che potrebbe scambiare una visita con dei minuti di strada.
 
 Un solo thread e seme fisso: stessi dati e tempo sufficiente danno la stessa soluzione.
 """
@@ -41,7 +42,8 @@ class ErroreSolutore(Exception):
 @dataclass(frozen=True)
 class Scelta:
     uscite: tuple[Uscita, ...]
-    ottima: bool  # tutti e quattro gli obiettivi dimostrati sulle forme date
+    ottima: bool  # tutti gli obiettivi dimostrati sulle forme date
+    costo_minimo: int | None = None  # se dimostrato: il riferimento della tolleranza
 
 
 def dimensione(forme: Sequence[Forma]) -> int:
@@ -55,10 +57,12 @@ def scegli(
     usati: Usati,
     residuo: Callable[[], float],
     avvio: Sequence[Uscita] = (),
+    tolleranza: int = 0,
 ) -> Scelta | None:
     """La migliore combinazione di `forme`, partendo dalla soluzione `avvio`. `usati` = i mezzi con cui ogni
     operatore e gia fuori, per giorno e turno; `residuo` = secondi
-    ancora disponibili. None se il tempo finisce prima di trovarne una."""
+    ancora disponibili; `tolleranza` = quanto si puo spendere in tutto per la continuita delle visite ricorrenti. None se il
+    tempo finisce prima di trovarne una."""
     if not forme:
         return Scelta((), True)
     m = cp_model.CpModel()
@@ -147,11 +151,22 @@ def scegli(
         sum(occ[x.occorrenza].urgente for u in avvio for x in u.nuove),
         sum(len(u.nuove) for u in avvio),
     )
+    abituali = sum(
+        v * n
+        for (k, o), v in a.items()
+        if (n := sum(o in occ[x.occorrenza].preferiti for x in forme[k].nuove if occ[x.occorrenza].serie))
+    )
     livelli: list[tuple[cp_model.LinearExprT, bool, int]] = []
     if any(o.urgente for o in occorrenze):
         livelli.append((-urgenti, u0 == sum(o.urgente for o in occorrenze), -u0))
     # se la soluzione rapida serve gia tutte le visite non c'e niente da dimostrare: di piu non si puo
-    livelli += [(-servite, n0 == len(occ), -n0), (costo, False, 0), (pari, False, 0)]
+    livelli += [(-servite, n0 == len(occ), -n0), (costo, False, 0)]
+    primo_costo = len(livelli) - 1
+    if tolleranza and not isinstance(abituali, int):
+        livelli += [(-abituali, False, 0), (costo, False, 0)]
+    else:
+        tolleranza = 0
+    livelli.append((pari, False, 0))
     _suggerisci(m, forme, avvio, fa, a, w)
     if residuo() <= 0:
         return None
@@ -159,7 +174,8 @@ def scegli(
         m.add(costo >= _costo_minimo(forme, occ))
     s = _solver()
     trovata: tuple[Uscita, ...] | None = None
-    for obiettivo, noto, valore in livelli:
+    minimo: int | None = None
+    for n, (obiettivo, noto, valore) in enumerate(livelli):
         if noto:
             m.add(obiettivo == valore)
             continue
@@ -176,13 +192,18 @@ def scegli(
         trovata = _leggi(forme, per_id, a, w, fa, occ, s)
         if stato == cp_model.FEASIBLE:
             break
-        m.add(obiettivo == round(s.objective_value))
+        trovato = round(s.objective_value)
+        if n == primo_costo:
+            minimo = trovato
+            m.add(obiettivo <= trovato + tolleranza)
+        else:
+            m.add(obiettivo == trovato)
         m.clear_hints()  # type: ignore[no-untyped-call]
         for var in {y.index: y for y in (*fa, *a.values(), *w.values())}.values():
             m.add_hint(var, s.value(var))
     else:
-        return Scelta(trovata or (), True)
-    return None if trovata is None else Scelta(trovata, False)
+        return Scelta(trovata or (), True, minimo)
+    return None if trovata is None else Scelta(trovata, False, minimo)
 
 
 def _solver() -> cp_model.CpSolver:

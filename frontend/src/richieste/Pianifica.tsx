@@ -16,8 +16,8 @@ import Modifica from "./Modifica";
 import type { EsitoModifica } from "./modApi";
 import type { Bersaglio as BersaglioModifica } from "./modModello";
 import { altriSlot, cercaSlot, cercaUrgente, proposteDisponibili, type Cambio, type DataAlternativa, type EsitoConferma, type Proposta, type Ricerca } from "./pianApi";
-import { dataSede, giroProposto, intervallo, oraSede, stessoGiro } from "./pianModello";
-import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, motiviScarto, NOTA_SERIE_NESSUNA, NOTA_URGENTE_ESAURITA, SCADENZA, spiegaEsito, testoErrorePian, testoLivello, testoRiesame, testoScarto } from "./pianTesti";
+import { dataSede, giroProposto, intervallo, operatoriDellaSerie, oraSede, stessoGiro } from "./pianModello";
+import { AVVISO_ALTRE_DATE, AVVISO_PROPOSTA, mancanoTurni, motiviScarto, NOTA_SERIE_NESSUNA, NOTA_SERIE_SENZA_TURNI, NOTA_URGENTE_ESAURITA, SCADENZA, spiegaEsito, testoErrorePian, testoLivello, testoRiesame, testoScarto } from "./pianTesti";
 import { dataIt, TESTO_RETE } from "./testi";
 import Urgenza from "./Urgenza";
 import type { EsitoAnnulla } from "./varApi";
@@ -201,7 +201,9 @@ export default function Pianifica({ ctx, requestId, urgente, ferma, bloccata, su
 
   const bersaglioTesto = vista ? (vista.bersaglio.tipo === "serie" ? "tutta la serie" : `l'occorrenza del ${vista.bersaglio.etichetta}`) : "";
   const conSlot = !!vista && vista.proposte.length > 0;
-  const spiegazione = vista ? (vista.bersaglio.tipo === "serie" && !conSlot && ["SEARCH_EXHAUSTED_SUBDOMAIN", "INFEASIBLE_PROVEN"].includes(vista.ricerca.result_class) ? NOTA_SERIE_NESSUNA : vista.ricerca.kind === "urgente" && !conSlot && vista.ricerca.result_class === "SEARCH_EXHAUSTED_SUBDOMAIN" ? NOTA_URGENTE_ESAURITA : spiegaEsito(vista.ricerca.result_class, conSlot)) : undefined;
+  const spiegazione = vista ? (vista.bersaglio.tipo === "serie" && !conSlot && ["SEARCH_EXHAUSTED_SUBDOMAIN", "INFEASIBLE_PROVEN"].includes(vista.ricerca.result_class) ? NOTA_SERIE_NESSUNA : vista.ricerca.kind === "urgente" && !conSlot && vista.ricerca.result_class === "SEARCH_EXHAUSTED_SUBDOMAIN" ? NOTA_URGENTE_ESAURITA : vista.bersaglio.tipo === "serie" && !conSlot && vista.ricerca.result_class === "DATA_UNAVAILABLE" && mancanoTurni(vista.ricerca.diagnostic_codes) ? NOTA_SERIE_SENZA_TURNI : spiegaEsito(vista.ricerca.result_class, conSlot, false, Object.fromEntries(vista.ricerca.diagnostic_codes.map((c) => [c, 1])))) : undefined;
+  const senzaTurni = (vista?.ricerca.uncovered ?? []).filter((u) => u.result_class === "DATA_UNAVAILABLE" && mancanoTurni(Object.keys(u.codes)));
+  const scoperte = (vista?.ricerca.uncovered ?? []).filter((u) => !senzaTurni.includes(u));
   const alternative: DataAlternativa[] = vista?.ricerca.alternative_dates ?? [];
 
   const fermo = occupato !== null || inInvio;
@@ -292,6 +294,7 @@ export default function Pianifica({ ctx, requestId, urgente, ferma, bloccata, su
               {vista.proposte.map((p) => (
                 <li key={p.id}>
                   <strong>{vista.bersaglio.tipo === "serie" ? `Proposta per la serie: ${p.changes.length} occorrenze` : `Slot ${p.rank}`}</strong>
+                  {vista.bersaglio.tipo === "serie" && <p>Chi ci va: {operatoriDellaSerie(p.changes, nomi.operatori).map((x) => `${x.nome} (${x.visite} ${x.visite === 1 ? "visita" : "visite"})`).join(", ")}.</p>}
                   <ul>
                     {p.changes.slice().sort((a, b) => (a.proposed_start < b.proposed_start ? -1 : 1)).map((c) => <li key={c.occurrence_id}>{vista.bersaglio.tipo === "serie" ? `Occorrenza del ${etichettaOcc(c.occurrence_id, c)}: ` : ""}{intervallo(c, fuso)}, durata {Math.round(c.duration_s / 60)} min{stessoGiro(c, fuso) && <><br />{stessoGiro(c, fuso)}</>}{giroProposto(c, p.changes, fuso) && <><br />{giroProposto(c, p.changes, fuso)}</>}</li>)}
                   </ul>
@@ -307,11 +310,17 @@ export default function Pianifica({ ctx, requestId, urgente, ferma, bloccata, su
             {vista.bersaglio.tipo === "occ" && !vista.conAltreDate && <button type="button" disabled={occupato !== null || inInvio} onClick={() => void cerca(vista.bersaglio, true)}>Altre date</button>}
           </div>
 
-          {vista.ricerca.uncovered.length > 0 && (
+          {senzaTurni.length > 0 && (
+            <div>
+              <p><strong>Turni non ancora caricati</strong> per {senzaTurni.length === 1 ? "questa occorrenza" : `queste ${senzaTurni.length} occorrenze`}: {senzaTurni.map((u) => etichettaOcc(u.occurrence_id)).join(", ")}.</p>
+              <p className="aiuto">Restano in attesa. Carica i turni di quei giorni in «Turni»: poi cerca di nuovo. Il riesame ricontrolla anche da solo quelle dei prossimi 62 giorni.</p>
+            </div>
+          )}
+          {scoperte.length > 0 && (
             <div>
               <p><strong>Attenzione:</strong> per queste occorrenze non è stato trovato nessuno slot:</p>
               <ul>
-                {vista.ricerca.uncovered.map((u) => (
+                {scoperte.map((u) => (
                   <li key={u.occurrence_id}>Occorrenza del {etichettaOcc(u.occurrence_id)}: {spiegaEsito(u.result_class, false, true, u.codes) ?? "nessuno slot libero"}{Object.keys(u.codes).length ? ` Motivi: ${motiviScarto(u.codes).join("; ")}.` : ""}</li>
                 ))}
               </ul>

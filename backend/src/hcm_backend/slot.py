@@ -18,11 +18,13 @@ regole. Non dichiara mai `OPTIMAL` ne `INFEASIBLE_PROVEN`.
    preparazione conta come viaggio di andata) e libero; almeno un conducente (`puo_guidare`), altrimenti
    `guida_mancante`; veicolo scelto con `assegnazione_veicoli.libero` in ordine di codice.
 4. Equipaggio: `idoneita.copertura` completa (un operatore un posto). Spareggio per CONTINUITA (operatori
-   preferiti, `continuita.continuita`), poi per id: si coprono prima i posti con i preferiti, il resto con gli
-   altri; se la copertura per preferiti non e completa vale la copertura massima generale.
+   preferiti, `continuita.continuita`), poi per id: la squadra ha tanti preferiti quanti ne ammettono
+   qualifiche e guida (`_con_preferiti`); senza preferiti vale la copertura massima generale.
 5. Costo = differenza fra i giri dopo e prima (viaggio nominale e attese, `giri.Percorso.costo`; puo essere negativo);
    per un'uscita sua e il viaggio di andata e ritorno, senza margine. A ogni orario resta il candidato meno caro; ordine (costo, orario, -continuita,
    veicolo, operatori). Si CONSERVANO al piu 50 slot; se ne mostrano 5 per volta con un cursore (`pagina`).
+   Solo per una visita RICORRENTE (`serie`), CON-04: gli orari che costano al piu `TOLLERANZA` piu del meno caro vengono
+   prima, da quelli con piu operatori abituali (`preferiti`); oltre la tolleranza conta solo il costo (DEC-134).
 6. Date alternative: le piu vicine prima, da un giorno a 7 giorni di distanza (PROVVISORIO), sia prima (mai nel
    passato) sia dopo (REQ-OPT-005, MT-15), saltando le date che hanno gia un'altra occorrenza della stessa
    riga e quelle con finestra inesistente.
@@ -34,9 +36,11 @@ regole. Non dichiara mai `OPTIMAL` ne `INFEASIBLE_PROVEN`.
 8. Dotazioni della visita (DEC-93 p.5, condivise dall'equipaggio): un tipo e coperto se ALMENO UN membro lo
    possiede al giorno; i mancanti sono un AVVISO sullo slot (`dotazioni_mancanti`), mai un'esclusione
    (DEC-76, DEC-105 p.7).
+9. Giorno per cui la sede non ha ancora nessun turno: senza slot l'esito e `DATA_UNAVAILABLE` con il solo codice
+   `turni_mancanti`, mai «nessun orario possibile»: la visita resta in attesa dei turni (REQ-OPT-012, DEC-135).
 
 Codici di scarto: quelli di `fattibilita.CODICI` piu `guida_mancante` e `dati_non_disponibili` (DEC-98 p.9); solo per
-un'urgenza `ritardo_oltre_soglia` (DEC-129).
+un'urgenza `ritardo_oltre_soglia` (DEC-129); `turni_mancanti` da solo (punto 9).
 """
 
 # ruff: noqa: E501 (testo lungo)
@@ -53,7 +57,7 @@ from zoneinfo import ZoneInfo
 
 from hcm_backend import giri, ritardi, viaggi
 from hcm_backend.assegnazione_veicoli import Uso, VeicoloCandidato, libero
-from hcm_backend.continuita import continuita
+from hcm_backend.continuita import TOLLERANZA, continuita, riferimento
 from hcm_backend.fattibilita import CODICI, SENZA_MARGINE, Margine, Visita, verifica_entro_turno
 from hcm_backend.idoneita import (
     DotazioneOperatore,
@@ -89,7 +93,9 @@ CODICI_SCARTO: tuple[str, ...] = (
     ritardi.CODICE,
     "blocco_incoerente",
     "cambio_mezzo",
+    "turni_mancanti",
 )
+SENZA_TURNI = "turni_mancanti"
 Livello = Literal["territorio", "sede"]
 
 
@@ -135,6 +141,11 @@ class Risorse:
     operatori: tuple[OperatoreDati, ...] = ()
     mezzi: tuple[MezzoDati, ...] = ()
     giri: tuple[giri.GiroAttivo, ...] = ()  # uscite confermate della sede nel periodo
+    # i giorni per cui la sede ha almeno un turno, anche vuoto; None = non si sa, e nessun giorno si dice senza turni
+    giorni_con_turni: frozenset[date] | None = None
+
+    def senza_turni(self, giorno: date) -> bool:
+        return self.giorni_con_turni is not None and giorno not in self.giorni_con_turni
 
 
 @dataclass(frozen=True)
@@ -152,6 +163,10 @@ class Occorrenza:
     domicilio: viaggi.Punto | None = None
     preferiti: frozenset[uuid.UUID] = frozenset()  # operatori di riferimento (continuita)
     urgente: bool = False  # priorita della richiesta: viene prima nella gerarchia (MAT-014)
+    serie: uuid.UUID | None = (
+        None  # la prestazione RICORRENTE di cui fa parte (CON-04); None = visita singola
+    )
+    storia: tuple[tuple[uuid.UUID, int], ...] = ()  # operatore -> visite gia confermate della stessa serie
 
     def __post_init__(self) -> None:
         if not self.inizio_finestra < self.fine_finestra or self.durata_s < 1:
@@ -252,6 +267,46 @@ def _rimappa(rimasti: Sequence[Posto], assegnati: Mapping[Posto, uuid.UUID]) -> 
     return {per_q[p.qualification_id][p.indice]: o for p, o in assegnati.items()}
 
 
+def _con_preferiti(
+    requisiti: Sequence[RuoloRichiesto],
+    per_id: Mapping[uuid.UUID, OperatoreDati],
+    giorno: date,
+    preferiti: frozenset[uuid.UUID],
+    guida: Callable[[uuid.UUID], bool],
+) -> tuple[dict[Posto, uuid.UUID], uuid.UUID] | None:
+    """La squadra completa con chi guida e con PIU operatori preferiti; `None` se non ce ne sono o se non esiste. Un operatore
+    per volta, prima i preferiti, e resta solo se la squadra copre un posto in piu: cosi il numero di preferiti e il massimo."""
+    if not preferiti & per_id.keys():
+        return None
+    ordine = sorted(per_id, key=lambda u: (u not in preferiti, u.int))
+    quanti = len(posti(requisiti))
+
+    def squadra(primo: uuid.UUID | None = None) -> dict[Posto, uuid.UUID] | None:
+        dentro: list[uuid.UUID] = []
+        coperti: dict[Posto, uuid.UUID] = {}
+        for u in [primo, *(x for x in ordine if x != primo)] if primo else ordine:
+            e = copertura(requisiti, [per_id[x].profilo for x in (*dentro, u)], giorno)
+            if len(e.assegnati) > len(dentro):
+                dentro.append(u)
+                coperti = dict(e.assegnati)
+            elif u == primo:
+                return None
+            if len(dentro) == quanti:
+                return coperti
+        return None
+
+    scelta = squadra()
+    if scelta is None:
+        return None
+    if not any(guida(u) for u in scelta.values()):
+        # nessuno guida: si parte da ciascun conducente e si tiene la squadra con piu preferiti
+        prove = [x for d in ordine if guida(d) and (x := squadra(d)) is not None]
+        if not prove:
+            return None
+        scelta = max(prove, key=lambda x: len(preferiti & set(x.values())))
+    return scelta, min((u for u in scelta.values() if guida(u)), key=lambda u: (u not in preferiti, u.int))
+
+
 def _equipaggio(
     requisiti: Sequence[RuoloRichiesto],
     fattibili: Sequence[OperatoreDati],
@@ -268,24 +323,12 @@ def _equipaggio(
     def guida(u: uuid.UUID) -> bool:
         return puo_guidare(per_id[u].profilo, per_id[u].autorizzato_guida)
 
-    scelta: dict[Posto, uuid.UUID] | None = None
-    pref = [o.profilo for o in fattibili if o.id in preferiti]
-    if pref:
-        e1 = copertura(requisiti, pref, giorno)
-        if e1.completa:
-            scelta = dict(e1.assegnati)
-        else:
-            usati = set(e1.assegnati.values())
-            e2 = copertura(
-                _requisiti_da(e1.scoperti), [p for p in profili if p.operator_id not in usati], giorno
-            )
-            if e2.completa:
-                scelta = {**e1.assegnati, **_rimappa(e1.scoperti, e2.assegnati)}
-    if scelta is None:
-        e = copertura(requisiti, profili, giorno)
-        if not e.completa:
-            return "qualifica_mancante"
-        scelta = dict(e.assegnati)
+    if con_preferiti := _con_preferiti(requisiti, per_id, giorno, preferiti, guida):
+        return con_preferiti
+    e = copertura(requisiti, profili, giorno)
+    if not e.completa:
+        return "qualifica_mancante"
+    scelta = dict(e.assegnati)
     if any(guida(o) for o in scelta.values()):
         return scelta, min(
             (o for o in scelta.values() if guida(o)), key=lambda u: (u not in preferiti, u.int)
@@ -597,14 +640,14 @@ def candidati(
     return trovati, None, ignoti
 
 
-def _valuta(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> Slot | str | None:
-    """Il candidato meno caro all'orario `t` (REQ-OPT-009), oppure il codice di scarto dell'uscita sua. `None` = orario
+def _valuta(occ: Occorrenza, r: Risorse, t: datetime, adesso: datetime) -> list[Slot] | str | None:
+    """I candidati all'orario `t` (REQ-OPT-009), oppure il codice di scarto dell'uscita sua. `None` = orario
     passato: con quell'uscita il mezzo sarebbe gia dovuto partire (la conferma la rifiuterebbe) e nessun giro la serve.
     Se nessun candidato vale e per un giro mancava una stima, il codice e `dati_non_disponibili`: non si puo dire che
     l'orario non sia possibile."""
     trovati, scarto, ignoti = candidati(occ, r, t, adesso)
     if trovati:
-        return min(trovati, key=_chiave)
+        return trovati
     return "dati_non_disponibili" if ignoti else scarto
 
 
@@ -618,6 +661,27 @@ def _chiave(s: Slot) -> tuple[int, datetime, int, int, uuid.UUID, tuple[int, ...
         s.veicolo,
         tuple(sorted(o.int for o in s.operatori)),
     )
+
+
+def continua_prima(occ: Occorrenza, costo_minimo: int) -> Callable[[Slot], tuple[bool, int]]:
+    """CON-04: chi viene prima, da mettere davanti al costo. Entro la tolleranza chi ha piu operatori abituali; oltre, e per
+    una visita non ricorrente, tutti pari. Il confronto resta lessicografico: la continuita non fa superare la soglia."""
+    if occ.serie is None:
+        return lambda s: (False, 0)
+    soglia = costo_minimo + TOLLERANZA
+    return lambda s: (s.costo > soglia, -s.continuita if s.costo <= soglia else 0)
+
+
+def _in_ordine(occ: Occorrenza, per_orario: Sequence[Sequence[Slot]]) -> list[Slot]:
+    """Un candidato per orario, in ordine di preferenza."""
+    # senza visite gia confermate della serie `preferiti` sono di un'altra prestazione: contano solo a pari costo
+    con_storia = occ if occ.storia else dataclasses.replace(occ, serie=None)
+    prima = continua_prima(con_storia, min((s.costo for xs in per_orario for s in xs), default=0))
+
+    def chiave(s: Slot) -> tuple[object, ...]:
+        return (*prima(s), *_chiave(s))
+
+    return sorted((min(xs, key=chiave) for xs in per_orario), key=chiave)
 
 
 def cerca(
@@ -638,7 +702,7 @@ def cerca(
     if scadenza is None:
         scadenza = orologio() + tetto_s
     scarti: Counter[str] = Counter()
-    trovati: list[Slot] = []
+    trovati: list[list[Slot]] = []
     esaminati = 0
     tempo_scaduto = False
     for t in orari_griglia(occ.inizio_finestra, occ.fine_finestra, occ.durata_s, occ.modalita, sede.fuso):
@@ -655,10 +719,11 @@ def cerca(
             scarti[esito] += 1
         else:
             trovati.append(esito)
-    trovati.sort(key=_chiave)
-    conservati = tuple(trovati[:CONSERVATI])
+    conservati = tuple(_in_ordine(occ, trovati)[:CONSERVATI])
     if tempo_scaduto:
         classe: ClasseRisultato = "TIME_LIMIT_FEASIBLE" if conservati else "TIME_LIMIT_NO_SOLUTION"
+    elif not conservati and esaminati and risorse.senza_turni(occ.giorno):
+        return Esito("DATA_UNAVAILABLE", (), {SENZA_TURNI: esaminati}, esaminati)
     elif not conservati and scarti["dati_non_disponibili"]:
         classe = "DATA_UNAVAILABLE"  # mancano stime di viaggio: non si puo dire che non ci siano orari (REQ-OPT-016)
     else:
@@ -670,6 +735,37 @@ def cerca(
 class DataAlternativa:
     giorno: date
     esito: Esito
+
+
+def cerca_abituali(
+    occ: Occorrenza,
+    risorse: Risorse,
+    adesso: datetime,
+    orologio: Callable[[], float],
+    tetto_s: float = TETTO_SECONDI,
+    scadenza: float | None = None,
+) -> Esito:
+    """`cerca` di una visita sola, con gli operatori abituali scelti dalla storia della serie (DEC-133): chi ha fatto piu
+    visite; se quel giorno non puo, o costerebbe troppo, il successivo al suo posto. Senza storia e `cerca` e basta. Una
+    ricerca successiva interrotta dal tempo non prende il posto di una gia completa."""
+    if scadenza is None:
+        scadenza = orologio() + tetto_s
+    storia, profili = dict(occ.storia), {o.id: o.profilo for o in risorse.operatori}
+    guidano = {o.id for o in risorse.operatori if puo_guidare(o.profilo, o.autorizzato_guida)}
+    migliore: Esito | None = None
+    while occ.serie is not None and (
+        abituali := riferimento(occ.requisiti, occ.giorno, storia, profili, guidano)
+    ):
+        e = cerca(dataclasses.replace(occ, preferiti=abituali), risorse, adesso, orologio, scadenza=scadenza)
+        if not e.slot or e.classe == "TIME_LIMIT_FEASIBLE":
+            return migliore or e
+        if migliore is None or e.slot[0].continuita > migliore.slot[0].continuita:
+            migliore = e
+        assenti = abituali - set(e.slot[0].operatori)
+        if not assenti:
+            break
+        storia = {k: n for k, n in storia.items() if k not in assenti}
+    return migliore or cerca(occ, risorse, adesso, orologio, scadenza=scadenza)
 
 
 def date_alternative(
@@ -704,7 +800,7 @@ def date_alternative(
         except FinestraRifiutata:
             continue
         altra = dataclasses.replace(occ, giorno=g, inizio_finestra=ws, fine_finestra=we)
-        e = cerca(altra, risorse_del_giorno(g), adesso, orologio, scadenza=scadenza)
+        e = cerca_abituali(altra, risorse_del_giorno(g), adesso, orologio, scadenza=scadenza)
         if e.slot:
             esito.append(DataAlternativa(g, e))
     return esito

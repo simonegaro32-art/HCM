@@ -74,6 +74,12 @@ export function ritardoPrevisto(v: { agreed_start: string; expected_start: strin
   const ms = Date.parse(v.expected_start) - Date.parse(v.agreed_start);
   return ms > 0 ? { ora: oraSede(v.expected_start, fuso), minuti: minuti(Math.ceil(ms / 60_000)) } : undefined;
 }
+/** Chi va alle visite di una proposta per la serie: nome e numero di visite, da chi ne fa di piu. */
+export function operatoriDellaSerie(cambi: Pick<Cambio, "assignments">[], nomi: Record<string, string>): { id: string; nome: string; visite: number }[] {
+  const conta = new Map<string, number>();
+  for (const c of cambi) for (const id of new Set(c.assignments.map((a) => a.operator_id))) conta.set(id, (conta.get(id) ?? 0) + 1);
+  return [...conta].map(([id, visite]) => ({ id, nome: nomi[id] ?? "operatore non in elenco", visite })).sort((a, b) => b.visite - a.visite || a.nome.localeCompare(b.nome, "it") || (a.id < b.id ? -1 : 1));
+}
 export const minutiDurata = (c: Pick<Cambio, "duration_s">) => Math.round(c.duration_s / 60);
 /** Le visite gia confermate dello stesso giro, in parole; `undefined` se la visita ha un'uscita tutta sua. */
 export function stessoGiro(c: Pick<Cambio, "other_stops">, fuso: string): string | undefined {

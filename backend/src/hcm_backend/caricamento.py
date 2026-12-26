@@ -9,7 +9,10 @@ Scelte dichiarate:
 - Gli operatori considerati sono quelli con un turno CORRENTE (`shift_revision` non superata) della sede nel periodo:
   il turno e per sede, quindi l'operatore e operativo nella sede (`nella_sede` vero). Un operatore senza turno non
   e mai proponibile (nessun turno standard inferito, CA-STA-005-01).
-- `preferiti` (continuita, TBD-06): gli operatori delle altre occorrenze GIA confermate della stessa richiesta.
+- `preferiti` (continuita): gli operatori delle altre occorrenze GIA confermate della stessa richiesta. Per una prestazione
+  ricorrente contano prima quelli della stessa serie, con quante visite hanno ciascuno (`storia`, DEC-133).
+- `giorni_con_turni`: i giorni con almeno un turno corrente della sede, anche vuoto, o dentro il periodo di un file dei
+  turni confermato: li la sede ha detto che non lavora nessuno (DEC-135).
 - Con `blocca` i turni, gli operatori e i veicoli letti si prendono `FOR SHARE`: una modifica concorrente di turno,
   stato o fermo attende la fine della conferma (DoR §7.8).
 """
@@ -56,7 +59,7 @@ _OCCORRENZE = (
     "a.coordinates[0], a.coordinates[1], l.id, "
     # la finestra dell'OCCORRENZA (puo essere stata spostata, DEC-107), in minuti dalla mezzanotte locale
     "extract(epoch FROM (o.window_start AT TIME ZONE s.timezone) - o.intended_date) / 60, "
-    "extract(epoch FROM (o.window_end AT TIME ZONE s.timezone) - o.intended_date) / 60, r.priority "
+    "extract(epoch FROM (o.window_end AT TIME ZONE s.timezone) - o.intended_date) / 60, r.priority, l.kind "
     "FROM occurrence o "
     "JOIN request_line l ON l.tenant_id = o.tenant_id AND l.request_id = o.request_id AND l.id = o.request_line_id "
     "JOIN service_request r ON r.tenant_id = o.tenant_id AND r.id = o.request_id "
@@ -74,12 +77,12 @@ _DOTAZIONI_OCC = text(
     "WHERE tenant_id = :t AND occurrence_id = ANY(:ids)"
 ).bindparams(bindparam("ids", type_=_IDS))
 _PREFERITI = text(
-    "SELECT DISTINCT x.id, a.operator_id FROM occurrence x "
+    "SELECT x.id, a.operator_id, count(DISTINCT y.id) FILTER (WHERE y.request_line_id = x.request_line_id) FROM occurrence x "
     "JOIN occurrence y ON y.tenant_id = x.tenant_id AND y.request_id = x.request_id AND y.id <> x.id "
     "AND y.planning_state = 'confermata' "
     "JOIN visit v ON v.tenant_id = y.tenant_id AND v.occurrence_id = y.id AND v.lifecycle_state = 'confermata' "
     "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
-    "WHERE x.tenant_id = :t AND x.id = ANY(:ids)"
+    "WHERE x.tenant_id = :t AND x.id = ANY(:ids) GROUP BY x.id, a.operator_id"
 ).bindparams(bindparam("ids", type_=_IDS))
 _ALTRE_DATE = text(
     "SELECT o.request_line_id, o.intended_date FROM occurrence o WHERE o.tenant_id = :t AND o.site_id = :s "
@@ -128,9 +131,9 @@ async def carica_occorrenze(
     dotazioni: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     for o, d in await conn.execute(_DOTAZIONI_OCC, {"t": tenant, "ids": trovate}):
         dotazioni[o].append(d)
-    preferiti: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
-    for o, op in await conn.execute(_PREFERITI, {"t": tenant, "ids": trovate}):
-        preferiti[o].add(op)
+    preferiti: dict[uuid.UUID, dict[uuid.UUID, int]] = defaultdict(dict)  # con le visite della stessa serie
+    for o, op, n in await conn.execute(_PREFERITI, {"t": tenant, "ids": trovate}):
+        preferiti[o][op] = int(n)
     esito: dict[uuid.UUID, DatiOccorrenza] = {}
     for r in righe:
         oid = r[0]
@@ -147,6 +150,8 @@ async def carica_occorrenze(
             raise ValueError("posti incoerenti")
         domicilio = viaggi.Punto(float(r[12]), float(r[13])) if r[12] is not None else None
         durata = int(r[7])
+        ricorrente = r[18] == "ricorrente"
+        storia = {op: n for op, n in preferiti[oid].items() if n} if ricorrente else {}
         occ = slot.Occorrenza(
             id=oid,
             giorno=r[3],
@@ -157,8 +162,10 @@ async def carica_occorrenze(
             requisiti=requisiti,
             dotazioni=tuple(sorted(dotazioni[oid], key=lambda u: u.int)),
             domicilio=domicilio,
-            preferiti=frozenset(preferiti[oid]),
+            preferiti=frozenset(storia or preferiti[oid]),
             urgente=r[17] == "urgente",
+            serie=r[14] if ricorrente else None,
+            storia=tuple(sorted(storia.items(), key=lambda x: x[0].int)),
         )
         esito[oid] = DatiOccorrenza(
             occorrenza=occ,
@@ -196,8 +203,14 @@ _OPERATORI = (
     "ORDER BY o.id"
 )
 _TURNI = (
-    "SELECT r.id, r.operator_id FROM shift_revision r WHERE r.tenant_id = :t AND r.site_id = :s "
+    "SELECT r.id, r.operator_id, r.service_date FROM shift_revision r WHERE r.tenant_id = :t AND r.site_id = :s "
     "AND r.superseded_at IS NULL AND r.service_date BETWEEN :da AND :a ORDER BY r.id"
+)
+_COPERTI = text(
+    "SELECT DISTINCT CAST(g AS date) FROM shift_import_batch b, "
+    "generate_series(greatest(b.coverage_start, :da), least(b.coverage_end, :a), interval '1 day') g "
+    "WHERE b.tenant_id = :t AND b.site_id = :s AND b.status = 'confermato' "
+    "AND b.coverage_start <= :a AND b.coverage_end >= :da"
 )
 _SEGMENTI = text(
     "SELECT shift_revision_id, kind, lower(period), upper(period) FROM shift_segment "
@@ -364,8 +377,10 @@ async def carica_risorse(
     g0, g1 = da.astimezone(z).date() - timedelta(days=1), a.astimezone(z).date() + timedelta(days=1)
     blocco = " FOR SHARE OF r" if blocca else ""
     turni = (await conn.execute(text(_TURNI + blocco), {"t": tenant, "s": sede, "da": g0, "a": g1})).all()
+    coperti = await conn.execute(_COPERTI, {"t": tenant, "s": sede, "da": g0, "a": g1})
+    con_turni = frozenset(r[2] for r in turni) | frozenset(r[0] for r in coperti)
     per_op: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
-    for rid, oid in turni:
+    for rid, oid, _ in turni:
         per_op[oid].append(rid)
     ids_op = sorted(per_op, key=lambda u: u.int)
     segmenti: dict[uuid.UUID, list[Segmento]] = defaultdict(list)
@@ -437,5 +452,9 @@ async def carica_risorse(
     )
     attivi = await carica_giri(conn, tenant, sede, periodo=(da, a))
     return slot.Risorse(
-        await con_tempi(conn, tenant, dati_sede, da, a, attivi), tuple(operatori), mezzi, attivi
+        await con_tempi(conn, tenant, dati_sede, da, a, attivi),
+        tuple(operatori),
+        mezzi,
+        attivi,
+        con_turni,
     )

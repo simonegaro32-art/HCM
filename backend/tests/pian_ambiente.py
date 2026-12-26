@@ -49,6 +49,13 @@ def verifica(occ: str | uuid.UUID, **extra: Any) -> dict[str, Any]:
     return base
 
 
+def sede_con_turni(amb: Amb, m: SimpleNamespace, *giorni: str) -> None:
+    """Un operatore senza qualifiche in turno: la sede ha i turni di quei giorni, ma nessuno puo servire la visita."""
+    o = inserisci_operatore(amb.owner, m.az.id, m.sede, f"NQ{secrets.token_hex(3).upper()}")
+    for g in giorni or (GIORNO,):
+        turno(amb.owner, m.az, m.sede, o, m.d, g)
+
+
 def coords_sede(
     amb: Amb, az: Azienda, sede: uuid.UUID, h: dict[str, str], xy: tuple[float, float] = SEDE_XY
 ) -> None:

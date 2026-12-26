@@ -135,6 +135,7 @@ test("richiesta ordinaria: ricerca di sempre, nessun livello", async () => {
 test("testi: livelli incompleti, ritardo previsto, impatto; una verifica mancante non passa mai in silenzio", () => {
   expect(testoLivello({ level: "sede", outcome: "parziale", complete: false, codes: {} })).toBe("Partenza apposta dalla sede: nessun orario trovato, ma il tempo è finito prima di guardarli tutti. Cerca di nuovo.");
   expect(testoLivello({ level: "territorio", outcome: "dati_mancanti", complete: true, codes: {} })).toContain("non è stato possibile calcolare il viaggio");
+  expect(testoLivello({ level: "sede", outcome: "dati_mancanti", complete: true, codes: { turni_mancanti: 4 } })).toBe("Partenza apposta dalla sede: per quel giorno la sede non ha ancora nessun turno.");
   expect(ritardoPrevisto({ agreed_start: "2026-12-21T09:00:00Z", expected_start: "2026-12-21T09:00:00Z" }, ROMA)).toBeUndefined();
   expect(ritardoPrevisto({ agreed_start: "2026-12-21T09:00:00Z", expected_start: "2026-12-21T09:07:30Z" }, ROMA)).toEqual({ ora: "10:07", minuti: "8 minuti" });
   expect(testoImpatto(IMPATTI[0]!, ROMA)).toBe("La visita già confermata delle 11:15 comincerebbe alle 11:23, 8 minuti dopo l'orario concordato");

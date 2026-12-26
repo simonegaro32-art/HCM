@@ -27,15 +27,20 @@ const SCARTO: Record<string, string> = {
   dati_non_disponibili: "tempi di viaggio non disponibili",
   ritardo_oltre_soglia: "una visita già confermata ritarderebbe più del massimo consentito",
   blocco_incoerente: "la squadra è già partita e da allora sono cambiati i tempi di strada o di preparazione",
+  turni_mancanti: "turni di quel giorno non ancora caricati",
   fuori_finestra: "il veicolo sarebbe già dovuto partire o l'orario è fuori dalla finestra richiesta",
 };
 export const testoScarto = (codice: string) => SCARTO[codice] ?? "motivo non previsto";
 /** Elenco dei motivi con quante volte ricorrono, dal piu frequente. */
 export function motiviScarto(codici: Record<string, number>): string[] {
-  return Object.entries(codici).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([c, n]) => `${testoScarto(c)} (${n} ${n === 1 ? "orario" : "orari"})`);
+  return Object.entries(codici).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([c, n]) => c === "turni_mancanti" ? testoScarto(c) : `${testoScarto(c)} (${n} ${n === 1 ? "orario" : "orari"})`);
 }
 
 export const NOTA_DATA_UNAVAILABLE = "Non è stato possibile calcolare il viaggio, quindi nessun orario è stato proposto. Controlla che ci siano le coordinate della sede (si inseriscono in «Sedi») e l'indirizzo del paziente. Se ci sono già, il servizio dei tempi di viaggio non risponde: cerca di nuovo tra qualche minuto. Le visite già confermate restano come sono e il sistema riprova da solo al prossimo riesame.";
+export const NOTA_SENZA_TURNI = "Per quel giorno la sede non ha ancora nessun turno, quindi nessun orario è stato proposto. Non vuol dire che la visita non si possa fare: carica i turni in «Turni» e cerca di nuovo. Intanto la visita resta in attesa. Il riesame la ricontrolla anche da solo, se cade nei prossimi 62 giorni.";
+export const NOTA_SERIE_SENZA_TURNI = "Nessuna visita della serie si può proporre adesso: per alcune date la sede non ha ancora i turni. Qui sotto trovi le date e i motivi.";
+/** Mancano solo i turni del giorno (non i tempi di viaggio): cambia la spiegazione e cosa deve fare l'Amministrativo. */
+export const mancanoTurni = (codici: Iterable<string>): boolean => { const c = new Set(codici); return c.has("turni_mancanti") && !c.has("dati_non_disponibili"); };
 export const NOTA_TEMPO_PARZIALE = "La ricerca si è fermata dopo 5 secondi: questi sono i migliori orari trovati finora e ce ne possono essere altri. Puoi cercare di nuovo.";
 export const NOTA_TEMPO_NESSUNO = "La ricerca si è fermata dopo 5 secondi senza trovare un orario. Non vuol dire che non ce ne siano: cerca di nuovo.";
 export const NOTA_ESAURITA = "Abbiamo controllato tutti gli orari possibili nella finestra (ogni 15 minuti): nessuno è libero in quel giorno.";
@@ -60,6 +65,7 @@ export function testoLivello(l: LivelloCercato): string {
   const tempo = l.complete ? "" : ", ma il tempo è finito prima di guardarli tutti";
   if (l.outcome === "non_disponibile") return `${LIVELLO[l.level]}: il sistema non lo fa ancora. Se serve, sposta tu una visita e cerca di nuovo.`;
   if (l.outcome === "trovati") return `${LIVELLO[l.level]}: trovati degli orari${tempo}.`;
+  if (l.outcome === "dati_mancanti" && mancanoTurni(Object.keys(l.codes))) return `${LIVELLO[l.level]}: per quel giorno la sede non ha ancora nessun turno.`;
   if (l.outcome === "dati_mancanti") return `${LIVELLO[l.level]}: non è stato possibile calcolare il viaggio.`;
   if (l.outcome === "parziale") return `${LIVELLO[l.level]}: nessun orario trovato${tempo}. Cerca di nuovo.`;
   return `${LIVELLO[l.level]}: nessun orario possibile${perche}.`;
@@ -70,6 +76,7 @@ export const GIRO_PARTITO = "Questa squadra è già in giro: dopo la conferma av
 /** Spiegazione dell'esito di una ricerca; vuota se ci sono slot e l'esito e pieno. `insieme`: occorrenza rimasta fuori
  * da una proposta per la serie, dove a togliere gli orari sono le altre visite. */
 export function spiegaEsito(classe: ClasseRisultato, conSlot: boolean, insieme = false, codici?: Record<string, number>): string | undefined {
+  if (classe === "DATA_UNAVAILABLE" && mancanoTurni(Object.keys(codici ?? {}))) return NOTA_SENZA_TURNI;
   if (classe === "DATA_UNAVAILABLE") return NOTA_DATA_UNAVAILABLE;
   if (classe === "TIME_LIMIT_FEASIBLE") return NOTA_TEMPO_PARZIALE;
   if (classe === "TIME_LIMIT_NO_SOLUTION") return NOTA_TEMPO_NESSUNO;

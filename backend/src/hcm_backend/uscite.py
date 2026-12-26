@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from functools import cached_property
 from itertools import pairwise
@@ -59,7 +59,7 @@ def con_uscite(r: slot.Risorse, uscite: Iterable[Uscita]) -> slot.Risorse:
     for u in uscite:
         r = slot.senza_giri(r, {g.id for g in u.basi})
         r = slot.con_occupazioni(r, u.veicolo, u.equipaggio, [(u.percorso.partenza, u.percorso.rientro)])
-        r = slot.Risorse(r.sede, r.operatori, r.mezzi, (*r.giri, u.come_giro))
+        r = replace(r, giri=(*r.giri, u.come_giro))
     return r
 
 

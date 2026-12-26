@@ -39,6 +39,7 @@ from tests.pian_ambiente import (
     mondo,
     richiesta_pianificabile,
     se,
+    sede_con_turni,
     turno,
     verifica,
 )
@@ -153,6 +154,7 @@ def test_hub_006_senza_risorse_nessuna_visita_e_la_ricerca_non_cambia_gli_stati(
     amb: Amb, az: Azienda
 ) -> None:
     m = mondo(amb, az, operatori=0)
+    sede_con_turni(amb, m)
     _rid, occ = richiesta_pianificabile(amb, m)
     r = cerca(amb, m, occurrence_id=occ[0]["id"])
     assert r.status_code == 200, r.text
@@ -498,6 +500,7 @@ def test_hub_027_festivo_con_turno_ha_slot_senza_turno_nessuno(amb: Amb, az: Azi
     m = mondo(amb, az, giorni=(festivo,))
     _, con = richiesta_pianificabile(amb, m, riga(m.svc, requested_date=festivo))
     assert cerca(amb, m, occurrence_id=con[0]["id"]).json()["result_class"] == "FEASIBLE"
+    sede_con_turni(amb, m, "2030-08-16")  # la sede lavora, ma nessuno che possa fare la visita
     _, senza = richiesta_pianificabile(amb, m, riga(m.svc, requested_date="2030-08-16"))
     r = cerca(amb, m, occurrence_id=senza[0]["id"]).json()
     assert r["result_class"] == "SEARCH_EXHAUSTED_SUBDOMAIN" and r["proposals"] == []

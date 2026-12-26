@@ -2,8 +2,8 @@
 TV-STA-008; HCM-03 BR-REC-002, BR-OPT-003, SC-03-09; HCM-06 MAT-015, MAT-016, MT-21, MT-22; CON-04; D17 e
 DEC-84).
 
-Regole PURE di CONFRONTO, senza database, orologio ne rete (D17: in M05 solo la regola con le prove; l'uso nel
-motore e di M06, TBD-06). Solo UUID e numeri; nessun nome.
+Regole PURE di CONFRONTO, senza database, orologio ne rete. Solo UUID e numeri; nessun nome. Le usano la ricerca degli
+orari (`slot.cerca`) e il motore (`motore.py`) dall'ondata 5 di M07 (W-ECO-001...003, W-OPT-011; DEC-133, DEC-134).
 
 Ordine lessicografico esplicito (MAT-015; nessun peso scalare che possa invertire la precedenza): solo
 soluzioni VALIDE (nessuna violazione dura), poi piu visite urgenti coperte (U), poi piu visite coperte (N),
@@ -14,18 +14,29 @@ poi minor costo (L), poi maggiore continuita (C), poi id per un esito determinis
 - RICORRENZE (`migliore_ricorrenza`, CON-04, MAT-016): fra le soluzioni valide con i migliori U e N, sia L*
   il costo minimo; sono ammesse quelle con L <= L* + epsilon; fra queste vince la maggiore continuita, poi il
   minor costo. La continuita non compra copertura (MT-22: un programma piu continuo che copre una visita in
-  meno non prevale) ne validita. `epsilon` e OBBLIGATORIO e senza valore predefinito: la tolleranza economica
-  e TBD (CON-04, HCM-06 §7) e non si inventa; il chiamante la passa dai parametri quando sara decisa.
+  meno non prevale) ne validita. `epsilon` e OBBLIGATORIO e senza valore predefinito; il valore PROVVISORIO che
+  usano ricerca e motore e `TOLLERANZA`, per ogni visita ricorrente (DEC-134; TBD-07 resta aperto).
 - Metrica (`continuita`, candidata di MAT-016): numero di occorrenze assegnate all'operatore di riferimento
   della stessa occorrenza. Conta solo l'OPERATORE: la sola ripetizione del mezzo o dell'orario non e
-  continuita. Scelta del riferimento e normalizzazione multiprofessionale restano TBD (MAT-016).
+  continuita.
+- Riferimento (DEC-133): tanti operatori quanti sono i posti della visita, scelti uno per volta finche ognuno copre un posto
+  in piu e la squadra ha chi guida (`aggiunge`). Per una visita sola li sceglie `riferimento` dalla storia della serie; per
+  la serie intera li sceglie il motore, che conta anche le visite ancora possibili (`motore._abituali`).
 """
 
+# ruff: noqa: E501 (testo lungo)
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
+
+from hcm_backend.idoneita import ProfiloOperatore, RuoloRichiesto, copertura, posti
+
+# PROVVISORIA (DEC-134, TBD-07): quanto puo costare in piu una visita ricorrente per tenere l'operatore abituale, nelle
+# unita di costo di DEC-120 (un minuto di strada = 1). Mai per una visita non ricorrente.
+TOLLERANZA = 10
 
 
 @dataclass(frozen=True)
@@ -73,3 +84,34 @@ def continuita(
 ) -> int:
     """Occorrenze (id -> operatore) assegnate all'operatore di riferimento della stessa occorrenza."""
     return sum(1 for occ, op in assegnazioni.items() if riferimento.get(occ) == op)
+
+
+def aggiunge(
+    requisiti: Sequence[RuoloRichiesto],
+    giorno: date,
+    scelti: Sequence[ProfiloOperatore],
+    nuovo: ProfiloOperatore,
+    guidano: Collection[uuid.UUID],
+) -> bool:
+    """Vero se `nuovo` copre un posto in piu insieme a `scelti` e la squadra puo ancora avere chi guida: l'ultimo posto non
+    va a chi non guida se non guida nessuno degli altri."""
+    squadra = [*scelti, nuovo]
+    if len(copertura(requisiti, squadra, giorno).assegnati) < len(squadra):
+        return False
+    return len(squadra) < len(posti(requisiti)) or any(o.operator_id in guidano for o in squadra)
+
+
+def riferimento(
+    requisiti: Sequence[RuoloRichiesto],
+    giorno: date,
+    visite: Mapping[uuid.UUID, int],
+    profili: Mapping[uuid.UUID, ProfiloOperatore],
+    guidano: Collection[uuid.UUID],
+) -> frozenset[uuid.UUID]:
+    """Gli operatori abituali secondo le `visite` che ciascuno ha gia nella serie: chi ne ha di piu prima (a parita per id),
+    al piu uno per posto."""
+    scelti: list[ProfiloOperatore] = []
+    for o in sorted(visite, key=lambda o: (-visite[o], o.int)):
+        if visite[o] > 0 and o in profili and aggiunge(requisiti, giorno, scelti, profili[o], guidano):
+            scelti.append(profili[o])
+    return frozenset(p.operator_id for p in scelti)

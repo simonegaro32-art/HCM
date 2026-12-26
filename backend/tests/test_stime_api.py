@@ -16,7 +16,7 @@ import pytest
 from hcm_backend import integrazioni, stime, viaggi
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import Amb
-from tests.pian_ambiente import CASA_XY, SEDE_XY, cerca, conferma, conta, coords_sede, mondo
+from tests.pian_ambiente import CASA_XY, SEDE_XY, cerca, conferma, conta, coords_sede, mondo, sede_con_turni
 from tests.pian_ambiente import richiesta_pianificabile as richiesta
 from tests.test_conflitti_api import aperti, cambia_turno, leggi, rimedi, verifica_c, visita
 from tests.test_giri_api import (
@@ -128,6 +128,7 @@ def test_opt_013_solo_le_tratte_che_servono_senza_dati_personali(
 
 def test_opt_013_prima_si_filtrano_le_risorse(amb: Amb, az: Azienda, servizio: Servizio) -> None:
     m = mondo(amb, az, operatori=0)
+    sede_con_turni(amb, m)
     occ = occorrenza_alle(amb, m, "10:00", "12:00")
     r = cerca(amb, m, occurrence_id=occ).json()
     assert r["result_class"] == "SEARCH_EXHAUSTED_SUBDOMAIN" and r["diagnostic_codes"] == [
