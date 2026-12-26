@@ -3179,6 +3179,18 @@
             "title": "State",
             "type": "string"
           },
+          "visit_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo se la proposta e un punto e l'indirizzo della visita non e quello di adesso: il punto puo riguardare quello",
+            "title": "Visit Address"
+          },
           "visit_id": {
             "format": "uuid",
             "title": "Visit Id",
@@ -3196,6 +3208,7 @@
           "current",
           "proposed",
           "address_changed",
+          "visit_address",
           "coordinates_origin",
           "distance_m",
           "note",

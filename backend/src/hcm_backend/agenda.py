@@ -245,17 +245,17 @@ _LUOGHI = text(
     "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id AND g.id = v.current_agreement_id "
     "JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
     # l'ultima proposta della squadra. Approvata: vale l'anagrafica di ADESSO, che l'ufficio puo aver corretto ancora, e solo se la
-    # visita ha un altro indirizzo
+    # visita ha un altro indirizzo. Un punto non scelto da una persona (`geocode_quality`) non guida nessuno: basta il testo
     "LEFT JOIN LATERAL (SELECT c.state, CASE WHEN c.state = 'in_attesa' THEN c.street WHEN k.testo THEN d.street END AS street, "
     "CASE WHEN c.state = 'in_attesa' THEN c.civic WHEN k.testo THEN d.civic END AS civic, "
     "CASE WHEN c.state = 'in_attesa' THEN c.city WHEN k.testo THEN d.city END AS city, "
     "CASE WHEN c.state = 'in_attesa' THEN c.postal_code WHEN k.testo THEN d.postal_code END AS postal_code, "
-    "(CASE WHEN c.state = 'in_attesa' THEN c.coordinates ELSE d.coordinates END)[0] AS x, "
-    "(CASE WHEN c.state = 'in_attesa' THEN c.coordinates ELSE d.coordinates END)[1] AS y "
+    "(CASE WHEN c.state = 'in_attesa' THEN c.coordinates WHEN d.geocode_quality = 'manuale' THEN d.coordinates END)[0] AS x, "
+    "(CASE WHEN c.state = 'in_attesa' THEN c.coordinates WHEN d.geocode_quality = 'manuale' THEN d.coordinates END)[1] AS y "
     "FROM address_correction_proposal c "
     "LEFT JOIN patient_address d ON d.tenant_id = c.tenant_id AND d.patient_id = c.patient_id AND d.superseded_at IS NULL "
     "CROSS JOIN LATERAL (SELECT (d.street, d.civic, d.city) IS DISTINCT FROM (n.street, n.civic, n.city) AS testo, "
-    "d.coordinates::text IS DISTINCT FROM n.coordinates::text AS punto) k "
+    "d.geocode_quality = 'manuale' AND d.coordinates::text IS DISTINCT FROM n.coordinates::text AS punto) k "
     "WHERE c.tenant_id = v.tenant_id AND c.visit_id = v.id AND (c.state = 'in_attesa' "
     "OR (c.state = 'approvata' AND d.id IS NOT NULL AND (k.testo OR k.punto))) "
     "ORDER BY c.proposed_at DESC, c.received_at DESC, c.id LIMIT 1) x ON true "

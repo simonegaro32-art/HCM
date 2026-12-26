@@ -183,6 +183,40 @@ test("un rientro mai registrato non ha un'ora attesa negli avvisi", () => {
   expect(dettaglio(a)).not.toContain("10:40");
 });
 
+test("il punto trovato con la ricerca di prova tiene la sua qualità; ritoccato a mano diventa manuale", async () => {
+  const candidati = () => Response.json({ candidates: [{ street: "Via Prova", civic: "10", city: "Milano", postal_code: null, coordinates: { east: 9.3, north: 45.5 }, geocode_quality: "alta" }], source: "finta" });
+  for (const ritocca of [false, true]) {
+    const s = avvia({ proposte: [proposta()], forza: { "POST /addresses/geocode": [candidati] } });
+    await apri("Indirizzi da controllare");
+    await screen.findByRole("article", { name: "Rosa Bianchi" });
+    clic("Controlla e correggi l'indirizzo");
+    clic("Cerca le coordinate (prova)");
+    fireEvent.click(await screen.findByRole("button", { name: "Usa il punto 1" }));
+    if (ritocca) fireEvent.change(screen.getByLabelText("Coordinata est"), { target: { value: "9.31" } });
+    clic("Conferma la correzione");
+    await screen.findByText(/Fatto: l'indirizzo/);
+    expect(chiamate(s, "POST", "/approve")[0]!.corpo).toEqual({ coordinates: { east: ritocca ? 9.31 : 9.3, north: 45.5 }, geocode_quality: ritocca ? "manuale" : "alta" });
+    cleanup();
+  }
+});
+
+test("un punto segnalato per l'indirizzo di prima avvisa chi decide", async () => {
+  avvia({ proposte: [proposta({ address_changed: false, visit_address: "Via Vecchia 3, Milano" })] });
+  await apri("Indirizzi da controllare");
+  expect((await screen.findByRole("article", { name: "Rosa Bianchi" })).textContent).toContain("la visita era in Via Vecchia 3, Milano");
+});
+
+test("il server che non risponde si dice: i punti non sembrano di adesso", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const hub: NonNullable<Opzioni["hub"]> = { mappa: mappa() };
+  avvia(hub);
+  await apri("Mappa dei mezzi");
+  await screen.findByRole("region", { name: "Elenco dei mezzi" });
+  hub.forza = { "GET /fleet-map": [1, 2].map(() => () => new Promise<Response>(() => undefined)) };
+  await act(() => vi.advanceTimersByTimeAsync(2 * RILETTURA_MAPPA_MS));
+  expect((await screen.findByRole("alert")).textContent).toContain("il server non risponde");
+});
+
 test("fra i corretti restano da controllare le visite con l'indirizzo di prima", async () => {
   avvia({ proposte: [proposta({ state: "approvata" })] });
   await apri("Indirizzi da controllare");

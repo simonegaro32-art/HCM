@@ -45,7 +45,7 @@ export const mappa = (over: Partial<S["MapMappa"]> = {}): S["MapMappa"] => ({
 export const proposta = (over: Partial<S["CorProposta"]> = {}): S["CorProposta"] => ({
   id: "c8000000-0000-4000-8000-000000000001", visit_id: VIS, agreed_start: "2026-12-14T08:00:00Z", patient_id: PAZ, patient_name: "Rosa Bianchi", patient_version: 3, operator_name: "Neri Anna",
   current: { street: "Via Prova", civic: "1", city: "Milano", postal_code: "20100", coordinates: { east: 9.19, north: 45.46 } }, proposed: { street: "Via Prova", civic: "10", city: "Milano", postal_code: "20100", coordinates: { east: 9.2, north: 45.47 } },
-  address_changed: true, coordinates_origin: "segno", distance_m: 1360, note: "Il cancello è dietro", proposed_at: "2026-12-14T08:05:00Z", received_at: "2026-12-14T08:05:02Z", state: "in_attesa", resolved_at: null, future_visits: [{ visit_id: VIS, starts_at: "2026-12-21T08:00:00Z" }], ...over,
+  address_changed: true, coordinates_origin: "segno", distance_m: 1360, visit_address: null, note: "Il cancello è dietro", proposed_at: "2026-12-14T08:05:00Z", received_at: "2026-12-14T08:05:02Z", state: "in_attesa", resolved_at: null, future_visits: [{ visit_id: VIS, starts_at: "2026-12-21T08:00:00Z" }], ...over,
 });
 
 export interface OpzioniHub {
@@ -91,7 +91,7 @@ export function creaHub(opz: OpzioniHub = {}) {
   /** undefined: la rotta non e dell'hub. */
   async function risposta(r: Request): Promise<Response | undefined> {
     const u = new URL(r.url);
-    const m = /\/(?:sites\/[^/]+\/)?(fleet-map|address-proposals|notifications|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
+    const m = /\/(?:sites\/[^/]+\/)?(fleet-map|addresses|address-proposals|notifications|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
     if (!m) return undefined;
     const coda = `/${m[1]}${m[2] ?? ""}`;
     const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? (JSON.parse((await r.clone().text()) || "{}") as Record<string, unknown>) : undefined;
@@ -99,6 +99,7 @@ export function creaHub(opz: OpzioniHub = {}) {
     chiamate.push({ metodo: r.method, coda, query: u.searchParams, ifMatch, ...(corpo ? { corpo } : {}) });
     const forzata = opz.forza?.[`${r.method} ${coda}`]?.shift();
     if (forzata) return forzata();
+    if (m[1] === "addresses") return undefined; // solo risposte forzate
     const figlio = m[2]?.slice(1);
     if (m[1] === "fleet-map") return json(200, opz.mappa ?? mappa({ vehicles: [] }));
     if (m[1] === "address-proposals") {

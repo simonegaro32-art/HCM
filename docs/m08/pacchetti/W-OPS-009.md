@@ -28,7 +28,9 @@ NOT_RUN: caratteri ingranditi 1,3 e 2,0 nell'app; verifica completa del contrast
 ## Revisioni
 
 - `domain-architect` (DEC-26): 14 rilievi, tutti corretti. I più seri: dopo l'approvazione l'app poteva portare al punto proposto invece che a quello deciso dall'ufficio; un giro mai chiuso non dava ritardo; con due giri aperti la mappa nascondeva il ritardo; l'avviso di segnale perso si chiudeva dopo 24 ore da solo; il punto di casa era visibile anche a chi non può vedere il paziente.
-ALTRE_REVISIONI
+- `/code-review high`: 10 rilievi, tutti corretti. I più seri: nella scheda della visita mancavano punto e indirizzo segnalato; le tappe sulla mappa dell'ufficio non seguivano l'ordine del giro; un rientro di oggi poteva chiudere il giro di ieri.
+- `silent-failure-hunter`: 12 rilievi, 11 corretti. I più seri: dopo l'approvazione la navigazione poteva usare un punto di prova; un punto segnalato per il vecchio indirizzo poteva finire sul nuovo; dopo un trasferimento la proposta restava aperta senza che nessuno la vedesse. Resta: se lo stesso operatore usa due telefoni, una correzione già superata risulta «ricevuta» fino alla lettura successiva dell'agenda.
+- `pr-test-analyzer`: 6 prove mancanti e 3 prove deboli, tutte scritte o rifatte (permessi uno per uno, controllo dal programmatore vero, dati dell'indirizzo che restano, limite di 12 ore, due sedi).
 
 ## Residui
 

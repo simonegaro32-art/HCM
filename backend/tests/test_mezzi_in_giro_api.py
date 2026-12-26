@@ -14,18 +14,19 @@ from typing import Any
 
 import pytest
 
-from hcm_backend import contesto, mezzi_in_giro, simulatore_mezzi
+from hcm_backend import contesto, mezzi_in_giro, osservabilita, previsioni_job, riesame_job, simulatore_mezzi
 from hcm_backend.riesame_job import motore
 from hcm_backend.simulatore_mezzi import Tappa, posizione
 from hcm_backend.viaggi import Punto
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import A, Amb
 from tests.pian_ambiente import conta, mondo
-from tests.previsioni_ambiente import ricalcola
+from tests.previsioni_ambiente import IN_CODA, ricalcola
 from tests.test_agenda_api import ok, persona, quando, registra
 from tests.test_conflitti_api import impronta, leggi
 from tests.test_giri_api import alle, fissa, istante, tre
 from tests.test_notifiche_api import centro
+from tests.test_riesame_api import dsn
 from tests.variazioni_ambiente import amb, az  # noqa: F401
 from tests.visite_ambiente import come
 
@@ -175,6 +176,20 @@ def test_ca_ops_010_segnale_perso_e_ritrovato(amb: Amb, az: Azienda, monkeypatch
     assert centro(amb, m, category="mezzo")["items"] == [] and not mezzi(amb, m)[0]["signal"]["stale"]
 
 
+def test_il_segnale_perso_si_chiude_anche_col_rientro(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m, visite = tre(amb, az, veicoli=2, operatori=2)
+    monkeypatch.setenv("HCM_MEZZI_SIMULATI", "1")
+    minuto(amb, m, "09:10")
+    monkeypatch.delenv("HCM_MEZZI_SIMULATI")
+    minuto(amb, m, "09:25")
+    assert [n["code"] for n in centro(amb, m, category="mezzo")["items"]] == ["mezzo_senza_segnale"]
+    rientrato(amb, m, visite[0].veicolo, "09:26")
+    minuto(amb, m, "09:27")
+    assert centro(amb, m, category="mezzo")["items"] == []
+
+
 def test_un_dato_vecchio_futuro_o_di_altri_non_entra(amb: Amb, az: Azienda) -> None:
     _m, visite = tre(amb, az, veicoli=2, operatori=2)
     altra = azienda_nuova(amb.owner)
@@ -199,11 +214,22 @@ def test_chi_vede_la_mappa(amb: Amb, az: Azienda) -> None:
     m, visite = tre(amb, az, veicoli=2, operatori=2)
     p = persona(amb, m, visite[0].ops[0])
     assert mappa(amb, m, p.h).status_code in (403, 404)
-    _, h = amb.utente(az, A, [m.sede])
-    amb.sede(h, m.sede)
     quando(amb, m, "09:10")
-    assert ok(mappa(amb, m))["vehicles"]
+    chi, h = amb.utente(az, A, [m.sede])
+    amb.sede(h, m.sede)
+    [x] = ok(mappa(amb, m, h))["vehicles"]
+    assert x["route"]["team"] and all(t["patient_name"] and t["coordinates"] for t in x["route"]["stops"])
     assert conta(amb, az, "vehicle_position_current") == [0]
+    # ogni permesso toglie la sua parte: anagrafica, calendario, mappa
+    amb.nega(az, chi, m.d, "operativo.paziente.anagrafica", m.sede)
+    [x] = ok(mappa(amb, m, h))["vehicles"]
+    assert x["route"]["team"] and x["route"]["stops"]
+    assert all(t["patient_name"] is None and t["coordinates"] is None for t in x["route"]["stops"])
+    amb.nega(az, chi, m.d, "operativo.calendario.consultare", m.sede)
+    [x] = ok(mappa(amb, m, h))["vehicles"]
+    assert (x["route"]["team"], x["route"]["stops"]) == ([], [])
+    amb.nega(az, chi, m.d, "operativo.mappa_mezzi.consultare", m.sede)
+    assert mappa(amb, m, h).status_code == 403
 
 
 def tolleranza(amb: Amb, m: SimpleNamespace, minuti: int, revisione: int = 0) -> None:
@@ -371,16 +397,64 @@ def test_le_tappe_sono_nell_ordine_del_giro_non_dell_ora_concordata(amb: Amb, az
 
 
 def test_una_sede_che_fallisce_non_ferma_le_altre(
-    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch, caplog: Any
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch, capsys: Any
 ) -> None:
-    m, _visite = tre(amb, az, veicoli=2, operatori=2)
+    due = sorted((mondo(amb, az), mondo(amb, az, sede=az.s2)), key=lambda m: str(m.sede))
+    for m in due:
+        fissa(amb, m, "09:00")
+    vera = mezzi_in_giro.controlla
 
-    async def rotto(*_: Any) -> list[uuid.UUID]:
+    async def rotta(conn: Any, t: uuid.UUID, s: uuid.UUID, ora: datetime) -> list[uuid.UUID]:
+        if s == due[0].sede:
+            raise RuntimeError("SEGRETISSIMO")
+        return await vera(conn, t, s, ora)
+
+    monkeypatch.setattr(mezzi_in_giro, "controlla", rotta)
+    registrati: list[tuple[str, dict[str, Any]]] = []
+    log = SimpleNamespace(error=lambda evento, **x: registrati.append((evento, x)))
+    monkeypatch.setattr(osservabilita, "log", lambda: log)
+    minuto(amb, due[0], "11:30")
+    [(evento, campi)] = registrati
+    assert evento == "mezzi.controllo_fallito" and campi["sede"] == str(due[0].sede) and campi["punto"]
+    assert "SEGRETISSIMO" not in str(campi)
+    assert amb.righe(az, "SELECT site_id FROM notification WHERE code = 'rientro_in_ritardo'") == [
+        (due[1].sede,)
+    ]
+
+
+def test_il_simulatore_rotto_non_ferma_il_controllo_dei_rientri(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = mondo(amb, az)
+    fissa(amb, m, "09:00")
+    monkeypatch.setenv("HCM_MEZZI_SIMULATI", "1")
+
+    async def rotto(*_: Any) -> int:
         raise RuntimeError("prova")
 
-    monkeypatch.setattr(mezzi_in_giro, "controlla", rotto)
-    with caplog.at_level(logging.ERROR):
-        assert minuto(amb, m, "09:10") == []
+    monkeypatch.setattr(simulatore_mezzi, "emetti", rotto)
+    minuto(amb, m, "11:30")
+    assert [n["code"] for n in centro(amb, m, category="mezzo")["items"]] == ["rientro_in_ritardo"]
+
+
+def test_mai_chiusa_conta_fino_a_dodici_ore_oltre_il_previsto(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    v = fissa(amb, m, "09:00")
+    torna = istante(leggi(amb, m, v)["route_block"]["planned_return"])
+
+    async def a(quando_: datetime) -> tuple[int, int]:
+        engine = motore(amb.banco.app)
+        try:
+            await simulatore_mezzi.programma(engine, az.id, quando_.astimezone(UTC))
+            async with contesto.transazione_async(engine, az.id) as conn:
+                fuori = len(await mezzi_in_giro.fuori(conn, az.id, m.sede, quando_.astimezone(UTC)))
+        finally:
+            await engine.dispose()
+        aperti = amb.righe(az, "SELECT 1 FROM notification WHERE category = 'mezzo' AND state = 'aperto'")
+        return fuori, len(aperti)
+
+    assert asyncio.run(a(torna + timedelta(hours=11, minutes=59))) == (1, 1)
+    assert asyncio.run(a(torna + timedelta(hours=12, minutes=1))) == (0, 0)
 
 
 def hhmm(istante_: datetime) -> str:
@@ -415,8 +489,14 @@ def test_ca_veh_009_sotto_la_soglia_ma_tocca_l_uscita_dopo(
     in_ritardo(amb, m, v, fine.strftime("%H:%M"), monkeypatch)
     prima = impronta(amb, az)
     ora = fine.strftime("%H:%M")
-    [_] = minuto(amb, m, ora)
-    assert minuto(amb, m, ora) == []  # una volta sola
+    # dal programmatore vero: l'avviso nasce e il job per le alternative si pubblica, una volta sola
+    pubblicati: list[uuid.UUID] = []
+    monkeypatch.setattr(previsioni_job, "pubblica", lambda _t, lavoro: pubblicati.append(lavoro))
+    adesso = istante(alle(ora)).astimezone(UTC)
+    for _ in range(2):
+        riesame_job.programma_azienda(dsn(amb), az.id, adesso)
+    assert [(x,) for x in pubblicati] == amb.righe(az, IN_CODA)
+    assert len(pubblicati) == 1
     [n] = centro(amb, m, category="mezzo")["items"]
     assert (n["code"], n["severity"]) == ("rientro_in_ritardo", "urgente")
     assert n["vehicle_return"]["next_departure"] == dopo.blocco["planned_departure"]

@@ -103,10 +103,11 @@ function Voce({ ctx, p, suDeciso, suSuperata, suApriVisita }: { ctx: ContestoHub
     setErrore(undefined);
     setInvio(true);
     const e = await chiama();
-    if (!viva.current) return;
-    setInvio(false);
+    // l'esito si dice in alto, anche se intanto la scheda non c'è più
     if (e.tipo === "ok") return suDeciso(fatto, passo === "approva" ? e.dati : undefined);
     const testo = ctx.fallimento(e, azione, testoErroreProposte);
+    if (!viva.current) return suSuperata(testo);
+    setInvio(false);
     if (e.tipo === "problema" && [404, 409, 412].includes(e.problema.stato)) return suSuperata(testo);
     setErrore(testo);
   }
@@ -145,6 +146,7 @@ function Voce({ ctx, p, suDeciso, suSuperata, suApriVisita }: { ctx: ContestoHub
         </tbody>
       </table>
       {p.distance_m !== null && p.distance_m > 0 && <p>Il punto proposto è a {p.distance_m >= 1000 ? `${(p.distance_m / 1000).toLocaleString("it-IT", { maximumFractionDigits: 1 })} km` : `${p.distance_m} m`} da quello di adesso, in linea d'aria.</p>}
+      {p.visit_address !== null && <p className="messaggio attenzione"><strong>Attenzione:</strong> la visita era in {p.visit_address}, che non è l'indirizzo di adesso. Il punto può riguardare quello: controlla prima di correggere.</p>}
       {p.note && <p className="testo-libero">Nota: {p.note}</p>}
       <Messaggio testo={errore} />
       {p.state === "approvata" && p.future_visits.length > 0 && (

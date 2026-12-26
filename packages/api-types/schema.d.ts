@@ -5347,6 +5347,11 @@ export interface components {
              */
             state: "in_attesa" | "approvata" | "rifiutata" | "sostituita";
             /**
+             * Visit Address
+             * @description Solo se la proposta e un punto e l'indirizzo della visita non e quello di adesso: il punto puo riguardare quello
+             */
+            visit_address: string | null;
+            /**
              * Visit Id
              * Format: uuid
              */

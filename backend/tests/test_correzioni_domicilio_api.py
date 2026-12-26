@@ -13,15 +13,16 @@ from typing import Any
 import pytest
 
 from hcm_backend import visite
-from tests.account_ambiente import azienda_nuova
+from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import A, Amb
-from tests.pian_ambiente import CASA_XY, SEDE_XY, conta
+from tests.pian_ambiente import CASA_XY, SEDE_XY, conta, mondo
 from tests.test_agenda_api import agenda, codice, ok, persona, quando
-from tests.test_conflitti_api import impronta
+from tests.test_conflitti_api import impronta, leggi
 from tests.test_giri_api import alle, istante
 from tests.test_notifiche_api import centro, miei
 from tests.test_sincronizzazione_api import giro, invia, rientra  # noqa: F401
-from tests.variazioni_ambiente import amb, az  # noqa: F401
+from tests.test_trasferimento_richieste_api import destinazione, trasferisci
+from tests.variazioni_ambiente import amb, annulla_visita, az, conferma_occ, dettaglio, serie  # noqa: F401
 from tests.visite_ambiente import come
 
 pytestmark = pytest.mark.db
@@ -152,6 +153,78 @@ def test_approvata_corregge_l_anagrafica_e_non_le_visite_gia_concordate(
     ]
 
 
+def test_approvare_non_cancella_il_resto_dell_indirizzo(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "08:00", p)
+    paziente = str(g.m.paz)
+    a = anagrafica(amb, g, paziente)
+    resto = {
+        "floor": "3", "lift": False, "parking": "In cortile", "intercom": "Int. 7", "access_notes": "Suonare due volte",
+        "contact_name": "Referente Sintetico", "contact_phone": "+39000111222",
+    }  # fmt: skip
+    campi = {**{k: a["address"][k] for k in ("street", "civic", "city", "coordinates", "geocode_quality")}, "postal_code": "00100", **resto}  # fmt: skip
+    url = amb.s(g.az, g.m.sede, "patients", paziente)
+    ok(amb.client.patch(url, headers={**g.m.h, "If-Match": f'"{a["version"]}"'}, json={"address": campi}))
+    for ora, citta, cap in (("08:01", a["address"]["city"], "00100"), ("08:02", "Altra Citta", None)):
+        rientra(amb, g.m, ora, p)
+        c = correggi(g.a.id, ora, **{**VIA, "city": citta, "civic": ora[-1]}, **SEGNO)
+        assert invia(amb, p, c) == [("applied", None)]
+        [x] = ok(proposte(amb, g))["items"]
+        ok(approva(amb, g, x))
+        dopo = anagrafica(amb, g, paziente)["address"]
+        assert {k: dopo[k] for k in resto} == resto and dopo["postal_code"] == cap and dopo["city"] == citta
+        assert voce(amb, p, g.a.id)["address_proposal"]["postal_code"] == cap
+
+
+def test_un_punto_non_scelto_da_una_persona_non_guida_la_squadra(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "08:00", p)
+    invia(amb, p, correggi(g.a.id, "08:00", **VIA))
+    [x] = ok(proposte(amb, g))["items"]
+    ok(approva(amb, g, x, coordinates={"east": 12.09, "north": 42.03}, geocode_quality="alta"))
+    c = voce(amb, p, g.a.id)["address_proposal"]
+    assert (c["street"], c["coordinates"], c["state"]) == (VIA["street"], None, "approvata")
+
+
+def test_un_punto_per_l_indirizzo_di_prima_si_dice(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "08:00", p)
+    invia(amb, p, correggi(g.a.id, "08:00", **SEGNO))
+    [x] = ok(proposte(amb, g))["items"]
+    assert x["visit_address"] is None
+    a = anagrafica(amb, g, x["patient_id"])
+    campi = {
+        **{k: a["address"][k] for k in ("civic", "city", "coordinates", "geocode_quality")},
+        "street": "Via Trasloco",
+    }
+    url = amb.s(g.az, g.m.sede, "patients", x["patient_id"])
+    ok(amb.client.patch(url, headers={**g.m.h, "If-Match": f'"{a["version"]}"'}, json={"address": campi}))
+    [x] = ok(proposte(amb, g))["items"]
+    assert a["address"]["street"] in x["visit_address"] and x["proposed"]["street"] == "Via Trasloco"
+
+
+def test_ceduta_la_richiesta_la_proposta_si_chiude_e_non_se_ne_aprono_altre(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az)
+    b = destinazione(amb, m)
+    with come(amb.owner, az.id) as c:
+        c.execute("ALTER TABLE patient_site_access DISABLE TRIGGER USER")
+        c.execute("UPDATE patient_site_access SET access_basis = 'richiesta' WHERE patient_id = %s", (m.paz,))
+        c.execute("ALTER TABLE patient_site_access ENABLE TRIGGER USER")
+        c.commit()
+    rid, _, occ = serie(amb, m)
+    v = conferma_occ(amb, m, occ[0]["id"])
+    p = persona(amb, m, v.ops[0])
+    rientra(amb, m, "07:00", p)
+    assert invia(amb, p, correggi(v.id, "07:00", **SEGNO)) == [("applied", None)]
+    assert len(centro(amb, m, category="domicilio")["items"]) == 1
+    assert annulla_visita(amb, m, v.id, leggi(amb, m, v)["version"]).status_code == 200
+    r = trasferisci(amb, m, rid, b.sede, dettaglio(amb, m, rid)["version"])
+    assert r.status_code == 200, r.text
+    assert amb.righe(az, "SELECT state FROM address_correction_proposal") == [("sostituita",)]
+    assert centro(amb, m, category="domicilio")["items"] == []
+    assert invia(amb, p, correggi(v.id, "07:00", **SEGNO)) == [("rejected", visite.M_NON_TROVATA)]
+
+
 def test_l_app_segue_l_indirizzo_deciso_dall_ufficio_non_la_proposta(amb: Amb, giro: SimpleNamespace) -> None:
     g, p = giro, giro.p
     rientra(amb, g.m, "08:00", p)
@@ -227,6 +300,13 @@ def test_chi_decide(amb: Amb, giro: SimpleNamespace) -> None:
     amb.sede(h2, g.az.s2)
     r = amb.client.post(amb.s(g.az, g.az.s2, "address-proposals", x["id"], "reject"), headers=h2)
     assert r.status_code == 404
+    # senza il permesso di approvare, o senza quello sull'anagrafica, non si legge e non si decide
+    for chiave in ("operativo.domicilio.approvare", "operativo.paziente.anagrafica"):
+        chi, hn = amb.utente(g.az, A, [g.m.sede])
+        amb.sede(hn, g.m.sede)
+        amb.nega(g.az, chi, g.m.d, chiave, g.m.sede)
+        esiti = [proposte(amb, g, h=hn), approva(amb, g, x, hn), rifiuta(amb, g, x, hn)]
+        assert [r.status_code for r in esiti] == [403, 403, 403], chiave
     # l'amministrativo della sede si; due insieme, una sola decisione
     _, h3 = amb.utente(g.az, A, [g.m.sede])
     amb.sede(h3, g.m.sede)

@@ -20,9 +20,12 @@ export default function Mappa({ client, suNegato, suApriVisita }: { client: Clie
   const suNegatoRef = useRef(suNegato);
   suNegatoRef.current = suNegato;
 
+  const inCorso = useRef(false);
   const leggi = useCallback((signal: AbortSignal) => {
+    inCorso.current = true;
     leggiMappa(ctx, signal).then((e) => {
       if (signal.aborted) return;
+      inCorso.current = false;
       if (e.tipo === "ok") { setDati(e.dati); setErrore(undefined); return; }
       if (e.tipo === "problema" && e.problema.stato === 403) { setDati(null); setNegato(true); suNegatoRef.current(); return; }
       setErrore(ctx.fallimento(e, "L'aggiornamento della mappa"));
@@ -31,7 +34,10 @@ export default function Mappa({ client, suNegato, suApriVisita }: { client: Clie
   useEffect(() => {
     let c = new AbortController();
     leggi(c.signal);
-    const t = setInterval(() => { c.abort(); c = new AbortController(); leggi(c.signal); }, RILETTURA_MAPPA_MS);
+    const t = setInterval(() => {
+      // la lettura di prima non è ancora finita: senza dirlo i punti sembrerebbero di adesso
+      if (inCorso.current) setErrore("Errore: il server non risponde. L'aggiornamento della mappa si riprova da solo.");
+      c.abort(); c = new AbortController(); leggi(c.signal); }, RILETTURA_MAPPA_MS);
     return () => { clearInterval(t); c.abort(); };
   }, [leggi, giro]);
 
@@ -66,7 +72,7 @@ export default function Mappa({ client, suNegato, suApriVisita }: { client: Clie
               <tbody>{(scelto ? [scelto] : dati.vehicles).map((v) => (
                 <tr key={v.vehicle_id}>
                   <th scope="row">{v.code}</th>
-                  <td>{v.route ? v.route.team.map((p) => p.name).join(", ") || "Non indicata" : "Nessun giro adesso"}</td>
+                  <td>{v.route ? v.route.team.map((p) => p.name).join(", ") || "Non indicata, o non visibile con il tuo accesso" : "Nessun giro adesso"}</td>
                   <td>{testoSegnale(v, dati)}</td>
                   <td>{v.route ? testoRientro(v.route, dati) : "Non previsto"}</td>
                 </tr>

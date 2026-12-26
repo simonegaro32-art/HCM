@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+import traceback
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
@@ -92,6 +93,15 @@ async def emetti(conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, ora: datetim
     return emessi
 
 
+def _fallito(evento: str, s: uuid.UUID, exc: Exception) -> None:
+    """Tipo, codice del database e punto del codice; mai il messaggio, che puo contenere valori."""
+    dove = traceback.extract_tb(exc.__traceback__)[-1:]
+    osservabilita.log().error(
+        evento, sede=str(s), errore=exc.__class__.__name__, sqlstate=getattr(getattr(exc, "orig", None), "sqlstate", None),
+        punto=f"{os.path.basename(dove[0].filename)}:{dove[0].lineno}" if dove else None,
+    )  # fmt: skip
+
+
 async def programma(engine: AsyncEngine, t: uuid.UUID, ora: datetime) -> list[uuid.UUID]:
     """Ogni minuto, sede per sede. Restituisce i job da pubblicare: le alternative per le uscite che un ritardo impedisce."""
     async with contesto.transazione_async(engine, t) as conn:
@@ -99,17 +109,21 @@ async def programma(engine: AsyncEngine, t: uuid.UUID, ora: datetime) -> list[uu
     lavori: list[uuid.UUID] = []
     simula = attivo()
     for s in sedi:
+        if simula:  # a parte: una posizione che manca non ferma il controllo dei rientri
+            try:
+                async with contesto.transazione_async(engine, t) as conn:
+                    await emetti(conn, t, s, ora)
+            except Exception as exc:
+                _fallito("mezzi.simulatore_fallito", s, exc)
         nuovi: list[uuid.UUID] = []
         try:
             async with contesto.transazione_async(engine, t) as conn:
-                if simula:
-                    await emetti(conn, t, s, ora)
                 for blocco in await mezzi_in_giro.controlla(conn, t, s, ora):
                     lavoro = uuid.uuid4()
                     await previsioni.accoda(conn, t, s, lavoro, f"{SOGGETTO_JOB}{blocco}.{lavoro}")
                     nuovi.append(lavoro)
         except Exception as exc:  # le altre sedi non aspettano; questa si riprova fra un minuto
-            osservabilita.log().error("mezzi.controllo_fallito", sede=str(s), errore=exc.__class__.__name__)
+            _fallito("mezzi.controllo_fallito", s, exc)
             continue
         lavori += nuovi
     return lavori

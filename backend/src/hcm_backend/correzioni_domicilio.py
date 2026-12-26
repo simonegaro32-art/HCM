@@ -109,6 +109,9 @@ class CorProposta(BaseModel):
     current: CorIndirizzo | None
     proposed: CorIndirizzo
     address_changed: bool
+    visit_address: str | None = Field(
+        description="Solo se la proposta e un punto e l'indirizzo della visita non e quello di adesso: il punto puo riguardare quello"
+    )
     coordinates_origin: Origine | None
     distance_m: int | None = Field(description="Fra il punto di adesso e quello proposto")
     note: str | None
@@ -154,6 +157,15 @@ _PAZIENTE = text(
 )
 # prima il paziente e poi la proposta, come `decidi`: mai in attesa l'uno dell'altro
 _FERMO = text("SELECT 1 FROM patient WHERE tenant_id = :t AND id = :p FOR KEY SHARE")
+# il trasferimento della richiesta toglie l'accesso con la riga bloccata: qui o e gia tolto, o aspetta
+_ACCESSO = text(
+    "SELECT 1 FROM patient_site_access WHERE tenant_id = :t AND site_id = :s AND patient_id = :p AND revoked_at IS NULL FOR SHARE"
+)
+# la sede ha ceduto il paziente: nessuno li potrebbe piu decidere, e l'avviso resterebbe aperto
+CHIUDI_SENZA_ACCESSO = text(
+    f"UPDATE {TIPO} SET state = 'sostituita', resolved_at = clock_timestamp() WHERE tenant_id = :t AND site_id = :s "
+    "AND patient_id = :p AND state = 'in_attesa'"
+)
 _PIU_RECENTE = text(
     f"SELECT EXISTS (SELECT 1 FROM {TIPO} WHERE tenant_id = :t AND visit_id = :v AND operator_id = :op AND state <> 'sostituita' "
     "AND proposed_at > :ora)"
@@ -171,9 +183,13 @@ _BASE = (
     "SELECT x.id, x.visit_id, g.agreed_start, x.patient_id, CASE WHEN z.patient_id IS NOT NULL THEN p.last_name || ' ' || p.first_name END, "
     "CASE WHEN z.patient_id IS NOT NULL THEN p.version END, w.last_name || ' ' || w.first_name, z.patient_id IS NOT NULL, "
     "d.street, d.civic, d.city, d.postal_code, d.coordinates[0], d.coordinates[1], x.street, x.civic, x.city, x.postal_code, "
-    "x.coordinates[0], x.coordinates[1], x.coordinates_origin, x.note, x.proposed_at, x.received_at, x.state, x.resolved_at, d.id "
+    "x.coordinates[0], x.coordinates[1], x.coordinates_origin, x.note, x.proposed_at, x.received_at, x.state, x.resolved_at, "
+    # il punto e stato segnalato per un indirizzo che non e piu quello del paziente
+    "CASE WHEN x.street IS NULL AND (n.street, n.civic, n.city) IS DISTINCT FROM (d.street, d.civic, d.city) "
+    "THEN n.street || ' ' || n.civic || ', ' || n.city END "
     f"FROM {TIPO} x JOIN visit v ON v.tenant_id = x.tenant_id AND v.id = x.visit_id "
     "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
+    "JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
     "JOIN patient p ON p.tenant_id = x.tenant_id AND p.id = x.patient_id "
     "JOIN operator w ON w.tenant_id = x.tenant_id AND w.id = x.operator_id "
     "LEFT JOIN patient_site_access z ON z.tenant_id = x.tenant_id AND z.site_id = x.site_id AND z.patient_id = x.patient_id "
@@ -237,6 +253,8 @@ async def registra(
     if sede is None:  # mai stata sua, di un'altra azienda o inesistente: la stessa risposta
         raise account.NonTrovato(visite.M_NON_TROVATA, visita, attore.site_ids, CH_PROPONI)
     paziente = (await conn.execute(_PAZIENTE, {"t": t, "v": visita})).scalar_one()
+    if (await conn.execute(_ACCESSO, {"t": t, "s": sede, "p": paziente})).first() is None:
+        raise account.NonTrovato(visite.M_NON_TROVATA, visita, attore.site_ids, CH_PROPONI)
     proposta_il = min(accaduto.astimezone(UTC), ricevuta)
     await conn.execute(_FERMO, {"t": t, "p": paziente})
     chiave = {"t": t, "v": visita, "op": op}
@@ -314,7 +332,7 @@ class ServizioCorrezioni:
             voci.append(
                 CorProposta(
                     id=r[0], visit_id=r[1], agreed_start=r[2], patient_id=r[3], patient_name=r[4], patient_version=r[5],
-                    operator_name=r[6], current=ora if r[7] else None, proposed=nuovo, address_changed=cambia,
+                    operator_name=r[6], current=ora if r[7] else None, proposed=nuovo, address_changed=cambia, visit_address=r[26],
                     coordinates_origin=r[20], distance_m=distanza if r[7] else None, note=r[21], proposed_at=r[22],
                     received_at=r[23], state=r[24], resolved_at=r[25], future_visits=future.get(r[3], []),
                 )

@@ -17,6 +17,8 @@ import { Segno } from "./Lavoro";
 
 const FILTRI: readonly (readonly [Filtro, string])[] = [["tutte", "Tutte"], ["da_fare", "Da fare"], ["concluse", "Concluse"]];
 
+const TRONCATA = "Le visite sono troppe per tenerle tutte sul telefono: qui può mancarne qualcuna. Guarda l'agenda.";
+
 /**
  * La mappa del giorno (W-APP-004): sede, visite e giro previsto, con strada e ritorno stimati. Si legge dalla copia sul telefono, quindi
  * funziona senza rete, da ieri ai prossimi 7 giorni. L'ordine è quello della sede: da qui non si cambia, e i colleghi non si vedono.
@@ -45,6 +47,8 @@ export function Mappa({ apri }: { apri: (id: string) => void }) {
   const mostrate = new Set(filtra((righe ?? []).flatMap((g) => g.tappe.map((t) => t.visita)), "", filtro).map((v) => v.id));
   const strada = righe === null ? null : riepilogo(righe);
   const mancano = (righe ?? []).flatMap((g) => g.tappe).filter((t) => puntoVisita(t.visita) === null).length;
+  const troncata = agenda?.dati.truncated === true;
+  const spostate = (righe ?? []).some((g) => g.tappe.some((t) => t.visita.address_proposal != null));
   const cambia = (g: string | null) => { setScelto(g === oggi ? null : g); setErrore(false); };
 
   return (
@@ -68,15 +72,17 @@ export function Mappa({ apri }: { apri: (id: string) => void }) {
           {s.problema !== null && <Pulsante titolo="Riprovare" secondario onPress={() => void lavoro.giro()} />}
         </>
       ) : righe.length === 0 ? (
-        <Text style={stili.testo}>Nessuna visita in questo giorno.</Text>
+        <Text style={troncata ? stili.avviso : stili.testo}>{troncata ? TRONCATA : "Nessuna visita in questo giorno."}</Text>
       ) : (
         <>
           {s.problema === "errore" && agenda !== null && <Text style={stili.avviso}>Aggiornamento non riuscito: questi dati sono delle {ora(agenda.alle, fuso)}.</Text>}
+          {troncata && <Text style={stili.avviso}>{TRONCATA}</Text>}
           <Scelte voci={FILTRI} valore={filtro} cambia={setFiltro} />
           <Schema giorno={righe} visibile={(v) => mostrate.has(v.id)} conPercorso={filtro === "tutte"} io={io} />
           <Text style={stili.testo}>S: la sede. Cerchio pieno: visita da fare o in corso. Cerchio vuoto: conclusa. Le linee dicono l'ordine del giro, non le strade.{io !== null ? " Io: la posizione di prova." : ""}</Text>
           {mancano > 0 && <Text style={stili.avviso}>{mancano === 1 ? "Di una visita non si sa il punto: è solo nell'elenco." : `Di ${mancano} visite non si sa il punto: sono solo nell'elenco.`}</Text>}
           {strada !== null && <Text style={stili.nome}>{testoRiepilogo(strada)}</Text>}
+          {strada !== null && spostate && <Text style={stili.avviso}>Strada, distanze e rientro sono calcolati sugli indirizzi di prima della correzione.</Text>}
           {errore && <Text style={stili.avviso} accessibilityLiveRegion="polite">Non riesco ad aprire Google Maps.</Text>}
           {mostrate.size === 0 && <Text style={stili.testo}>Nessuna visita con questo filtro.</Text>}
           {righe.map(({ giro, tappe }) => (
