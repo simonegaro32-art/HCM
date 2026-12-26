@@ -475,3 +475,89 @@ def test_una_visita_disdetta_al_telefono_non_tiene_occupata_la_squadra(
     ok(registra(amb, p, c.id, "non_eseguita", reason="paziente_rifiuta"))
     ricalcola(amb, m, monkeypatch)
     assert amb.righe(m.az, eta, c.id) == [(istante(alle("10:30")), "assorbito")]
+
+
+def _fino(amb: Amb, m: SimpleNamespace) -> Any:
+    [(fine,)] = amb.righe(m.az, "SELECT upper(occupied_range) FROM vehicle_commitment WHERE active")
+    return fine
+
+
+@pytest.mark.parametrize("restano", [True, False], ids=["resta una visita", "non resta niente"])
+def test_dec_154_si_annulla_anche_col_mezzo_fermo_e_la_squadra_in_strada(
+    amb: Amb, az: Azienda, restano: bool
+) -> None:
+    from tests.pian_ambiente import mondo
+    from tests.test_giri_api import fissa, paziente
+
+    m = mondo(amb, az)
+    v = fissa(amb, m, "09:00")
+    altra = fissa(amb, paziente(amb, m), "09:45", "12:00") if restano else None
+    quando(amb, m, "08:55", persona(amb, m, v.ops[0]))
+    ok(ritardo(amb, m, v.id, "11:00", "11:30"))
+    quando(amb, m, "10:30")
+    r = fermo(amb, m, v.veicolo)
+    assert r.status_code in (200, 201), r.text
+    # l'impegno si allunga fino al rientro vero, su un mezzo che nel frattempo si e fermato
+    prima = _fino(amb, m)
+    r = annulla_visita(amb, m, v.id, versione=leggi(amb, m, v)["version"])
+    assert r.status_code == 200, r.text
+    assert _fino(amb, m) > prima
+    if altra is not None:
+        assert leggi(amb, m, altra)["feasibility_state"] != "fattibile"
+
+
+def test_dec_154_due_annullamenti_di_fila_la_squadra_resta_occupata(amb: Amb, az: Azienda) -> None:
+    m, (a, b, c) = tre(amb, az)
+    quando(amb, m, "08:58", persona(amb, m, a.ops[0]))
+    partenza = leggi(amb, m, a)["route_block"]["planned_departure"]
+    fuori = "SELECT max(out_until), max(next_from) FROM route_block"
+    r = annulla_visita(amb, m, a.id, versione=leggi(amb, m, a)["version"])
+    assert r.status_code == 200, r.text
+    [(prima, dal)] = amb.righe(m.az, fuori)
+    assert istante(alle("09:00")) < prima and istante(alle("09:00")) < dal
+    for v in (b, c):
+        assert leggi(amb, m, v)["route_block"]["planned_departure"] == partenza
+        r = annulla_visita(amb, m, v.id, versione=leggi(amb, m, v)["version"])
+        assert r.status_code == 200, r.text
+        assert _fino(amb, m) >= prima
+    assert attivi(amb, m) == ([a.ops[0]], [a.veicolo])
+
+
+def test_dec_153_l_ufficio_conferma_l_orario_gia_calcolato(
+    amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m, (a, b, _) = tre(amb, az)
+    p = persona(amb, m, a.ops[0])
+    visita_fatta(amb, m, p, a.id, ("09:20", "arrivo"), ("09:21", "inizio"))
+    ricalcola(amb, m, monkeypatch)
+    d = leggi(amb, m, b)["delay"]
+    detto = {"expected_start": d["expected_start"], "expected_end": d["expected_end"]}
+    x = ok(ritardo(amb, m, b.id, "09:45", "10:15", **detto))
+    assert x["changed"] is True
+    legame = "SELECT p.visit_id::text FROM visit_eta e JOIN visit_delay_report p ON p.id = e.report_id WHERE e.visit_id = %s"
+    assert amb.righe(m.az, legame, b.id) == [(b.id,)]
+    # ripeterlo no
+    assert ok(ritardo(amb, m, b.id, "09:45", "10:15", **detto))["changed"] is False
+    # la squadra finisce prima: vale ancora cio che ha detto l'ufficio
+    visita_fatta(amb, m, p, a.id, ("09:30", "fine"))
+    ricalcola(amb, m, monkeypatch)
+    assert leggi(amb, m, b)["delay"]["expected_start"] == d["expected_start"]
+
+
+def test_un_lavoro_per_ogni_giro_da_rifare(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    x, y = uuid.uuid4(), uuid.uuid4()
+    accodati: list[str] = []
+
+    async def aggiorna(*_: Any) -> previsioni.Aggiornati:
+        return previsioni.Aggiornati(non_calcolati=1, da_sistemare=[y], per_job=[x, y])
+
+    async def accoda(_c: Any, _t: Any, _s: Any, _l: Any, soggetto: str) -> None:
+        accodati.append(soggetto.split(".")[1])
+
+    monkeypatch.setattr(previsioni, "aggiorna", aggiorna)
+    monkeypatch.setattr(previsioni, "accoda", accoda)
+    niente: Any = None
+    asyncio.run(previsioni.aggiorna_e_accoda(niente, x, x, [x, y], istante(alle("09:00")), x))
+    assert accodati == [str(x), str(y)]

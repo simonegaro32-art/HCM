@@ -212,8 +212,11 @@ class ServizioRitardi:
             raise modifiche.VisitaNonModificabile("visita_non_modificabile", visita, {s}, CH_CONFERMA)
         # cio che l'ufficio ha gia detto delle altre visite resta (DEC-153 p.5)
         parole, segnalazioni = await previsioni.parole_di(
-            conn, t, [x.visita for x in g.fermate if x.visita is not None and x.visita != visita]
+            conn, t, [x.visita for x in g.fermate if x.visita is not None]
         )
+        # una conferma dell'orario gia calcolato vale: da adesso lo dice l'ufficio, e i ricalcoli non lo cambiano
+        detto = parole.get(visita) != Parola(*chiesti) and chiesti != (f.inizio, f.fine)
+        segnalazioni.pop(visita, None)
         parole[visita] = Parola(*chiesti)
         previsti = dai_fatti(g, fatti, parole, slot.senza_giri(risorse, {g.id}, ritardi=True), visita)
         viaggi.esigi_completi()
@@ -221,6 +224,8 @@ class ServizioRitardi:
         tolleranza = int(await parametri.valore_di_sede(conn, t, s, PARAMETRO))
         serve = serve_uno_scenario(previsti, tolleranza)
         nuovi, _ = await previsioni.novita(conn, t, g, previsti, tolleranza)
+        if detto and visita not in {p.visita for p in nuovi}:
+            nuovi += [p for p in previsti if p.visita == visita]
         esito = RitEsito(
             outcome=peggiore(previsti),
             changed=bool(nuovi) and gia is None,

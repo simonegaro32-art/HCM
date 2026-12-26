@@ -39,8 +39,11 @@ Terza revisione (`code-reviewer`): 3 rilievi, tutti corretti. Un difetto vero: �
 
 Quarta revisione (`pr-test-analyzer`): 8 rilievi, tutti corretti. Le prove nuove hanno trovato un altro difetto: annullando una visita molto in ritardo, i tempi di strada di quelle ore non si leggevano e il rientro tornava quello di prima.
 
+Quinta revisione (`/code-review high`): 7 rilievi, tutti corretti e provati. Annullare una visita col mezzo fermo e la squadra in strada falliva sempre; il ritardo di un giro riscritto si contava due volte; due annullamenti di fila liberavano la squadra ancora in viaggio; gli orari dopo un annullamento non contavano la deviazione già fatta; il ricalcolo in ritardo partiva per un solo giro; l'ufficio non poteva confermare un orario già calcolato; il telefono conservava orari previsti vecchi. Per questo il giro ricorda fin quando la squadra è fuori per le visite tolte (`route_block.out_until`) e da quando può essere alla prossima (`next_from`).
+
 ## Residui
 
+- se uno scenario toglie la prima visita di un giro già riscritto in corsa, la deviazione ricordata da quel giro si perde;
 - gli orari previsti si aggiornano a ogni registrazione o segnalazione: se nessuno registra niente, non avanzano da soli;
 - finire prima non libera prima persone e mezzo: restano occupati fino al rientro previsto;
 - un'urgenza non entra in un giro già partito da cui è stata tolta la prima visita: risponde che il giro non si può cambiare;

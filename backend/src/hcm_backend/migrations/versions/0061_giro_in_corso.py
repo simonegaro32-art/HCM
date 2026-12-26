@@ -101,6 +101,48 @@ $$
 """
 
 
+RIPORTATO = "RETURN NEW;  -- impegno riportato, non nuovo\n                    END IF;"
+RISORSE = {"operator_commitment": "operator_id", "vehicle_commitment": "vehicle_id"}
+
+
+def _riporto_in_corsa(tabella: str, risorsa: str) -> str:
+    """La squadra e gia fuori con quel mezzo: il giro riscritto (stessa partenza, stessa risorsa, liberata in questa transazione)
+    resta impegnato fino al rientro vero anche se il mezzo si e fermato o non restano visite (DEC-154)."""
+    return (
+        f"{RIPORTATO}\n"
+        "                    IF EXISTS (\n"
+        "                        SELECT 1 FROM public.schedule_revision r\n"
+        "                        JOIN public.route_block b ON b.tenant_id = r.tenant_id AND b.id = NEW.route_block_id\n"
+        f"                        JOIN public.{tabella} c ON c.tenant_id = r.tenant_id AND c.site_id = NEW.site_id\n"
+        "                        WHERE r.tenant_id = NEW.tenant_id AND r.id = NEW.source_schedule_revision_id\n"
+        f"                          AND r.cause = 'ricomposizione' AND b.rewritten_en_route AND c.{risorsa} = NEW.{risorsa}\n"
+        "                          AND NOT c.active AND c.deactivated_at >= transaction_timestamp()\n"
+        "                          AND lower(c.occupied_range) = lower(NEW.occupied_range)\n"
+        "                    ) THEN\n"
+        "                        RETURN NEW;  -- la squadra e gia fuori\n"
+        "                    END IF;"
+    )
+
+
+def _sostituisci(funzione: str, da: str, a: str) -> None:
+    da, a = (x.replace("'", "''") for x in (da, a))
+    op.execute(
+        f"""
+        DO $$
+        DECLARE v_def text; v_nuova text;
+        BEGIN
+            SELECT pg_get_functiondef('public.{funzione}()'::regprocedure) INTO v_def;
+            v_nuova := replace(v_def, '{da}', '{a}');
+            IF v_nuova = v_def THEN
+                RAISE EXCEPTION 'migrazione 0061: testo atteso non trovato in {funzione}';
+            END IF;
+            EXECUTE v_nuova;
+        END
+        $$
+        """
+    )
+
+
 def _corsa_del_job(attesi: str) -> str:
     return f"""
 CREATE OR REPLACE FUNCTION optimization_run_riesame_job() RETURNS trigger LANGUAGE plpgsql
@@ -205,8 +247,18 @@ def upgrade() -> None:
         """
     )
     op.execute("GRANT INSERT (intermediate_return), UPDATE (intermediate_return) ON visit_eta TO hcm_runtime")
-    op.execute("ALTER TABLE route_block ADD COLUMN rewritten_en_route boolean NOT NULL DEFAULT false")
-    op.execute("GRANT INSERT (rewritten_en_route) ON route_block TO hcm_runtime")
+    op.execute(
+        """
+        ALTER TABLE route_block
+            ADD COLUMN rewritten_en_route boolean NOT NULL DEFAULT false,
+            ADD COLUMN out_until timestamptz,
+            ADD COLUMN next_from timestamptz,
+            ADD CONSTRAINT route_block_in_corsa CHECK (rewritten_en_route OR (out_until IS NULL AND next_from IS NULL))
+        """
+    )
+    op.execute("GRANT INSERT (rewritten_en_route, out_until, next_from) ON route_block TO hcm_runtime")
+    for tabella, risorsa in RISORSE.items():
+        _sostituisci(f"{tabella}_invarianti", RIPORTATO, _riporto_in_corsa(tabella, risorsa))
     _note()
     op.execute(
         f"""
@@ -286,7 +338,12 @@ def downgrade() -> None:
     )
     op.execute("DROP TABLE visit_note_revision")
     op.execute("DROP FUNCTION visit_note_revision_controllo()")
-    op.execute("ALTER TABLE route_block DROP COLUMN rewritten_en_route")
+    for tabella, risorsa in RISORSE.items():
+        _sostituisci(f"{tabella}_invarianti", _riporto_in_corsa(tabella, risorsa), RIPORTATO)
+    op.execute(
+        "ALTER TABLE route_block DROP CONSTRAINT route_block_in_corsa, DROP COLUMN next_from, DROP COLUMN out_until, "
+        "DROP COLUMN rewritten_en_route"
+    )
     op.execute(
         """
         ALTER TABLE visit_eta

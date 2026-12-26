@@ -28,10 +28,17 @@ from hcm_backend.occupazioni import NuovaOccupazione, Sostituita
 
 EVENTO_GIRO = "visita.giro_aggiornato"
 _IDS = ARRAY(PGUUID(as_uuid=True))
+_STESSA_USCITA = (
+    "FROM route_block o WHERE CAST(:corsa AS boolean) AND o.tenant_id = :t AND o.site_id = :s AND o.vehicle_id = :v "
+    "AND o.planned_departure = :pd"
+)
 _BLOCCO = text(
-    "INSERT INTO route_block (id, tenant_id, site_id, schedule_revision_id, vehicle_id, planned_departure, "
-    "planned_return, start_anchor_kind, end_anchor_kind, rewritten_en_route) "
-    "VALUES (:id, :t, :s, :rev, :v, :pd, :pr, 'sede', 'sede', :corsa)"
+    "INSERT INTO route_block (id, tenant_id, site_id, schedule_revision_id, vehicle_id, planned_departure, "  # noqa: S608 (frammento costante)
+    "planned_return, start_anchor_kind, end_anchor_kind, rewritten_en_route, out_until, next_from) "
+    "VALUES (:id, :t, :s, :rev, :v, :pd, :pr, 'sede', 'sede', :corsa, "
+    # la stessa uscita riscritta piu volte non dimentica la deviazione gia nota
+    f"GREATEST(CAST(:fuori AS timestamptz), (SELECT max(o.out_until) {_STESSA_USCITA})), "
+    f"GREATEST(CAST(:dal AS timestamptz), (SELECT max(o.next_from) {_STESSA_USCITA})))"
 )
 _MEMBRO = text(
     "INSERT INTO route_block_member (tenant_id, site_id, route_block_id, operator_id, member_role) "
@@ -140,6 +147,8 @@ async def scrivi_giro(
             "pd": p.partenza,
             "pr": p.rientro,
             "corsa": p.in_corsa,
+            "fuori": p.fuori_fino,
+            "dal": p.prossima_dal,
         },
     )
     squadra = sorted(equipaggio, key=str)

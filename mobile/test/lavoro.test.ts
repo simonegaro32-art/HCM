@@ -739,6 +739,21 @@ describe("errori che non si nascondono", () => {
     await l.giro();
     expect(schedaVecchia(l.istantanea(), "v-a")).toBeNull();
   });
+
+  it("un orario previsto ricalcolato da solo aggiorna anche la scheda salvata", async () => {
+    const l = nuovo();
+    await l.giro();
+    const delay = { expected_start: iso(T0 + 1_200_000), expected_end: iso(T0 + 3_000_000), state: "orario_mancato" as const, return_to_site_possible: true };
+    server.visite.set("v-a", visita("v-a", { delay })); // stessa versione della visita
+    server.statoVisita = 500;
+    p.avanza(60_000);
+    await l.giro();
+    expect(schedaVecchia(l.istantanea(), "v-a")).not.toBeNull();
+    server.statoVisita = 200;
+    await l.giro();
+    expect(l.istantanea().visite.get("v-a")!.dati.delay).toEqual(delay);
+    expect(schedaVecchia(l.istantanea(), "v-a")).toBeNull();
+  });
 });
 
 describe("limite di tempo su ogni chiamata della sessione", () => {

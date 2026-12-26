@@ -26,7 +26,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from hcm_backend import viaggi
 
@@ -112,6 +112,9 @@ class Percorso:
     in_orario: bool
     # riscritto con la squadra gia fuori: partenza e rientro sono quelli veri, non quelli del ricalcolo (DEC-154)
     in_corsa: bool = False
+    # le visite tolte che la squadra stava raggiungendo: quando e di nuovo in sede, e quando arriva alla prossima rimasta
+    fuori_fino: datetime | None = None
+    prossima_dal: datetime | None = None
 
     @property
     def viaggio_min(self) -> int:
@@ -141,7 +144,11 @@ class GiroAttivo:
     fermate: tuple[Fermata, ...]
     partenza: datetime
     rientro: datetime
-    in_corsa: bool = field(default=False, compare=False)  # come `Percorso.in_corsa`
+    # come in `Percorso`; `ritorno`: quando si torna dall'ultima visita, che in un giro riscritto puo essere prima di `rientro`
+    in_corsa: bool = field(default=False, compare=False)
+    fuori_fino: datetime | None = field(default=None, compare=False)
+    prossima_dal: datetime | None = field(default=None, compare=False)
+    ritorno: datetime | None = field(default=None, compare=False)
 
     @property
     def intervallo(self) -> Intervallo:
@@ -156,7 +163,8 @@ class GiroAttivo:
         """Fin quando squadra e mezzo sono fuori davvero, mai meno di `intervallo`."""
         # chi finisce davvero per ultimo puo non essere l'ultima: quella dopo e saltata o segnata «non eseguita» al telefono
         ritardo = max(f.fine_reale for f in self.fermate) - self.fermate[-1].fine
-        return (self.partenza, self.rientro + max(timedelta(0), ritardo))
+        # il rientro di un giro riscritto puo gia comprendere il ritardo di una visita tolta: non si conta due volte
+        return (self.partenza, max(self.rientro, (self.ritorno or self.rientro) + max(timedelta(0), ritardo)))
 
 
 def ordina(fermate: Iterable[Fermata]) -> tuple[Fermata, ...]:
@@ -273,12 +281,18 @@ def _reale(f: Fermata, inizio: datetime, fine: datetime) -> Fermata:
     return dataclasses.replace(f, inizio=inizio, durata_s=int((fine - inizio).total_seconds()), previsto=None)
 
 
+class _Tolta(NamedTuple):
+    fermata: Fermata
+    libera: datetime  # la squadra e di nuovo in sede
+    da_li: Fermata | None  # ci stavano gia andando: ripartono da quell'indirizzo, appena arrivati
+
+
 def _per_le_tolte(
     g: GiroAttivo, restano: Collection[uuid.UUID], sede: SedeDati, adesso: datetime
-) -> list[tuple[Fermata, datetime]]:
+) -> list[_Tolta]:
     """Per ogni visita tolta che tiene comunque fuori la squadra: fin quando non e di nuovo in sede. Sono la prossima visita, se
     ci stanno gia andando (arrivano li e tornano), e quelle segnalate in ritardo, prima del quale non si muovono."""
-    esito: list[tuple[Fermata, datetime]] = []
+    esito: list[_Tolta] = []
     prossima = next((f for f in g.fermate if not f.cominciata(adesso)), None)
     # una visita piu avanti gia segnata come non eseguita non dice dove si trova la squadra
     iniziate = [
@@ -288,17 +302,41 @@ def _per_le_tolte(
         if iniziate:
             u = _reale(iniziate[-1], iniziate[-1].inizio_reale, iniziate[-1].fine_reale)
             per_strada = u.fine <= adesso and not passa_dalla_sede(u, prossima, sede)
+        elif (
+            g.fuori_fino is not None
+        ):  # quelle prima sono state tolte: ci vanno direttamente solo se non passano dalla sede
+            per_strada = g.fuori_fino > calcola([prossima], sede).partenza
         else:
             per_strada = g.partenza <= adesso
         if per_strada:
             arrivo = _reale(prossima, prossima.inizio_reale, prossima.inizio_reale)
-            esito.append((prossima, calcola([arrivo], sede).rientro))
+            esito.append(_Tolta(prossima, calcola([arrivo], sede).rientro, arrivo))
     for f in g.fermate:
         if f.visita in restano or f.previsto is None or not f.previsto.segnalata:
             continue
         if f.previsto.inizio > f.inizio:
-            esito.append((f, calcola([_reale(f, f.previsto.inizio, f.previsto.fine)], sede).partenza))
+            libera = calcola([_reale(f, f.previsto.inizio, f.previsto.fine)], sede).partenza
+            esito.append(_Tolta(f, libera, None))
     return esito
+
+
+def _prossima_dal(rimaste: Iterable[Fermata], tolte: Iterable[_Tolta], sede: SedeDati) -> datetime | None:
+    """Quando la squadra puo arrivare alla prossima visita rimasta, dopo la deviazione verso quelle tolte."""
+    arrivi: list[datetime] = []
+    for x in tolte:
+        dopo = next((f for f in rimaste if f.inizio > x.fermata.inizio), None)
+        if dopo is None:
+            continue
+        if x.da_li is not None:
+            arrivi.append(arrivo_a(x.da_li, dopo, sede))
+        else:
+            arrivi.append(x.libera + (dopo.inizio - calcola([dopo], sede).partenza))
+    return max(arrivi, default=None)
+
+
+def _ancora_fuori(g: GiroAttivo, adesso: datetime) -> datetime | None:
+    """La squadra non e ancora tornata da una deviazione decisa prima, per una visita gia tolta."""
+    return g.fuori_fino if g.fuori_fino is not None and g.fuori_fino > adesso else None
 
 
 def catena(g: GiroAttivo, restano: Collection[uuid.UUID], sede: SedeDati, adesso: datetime) -> list[Fermata]:
@@ -315,9 +353,11 @@ def catena(g: GiroAttivo, restano: Collection[uuid.UUID], sede: SedeDati, adesso
         durata = fine - da
         if da > adesso:
             andata = f.inizio - calcola([_reale(f, f.inizio, f.fine)], sede).partenza if limiti else None
-            for tolta, libera in limiti:
-                if andata is not None and tolta.inizio < f.inizio:
-                    da = max(da, libera + andata)
+            for x in limiti:
+                if andata is not None and x.fermata.inizio < f.inizio:
+                    da = max(da, x.libera + andata)
+            if g.prossima_dal is not None:
+                da = max(da, g.prossima_dal)
             if esito:
                 da = max(da, arrivo_a(esito[-1], f, sede))
         esito.append(_reale(f, da, da + durata))
@@ -332,10 +372,13 @@ def impegni_reali(
     esito: list[Intervallo] = []
     try:
         limiti = _per_le_tolte(g, restano, sede, adesso)
-        vere = catena(g, restano, sede, adesso) if g.in_ritardo or limiti else []
+        fuori = _ancora_fuori(g, adesso)
+        vere = catena(g, restano, sede, adesso) if g.in_ritardo or limiti or fuori is not None else []
         if vere:
             esito += [(p.partenza, p.rientro) for p in (calcola(x, sede) for x in scomponi(vere, sede))]
-        for f, libera in limiti:
+        if fuori is not None:
+            esito.append((g.partenza, fuori))
+        for f, libera, _ in limiti:
             fatte = [x for x in vere if x.inizio < f.inizio]
             da = calcola([fatte[-1]], sede).rientro if fatte else g.partenza
             if libera > da:
@@ -355,17 +398,21 @@ def resta_fuori(
     rimaste = [f for f in g.fermate if f.visita in restano]
     try:
         p = calcola(rimaste, sede) if rimaste else None
-        fine = [libera for _, libera in _per_le_tolte(g, restano, sede, adesso)]
+        tolte = _per_le_tolte(g, restano, sede, adesso)
+        # chi annulla una visita dopo l'altra non libera la squadra prima di quanto si sapeva gia
+        fine = [x.libera for x in tolte] + [x for x in (_ancora_fuori(g, adesso),) if x is not None]
+        prossima_dal = _prossima_dal(rimaste, tolte, sede)
     except viaggi.DatiNonDisponibili:
         return Percorso(ordina(rimaste), (), *g.intervallo, False, True)
+    fuori_fino = max(fine, default=None)
     if p is not None:
         fine.append(p.rientro)
     rientro = max(fine, default=g.partenza)
     if rientro <= g.partenza:
         return None
     if p is None:
-        return Percorso((), (), g.partenza, rientro, True, True)
-    return Percorso(p.fermate, p.tratte, g.partenza, rientro, p.in_orario, True)
+        return Percorso((), (), g.partenza, rientro, True, True, fuori_fino)
+    return Percorso(p.fermate, p.tratte, g.partenza, rientro, p.in_orario, True, fuori_fino, prossima_dal)
 
 
 def accorcia(p: Percorso, rientro: datetime) -> Percorso:
@@ -393,6 +440,8 @@ def raggiungibile(g: GiroAttivo, f: Fermata, sede: SedeDati, adesso: datetime) -
     verso = next((x for x in g.fermate if not x.cominciata(adesso)), None)
     if verso is not None and verso.domicilio == f.domicilio and f.inizio >= verso.inizio_reale:
         return True
+    if (fuori := _ancora_fuori(g, adesso)) is not None:
+        return calcola([f], sede).partenza >= fuori
     ferma = [_reale(x, adesso, adesso) for x in (u, verso) if x is not None and x.domicilio != f.domicilio]
     if any(arrivo_a(x, f, sede) > f.inizio for x in ferma):
         return False

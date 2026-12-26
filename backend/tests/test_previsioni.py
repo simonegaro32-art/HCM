@@ -5,6 +5,7 @@ DEC-153, DEC-154; DoR M08 §6). Regole pure, senza database. Dati SINTETICI."""
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from datetime import datetime, timedelta
 
 import pytest
@@ -195,3 +196,58 @@ def test_dec_154_si_arriva_partendo_da_adesso_e_da_dove_si_puo_essere() -> None:
     lontana = dataclasses.replace(a, domicilio=viaggi.Punto(45.9, 9.9))
     assert va(a, 9, 0, alle(8, 58)) and va(a, 9, 10, alle(8, 58))
     assert not va(lontana, 9, 0, alle(8, 58))
+
+
+def _visite(*fermate: giri.Fermata) -> set[uuid.UUID]:
+    return {f.visita for f in fermate if f.visita is not None}
+
+
+def test_due_annullamenti_di_fila_non_liberano_la_squadra_prima() -> None:
+    g, r = mondo((9, 0), (17, 0))
+    _, b = g.fermate
+    adesso = alle(8, 58)  # in strada verso la prima
+    primo = giri.resta_fuori(g, _visite(b), r.sede, adesso)
+    assert primo is not None and primo.fuori_fino is not None and alle(9) < primo.fuori_fino < alle(10)
+    dopo = dataclasses.replace(
+        g, fermate=(b,), rientro=primo.rientro, in_corsa=True, fuori_fino=primo.fuori_fino, ritorno=primo.rientro
+    )  # fmt: skip
+    # non sono a casa della seconda, che e la sera: tornano in sede dalla prima
+    secondo = giri.resta_fuori(dopo, set(), r.sede, alle(8, 59))
+    assert secondo is not None and secondo.rientro == primo.fuori_fino
+    assert (g.partenza, primo.fuori_fino) in giri.impegni_reali(dopo, set(), r.sede, alle(8, 59))
+    # una volta tornati non resta niente
+    assert giri.resta_fuori(dopo, set(), r.sede, alle(12)) is None
+    # intanto un orario che chiede di essere gia in sede non si puo dare
+    assert not giri.raggiungibile(dopo, dataclasses.replace(b, inizio=alle(9, 5)), r.sede, alle(8, 59))
+    assert giri.raggiungibile(dopo, dataclasses.replace(b, inizio=alle(12)), r.sede, alle(8, 59))
+
+
+def test_il_ritardo_di_un_giro_riscritto_non_si_conta_due_volte() -> None:
+    g, _ = mondo((9, 0))
+    [f] = g.fermate
+    tardi = dataclasses.replace(f, previsto=giri.Previsto(f.inizio, f.fine + timedelta(minutes=60), False))
+    ritorno = g.rientro
+    vero = g.rientro + timedelta(minutes=90)  # scritto quando si e tolta un'altra visita
+    x = dataclasses.replace(g, fermate=(tardi,), rientro=vero, in_corsa=True, ritorno=ritorno)
+    assert x.impegno_reale == (g.partenza, vero)
+    ancora = dataclasses.replace(f, previsto=giri.Previsto(f.inizio, f.fine + timedelta(minutes=120), False))
+    assert dataclasses.replace(x, fermate=(ancora,)).impegno_reale[1] == ritorno + timedelta(minutes=120)
+
+
+def test_la_visita_dopo_tiene_conto_della_deviazione_verso_quella_annullata() -> None:
+    g, r = mondo((9, 0), (9, 45), (10, 30))
+    a, b, c = g.fermate
+    fatti = {a.visita: fatto("completata", alle(9), alle(9), alle(10, 25))}
+    tardi = dataclasses.replace(b, previsto=giri.Previsto(alle(10, 40), alle(11, 10), False), domicilio=viaggi.Punto(45.6, 9.3))  # fmt: skip
+    finita = dataclasses.replace(
+        a, previsto=giri.Previsto(alle(9), alle(10, 25), False), esecuzione="completata"
+    )
+    g = dataclasses.replace(g, fermate=(finita, tardi, c))
+    x = giri.resta_fuori(g, _visite(a, c), r.sede, alle(10, 26))
+    assert x is not None and x.prossima_dal is not None and x.prossima_dal > alle(10, 40)
+    dopo = dataclasses.replace(g, fermate=(finita, c), in_corsa=True, prossima_dal=x.prossima_dal)
+    [_, p] = dai_fatti(dopo, fatti, {}, r)
+    assert p.inizio == max(c.inizio, x.prossima_dal)
+    # quando parla l'ufficio vale quello che dice
+    [q] = dai_fatti(dopo, fatti, {c.visita: Parola(alle(10, 35), alle(11, 5))}, r, c.visita)
+    assert q.inizio == alle(10, 35)

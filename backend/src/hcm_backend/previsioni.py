@@ -173,6 +173,10 @@ def dai_fatti(
             continue  # la squadra e gia andata oltre
         else:
             inizio = max(f.inizio, p.inizio) if p is not None else f.inizio
+            if (
+                g.prossima_dal is not None and f.visita != da
+            ):  # prima tornano dalla visita annullata per strada
+                inizio = max(inizio, g.prossima_dal)
             if prima is not None:
                 inizio = max(inizio, giri.arrivo_a(prima, f, sede))
                 rientro = giri.passa_dalla_sede(prima, _vera(f, inizio, inizio + durata), sede)
@@ -244,13 +248,15 @@ _SCRIVI = text(
 @dataclass
 class Aggiornati:
     """`da_sistemare`: le visite in ritardo, solo se una ha superato ADESSO la tolleranza o mette a rischio un turno. `oltre`: lo
-    stesso, anche se la tolleranza era gia superata. `non_calcolati`: giri senza una stima di viaggio, da rifare."""
+    stesso, anche se la tolleranza era gia superata. `non_calcolati`: giri senza una stima di viaggio, da rifare. `per_job`: una
+    visita per ogni giro che chiede scenari o un nuovo calcolo."""
 
     previsti: list[Previsto] = field(default_factory=list)
     cambiati: int = 0
     da_sistemare: list[uuid.UUID] = field(default_factory=list)
     oltre: list[uuid.UUID] = field(default_factory=list)
     non_calcolati: int = 0
+    per_job: list[uuid.UUID] = field(default_factory=list)
 
 
 async def fatti_di(
@@ -359,6 +365,7 @@ async def aggiorna(
             else:  # il servizio delle stime non risponde: si rifa
                 osservabilita.log().warning("previsioni.senza_stime", giro=str(g.id))
                 totale.non_calcolati += 1
+                totale.per_job.append(ids[0])
             continue
         viaggi.esigi_completi()
         # una visita chiusa al telefono, o saltata, non ha una previsione: un ritardo calcolato prima non deve restare
@@ -379,6 +386,7 @@ async def aggiorna(
         await rivalutazione.applica(conn, t, s, aperte, "ritardo", None, autore)
         if prima_volta:
             totale.da_sistemare += in_ritardo
+            totale.per_job += in_ritardo[:1]
     return totale
 
 
@@ -403,7 +411,6 @@ async def aggiorna_e_accoda(
 ) -> None:
     """Dopo una modifica o un annullamento: gli orari subito; la ricerca di scenari, o il calcolo che ora non riesce, a un job."""
     x = await aggiorna(conn, t, s, visite, adesso, autore)
-    if x.da_sistemare or x.non_calcolati:
+    for visita in x.per_job:
         lavoro = uuid.uuid4()
-        visita = (x.da_sistemare or sorted(visite, key=str))[0]
         await accoda(conn, t, s, lavoro, f"visita.{visita}.{lavoro}")

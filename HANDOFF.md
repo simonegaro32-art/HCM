@@ -17,7 +17,7 @@ verification_state: PASS            # ci-ok verde della PR (condizione per unirl
 changed_files: [backend/, frontend/, mobile/, packages/api-types/, scripts/ci/, docs/]
 last_verified_commit: null       # vedi ci-ok della PR
 checks:
-  executed: ["Suite del server in locale prima delle revisioni: 3586 verdi e 2 falliti nell'elenco esatto delle rotte, poi aggiornato e verde; dopo le revisioni rilanciati i file toccati", "vitest hub (510) e app (282), 25 prove nel browser, tsc, ruff, mypy, harness, baseline", "Revisione DEC-26: 14 rilievi; silent-failure-hunter: 5, code-reviewer: 3, pr-test-analyzer: 8; corretti o dichiarati, dettagli in docs/m08/pacchetti/W-OPS-001.md"]
+  executed: ["Suite del server in locale prima delle revisioni: 3586 verdi e 2 falliti nell'elenco esatto delle rotte, poi aggiornato e verde; dopo le revisioni rilanciati i file toccati", "vitest hub (510) e app (283), 25 prove nel browser, tsc, ruff, mypy, harness, baseline", "Revisione DEC-26: 14 rilievi; silent-failure-hunter: 5, code-reviewer: 3, pr-test-analyzer: 8, /code-review high: 7; corretti o dichiarati, dettagli in docs/m08/pacchetti/W-OPS-001.md"]
   not_run: ["L13 col titolare (M06, M07) e app sull'emulatore del Mac (ondata 7)", "prova su emulatore Android e hub contro il server vero: le esegue la CI", "contrasto AA e audit WCAG (UX-TBD-12)", "type-design-analyzer, comment-analyzer e /security-review come passo a sé"]
   failed: []
 blocking_tbd: []
