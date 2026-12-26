@@ -371,6 +371,8 @@ def test_inventario_privilegi_runtime_a_colonne_nessuno_per_gli_altri_ruoli(sche
             "reason_code",
             "source",
             "created_by",
+            "immobilized",  # 0058
+            "crew_return_at",  # 0058
         },
         "vehicle_event": {
             "tenant_id",

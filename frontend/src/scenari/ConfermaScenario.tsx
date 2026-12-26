@@ -150,7 +150,7 @@ export default function ConfermaScenario({ ctx, scenario: s, nomi, visite, nomeV
           {s.vehicle_changes.map((m, i) => (
             <div className="campo" key={`${chiaveMezzo(m)}-${i}`}>
               <input id={`${uid}-mz${i}`} type="checkbox" checked={approvati.has(chiaveMezzo(m))} {...(errori["mezzi"] ? { "aria-describedby": `${uid}-mze`, "aria-invalid": true } : {})}
-                onChange={(ev) => setApprovati((x) => { const n = new Set(x); if (ev.target.checked) n.add(chiaveMezzo(m)); else n.delete(chiaveMezzo(m)); return n; })} />
+                onChange={(ev) => setApprovati((x) => { const n = new Set(x); if (ev.target.checked) n.add(chiaveMezzo(m)); else n.delete(chiaveMezzo(m)); if (s.vehicle_changes.every((y) => n.has(chiaveMezzo(y)))) setErrori(({ mezzi: _tolto, ...resto }) => resto); return n; })} />
               <label htmlFor={`${uid}-mz${i}`}>Approvo il cambio di veicolo in sede: {nomeOp(m.operator_id)} nello stesso turno usa anche il veicolo {nomeVe(m.other_vehicle_id)} ({oraSede(m.other_departure, fuso)}–{oraSede(m.other_return, fuso)})</label>
             </div>
           ))}

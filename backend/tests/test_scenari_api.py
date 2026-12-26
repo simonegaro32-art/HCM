@@ -315,7 +315,7 @@ def test_ca_veh_005_il_piano_non_riusa_il_mezzo_e_aspetta_il_rientro_della_squad
     adesso(amb, m, istante(alle("09:10")))
     r = fermo(amb, m, a.veicolo, immobilized=True, crew_return_at=alle("12:00"))
     assert r.status_code == 201, r.text
-    assert set(r.json()["affected_visit_ids"]) >= {b.id, c.id} if "affected_visit_ids" in r.json() else True
+    assert {leggi(amb, m, v)["feasibility_state"] for v in (b, c)} == {"non_fattibile"}  # nulla si sposta
     ric = scenari(amb, m, b.id).json()
     assert ric["scenarios"], ric
     for s in ric["scenarios"]:

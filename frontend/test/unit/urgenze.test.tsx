@@ -63,7 +63,7 @@ test("richiesta urgente: usa la ricerca urgente, dice dove ha cercato e chi rita
   expect(s.chiamate.some((c) => c.percorso.endsWith("/slot-searches"))).toBe(false);
   expect(screen.getByText("Squadre che hanno già un giro quel giorno: trovati degli orari.")).toBeTruthy();
   expect(screen.getByText("Partenza apposta dalla sede: nessun orario possibile. Orari scartati: nessun veicolo libero (3 orari).")).toBeTruthy();
-  expect(screen.getByText(/^Riorganizzare le visite già confermate: il sistema non lo fa ancora/)).toBeTruthy();
+  expect(screen.getByText(/^Riorganizzare le visite già confermate: non serve, un orario c'è già/)).toBeTruthy();
   expect(screen.getByText(/comincerebbe alle 11:23, 8 minuti dopo l'orario concordato/)).toBeTruthy();
   expect(screen.getByText(/comincerebbe alle 12:01, 1 minuto dopo l'orario concordato/)).toBeTruthy();
   expect(screen.getByText(/Questa squadra è già in giro/)).toBeTruthy();

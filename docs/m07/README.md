@@ -9,7 +9,7 @@ Questo file è l'**indice** di M07: piani, evidenze, revisioni e residui stanno 
 | Milestone | M07 — Ottimizzazione avanzata (HCM-15 §M07, r.177-185; tabella r.485-511) |
 | Prerequisiti | G-M06 **non ancora firmato**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-25 |
-| Decisioni | Ondata 1 = DEC-119…121; ondata 2 = DEC-122…124; ondata 3 = DEC-125…128; ondata 4 = DEC-129…132; ondata 5 = DEC-133…135 |
+| Decisioni | Ondata 1 = DEC-119…121; ondata 2 = DEC-122…124; ondata 3 = DEC-125…128; ondata 4 = DEC-129…132; ondata 5 = DEC-133…135; ondata 6 = DEC-136…140 |
 | Gate | G-M07 (ondata 7) |
 | Revisione baseline | 1.1 |
 
@@ -33,9 +33,15 @@ Questo file è l'**indice** di M07: piani, evidenze, revisioni e residui stanno 
 | 4 | W-URG-001 Soglia di ritardo urgente (record dell'ondata: [W-URG-001.md](pacchetti/W-URG-001.md)) | IMPLEMENTED (backend e hub) | PASS solo con `ci-ok` verde della PR dell'ondata; valori provvisori (TBD-01, TBD-08) |
 | 4 | W-URG-002 Approvazione amministrativa del ritardo | IMPLEMENTED (backend e hub) | come sopra; l'avviso all'operatore è di M08 |
 | 4 | W-TER-001 Priorità operativa territoriale | IMPLEMENTED (backend e hub) | come sopra; posizione secondo il piano, non reale (M08) |
-| 4 | W-TER-002 Progressione della ricerca urgente | IMPLEMENTED in parte | CA parziale: riorganizzazione nell'ondata 6 |
+| 4 | W-TER-002 Progressione della ricerca urgente | IMPLEMENTED (territorio e sede nell'ondata 4, riorganizzazione nell'ondata 6) | PASS solo con `ci-ok` verde della PR dell'ondata 6 |
 | 4 | W-OPT-006 Ammissibilità del ritardo urgente | IMPLEMENTED (backend) | come sopra |
 | 5 | W-OPT-011 Continuità nelle ricorrenze (record dell'ondata: [W-OPT-011.md](pacchetti/W-OPT-011.md)) | IMPLEMENTED (backend e hub) | PASS solo con `ci-ok` verde della PR dell'ondata; tolleranza provvisoria (TBD-07) |
 | 5 | W-ECO-001, W-ECO-002, W-ECO-003 Costo e continuità | IMPLEMENTED (backend) | come sopra; metrica provvisoria (TBD-06) |
 | 5 | W-OPT-012 Orizzonti e ricorrenze | IMPLEMENTED (backend e hub) | come sopra |
-| 6-7 | Gli altri pacchetti, elenco nel DoR §2 | NOT_STARTED | NOT_RUN |
+| 6 | W-STA-004 Assenza improvvisa (record dell'ondata: [W-STA-004.md](pacchetti/W-STA-004.md)) | IMPLEMENTED (backend e hub) | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 6 | W-STA-010 Sostituzione di un operatore | IMPLEMENTED (backend e hub) | come sopra |
+| 6 | W-VEH-005 Guasto del mezzo | IMPLEMENTED (backend e hub) | come sopra |
+| 6 | W-OPT-014 Ritardi del giro | IMPLEMENTED (backend e hub) | come sopra; le segnalazioni dall'app sono di M08 |
+| 6 | W-HUB-034 Controlli programmati | IMPLEMENTED (backend e hub) | come sopra |
+| 6 | W-HUB-005 (M06, parte rimasta) Proposte su più visite | IMPLEMENTED (backend e hub) | come sopra |
+| 7 | Benchmark, demo aggiornata, report di G-M07 | NOT_STARTED | NOT_RUN |

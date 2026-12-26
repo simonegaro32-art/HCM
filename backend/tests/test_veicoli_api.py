@@ -349,6 +349,24 @@ def test_ciclo_di_vita_delle_indisponibilita(amb: Amb, az: Azienda) -> None:
     assert termina(amb, az, h, az.s1, altro, futura["id"]).status_code == 404
 
 
+def test_mezzo_immobilizzato_solo_guasto_adesso_e_senza_squadra_nessun_rientro(amb: Amb, az: Azienda) -> None:
+    """W-VEH-005: le regole del corpo; con la squadra in giro vedi `test_scenari_api.py`."""
+    _, h = direzione(amb, az, az.s1)
+    v = veicolo(amb, az, h, az.s1, "V1", "AB123CD")
+
+    def fermo(**x: Any) -> Any:
+        return amb.client.post(amb.s(az, az.s1, "vehicles", v, "unavailability"), headers=h, json=x)
+
+    assert fermo(reason_code="manutenzione", immobilized=True).status_code == 422
+    assert fermo(reason_code="guasto", crew_return_at=iso(T0 + ORA)).status_code == 422
+    r = fermo(reason_code="guasto", immobilized=True, starts_at=iso(T0 + ORA))
+    assert r.status_code == 422 and r.json()["field_errors"][0]["code"] == "periodo_non_valido"
+    r = fermo(reason_code="guasto", immobilized=True, crew_return_at=iso(T0))
+    assert r.status_code == 422 and r.json()["field_errors"][0]["code"] == "rientro_squadra_non_valido"
+    r = fermo(reason_code="guasto", immobilized=True)  # nessuno era in giro: basta il fermo
+    assert r.status_code == 201 and r.json()["immobilized"] is True and r.json()["crew_return_at"] is None
+
+
 def test_int_16_due_aziende_due_sedi_amministrativo_deny_operatore_404_uniforme(
     amb: Amb, az: Azienda, altra: Azienda
 ) -> None:

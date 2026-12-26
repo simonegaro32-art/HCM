@@ -83,7 +83,7 @@ def test_assenze_invarianti_e_isolamento(schema: str, app_dsn: str) -> None:
     rifiuta(lambda c: _assenza(c, m, op, "recupero_mezzo"))  # solo con il fermo che lo causa
     rifiuta(lambda c: _assenza(c, m, op, da="now() - interval '1 day'"))
     rifiuta(lambda c: _assenza(c, m, estraneo), psycopg.errors.ForeignKeyViolation)
-    rifiuta(f"UPDATE operator_unavailability SET period = tstzrange(lower(period), now() - interval '1 minute') WHERE id = '{i}'")  # fmt: skip
+    rifiuta(f"UPDATE operator_unavailability SET period = tstzrange(lower(period), lower(period) + interval '1 microsecond') WHERE id = '{i}'")  # fmt: skip
     for sql_ in (
         "DELETE FROM operator_unavailability",
         "TRUNCATE operator_unavailability",

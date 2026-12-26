@@ -63,7 +63,7 @@ export function testoLivello(l: LivelloCercato): string {
   const motivi = motiviScarto(l.codes);
   const perche = motivi.length ? `. Orari scartati: ${motivi.join("; ")}` : "";
   const tempo = l.complete ? "" : ", ma il tempo è finito prima di guardarli tutti";
-  if (l.outcome === "non_disponibile") return `${LIVELLO[l.level]}: il sistema non lo fa ancora. Se serve, sposta tu una visita e cerca di nuovo.`;
+  if (l.outcome === "non_disponibile") return `${LIVELLO[l.level]}: non serve, un orario c'è già senza farlo.`;
   if (l.outcome === "trovati") return l.level === "riorganizzazione" ? `${LIVELLO[l.level]}: si può fare posto${tempo}. Le proposte sono qui sotto.` : `${LIVELLO[l.level]}: trovati degli orari${tempo}.`;
   if (l.outcome === "dati_mancanti" && mancanoTurni(Object.keys(l.codes))) return `${LIVELLO[l.level]}: per quel giorno la sede non ha ancora nessun turno.`;
   if (l.outcome === "dati_mancanti") return `${LIVELLO[l.level]}: non è stato possibile calcolare il viaggio.`;

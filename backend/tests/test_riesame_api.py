@@ -18,7 +18,7 @@ import psycopg
 import pytest
 from kombu.exceptions import OperationalError as BrokerGiu
 
-from hcm_backend import contesto, jobs, riesame, riesame_job, rivalutazione, slot, worker
+from hcm_backend import contesto, controlli, jobs, riesame, riesame_job, rivalutazione, slot, worker
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import A, Amb, O
 from tests.pazienti_ambiente import SENTINELLE
@@ -190,6 +190,17 @@ def test_sc_03_28_un_timeout_non_e_mai_non_pianificabile(
     assert (o["planning_state"], o["pending_reasons"]) == ("da_pianificare", ["fuori_turno"])
 
 
+@pytest.fixture
+def solo_riesami(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Il tick accoda anche i controlli programmati (`test_controlli_api.py`): qui si contano solo i riesami."""
+
+    async def nessuno(*_: object) -> list[tuple[uuid.UUID, str]]:
+        return []
+
+    monkeypatch.setattr(controlli, "da_accodare", nessuno)
+
+
+@pytest.mark.usefixtures("solo_riesami")
 def test_lif_004_evento_tick_e_rotta_concorrenti_un_solo_job(
     amb: Amb, az: Azienda, pubblicati: list[tuple[uuid.UUID, uuid.UUID]]
 ) -> None:
@@ -219,6 +230,7 @@ def test_lif_004_evento_tick_e_rotta_concorrenti_un_solo_job(
     assert amb.righe(az, "SELECT count(*) FROM tec_job") == [(10,)]
 
 
+@pytest.mark.usefixtures("solo_riesami")
 def test_una_variazione_nella_stessa_finestra_chiede_un_altro_riesame(
     amb: Amb, az: Azienda, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -393,9 +405,9 @@ def test_int_16_il_riesame_di_una_sede_non_tocca_le_altre(
     altra = azienda_nuova(amb.owner)
     mondi = [mondo(amb, az), mondo(amb, az, sede=az.s2), mondo(amb, altra), mondo(amb, altra, sede=altra.s2)]
     rid = [richiesta_pianificabile(amb, x)[0] for x in mondi]
-    # il tick vede tutte le aziende attive e accoda una volta per sede
+    # il tick vede tutte le aziende attive e accoda una volta per sede: un riesame e il controllo del mattino
     r = riesame_job.programma_tutti(dsn(amb), maint_dsn, VIGILIA)
-    assert r.completo and {t: n for t, n in r.per_tenant.items() if n} == {az.id: 2, altra.id: 2}
+    assert r.completo and {t: n for t, n in r.per_tenant.items() if n} == {az.id: 4, altra.id: 4}
     assert riesame_job.programma_tutti(dsn(amb), maint_dsn, VIGILIA).per_tenant[az.id] == 0
     m = mondi[0]
     riesame_forzato(amb, m, VIGILIA)
