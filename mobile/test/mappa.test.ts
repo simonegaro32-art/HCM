@@ -103,6 +103,14 @@ describe("correzione dell'indirizzo (W-OPS-012)", () => {
     expect("proposta" in soloPunto && contenutoCorrezione(soloPunto.proposta)).toEqual({ east: "9.200000", north: "45.470000", source: "segno", note: "dietro il cancello" });
     const testo = preparaProposta({ ...b, civic: "10 " }, indirizzo, A);
     expect("proposta" in testo && contenutoCorrezione(testo.proposta)).toEqual({ street: "Via Prova", civic: "10", city: "Città Finta", postal_code: "00100" });
+    // un'altra città con il CAP lasciato com'era: il CAP non si manda
+    const altrove = preparaProposta({ ...b, city: "Altra Città" }, indirizzo, A);
+    expect("proposta" in altrove && contenutoCorrezione(altrove.proposta)).toEqual({ street: "Via Prova", civic: indirizzo.civic, city: "Altra Città" });
+    // correggere di nuovo non perde il punto già segnalato, finché la sede non ha deciso
+    const prima = correzioneDa({ east: "9.2", north: "45.47", source: "segno" });
+    expect(bozzaDa(indirizzo, prima).punto).toBe("45.470000, 9.200000");
+    expect(bozzaDa(indirizzo, { ...prima, state: "approvata" }).punto).toBe("");
+    expect(bozzaDa(indirizzo, correzioneDa({ street: "Via Nuova", civic: "2", city: "Città Finta", postal_code: "00200" })).postal_code).toBe("00200");
   });
   it("la navigazione va subito al posto corretto, senza mai il nome del paziente", () => {
     const dove = (c: Correzione | null) => decodeURIComponent(new URL(linkNavigazione(indirizzo, c)).searchParams.get("destination")!);

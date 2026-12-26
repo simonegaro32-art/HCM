@@ -22,7 +22,8 @@ export function testoSegnale(v: Mezzo, m: Mappa): string {
 }
 
 export function testoRientro(g: Giro, m: Mappa): string {
-  const ore = g.expected_return === g.planned_return ? `Previsto alle ${oraODi(g.planned_return, m)}` : `Previsto alle ${oraODi(g.planned_return, m)}, atteso alle ${oraODi(g.expected_return, m)}`;
+  // con una visita ancora aperta l'ora attesa è «adesso»: non è una previsione
+  const ore = g.expected_return !== g.planned_return && Date.parse(g.expected_return) <= Date.parse(m.as_of) ? `Era previsto alle ${oraODi(g.planned_return, m)}, non risulta rientrato` : g.expected_return === g.planned_return ? `Previsto alle ${oraODi(g.planned_return, m)}` : `Previsto alle ${oraODi(g.planned_return, m)}, atteso alle ${oraODi(g.expected_return, m)}`;
   if (g.conflict) return `Attenzione: ${ore[0]!.toLowerCase()}${ore.slice(1)}. ${g.next_departure ? `Il mezzo deve ripartire alle ${oraODi(g.next_departure, m)}: quell'uscita è a rischio` : "L'uscita dopo è a rischio"}`;
   return g.late ? `Attenzione, in ritardo: ${ore[0]!.toLowerCase()}${ore.slice(1)}` : ore;
 }

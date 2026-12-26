@@ -21,7 +21,9 @@ const LONTANO_M = 100_000;
 const pulito = (t: string) => t.trim().replace(/\s+/g, " ");
 
 export const bozzaDa = (a: Indirizzo, c: Correzione | null | undefined): Bozza => ({
-  street: c?.street ?? a.street, civic: c?.civic ?? a.civic, city: c?.city ?? a.city, postal_code: a.postal_code ?? "", punto: "", origine: "segno", nota: "",
+  street: c?.street ?? a.street, civic: c?.civic ?? a.civic, city: c?.city ?? a.city, postal_code: c?.postal_code ?? a.postal_code ?? "",
+  // la nuova prende il posto di quella che la sede deve ancora guardare: il punto già segnalato non si perde
+  punto: c?.state === "in_attesa" && c.coordinates ? scriviPunto(c.coordinates) : "", origine: "segno", nota: "",
 });
 
 /** «45.4642, 9.1900», come li copia Google Maps: prima nord, poi est. Va bene anche «45,4642 9,1900». */
@@ -43,7 +45,9 @@ export function preparaProposta(b: Bozza, a: Indirizzo, adesso?: Punto | null): 
   if (lontano > LONTANO_M) return { manca: `Il punto è a ${testoDistanza(lontano)} dall'indirizzo di adesso. Controlla: prima il numero nord, poi quello est.` };
   const cambiato = t.street !== a.street || t.civic !== a.civic || t.city !== a.city || t.postal_code !== (a.postal_code ?? "");
   if (!cambiato && punto === undefined) return { manca: "È uguale all'indirizzo di adesso: cambia qualcosa, oppure indica il punto." };
-  return { proposta: { testo: cambiato ? { ...t, postal_code: t.postal_code || undefined } : undefined, punto: punto && { ...punto, origine: b.origine }, nota: b.nota } };
+  // il CAP lasciato com'era non vale per un'altra città
+  const cap = t.city.toLowerCase() !== a.city.toLowerCase() && t.postal_code === (a.postal_code ?? "") ? "" : t.postal_code;
+  return { proposta: { testo: cambiato ? { ...t, postal_code: cap || undefined } : undefined, punto: punto && { ...punto, origine: b.origine }, nota: b.nota } };
 }
 
 /** Il contenuto del comando: solo testo, il server rilegge i numeri. */
@@ -58,7 +62,7 @@ export function contenutoCorrezione(r: PropostaIndirizzo): Record<string, string
 /** La correzione come si vedrà quando la sede l'avrà ricevuta. */
 export function correzioneDa(p: Readonly<Record<string, string>>): Correzione {
   return {
-    street: p["street"] ?? null, civic: p["civic"] ?? null, city: p["city"] ?? null, state: "in_attesa",
+    street: p["street"] ?? null, civic: p["civic"] ?? null, city: p["city"] ?? null, postal_code: p["postal_code"] ?? null, state: "in_attesa",
     coordinates: p["east"] !== undefined && p["north"] !== undefined ? { x: Number(p["east"]), y: Number(p["north"]) } : null,
   };
 }

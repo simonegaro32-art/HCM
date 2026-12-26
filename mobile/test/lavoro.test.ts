@@ -85,7 +85,9 @@ class Server {
       this.log.push(`visita ${una[1]}`);
       if (this.statoVisita !== 200) return json(this.statoVisita);
       const v = this.visite.get(una[1]!);
-      return v ? json(200, v) : json(404);
+      if (v === undefined) return json(404);
+      const { coordinates: _c, address_proposal: _p, ...scheda } = v; // come il server: punto e correzione stanno solo nell'agenda
+      return json(200, scheda);
     }
     if (url.pathname === "/api/v1/me/checklists/daily") {
       if (this.statoChecklist !== 200) return json(this.statoChecklist);
@@ -194,8 +196,12 @@ describe("indirizzo sbagliato, senza rete (CA-OPS-012-01, lato telefono)", () =>
     server.visite.set("v-a", { ...server.visite.get("v-a")!, address_proposal: proposta });
     p.avanza(1_000);
     await m.giro();
-    expect(m.istantanea().visite.get("v-a")!.dati.address_proposal).toEqual(proposta); // la scheda si rilegge anche se il resto è uguale
-    expect(vista().address_proposal?.state).toBe("approvata");
+    expect(vista().address_proposal).toEqual(proposta);
+    expect(m.istantanea().inviate.filter((i) => i.voce.tipo === "address.correction_proposed")).toEqual([]);
+    const letture = server.log.filter((x) => x === "visita v-a").length;
+    p.avanza(1_000);
+    await m.giro();
+    expect(server.log.filter((x) => x === "visita v-a")).toHaveLength(letture); // la scheda uguale non si riscarica
     server.visite.set("v-a", { ...server.visite.get("v-a")!, address_proposal: null });
     expect(server.applicati.get(id)).toMatchObject({ target_id: "v-a", payload: { east: "9.200000", north: "45.470000", source: "segno", note: "cancello dietro" } });
     p.avanza(1_000);

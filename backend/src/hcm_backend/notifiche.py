@@ -94,6 +94,9 @@ class NotRientro(BaseModel):
 
     planned_return: datetime
     expected_return: datetime
+    overdue: bool = Field(
+        description="Doveva essere rientrato e una visita e ancora aperta: `expected_return` e solo l'ora del controllo"
+    )
     next_departure: datetime | None
 
 
@@ -182,7 +185,7 @@ _BASE = (
     "n.visit_id, g.agreed_start, n.subject_operator_id, o.last_name || ' ' || o.first_name, n.subject_vehicle_id, m.code, n.request_id, "
     "e.structured_reason, e.note, e.occurred_at, e.received_at, n.first_at, n.last_at, COALESCE(r.seen_through >= n.last_at, false), n.resolved_at, "
     "EXISTS (SELECT 1 FROM operator_unavailability u WHERE u.tenant_id = e.tenant_id AND u.operator_id = e.operator_id "
-    "AND u.period @> e.received_at), l.planned_return, l.expected_return, l.next_departure "
+    "AND u.period @> e.received_at), l.planned_return, l.expected_return, l.next_departure, l.expected_return > l.reported_return "
     "FROM notification n JOIN site s ON s.tenant_id = n.tenant_id AND s.id = n.site_id "
     "LEFT JOIN visit v ON v.tenant_id = n.tenant_id AND v.id = n.visit_id "
     "LEFT JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.id = v.current_agreement_id "
@@ -327,7 +330,7 @@ class ServizioNotifiche:
                         reason_code=r[18], note=r[19] if vede else None, occurred_at=r[20], received_at=r[21], operator_absent=r[26]
                     ),
                     vehicle_return=None if r[27] is None else NotRientro(
-                        planned_return=r[27], expected_return=r[28], next_departure=r[29]
+                        planned_return=r[27], expected_return=r[28], next_departure=r[29], overdue=r[30]
                     ),
                     first_at=r[22], last_at=r[23], read=r[24], can_resolve=r[8] == "aperto" and r[4] in A_MANO, resolved_at=r[25],
                 )

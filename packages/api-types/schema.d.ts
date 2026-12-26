@@ -4084,6 +4084,8 @@ export interface components {
             /** Civic */
             civic: string | null;
             coordinates: components["schemas"]["AgePunto"] | null;
+            /** Postal Code */
+            postal_code: string | null;
             /**
              * State
              * @enum {string}
@@ -7289,7 +7291,7 @@ export interface components {
         };
         /**
          * MapGiro
-         * @description `late`: rientro oltre la tolleranza della sede, o dopo l'ora in cui lo stesso mezzo deve ripartire (`next_departure`).
+         * @description `expected_return`: mai prima di adesso finche una visita e aperta. `late`: rientro oltre la tolleranza della sede, o dopo l'ora in cui lo stesso mezzo deve ripartire (`next_departure`).
          */
         MapGiro: {
             /** Conflict */
@@ -7800,6 +7802,11 @@ export interface components {
             expected_return: string;
             /** Next Departure */
             next_departure: string | null;
+            /**
+             * Overdue
+             * @description Doveva essere rientrato e una visita e ancora aperta: `expected_return` e solo l'ora del controllo
+             */
+            overdue: boolean;
             /**
              * Planned Return
              * Format: date-time

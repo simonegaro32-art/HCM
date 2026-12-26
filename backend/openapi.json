@@ -227,6 +227,17 @@
               }
             ]
           },
+          "postal_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code"
+          },
           "state": {
             "enum": [
               "in_attesa",
@@ -251,6 +262,7 @@
           "street",
           "civic",
           "city",
+          "postal_code",
           "coordinates",
           "state"
         ],
@@ -7949,7 +7961,7 @@
         "type": "object"
       },
       "MapGiro": {
-        "description": "`late`: rientro oltre la tolleranza della sede, o dopo l'ora in cui lo stesso mezzo deve ripartire (`next_departure`).",
+        "description": "`expected_return`: mai prima di adesso finche una visita e aperta. `late`: rientro oltre la tolleranza della sede, o dopo l'ora in cui lo stesso mezzo deve ripartire (`next_departure`).",
         "properties": {
           "conflict": {
             "title": "Conflict",
@@ -9394,6 +9406,11 @@
             ],
             "title": "Next Departure"
           },
+          "overdue": {
+            "description": "Doveva essere rientrato e una visita e ancora aperta: `expected_return` e solo l'ora del controllo",
+            "title": "Overdue",
+            "type": "boolean"
+          },
           "planned_return": {
             "format": "date-time",
             "title": "Planned Return",
@@ -9403,6 +9420,7 @@
         "required": [
           "planned_return",
           "expected_return",
+          "overdue",
           "next_departure"
         ],
         "title": "NotRientro",

@@ -27,7 +27,8 @@ NOT_RUN: caratteri ingranditi 1,3 e 2,0 nell'app; verifica completa del contrast
 
 ## Revisioni
 
-REVISIONI_DA_SCRIVERE
+- `domain-architect` (DEC-26): 14 rilievi, tutti corretti. I più seri: dopo l'approvazione l'app poteva portare al punto proposto invece che a quello deciso dall'ufficio; un giro mai chiuso non dava ritardo; con due giri aperti la mappa nascondeva il ritardo; l'avviso di segnale perso si chiudeva dopo 24 ore da solo; il punto di casa era visibile anche a chi non può vedere il paziente.
+ALTRE_REVISIONI
 
 ## Residui
 
@@ -35,8 +36,11 @@ REVISIONI_DA_SCRIVERE
 - il GPS vero dei mezzi e la posizione vera del telefono restano spenti: prima serve la verifica giuridica (SV-27);
 - la posizione non corregge gli orari previsti: con dati simulati direbbe solo ciò che il programma sa già;
 - per provare la mappa nella demo va acceso il servizio `programmatore` con `HCM_MEZZI_SIMULATI=1`: entra nella demo dell'ondata 7;
-- il rientro del mezzo lo registra l'ufficio, non l'app (DEC-75);
+- il pulsante «rientro in sede» dell'app per i rientri non previsti (DEC-75) non c'è ancora: li registra l'ufficio;
+- se un mezzo si ferma sulla strada del ritorno, a visite chiuse, il ritardo non si vede: serve una segnalazione della squadra o il GPS vero;
+- un mezzo che non ha mai mandato un dato si vede sulla mappa come «nessun segnale», senza avviso;
+- la posizione di un mezzo fermo coincide con la casa di un paziente: va scritto nella valutazione giuridica (SV-27);
 - dopo una correzione l'indirizzo delle visite già concordate si cambia una visita alla volta;
 - una perdita di segnale si prova solo spegnendo la simulazione;
 - 24 ore, 12 ore, 150 metri, 30 secondi e il limite di 100 proposte sono provvisori;
-- le proposte di indirizzo non entrano ancora nella conservazione e nell'esportazione dei dati personali, come le altre note.
+- le proposte di indirizzo non entrano ancora nella conservazione e nell'esportazione dei dati personali: da chiudere in M10, prima dei dati reali.

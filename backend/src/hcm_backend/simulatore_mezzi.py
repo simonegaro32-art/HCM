@@ -2,7 +2,7 @@
 
 - Nessun mezzo vero: `posizione` mette ogni mezzo dove dovrebbe trovarsi secondo il suo giro e gli orari previsti, in linea retta fra
   una tappa e l'altra. Serve alla demo e alle prove; il GPS vero aspetta TBD-13 e SV-27.
-- Emette solo con `HCM_MEZZI_SIMULATI=1`, e mai in un ambiente protetto: li il programmatore continua senza posizioni.
+- Emette solo con `HCM_MEZZI_SIMULATI=1` e in un ambiente di prova detto per nome: altrove il programmatore continua senza posizioni.
 - Il controllo (`programma`) gira sempre, anche senza sorgente: i rientri in ritardo non dipendono dalle posizioni.
 """
 
@@ -22,11 +22,11 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from hcm_backend import contesto, mezzi_in_giro, osservabilita, parametri, previsioni
-from hcm_backend.config import AMBIENTI_PROTETTI
 from hcm_backend.orari_reali import FINE_VISITA
 from hcm_backend.viaggi import Punto
 
 SOGGETTO_JOB = "mezzo."
+AMBIENTI_AMMESSI = frozenset({"dev", "demo", "ci"})
 _TAPPE = text(
     "SELECT f.route_block_id, (COALESCE(n.coordinates, CASE WHEN f.kind = 'sede' THEN s.coordinates END))[0], "
     "(COALESCE(n.coordinates, CASE WHEN f.kind = 'sede' THEN s.coordinates END))[1], "
@@ -65,7 +65,7 @@ def posizione(partenza: datetime, tappe: Sequence[Tappa], ora: datetime) -> Punt
 def attivo() -> bool:
     if os.environ.get("HCM_MEZZI_SIMULATI") != "1":
         return False
-    if os.environ.get("HCM_ENVIRONMENT", "dev") in AMBIENTI_PROTETTI:
+    if os.environ.get("HCM_ENVIRONMENT") not in AMBIENTI_AMMESSI:
         osservabilita.log().error("mezzi.simulatore_rifiutato")
         return False
     return True
@@ -73,7 +73,7 @@ def attivo() -> bool:
 
 async def emetti(conn: AsyncConnection, t: uuid.UUID, s: uuid.UUID, ora: datetime) -> int:
     """Un dato per ogni mezzo della sede con un giro in corso. Una tappa senza coordinate non si inventa: quel mezzo tace."""
-    giri = {r[1]: r for r in await mezzi_in_giro.fuori(conn, t, s, ora)}
+    giri = mezzi_in_giro.in_corso(await mezzi_in_giro.fuori(conn, t, s, ora))
     if not giri:
         return 0
     soglia = int(await parametri.valore_di_sede(conn, t, s, mezzi_in_giro.SOGLIA_SEGNALE))
@@ -99,11 +99,17 @@ async def programma(engine: AsyncEngine, t: uuid.UUID, ora: datetime) -> list[uu
     lavori: list[uuid.UUID] = []
     simula = attivo()
     for s in sedi:
-        async with contesto.transazione_async(engine, t) as conn:
-            if simula:
-                await emetti(conn, t, s, ora)
-            for blocco in await mezzi_in_giro.controlla(conn, t, s, ora):
-                lavoro = uuid.uuid4()
-                await previsioni.accoda(conn, t, s, lavoro, f"{SOGGETTO_JOB}{blocco}.{lavoro}")
-                lavori.append(lavoro)
+        nuovi: list[uuid.UUID] = []
+        try:
+            async with contesto.transazione_async(engine, t) as conn:
+                if simula:
+                    await emetti(conn, t, s, ora)
+                for blocco in await mezzi_in_giro.controlla(conn, t, s, ora):
+                    lavoro = uuid.uuid4()
+                    await previsioni.accoda(conn, t, s, lavoro, f"{SOGGETTO_JOB}{blocco}.{lavoro}")
+                    nuovi.append(lavoro)
+        except Exception as exc:  # le altre sedi non aspettano; questa si riprova fra un minuto
+            osservabilita.log().error("mezzi.controllo_fallito", sede=str(s), errore=exc.__class__.__name__)
+            continue
+        lavori += nuovi
     return lavori

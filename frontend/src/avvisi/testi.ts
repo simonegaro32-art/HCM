@@ -38,7 +38,7 @@ export function dettaglio(a: Avviso): string {
   else if (a.count > 1) t.push(`${a.count} richieste`);
   const r = a.vehicle_return;
   if (r) {
-    t.push(`Rientro previsto il ${quandoSede(r.planned_return, a.timezone)}, atteso il ${quandoSede(r.expected_return, a.timezone)}`);
+    t.push(`Rientro previsto il ${quandoSede(r.planned_return, a.timezone)}, ${r.overdue ? "non risulta rientrato" : `atteso il ${quandoSede(r.expected_return, a.timezone)}`}`);
     if (r.next_departure) t.push(`Deve ripartire il ${quandoSede(r.next_departure, a.timezone)}`);
   }
   return t.join(" · ");

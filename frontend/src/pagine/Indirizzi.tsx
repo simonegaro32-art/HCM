@@ -65,7 +65,7 @@ export default function Indirizzi({ client, suNegato, suApriVisita }: { client: 
       {future.length > 0 && (
         <div className="messaggio attenzione">
           <p><strong>Attenzione:</strong> {future.length === 1 ? "questa visita già concordata usa ancora l'indirizzo di prima" : `queste ${future.length} visite già concordate usano ancora l'indirizzo di prima`}. Aprile per controllare il giro.</p>
-          <ul>{future.map((v) => <li key={v.visit_id}><button type="button" onClick={() => suApriVisita(v.visit_id)}>Apri la visita del {quandoSede(v.starts_at, ctx.fuso)}</button></li>)}</ul>
+          <DaRivedere visite={future} fuso={ctx.fuso} suApriVisita={suApriVisita} />
         </div>
       )}
       <Messaggio testo={erroreAzione} />
@@ -76,6 +76,10 @@ export default function Indirizzi({ client, suNegato, suApriVisita }: { client: 
       {dati?.items.map((p) => <Voce key={`${p.id}-${p.patient_version}`} ctx={ctx} p={p} suDeciso={deciso} suSuperata={superata} suApriVisita={suApriVisita} />)}
     </section>
   );
+}
+
+function DaRivedere({ visite, fuso, suApriVisita }: { visite: Proposta["future_visits"]; fuso: string; suApriVisita(id: string): void }) {
+  return <ul>{visite.map((v) => <li key={v.visit_id}><button type="button" onClick={() => suApriVisita(v.visit_id)}>Apri la visita del {quandoSede(v.starts_at, fuso)}</button></li>)}</ul>;
 }
 
 function Voce({ ctx, p, suDeciso, suSuperata, suApriVisita }: { ctx: ContestoHub; p: Proposta; suDeciso(testo: string, dopo?: Proposta): void; /** La proposta o il paziente sono cambiati: si rilegge e il motivo resta scritto in alto. */ suSuperata(testo: string): void; suApriVisita(id: string): void }) {
@@ -143,6 +147,12 @@ function Voce({ ctx, p, suDeciso, suSuperata, suApriVisita }: { ctx: ContestoHub
       {p.distance_m !== null && p.distance_m > 0 && <p>Il punto proposto è a {p.distance_m >= 1000 ? `${(p.distance_m / 1000).toLocaleString("it-IT", { maximumFractionDigits: 1 })} km` : `${p.distance_m} m`} da quello di adesso, in linea d'aria.</p>}
       {p.note && <p className="testo-libero">Nota: {p.note}</p>}
       <Messaggio testo={errore} />
+      {p.state === "approvata" && p.future_visits.length > 0 && (
+        <>
+          <p>Visite già concordate con un indirizzo diverso da quello di adesso, da controllare:</p>
+          <DaRivedere visite={p.future_visits} fuso={ctx.fuso} suApriVisita={suApriVisita} />
+        </>
+      )}
       {p.state === "in_attesa" && !passo && (
         <div className="azioni">
           <button type="button" className="primaria" aria-describedby={`${uid}-h`} onClick={() => setPasso("approva")}>Controlla e correggi l'indirizzo</button>

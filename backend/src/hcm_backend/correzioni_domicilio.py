@@ -4,7 +4,7 @@ BR-REQ-012, BR-EXE-008; HCM-07 `address_correction_proposal`; DEC-167; DoR M08 Â
 - `address.correction_proposed` arriva dallo stesso invio di ogni altra registrazione, con o senza rete, una volta sola per
   `client_event_id`: indirizzo, segno sulla mappa o posizione del telefono, nota. Solo su una visita che e, o e stata, sua. Come le
   segnalazioni si accetta anche tardi: non cambia niente. Una seconda proposta della stessa persona sulla stessa visita prende il posto
-  della prima, se l'ufficio non l'ha ancora decisa.
+  della prima, se l'ufficio non l'ha ancora decisa; se arriva in ritardo ed e piu vecchia, anche di una gia decisa, nasce sostituita.
 - L'app usa subito la proposta per la navigazione di quella visita (`agenda.AgeVisita.address_proposal`).
 - L'anagrafica cambia solo con `approve`, e solo se nel frattempo nessuno l'ha cambiata (`If-Match` = versione del paziente). Rifiutata:
   tutto resta com'era. Il testo nuovo senza coordinate non basta: `coordinate_mancanti`, l'ufficio le aggiunge.
@@ -152,14 +152,20 @@ _PAZIENTE = text(
     "SELECT q.patient_id FROM visit v JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id WHERE v.tenant_id = :t AND v.id = :v"
 )
+# prima il paziente e poi la proposta, come `decidi`: mai in attesa l'uno dell'altro
+_FERMO = text("SELECT 1 FROM patient WHERE tenant_id = :t AND id = :p FOR KEY SHARE")
+_PIU_RECENTE = text(
+    f"SELECT EXISTS (SELECT 1 FROM {TIPO} WHERE tenant_id = :t AND visit_id = :v AND operator_id = :op AND state <> 'sostituita' "
+    "AND proposed_at > :ora)"
+)
 _SOSTITUISCI = text(
     f"UPDATE {TIPO} SET state = 'sostituita', resolved_at = :ora WHERE tenant_id = :t AND visit_id = :v AND operator_id = :op "
     "AND state = 'in_attesa'"
 )
 _CREA = text(
     f"INSERT INTO {TIPO} (id, tenant_id, site_id, visit_id, patient_id, operator_id, device_id, client_event_id, street, civic, city, "
-    "postal_code, coordinates, coordinates_origin, note, proposed_at, received_at) VALUES (:id, :t, :s, :v, :p, :op, :d, :cid, :street, "
-    ":civic, :city, :cap, CAST(:punto AS point), :origine, :nota, :ora, :ricevuta)"
+    "postal_code, coordinates, coordinates_origin, note, proposed_at, received_at, state, resolved_at) VALUES (:id, :t, :s, :v, :p, :op, :d, :cid, :street, "
+    ":civic, :city, :cap, CAST(:punto AS point), :origine, :nota, :ora, :ricevuta, :stato, :risolta)"
 )
 _BASE = (
     "SELECT x.id, x.visit_id, g.agreed_start, x.patient_id, CASE WHEN z.patient_id IS NOT NULL THEN p.last_name || ' ' || p.first_name END, "
@@ -175,9 +181,16 @@ _BASE = (
     "LEFT JOIN patient_address d ON d.tenant_id = x.tenant_id AND d.patient_id = x.patient_id AND d.superseded_at IS NULL "
     "WHERE x.tenant_id = :t AND x.site_id = :s "
 )
-_ELENCO = text(_BASE + "AND x.state = :stato ORDER BY x.received_at DESC, x.id LIMIT :lim")
+# chi non vede piu quel paziente non ne riceve nemmeno il testo proposto
+_ELENCO = text(
+    _BASE + "AND z.patient_id IS NOT NULL AND x.state = :stato ORDER BY x.received_at DESC, x.id LIMIT :lim"
+)
 _UNA = text(_BASE + "AND x.id = :i")
-_APERTE = text(f"SELECT count(*) FROM {TIPO} WHERE tenant_id = :t AND site_id = :s AND state = 'in_attesa'")
+_APERTE = text(
+    f"SELECT count(*) FROM {TIPO} x WHERE x.tenant_id = :t AND x.site_id = :s AND x.state = 'in_attesa' "
+    "AND EXISTS (SELECT 1 FROM patient_site_access z WHERE z.tenant_id = x.tenant_id AND z.site_id = x.site_id "
+    "AND z.patient_id = x.patient_id AND z.revoked_at IS NULL)"
+)
 _BLOCCA = text(
     f"SELECT state, patient_id FROM {TIPO} WHERE tenant_id = :t AND site_id = :s AND id = :i FOR UPDATE"
 )
@@ -224,7 +237,12 @@ async def registra(
     if sede is None:  # mai stata sua, di un'altra azienda o inesistente: la stessa risposta
         raise account.NonTrovato(visite.M_NON_TROVATA, visita, attore.site_ids, CH_PROPONI)
     paziente = (await conn.execute(_PAZIENTE, {"t": t, "v": visita})).scalar_one()
-    await conn.execute(_SOSTITUISCI, {"t": t, "v": visita, "op": op, "ora": ricevuta})
+    proposta_il = min(accaduto.astimezone(UTC), ricevuta)
+    await conn.execute(_FERMO, {"t": t, "p": paziente})
+    chiave = {"t": t, "v": visita, "op": op}
+    superata = (await conn.execute(_PIU_RECENTE, {**chiave, "ora": proposta_il})).scalar_one()
+    if not superata:
+        await conn.execute(_SOSTITUISCI, {**chiave, "ora": ricevuta})
     nuova = uuid.uuid4()
     await conn.execute(
         _CREA,
@@ -232,7 +250,7 @@ async def registra(
             "id": nuova, "t": t, "s": sede, "v": visita, "p": paziente, "op": op, "d": dispositivo, "cid": cliente,
             "street": dati.street, "civic": dati.civic, "city": dati.city, "cap": dati.postal_code,
             "punto": None if dati.east is None else f"({dati.east!r},{dati.north!r})", "origine": dati.source, "nota": dati.note,
-            "ora": min(accaduto.astimezone(UTC), ricevuta), "ricevuta": ricevuta,
+            "ora": proposta_il, "ricevuta": ricevuta, "stato": "sostituita" if superata else "in_attesa", "risolta": ricevuta if superata else None,
         },
     )  # fmt: skip
     voce = account.evento_audit(attore, A_PROPONI, "consentito", nuova, [sede], oggetto=CH_PROPONI, tipo=TIPO)
@@ -309,12 +327,7 @@ class ServizioCorrezioni:
             attore = await sedi.verifica_in(conn, sede, ora)
             self._consentito(attore, s)
             p = {"t": attore.tenant_id, "s": s}
-            # chi non vede piu quel paziente non ne riceve nemmeno il testo proposto
-            righe = [
-                r
-                for r in (await conn.execute(_ELENCO, {**p, "stato": stato, "lim": LIMITE_PAGINA})).all()
-                if r[7]
-            ]
+            righe = list((await conn.execute(_ELENCO, {**p, "stato": stato, "lim": LIMITE_PAGINA})).all())
             return CorProposte(
                 items=await self._pubblica(conn, attore.tenant_id, s, righe),
                 open_count=(await conn.execute(_APERTE, p)).scalar_one(),

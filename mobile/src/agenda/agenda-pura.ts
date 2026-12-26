@@ -34,7 +34,7 @@ interface Ritardo { expected_start: string; expected_end: string; state: "assorb
 /** Gradi: `x` est, `y` nord. */
 export interface Punto { x: number; y: number }
 /** L'indirizzo proposto dalla squadra per questa visita, o già corretto dalla sede dopo l'accordo (DEC-167): ci si va subito. Testo nullo: cambia solo il punto. */
-export interface Correzione { street: string | null; civic: string | null; city: string | null; coordinates: Punto | null; state: "in_attesa" | "approvata" }
+export interface Correzione { street: string | null; civic: string | null; city: string | null; /** Assente nelle copie salvate da versioni vecchie. */ postal_code?: string | null; coordinates: Punto | null; state: "in_attesa" | "approvata" }
 /** Il giro previsto, nell'ordine deciso dalla sede. Distanze in linea d'aria, nulle se manca un punto. */
 export interface Giro {
   id: string; site_id: string; timezone: string; site_coordinates: Punto | null; departure: string; planned_return: string; expected_return: string;
@@ -102,7 +102,7 @@ const testi = (o: Oggetto, ...chiavi: string[]) => chiavi.every((k) => typeof o[
 
 const numero = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const puntoONiente = (v: unknown) => v === undefined || v === null || (oggetto(v) && numero(v["x"]) && numero(v["y"]));
-const correzioneONiente = (v: unknown) => v === undefined || v === null || (oggetto(v) && ["street", "civic", "city"].every((k) => testoONullo(v[k])) && puntoONiente(v["coordinates"]) && (v["state"] === "in_attesa" || v["state"] === "approvata"));
+const correzioneONiente = (v: unknown) => v === undefined || v === null || (oggetto(v) && ["street", "civic", "city"].every((k) => testoONullo(v[k])) && (v["postal_code"] === undefined || testoONullo(v["postal_code"])) && puntoONiente(v["coordinates"]) && (v["state"] === "in_attesa" || v["state"] === "approvata"));
 const giroValido = (v: unknown) =>
   oggetto(v) && testi(v, "id", "site_id", "timezone") && puntoONiente(v["site_coordinates"]) && ["departure", "planned_return", "expected_return"].every((k) => istante(v[k])) && numero(v["return_travel_s"]) && (v["return_distance_m"] === null || numero(v["return_distance_m"])) &&
   Array.isArray(v["stops"]) && v["stops"].every((t) => oggetto(t) && testi(t, "visit_id") && numero(t["travel_s"]) && (t["distance_m"] === null || numero(t["distance_m"])));

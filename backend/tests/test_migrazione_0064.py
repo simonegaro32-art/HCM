@@ -107,14 +107,14 @@ def test_rientro_in_ritardo_un_avviso_che_segue_la_gravita(schema: str, app_dsn:
     k = Caso(schema, app_dsn)
     b, mezzo = giro(app_dsn, k)
     crea = (
-        "INSERT INTO vehicle_late_return (tenant_id, site_id, vehicle_id, route_block_id, planned_return, expected_return, next_departure, state) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, 'aperto')"
+        "INSERT INTO vehicle_late_return (tenant_id, site_id, vehicle_id, route_block_id, planned_return, expected_return, reported_return, next_departure, state) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'aperto')"
     )
     rientro, tardi = PARTENZA + timedelta(hours=2), PARTENZA + timedelta(hours=3)
     base = (k.m.az.id, k.m.az.s1, mezzo, b, rientro)
     with pytest.raises(RIFIUTO):
-        scrivi(app_dsn, k, crea, *base, rientro, None)
-    scrivi(app_dsn, k, crea, *base, tardi, None)
+        scrivi(app_dsn, k, crea, *base, rientro, rientro, None)
+    scrivi(app_dsn, k, crea, *base, tardi, tardi, None)
 
     def stato() -> Any:
         with come(app_dsn, k.m.az.id) as c:

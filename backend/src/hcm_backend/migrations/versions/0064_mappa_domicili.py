@@ -80,7 +80,7 @@ def _tabelle() -> None:
             vehicle_id uuid NOT NULL,
             observed_at timestamptz NOT NULL,
             received_at timestamptz NOT NULL,
-            coordinates point NOT NULL CHECK {GRADI},
+            coordinates point CHECK {GRADI},
             source text NOT NULL CHECK (source IN ('simulata')),
             stale_since timestamptz,
             PRIMARY KEY (tenant_id, vehicle_id),
@@ -98,6 +98,7 @@ def _tabelle() -> None:
             route_block_id uuid NOT NULL,
             planned_return timestamptz NOT NULL,
             expected_return timestamptz NOT NULL,
+            reported_return timestamptz NOT NULL,
             next_departure timestamptz,
             state text NOT NULL CHECK (state IN ('aperto', 'chiuso')),
             updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -192,8 +193,8 @@ CREATE FUNCTION {PROPOSTA}_controllo() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
-        IF NEW.state <> 'in_attesa' THEN
-            RAISE EXCEPTION '{PROPOSTA}: una proposta nasce in attesa' USING ERRCODE = '23514';
+        IF NEW.state NOT IN ('in_attesa', 'sostituita') THEN
+            RAISE EXCEPTION '{PROPOSTA}: una proposta non nasce gia decisa' USING ERRCODE = '23514';
         END IF;
         RETURN NEW;
     END IF;
@@ -273,6 +274,9 @@ FONTI: tuple[tuple[str, str, str, str, str], ...] = (
         "",
         """
     IF TG_OP = 'INSERT' THEN
+        IF NEW.state <> 'in_attesa' THEN  -- arrivata tardi, dopo una piu recente
+            RETURN NULL;
+        END IF;
         PERFORM public.notification_apri(NEW.tenant_id, NEW.site_id, NULL, 'domicilio', 'domicilio_da_controllare', 'importante',
             'domicilio:' || NEW.id, NULL, NEW.visit_id, NEW.operator_id, NULL, NULL, NULL, NULL);
     ELSIF NEW.state <> OLD.state THEN
@@ -331,12 +335,12 @@ def upgrade() -> None:
         f"GRANT INSERT, DELETE, UPDATE (observed_at, received_at, coordinates, stale_since) ON {POSIZIONE} TO hcm_runtime"
     )
     op.execute(
-        f"GRANT INSERT (tenant_id, site_id, vehicle_id, route_block_id, planned_return, expected_return, next_departure, state), "
-        f"UPDATE (route_block_id, planned_return, expected_return, next_departure, state) ON {RIENTRO} TO hcm_runtime"
+        f"GRANT INSERT (tenant_id, site_id, vehicle_id, route_block_id, planned_return, expected_return, reported_return, next_departure, state), "
+        f"UPDATE (route_block_id, planned_return, expected_return, reported_return, next_departure, state) ON {RIENTRO} TO hcm_runtime"
     )
     op.execute(
         f"GRANT INSERT (id, tenant_id, site_id, visit_id, patient_id, operator_id, device_id, client_event_id, street, civic, city, "
-        f"postal_code, coordinates, coordinates_origin, note, proposed_at, received_at), "
+        f"postal_code, coordinates, coordinates_origin, note, proposed_at, received_at, state, resolved_at), "
         f"UPDATE (state, resolved_at, resolved_by, created_address_id) ON {PROPOSTA} TO hcm_runtime"
     )
     for funzione, tabella, quando, dichiarazioni, corpo in FONTI:

@@ -129,6 +129,7 @@ class AgeCorrezione(BaseModel):
     street: str | None
     civic: str | None
     city: str | None
+    postal_code: str | None
     coordinates: AgePunto | None
     state: Literal["in_attesa", "approvata"]
 
@@ -240,14 +241,24 @@ _AGENDA = text(
     "ORDER BY g.agreed_start, v.id LIMIT :lim"
 )
 _LUOGHI = text(
-    "SELECT v.id, n.street || ' ' || n.civic, n.city, n.coordinates[0], n.coordinates[1], x.street, x.civic, x.city, x.coordinates[0], "
-    "x.coordinates[1], x.state FROM visit v "
+    "SELECT v.id, n.street || ' ' || n.civic, n.city, n.coordinates[0], n.coordinates[1], x.street, x.civic, x.city, x.postal_code, x.x, x.y, x.state FROM visit v "
     "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id AND g.id = v.current_agreement_id "
     "JOIN visit_address_snapshot n ON n.tenant_id = g.tenant_id AND n.id = g.address_snapshot_id "
-    # l'ultima proposta della squadra; quella gia dentro l'indirizzo concordato non serve piu
-    "LEFT JOIN LATERAL (SELECT c.* FROM address_correction_proposal c WHERE c.tenant_id = v.tenant_id AND c.visit_id = v.id "
-    "AND c.state IN ('in_attesa', 'approvata') AND c.created_address_id IS DISTINCT FROM n.source_address_id "
-    "ORDER BY c.received_at DESC, c.id LIMIT 1) x ON true "
+    # l'ultima proposta della squadra. Approvata: vale l'anagrafica di ADESSO, che l'ufficio puo aver corretto ancora, e solo se la
+    # visita ha un altro indirizzo
+    "LEFT JOIN LATERAL (SELECT c.state, CASE WHEN c.state = 'in_attesa' THEN c.street WHEN k.testo THEN d.street END AS street, "
+    "CASE WHEN c.state = 'in_attesa' THEN c.civic WHEN k.testo THEN d.civic END AS civic, "
+    "CASE WHEN c.state = 'in_attesa' THEN c.city WHEN k.testo THEN d.city END AS city, "
+    "CASE WHEN c.state = 'in_attesa' THEN c.postal_code WHEN k.testo THEN d.postal_code END AS postal_code, "
+    "(CASE WHEN c.state = 'in_attesa' THEN c.coordinates ELSE d.coordinates END)[0] AS x, "
+    "(CASE WHEN c.state = 'in_attesa' THEN c.coordinates ELSE d.coordinates END)[1] AS y "
+    "FROM address_correction_proposal c "
+    "LEFT JOIN patient_address d ON d.tenant_id = c.tenant_id AND d.patient_id = c.patient_id AND d.superseded_at IS NULL "
+    "CROSS JOIN LATERAL (SELECT (d.street, d.civic, d.city) IS DISTINCT FROM (n.street, n.civic, n.city) AS testo, "
+    "d.coordinates::text IS DISTINCT FROM n.coordinates::text AS punto) k "
+    "WHERE c.tenant_id = v.tenant_id AND c.visit_id = v.id AND (c.state = 'in_attesa' "
+    "OR (c.state = 'approvata' AND d.id IS NOT NULL AND (k.testo OR k.punto))) "
+    "ORDER BY c.proposed_at DESC, c.received_at DESC, c.id LIMIT 1) x ON true "
     "WHERE v.tenant_id = :t AND v.id = ANY(:ids)"
 )
 _GIRI = text(
@@ -330,9 +341,11 @@ def _metri(a: AgePunto, b: AgePunto) -> int:
 
 
 def _correzione(r: Sequence[Any]) -> AgeCorrezione | None:
-    if r[5] is None:
+    if r[6] is None:
         return None
-    return AgeCorrezione(street=r[0], civic=r[1], city=r[2], coordinates=_punto(r[3], r[4]), state=r[5])
+    return AgeCorrezione(
+        street=r[0], civic=r[1], city=r[2], postal_code=r[3], coordinates=_punto(r[4], r[5]), state=r[6]
+    )
 
 
 Pubblica = Callable[[uuid.UUID, uuid.UUID], None]

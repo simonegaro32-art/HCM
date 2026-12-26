@@ -152,6 +152,44 @@ def test_approvata_corregge_l_anagrafica_e_non_le_visite_gia_concordate(
     ]
 
 
+def test_l_app_segue_l_indirizzo_deciso_dall_ufficio_non_la_proposta(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "08:00", p)
+    assert invia(amb, p, correggi(g.a.id, "08:00", **VIA, **SEGNO)) == [("applied", None)]
+    [x] = ok(proposte(amb, g))["items"]
+    ok(approva(amb, g, x, coordinates={"east": 12.09, "north": 42.03}))  # il segno era sbagliato
+    c = voce(amb, p, g.a.id)["address_proposal"]
+    assert (c["street"], c["coordinates"]) == (VIA["street"], {"x": 12.09, "y": 42.03})
+    assert c["postal_code"] == anagrafica(amb, g, x["patient_id"])["address"]["postal_code"]
+    # il paziente cambia ancora casa: vale l'anagrafica di adesso
+    a = anagrafica(amb, g, x["patient_id"])
+    campi = {**{k: a["address"][k] for k in ("city", "postal_code", "geocode_quality")}, "street": "Via Nuova", "civic": "9", "coordinates": {"east": 12.1, "north": 42.04}}  # fmt: skip
+    url = amb.s(g.az, g.m.sede, "patients", x["patient_id"])
+    ok(amb.client.patch(url, headers={**g.m.h, "If-Match": f'"{a["version"]}"'}, json={"address": campi}))
+    c = voce(amb, p, g.a.id)["address_proposal"]
+    assert (c["street"], c["civic"], c["coordinates"]) == ("Via Nuova", "9", {"x": 12.1, "y": 42.04})
+
+
+def test_una_proposta_vecchia_arrivata_tardi_non_prende_il_posto(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "11:00", p)
+    vecchia = correggi(g.a.id, "09:00", **SEGNO, note="Vecchia")
+    assert invia(amb, p, correggi(g.a.id, "10:00", **VIA)) == [("applied", None)]
+    assert invia(amb, p, vecchia) == [("applied", None)]
+    r = ok(proposte(amb, g))
+    assert r["open_count"] == 1 and [x["address_changed"] for x in r["items"]] == [True]
+    assert [x["note"] for x in ok(proposte(amb, g, "sostituita"))["items"]] == ["Vecchia"]
+    [n] = centro(amb, g.m, category="domicilio")["items"]
+    assert n["occurrences"] == 1
+    # lo stesso se l'ufficio ha gia deciso quella piu recente
+    ok(approva(amb, g, r["items"][0], coordinates={"east": 12.09, "north": 42.03}))
+    assert invia(amb, p, correggi(g.a.id, "09:30", **SEGNO)) == [("applied", None)]
+    assert (
+        ok(proposte(amb, g))["items"] == []
+        and voce(amb, p, g.a.id)["address_proposal"]["state"] == "approvata"
+    )
+
+
 def test_proposte_non_valide_e_visite_di_altri(amb: Amb, giro: SimpleNamespace) -> None:
     g, p = giro, giro.p
     rientra(amb, g.m, "09:00", p)
@@ -213,7 +251,8 @@ def test_senza_piu_accesso_al_paziente_la_proposta_non_si_vede(amb: Amb, giro: S
         )
         c.execute("ALTER TABLE patient_site_access ENABLE TRIGGER USER")
         c.commit()
-    assert ok(proposte(amb, g))["items"] == []
+    r = ok(proposte(amb, g))
+    assert (r["items"], r["open_count"]) == ([], 0)
     assert approva(amb, g, x).status_code == 404
 
 

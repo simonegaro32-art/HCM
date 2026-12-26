@@ -122,17 +122,19 @@ export function proietta(s: Istantanea, letta: Letta<VoceAgenda>): VoceAgenda & 
 export function proietta(s: Istantanea, letta: Letta<VoceAgenda | Visita>): (VoceAgenda | Visita) & Segni {
   let v: VoceAgenda | Visita = letta.dati;
   // il blocco della sede vale appena arriva con l'agenda, anche se la scheda è ancora quella di prima (DEC-159)
-  const voce = s.agenda !== null && s.agenda.alle > letta.alle ? s.agenda.dati.items.find((x) => x.id === v.id) : undefined;
+  const nellAgenda = s.agenda?.dati.items.find((x) => x.id === v.id);
+  const voce = s.agenda !== null && s.agenda.alle > letta.alle ? nellAgenda : undefined;
   if (voce?.assignment_execution_state !== undefined) v = { ...v, assignment_execution_state: voce.assignment_execution_state };
-  // lo stesso per l'indirizzo segnalato: la sede può accettarlo o no senza che la scheda cambi
-  if (voce !== undefined) v = { ...v, address_proposal: voce.address_proposal ?? null };
-  const saputo = voce === undefined ? letta.alle : s.agenda!.alle;
+  // punto e indirizzo segnalato arrivano solo con l'agenda: la scheda della visita non li ha
+  if (nellAgenda !== undefined) v = { ...v, coordinates: nellAgenda.coordinates ?? null, address_proposal: nellAgenda.address_proposal ?? null };
+  const saputo = nellAgenda === undefined ? letta.alle : s.agenda!.alle;
   let inAttesa = 0;
-  for (const { voce, attesa, quando: arrivata } of daAggiungere(s, v.id, letta.alle)) {
+  for (const { voce, attesa, quando: arrivata } of daAggiungere(s, v.id, Math.min(letta.alle, saputo))) {
     if (attesa) inAttesa += 1;
     const azione = azioneDi(voce);
     const c = comando(voce);
     if (voce.tipo === TIPO_CORREZIONE && c !== null && arrivata >= saputo) v = { ...v, address_proposal: correzioneDa(c.payload) }; // ci si va subito, anche senza rete
+    if (arrivata < letta.alle) continue;
     const stato = azione === undefined ? undefined : statoDopo(v.execution_state, azione);
     if (azione === undefined || c === null || stato === undefined) continue; // già compresa nei dati letti
     const quando = c.occurred_at;
@@ -732,7 +734,7 @@ export class Lavoro {
     const d = this.s.visite.get(v.id);
     return (
       d === undefined || d.dati.revision !== v.revision || d.dati.version !== v.version || d.dati.execution_state !== v.execution_state ||
-      d.dati.execution?.revision !== v.execution?.revision || d.dati.assignment_execution_state !== v.assignment_execution_state || d.dati.modified !== v.modified || altriOrari(v, d.dati) || JSON.stringify(d.dati.address_proposal ?? null) !== JSON.stringify(v.address_proposal ?? null) || alle - d.alle > RILETTURA_DETTAGLIO_MS
+      d.dati.execution?.revision !== v.execution?.revision || d.dati.assignment_execution_state !== v.assignment_execution_state || d.dati.modified !== v.modified || altriOrari(v, d.dati) || alle - d.alle > RILETTURA_DETTAGLIO_MS
     );
   }
 

@@ -6,6 +6,8 @@ import App from "../../src/App";
 import { creaClient } from "../../src/api/client";
 import { RILETTURA_MAPPA_MS } from "../../src/mappa/api";
 import { ALTEZZA, disegna, LARGHEZZA } from "../../src/mappa/schema";
+import { dettaglio } from "../../src/avvisi/testi";
+import { testoRientro } from "../../src/mappa/testi";
 import { creaServitore, problema, sedeA, sedeB, type Opzioni } from "./servitore";
 import { avviso, mappa, proposta, visita } from "./servitoreHub";
 
@@ -162,7 +164,7 @@ test("non accettare chiede conferma e la proposta passa nell'altro elenco; già 
 });
 
 test("dagli avvisi si arriva alla mappa e agli indirizzi, con gli orari del rientro", async () => {
-  const mezzo = avviso(1, { category: "mezzo", code: "rientro_in_ritardo", severity: "urgente", can_resolve: false, report: null, operator_id: null, operator_name: null, vehicle_code: "MEZZO-1", visits: [], count: 1, vehicle_return: { planned_return: "2026-12-14T09:00:00Z", expected_return: "2026-12-14T09:40:00Z", next_departure: "2026-12-14T09:30:00Z" } });
+  const mezzo = avviso(1, { category: "mezzo", code: "rientro_in_ritardo", severity: "urgente", can_resolve: false, report: null, operator_id: null, operator_name: null, vehicle_code: "MEZZO-1", visits: [], count: 1, vehicle_return: { planned_return: "2026-12-14T09:00:00Z", expected_return: "2026-12-14T09:40:00Z", next_departure: "2026-12-14T09:30:00Z", overdue: false } });
   const casa = avviso(2, { category: "domicilio", code: "domicilio_da_controllare", can_resolve: false, report: null });
   avvia({ avvisi: [mezzo, casa], mappa: mappa(), proposte: [proposta()] });
   await apri(/^Avvisi/);
@@ -173,4 +175,24 @@ test("dagli avvisi si arriva alla mappa e agli indirizzi, con gli orari del rien
   clic(/^Avvisi/);
   await apri("Controlla l'indirizzo");
   await screen.findByRole("article", { name: "Rosa Bianchi" });
+});
+
+test("un rientro mai registrato non ha un'ora attesa negli avvisi", () => {
+  const a = avviso(1, { category: "mezzo", code: "rientro_in_ritardo", report: null, vehicle_code: "MEZZO-1", visits: [], count: 1, vehicle_return: { planned_return: "2026-12-14T09:00:00Z", expected_return: "2026-12-14T09:40:00Z", next_departure: null, overdue: true } });
+  expect(dettaglio(a)).toContain("Rientro previsto il 14/12/2026, 10:00, non risulta rientrato");
+  expect(dettaglio(a)).not.toContain("10:40");
+});
+
+test("fra i corretti restano da controllare le visite con l'indirizzo di prima", async () => {
+  avvia({ proposte: [proposta({ state: "approvata" })] });
+  await apri("Indirizzi da controllare");
+  fireEvent.change(await screen.findByLabelText("Mostra"), { target: { value: "approvata" } });
+  const voce = within(await screen.findByRole("article", { name: "Rosa Bianchi" }));
+  expect(voce.getByRole("button", { name: "Apri la visita del 21/12/2026, 09:00" })).toBeTruthy();
+});
+
+test("un mezzo che doveva essere tornato non ha un'ora attesa inventata", () => {
+  const g = { planned_return: "2026-12-14T09:00:00Z", expected_return: "2026-12-14T09:40:00Z", next_departure: null, late: true, conflict: false } as Parameters<typeof testoRientro>[0];
+  const m = { as_of: "2026-12-14T09:40:00Z", timezone: "Europe/Rome" } as Parameters<typeof testoRientro>[1];
+  expect(testoRientro(g, m)).toBe("Attenzione, in ritardo: era previsto alle 10:00, non risulta rientrato");
 });
