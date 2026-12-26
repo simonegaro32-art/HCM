@@ -90,7 +90,7 @@ class VisPassaggio(BaseModel):
 
 # --- SQL -------------------------------------------------------------------------------------------------------------
 
-# Chi non ha mai ricevuto la visita non ha niente da sapere. Un titolo chiuso prima della scadenza conta lo stesso: un telefono
+# Chi non ha mai ricevuto la visita, o ha confermato di non averla piu, non ha niente da sapere. Un titolo chiuso prima della scadenza conta lo stesso: un telefono
 # senza rete non lo sa.
 _APRI = text(
     "INSERT INTO assignment_handover (tenant_id, site_id, visit_id, affected_operator_id, cause, old_visit_revision_id, "
@@ -106,6 +106,7 @@ _APRI = text(
     "JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = x.rev "
     "JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
     "JOIN visit_known_content k ON k.tenant_id = v.tenant_id AND k.visit_id = v.id AND k.operator_id = a.operator_id "
+    f"AND (k.sent_hash = '{ASSENTE}' AND k.received_hash = '{ASSENTE}') IS NOT TRUE "
     "WHERE NOT x.nuova OR NOT EXISTS (SELECT 1 FROM visit_role_assignment n WHERE n.tenant_id = v.tenant_id "
     "AND n.visit_schedule_revision_id = v.current_schedule_revision_id AND n.operator_id = a.operator_id) "
     "ORDER BY v.id, a.operator_id) y "

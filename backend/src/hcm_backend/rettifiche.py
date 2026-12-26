@@ -190,10 +190,11 @@ _SOVRAPPOSTE = text(
     "ORDER BY y.arrived_at, y.visit_id LIMIT 20"
 )
 # Una visita aperta e dimenticata da tempo non conta, come in `agenda._ALTRA_APERTA`. Una «non eseguita» senza arrivo conta solo se e
-# la visita subito dopo nello stesso giro: piu avanti e una telefonata, come in `previsioni._ultima_sul_posto`.
+# la visita subito dopo nello stesso giro. Si confronta con l'inizio: una fine corretta puo cadere dopo l'arrivo da
+# un altro. Piu avanti e una telefonata, come in `previsioni._ultima_sul_posto`.
 _GIA_OLTRE = text(
     f"SELECT EXISTS (SELECT 1 {_ALTRE} AND CASE WHEN y.closed_at IS NULL THEN y.arrived_at > :soglia "
-    "WHEN y.arrived_at IS NOT NULL THEN y.arrived_at >= :fine ELSE y.closed_at >= :fine AND v.id = ("
+    "WHEN y.arrived_at IS NOT NULL THEN y.arrived_at >= :inizio ELSE y.closed_at >= :inizio AND v.id = ("
     "SELECT v2.id FROM visit_role_assignment a1 JOIN visit v1 ON v1.tenant_id = a1.tenant_id AND v1.id = :v "
     "AND a1.visit_schedule_revision_id = v1.current_schedule_revision_id "
     "JOIN visit_agreement_revision g1 ON g1.tenant_id = v1.tenant_id AND g1.id = v1.current_agreement_id "
@@ -377,7 +378,7 @@ class ServizioRettifiche:
                 "v": visita,
                 "ops": list(x.squadra),
                 "soglia": adesso - LIMITE,
-                "fine": x.fine,
+                "inizio": x.orari.started_at,
             }
             if (await conn.execute(_GIA_OLTRE, valori)).scalar_one():
                 raise SquadraGiaOltre(M_OLTRE, visita, {s}, CH_RETTIFICA)

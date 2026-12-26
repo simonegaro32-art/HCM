@@ -8,18 +8,22 @@ from __future__ import annotations
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from hcm_backend import rivalutazione
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import A, Amb, O
 from tests.pian_ambiente import GIORNO, conta, mondo
 from tests.test_agenda_api import agenda, codice, mia, ok, persona, quando, registra
 from tests.test_conflitti_api import leggi
-from tests.test_giri_api import alle, fissa
+from tests.test_giri_api import alle, fissa, istante
 from tests.test_modifiche_api import altro_operatore, anteprima, applica, posti
+from tests.test_scenari_api import applica as applica_scenario
+from tests.test_scenari_api import assente, scenari
 from tests.test_sincronizzazione_api import controlla, fatto, guarda, invia, rientra, telefono
 from tests.test_urgenze_api import adesso
 from tests.variazioni_ambiente import amb, annulla_visita, az  # noqa: F401
@@ -150,8 +154,6 @@ def test_il_telefono_in_rete_conferma_da_solo_entro_cinque_minuti(amb: Amb, g: S
 
 
 def adesso_piu(amb: Amb, g: SimpleNamespace, ora: str) -> None:
-    from tests.test_giri_api import istante
-
     adesso(amb, g.m, istante(alle(ora)))
 
 
@@ -475,6 +477,98 @@ def test_l_agenda_si_rilegge_se_si_incrocia_con_una_modifica(amb: Amb, app_dsn: 
         assert {x["id"] for x in lettura.result()["items"]} == {a, b}
 
 
+def test_passata_da_uno_scenario_la_squadra_nuova_aspetta(amb: Amb, g: SimpleNamespace) -> None:
+    """Chi l'aveva risulta assente ma ha il telefono senza rete: potrebbe andarci lo stesso."""
+    quando(amb, g.m, "07:30", g.due)
+    r = assente(amb, g.m, g.uno.op)
+    assert r.status_code == 201, r.text
+    s = scenari(amb, g.m, g.v.id)
+    assert s.status_code == 200, s.text
+    r = applica_scenario(amb, g.m, s.json()["scenarios"][0])
+    assert r.status_code == 200, r.text
+    x = leggi(amb, g.m, g.v)
+    assert (x["operator_ids"], x["assignment_execution_state"]) == ([g.due.op], "in_attesa_comunicazione")
+    assert [(h["operator_id"], h["blocking"]) for h in x["handovers"]] == [(g.uno.op, True)]
+    quando(amb, g.m, "08:50", g.due)
+    assert codice(registra(amb, g.due, g.v.id, "arrivo")) == "assegnazione_non_eseguibile"
+
+
+def test_un_titolo_revocato_blocca_lo_stesso(amb: Amb, g: SimpleNamespace) -> None:
+    """Un telefono senza rete non sa che il permesso gli e stato tolto."""
+    with come(amb.owner, g.az.id) as c:
+        c.execute(
+            "UPDATE offline_grant SET revoked_at = issued_at + interval '1 minute', revoked_reason = 'device'"
+        )
+        c.commit()
+    passa(amb, g)
+    x = leggi(amb, g.m, g.v)
+    assert (x["assignment_execution_state"], x["handovers"][0]["blocking"]) == (
+        "in_attesa_comunicazione",
+        True,
+    )
+
+
+def test_un_titolo_che_scade_prima_della_partenza_non_blocca(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az, veicoli=2, operatori=2)
+    v = fissa(amb, m, "09:00")
+    uno, due = persona(amb, m, v.ops[0]), persona(amb, m, altro_operatore(m, v))
+    g = SimpleNamespace(m=m, az=az, v=v, uno=uno, due=due)
+    nome = amb.righe(az, "SELECT username_normalized FROM account WHERE id = %s", uno.id)[0][0]
+    for ore in (26, 25):  # due volte il giorno prima: prima e dopo il passaggio
+        adesso(amb, m, istante(alle("08:00")) - timedelta(hours=ore))
+        uno.h = amb.accesso(az, nome)
+        telefono(amb, uno)
+        if ore == 26:
+            assert [x["id"] for x in salva(amb, uno)["items"]] == [v.id]
+            passa(amb, g)
+        x = leggi(amb, m, v)
+        assert (x["assignment_execution_state"], x["handovers"][0]["blocking"]) == ("eseguibile", False)
+
+
+@pytest.mark.parametrize(
+    ("motivi", "atteso"),
+    [(["rischio_turno"], "eseguibile"), (["assenza_dopo_conferma", "rischio_turno"], "non_fattibile")],
+)
+def test_alla_verifica_un_ritardo_da_solo_non_tiene_ferma(
+    amb: Amb, g: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, motivi: list[str], atteso: str
+) -> None:
+    passa(amb, g)
+    [h] = leggi(amb, g.m, g.v)["handovers"]
+
+    async def valutata(*_: Any) -> None:
+        """La valutazione resta quella scritta qui sotto."""
+
+    monkeypatch.setattr(rivalutazione, "applica", valutata)
+    with come(amb.owner, g.az.id) as c:
+        c.execute("ALTER TABLE visit_feasibility_current DISABLE TRIGGER USER")
+        c.execute(
+            "UPDATE visit_feasibility_current SET evaluation_state = 'non_fattibile', reason_codes = %s WHERE visit_id = %s",
+            (motivi, g.v.id),
+        )
+        c.execute("ALTER TABLE visit_feasibility_current ENABLE TRIGGER USER")
+        c.commit()
+    assert ok(verifica(amb, g, h["id"]))["assignment_execution_state"] == atteso
+
+
+def test_tornata_ma_mai_riavuta_non_va_avvisato_di_nuovo(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az, veicoli=2, operatori=3)
+    v = fissa(amb, m, "09:00")
+    altri = [str(o) for o in m.ops if str(o) not in v.ops]
+    uno, due, tre = (persona(amb, m, o) for o in (v.ops[0], *altri))
+    rientra(amb, m, "07:00", uno)
+    g = SimpleNamespace(m=m, az=az, v=v, uno=uno, due=due)
+    s = salva(amb, uno)
+    passa(amb, g)
+    adesso_piu(amb, g, "07:01")
+    s = salva(amb, uno, s["as_of"])
+    adesso_piu(amb, g, "07:02")
+    salva(amb, uno, s["as_of"])
+    passa(amb, g, uno.op)
+    passa(amb, g, tre.op)
+    x = leggi(amb, m, v)
+    assert (x["handovers"], x["assignment_execution_state"]) == ([], "eseguibile")
+
+
 def test_due_verifiche_insieme_una_sola(amb: Amb, g: SimpleNamespace) -> None:
     passa(amb, g)
     [h] = leggi(amb, g.m, g.v)["handovers"]
@@ -559,8 +653,6 @@ def test_spostata_oltre_i_sette_giorni_chi_ha_quella_di_prima_si_vede(amb: Amb, 
     salva(amb, g.uno, g.noto)
     corpo = {"kind": "istruzioni", "body": "Suonare due volte", "observed_revision": 0}
     ok(amb.client.patch(amb.s(g.az, g.m.sede, "visits", g.v.id, "notes"), headers=g.m.h, json=corpo))
-    from tests.test_giri_api import istante
-
     adesso(amb, g.m, istante("2030-05-20T09:00:00+02:00"))
     assert leggi(amb, g.m, g.v)["delivery_state"] == "aggiornamento_non_consegnato"
 

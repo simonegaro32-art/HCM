@@ -21,6 +21,7 @@ from tests.previsioni_ambiente import IN_CODA, ricalcola
 from tests.test_agenda_api import agenda, codice, mia, ok, persona, quando, registra
 from tests.test_conflitti_api import impronta, leggi
 from tests.test_giri_api import alle, fissa, istante, tre
+from tests.test_scenari_api import fermo
 from tests.test_sincronizzazione_api import fatto, guarda, invia, rientra
 from tests.test_urgenze_api import adesso
 from tests.variazioni_ambiente import amb, az  # noqa: F401
@@ -305,6 +306,44 @@ def test_andata_oltre_senza_arrivo_conta_solo_la_visita_subito_dopo(amb: Amb, gi
     quando(amb, g.m, "09:50", g.p)
     ok(registra(amb, g.p, g.b.id, "non_eseguita", reason="paziente_assente"))  # la seconda: ci sono andati
     assert codice(riapri(amb, g, prima["execution_revision"])) == "squadra_gia_oltre"
+
+
+def test_andata_oltre_anche_se_la_fine_corretta_cade_dopo_l_arrivo_successivo(
+    amb: Amb, giro: SimpleNamespace
+) -> None:
+    g = giro
+    fai(amb, g, g.b, "09:46", "09:48", "10:10")
+    ok(rettifica(amb, g, orari("09:02", "09:05", "09:50")))
+    assert codice(riapri(amb, g, 2)) == "squadra_gia_oltre"
+    assert conta(amb, g.az, "visit_reopen_event") == [0]
+
+
+def test_il_limite_e_dodici_ore_dal_rientro(amb: Amb, giro: SimpleNamespace) -> None:
+    g = giro
+    [(partenza, rientro)] = amb.righe(g.az, "SELECT min(planned_departure), max(planned_return) FROM route_block b "
+        "WHERE EXISTS (SELECT 1 FROM visit_role_assignment a WHERE a.route_block_id = b.id AND a.visit_id = %s)", g.a.id)  # fmt: skip
+    ore12, minuto = timedelta(hours=12), timedelta(minutes=1)
+    adesso(amb, g.m, rientro + ore12 + 2 * minuto)
+    assert codice(riapri(amb, g)) == "riapertura_scaduta"
+
+    def con(arrivo: Any, fine: Any, rev: int = 1) -> Any:
+        x = {"arrived_at": arrivo.isoformat(), "started_at": alle("09:05"), "ended_at": fine.isoformat()}
+        return rettifica(amb, g, {**x, "observed_revision": rev})
+
+    vera = istante(alle("09:02"))
+    assert codice(con(vera, rientro + ore12 + minuto), 422) == "orario_lontano_dal_giro"
+    assert codice(con(partenza - ore12 - minuto, rientro), 422) == "orario_lontano_dal_giro"
+    ok(con(partenza - ore12, rientro + ore12))
+    adesso(amb, g.m, rientro + ore12)
+    ok(riapri(amb, g, 2))
+
+
+def test_non_si_riapre_con_il_mezzo_fermo(amb: Amb, giro: SimpleNamespace) -> None:
+    g = giro
+    r = fermo(amb, g.m, g.a.veicolo)
+    assert r.status_code == 201, r.text
+    assert codice(riapri(amb, g)) == "risorse_non_disponibili"
+    assert conta(amb, g.az, "visit_reopen_event") == [0]
 
 
 def test_andata_oltre_conta_anche_piu_di_dodici_ore_dopo(amb: Amb, giro: SimpleNamespace) -> None:
