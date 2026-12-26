@@ -296,6 +296,24 @@ def test_non_si_riapre_se_la_squadra_e_andata_oltre(amb: Amb, giro: SimpleNamesp
     assert conta(amb, g.az, "visit_reopen_event") == [0]
 
 
+def test_andata_oltre_senza_arrivo_conta_solo_la_visita_subito_dopo(amb: Amb, giro: SimpleNamespace) -> None:
+    g = giro
+    quando(amb, g.m, "09:46", g.p)
+    ok(registra(amb, g.p, g.c.id, "non_eseguita", reason="paziente_assente"))  # la terza: una telefonata
+    prima = ok(riapri(amb, g))
+    ok(registra(amb, g.p, g.a.id, "fine"))
+    quando(amb, g.m, "09:50", g.p)
+    ok(registra(amb, g.p, g.b.id, "non_eseguita", reason="paziente_assente"))  # la seconda: ci sono andati
+    assert codice(riapri(amb, g, prima["execution_revision"])) == "squadra_gia_oltre"
+
+
+def test_andata_oltre_conta_anche_piu_di_dodici_ore_dopo(amb: Amb, giro: SimpleNamespace) -> None:
+    g = giro
+    fai(amb, g, g.b, "09:46", "09:48", "10:10")
+    quando(amb, g.m, "21:55", g.p)
+    assert codice(riapri(amb, g)) == "squadra_gia_oltre"
+
+
 def test_non_si_riapre_con_un_operatore_diventato_assente(amb: Amb, giro: SimpleNamespace) -> None:
     g = giro
     corpo = {"reason_code": "assenza_imprevista"}

@@ -5,6 +5,7 @@ orologio finto del server. Dati SINTETICI."""
 # ruff: noqa: E501, F811 (righe lunghe nei test; fixture importate)
 from __future__ import annotations
 
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
@@ -432,6 +433,46 @@ def test_permessi_e_isolamento(amb: Amb, g: SimpleNamespace) -> None:
     altro = SimpleNamespace(az=altra, m=m2)
     assert codice(verifica(amb, altro, h["id"]), 404) == "risorsa_non_disponibile"
     assert leggi(amb, g.m, g.v)["handovers"][0]["state"] == "aperto"
+
+
+def test_titolo_e_passaggio_insieme_uno_vede_l_altro(amb: Amb, app_dsn: str, az: Azienda) -> None:
+    m = mondo(amb, az, veicoli=2, operatori=2)
+    v = fissa(amb, m, "09:00")
+    uno, due = persona(amb, m, v.ops[0]), persona(amb, m, altro_operatore(m, v))
+    g = SimpleNamespace(m=m, az=az, v=v, uno=uno, due=due)
+    quando(amb, m, "07:00", uno, due)
+    salva(amb, uno)
+    with come(app_dsn, az.id) as c, ThreadPoolExecutor(2) as pool:
+        c.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended('titolo:' || %s || ':' || %s, 0))",
+            (str(az.id), uno.op),
+        )
+        lavori = [pool.submit(passa, amb, g), pool.submit(telefono, amb, uno)]
+        time.sleep(1)
+        assert not any(y.done() for y in lavori)  # tutti e due in fila
+        c.rollback()
+        for y in lavori:
+            y.result()
+    x = leggi(amb, m, v)
+    assert (x["assignment_execution_state"], x["handovers"][0]["blocking"]) == (
+        "in_attesa_comunicazione",
+        True,
+    )
+
+
+def test_l_agenda_si_rilegge_se_si_incrocia_con_una_modifica(amb: Amb, app_dsn: str, az: Azienda) -> None:
+    m = mondo(amb, az, operatori=1)
+    v = fissa(amb, m, "09:00")
+    a, b = sorted((v.id, fissa(amb, m, "10:30").id))
+    p = persona(amb, m, v.ops[0])
+    quando(amb, m, "07:00", p)
+    with come(app_dsn, az.id) as c, ThreadPoolExecutor(1) as pool:
+        c.execute("SELECT id FROM visit WHERE id = %s FOR NO KEY UPDATE", (b,))
+        lettura = pool.submit(salva, amb, p)  # ha la prima, aspetta la seconda
+        time.sleep(0.4)
+        c.execute("SELECT id FROM visit WHERE id = %s FOR NO KEY UPDATE", (a,))
+        c.rollback()
+        assert {x["id"] for x in lettura.result()["items"]} == {a, b}
 
 
 def test_due_verifiche_insieme_una_sola(amb: Amb, g: SimpleNamespace) -> None:

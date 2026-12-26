@@ -179,7 +179,7 @@ _VISITA = text(
 )
 _ALTRE = (
     "FROM visit_execution y JOIN visit v ON v.tenant_id = y.tenant_id AND v.id = y.visit_id "
-    "WHERE y.tenant_id = :t AND y.active AND y.visit_id <> :v AND y.arrived_at IS NOT NULL AND EXISTS (SELECT 1 "
+    "WHERE y.tenant_id = :t AND y.active AND y.visit_id <> :v AND EXISTS (SELECT 1 "
     "FROM visit_role_assignment a WHERE a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
     "AND a.operator_id = ANY(:ops)) "
 )
@@ -189,9 +189,19 @@ _SOVRAPPOSTE = text(
     f"y.arrived_at, y.closed_at {_ALTRE} AND v.site_id = :s AND y.arrived_at < :fine AND COALESCE(y.closed_at, :ora) > :arrivo "
     "ORDER BY y.arrived_at, y.visit_id LIMIT 20"
 )
-# una visita aperta e dimenticata da tempo non conta, come in `agenda._ALTRA_APERTA`
+# Una visita aperta e dimenticata da tempo non conta, come in `agenda._ALTRA_APERTA`. Una «non eseguita» senza arrivo conta solo se e
+# la visita subito dopo nello stesso giro: piu avanti e una telefonata, come in `previsioni._ultima_sul_posto`.
 _GIA_OLTRE = text(
-    f"SELECT EXISTS (SELECT 1 {_ALTRE} AND y.arrived_at > :soglia AND (y.closed_at IS NULL OR y.arrived_at >= :fine))"
+    f"SELECT EXISTS (SELECT 1 {_ALTRE} AND CASE WHEN y.closed_at IS NULL THEN y.arrived_at > :soglia "
+    "WHEN y.arrived_at IS NOT NULL THEN y.arrived_at >= :fine ELSE y.closed_at >= :fine AND v.id = ("
+    "SELECT v2.id FROM visit_role_assignment a1 JOIN visit v1 ON v1.tenant_id = a1.tenant_id AND v1.id = :v "
+    "AND a1.visit_schedule_revision_id = v1.current_schedule_revision_id "
+    "JOIN visit_agreement_revision g1 ON g1.tenant_id = v1.tenant_id AND g1.id = v1.current_agreement_id "
+    "JOIN visit_role_assignment a2 ON a2.tenant_id = a1.tenant_id AND a2.route_block_id = a1.route_block_id "
+    "JOIN visit v2 ON v2.tenant_id = a2.tenant_id AND v2.current_schedule_revision_id = a2.visit_schedule_revision_id "
+    "AND v2.lifecycle_state = 'confermata' "
+    "JOIN visit_agreement_revision g2 ON g2.tenant_id = v2.tenant_id AND g2.id = v2.current_agreement_id "
+    "WHERE a1.tenant_id = :t AND g2.agreed_start > g1.agreed_start ORDER BY g2.agreed_start, v2.id LIMIT 1) END)"
 )
 _RETTIFICA = text(
     "INSERT INTO visit_execution_correction (tenant_id, site_id, visit_id, observed_revision, arrived_at, started_at, ended_at, "

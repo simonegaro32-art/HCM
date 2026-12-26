@@ -138,7 +138,7 @@ _INFORMA = text(
 )
 # da adesso il telefono di `op` puo lavorare senza rete fino a `scade`: chi non ha ancora confermato di avere perso la visita la ferma
 _TITOLO_NUOVO = text(
-    "UPDATE assignment_handover h SET blocking = true, blocking_since = :ora FROM visit v WHERE h.tenant_id = :t AND h.site_id = :s "
+    "UPDATE assignment_handover h SET blocking = true, blocking_since = GREATEST(CAST(:ora AS timestamptz), h.created_at) FROM visit v WHERE h.tenant_id = :t AND h.site_id = :s "
     "AND h.affected_operator_id = (SELECT c.operator_id FROM account c WHERE c.tenant_id = :t AND c.id = :conto) AND h.state = 'aperto' "
     "AND h.cause = 'riassegnata' AND NOT h.blocking AND v.tenant_id = h.tenant_id AND v.id = h.visit_id AND v.lifecycle_state = 'confermata' "
     "AND NOT EXISTS (SELECT 1 FROM visit_execution y WHERE y.tenant_id = h.tenant_id AND y.visit_id = h.visit_id) "
@@ -153,6 +153,16 @@ _ASSENTI = text(
 _FERMA = text(
     f"SELECT NOT EXISTS (SELECT 1 FROM visit_execution y WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id) AND {STATO_SQL} IS NOT NULL "
     "FROM visit v WHERE v.tenant_id = :t AND v.id = :v"
+)
+# Chi passa una visita ad altri e chi da un titolo a quell'operatore vanno in fila: altrimenti nessuno dei due vede l'altro.
+_FILA_SQL = "pg_advisory_xact_lock(hashtextextended('titolo:' || CAST(:t AS text) || ':' || x.op, 0))"
+_FILA_SQUADRE = text(
+    f"SELECT {_FILA_SQL} FROM (SELECT DISTINCT CAST(operator_id AS text) AS op FROM visit_role_assignment "
+    "WHERE tenant_id = :t AND visit_schedule_revision_id = ANY(CAST(:revisioni AS uuid[])) ORDER BY 1) x"
+)
+_FILA_CONTO = text(
+    f"SELECT {_FILA_SQL} FROM (SELECT CAST(operator_id AS text) AS op FROM account WHERE tenant_id = :t AND id = :conto "
+    "AND operator_id IS NOT NULL) x"
 )
 _REGISTRATA = text(
     f"SELECT bool_or(k.state = 'aperto') FROM assignment_handover h CROSS JOIN LATERAL (SELECT k.* FROM {_DI_PRIMA}) k WHERE h.tenant_id = :t AND h.visit_id = :v "
@@ -209,6 +219,7 @@ async def squadra_cambiata(
         return
     visite = sorted(prima, key=str)
     if not annullate:
+        await conn.execute(_FILA_SQUADRE, {"t": t, "revisioni": [prima[v] for v in visite]})
         await conn.execute(_SUPERA, {"t": t, "visite": visite})
     valori: dict[str, Any] = {
         "t": t, "ora": adesso, "nuova": not annullate, "visite": visite, "revisioni": [prima[v] for v in visite],
@@ -237,6 +248,11 @@ async def _in_attesa(
         )
     for visita in sorted({v for v, _ in ferme}, key=str):
         await avvisa(conn, t, s, visita, "aperto")
+
+
+async def in_fila(conn: AsyncConnection, t: uuid.UUID, conto: uuid.UUID) -> None:
+    """PRIMA di emettere un titolo a `conto`."""
+    await conn.execute(_FILA_CONTO, {"t": t, "conto": conto})
 
 
 async def titolo_nuovo(

@@ -37,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from hcm_backend import (
     account,
+    ambito,
     esecuzione,
     identita,
     passaggi,
@@ -263,7 +264,13 @@ class ServizioAgenda:
     async def agenda(
         self, sessione: Sessione, da: date, a: date, conserva: bool = False, noto: datetime | None = None
     ) -> AgeAgenda:
-        """`conserva`: il telefono salva questa risposta. `noto`: `as_of` dell'ultima che ha salvato (`passaggi.ricevuta`)."""
+        """`conserva`: il telefono salva questa risposta. `noto`: `as_of` dell'ultima che ha salvato (`passaggi.ricevuta`).
+        Blocca visite e passaggi, e chi modifica non segue un ordine solo: in caso di stallo si ripete."""
+        return await ambito.ripeti_su_stallo(lambda: self._agenda(sessione, da, a, conserva, noto))
+
+    async def _agenda(
+        self, sessione: Sessione, da: date, a: date, conserva: bool, noto: datetime | None
+    ) -> AgeAgenda:
         async with self.visite.scrittura(sessione, A_AGENDA) as conn:
             attore, op = await self.visite.operatore_m(conn, sessione)
             adesso = self.orologio()
