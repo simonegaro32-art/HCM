@@ -3,6 +3,7 @@
 // con password temporanea mostrata una volta; tastiera e focus; nessun dato in localStorage o sessionStorage.
 import { expect, test, type Page } from "@playwright/test";
 import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
+import { VISITE } from "../unit/datiScenari";
 import { visita } from "../unit/servitoreHub";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
@@ -718,6 +719,35 @@ test("modifica assistita: dal rimedio del conflitto alla conferma, solo con la t
   await expect(page.getByText(/^Fatto: visita modificata/)).toBeVisible();
   await expect(page.getByText(/Nessun conflitto aperto in questa sede/)).toBeVisible();
   expect(api.chiamate.filter((c) => c.percorso.endsWith("/confirm")).map((c) => c.corpo)).toEqual([{ reason_code: "indisponibilita_risorsa", patient_verification: null, approved_vehicle_changes: [] }]);
+  expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("scenari a confronto: dal conflitto alla conferma solo con la tastiera; prima della conferma nulla cambia", async ({ page }) => {
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, conflitto: { fattibile: false }, hub: { visite: VISITE } });
+  await api.pronto;
+  await page.goto("/");
+  const premi = async (nome: string | RegExp) => { await page.getByRole("button", { name: nome }).focus(); await page.keyboard.press("Enter"); };
+  await premi("Conflitti operativi (1 aperto)");
+  await premi(/^Apri il conflitto/);
+  await premi("Riorganizza il giro");
+  await expect(page.getByRole("heading", { name: "Scenari trovati: 2" })).toBeFocused();
+  await expect(page.getByRole("row", { name: "Visite che restano da sistemare 0 1 (!)" })).toBeVisible();
+  await premi("Vedi lo scenario 2");
+  await expect(page.getByRole("heading", { name: "Scenario 2: che cosa cambia" })).toBeFocused();
+  await premi("Conferma lo scenario");
+  await expect(page.getByLabel("Motivo della riorganizzazione")).toBeFocused();
+  await page.getByLabel("Motivo della riorganizzazione").selectOption({ label: "Operatore o veicolo non disponibile" });
+  await page.getByLabel(/^Approvo il cambio di veicolo/).focus();
+  await page.keyboard.press("Space");
+  await page.getByLabel("Come hai sentito il paziente").selectOption({ label: "Telefono" });
+  await page.getByLabel("Risposta del paziente").selectOption({ label: "Il paziente accetta" });
+  await premi("Usa l'ora attuale");
+  expect(api.chiamate.filter((c) => c.percorso.endsWith("/confirm"))).toEqual([]);
+  if (process.env["HCM_FOTO"]) await page.screenshot({ path: process.env["HCM_FOTO"], fullPage: true });
+  await premi("Conferma lo scenario");
+  await expect(page.getByText(/^Fatto: riorganizzazione confermata/)).toBeVisible();
   expect(new URL(page.url()).search).toBe("");
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);

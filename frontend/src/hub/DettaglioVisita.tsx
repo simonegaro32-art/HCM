@@ -1,5 +1,6 @@
 // Dettaglio di una visita dal calendario (UI-VIS-01, UI-VIS-09): dati di adesso, problemi aperti, storia e i due comandi
-// gia esistenti, «Modifica» (con anteprima) e «Annulla la visita». Nessuna scorciatoia: passano dalle stesse regole.
+// gia esistenti, «Modifica» (con anteprima) e «Annulla la visita», piu ritardo, sostituzione e riorganizzazione del giro
+// (ondata 6 di M07). Nessuna scorciatoia: passano dalle stesse regole.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Messaggio } from "../componenti/moduli";
 import type { Nomi } from "../conflitti/api";
@@ -9,12 +10,18 @@ import type { ContestoRichieste } from "../richieste/contesto";
 import Modifica from "../richieste/Modifica";
 import { oraSede, ritardoPrevisto } from "../richieste/pianModello";
 import { testoPriorita } from "../richieste/testi";
+import Scenari from "../scenari/Scenari";
+import { ESITO_RITARDO } from "../scenari/testi";
 import { quandoSede } from "../trasferimenti/ora";
 import { leggiStoria, leggiVisita, type Evento, type VisitaDettaglio } from "./api";
 import type { ContestoHub, Vai } from "./contesto";
 import Giro from "./Giro";
+import Ritardo from "./Ritardo";
+import Sostituisci from "./Sostituisci";
 import Storia from "./Storia";
 import { SENZA_PAZIENTE, STATO_VISITA, testoFattibilita, testoMotivo } from "./testi";
+
+type Pannello = "modifica" | "annulla" | "ritardo" | "sostituisci" | "riorganizza";
 
 export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, suCambiata, suLetta, suInvio }: {
   ctx: ContestoHub; id: string; nomi: Nomi; /** Apre subito la modifica e riprende questa bozza. */ bozza?: string | undefined; vai: Vai;
@@ -31,7 +38,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
   const [seguente, setSeguente] = useState<string | null>(null);
   const [errStoria, setErrStoria] = useState<string | undefined>();
   const [leggoStoria, setLeggoStoria] = useState(true);
-  const [pannello, setPannello] = useState<{ t: "modifica" | "annulla"; n: number; bozza?: string | undefined } | null>(bozza ? { t: "modifica", n: 0, bozza } : null);
+  const [pannello, setPannello] = useState<{ t: Pannello; n: number; bozza?: string | undefined } | null>(bozza ? { t: "modifica", n: 0, bozza } : null);
   const [inInvio, setStatoInvio] = useState(false);
   const setInInvio = (x: boolean) => { setStatoInvio(x); suInvio?.(x); };
   const viva = useRef(true);
@@ -82,7 +89,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
     void leggi();
   }
   const chiudiPannello = (rileggi: boolean) => { setPannello(null); titolo.current?.focus(); if (rileggi) { suCambiata(); void leggi(); } };
-  const apri = (t: "modifica" | "annulla") => { setFatto(undefined); setPannello((x) => ({ t, n: (x?.n ?? 0) + 1 })); };
+  const apri = (t: Pannello) => { setFatto(undefined); setPannello((x) => ({ t, n: (x?.n ?? 0) + 1 })); };
   const ctxR: ContestoRichieste = { client, tenantId, siteId, fuso, fallimento, suNegato: () => undefined };
   const viva_ = v?.confirmation_state === "confermata";
   const a = v?.address;
@@ -104,6 +111,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             <div><dt>Prestazione:</dt> <dd>{v.service_name}</dd></div>
             <div><dt>Orario concordato:</dt> <dd>{oraSede(v.agreed_start, fuso)}–{oraSede(new Date(Date.parse(v.agreed_start) + v.duration_s * 1000).toISOString(), fuso)} ({Math.round(v.duration_s / 60)} min)</dd></div>
             {ritardo && <div><dt>Orario previsto:</dt> <dd>{ritardo.ora}, {ritardo.minuti} dopo il concordato: ritardo per un'urgenza, approvato col paziente</dd></div>}
+            {v.delay && viva_ && <div><dt>Ritardo segnalato:</dt> <dd>comincerà alle {oraSede(v.delay.expected_start, fuso)} e finirà alle {oraSede(v.delay.expected_end, fuso)}. {ESITO_RITARDO[v.delay.state]}</dd></div>}
             <div><dt>Stato:</dt> <dd>{STATO_VISITA[v.confirmation_state]}</dd></div>
             <div><dt>Fattibilità:</dt> <dd>{testoFattibilita(v)}</dd></div>
             <div><dt>Priorità:</dt> <dd>{v.priority === "urgente" ? "Urgente (!)" : testoPriorita(v.priority)}</dd></div>
@@ -123,6 +131,9 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
           {viva_ && !pannello && (
             <div className="azioni sezione">
               <button type="button" onClick={() => apri("modifica")}>Modifica la visita</button>
+              <button type="button" onClick={() => apri("ritardo")}>Segnala un ritardo</button>
+              <button type="button" onClick={() => apri("sostituisci")}>Sostituisci una persona</button>
+              {v.feasibility_state !== "fattibile" && <button type="button" onClick={() => apri("riorganizza")}>Riorganizza il giro</button>}
               <button type="button" className="pericolo" onClick={() => apri("annulla")}>Annulla la visita</button>
             </div>
           )}
@@ -133,6 +144,13 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
           {viva_ && pannello?.t === "annulla" && (
             <Annulla key={pannello.n} ctx={ctxR} requestId={v.request_id} bersaglio={{ visita: v.id, versione: v.version }} etichetta={quandoSede(v.agreed_start, fuso)} suInvio={setInInvio}
               suFatto={() => dopo("Fatto: visita annullata. Operatori e veicolo sono di nuovo liberi.")} suChiudi={chiudiPannello} />
+          )}
+          {viva_ && pannello?.t === "ritardo" && (
+            <Ritardo key={pannello.n} ctx={ctx} visita={v} suInvio={setInInvio} suSegnalato={() => { suCambiata(); void leggi(); }} suFatto={dopo} suChiudi={chiudiPannello} />
+          )}
+          {viva_ && pannello?.t === "sostituisci" && <Sostituisci key={pannello.n} ctx={ctx} visita={v} nomi={nomi} suInvio={setInInvio} suFatto={dopo} suChiudi={chiudiPannello} />}
+          {viva_ && pannello?.t === "riorganizza" && (
+            <Scenari key={pannello.n} ctx={ctx} avvio={{ t: "cerca", corpo: { visit_ids: [v.id] } }} titolo="Riorganizzare il giro di questa visita" suInvio={setInInvio} suConfermato={dopo} suChiudi={chiudiPannello} />
           )}
           <h4>Storia della visita</h4>
           <Messaggio testo={errStoria} />

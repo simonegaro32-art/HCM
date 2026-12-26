@@ -62,7 +62,7 @@ Causa = Literal[
     "rientro_non_in_sede", "cambio_non_approvato", "non_consentito_fuori_sede", "da_approvare", "guida_mancante",
     "dati_non_disponibili", "fuori_finestra", "blocco_incoerente", "fermo_dopo_conferma",
     "trasferimento_dopo_conferma", "turno_cambiato", "account_sospeso", "oltre_turno", "scadenza_a_rischio",
-    "scadenza_superata",
+    "scadenza_superata", "assenza_dopo_conferma", "orario_mancato", "rischio_turno",
 ]  # fmt: skip
 
 

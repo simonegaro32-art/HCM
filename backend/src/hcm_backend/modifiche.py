@@ -432,6 +432,53 @@ def _impronta(sede: uuid.UUID, anteprima: uuid.UUID, digest: str, dati: ManConfe
     return hashlib.sha256(json.dumps(corpo, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+async def rivedi_visita(
+    conn: AsyncConnection,
+    x: percorso.Contesto,
+    c: PianCambio,
+    visita: uuid.UUID,
+    base: uuid.UUID,
+    accordo: uuid.UUID,
+    v: ConfVerifica | None,
+    nuovo_domicilio: uuid.UUID | None = None,
+) -> percorso.VisitaNuova:
+    """La revisione nuova di una visita confermata, al posto di `base`. Con la verifica del paziente nasce anche un accordo
+    nuovo; senza, resta quello di prima. Il giro lo scrive poi `percorso.scrivi_giro`."""
+    t, s, by, rv_id = x.tenant, x.sede, x.autore, uuid.uuid4()
+    if v is not None:
+        nuovo, ver, snap = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        if nuovo_domicilio is not None:
+            await conn.execute(conferma._SNAPSHOT, {"id": snap, "t": t, "s": s, "ind": nuovo_domicilio})
+        else:
+            await conn.execute(_SNAPSHOT_COPIA, {"id": snap, "t": t, "g": accordo})
+        await conn.execute(
+            conferma._VERIFICA_DB,
+            {
+                "id": ver,
+                "t": t,
+                "s": s,
+                "v": visita,
+                "ch": v.channel,
+                "dc": v.declared_at,
+                "by": by,
+                "imp": None,
+            },
+        )
+        await conn.execute(
+            _ACCORDO,
+            {"id": nuovo, "t": t, "g": accordo, "st": c.proposed_start, "d": c.duration_s, "sn": snap, "ver": ver,
+             "by": by},
+        )  # fmt: skip
+        accordo = nuovo
+    await conn.execute(percorso.SUPERA, {"t": t, "i": base})
+    await conn.execute(
+        _REV_VISITA,
+        {"id": rv_id, "t": t, "s": s, "v": visita, "rev": x.revisione, "ag": accordo, "prima": base},
+    )
+    await conn.execute(_AGGIORNA_VISITA, {"t": t, "v": visita, "ag": accordo, "rv": rv_id})
+    return percorso.VisitaNuova(c.occurrence_id, visita, rv_id, pianificazione.posti_assegnati(c))
+
+
 # --- Servizio ------------------------------------------------------------------------------------------------------
 
 
@@ -1014,48 +1061,17 @@ class ServizioModifiche:
             ).one()
             altre = coinvolte(scelta, prima)
             await percorso.blocca_visite(conn, t, altre)
-            rv_id, accordo = uuid.uuid4(), riga[3]
-            if v is not None:
-                accordo, ver, snap = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-                if nuovo_domicilio is not None:
-                    await conn.execute(
-                        conferma._SNAPSHOT, {"id": snap, "t": t, "s": s, "ind": nuovo_domicilio}
-                    )
-                else:
-                    await conn.execute(_SNAPSHOT_COPIA, {"id": snap, "t": t, "g": riga[3]})
-                await conn.execute(
-                    conferma._VERIFICA_DB,
-                    {
-                        "id": ver,
-                        "t": t,
-                        "s": s,
-                        "v": visita,
-                        "ch": v.channel,
-                        "dc": v.declared_at,
-                        "by": by,
-                        "imp": None,
-                    },
-                )
-                await conn.execute(
-                    _ACCORDO,
-                    {"id": accordo, "t": t, "g": riga[3], "st": pc.proposed_start, "d": pc.duration_s, "sn": snap,
-                     "ver": ver, "by": by},
-                )  # fmt: skip
             vecchie = await percorso.occupazioni_dei_blocchi(conn, t, self._sostituiti(dopo, corrente))
-            await conn.execute(percorso.SUPERA, {"t": t, "i": base})
-            await conn.execute(
-                _REV_VISITA,
-                {"id": rv_id, "t": t, "s": s, "v": visita, "rev": rev, "ag": accordo, "prima": base},
-            )
-            await conn.execute(_AGGIORNA_VISITA, {"t": t, "v": visita, "ag": accordo, "rv": rv_id})
+            contesto_giro = percorso.Contesto(t, s, by, rev, int(numero))
+            nuova = await rivedi_visita(conn, contesto_giro, pc, visita, base, riga[3], v, nuovo_domicilio)
             nuove = await percorso.scrivi_giro(
                 conn,
-                percorso.Contesto(t, s, by, rev, int(numero)),
+                contesto_giro,
                 validatore.percorso(dopo, risorse.sede),
                 dopo.veicolo,
                 [o for _, o in dopo.assegnati],
                 dopo.conducente,
-                [percorso.VisitaNuova(oid, visita, rv_id, pianificazione.posti_assegnati(pc))],
+                [nuova],
             )
             lasciato = [(g, scelta.resto) for g in risorse.giri if g.id == corrente.blocco]
             nuove += await percorso.scrivi_resto(conn, t, s, by, lasciato)

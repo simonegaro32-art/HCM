@@ -69,4 +69,6 @@ def test_motivo_nuovo_ammesso_stato_invariato_e_ritorno_rifiutato(schema: str, a
 def test_i_motivi_del_riesame_sono_quelli_del_codice() -> None:
     m0057 = importlib.import_module("hcm_backend.migrations.versions.0057_turni_mancanti")
     m0056 = importlib.import_module("hcm_backend.migrations.versions.0056_urgenze")
-    assert m0057.MOTIVI == m0056.MOTIVI_ATTESA and m0057.MOTIVI_ATTESA == riesame.MOTIVI_ATTESA
+    assert m0057.MOTIVI == m0056.MOTIVI_ATTESA and set(m0057.MOTIVI_ATTESA) <= set(
+        riesame.MOTIVI_ATTESA
+    )  # cresciuti in 0058

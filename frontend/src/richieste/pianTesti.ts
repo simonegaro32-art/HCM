@@ -51,25 +51,26 @@ export const NOTA_SERIE_NESSUNA = "Nessuna visita della serie si può proporre i
 export const NOTA_IMPOSSIBILE = "Nessun orario possibile nella finestra, nemmeno da sola: con i turni, i veicoli e le qualifiche di adesso questa visita non si può fare in quel giorno.";
 export const NOTA_ERRORE = "Il calcolo non è riuscito per un problema del sistema. Non vuol dire che non ci siano orari: cerca di nuovo. Se succede ancora, avvisa chi gestisce il sistema.";
 
-export const NOTA_URGENTE_ESAURITA = "Nessun orario possibile nella finestra, nemmeno ritardando le visite già confermate fino al massimo consentito. La richiesta resta in attesa e il sistema la riesamina da solo.";
+export const NOTA_URGENTE_ESAURITA = "Nessun orario possibile nella finestra, nemmeno ritardando le visite già confermate fino al massimo consentito o spostandole. La richiesta resta in attesa e il sistema la riesamina da solo.";
 
 const LIVELLO: Record<LivelloCercato["level"], string> = {
   territorio: "Squadre che hanno già un giro quel giorno",
   sede: "Partenza apposta dalla sede",
-  riorganizzazione: "Spostare altre visite",
+  riorganizzazione: "Riorganizzare le visite già confermate",
 };
 /** Dove si e cercato per un'urgenza e com'e finita, in una frase. */
 export function testoLivello(l: LivelloCercato): string {
   const motivi = motiviScarto(l.codes);
   const perche = motivi.length ? `. Orari scartati: ${motivi.join("; ")}` : "";
   const tempo = l.complete ? "" : ", ma il tempo è finito prima di guardarli tutti";
-  if (l.outcome === "non_disponibile") return `${LIVELLO[l.level]}: il sistema non lo fa ancora. Se serve, sposta tu una visita e cerca di nuovo.`;
-  if (l.outcome === "trovati") return `${LIVELLO[l.level]}: trovati degli orari${tempo}.`;
+  if (l.outcome === "non_disponibile") return `${LIVELLO[l.level]}: non serve, un orario c'è già senza farlo.`;
+  if (l.outcome === "trovati") return l.level === "riorganizzazione" ? `${LIVELLO[l.level]}: si può fare posto${tempo}. Le proposte sono qui sotto.` : `${LIVELLO[l.level]}: trovati degli orari${tempo}.`;
   if (l.outcome === "dati_mancanti" && mancanoTurni(Object.keys(l.codes))) return `${LIVELLO[l.level]}: per quel giorno la sede non ha ancora nessun turno.`;
   if (l.outcome === "dati_mancanti") return `${LIVELLO[l.level]}: non è stato possibile calcolare il viaggio.`;
   if (l.outcome === "parziale") return `${LIVELLO[l.level]}: nessun orario trovato${tempo}. Cerca di nuovo.`;
   return `${LIVELLO[l.level]}: nessun orario possibile${perche}.`;
 }
+export const NOTA_URGENTE_RIORGANIZZA = "Nessun orario è libero senza toccare le altre visite. Qui sotto trovi come fare posto spostando visite già confermate: decidi tu, e i pazienti a cui cambia l'orario vanno sentiti.";
 export const DA_DOVE: Record<"territorio" | "sede", string> = { territorio: "Una squadra che ha già un giro quel giorno", sede: "Una squadra che parte apposta dalla sede" };
 export const GIRO_PARTITO = "Questa squadra è già in giro: dopo la conferma avvisala tu, il sistema non la chiama.";
 

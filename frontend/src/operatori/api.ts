@@ -147,3 +147,29 @@ export const registraSforamento = (client: Client, tenantId: string, siteId: str
       body: corpo,
     }),
   );
+
+// Assenze (W-STA-004, DEC-136): il fatto si registra subito; nessuna visita cambia, il server dice quali non sono piu fattibili.
+export type Assenza = components["schemas"]["Assenza"];
+export type AssenzaRegistrata = components["schemas"]["AssenzaRegistrata"];
+export type NuovaAssenza = components["schemas"]["NuovaAssenza"];
+
+export const leggiAssenze = (client: Client, tenantId: string, siteId: string, id: string, segnale?: AbortSignal) =>
+  prova<components["schemas"]["ElencoAssenze"]>(() =>
+    client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/unavailability", {
+      params: { path: { ...sede(tenantId, siteId), operator_id: id } },
+      ...(segnale ? { signal: segnale } : {}),
+    }),
+  );
+
+export const registraAssenza = (client: Client, tenantId: string, siteId: string, id: string, corpo: NuovaAssenza) =>
+  prova<AssenzaRegistrata>(() =>
+    client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/unavailability", { params: { path: { ...sede(tenantId, siteId), operator_id: id } }, body: corpo }),
+  );
+
+export const terminaAssenza = (client: Client, tenantId: string, siteId: string, id: string, assenza: string, fine?: string) =>
+  prova<Assenza>(() =>
+    client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/unavailability/{unavailability_id}/end", {
+      params: { path: { ...sede(tenantId, siteId), operator_id: id, unavailability_id: assenza } },
+      body: fine ? { ends_at: fine } : {},
+    }),
+  );

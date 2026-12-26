@@ -10,6 +10,8 @@ import { costruisciConferma, ritardoPrevisto, testoImpatto } from "../../src/ric
 import { testoErrorePian, testoLivello } from "../../src/richieste/pianTesti";
 import { problema, sedeA, TENANT } from "./servitore";
 import { visita } from "./servitoreHub";
+import { RICERCA, ricerca } from "./datiScenari";
+import { creaServitoreScenari } from "./servitoreScenari";
 import { creaServitoreRichieste, type OpzioniRichieste, type UrgenzaFinta } from "./servitoreRichieste";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -27,12 +29,14 @@ const LIVELLI = [
 ];
 const SUL_TERRITORIO: UrgenzaFinta = { search_level: "territorio", urgent_impacts: IMPATTI, route_in_progress: true };
 
+const scenari = creaServitoreScenari({ ricerca: ricerca({ affected: [], scenarios: ricerca().scenarios.slice(0, 1).map((x) => ({ ...x, changes: [{ ...x.changes[0]!, visit_id: null, previous_start: null, previous_vehicle_id: null, previous_operator_ids: [], start_changed: true, patient_verification_required: true }, x.changes[1]!] })) }) });
 async function apri(opz: OpzioniRichieste = {}) {
   const s = creaServitoreRichieste({ pian: { urgenti: [SUL_TERRITORIO, { search_level: "sede" }], livelli: LIVELLI }, ...opz });
   const f = vi.fn(async (i: RequestInfo | URL, init?: RequestInit) => {
     const r = i instanceof Request ? i : new Request(i, init);
     const id = /\/visits\/([^/]+)$/.exec(new URL(r.url).pathname)?.[1];
     if (id === V1) return new Response(JSON.stringify(visita({ id: V1, patient_name: "Rosa Bianchi" })), { status: 200, headers: { "Content-Type": "application/json" } });
+    if (r.url.includes("/planning/scenario")) return scenari.fetchFinto(r);
     if (id === V2) return problema(404, "risorsa_non_disponibile");
     return s.fetchFinto(r);
   });
@@ -59,7 +63,7 @@ test("richiesta urgente: usa la ricerca urgente, dice dove ha cercato e chi rita
   expect(s.chiamate.some((c) => c.percorso.endsWith("/slot-searches"))).toBe(false);
   expect(screen.getByText("Squadre che hanno già un giro quel giorno: trovati degli orari.")).toBeTruthy();
   expect(screen.getByText("Partenza apposta dalla sede: nessun orario possibile. Orari scartati: nessun veicolo libero (3 orari).")).toBeTruthy();
-  expect(screen.getByText(/^Spostare altre visite: il sistema non lo fa ancora/)).toBeTruthy();
+  expect(screen.getByText(/^Riorganizzare le visite già confermate: non serve, un orario c'è già/)).toBeTruthy();
   expect(screen.getByText(/comincerebbe alle 11:23, 8 minuti dopo l'orario concordato/)).toBeTruthy();
   expect(screen.getByText(/comincerebbe alle 12:01, 1 minuto dopo l'orario concordato/)).toBeTruthy();
   expect(screen.getByText(/Questa squadra è già in giro/)).toBeTruthy();
@@ -144,4 +148,21 @@ test("testi: livelli incompleti, ritardo previsto, impatto; una verifica mancant
   const c = costruisciConferma([cambio], new Set([O1]), { [O1]: buona }, ROMA, Date.parse("2026-12-14T09:00:00Z"), IMPATTI);
   expect(c.ok).toBe(false);
   if (!c.ok) expect(Object.keys(c.errori)).toEqual([V1, V2]);
+});
+
+test("nessun orario libero: gli scenari che fanno posto si vedono qui, con il paziente nuovo da sentire", async () => {
+  await apri({ pian: { urgenti: [], classe: "SEARCH_EXHAUSTED_SUBDOMAIN", riorganizza: RICERCA, livelli: [{ level: "riorganizzazione", outcome: "trovati", complete: true, codes: {} }] } });
+  await cerca();
+  expect(screen.getByText(/Riorganizzare le visite già confermate: si può fare posto/)).toBeTruthy();
+  expect(screen.getByText(/come fare posto spostando visite già confermate/)).toBeTruthy();
+  await screen.findByRole("table", { name: /Scenari a confronto/ });
+  expect(screen.queryByRole("button", { name: "Cerca di nuovo" })).toBeNull();
+  clic("Vedi lo scenario 1");
+  expect(screen.getByRole("rowheader", { name: "La visita urgente nuova" })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Motivo della riorganizzazione"), { target: { value: "esigenza_operativa" } });
+  fireEvent.change(screen.getByLabelText("Come hai sentito il paziente"), { target: { value: "telefono" } });
+  fireEvent.change(screen.getByLabelText("Risposta del paziente"), { target: { value: "accettato" } });
+  clic("Usa l'ora attuale");
+  clic("Conferma lo scenario");
+  await screen.findByText(/^Fatto: riorganizzazione confermata/);
 });

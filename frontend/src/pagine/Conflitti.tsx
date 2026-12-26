@@ -11,6 +11,8 @@ import { useSede } from "../contesto/sede";
 import type { Esito } from "../operatori/api";
 import { TESTO_RETE } from "../richieste/testi";
 import { oraSede } from "../richieste/pianModello";
+import { VISITE_MASSIME } from "../scenari/api";
+import Scenari from "../scenari/Scenari";
 import { quandoSede } from "../trasferimenti/ora";
 
 export interface PropsConflitti {
@@ -40,6 +42,8 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta 
   const [piu, setPiu] = useState(false);
   const [inInvio, setInInvio] = useState(false);
   const [giro, setGiro] = useState(0);
+  /** Visite non fattibili da riorganizzare insieme (W-HUB-005). */
+  const [insieme, setInsieme] = useState<string[] | null>(null);
   const generazione = useRef(0);
   const suNegatoRef = useRef(suNegato);
   suNegatoRef.current = suNegato;
@@ -67,6 +71,7 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta 
     setRighe([]);
     setSeguente(null);
     setScelto(null);
+    setInsieme(null);
     setPiu(false);
     elencoConflitti(client, tenantId, siteId, filtri, { segnale: c.signal }).then((e) => {
       if (c.signal.aborted) return;
@@ -120,6 +125,9 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta 
     setGiro((n) => n + 1);
   };
 
+  const riorganizzata = (testo: string) => { setFatto(testo); setGiro((n) => n + 1); };
+  const nonFattibili = [...new Set(righe.flatMap((c) => (c.state === "aperto" && c.visit_id && c.feasibility_state === "non_fattibile" ? [c.visit_id] : [])))];
+
   if (negato) {
     return (
       <section aria-labelledby={`${id}-t`}>
@@ -164,14 +172,23 @@ export default function Conflitti({ client, suNegato, suAperti, suApriRichiesta 
                 <td>{c.feasibility_state ? FATTIBILITA[c.feasibility_state] : "Non prevista"}</td>
                 <td>{c.state === "aperto" ? "Aperto" : c.state === "risolto" ? "Risolto" : "Verificato"}</td>
                 <td>{quandoSede(c.detected_at, fuso)}</td>
-                <td><button type="button" disabled={inInvio} aria-label={`Apri il conflitto: ${testoCausa(c.cause_code)}, segnalato il ${quandoSede(c.detected_at, fuso)}`} onClick={() => { setFatto(undefined); setScelto(c); }}>Apri</button></td>
+                <td><button type="button" disabled={inInvio} aria-label={`Apri il conflitto: ${testoCausa(c.cause_code)}, segnalato il ${quandoSede(c.detected_at, fuso)}`} onClick={() => { setFatto(undefined); setInsieme(null); setScelto(c); }}>Apri</button></td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
       {seguente && <button type="button" disabled={piu} onClick={() => void altri()}>{piu ? "Caricamento…" : "Mostra altri conflitti"}</button>}
-      {scelto && <Dettaglio key={scelto.id} client={client} tenantId={tenantId} siteId={siteId} fuso={fuso} conflitto={scelto} nomi={nomi} fallimento={fallimento} suVerificato={verificato} suModificata={modificata} suRileggi={() => setGiro((n) => n + 1)} suInvio={setInInvio} suApriRichiesta={suApriRichiesta} suChiudi={() => setScelto(null)} />}
+      {nonFattibili.length > 1 && !insieme && (
+        <div className="azioni sezione">
+          <button type="button" disabled={inInvio} onClick={() => { setFatto(undefined); setScelto(null); setInsieme(nonFattibili.slice(0, VISITE_MASSIME)); }}>
+            Riorganizza insieme {nonFattibili.length > VISITE_MASSIME ? `le prime ${VISITE_MASSIME}` : `le ${nonFattibili.length}`} visite non fattibili
+          </button>
+        </div>
+      )}
+      {insieme && <Scenari ctx={{ client, tenantId, siteId, fuso, fallimento }} avvio={{ t: "cerca", corpo: { visit_ids: insieme } }} titolo="Riorganizzare insieme le visite non fattibili" suInvio={setInInvio}
+        suConfermato={riorganizzata} suChiudi={(rileggi) => { setInsieme(null); if (rileggi) setGiro((n) => n + 1); }} />}
+      {scelto && <Dettaglio key={scelto.id} client={client} tenantId={tenantId} siteId={siteId} fuso={fuso} conflitto={scelto} nomi={nomi} fallimento={fallimento} suVerificato={verificato} suModificata={modificata} suRiorganizzata={riorganizzata} suRileggi={() => setGiro((n) => n + 1)} suInvio={setInInvio} suApriRichiesta={suApriRichiesta} suChiudi={() => setScelto(null)} />}
     </section>
   );
 }

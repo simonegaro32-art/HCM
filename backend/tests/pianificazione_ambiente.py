@@ -24,6 +24,11 @@ TABELLE_IN_ORDINE = (
     "saved_view",
     "dashboard_preference",
     "edit_presence",
+    "planning_check",  # 0058: citano visite, corse, proposte, fermi e operatori
+    "visit_eta",
+    "visit_delay_report",
+    "scenario_visit",
+    "operator_unavailability",
     "occurrence_review_outcome",
     "operational_conflict",
     "visit_feasibility_current",

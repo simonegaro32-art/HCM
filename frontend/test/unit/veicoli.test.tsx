@@ -8,6 +8,7 @@ import { creaClient } from "../../src/api/client";
 import { ProviderSede, type ContestoSede } from "../../src/contesto/sede";
 import Veicoli from "../../src/pagine/Veicoli";
 import { problema, sedeA, TENANT } from "./servitore";
+import { conflitto } from "./servitoreConflitti";
 import { ADESSO, creaServitoreVeicoli, F1, V1, type OpzioniVeicoli } from "./servitoreVeicoli";
 
 beforeEach(() => {
@@ -104,13 +105,31 @@ test("dettaglio: registra un fermo senza fine (guasto da adesso), poi lo chiude 
   scrivi("Motivo", "guasto");
   clic("Registra fermo");
   expect(await screen.findByText("Fatto: fermo registrato.")).toBeTruthy();
-  expect(ultima(s, "POST").corpo).toEqual({ reason_code: "guasto" });
+  expect(ultima(s, "POST").corpo).toEqual({ reason_code: "guasto", immobilized: false });
   const r = await waitFor(() => fermo("Guasto"));
   expect(r.getByText("Non nota")).toBeTruthy();
   expect(r.getByText("In corso")).toBeTruthy();
   fireEvent.click(r.getByRole("button", { name: "Chiudi adesso" }));
   expect(await screen.findByText("Fatto: fermo chiuso adesso.")).toBeTruthy();
   expect(ultima(s, "POST").corpo).toEqual({});
+});
+
+test("guasto sul posto: serve il rientro della squadra; poi dice le visite da riorganizzare (W-VEH-005)", async () => {
+  const s = monta({ conflitti: [conflitto(1, { vehicle_id: null, last_seen_at: "2099-01-01T00:00:00Z" })] });
+  fireEvent.click(await screen.findByRole("button", { name: "Apri MEZZO-1" }));
+  await screen.findByRole("heading", { name: "Veicolo MEZZO-1" });
+  expect(screen.queryByLabelText(/fermo sul posto/)).toBeNull();
+  scrivi("Motivo", "guasto");
+  fireEvent.click(screen.getByLabelText(/fermo sul posto/));
+  expect(screen.queryByLabelText("Inizio (facoltativo)")).toBeNull();
+  clic("Registra fermo");
+  await screen.findByText(/Se la squadra è fuori con questo veicolo, scrivi quando sarà di nuovo in sede/);
+  scrivi("Quando la squadra torna in sede", "2026-12-14T12:30");
+  clic("Registra fermo");
+  await screen.findByText(/una visita confermata non si può più fare com'è senza questo veicolo/);
+  expect(ultima(s, "POST").corpo).toEqual({ reason_code: "guasto", immobilized: true, crew_return_at: "2026-12-14T12:30:00+01:00" });
+  expect(screen.getByRole("rowheader", { name: "Guasto (fermo sul posto)" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Cerca come riorganizzarle" })).toBeTruthy();
 });
 
 test("dettaglio: fermo programmato con orari locali, annullamento e fine anticipata", async () => {
@@ -124,7 +143,7 @@ test("dettaglio: fermo programmato con orari locali, annullamento e fine anticip
   scrivi(/Fine \(facoltativa\)/, "2026-12-16T18:00");
   clic("Registra fermo");
   await screen.findByText("Fatto: fermo registrato.");
-  expect(ultima(s, "POST").corpo).toEqual({ reason_code: "manutenzione", starts_at: "2026-12-16T08:00:00+01:00", ends_at: "2026-12-16T18:00:00+01:00" });
+  expect(ultima(s, "POST").corpo).toEqual({ reason_code: "manutenzione", immobilized: false, starts_at: "2026-12-16T08:00:00+01:00", ends_at: "2026-12-16T18:00:00+01:00" });
   // il fermo di martedi: fine anticipata alle 10:00, poi annullato
   const r = fermo("Manutenzione");
   fireEvent.change(r.getByLabelText("Nuova fine"), { target: { value: "2026-12-15T10:00" } });

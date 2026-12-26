@@ -22,8 +22,8 @@ from __future__ import annotations
 
 import dataclasses
 import uuid
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from itertools import pairwise
 from typing import TYPE_CHECKING
@@ -41,6 +41,16 @@ ATTESA_LUNGA_MIN = 30  # oltre, ogni minuto di attesa costa il doppio
 
 
 @dataclass(frozen=True)
+class Previsto:
+    """Quando una visita comincia e finisce davvero, secondo l'ultimo ritardo segnalato (DEC-138). `segnalata`: lo ha detto
+    chi ha segnalato; altrimenti e il calcolo per una visita che viene dopo."""
+
+    inizio: datetime
+    fine: datetime
+    segnalata: bool
+
+
+@dataclass(frozen=True)
 class Fermata:
     """Una visita dentro un giro. `inizio` e l'orario PREVISTO: quello concordato piu il ritardo gia approvato (quasi
     sempre zero)."""
@@ -53,6 +63,15 @@ class Fermata:
     visita: uuid.UUID | None = None
     revisione: uuid.UUID | None = None
     ritardo_s: int = 0
+    previsto: Previsto | None = field(default=None, compare=False)
+
+    @property
+    def inizio_reale(self) -> datetime:
+        return self.previsto.inizio if self.previsto is not None else self.inizio
+
+    @property
+    def fine_reale(self) -> datetime:
+        return self.previsto.fine if self.previsto is not None else self.fine
 
     @property
     def fine(self) -> datetime:
@@ -118,6 +137,16 @@ class GiroAttivo:
     @property
     def intervallo(self) -> Intervallo:
         return (self.partenza, self.rientro)
+
+    @property
+    def in_ritardo(self) -> bool:
+        return any(f.inizio_reale > f.inizio or f.fine_reale > f.fine for f in self.fermate)
+
+    @property
+    def impegno_reale(self) -> Intervallo:
+        """Fin quando squadra e mezzo sono fuori davvero, mai meno di `intervallo`."""
+        ultima = self.fermate[-1]
+        return (self.partenza, self.rientro + max(timedelta(0), ultima.fine_reale - ultima.fine))
 
 
 def ordina(fermate: Iterable[Fermata]) -> tuple[Fermata, ...]:
@@ -228,6 +257,79 @@ def ricomponi(fermate: Sequence[Fermata], sede: SedeDati, intervallo: Intervallo
     except viaggi.DatiNonDisponibili:
         return [Percorso(ordina(fermate), (), *intervallo, False)]
     return [_entro(p, intervallo) for p in percorsi]
+
+
+def _reale(f: Fermata, inizio: datetime, fine: datetime) -> Fermata:
+    return dataclasses.replace(f, inizio=inizio, durata_s=int((fine - inizio).total_seconds()), previsto=None)
+
+
+def _per_le_tolte(
+    g: GiroAttivo, restano: Collection[uuid.UUID], sede: SedeDati, adesso: datetime
+) -> list[tuple[Fermata, datetime]]:
+    """Per ogni visita tolta che tiene comunque fuori la squadra: fin quando non e di nuovo in sede. Sono la prossima visita, se
+    ci stanno gia andando (arrivano li e tornano), e quelle segnalate in ritardo, prima del quale non si muovono."""
+    esito: list[tuple[Fermata, datetime]] = []
+    iniziate = [f for f in g.fermate if f.inizio_reale <= adesso]
+    prossima = next((f for f in g.fermate if f.inizio_reale > adesso), None)
+    if prossima is not None and prossima.visita not in restano:
+        if iniziate:
+            u = _reale(iniziate[-1], iniziate[-1].inizio_reale, iniziate[-1].fine_reale)
+            per_strada = u.fine <= adesso and not passa_dalla_sede(u, prossima, sede)
+        else:
+            per_strada = g.partenza <= adesso
+        if per_strada:
+            arrivo = _reale(prossima, prossima.inizio_reale, prossima.inizio_reale)
+            esito.append((prossima, calcola([arrivo], sede).rientro))
+    for f in g.fermate:
+        if f.visita in restano or f.previsto is None or not f.previsto.segnalata:
+            continue
+        if f.previsto.inizio > f.inizio:
+            esito.append((f, calcola([_reale(f, f.previsto.inizio, f.previsto.fine)], sede).partenza))
+    return esito
+
+
+def catena(g: GiroAttivo, restano: Collection[uuid.UUID], sede: SedeDati, adesso: datetime) -> list[Fermata]:
+    """Le visite `restano` di un giro agli orari VERI, se le altre si tolgono: quelle cominciate o segnalate come segnalato, le
+    altre al loro orario oppure appena la squadra arriva."""
+    limiti = _per_le_tolte(g, restano, sede, adesso)
+    esito: list[Fermata] = []
+    for f in g.fermate:
+        if f.visita not in restano:
+            continue
+        da, fine = f.inizio, f.fine
+        if f.previsto is not None and (f.previsto.segnalata or f.previsto.inizio <= adesso):
+            da, fine = f.previsto.inizio, f.previsto.fine
+        durata = fine - da
+        if da > adesso:
+            andata = f.inizio - calcola([_reale(f, f.inizio, f.fine)], sede).partenza if limiti else None
+            for tolta, libera in limiti:
+                if andata is not None and tolta.inizio < f.inizio:
+                    da = max(da, libera + andata)
+            if esito:
+                da = max(da, arrivo_a(esito[-1], f, sede))
+        esito.append(_reale(f, da, da + durata))
+    return esito
+
+
+def impegni_reali(
+    g: GiroAttivo, restano: Collection[uuid.UUID], sede: SedeDati, adesso: datetime
+) -> list[Intervallo]:
+    """Quando squadra e mezzo di `g` sono impegnati DAVVERO, se le visite `restano` rimangono a loro e le altre no. Vuoto se il
+    giro va come previsto. Lo usano la ricerca e la conferma di uno scenario."""
+    esito: list[Intervallo] = []
+    try:
+        limiti = _per_le_tolte(g, restano, sede, adesso)
+        vere = catena(g, restano, sede, adesso) if g.in_ritardo or limiti else []
+        if vere:
+            esito += [(p.partenza, p.rientro) for p in (calcola(x, sede) for x in scomponi(vere, sede))]
+        for f, libera in limiti:
+            fatte = [x for x in vere if x.inizio < f.inizio]
+            da = calcola([fatte[-1]], sede).rientro if fatte else g.partenza
+            if libera > da:
+                esito.append((da, libera))
+    except viaggi.DatiNonDisponibili:
+        return [g.impegno_reale]
+    return esito
 
 
 def _entro(p: Percorso, intervallo: Intervallo) -> Percorso:

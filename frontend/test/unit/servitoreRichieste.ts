@@ -54,6 +54,8 @@ export interface OpzioniPian {
   /** La visita e entrata in un giro partito mentre si sentivano i pazienti. */
   partitoAllaConferma?: boolean;
   livelli?: Corpo[];
+  /** Ricerca di scenari che fa posto all\'urgenza. */
+  riorganizza?: string;
   codici?: string[];
   alternative?: { service_date: string; first_start: string; slots_count: number }[];
   /** Occorrenze della serie senza slot (id -> codici di scarto). */
@@ -269,7 +271,7 @@ export function creaServitoreRichieste(opz: OpzioniRichieste = {}) {
       const corsa = `e1000000-0000-4000-8000-${String(corse.size + 1).padStart(12, "0")}`;
       const lista = (pv.urgenti ?? []).map((u, k) => Object.assign(nuovaProposta(corsa, k + 1, "urgente", [cambio(o.id, o.intended_date, k)]), { urgent_impacts: [], route_in_progress: false }, u));
       corse.set(corsa, { kind: "urgente", request_id: ric.id, proposte: lista, classe: pv.classe ?? "FEASIBLE", codici: pv.codici ?? [], alternative: [], scoperte: [] });
-      return json(200, { ...vista(corsa, lista.slice(0, 3), lista.length > 3 ? 3 : null, [], []), levels: pv.livelli ?? [] });
+      return json(200, { ...vista(corsa, lista.slice(0, 3), lista.length > 3 ? 3 : null, [], []), levels: pv.livelli ?? [], reorganization_search_id: pv.riorganizza ?? null });
     }
     if (resto === "/slot-searches" && r.method === "POST") {
       const c = corpo as { occurrence_id?: string | null; request_id?: string | null; include_alternative_dates?: boolean };

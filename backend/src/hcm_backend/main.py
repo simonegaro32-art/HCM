@@ -42,6 +42,7 @@ from hcm_backend import (
     __version__,
     account,
     annullamenti,
+    assenze,
     audit,
     autenticazione,
     blocco_legale,
@@ -53,6 +54,7 @@ from hcm_backend import (
     conflitti_operativi,
     conservazione,
     contesto,
+    controlli,
     cruscotto,
     db,
     dispositivi_altrui,
@@ -77,7 +79,9 @@ from hcm_backend import (
     recupero,
     richieste,
     riesame_job,
+    ritardi_giro,
     rivalutazione,
+    scenari_servizio,
     sedi,
     serie,
     sessioni,
@@ -171,6 +175,9 @@ AZIONI_AUDIT = {
     "operatori_account_collega": operatori.A_ACCOUNT_COLLEGA,
     "operatori_sforamento_elenco": sforamenti.A_ELENCO,
     "operatori_sforamento_registra": sforamenti.A_REGISTRA,
+    "operatori_assenza_elenco": assenze.A_ELENCO,
+    "operatori_assenza_crea": assenze.A_CREA,
+    "operatori_assenza_termina": assenze.A_TERMINA,
     "trasferimenti_assegnazioni_elenco": trasferimenti.A_ASSEGNAZIONI_ELENCO,
     "trasferimenti_assegnazione_crea": trasferimenti.A_ASSEGNAZIONE_CREA,
     "trasferimenti_assegnazione_termina": trasferimenti.A_ASSEGNAZIONE_TERMINA,
@@ -197,6 +204,13 @@ AZIONI_AUDIT = {
     "pianificazione_proposte_elenco": pianificazione.A_PROPOSTE,
     "pianificazione_proposta_dettaglio": pianificazione.A_PROPOSTA,
     "pianificazione_proposta_conferma": conferma.A_CONFERMA,
+    "scenari_ricerca_crea": scenari_servizio.A_CERCA,
+    "scenari_ricerche_elenco": scenari_servizio.A_ELENCO,
+    "scenari_ricerca_leggi": scenari_servizio.A_LEGGI,
+    "scenari_conferma": scenari_servizio.A_CONFERMA,
+    "controlli_crea": controlli.A_CONTROLLA,
+    "controlli_elenco": controlli.A_ELENCO,
+    "visite_ritardo_registra": ritardi_giro.A_REGISTRA,
     "visite_elenco": visite.A_ELENCO,
     "visite_dettaglio": visite.A_DETTAGLIO,
     "visite_storia": storico.A_CONSULTAZIONE,
@@ -407,6 +421,10 @@ def create_app(
     )
     servizio_sforamenti = (
         sforamenti.ServizioSforamenti(servizio_turni) if servizio_turni is not None else None
+    )
+    servizio_assenze = assenze.ServizioAssenze(servizio_turni) if servizio_turni is not None else None
+    servizio_scenari = (
+        scenari_servizio.ServizioScenari(servizio_conferma) if servizio_conferma is not None else None
     )
     servizio_checklist = (
         checklist.ServizioChecklist(engine, registro, orologio) if engine is not None else None
@@ -2143,6 +2161,69 @@ def create_app(
             )  # TOCTOU: nella transazione della scrittura
             return await servizio.registra(conn, attore, sede.site_id, operator_id, dati)
 
+    # --- Assenze degli operatori (W-STA-004, DEC-136). Rotte `S`: come gli sforamenti. ---
+
+    def assenze_o_503() -> assenze.ServizioAssenze:
+        if servizio_assenze is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_assenze
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/unavailability",
+        response_model=assenze.ElencoAssenze,
+        tags=["operatori"],
+        operation_id="operatori_assenza_elenco",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 503)},
+    )
+    async def operatori_assenza_elenco(
+        operator_id: uuid.UUID,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> assenze.ElencoAssenze:
+        """Assenze in corso, programmate e recenti dell'operatore, dalla piu recente."""
+        servizio = assenze_o_503()
+        async with servizio.scrittura(sede.sessione, assenze.A_ELENCO) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())
+            return await servizio.elenco(conn, attore, sede.site_id, operator_id)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/unavailability",
+        response_model=assenze.AssenzaRegistrata,
+        status_code=status.HTTP_201_CREATED,
+        tags=["operatori"],
+        operation_id="operatori_assenza_crea",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def operatori_assenza_crea(
+        operator_id: uuid.UUID,
+        dati: assenze.NuovaAssenza,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> assenze.AssenzaRegistrata:
+        """Registra un'assenza: vale in ogni sede. Nessuna visita cambia da sola: quelle toccate diventano non
+        fattibili e `affected_visit_ids` le elenca (solo di questa sede), per cercare gli scenari."""
+        servizio = assenze_o_503()
+        async with servizio.scrittura(sede.sessione, assenze.A_CREA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())
+            return await servizio.crea(conn, attore, sede.site_id, operator_id, dati)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/operators/{operator_id}/unavailability/{unavailability_id}/end",
+        response_model=assenze.AssenzaRegistrata,
+        tags=["operatori"],
+        operation_id="operatori_assenza_termina",
+        responses={k: v for k, v in ERRORI_OPERATORI.items() if k in (401, 403, 404, 409, 422, 503)},
+    )
+    async def operatori_assenza_termina(
+        operator_id: uuid.UUID,
+        unavailability_id: uuid.UUID,
+        dati: assenze.FineAssenza,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> assenze.AssenzaRegistrata:
+        """Chiude un'assenza in corso o annulla quella non ancora cominciata."""
+        servizio = assenze_o_503()
+        async with servizio.scrittura(sede.sessione, assenze.A_TERMINA) as conn:
+            attore = await sedi.verifica_in(conn, sede, orologio())
+            return await servizio.termina(conn, attore, sede.site_id, operator_id, unavailability_id, dati)
+
     # --- Checklist delle attrezzature (W-REQ-005, DEC-85). Rotte `S`: guardia di sede, PER-031 sulla sede,
     # rilettura con `verifica_in` nella propria transazione. Rotte `M`: solo Operatore collegato a un
     # operatore, PER-035, sede dell'ambito effettivo (HCM-08 API-002). ---
@@ -2614,9 +2695,21 @@ def create_app(
         """Ricerca SINCRONA per un'occorrenza di una richiesta urgente: prima le squadre sul territorio,
         anche con un ritardo ammesso delle visite successive, poi la sede. Tre proposte per volta; le altre
         con `GET slot-searches/{id}`. Nessuna visita si sposta senza conferma. Se la richiesta non e urgente:
-        409 `richiesta_non_urgente`."""
-        return await pianificazione_o_503().cerca(
+        409 `richiesta_non_urgente`. Senza proposte si prova a liberare un giro ordinario non ancora partito:
+        `reorganization_search_id` porta agli scenari, che spostano visite solo con una conferma."""
+        esito = await pianificazione_o_503().cerca(
             sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        if esito.proposals:
+            return esito
+        livello, trovati = await scenari_o_503().riorganizza(
+            sede, dati.occurrence_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        return esito.model_copy(
+            update={
+                "levels": [*(x for x in esito.levels if x.level != livello.level), livello],
+                "reorganization_search_id": trovati.id if trovati is not None else None,
+            }
         )
 
     @app.get(
@@ -2695,6 +2788,140 @@ def create_app(
         if replica:
             response.headers["Idempotent-Replayed"] = "true"
         return esito
+
+    # --- Scenari di riorganizzazione, ritardi e controlli (W-STA-004, W-STA-010, W-VEH-005, W-OPT-014,
+    # W-HUB-034; PER-023, PER-024; DEC-136..140). Calcolare non cambia nessuna visita: solo la conferma. ---
+
+    def scenari_o_503() -> scenari_servizio.ServizioScenari:
+        if servizio_scenari is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_scenari
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/scenario-searches",
+        response_model=scenari_servizio.SceRicerca,
+        tags=["pianificazione"],
+        operation_id="scenari_ricerca_crea",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def scenari_ricerca_crea(
+        dati: scenari_servizio.SceRicercaIn,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> scenari_servizio.SceRicerca:
+        """Fino a tre scenari diversi per i giri delle visite date, con visite ripristinate e irrisolte.
+        Con `replaced_operator_id` e `substitute_operator_id` si prova solo quella sostituzione. Nessuna
+        visita cambia. Se tutte vanno gia bene: 409 `nessuna_visita_da_sistemare`."""
+        return await scenari_o_503().cerca(sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio()))
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/scenario-searches",
+        response_model=scenari_servizio.SceElenco,
+        tags=["pianificazione"],
+        operation_id="scenari_ricerche_elenco",
+        responses=erroripian(401, 403, 404, 409, 503),
+    )
+    async def scenari_ricerche_elenco(
+        visit_id: uuid.UUID | None = None,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> scenari_servizio.SceElenco:
+        """Le ultime ricerche di scenari della sede, anche quelle dei controlli programmati."""
+        return await scenari_o_503().elenco(
+            sede, visit_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/scenario-searches/{search_id}",
+        response_model=scenari_servizio.SceRicerca,
+        tags=["pianificazione"],
+        operation_id="scenari_ricerca_leggi",
+        responses=erroripian(401, 403, 404, 409, 503),
+    )
+    async def scenari_ricerca_leggi(
+        search_id: uuid.UUID,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> scenari_servizio.SceRicerca:
+        """Una ricerca gia fatta: gli scenari non piu validi risultano `superata`."""
+        return await scenari_o_503().leggi(
+            sede, search_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/scenarios/{scenario_id}/confirm",
+        response_model=scenari_servizio.SceEsito,
+        tags=["pianificazione"],
+        operation_id="scenari_conferma",
+        responses=ERRORI_PIANIFICAZIONE,
+    )
+    async def scenari_conferma(
+        scenario_id: uuid.UUID,
+        dati: scenari_servizio.SceConferma,
+        response: Response,
+        idempotency_key: str | None = Header(default=None),
+        if_match: str | None = Header(default=None),
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> scenari_servizio.SceEsito:
+        """Applica TUTTO lo scenario o niente, dopo la rivalidazione sotto lock. `If-Match` = `digest`
+        dello scenario. Verifica col paziente per ogni cambio con `patient_verification_required`."""
+        chiave = richieste.chiave_idempotenza(idempotency_key)
+        digest = conferma.digest_da_if_match(if_match)
+        esito, replica = await scenari_o_503().conferma(
+            sede, scenario_id, digest, chiave, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        if replica:
+            response.headers["Idempotent-Replayed"] = "true"
+        return esito
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/delays",
+        response_model=ritardi_giro.RitEsito,
+        tags=["visite"],
+        operation_id="visite_ritardo_registra",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def visite_ritardo_registra(
+        visit_id: uuid.UUID,
+        dati: ritardi_giro.NuovoRitardo,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> ritardi_giro.RitEsito:
+        """Segnala quando la visita comincia e finisce davvero: ricalcola gli orari previsti del giro
+        e, solo oltre la tolleranza o con un turno a rischio, cerca gli scenari. L'orario concordato non
+        cambia. Una segnalazione che non cambia nessun orario (`changed` falso) non rifa niente."""
+        return await ritardi_giro.ServizioRitardi(scenari_o_503()).registra(
+            sede, visit_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/checks",
+        response_model=controlli.ConEsito,
+        tags=["pianificazione"],
+        operation_id="controlli_crea",
+        responses=erroripian(401, 403, 404, 409, 422, 503),
+    )
+    async def controlli_crea(
+        dati: controlli.ConRichiesta,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> controlli.ConEsito:
+        """Controlla adesso le visite di un giorno: aggiorna le segnalazioni e prepara gli scenari. Se
+        dall'ultimo controllo non e cambiato niente risponde con quello (`repeated`)."""
+        return await controlli.ServizioControlli(scenari_o_503()).controlla(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/checks",
+        response_model=controlli.ConElenco,
+        tags=["pianificazione"],
+        operation_id="controlli_elenco",
+        responses=erroripian(401, 403, 404, 409, 503),
+    )
+    async def controlli_elenco(
+        service_date: date | None = None,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> controlli.ConElenco:
+        """Gli ultimi controlli della sede, programmati e chiesti a mano."""
+        return await controlli.ServizioControlli(scenari_o_503()).elenco(
+            sede, service_date, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
 
     # --- Modifica assistita di UNA visita e assegnazione manuale (W-HUB-009, W-HUB-003, W-REQ-009, W-HUB-030;
     # PER-023, PER-024; DEC-105). Nessuna rotta accetta piu visite insieme (W-HUB-005). ---

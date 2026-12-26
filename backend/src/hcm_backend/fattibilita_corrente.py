@@ -41,7 +41,7 @@ Stato = Literal["fattibile", "non_fattibile", "da_verificare"]
 STATI: tuple[Stato, ...] = ("fattibile", "non_fattibile", "da_verificare")
 
 # Elenco chiuso e PROVVISORIO (TBD-05): DEC-80, DEC-84, DEC-98 p.9, validatore, DEC-100/102. Copia della migrazione
-# 0049 (un test le confronta).
+# 0058 (un test le confronta). DEC-136 e DEC-138: assenza e ritardo del giro.
 MOTIVI: tuple[str, ...] = (
     "fuori_turno",
     "in_pausa",
@@ -66,9 +66,12 @@ MOTIVI: tuple[str, ...] = (
     "account_sospeso",
     "oltre_turno",
     "non_valutata",
+    "assenza_dopo_conferma",
+    "orario_mancato",
+    "rischio_turno",
 )
 MOTIVI_MORBIDI: frozenset[str] = frozenset(
-    {"dati_non_disponibili", "account_sospeso", "non_valutata", "blocco_incoerente"}
+    {"dati_non_disponibili", "account_sospeso", "non_valutata", "blocco_incoerente", "orario_mancato"}
 )
 _MINIMO = datetime.min.replace(tzinfo=UTC)
 

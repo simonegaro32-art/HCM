@@ -28,6 +28,9 @@ export const CAUSE: Record<Causa, string> = {
   oltre_turno: "Lavoro oltre il turno",
   scadenza_a_rischio: "Scadenza vicina",
   scadenza_superata: "Scadenza superata",
+  assenza_dopo_conferma: "Operatore assente dopo la conferma",
+  orario_mancato: "Orario mancato per un ritardo",
+  rischio_turno: "Ritardo che supera il turno o un altro impegno",
 };
 export const testoCausa = (c: string) => (c === "non_valutata" ? "Non ancora controllata" : (CAUSE[c as Causa] ?? "Motivo non previsto"));
 export const OPZIONI_CAUSA = (Object.keys(CAUSE) as Causa[]).map((valore) => ({ valore, testo: CAUSE[valore] })).sort((a, b) => a.testo.localeCompare(b.testo, "it"));
