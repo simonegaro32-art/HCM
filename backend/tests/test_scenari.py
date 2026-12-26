@@ -10,6 +10,7 @@ from datetime import datetime
 
 from hcm_backend import giri, scenari, slot, validatore
 from hcm_backend.idoneita import Posto
+from hcm_backend.turni import Segmento
 from tests.slot_ambiente import (
     ADESSO,
     GIORNO,
@@ -85,7 +86,7 @@ def test_ogni_scenario_passa_dal_validatore_della_conferma() -> None:
 
 def test_chi_puo_restare_resta_si_spostano_solo_le_visite_scoperte() -> None:
     """Il turno finisce alle 10:45: la visita delle 11 si riassegna, le prime due non si toccano (piano minimo)."""
-    g, r = situazione(operatore(1, segmenti=(slot.Segmento(alle(8), alle(10, 45), "lavoro"),)), operatore(2))
+    g, r = situazione(operatore(1, segmenti=(Segmento(alle(8), alle(10, 45), "lavoro"),)), operatore(2))
     assert scenari.tenute(g, slot.senza_giri(r, {g.id}), ADESSO) == {g.visite[0].id, g.visite[1].id}
     e = cerca(g, r)
     assert e.da_ricollocare == (g.visite[2].id,)
