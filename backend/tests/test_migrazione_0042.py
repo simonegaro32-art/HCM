@@ -53,6 +53,8 @@ INSERT = {
         "previous_status",
         "new_status",
         "client_event_id",
+        "occurred_at",  # 0060, spunta senza rete (DEC-151): senza `received_at` l'istante resta del database
+        "received_at",
     },
 }
 UPDATE = {

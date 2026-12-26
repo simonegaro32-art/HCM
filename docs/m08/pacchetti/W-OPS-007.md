@@ -25,7 +25,10 @@ Una visita cambiata dopo che era già arrivata sul telefono è segnata «Modific
 
 ## Revisioni
 
-REVISIONI
+Revisione DEC-26 (`domain-architect`): nessun bloccante, 2 rilievi alti, 6 medi, 6 bassi. Tutti corretti.
+- Alti: ciò che restava sul telefono a una cancellazione da remoto non partiva mai e impediva di uscire; dopo «Ho capito» una registrazione respinta risultava fatta.
+- Medi: lavoro applicato dopo che l'ufficio aveva chiuso l'accesso; spunta ripetuta in parallelo data per non valida; due colleghi con orari poco diversi generavano casi da controllare; lavoro di un operatore poi disattivato perso; «Provare adesso» che non provava; sede nuova senza titolo.
+- Bassi: visita chiusa con una registrazione giudicata non valida, «La sede lo vede» detto troppo presto, conferma persa se cambia la sessione, note rimaste dopo un accesso negato, orologio fermo col telefono in riposo, nota leggibile con il solo permesso di decidere.
 
 ## Residui
 
@@ -36,4 +39,5 @@ REVISIONI
 - a titolo scaduto, su una visita già aperta si ammettono per due ore tutte le azioni che servono a portarla a termine, non solo la chiusura;
 - nessun avviso quando una visita viene modificata o una registrazione va controllata: ondata 5;
 - dalla sezione dell'hub non si apre ancora la visita con un tocco;
+- un telefono revocato ma non cancellato resta revocato (DEC-46): le sue registrazioni partono solo se l'ufficio chiede anche la cancellazione e l'operatore rientra. Intanto non può uscire dall'account e l'app gli dice di chiamare la sede;
 - valori provvisori: finestra di 7 giorni, 5, 2 e 15 minuti di tolleranza, 50 registrazioni per invio.

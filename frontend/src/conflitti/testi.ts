@@ -81,6 +81,7 @@ export const MOTIVI_TELEFONO: Record<Registrazione["code"], string> = {
   non_assegnata: "la visita non era più di quell'operatore.",
   ora_non_valida: "l'ora registrata non torna.",
   titolo_non_valido: "in quel momento il telefono non poteva lavorare senza rete.",
+  telefono_revocato: "l'accesso di quel telefono era stato chiuso prima dell'invio.",
 };
 export function testoErroreTelefono(p: Problema, azione: string): string {
   if (p.stato === 403) return "Errore: il tuo accesso non consente di controllare le registrazioni di questa sede.";

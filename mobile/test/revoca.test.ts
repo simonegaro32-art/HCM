@@ -326,7 +326,7 @@ describe("revoca alla riconnessione: voci da_verificare", () => {
   });
 });
 
-describe("dopo la revoca un titolo nuovo non rimette in invio le da_verificare", () => {
+describe("dopo la revoca le da_verificare partono solo con un titolo nuovo, segnate per l'ufficio (DEC-44, DEC-150)", () => {
   it("grant già scartato: il titolo resta revocato", async () => {
     const x = await avviatoOk();
     await x.coda().accoda("prova", {});
@@ -339,7 +339,7 @@ describe("dopo la revoca un titolo nuovo non rimette in invio le da_verificare",
     expect(x.s.log).not.toContain("invia");
   });
 
-  it("grant nuovo dopo un nuovo accesso: titolo valido, ma le da_verificare restano tali e non partono", async () => {
+  it("grant nuovo dopo un nuovo accesso: titolo valido, partono segnate, mai come registrazioni ordinarie", async () => {
     const x = await avviatoOk();
     const c = x.coda();
     await c.accoda("visit.arrival_confirmed", { target_id: "vis-1" }, { id: "vis-1", aperta: false });
@@ -362,16 +362,16 @@ describe("dopo la revoca un titolo nuovo non rimette in invio le da_verificare",
 
     const c2 = x.coda();
     x.s.log.length = 0;
-    expect((await c2.sincronizza(x.trasporto)).inviate).toBe(0);
-    expect(x.s.log).not.toContain("invia");
-    expect(statiVoci(await x.archivio.elenca())).toEqual(["da_verificare", "da_verificare"]);
     // La visita il cui arrivo è da verificare non si continua dal telefono, nemmeno col titolo nuovo; le altre sì.
     await expect(c2.accoda("visit.completed", { target_id: "vis-1" }, { id: "vis-1", aperta: true })).rejects.toMatchObject({ motivo: "revocato" });
     expect((await x.archivio.elenca()).length).toBe(2);
     // Un evento nuovo, col titolo nuovo, è una voce nuova e ordinaria.
     await c2.accoda("prova", { nuovo: true });
-    expect((await c2.sincronizza(x.trasporto)).confermate).toBe(1);
-    expect((await c2.daVerificare()).length).toBe(2);
+    const segnate: boolean[] = [];
+    const r = await c2.sincronizza({ invia: async (voci) => (segnate.push(...voci.map((v) => v.daVerificare)), voci.map((v) => (v.daVerificare ? { id: v.id, esito: "conflitto", motivo: "telefono_revocato" } : { id: v.id, esito: "applicato" }))) });
+    expect(segnate).toEqual([true, true, false]);
+    expect(r).toMatchObject({ confermate: 1, conflitti: 2 });
+    expect(statiVoci(await x.archivio.elenca())).toEqual(["conflitto", "conflitto"]);
   });
 });
 
@@ -620,15 +620,14 @@ describe("R5: marcatura in sospeso persistente", () => {
     expect((await y.coda().sincronizza(y.trasporto)).bloccato).toBe(true);
     expect(y.s.log).not.toContain("invia");
 
-    // La marcatura riesce al tentativo successivo: voci da_verificare, flag cancellato, mai inviate.
+    // La marcatura riesce al tentativo successivo: voci da_verificare, flag cancellato; partono solo segnate.
     y.s.suRevocaFallisce = false;
     y.s.grant = "g-dopo-2";
     await y.g.handshake();
     expect(statiVoci(await y.archivio.elenca())).toEqual(["da_verificare"]);
     expect(y.p.flag.m.size).toBe(0);
     expect(y.g.handshakeRiuscito).toBe(true);
-    expect((await y.coda().sincronizza(y.trasporto)).inviate).toBe(0);
-    expect(y.s.log).not.toContain("invia");
+    expect((await y.coda().sincronizza({ invia: async (voci) => (expect(voci.every((v) => v.daVerificare)).toBe(true), []) })).inviate).toBe(1);
   });
 
   it("flag non scrivibile: il titolo revocato non si salva, l'invio resta chiuso e si ritenta", async () => {
@@ -670,7 +669,7 @@ describe("marcatura in sospeso", () => {
     await x.g.handshake();
     expect(statiVoci(await x.archivio.elenca())).toEqual(["da_verificare"]);
     expect(x.g.handshakeRiuscito).toBe(true);
-    expect((await c.sincronizza(x.trasporto)).inviate).toBe(0);
+    expect((await c.sincronizza({ invia: async (voci) => (expect(voci.every((v) => v.daVerificare)).toBe(true), []) })).inviate).toBe(1);
   });
 
   it("la rete assente non è una revoca: nessuna voce cambia stato", async () => {

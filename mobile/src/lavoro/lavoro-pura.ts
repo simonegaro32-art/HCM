@@ -15,7 +15,7 @@ import {
 } from "../agenda/agenda-pura";
 import { FUSO_PREDEFINITO, oggiIn, piuGiorni } from "../agenda/date-pura";
 import { puoOperare, type VistaPorta } from "../auth/porta-offline-pura";
-import type { Istanti } from "../auth/titolo-offline-pura";
+import { passato, type Istanti } from "../auth/titolo-offline-pura";
 import { leggiChecklist, leggiRisposta, type ChecklistDelGiorno, type Spunta, type VoceMia } from "../checklist/checklist-pura";
 import type { Fetch } from "../rete-pura";
 import { AzioneNegata, bersaglio, type Ambito, type Coda, type Trasporto, type Voce } from "../sync/coda";
@@ -160,7 +160,7 @@ export function altraAperta(s: Istantanea, id: string, adesso: number): boolean 
 
 export type EsitoVoce = { tipo: "inviata" } | { tipo: "in_attesa" } | { tipo: "respinta"; codice: string };
 export function esitoVoce(s: Istantanea, id: string): EsitoVoce {
-  const k = s.daControllare.find((v) => v.id === id);
+  const k = s.daControllare.find((v) => v.id === id) ?? s.respinte.find((r) => r.voce.id === id)?.voce; // anche dopo «Ho capito»
   if (k !== undefined) return { tipo: "respinta", codice: codiceDi(k) };
   return s.inAttesa.some((v) => v.id === id) || s.daVerificare.some((v) => v.id === id) ? { tipo: "in_attesa" } : { tipo: "inviata" };
 }
@@ -201,8 +201,10 @@ export class Lavoro {
   private aggiornamento: Promise<void> | null = null;
   private invio: Promise<void> | null = null;
   private ancora = false;
+  private subito = false;
   private serie: Promise<unknown> = Promise.resolve();
-  private lettaAlle: number | null = null; // tempo monotono dell'ultima lettura riuscita
+  private lettaAlle: Istanti | null = null; // l'ultima lettura riuscita
+  private sediChieste = ""; // sedi per cui si è già chiesto un titolo nuovo
   private caricamento: Promise<void> | null = null;
 
   constructor(private readonly o: OpzioniLavoro) {}
@@ -237,7 +239,7 @@ export class Lavoro {
    */
   visibilita(): "tutto" | "solo_aperta" | "nulla" {
     const vista = this.o.vista();
-    if (vista.stato !== "revocato" && this.lettaAlle !== null && this.o.istanti().monotono - this.lettaAlle <= FRESCHI_MS) return "tutto";
+    if (vista.stato !== "revocato" && this.lettaAlle !== null && passato(this.lettaAlle, this.o.istanti()) <= FRESCHI_MS) return "tutto";
     const d = puoOperare(vista, "aperta", this.o.istanti());
     return d.esito === "consenti" ? "tutto" : d.esito === "solo_chiusura" ? "solo_aperta" : "nulla";
   }
@@ -320,6 +322,7 @@ export class Lavoro {
   async confermata(voce: Voce): Promise<void> {
     const quando = this.o.istanti().sistema;
     await this.salva("inviata", voce.id, voce, quando);
+    if (!this.o.attiva()) throw new Error("sessione cambiata"); // la voce resta in coda: ripartirà e il server la riconosce
     this.imposta({ inviate: [...this.s.inviate.filter((i) => i.voce.id !== voce.id), { voce, quando }] });
   }
 
@@ -385,9 +388,13 @@ export class Lavoro {
 
   // --- Inviare -----------------------------------------------------------------------------------------------------------
 
-  /** Invia ciò che è in attesa. Una chiamata mentre un invio è in corso fa ripartire il giro: nessuna voce resta indietro. */
-  invia(): Promise<void> {
+  /**
+   * Invia ciò che è in attesa. Una chiamata mentre un invio è in corso fa ripartire il giro: nessuna voce resta indietro.
+   * `subito`: lo chiede l'operatore, quindi non si aspetta il prossimo tentativo.
+   */
+  invia(subito = false): Promise<void> {
     this.ancora = true;
+    this.subito ||= subito;
     this.invio ??= this.eseguiInvio().finally(() => {
       this.invio = null;
     });
@@ -412,11 +419,12 @@ export class Lavoro {
     try {
       while (this.ancora && this.o.attiva()) {
         this.ancora = false;
-        if ((await this.o.coda.pendenti()).length === 0) break;
-        let subito = false;
+        let subito = this.subito;
+        this.subito = false;
+        if ((await this.o.coda.pendenti()).length + (await this.o.coda.daVerificare()).length === 0) break;
         if (!this.o.handshakeRiuscito()) {
           await this.o.ricontrolla(); // V4: nessun invio senza un handshake riuscito in questa connessione
-          subito = this.o.handshakeRiuscito(); // il server ha appena risposto: non serve aspettare ancora
+          subito ||= this.o.handshakeRiuscito(); // il server ha appena risposto: non serve aspettare ancora
         }
         const esito = await this.o.coda.sincronizza(trasporto, { subito });
         if (esito.confermate + esito.conflitti > 0) {
@@ -444,11 +452,11 @@ export class Lavoro {
   // --- Leggere -----------------------------------------------------------------------------------------------------------
 
   /** Il giro automatico: prima si invia, poi si rilegge. */
-  async giro(): Promise<void> {
+  async giro(subito = false): Promise<void> {
     await this.avvia();
     if (!this.o.attiva()) return;
     if (this.o.vista().stato !== "valido") await this.o.ricontrolla(); // titolo scaduto o sostituito: con la rete se ne prende uno nuovo
-    if (this.s.inAttesa.length > 0) await this.invia();
+    if (this.s.inAttesa.length + this.s.daVerificare.length > 0) await this.invia(subito);
     await this.aggiorna();
   }
 
@@ -471,7 +479,7 @@ export class Lavoro {
   }
 
   private letto(): void {
-    this.lettaAlle = this.o.istanti().monotono;
+    this.lettaAlle = this.o.istanti();
   }
 
   private async eseguiAggiornamento(): Promise<void> {
@@ -501,15 +509,29 @@ export class Lavoro {
       if (esiti.includes("rete") || !this.o.attiva()) return;
     }
     await this.leggiChecklist();
+    await this.titoloPerSedi(e.dati.items);
     for (const [id, revision] of this.s.aperte) await this.diciAperta(id, revision);
     await this.pota();
   }
 
-  /** Il permesso di vedere l'agenda non c'è più: i dati letti si tolgono; la coda resta. */
+  /** Una sede arrivata dopo l'ultimo controllo (un trasferimento): serve un titolo anche per lei, finché c'è rete. Si chiede una volta. */
+  private async titoloPerSedi(items: readonly VoceAgenda[]): Promise<void> {
+    const titolo = this.o.vista().titolo;
+    if (titolo === null) return;
+    const nuove = [...new Set(items.map((v) => v.site_id))].filter((s) => !titolo.grants.some((g) => g.siteId === s)).sort().join();
+    if (nuove === "" || nuove === this.sediChieste) return;
+    await this.o.ricontrolla();
+    if (this.o.handshakeRiuscito()) this.sediChieste = nuove;
+  }
+
+  /** Il permesso di vedere l'agenda non c'è più: i dati letti si tolgono, note comprese; la coda resta. */
   private async dimentica(): Promise<void> {
-    const visite = [...this.s.visite.keys()];
+    const { visite: lette, inviate, respinte } = this.s;
+    const visite = [...lette.keys()];
     this.lettaAlle = null;
-    this.imposta({ agenda: null, visite: new Map(), checklist: null, problema: "negato" });
+    this.imposta({ agenda: null, visite: new Map(), checklist: null, inviate: [], respinte: [], problema: "negato" });
+    for (const i of inviate) await this.provaRimuovi("inviata", i.voce.id);
+    for (const r of respinte) await this.provaRimuovi("respinta", r.voce.id);
     await this.provaRimuovi("agenda", "corrente");
     await this.provaRimuovi("checklist", "oggi");
     for (const id of visite) await this.provaRimuovi("visita", id);

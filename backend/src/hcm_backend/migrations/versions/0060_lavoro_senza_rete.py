@@ -40,7 +40,7 @@ MOTIVI_NON_ESEGUITA = (
 MOTIVI_INTERROTTA = ("paziente", "attrezzatura", "operatore", "ambiente", "altro")
 CODICI = (
     "visita_cambiata", "azione_non_ammessa", "giro_non_partito", "registrazione_scaduta", "altra_visita_aperta", "non_assegnata",
-    "ora_non_valida", "titolo_non_valido",
+    "ora_non_valida", "titolo_non_valido", "telefono_revocato",
 )  # fmt: skip
 NOTA_MASSIMA = 300
 NUOVE = ("sync_conflict", "visit_known_content")

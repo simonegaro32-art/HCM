@@ -9717,6 +9717,12 @@ export interface components {
              */
             target_id: string;
             /**
+             * To Review
+             * @description Rimasto sul telefono a una revoca o cancellazione: decide l'ufficio
+             * @default false
+             */
+            to_review: boolean;
+            /**
              * Type
              * @description `visit.…` o `checklist.item_checked`
              */
@@ -9756,7 +9762,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "visita_cambiata" | "azione_non_ammessa" | "giro_non_partito" | "registrazione_scaduta" | "altra_visita_aperta" | "non_assegnata" | "ora_non_valida" | "titolo_non_valido";
+            code: "visita_cambiata" | "azione_non_ammessa" | "giro_non_partito" | "registrazione_scaduta" | "altra_visita_aperta" | "non_assegnata" | "ora_non_valida" | "titolo_non_valido" | "telefono_revocato";
             /**
              * Execution State
              * @enum {string}

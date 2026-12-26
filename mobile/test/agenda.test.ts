@@ -132,10 +132,11 @@ describe("registrazione (W-OPS-005, W-OPS-006, W-HUB-023)", () => {
     vi.useRealTimers();
   });
   it("si dice che la sede lo vede solo quando l'ha ricevuto", () => {
-    expect(testoFatto("arrivo", true)).toBe("Fatto: arrivo registrato.");
-    expect(testoFatto("arrivo", false)).toContain("salvata sul telefono");
-    expect(testoFatto("interruzione", true)).toContain("La sede lo vede");
-    expect(testoFatto("interruzione", false)).not.toContain("lo vede");
+    expect(testoFatto("arrivo", "inviata")).toBe("Fatto: arrivo registrato.");
+    expect(testoFatto("arrivo", "in_attesa")).toContain("salvata sul telefono");
+    expect(testoFatto("interruzione", "inviata")).toContain("La sede lo vede");
+    expect(testoFatto("interruzione", "in_attesa")).not.toContain("lo vede");
+    expect(testoFatto("interruzione", "in_corso")).toBe("Fatto: visita interrotta.");
   });
   it("ogni motivo di rifiuto ha il suo testo", () => {
     const codici = ["azione_non_ammessa", "visita_cambiata", "giro_non_partito", "registrazione_scaduta", "altra_visita_aperta", "non_assegnata", "ora_non_valida", "titolo_non_valido", "ignoto"];

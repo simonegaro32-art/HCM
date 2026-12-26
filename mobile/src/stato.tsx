@@ -22,6 +22,9 @@ import { trasportoHttp } from "./sync/trasporto";
 /** Ogni quanto l'app, se è davanti, invia ciò che è in attesa e si aggiorna: una visita confermata compare entro 30 secondi. */
 const GIRO_MS = 30_000;
 
+/** Le registrazioni partono in ordine: una che non passa non deve tenere ferme le altre a lungo dopo che il server è tornato. */
+const ATTESA_MASSIMA_MS = 60_000;
+
 /** Porta del lavoro offline legata al gestore (W-OFF-001). */
 function creaPorta(gestore: GestoreAccesso): Porta {
   return {
@@ -74,7 +77,7 @@ function creaLavoro(gestore: GestoreAccesso, aperto: DatabaseAperto, identita: I
   const fetch = (u: string, i?: RequestInit) => gestore.sessione.fetch(u, i);
   const lavoro: Lavoro = new Lavoro({
     ambito: identita,
-    coda: new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore), ambito: identita, nuovoId: randomUUID, suConferma: (v) => lavoro.confermata(v) }),
+    coda: new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore), ambito: identita, nuovoId: randomUUID, attesaMassimaMs: ATTESA_MASSIMA_MS, suConferma: (v) => lavoro.confermata(v) }),
     copie: new ArchivioCopieSqlite(aperto.db),
     trasporto: trasportoHttp(URL_API, fetch),
     fetch,

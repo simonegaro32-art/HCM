@@ -202,7 +202,8 @@ _ALTRA_APERTA = text(
     "WHERE y.tenant_id = :t AND y.active AND y.closed_at IS NULL AND y.visit_id <> :v AND a.operator_id = ANY(:ops) "
     "AND b.planned_return > :soglia AND y.arrived_at <= :ora "
     "AND NOT EXISTS (SELECT 1 FROM sync_conflict k WHERE k.tenant_id = y.tenant_id AND k.visit_id = y.visit_id "
-    "AND k.actor_account_id = :by AND k.event_type IN ('fine', 'interruzione', 'non_eseguita')))"
+    "AND k.actor_account_id = :by AND k.event_type IN ('fine', 'interruzione', 'non_eseguita') "
+    "AND k.resolution IS DISTINCT FROM 'non_valida'))"
 )
 _REGISTRA = text(
     "INSERT INTO visit_execution_event (id, tenant_id, site_id, visit_id, visit_schedule_revision_id, actor_account_id, operator_id, "

@@ -37,7 +37,7 @@ function leggiEsito(r: unknown): Esito | null {
 
 export function trasportoHttp(baseUrl: string, fetch: Fetch): Trasporto {
   async function manda(voci: readonly VoceInviata[]): Promise<Esito[]> {
-    const commands = voci.map((v) => ({ client_event_id: v.id, schema_version: 1, type: v.tipo, ...(v.dati as DatiComando) }));
+    const commands = voci.map((v) => ({ client_event_id: v.id, schema_version: 1, type: v.tipo, ...(v.dati as DatiComando), ...(v.daVerificare ? { to_review: true } : {}) }));
     const x = await chiama(fetch, `${baseUrl}/api/v1/me/sync/commands`, {
       method: "POST",
       headers: { "content-type": "application/json", "X-HCM-Client": "android" },

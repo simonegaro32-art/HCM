@@ -121,7 +121,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
   const azioni = azioniAmmesse(v, adesso);
   const come = fatta === null ? null : esitoVoce(s, fatta.voce);
   const errore = avviso ?? (come?.tipo === "respinta" ? `La sede non ha accettato la registrazione. ${testoRespinta(come.codice)}` : null);
-  const fatto = fatta === null || come === null || come.tipo === "respinta" ? null : testoFatto(fatta.azione, come.tipo === "inviata" || !fatta.attesa);
+  const fatto = fatta === null || come === null || come.tipo === "respinta" ? null : testoFatto(fatta.azione, come.tipo === "inviata" ? "inviata" : fatta.attesa ? "in_attesa" : "in_corso");
   const esito = (errore ?? fatto) !== null && (
     <Text style={errore !== null ? stili.errore : stili.fatto} accessibilityLiveRegion="polite">
       {errore ?? fatto}

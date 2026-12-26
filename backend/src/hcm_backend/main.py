@@ -3083,7 +3083,9 @@ def create_app(
     ) -> sincronizzazione.SincConflitto:
         """Segna controllata una registrazione, valida o non valida, una volta sola (PER-027). Non cambia la
         visita. Gia controllata: 409 `registrazione_gia_controllata`."""
-        return await sincronizzazione_o_503().controlla(sede, conflict_id, dati)
+        return await sincronizzazione_o_503().controlla(
+            sede, conflict_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
 
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",

@@ -973,10 +973,16 @@ class ServizioChecklist:
         testata = (await conn.execute(_CHECKLIST_PER_ID, {"t": t, "i": checklist})).one_or_none()
         if testata is None or op is None or testata[2] != op[0]:
             raise account.NonTrovato(M_CHECKLIST, None, attore.site_ids, CH_CHECKLIST)
-        gia = (await conn.execute(_EVENTO_PER_CLIENTE, {"t": t, "cid": cliente})).first()
-        if gia is not None:
+
+        async def ripetuta() -> bool:
+            gia = (await conn.execute(_EVENTO_PER_CLIENTE, {"t": t, "cid": cliente})).first()
+            if gia is None:
+                return False
             if (gia[1], gia[2], gia[3], gia[4]) != (voce, stato, attore.account_id, checklist):
                 raise EventoDuplicato(M_DUPLICATO, None, attore.site_ids, CH_CHECKLIST)
+            return True
+
+        if await ripetuta():
             return "ripetuta"
         sede, giorno = testata[1], testata[3]
         if sede not in attore.site_ids or not permessi.consentito(attore, CH_CHECKLIST, sede):
@@ -989,6 +995,8 @@ class ServizioChecklist:
         if not quel_giorno - timedelta(days=GIORNI_SPUNTA_INDIETRO) <= giorno <= quel_giorno:
             raise account.RichiestaNonValida(M_GIORNO, None, {sede}, CH_CHECKLIST, "service_date")
         await conn.execute(_BLOCCA, _blocco_sede(attore, sede))
+        if await ripetuta():  # lo stesso invio in parallelo e passato mentre si aspettava la sede
+            return "ripetuta"
         # i giorni passati restano come sono: si allineano alle fonti solo oggi e ieri
         if giorno >= await self._oggi(conn, attore, sede) - timedelta(days=GIORNI_SPUNTA_INDIETRO):
             confini = await self._confini(conn, attore, sede, giorno)

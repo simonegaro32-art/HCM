@@ -10,7 +10,9 @@ CA-ARC-009-01, CA-APP-010-01; PER-027, PER-028, PER-034, PER-035; HCM-08 API-018
 - Le regole sono quelle di `agenda.py` e `checklist.py`, valutate all'istante in cui la cosa e avvenuta. Quell'istante e l'ora del
   server stimata dal telefono: mai nel futuro, mai prima dell'azione precedente.
 - Il server ricontrolla che allora il telefono avesse un titolo offline valido per quella sede (24 ore; due ore in piu solo per
-  chiudere una visita gia aperta: DEC-28, DEC-41) e che account, azienda e dispositivo non fossero gia revocati (DEC-42).
+  chiudere una visita gia aperta: DEC-28, DEC-41) e che account, azienda, accesso e dispositivo non fossero gia revocati (DEC-42).
+- `to_review`: rimaste sul telefono quando e stato revocato o cancellato, arrivano dopo un nuovo accesso. Mai applicate da sole
+  (DEC-30, DEC-44): vanno all'ufficio; di una spunta della checklist si dice solo che non vale.
 - `GET S/sync-conflicts` (PER-028) e `POST S/sync-conflicts/{id}/review` (PER-027): l'ufficio vede le registrazioni da controllare e
   dice, una volta sola, se erano valide. Gli orari veri si correggono con le rettifiche (ondata 4).
 """
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, get_args
 
@@ -43,8 +46,8 @@ COMANDI_MASSIMI = 50
 LIMITE_PAGINA = 100
 # VALORI PROVVISORI
 TOLLERANZA_FUTURO = timedelta(minutes=5)  # stima dell'ora del server fatta dal telefono
-TOLLERANZA_ORDINE = timedelta(minutes=2)  # due telefoni della stessa squadra
-STESSA_AZIONE = timedelta(minutes=15)  # due colleghi che registrano la stessa cosa
+TOLLERANZA_ORDINE = timedelta(minutes=2)  # due registrazioni della stessa persona
+STESSA_AZIONE = timedelta(minutes=15)  # due colleghi della squadra sulla stessa visita
 CHIUSURA_OLTRE_TITOLO = timedelta(hours=2)  # DEC-41
 
 M_HANDSHAKE = "handshake_richiesto"
@@ -53,6 +56,7 @@ M_TIPO = "tipo_non_supportato"
 M_NON_ASSEGNATA = "non_assegnata"
 M_ORA = "ora_non_valida"
 M_TITOLO = "titolo_non_valido"
+M_REVOCATO = "telefono_revocato"
 M_GIA = "gia_registrata"
 M_SUPERATA = "spunta_superata"
 M_CONFLITTO = "registrazione_non_disponibile"
@@ -61,7 +65,7 @@ M_CONTROLLATA = "registrazione_gia_controllata"
 Esito = Literal["applied", "duplicate", "conflict", "rejected", "retryable", "dependency_pending"]
 Codice = Literal[
     "visita_cambiata", "azione_non_ammessa", "giro_non_partito", "registrazione_scaduta", "altra_visita_aperta", "non_assegnata",
-    "ora_non_valida", "titolo_non_valido",
+    "ora_non_valida", "titolo_non_valido", "telefono_revocato",
 ]  # fmt: skip
 CODICI_CONFLITTO = frozenset(get_args(Codice))
 AZIONI: dict[str, esecuzione.Azione] = {
@@ -111,6 +115,9 @@ class SincComando(BaseModel):
     )
     occurred_at: AwareDatetime = Field(description="Quando e avvenuto: ora del server stimata dal telefono")
     payload: dict[str, str | None] = Field(default_factory=dict, max_length=4)
+    to_review: bool = Field(
+        default=False, description="Rimasto sul telefono a una revoca o cancellazione: decide l'ufficio"
+    )
 
 
 class SincInvio(BaseModel):
@@ -194,7 +201,10 @@ _COPERTO = text(
     "WHERE g.tenant_id = :t AND g.account_id = :a AND g.scope_site_id = :s "
     "AND d.app_instance_id = (SELECT x.app_instance_id FROM device x WHERE x.tenant_id = :t AND x.id = :d) "
     "AND g.issued_at <= :emesso AND g.expires_at >= :scade AND (d.revoked_at IS NULL OR d.revoked_at >= :ora) "
-    "AND (s.tenant_access_revision <> z.access_revision) IS NOT TRUE) "
+    "AND (s.tenant_access_revision <> z.access_revision) IS NOT TRUE "
+    # accesso chiuso dall'ufficio dopo questo titolo: da li in poi il titolo non vale piu, anche se il telefono non lo sapeva
+    "AND NOT EXISTS (SELECT 1 FROM session q WHERE q.tenant_id = g.tenant_id AND q.account_id = g.account_id "
+    "AND q.device_id = g.device_id AND q.revoked_reason = 'admin' AND q.revoked_at >= g.issued_at AND q.revoked_at < :ora)) "
     "AND COALESCE((SELECT e.to_status FROM account_status_event e WHERE e.tenant_id = :t AND e.account_id = :a "
     "AND e.recorded_at <= :ora ORDER BY e.recorded_at DESC, e.id LIMIT 1), 'attivo') = 'attivo'"
 )
@@ -203,9 +213,13 @@ _VISITA = text(
     "AND y.active), 'da_eseguire'), (SELECT GREATEST(y.arrived_at, y.started_at) FROM visit_execution y "
     "WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active), "
     "EXISTS (SELECT 1 FROM visit_schedule_revision r JOIN visit_role_assignment a ON a.tenant_id = r.tenant_id "
-    "AND a.visit_schedule_revision_id = r.id WHERE r.tenant_id = v.tenant_id AND r.visit_id = v.id AND a.operator_id = :op) "
+    "AND a.visit_schedule_revision_id = r.id WHERE r.tenant_id = v.tenant_id AND r.visit_id = v.id AND a.operator_id = :op), "
+    "(SELECT x.actor_account_id FROM visit_execution_event x WHERE x.tenant_id = v.tenant_id AND x.visit_id = v.id "
+    "ORDER BY x.occurred_at DESC, x.created_at DESC LIMIT 1) "
     "FROM visit v WHERE v.tenant_id = :t AND v.id = :v"
 )
+# anche se intanto e stato disattivato: cio che ha fatto prima non si perde
+_SUO_OPERATORE = text("SELECT operator_id FROM account WHERE tenant_id = :t AND id = :a")
 _STESSA_AZIONE = text(
     "SELECT EXISTS (SELECT 1 FROM visit_execution_event x WHERE x.tenant_id = :t AND x.visit_id = :v AND x.event_type = :tipo "
     "AND x.actor_account_id <> :a AND x.reason_code IS NOT DISTINCT FROM CAST(:motivo AS text) AND x.occurred_at BETWEEN :da AND :fino)"
@@ -285,13 +299,18 @@ class ServizioSincronizzazione:
             try:
                 esiti.append(await self._uno(sessione, dispositivo, c, ricevuta))
             except DBAPIError as exc:
-                # riprovabile per il telefono, ma mai in silenzio; niente testo dell'errore: puo contenere la nota
+                # mai in silenzio; niente testo dell'errore: puo contenere la nota
                 log.error(
                     "sync_comando_non_riuscito tipo=%s comando=%s stato=%s",
                     c.type[:60],
                     c.client_event_id,
                     _stato_sql(exc),
                 )
+                if _stato_sql(exc).startswith(
+                    "22"
+                ):  # dato che il database non sa leggere: riprovare non serve
+                    esiti.append(self._esito(c, "rejected", ricevuta, M_NON_VALIDO))
+                    continue
                 ferme.add(fila)
                 esiti.append(self._esito(c, "retryable", ricevuta))
         return SincRisposta(results=esiti)
@@ -318,6 +337,8 @@ class ServizioSincronizzazione:
         if c.schema_version != 1 or (c.type != T_SPUNTA and c.type not in AZIONI):
             return self._esito(c, "rejected", ricevuta, M_TIPO)
         try:
+            if c.type == T_SPUNTA and c.to_review:
+                return self._esito(c, "rejected", ricevuta, M_REVOCATO)
             if c.type == T_SPUNTA:
                 return await self._spunta(
                     sessione, dispositivo, c, _Spunta.model_validate(c.payload), ricevuta
@@ -400,14 +421,17 @@ class ServizioSincronizzazione:
                 if tuple(sospesa)[1:6] != firma:
                     return self._esito(c, "rejected", ricevuta, agenda.M_DUPLICATO)
                 return self._esito(c, "conflict", ricevuta, sospesa[6], sospesa[0])
-            riga = (await conn.execute(_VISITA, {"t": t, "v": v, "op": op})).one_or_none()
-            if riga is None or op is None or not riga[3]:  # mai stata sua, di un'altra azienda o inesistente
+            suo = op or (await conn.execute(_SUO_OPERATORE, {"t": t, "a": attore.account_id})).scalar_one()
+            riga = (await conn.execute(_VISITA, {"t": t, "v": v, "op": suo})).one_or_none()
+            if riga is None or suo is None or not riga[3]:  # mai stata sua, di un'altra azienda o inesistente
                 await self._traccia(conn, attore, v, None, visite.M_NON_TROVATA)
                 return self._esito(c, "rejected", ricevuta, visite.M_NON_TROVATA)
             sede = riga[0]
             try:
                 # un conflitto annulla solo cio che il comando aveva scritto: la riga da controllare resta in questa transazione
                 async with conn.begin_nested():
+                    if c.to_review:
+                        raise _DaControllare(M_REVOCATO)
                     accaduto = await self._accaduto(conn, attore, sede, dispositivo, c, ricevuta)
                     _, ripetuta = await self.agenda.applica(conn, attore, op, v, dati, accaduto)
                 return self._esito(c, "duplicate" if ripetuta else "applied", ricevuta)
@@ -436,7 +460,7 @@ class ServizioSincronizzazione:
             ):
                 return self._esito(c, "duplicate", ricevuta, M_GIA)
             nuovo = {
-                "id": uuid.uuid4(), "t": t, "s": sede, "v": v, "op": op, "a": attore.account_id, "d": dispositivo,
+                "id": uuid.uuid4(), "t": t, "s": sede, "v": v, "op": suo, "a": attore.account_id, "d": dispositivo,
                 "cid": c.client_event_id, "tipo": dati.action, "motivo": dati.reason, "nota": dati.note,
                 "ora": c.occurred_at, "ricevuta": ricevuta, "codice": codice,
             }  # fmt: skip
@@ -462,14 +486,16 @@ class ServizioSincronizzazione:
         if c.occurred_at > ricevuta + TOLLERANZA_FUTURO:
             raise _DaControllare(M_ORA)
         ora = min(c.occurred_at.astimezone(UTC), ricevuta)
-        _, stato, ultima, _ = (
+        _, stato, ultima, _, autore = (
             await conn.execute(_VISITA, {"t": attore.tenant_id, "v": c.target_id, "op": None})
         ).one()
         oltre = CHIUSURA_OLTRE_TITOLO if stato in esecuzione.APERTE else timedelta(0)
         if not await self._coperta(conn, attore, sede, dispositivo, ora, oltre):
             raise _DaControllare(M_TITOLO)
         possibile = (stato, AZIONI[c.type]) in esecuzione.TRANSIZIONI
-        if possibile and ultima is not None and ora < ultima - TOLLERANZA_ORDINE:
+        # un collega ha registrato il passo prima un po' piu tardi: e la stessa squadra, l'ora si allinea alla sua (`applica`)
+        tolleranza = TOLLERANZA_ORDINE if autore == attore.account_id else STESSA_AZIONE
+        if possibile and ultima is not None and ora < ultima - tolleranza:
             raise _DaControllare(M_ORA)
         return agenda.Accaduto(ora, dispositivo, c.agreement_revision)
 
@@ -523,13 +549,19 @@ class ServizioSincronizzazione:
             return SincConflitti(items=[_pubblica(r) for r in righe], open_count=aperti, as_of=ora)
 
     async def controlla(
-        self, sede: sedi.SedeAttiva, conflitto: uuid.UUID, dati: SincControllo
+        self,
+        sede: sedi.SedeAttiva,
+        conflitto: uuid.UUID,
+        dati: SincControllo,
+        verifica: Callable[[AsyncConnection], Awaitable[identita.Attore]],
     ) -> SincConflitto:
         async with self.visite.scrittura(sede.sessione, A_CONTROLLA) as conn:
             ora, s = self.orologio(), sede.site_id
-            attore = await sedi.verifica_in(conn, sede, ora)
-            if not permessi.consentito(attore, CH_RETTIFICA, s):
-                raise account.NonConsentito("permesso_negato", conflitto, {s}, CH_RETTIFICA)
+            attore = await verifica(conn)  # TOCTOU
+            # la risposta contiene la registrazione, nota compresa: serve anche il permesso di vederla
+            for ch in (visite.CH_CALENDARIO, CH_RETTIFICA):
+                if not permessi.consentito(attore, ch, s):
+                    raise account.NonConsentito("permesso_negato", conflitto, {s}, ch)
             p = {"t": attore.tenant_id, "s": s, "i": conflitto}
             stato = (await conn.execute(_BLOCCA_CONFLITTO, p)).scalar_one_or_none()
             if stato is None:

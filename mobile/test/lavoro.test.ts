@@ -22,7 +22,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 function visita(id: string, x: Partial<Visita> = {}): Visita {
   return {
-    id, site_id: "s1", site_name: "Sede sintetica", timezone: "Europe/Rome", service_date: "2026-12-07", agreed_start: iso(T0), expected_start: iso(T0), delay: null, duration_s: 1800,
+    id, site_id: "s-1", site_name: "Sede sintetica", timezone: "Europe/Rome", service_date: "2026-12-07", agreed_start: iso(T0), expected_start: iso(T0), delay: null, duration_s: 1800,
     patient_name: "Paziente Finto", service_name: "Prelievo", priority: "ordinaria", operators: [{ id: "o1", name: "Ada Finta" }], vehicle: null, execution_state: "da_eseguire", execution: null,
     revision: "r1", modified: false, version: 1, confirmation_state: "confermata", execution_events: [], actions_from: iso(T0 - ORA), actions_until: iso(T0 + 14 * ORA), agreement_revision: 1, equipment: [],
     address: { street: "Via Prova", civic: "1", city: "Città Finta", postal_code: null, floor: null, lift: null, parking: null, intercom: null, access_notes: null, contact_name: null, contact_phone: null },
@@ -30,7 +30,7 @@ function visita(id: string, x: Partial<Visita> = {}): Visita {
   };
 }
 
-interface Comando { client_event_id: string; type: string; target_id: string; occurred_at: string; payload: Record<string, string> }
+interface Comando { to_review?: boolean; client_event_id: string; type: string; target_id: string; occurred_at: string; payload: Record<string, string> }
 
 class Server {
   rete = true;
@@ -321,10 +321,77 @@ describe("registrazioni non accettate", () => {
     expect(altraAperta(l.istantanea(), "v-b", T0)).toBe(false);
     await l.hoCapito(id);
     expect(l.istantanea().daControllare).toHaveLength(0);
+    expect(esitoVoce(l.istantanea(), id)).toEqual({ tipo: "respinta", codice: "ora_non_valida" }); // mai «fatto»
     expect(await archivio.elenca()).toHaveLength(0);
     const m = nuovo();
     await m.avvia();
     expect(altraAperta(m.istantanea(), "v-b", T0)).toBe(false);
+  });
+});
+
+describe("dopo una revoca, una cancellazione o un'attesa", () => {
+  it("rimaste sul telefono a una cancellazione: con il nuovo accesso arrivano in sede segnate, e l'operatore lo legge", async () => {
+    const l = nuovo();
+    await l.giro();
+    await l.registra("v-a", { azione: "arrivo" });
+    await l.coda.marcaDaVerificare();
+    p.stato.titolo = null; // cancellato: nessun titolo, non parte niente
+    const m = nuovo();
+    await m.giro();
+    expect(server.invii).toEqual([]);
+    p.stato.titolo = titolo();
+    server.conflitti.set("visit.arrival_confirmed", "telefono_revocato");
+    await m.giro();
+    expect(server.invii.map((i) => i.map((c) => c.to_review))).toEqual([[true]]);
+    expect(m.istantanea().daVerificare).toHaveLength(0);
+    expect(m.istantanea().daControllare.map((v) => v.motivo)).toEqual(["conflitto: telefono_revocato"]);
+    expect(await m.coda.nonInviate()).toBe(0); // si può uscire
+    server.conflitti.clear();
+    await m.registra("v-a", { azione: "arrivo" }); // e la visita si può riprendere
+    await m.invia();
+    expect(server.invii.at(-1)!.map((c) => c.to_review)).toEqual([undefined]);
+  });
+
+  it("«Provare adesso» non aspetta il prossimo tentativo", async () => {
+    const l = nuovo();
+    await l.giro();
+    await l.registra("v-a", { azione: "arrivo" });
+    server.perdiRisposta = 1;
+    await l.invia();
+    p.stato.handshake = true; // il controllo dell'accesso è già riuscito: resta solo l'attesa
+    await l.giro();
+    expect(l.istantanea().inAttesa).toHaveLength(1);
+    await l.giro(true);
+    expect(l.istantanea().inAttesa).toHaveLength(0);
+  });
+
+  it("una sede arrivata dopo l'ultimo controllo fa chiedere un titolo nuovo, una volta sola", async () => {
+    const l = nuovo();
+    await l.giro();
+    expect(server.log).not.toContain("handshake");
+    server.visite.set("v-c", visita("v-c", { site_id: "s-2" }));
+    await l.giro();
+    await l.giro();
+    expect(server.log.filter((x) => x === "handshake")).toHaveLength(1);
+  });
+
+  it("se la sessione cambia mentre arriva la conferma, la registrazione resta in coda", async () => {
+    const l = nuovo();
+    await l.giro();
+    await l.registra("v-a", { azione: "arrivo" });
+    sessione.attiva = false;
+    const [v] = await archivio.elenca();
+    await expect(l.confermata(v!)).rejects.toThrow();
+    expect(await archivio.elenca()).toHaveLength(1);
+  });
+
+  it("dati appena letti: vale l'orologio che è andato più avanti", async () => {
+    const l = nuovo();
+    await l.giro();
+    p.stato.titolo = null;
+    expect(l.visibilita()).toBe("tutto");
+    p.stato.sistema += 3 * 60_000; // telefono in riposo: il tempo monotono è rimasto fermo
+    expect(l.visibilita()).toBe("nulla");
   });
 });
 
@@ -363,6 +430,8 @@ describe("copia locale", () => {
     await l.giro();
     server.rete = false;
     await l.registra("v-a", { azione: "arrivo" });
+    const inviata = (await archivio.elenca())[0]!;
+    await l.confermata({ ...inviata, id: "gia-inviata" }); // può contenere una nota
     server.rete = true;
     p.stato.handshake = true;
     server.statoAgenda = 403;
@@ -492,7 +561,7 @@ describe("checklist senza rete (DEC-151)", () => {
 });
 
 describe("trasporto", () => {
-  const voce = (id: string, tipo = "visit.started") => ({ id, tipo, creata: 1, dati: { target_id: "v", occurred_at: iso(T0), payload: {} } });
+  const voce = (id: string, tipo = "visit.started") => ({ id, tipo, creata: 1, daVerificare: false, dati: { target_id: "v", occurred_at: iso(T0), payload: {} } });
   it("un comando che il server non sa leggere si trova da solo e non ferma gli altri", async () => {
     const f = async (_u: string, i?: RequestInit) => {
       const { commands } = JSON.parse(String(i?.body)) as { commands: Comando[] };

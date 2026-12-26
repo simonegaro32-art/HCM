@@ -47,11 +47,14 @@ export interface VistaTitolo {
   readonly scadeIlLocale: number | null;
 }
 
-/** Ore trascorse dalla ricezione, mai negative; dentro lo stesso avvio conta anche il tempo monotono. */
+/** Tempo passato fra due istanti, mai negativo: il più lungo fra i due orologi (quello monotono può fermarsi col telefono in riposo). */
+export function passato(da: Istanti, a: Istanti): number {
+  return Math.max(0, a.sistema - da.sistema, a.monotono - da.monotono);
+}
+
+/** Tempo trascorso dalla ricezione; dentro lo stesso avvio conta anche il tempo monotono. */
 function trascorso(t: TitoloLocale, ora: Istanti): number {
-  const sistema = ora.sistema - t.ricevutoSistema;
-  const monotono = ora.monotono - t.ricevutoMonotono;
-  return Math.max(0, sistema, monotono >= 0 ? monotono : 0);
+  return passato({ sistema: t.ricevutoSistema, monotono: t.ricevutoMonotono }, ora);
 }
 
 export function oraStimata(t: TitoloLocale, ora: Istanti): number {

@@ -171,6 +171,8 @@ export function testoRespinta(codice: string): string {
       return "L'ora registrata non torna: controlla l'orologio del telefono.";
     case "titolo_non_valido":
       return "Il lavoro senza rete non era più valido.";
+    case "telefono_revocato":
+      return "L'accesso di questo telefono era stato chiuso prima dell'invio.";
     default:
       return "La sede non ha potuto leggerla.";
   }
@@ -206,9 +208,9 @@ export const TITOLO_AZIONE: Record<Azione, string> = {
 const FATTO: Record<Azione, string> = {
   arrivo: "Fatto: arrivo registrato.", inizio: "Fatto: visita iniziata.", fine: "Fatto: visita completata.", interruzione: "Fatto: visita interrotta.", non_eseguita: "Fatto: visita non eseguita.",
 };
-/** `inviata`: la sede l'ha ricevuta. Se no si dice che è al sicuro sul telefono. */
-export const testoFatto = (a: Azione, inviata: boolean) =>
-  `${FATTO[a]}${!inviata ? " È salvata sul telefono e parte da sola appena c'è rete." : a === "interruzione" || a === "non_eseguita" ? " La sede lo vede." : ""}`;
+/** `inviata`: la sede l'ha ricevuta. `in_corso`: si sta inviando. `in_attesa`: è al sicuro sul telefono. */
+export const testoFatto = (a: Azione, invio: "inviata" | "in_corso" | "in_attesa") =>
+  `${FATTO[a]}${invio === "in_attesa" ? " È salvata sul telefono e parte da sola appena c'è rete." : invio === "inviata" && (a === "interruzione" || a === "non_eseguita") ? " La sede lo vede." : ""}`;
 export const EVENTO: Record<Azione, string> = { arrivo: "Arrivo", inizio: "Inizio", fine: "Fine", interruzione: "Interrotta", non_eseguita: "Non eseguita" };
 /** Con la rete arriva in pochi secondi: oltre due minuti la registrazione era rimasta sul telefono. */
 const arrivataDopo = (e: Evento) => e.received_at !== null && Date.parse(e.received_at) - Date.parse(e.occurred_at) > 120_000;

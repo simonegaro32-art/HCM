@@ -593,6 +593,12 @@ export class GestoreAccesso {
     } catch {
       return { ok: false, messaggio: "Non riesco a controllare le operazioni da inviare. Riprova tra poco." };
     }
+    if (pendenti > 0 && this.titolo.stato === "revocato") {
+      return {
+        ok: false,
+        messaggio: "Su questo telefono ci sono registrazioni che la sede non ha ancora ricevuto e il suo accesso è stato chiuso: chiama la sede.",
+      };
+    }
     if (pendenti > 0) {
       return {
         ok: false,

@@ -49,7 +49,7 @@ export function Coda() {
             disabilitato={invio}
             onPress={() => {
               setInvio(true);
-              void lavoro.giro().finally(() => setInvio(false));
+              void lavoro.giro(true).finally(() => setInvio(false));
             }}
           />
         </View>

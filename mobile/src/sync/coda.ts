@@ -35,7 +35,8 @@ export interface Ambito {
 
 /**
  * "da_verificare" (W-OFF-002, DEC-30): voce non inviata di un account il cui accesso offline è stato revocato.
- * Resta sul telefono, non si invia dal trasporto ordinario e non si cancella; decide l'amministrativo.
+ * Resta sul telefono e non si cancella. Parte solo dopo un nuovo accesso, con un titolo valido, e segnata: il server non la applica
+ * mai, la consegna all'ufficio che decide (DEC-44, DEC-150).
  */
 export type StatoVoce = "in_attesa" | "conflitto" | "da_verificare";
 
@@ -76,6 +77,8 @@ export interface VoceInviata {
   readonly tipo: string;
   readonly dati: unknown;
   readonly creata: number;
+  /** Rimasta sul telefono a una revoca o cancellazione: decide l'ufficio. */
+  readonly daVerificare: boolean;
 }
 
 export type Esito =
@@ -221,7 +224,13 @@ export class Coda {
     return (await this.proprie()).filter((v) => v.stato === "in_attesa");
   }
 
-  /** Voci marcate alla revoca (W-OFF-002): non inviabili dal trasporto ordinario. */
+  /** Quelle che adesso possono partire, nell'ordine in cui sono state fatte. */
+  async daInviare(): Promise<Voce[]> {
+    const conTitolo = this.porta.vista().stato === "valido";
+    return (await this.proprie()).filter((v) => v.stato === "in_attesa" || (conTitolo && v.stato === "da_verificare"));
+  }
+
+  /** Voci marcate alla revoca (W-OFF-002): partono solo dopo un nuovo accesso, e decide l'ufficio. */
   async daVerificare(): Promise<Voce[]> {
     return (await this.proprie()).filter((v) => v.stato === "da_verificare");
   }
@@ -280,12 +289,12 @@ export class Coda {
   private async rinvia(voce: Voce, adesso: number): Promise<void> {
     const tentativi = voce.tentativi + 1;
     // Condizionale: una voce marcata nel frattempo "da_verificare" non torna "in_attesa".
-    await this.archivio.aggiornaSe({ ...voce, tentativi, prossimoTentativo: adesso + this.attesa(tentativi) }, "in_attesa");
+    await this.archivio.aggiornaSe({ ...voce, tentativi, prossimoTentativo: adesso + this.attesa(tentativi) }, voce.stato);
   }
 
   private async giro(trasporto: Trasporto, subito: boolean): Promise<Resoconto> {
     const adesso = this.ora();
-    const attesa = await this.pendenti();
+    const attesa = await this.daInviare();
     // Si ferma alla prima non pronta: un inizio non deve partire prima dell'arrivo che lo precede.
     const ferma = subito ? -1 : attesa.findIndex((v) => v.prossimoTentativo > adesso);
     const pronte = attesa.slice(0, ferma < 0 ? this.lotto : Math.min(ferma, this.lotto));
@@ -294,7 +303,7 @@ export class Coda {
     let esiti: readonly Esito[];
     try {
       esiti = await trasporto.invia(
-        pronte.map((v) => ({ id: v.id, tipo: v.tipo, dati: JSON.parse(v.dati) as unknown, creata: v.creata })),
+        pronte.map((v) => ({ id: v.id, tipo: v.tipo, dati: JSON.parse(v.dati) as unknown, creata: v.creata, daVerificare: v.stato === "da_verificare" })),
       );
     } catch {
       for (const voce of pronte) await this.rinvia(voce, adesso);
@@ -322,9 +331,9 @@ export class Coda {
           continue;
         }
         // Condizionale: se nel frattempo è "da_verificare" la voce resta (la riconcilia il server, duplicato per ID).
-        if (await this.archivio.rimuoviSe(voce.id, "in_attesa")) confermate += 1;
+        if (await this.archivio.rimuoviSe(voce.id, voce.stato)) confermate += 1;
       } else {
-        if (await this.archivio.aggiornaSe({ ...voce, stato: "conflitto", motivo: `${esito.esito}: ${esito.motivo}` }, "in_attesa")) {
+        if (await this.archivio.aggiornaSe({ ...voce, stato: "conflitto", motivo: `${esito.esito}: ${esito.motivo}` }, voce.stato)) {
           conflitti += 1;
         }
       }

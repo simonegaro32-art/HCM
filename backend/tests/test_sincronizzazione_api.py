@@ -17,7 +17,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 
 from hcm_backend import agenda as modulo_agenda
-from hcm_backend import esecuzione, sincronizzazione
+from hcm_backend import esecuzione, sincronizzazione, visite
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.cataloghi_ambiente import inserisci_voce
 from tests.parametri_ambiente import A, Amb, O
@@ -226,9 +226,14 @@ def test_orologi_poco_diversi_si_allineano_e_istanti_impossibili_no(amb: Amb, az
         ("conflict", "ora_non_valida"),
     ]
     assert invia(amb, uno, fatto(uno, v.id, "arrivo", "09:10")) == [("applied", None)]
-    # il secondo telefono e indietro di un minuto: l'ordine resta; indietro di cinque: si controlla
-    assert invia(amb, due, fatto(due, v.id, "inizio", "09:05")) == [("conflict", "ora_non_valida")]
-    assert invia(amb, due, fatto(due, v.id, "inizio", "09:09")) == [("applied", None)]
+    # prima del proprio arrivo di cinque minuti, o di quello del collega di oltre un quarto d'ora: si controlla
+    assert invia(amb, uno, fatto(uno, v.id, "inizio", "09:05")) == [("conflict", "ora_non_valida")]
+    assert invia(amb, due, fatto(due, v.id, "inizio", "08:54")) == [("conflict", "ora_non_valida")]
+    # il collega era arrivato un po' prima: la sua giornata senza rete entra senza avvisi, con l'ordine giusto (DEC-150)
+    assert invia(amb, due, fatto(due, v.id, "arrivo", "09:00"), fatto(due, v.id, "inizio", "09:05")) == [
+        ("duplicate", "gia_registrata"),
+        ("applied", None),
+    ]
     # avanti di quattro minuti: vale l'ora di ricezione
     assert invia(amb, due, fatto(due, v.id, "fine", "09:34")) == [("applied", None)]
     x = mia(amb, due, v.id)["execution"]
@@ -308,6 +313,67 @@ def test_account_sospeso_nel_frattempo_e_sessione_senza_telefono(amb: Amb, giro:
     # chi non e un Operatore non invia
     r = amb.client.post("/api/v1/me/sync/commands", headers=g.m.h, json={"commands": [c]})
     assert r.status_code == 403
+
+
+def test_dopo_la_chiusura_dell_accesso_decide_l_ufficio(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    adesso(amb, g.m, istante(alle("09:03")))
+    with come(amb.owner, g.az.id) as conn:
+        n = conn.execute(
+            "UPDATE session SET revoked_at = %s, revoked_reason = 'admin', revoked_by = %s "
+            "WHERE account_id = %s AND device_id IS NOT NULL AND revoked_at IS NULL",
+            (istante(alle("09:03")), g.m.d, p.id),
+        ).rowcount
+        conn.commit()
+    assert n >= 1
+    rientra(amb, g.m, "09:40", p)
+    assert invia(amb, p, fatto(p, g.a.id, "arrivo", "09:02"), fatto(p, g.a.id, "inizio", "09:05")) == [
+        ("applied", None),
+        ("conflict", "titolo_non_valido"),
+    ]
+    # dopo il nuovo accesso si lavora come prima
+    assert invia(amb, p, fatto(p, g.a.id, "inizio", "09:40")) == [("applied", None)]
+
+
+def test_rimaste_sul_telefono_cancellato_arrivano_all_ufficio_e_non_si_applicano(
+    amb: Amb, giro: SimpleNamespace
+) -> None:
+    g, p = giro, giro.p
+    with come(amb.owner, g.az.id) as conn:
+        conn.execute(
+            "UPDATE device SET revoked_at = %s, revoked_reason = 'admin' WHERE account_id = %s",
+            (istante(alle("09:10")), p.id),
+        )
+        conn.commit()
+    p.istanza = uuid.uuid4()  # dopo la cancellazione il telefono e un dispositivo nuovo (DEC-46)
+    rientra(amb, g.m, "10:00", p)
+    voce = spunta({"checklist_id": str(uuid.uuid4()), "item_id": str(uuid.uuid4())}, "disponibile", "08:00")
+    c = fatto(p, g.a.id, "arrivo", "09:02", to_review=True)
+    assert invia(amb, p, c, {**voce, "to_review": True}) == [
+        ("conflict", "telefono_revocato"),
+        ("rejected", "telefono_revocato"),
+    ]
+    assert invia(amb, p, c) == [("conflict", "telefono_revocato")]
+    [k] = ok(conflitti(amb, g))["items"]
+    assert (k["code"], k["execution_state"]) == ("telefono_revocato", "da_eseguire")
+    # gia arrivata prima della revoca: si riconosce e non diventa un caso da controllare
+    x = fatto(p, g.a.id, "arrivo", "09:59")
+    assert invia(amb, p, x) == [("applied", None)]
+    assert invia(amb, p, {**x, "to_review": True}) == [("duplicate", None)]
+
+
+def test_operatore_disattivato_cio_che_ha_fatto_resta_all_ufficio(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "09:40", p)
+    with come(amb.owner, g.az.id) as conn:
+        conn.execute("ALTER TABLE operator DISABLE TRIGGER USER")
+        conn.execute(
+            "UPDATE operator SET status = 'non_attivo', status_reason_code = 'altro' WHERE id = %s", (p.op,)
+        )
+        conn.execute("ALTER TABLE operator ENABLE TRIGGER USER")
+        conn.commit()
+    assert invia(amb, p, fatto(p, g.a.id, "arrivo", "09:02")) == [("conflict", "non_assegnata")]
+    assert ok(conflitti(amb, g))["items"][0]["operator_id"] == p.op
 
 
 # --- comandi non validi ed errori passeggeri -----------------------------------------------------------------------------
@@ -392,8 +458,13 @@ def test_l_ufficio_vede_le_registrazioni_da_controllare_e_le_segna_una_volta(
     ammin, h = amb.utente(g.az, A, [g.m.sede])
     amb.sede(h, g.m.sede)
     amb.nega(g.az, ammin, g.m.d, "operativo.visita.rettificare", g.m.sede)
+    altro, h2 = amb.utente(g.az, A, [g.m.sede])
+    amb.sede(h2, g.m.sede)
+    amb.nega(g.az, altro, g.m.d, visite.CH_CALENDARIO, g.m.sede)
+    assert conflitti(amb, g, h=h2).status_code == 403
     assert ok(conflitti(amb, g, h=h))["open_count"] == 1
     assert controlla(amb, g, k["id"], h=h).status_code == 403
+    assert controlla(amb, g, k["id"], h=h2).status_code == 403  # chi non puo vederla non la legge decidendo
     assert conflitti(amb, g, h=p.h).status_code in (403, 404, 409)
     assert controlla(amb, g, str(uuid.uuid4())).status_code == 404
     assert controlla(amb, g, k["id"], "forse").status_code == 422
@@ -472,10 +543,15 @@ def test_ca_app_005_spunte_senza_rete_ed_extra_nuovi_senza_perdere_niente(
         amb.client.get(amb.s(g.az, g.m.sede, "checklists"), headers=g.m.h, params={"service_date": GIORNO})
     )
     assert e["shortages"] == 1
+    # lo stesso invio ripetuto mentre il primo e ancora in corso: mai «non valido»
+    ultima = spunta(v, "non_disponibile", "08:40")
+    with ThreadPoolExecutor(4) as pool:
+        esiti = [e for [e] in pool.map(lambda _: invia(amb, p, ultima), range(4))]
+    assert sorted(esiti, key=str) == [("applied", None)] + [("duplicate", None)] * 3
     # una spunta piu vecchia di quella presente resta solo nella cronologia
     assert invia(amb, p, spunta(v, "disponibile", "08:10")) == [("duplicate", "spunta_superata")]
     assert voci(amb, p)[kit]["status"] == "non_disponibile"
-    assert conta(amb, g.az, "checklist_event") == [3]
+    assert conta(amb, g.az, "checklist_event") == [4]
     assert invia(amb, p, {**uno, "payload": {"item_id": v["item_id"], "status": "non_disponibile"}}) == [("rejected", "evento_duplicato")]  # fmt: skip
 
 
