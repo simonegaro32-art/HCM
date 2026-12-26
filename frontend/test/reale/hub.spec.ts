@@ -47,7 +47,9 @@ test("UA-02: serie oltre i turni inseriti, si confermano solo le occorrenze cope
   await page.getByRole("button", { name: /^Logopedia del/ }).first().click();
   await expect(page.getByRole("heading", { name: /Richiesta di Sartori Nadia/ })).toBeVisible();
   await page.getByRole("button", { name: "Proponi per la serie" }).click();
-  await expect(page.getByText("per queste occorrenze non è stato trovato nessuno slot:")).toBeVisible({ timeout: 30_000 });
+  // le date senza turni aspettano i turni (DEC-135) e non sono dichiarate impossibili
+  await expect(page.getByText("Turni non ancora caricati")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/^Chi ci va: /)).toBeVisible();
   await page.getByRole("button", { name: "Anteprima e conferma della serie" }).click();
   await verificaPaziente(page);
   await page.getByRole("button", { name: "Copia la prima verifica sulle altre spuntate" }).click();
