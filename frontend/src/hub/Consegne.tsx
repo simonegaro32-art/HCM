@@ -19,13 +19,21 @@ export default function Consegne({ ctx, visita: v, fermo, suAvvisato, suInvio, s
   // a visita conclusa non c'e piu nessuno da fermare
   const daAvvisare = chiusa(v) ? [] : v.handovers.filter((h) => h.state === "aperto");
   const avvisati = v.handovers.filter((h) => h.state === "comunicato" || h.state === "consegnato");
-  if (!daAvvisare.length && !avvisati.length && !v.deliveries.length) return null;
+  // nessuno da avvisare che la fermi: chi c'era prima ha registrato qualcosa, forse l'ha gia cominciata
+  const registrata = !chiusa(v) && v.assignment_execution_state === "in_attesa_comunicazione" && !daAvvisare.some((h) => h.blocking);
+  if (!registrata && !daAvvisare.length && !avvisati.length && !v.deliveries.length) return null;
   return (
     <>
+      {registrata && (
+        <div className="messaggio attenzione">
+          <p>Attenzione: la squadra non può cominciare. Chi aveva la visita prima ha registrato qualcosa dal telefono: forse l'ha già cominciata. Controlla prima la registrazione.</p>
+          <button type="button" onClick={suConflitti}>Vedi le registrazioni dal telefono</button>
+        </div>
+      )}
       {daAvvisare.length > 0 && (
         <section className="avvisi avvisi-aperti" aria-label="Da avvisare">
           <h4>Da avvisare</h4>
-          {v.assignment_execution_state === "in_attesa_comunicazione" && <p><strong>Attenzione: la squadra nuova non può cominciare</strong> finché chi aveva la visita non sa di non doverla più fare.</p>}
+          {!registrata && v.assignment_execution_state === "in_attesa_comunicazione" && <p><strong>Attenzione: la squadra nuova non può cominciare</strong> finché chi aveva la visita non sa di non doverla più fare.</p>}
           <ul>{daAvvisare.map((h) => <DaAvvisare key={h.id} ctx={ctx} passaggio={h} fermo={fermo} suAvvisato={suAvvisato} suInvio={suInvio} suConflitti={suConflitti} />)}</ul>
         </section>
       )}

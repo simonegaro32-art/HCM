@@ -256,7 +256,9 @@ _DA_AVVISARE = text(
     "JOIN operator w ON w.tenant_id = h.tenant_id AND w.id = h.affected_operator_id "
     "WHERE h.tenant_id = :t AND h.site_id = :s AND h.state = 'aperto' "
     "AND (h.informed_at IS NULL OR (h.blocking AND v.lifecycle_state = 'confermata')) "
-    "AND g.agreed_start BETWEEN :da AND :a "
+    "AND (g.agreed_start BETWEEN :da AND :a OR EXISTS (SELECT 1 FROM visit_role_assignment p JOIN route_block b ON b.tenant_id = p.tenant_id "
+    "AND b.id = p.route_block_id WHERE p.tenant_id = h.tenant_id AND p.visit_schedule_revision_id = h.old_visit_revision_id "
+    "AND b.planned_departure BETWEEN :da AND :a)) "
     f"AND {esecuzione.NON_CHIUSA_SQL} ORDER BY 6 DESC, g.agreed_start, h.id LIMIT :lim"
 )
 _PENDENTI_DA = (

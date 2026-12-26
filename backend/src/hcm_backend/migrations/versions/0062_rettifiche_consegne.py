@@ -8,7 +8,7 @@
 - `assignment_handover` (T,S): un operatore che aveva ricevuto una visita non l'ha piu. `blocking`: il suo telefono poteva ancora
   lavorare senza rete col giro di prima; finche non si sa che e stato avvisato nessuno comincia quella visita, e lo garantisce il
   trigger degli eventi. `state`: `aperto`; `consegnato` (il telefono ha confermato; se bloccava, entro 5 minuti: era in rete);
-  `comunicato` (l'ufficio dichiara di averlo avvisato); `superato` (la visita e tornata a lui).
+  `comunicato` (l'ufficio dichiara di averlo avvisato; `verified_feasible`: allora si poteva fare); `superato` (la visita e tornata a lui).
 - `visit_known_content`: che cosa il server ha mandato al telefono e che cosa il telefono ha confermato di avere salvato.
 
 Privilegi: `hcm_runtime` SELECT, INSERT e UPDATE a colonne. Nessuno a manutenzione, conservazione, piattaforma.
@@ -119,6 +119,7 @@ def _tabelle() -> None:
             old_visit_revision_id uuid NOT NULL,
             new_visit_revision_id uuid,
             blocking boolean NOT NULL,
+            blocking_since timestamptz,
             state text NOT NULL DEFAULT 'aperto' CHECK (state IN ('aperto', 'consegnato', 'comunicato', 'superato')),
             created_at timestamptz NOT NULL,
             sent_at timestamptz,
@@ -126,11 +127,14 @@ def _tabelle() -> None:
             channel text CHECK (channel IN ({_in(CANALI)})),
             verified_at timestamptz,
             verified_by uuid,
+            verified_feasible boolean,
             CONSTRAINT assignment_handover_causa CHECK ((new_visit_revision_id IS NOT NULL) = (cause = 'riassegnata')
-                AND (NOT blocking OR cause = 'riassegnata')),
-            CONSTRAINT assignment_handover_verifica CHECK (num_nonnulls(channel, verified_at, verified_by) = CASE state WHEN 'comunicato' THEN 3 ELSE 0 END),
+                AND (NOT blocking OR cause = 'riassegnata')
+                AND blocking = (blocking_since IS NOT NULL) AND (blocking_since IS NULL OR blocking_since >= created_at)),
+            CONSTRAINT assignment_handover_verifica CHECK (num_nonnulls(channel, verified_at, verified_by, verified_feasible)
+                = CASE state WHEN 'comunicato' THEN 4 WHEN 'superato' THEN CASE WHEN verified_at IS NULL THEN 0 ELSE 4 END ELSE 0 END),
             CONSTRAINT assignment_handover_consegna CHECK (state <> 'consegnato' OR (informed_at IS NOT NULL
-                AND (NOT blocking OR informed_at <= created_at + {IN_RETE}))),
+                AND (NOT blocking OR informed_at <= blocking_since + {IN_RETE}))),
             CONSTRAINT assignment_handover_istanti CHECK (informed_at IS NULL OR (sent_at IS NOT NULL AND sent_at <= informed_at)),
             CONSTRAINT assignment_handover_tenant_id_id_key UNIQUE (tenant_id, id),
             CONSTRAINT assignment_handover_visit_fk FOREIGN KEY (tenant_id, site_id, visit_id) REFERENCES visit (tenant_id, site_id, id),
@@ -148,6 +152,9 @@ def _tabelle() -> None:
         "WHERE state = 'aperto'"
     )
     op.execute("CREATE INDEX assignment_handover_visita_idx ON assignment_handover (tenant_id, visit_id)")
+    op.execute(
+        "CREATE INDEX visit_known_content_operatore_idx ON visit_known_content (tenant_id, operator_id)"
+    )
     op.execute(
         "ALTER TABLE visit_known_content ADD COLUMN sent_hash text, ADD COLUMN sent_at timestamptz, "
         "ADD COLUMN received_hash text, ADD COLUMN received_at timestamptz, "
@@ -196,6 +203,8 @@ $$
 PASSAGGIO = """
 CREATE FUNCTION assignment_handover_controllo() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp AS $$
+DECLARE v_mobili text[] := ARRAY['state', 'sent_at', 'informed_at', 'channel', 'verified_at', 'verified_by', 'verified_feasible',
+    'blocking', 'blocking_since'];
 BEGIN
     IF TG_OP = 'INSERT' THEN
         IF NEW.state <> 'aperto' OR num_nonnulls(NEW.sent_at, NEW.informed_at) > 0 THEN
@@ -203,9 +212,11 @@ BEGIN
         END IF;
         RETURN NEW;
     END IF;
-    IF OLD.state <> 'aperto'
-       OR (to_jsonb(NEW) - ARRAY['state', 'sent_at', 'informed_at', 'channel', 'verified_at', 'verified_by'])
-          IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['state', 'sent_at', 'informed_at', 'channel', 'verified_at', 'verified_by']) THEN
+    IF NEW.state = 'superato' AND OLD.state <> 'superato' AND to_jsonb(NEW) - 'state' = to_jsonb(OLD) - 'state' THEN
+        RETURN NEW;  -- la visita e tornata a lui
+    END IF;
+    IF OLD.state <> 'aperto' OR (OLD.blocking AND (NEW.blocking, NEW.blocking_since) IS DISTINCT FROM (OLD.blocking, OLD.blocking_since))
+       OR (to_jsonb(NEW) - v_mobili) IS DISTINCT FROM (to_jsonb(OLD) - v_mobili) THEN
         RAISE EXCEPTION 'assignment_handover: si chiude una volta sola e il resto non cambia' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
@@ -217,7 +228,12 @@ ORDINE_NUOVO = "GREATEST(v_prima.arrived_at, v_prima.started_at, v_prima.reopene
 STATO = "    v_stato := CASE\n"
 # Copia di `passaggi.STATO_SQL`: chi l'aveva prima puo ancora seguirla
 FERMA = f"""    IF v_prima.id IS NULL AND EXISTS (SELECT 1 FROM public.assignment_handover h WHERE h.tenant_id = NEW.tenant_id
-            AND h.visit_id = NEW.visit_id AND h.blocking AND (h.state = 'aperto' OR (h.state = 'comunicato' AND EXISTS (
+            AND h.visit_id = NEW.visit_id AND h.cause = 'riassegnata' AND h.state <> 'superato' AND ((h.blocking AND h.state = 'aperto')
+            OR EXISTS (SELECT 1 FROM public.sync_conflict k JOIN public.visit_role_assignment p ON p.tenant_id = k.tenant_id
+                AND p.operator_id = k.operator_id AND p.visit_schedule_revision_id = h.old_visit_revision_id
+                WHERE k.tenant_id = h.tenant_id AND k.visit_id = h.visit_id AND (k.state = 'aperto'
+                OR (k.resolution = 'valida' AND k.event_type IN ('inizio', 'fine', 'interruzione'))))
+            OR (h.verified_feasible IS FALSE AND EXISTS (
                 SELECT 1 FROM public.visit_feasibility_current f WHERE f.tenant_id = h.tenant_id AND f.visit_id = h.visit_id
                 AND f.evaluation_state = 'non_fattibile')))) THEN
         RAISE EXCEPTION 'visit_execution_event: chi aveva la visita prima non risulta ancora avvisato' USING ERRCODE = '23514';
@@ -309,10 +325,10 @@ def upgrade() -> None:
     )
     op.execute(
         "GRANT INSERT (tenant_id, site_id, visit_id, affected_operator_id, cause, old_visit_revision_id, new_visit_revision_id, "
-        "blocking, created_at) ON assignment_handover TO hcm_runtime"
+        "blocking, blocking_since, created_at) ON assignment_handover TO hcm_runtime"
     )
     op.execute(
-        "GRANT UPDATE (state, sent_at, informed_at, channel, verified_at, verified_by) ON assignment_handover TO hcm_runtime"
+        "GRANT UPDATE (state, sent_at, informed_at, channel, verified_at, verified_by, verified_feasible, blocking, blocking_since) ON assignment_handover TO hcm_runtime"
     )
     op.execute(
         "GRANT UPDATE (sent_hash, sent_at, received_hash, received_at) ON visit_known_content TO hcm_runtime"
@@ -353,6 +369,7 @@ def downgrade() -> None:
         "ALTER TABLE visit_known_content DROP CONSTRAINT visit_known_content_mandata, DROP COLUMN received_at, DROP COLUMN received_hash, "
         "DROP COLUMN sent_at, DROP COLUMN sent_hash"
     )
+    op.execute("DROP INDEX visit_known_content_operatore_idx")
     op.execute("DROP TABLE assignment_handover")
     op.execute("DROP FUNCTION assignment_handover_controllo()")
     op.execute("DROP TABLE visit_reopen_event")

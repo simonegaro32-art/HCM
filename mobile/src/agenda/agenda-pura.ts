@@ -28,7 +28,7 @@ export interface Esecuzione {
   corrected?: boolean;
   reopened_at?: string | null;
 }
-/** `in_attesa_comunicazione`: la sede deve prima avvisare chi aveva la visita. `non_fattibile`: avvisato, ma così non si può fare. */
+/** `in_attesa_comunicazione`: la sede deve prima sentire chi aveva la visita: non sa che è di altri, oppure ha registrato qualcosa. `non_fattibile`: avvisato, ma così non si può fare. */
 export type StatoAssegnazione = "non_applicabile" | "eseguibile" | "in_attesa_comunicazione" | "non_fattibile";
 interface Ritardo { expected_start: string; expected_end: string; state: "assorbito" | "orario_mancato" | "rischio_turno"; /** C'è il tempo di rientrare in sede prima di questa visita. Assente nelle copie salvate da versioni vecchie. */ return_to_site_possible?: boolean }
 interface Persona { id: string; name: string }
@@ -172,7 +172,7 @@ export function azioniAmmesse(v: Pick<Visita, "confirmation_state" | "execution_
 /** Perché la squadra non può ancora cominciare, e che cosa fare (CON-02, DEC-159); null se può. Una visita cominciata si finisce. */
 export function ferma(v: Pick<Base, "execution_state" | "assignment_execution_state">): string | null {
   if (v.execution_state !== "da_eseguire") return null;
-  if (v.assignment_execution_state === "in_attesa_comunicazione") return "Non cominciare ancora: la sede deve prima avvisare chi aveva questa visita. Chiama la sede.";
+  if (v.assignment_execution_state === "in_attesa_comunicazione") return "Non cominciare ancora: la sede deve prima sentire chi aveva questa visita. Chiama la sede.";
   return v.assignment_execution_state === "non_fattibile" ? "Non cominciare: la visita così non si può fare. Chiama la sede." : null;
 }
 /** Che cosa ha cambiato la sede dopo la chiusura: gli orari o la visita riaperta. */

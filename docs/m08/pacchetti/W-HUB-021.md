@@ -9,7 +9,7 @@ L'ufficio può correggere arrivo, inizio e fine di una visita completata. Prima 
 
 Se la squadra ha chiuso una visita troppo presto, l'ufficio la riapre: torna in corso e la squadra la chiude di nuovo dall'app. La visita si conta una volta sola.
 
-Se una visita passa a un'altra squadra mentre chi l'aveva può essere senza rete, la squadra nuova non può cominciare finché l'ufficio non dice di averlo avvisato. L'hub mostra chi chiamare, l'app dice di chiamare la sede.
+Se una visita passa a un'altra squadra mentre chi l'aveva può essere senza rete, la squadra nuova non può cominciare finché l'ufficio non dice di averlo avvisato. Se intanto chi l'aveva ha registrato qualcosa, prima si controlla quella registrazione. L'hub mostra chi chiamare, l'app dice di chiamare la sede.
 
 Nella visita si vede se è arrivata sul telefono di ognuno. Se una modifica non è ancora arrivata, lo dice anche il calendario.
 
@@ -29,7 +29,7 @@ DA_COMPILARE
 
 ## Residui
 
-- se la visita l'ha fatta davvero l'operatore di prima e la sua registrazione è giudicata valida, la visita resta ferma: oggi non c'è un modo per registrarla come eseguita da lui, l'ufficio può solo annullarla;
+- se la visita l'ha fatta davvero l'operatore di prima e la sua registrazione è giudicata valida, la visita resta ferma: oggi non c'è un modo per registrarla come eseguita da lui, l'ufficio può solo annullarla, anche passata l'ora;
 - la conferma del telefono arriva alla lettura successiva dell'agenda, di solito dopo 30 secondi, e solo con l'app aperta;
 - il blocco guarda i permessi di lavoro senza rete della sede della visita: un telefono con una versione vecchia dell'app non conferma mai, quindi serve la telefonata;
 - nessun avviso all'operatore: lo si chiama; gli avvisi sono nell'ondata 5;

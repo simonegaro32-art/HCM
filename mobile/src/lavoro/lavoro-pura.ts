@@ -588,7 +588,9 @@ export class Lavoro {
   private async leggiGiorni(): Promise<readonly VoceAgenda[] | null> {
     const finestra = this.finestra();
     const prima = this.telefono();
-    const e = await leggiAgenda(this.o.fetch, this.o.base, finestra.da, finestra.a, { noto: this.noto });
+    // con registrazioni ancora da mandare non si conferma: la sede le deve ricevere prima di far cominciare altri
+    const vuota = this.s.inAttesa.length + this.s.daVerificare.length === 0;
+    const e = await leggiAgenda(this.o.fetch, this.o.base, finestra.da, finestra.a, { noto: vuota ? this.noto : null });
     if (!this.o.attiva()) return null;
     if (e.tipo === "rete") {
       this.o.suReteAssente();

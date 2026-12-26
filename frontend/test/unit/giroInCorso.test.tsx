@@ -56,11 +56,16 @@ describe("che cosa si puo fare", () => {
     monta();
     expect(await screen.findByRole("button", { name: "Annulla la visita" })).toBeTruthy();
     cleanup();
-    monta({}, { dettaglio: { changeable: false } });
+    monta({}, { dettaglio: { changeable: false, cancellable: false } });
     expect(await screen.findByText(/L'ora d'inizio è passata/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Annulla la visita" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Modifica la visita" })).toBeNull();
     expect(screen.getByRole("button", { name: "Segnala un ritardo" })).toBeTruthy();
+    cleanup();
+    // squadra ancora ferma: passata l'ora si puo solo annullare (DEC-159)
+    monta({}, { dettaglio: { changeable: false, cancellable: true } });
+    expect(await screen.findByRole("button", { name: "Annulla la visita" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Modifica la visita" })).toBeNull();
   });
   test("cominciata: solo la fine prevista, e l'inizio non si manda", async () => {
     const { hub } = monta({ execution_state: "in_corso", execution: { arrived_at: "2026-12-21T08:00:00Z", started_at: "2026-12-21T08:02:00Z", ended_at: null, closed_at: null, reason_code: null, revision: 1, corrected: false, reopened_at: null } }, { esecuzione: [passo("arrivo", "2026-12-21T08:00:00Z"), passo("inizio", "2026-12-21T08:02:00Z")], forza: { [`POST /visits/${VIS}/delays`]: [() => json(200, { visits: [] })] } });

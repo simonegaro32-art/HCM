@@ -10747,7 +10747,8 @@ export interface components {
         };
         /**
          * VisDettaglio
-         * @description `changeable`: si puo ancora annullare o modificare, perche non e cominciata (DEC-154). `recoverable`: non eseguita oggi e
+         * @description `changeable`: si puo ancora modificare, perche non e cominciata (DEC-154). `cancellable`: anche annullare; passata l'ora solo
+         *     se la squadra nuova e ferma (DEC-159). `recoverable`: non eseguita oggi e
          *     senza un recupero vivo. `recovers_visit_id`: la visita non eseguita che questa recupera.
          */
         VisDettaglio: {
@@ -10768,6 +10769,8 @@ export interface components {
             assignment_execution_state: "non_applicabile" | "eseguibile" | "in_attesa_comunicazione" | "non_fattibile";
             /** Assignments */
             assignments: components["schemas"]["VisAssegnazione"][];
+            /** Cancellable */
+            cancellable: boolean;
             cancellation: components["schemas"]["VisAnnullamento"] | null;
             /** Changeable */
             changeable: boolean;
@@ -11145,7 +11148,7 @@ export interface components {
         /**
          * VisPassaggio
          * @description Un operatore che aveva ricevuto la visita e non l'ha piu. `blocking`: finche `state` e `aperto` nessuno la puo cominciare.
-         *     `informed_at`: quando il suo telefono ha confermato; dopo `created_at` di piu di 5 minuti si mostra, ma non sblocca.
+         *     `informed_at`: quando il suo telefono ha confermato; se ferma la visita da piu di 5 minuti si mostra, ma non sblocca.
          */
         VisPassaggio: {
             /** Blocking */

@@ -666,6 +666,19 @@ describe("che cosa è arrivato al telefono (CA-COM-001-01, DEC-160)", () => {
     await l.giro();
     expect(dette()).toEqual([null, null, null, 3]);
   });
+  it("con registrazioni ancora da mandare non conferma: la sede le deve ricevere prima di far cominciare altri", async () => {
+    const l = nuovo();
+    await l.giro();
+    await l.registra("v-a", { azione: "arrivo" });
+    server.statoInvio = 500;
+    await l.giro();
+    server.statoInvio = 200;
+    await l.giro(true);
+    await l.giro(true);
+    const d = dette();
+    expect(d.slice(0, 2)).toEqual([null, null]);
+    expect(d.at(-1)).not.toBeNull();
+  });
 });
 
 describe("visita passata da un'altra squadra (CON-02, CA-COM-002-01, DEC-159)", () => {

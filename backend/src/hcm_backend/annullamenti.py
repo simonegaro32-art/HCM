@@ -402,7 +402,8 @@ class ServizioAnnullamenti:
             occ, _, _, attuale = await leggi(conn, t)  # riletta sotto lock
             if attuale != versione:
                 raise account.VersioneDiversa("versione_diversa", visita, {s}, CH_ANNULLA)
-            if await previsioni.cominciata(conn, t, s, visita, adesso):
+            # la squadra nuova non puo cominciare: anche passata l'ora l'ufficio deve poterla annullare (DEC-159)
+            if await previsioni.cominciata(conn, t, s, visita, adesso) and not await passaggi.ferma(conn, t, visita):  # fmt: skip
                 raise self._non_modificabile(visita, s)
             await applica(conn, attore, s, "singola", motivo, [(occ, visita)], adesso)
             await incrementa_giorni(conn, t, s, giorni)

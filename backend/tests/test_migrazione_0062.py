@@ -62,7 +62,7 @@ def riapri(app: str, k: Caso, fine: uuid.UUID, **x: Any) -> None:
 def passaggio(app: str, k: Caso, **x: Any) -> None:
     scrivi(app, k, "assignment_handover", **{
         "affected_operator_id": k.m.ops[1], "cause": "riassegnata", "old_visit_revision_id": k.v.rev_visita,
-        "new_visit_revision_id": k.v.rev_visita, "blocking": True, "created_at": alle(0), **x,
+        "new_visit_revision_id": k.v.rev_visita, "blocking": True, "blocking_since": alle(0), "created_at": alle(0), **x,
     })  # fmt: skip
 
 
@@ -159,7 +159,7 @@ def test_non_si_riscrive_e_il_runtime_non_tocca_gli_orari(schema: str, app_dsn: 
 
 def test_passaggio_blocca_l_inizio_e_si_chiude_una_volta(schema: str, app_dsn: str) -> None:
     k = Caso(schema, app_dsn)
-    for x in ({"cause": "annullata"}, {"new_visit_revision_id": None}, {"cause": "annullata", "new_visit_revision_id": None}):  # fmt: skip
+    for x in ({"cause": "annullata"}, {"blocking_since": None}, {"blocking": False}, {"blocking_since": alle(-1)}, {"new_visit_revision_id": None}, {"cause": "annullata", "new_visit_revision_id": None}):  # fmt: skip
         with pytest.raises(RIFIUTO):
             passaggio(app_dsn, k, **x)
     passaggio(app_dsn, k)
@@ -175,11 +175,14 @@ def test_passaggio_blocca_l_inizio_e_si_chiude_una_volta(schema: str, app_dsn: s
         ("informed_at = %s", (alle(1),)),
         ("state = 'comunicato'", ()),
         ("state = 'comunicato', channel = 'telefono', verified_at = %s", (alle(1),)),
+        ("state = 'comunicato', channel = 'telefono', verified_at = %s, verified_by = %s", (alle(1), k.m.ua)),
+        ("blocking = false, blocking_since = NULL", ()),
+        ("blocking_since = %s", (alle(2),)),
     ):
         with pytest.raises(RIFIUTO):
             aggiorna(app_dsn, k, sql, *p)
     with come(app_dsn, k.m.az.id) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
-        c.execute("UPDATE assignment_handover SET blocking = false")
+        c.execute("UPDATE assignment_handover SET created_at = now()")
     aggiorna(
         app_dsn, k, "sent_at = %s, informed_at = %s", alle(5), alle(6)
     )  # tardi: si vede, ma resta aperto
@@ -188,26 +191,32 @@ def test_passaggio_blocca_l_inizio_e_si_chiude_una_volta(schema: str, app_dsn: s
     aggiorna(
         app_dsn,
         k,
-        "state = 'comunicato', channel = 'telefono', verified_at = %s, verified_by = %s",
+        "state = 'comunicato', channel = 'telefono', verified_at = %s, verified_by = %s, verified_feasible = true",
         alle(8),
         k.m.ua,
     )
     with pytest.raises(RIFIUTO):
-        aggiorna(app_dsn, k, "state = 'aperto', channel = NULL, verified_at = NULL, verified_by = NULL")
+        aggiorna(
+            app_dsn,
+            k,
+            "state = 'aperto', channel = NULL, verified_at = NULL, verified_by = NULL, verified_feasible = NULL",
+        )
     k.evento("arrivo", 10)
     # cominciata: un passaggio che resta aperto non la ferma a meta
     k.evento("inizio", 11)
 
 
-def test_dopo_la_verifica_conta_la_fattibilita(schema: str, app_dsn: str) -> None:
+@pytest.mark.parametrize("si_poteva", [True, False])
+def test_dopo_la_verifica_conta_la_fattibilita_di_allora(schema: str, app_dsn: str, si_poteva: bool) -> None:
     k = Caso(schema, app_dsn)
     passaggio(app_dsn, k)
     aggiorna(
         app_dsn,
         k,
-        "state = 'comunicato', channel = 'altro', verified_at = %s, verified_by = %s",
+        "state = 'comunicato', channel = 'altro', verified_at = %s, verified_by = %s, verified_feasible = %s",
         alle(1),
         k.m.ua,
+        si_poteva,
     )
     with come(schema, k.m.az.id) as c:
         c.execute("ALTER TABLE visit_feasibility_current DISABLE TRIGGER USER")
@@ -219,8 +228,29 @@ def test_dopo_la_verifica_conta_la_fattibilita(schema: str, app_dsn: str) -> Non
         )
         c.execute("ALTER TABLE visit_feasibility_current ENABLE TRIGGER USER")
         c.commit()
+    if si_poteva:  # il problema e nato dopo: come per ogni altra visita, non la ferma
+        k.evento("arrivo", 10)
+        return
     with pytest.raises(RIFIUTO):
         k.evento("arrivo", 10)
+    # la visita torna a chi l'aveva: anche un passaggio gia chiuso non conta piu, e di quello non cambia altro
+    with pytest.raises(RIFIUTO):
+        aggiorna(app_dsn, k, "state = 'superato', channel = 'telefono'")
+    aggiorna(app_dsn, k, "state = 'superato'")
+    with pytest.raises(RIFIUTO):
+        aggiorna(app_dsn, k, "state = 'aperto'")
+    k.evento("arrivo", 10)
+
+
+def test_un_passaggio_puo_cominciare_a_bloccare_dopo(schema: str, app_dsn: str) -> None:
+    """Il titolo rinnovato dopo il passaggio (DEC-159); i cinque minuti si contano da allora."""
+    k = Caso(schema, app_dsn)
+    passaggio(app_dsn, k, blocking=False, blocking_since=None)
+    aggiorna(app_dsn, k, "blocking = true, blocking_since = %s", alle(9))
+    with pytest.raises(RIFIUTO):
+        k.evento("arrivo", 10)
+    aggiorna(app_dsn, k, "state = 'consegnato', sent_at = %s, informed_at = %s", alle(9), alle(13))
+    k.evento("arrivo", 14)
 
 
 def test_isolamento(schema: str, app_dsn: str) -> None:

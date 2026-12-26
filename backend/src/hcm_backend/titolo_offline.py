@@ -56,7 +56,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, osservabilita
+from hcm_backend import account, audit, contesto, identita, osservabilita, passaggi
 from hcm_backend.realtime import Sessione
 from hcm_backend.sessioni import ripeti_su_stallo
 
@@ -396,6 +396,9 @@ class ServizioTitoloOffline:
                          "s": sid, "site": sede, "now": adesso, "scade": scadenza,
                          "rev": attore.revisione},
                     )  # fmt: skip
+                    await passaggi.titolo_nuovo(
+                        conn, attore.tenant_id, sede, attore.account_id, scadenza, adesso
+                    )
                     nuovi.append(
                         TitoloPubblico(id=nuovo, site_id=sede, issued_at=adesso, expires_at=scadenza)
                     )

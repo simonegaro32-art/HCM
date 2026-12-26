@@ -210,7 +210,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             <p>Questa visita ne recupera una non eseguita. <button type="button" className="collegamento" onClick={() => vai({ t: "visita", id: v.recovers_visit_id! })}>Apri quella di prima</button></p>
           )}
           {cominciata && !chiusa(v) && <p>La visita è già cominciata: orario, squadra e veicolo non si possono più cambiare. Puoi cambiare le note e dire quando finirà.</p>}
-          {viva_ && !cominciata && !v.changeable && <p>L'ora d'inizio è passata: orario, squadra e veicolo non si possono più cambiare. Se la squadra è in ritardo, segnalalo.</p>}
+          {viva_ && !cominciata && !v.changeable && <p>L'ora d'inizio è passata: orario, squadra e veicolo non si possono più cambiare. {v.cancellable ? "La squadra è ancora ferma: puoi annullare la visita." : "Se la squadra è in ritardo, segnalalo."}</p>}
           {pronti && !pannello && !chiusa(v) && (
             <div className="messaggio attenzione">
               <p>Attenzione: questa visita è in ritardo e ci sono già proposte per riorganizzare il giro. Niente cambia finché non ne confermi una.</p>
@@ -223,7 +223,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
               <button type="button" onClick={() => apri("ritardo")}>Segnala un ritardo</button>
               {v.changeable && <button type="button" onClick={() => apri("sostituisci")}>Sostituisci una persona</button>}
               {v.feasibility_state !== "fattibile" && <button type="button" onClick={() => apri("riorganizza")}>Riorganizza il giro</button>}
-              {v.changeable && <button type="button" className="pericolo" onClick={() => apri("annulla")}>Annulla la visita</button>}
+              {v.cancellable && <button type="button" className="pericolo" onClick={() => apri("annulla")}>Annulla la visita</button>}
             </div>
           )}
           {viva_ && cominciata && !chiusa(v) && !pannello && (

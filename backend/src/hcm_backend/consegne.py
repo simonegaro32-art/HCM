@@ -3,11 +3,11 @@ CA-OPS-008-01, CA-COM-001-01, CA-COM-002-01; HCM-08 r.191-192, qui `S/planning/a
 e `…/verify-communication`; DEC-159, DEC-160; DoR M08 §7).
 
 La regola e in `passaggi.py`. Qui l'ufficio legge un passaggio e dichiara di avere parlato con l'operatore: resta scritto chi, quando e
-come. Poi la visita si rivaluta: se non e piu fattibile la squadra nuova resta ferma. Se il telefono di prima ha intanto mandato una
+come. Intanto la visita si rivaluta: se non e piu fattibile la squadra nuova resta ferma. Se il telefono di prima ha intanto mandato una
 registrazione di quella visita, la verifica si rifiuta: prima si guarda che cosa e successo.
 """
 
-# ruff: noqa: E501 (testo lungo; SQL)
+# ruff: noqa: E501, S608 (testo lungo; SQL composto solo da frammenti costanti)
 from __future__ import annotations
 
 import uuid
@@ -84,11 +84,15 @@ _SQUADRA = text(
 )
 # ancora da controllare, oppure valida: la visita l'ha fatta (o cominciata) chi l'aveva prima
 _REGISTRATA = text(
-    "SELECT EXISTS (SELECT 1 FROM sync_conflict k WHERE k.tenant_id = :t AND k.visit_id = :v AND k.operator_id = :op "
-    "AND (k.state = 'aperto' OR (k.resolution = 'valida' AND k.event_type IN ('inizio', 'fine', 'interruzione'))))"
+    f"SELECT {passaggi.REGISTRATA_SQL} FROM assignment_handover h WHERE h.tenant_id = :t AND h.id = :i"
+)
+_FATTIBILE = text(
+    "SELECT NOT EXISTS (SELECT 1 FROM visit_feasibility_current f WHERE f.tenant_id = :t AND f.visit_id = :v "
+    "AND f.evaluation_state = 'non_fattibile' AND NOT f.reason_codes <@ CAST(:ritardo AS text[]))"
 )
 _VERIFICA = text(
-    "UPDATE assignment_handover SET state = 'comunicato', channel = :canale, verified_at = :ora, verified_by = :by "
+    "UPDATE assignment_handover SET state = 'comunicato', channel = :canale, verified_at = :ora, verified_by = :by, "
+    "verified_feasible = :fattibile "
     "WHERE tenant_id = :t AND id = :i"
 )
 
@@ -147,10 +151,12 @@ class ServizioConsegne:
             stato = (await conn.execute(_BLOCCA, {"t": t, "i": passaggio})).scalar_one()
             if stato not in ("aperto", "comunicato"):
                 raise PassaggioChiuso(M_CHIUSO, visita, {s}, CH_CONFERMA)
-            if (await conn.execute(_REGISTRATA, {"t": t, "v": visita, "op": operatore})).scalar_one():
+            if (await conn.execute(_REGISTRATA, {"t": t, "i": passaggio})).scalar_one():
                 raise RegistrazioneDaControllare(M_REGISTRAZIONE, visita, {s}, CH_CONFERMA)
+            await rivalutazione.applica(conn, t, s, [visita], "conferma", None, by)
             if stato == "aperto":
-                valori = {"t": t, "i": passaggio, "canale": dati.channel, "ora": adesso, "by": by}
+                fattibile = (await conn.execute(_FATTIBILE, {"t": t, "v": visita, "ritardo": list(passaggi.DI_RITARDO)})).scalar_one()  # fmt: skip
+                valori = {"t": t, "i": passaggio, "canale": dati.channel, "ora": adesso, "by": by, "fattibile": fattibile}  # fmt: skip
                 await conn.execute(_VERIFICA, valori)
                 await storico.registra(
                     conn,
@@ -163,7 +169,6 @@ class ServizioConsegne:
                     after={"operatore": str(operatore), "canale": dati.channel},
                 )
                 await passaggi.avvisa(conn, t, s, visita, "comunicato")
-            await rivalutazione.applica(conn, t, s, [visita], "conferma", None, by)
             return await self._leggi(conn, t, s, passaggio, adesso)
 
         return await annullamenti.in_transazione(

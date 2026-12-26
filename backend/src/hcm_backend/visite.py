@@ -205,10 +205,12 @@ class VisModificaOrari(BaseModel):
 
 
 class VisDettaglio(VisRiga):
-    """`changeable`: si puo ancora annullare o modificare, perche non e cominciata (DEC-154). `recoverable`: non eseguita oggi e
+    """`changeable`: si puo ancora modificare, perche non e cominciata (DEC-154). `cancellable`: anche annullare; passata l'ora solo
+    se la squadra nuova e ferma (DEC-159). `recoverable`: non eseguita oggi e
     senza un recupero vivo. `recovers_visit_id`: la visita non eseguita che questa recupera."""
 
     changeable: bool
+    cancellable: bool
     recoverable: bool
     recovery: VisRecupero | None
     recovers_visit_id: uuid.UUID | None
@@ -417,7 +419,7 @@ _MODIFICHE_ORARI = text(
     "WHERE m.tenant_id = :t AND m.visit_id = :i ORDER BY m.observed_revision"
 )
 _NOTI = text(
-    "SELECT visit_id, operator_id, received_hash, received_at, content_hash, opened_at FROM visit_known_content "
+    "SELECT visit_id, operator_id, received_hash, received_at, content_hash, opened_at, sent_hash, sent_at FROM visit_known_content "
     "WHERE tenant_id = :t AND visit_id = ANY(:ids)"
 )
 _DA_AVVISARE = text(
@@ -500,37 +502,53 @@ async def _modifiche_orari(conn: AsyncConnection, t: uuid.UUID, visita: uuid.UUI
     return esito
 
 
+def _consegna(
+    x: Any, attuale: str
+) -> Literal["consegnata", "non_consegnata", "aggiornamento_non_consegnato"]:
+    """`x`: riga di `_NOTI`. «Consegnata» solo se l'ultima cosa mandata e quella di adesso e il telefono l'ha confermata dopo."""
+    if x is None or x[2] is None or x[2] == passaggi.ASSENTE:
+        return "non_consegnata"
+    if x[2] != attuale:
+        return "aggiornamento_non_consegnato"
+    if x[6] == passaggi.ASSENTE:
+        return "non_consegnata"
+    return "consegnata" if x[6] == attuale and x[3] >= x[7] else "aggiornamento_non_consegnato"
+
+
 async def con_consegne(
     conn: AsyncConnection, t: uuid.UUID, righe: list[VisRiga], adesso: datetime
 ) -> dict[uuid.UUID, list[VisConsegna]]:
     """Scrive `delivery_state` in `righe` (nate `non_applicabile`) e restituisce la consegna di ogni operatore assegnato. Conta solo
-    cio che un telefono ha ancora davanti: visite non concluse, da ieri ai prossimi 7 giorni."""
-    vicine = [
+    cio che un telefono ha ancora davanti: visite non concluse, da ieri ai prossimi 7 giorni, e quelle spostate piu avanti che un
+    telefono mostra ancora col giorno di prima."""
+    aperte = [
         r for r in righe
-        if adesso - CONSEGNA_DA <= r.agreed_start <= adesso + CONSEGNA_A and r.execution_state not in esecuzione.CHIUSE
+        if adesso - CONSEGNA_DA <= r.agreed_start and r.execution_state not in esecuzione.CHIUSE
     ]  # fmt: skip
-    if not vicine:
+    if not aperte:
         return {}
-    ids = {"t": t, "ids": [r.id for r in vicine]}
-    impronte = {x[0]: x[2] for x in await conn.execute(_IMPRONTE, {**ids, "op": None})}
+    ids = {"t": t, "ids": [r.id for r in aperte]}
     noti = {(x[0], x[1]): x for x in await conn.execute(_NOTI, ids)}
     da_avvisare = set((await conn.execute(_DA_AVVISARE, ids)).scalars())
+    sul_telefono = da_avvisare | {v for (v, _), x in noti.items() if x[2] not in (None, passaggi.ASSENTE)}
+    vicine = [r for r in aperte if r.agreed_start <= adesso + CONSEGNA_A or r.id in sul_telefono]
+    ids["ids"] = [r.id for r in vicine]
+    impronte = {x[0]: x[2] for x in await conn.execute(_IMPRONTE, {**ids, "op": None})}
     esito: dict[uuid.UUID, list[VisConsegna]] = {}
     for r in vicine:
         consegne: list[VisConsegna] = []
         for o in r.operators if r.confirmation_state == "confermata" else []:
             x = noti.get((r.id, o.id))
-            attuale, ricevuta = impronte[r.id], x[2] if x is not None else None
+            attuale = impronte[r.id]
+            stato = _consegna(x, attuale)
+            if r.agreed_start > adesso + CONSEGNA_A and stato == "non_consegnata":
+                continue  # troppo avanti: arrivera con i suoi giorni
             consegne.append(
                 VisConsegna(
                     operator_id=o.id,
                     operator_name=o.name,
-                    state="consegnata"
-                    if ricevuta == attuale
-                    else "non_consegnata"
-                    if ricevuta is None
-                    else "aggiornamento_non_consegnato",
-                    received_at=x[3] if x is not None else None,
+                    state=stato,
+                    received_at=x[3] if x is not None and stato != "non_consegnata" else None,
                     opened=x is not None and x[5] is not None and x[4] == attuale,
                 )
             )
@@ -671,6 +689,7 @@ class ServizioVisite:
             return VisDettaglio(
                 **riga.model_dump(),
                 changeable=r[4] == "confermata" and r[20] is None and inizio > adesso,
+                cancellable=r[4] == "confermata" and r[20] is None and (inizio > adesso or r[21] is not None),
                 recoverable=riga.execution_state == "non_eseguita" and giorno == oggi and rec is None,
                 recovery=None
                 if rec is None

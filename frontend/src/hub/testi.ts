@@ -72,7 +72,7 @@ export const testoFattibilita = (v: Pick<Visita, "confirmation_state" | "feasibi
 /** Che cosa non e ancora arrivato a chi deve saperlo (DEC-159, DEC-160); niente quando va tutto bene. */
 export const avvisoTelefoni = (v: Pick<Visita, "confirmation_state" | "execution_state" | "assignment_execution_state" | "delivery_state">) =>
   v.confirmation_state === "annullata" || chiusa(v) ? undefined
-    : v.assignment_execution_state === "in_attesa_comunicazione" ? "Squadra ferma, operatore di prima da avvisare (!)"
+    : v.assignment_execution_state === "in_attesa_comunicazione" ? "Squadra ferma, operatore di prima da sentire (!)"
       : v.delivery_state === "aggiornamento_non_consegnato" ? `${NON_ARRIVATA} (!)` : undefined;
 export const SENZA_PAZIENTE = "Nome non visibile";
 export const SCADENZA = { nei_termini: "Nei termini", a_rischio: "Scadenza vicina (!)", scaduta: "Scaduta (!)" } as const;

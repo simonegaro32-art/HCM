@@ -109,7 +109,9 @@ def test_ca_com_002_la_squadra_nuova_aspetta_la_verifica_dell_ufficio(
         )
     assert d["version"] == leggi(amb, g.m, g.v)["version"]
 
-    letto = ok(amb.client.get(amb.s(g.az, g.m.sede, "planning", "assignment-notices", h["id"]), headers=g.m.h))
+    letto = ok(
+        amb.client.get(amb.s(g.az, g.m.sede, "planning", "assignment-notices", h["id"]), headers=g.m.h)
+    )
     assert ([o["id"] for o in letto["previous"]], [o["id"] for o in letto["current"]]) == (
         [g.uno.op],
         [g.due.op],
@@ -306,6 +308,107 @@ def test_registrata_senza_rete_da_chi_e_rimasto_in_squadra_si_conserva(amb: Amb,
     ]
     [h] = leggi(amb, g.m, g.v)["handovers"]
     assert h["operator_id"] == uno.op
+    # la registrazione e di chi e rimasto, non di chi e stato tolto: si guarda lo stesso prima di sbloccare
+    assert codice(verifica(amb, g, h["id"])) == "registrazione_da_controllare"
+    [k] = ok(amb.client.get(amb.s(az, m.sede, "sync-conflicts"), headers=m.h))["items"]
+    ok(controlla(amb, g, k["id"], "non_valida"))
+    ok(verifica(amb, g, h["id"]))
+
+
+def test_registrata_prima_di_ricevere_la_modifica_la_conferma_del_telefono_non_basta(
+    amb: Amb, g: SimpleNamespace
+) -> None:
+    """Le due squadre non possono cominciare la stessa visita: il telefono e in rete entro i 5 minuti, ma ha gia cominciato."""
+    quando(amb, g.m, "08:30", g.due)
+    passa(amb, g)
+    rientra(amb, g.m, "08:31", g.uno)
+    assert invia(amb, g.uno, fatto(g.uno, g.v.id, "arrivo", "08:20"), fatto(g.uno, g.v.id, "inizio", "08:25")) == [("conflict", "non_assegnata")] * 2  # fmt: skip
+    s = salva(amb, g.uno, g.noto)
+    adesso_piu(amb, g, "08:32")
+    salva(amb, g.uno, s["as_of"])
+    x = leggi(amb, g.m, g.v)
+    assert (x["handovers"][0]["state"], x["assignment_execution_state"]) == (
+        "aperto",
+        "in_attesa_comunicazione",
+    )
+    quando(amb, g.m, "08:40", g.due)
+    assert codice(registra(amb, g.due, g.v.id, "arrivo")) == "assegnazione_non_eseguibile"
+
+
+def test_registrazione_arrivata_dopo_l_avviso_ferma_di_nuovo_la_squadra(amb: Amb, g: SimpleNamespace) -> None:
+    quando(amb, g.m, "08:30", g.due)
+    passa(amb, g)
+    [h] = leggi(amb, g.m, g.v)["handovers"]
+    ok(verifica(amb, g, h["id"]))
+    rientra(amb, g.m, "08:52", g.uno)
+    invia(amb, g.uno, fatto(g.uno, g.v.id, "arrivo", "08:50"))
+    x = leggi(amb, g.m, g.v)
+    assert (x["handovers"][0]["state"], x["assignment_execution_state"]) == (
+        "comunicato",
+        "in_attesa_comunicazione",
+    )
+    quando(amb, g.m, "08:55", g.due)
+    assert codice(registra(amb, g.due, g.v.id, "arrivo")) == "assegnazione_non_eseguibile"
+    [k] = ok(amb.client.get(amb.s(g.az, g.m.sede, "sync-conflicts"), headers=g.m.h))["items"]
+    ok(controlla(amb, g, k["id"], "non_valida"))
+    ok(registra(amb, g.due, g.v.id, "arrivo"))
+
+
+def test_un_problema_nato_dopo_la_verifica_non_ferma(amb: Amb, g: SimpleNamespace) -> None:
+    quando(amb, g.m, "08:00", g.due)
+    passa(amb, g)
+    [h] = leggi(amb, g.m, g.v)["handovers"]
+    ok(verifica(amb, g, h["id"]))
+    r = amb.client.post(amb.s(g.az, g.m.sede, "operators", g.due.op, "unavailability"), headers=g.m.h, json={"reason_code": "assenza_imprevista"})  # fmt: skip
+    assert r.status_code in (200, 201), r.text
+    x = leggi(amb, g.m, g.v)
+    assert (x["feasibility_state"], x["assignment_execution_state"]) == ("non_fattibile", "eseguibile")
+
+
+def test_passata_l_ora_la_visita_ferma_si_puo_annullare(amb: Amb, g: SimpleNamespace) -> None:
+    quando(amb, g.m, "08:30", g.due)
+    passa(amb, g)
+    quando(amb, g.m, "09:20", g.due)
+    x = leggi(amb, g.m, g.v)
+    assert (x["changeable"], x["cancellable"]) == (False, True)
+    r = annulla_visita(amb, g.m, g.v.id, x["version"])
+    assert r.status_code == 200, r.text
+    assert leggi(amb, g.m, g.v)["cancellable"] is False
+
+
+def test_passata_l_ora_se_la_squadra_puo_cominciare_non_si_annulla(amb: Amb, g: SimpleNamespace) -> None:
+    quando(amb, g.m, "08:30", g.due)
+    passa(amb, g)
+    ok(verifica(amb, g, leggi(amb, g.m, g.v)["handovers"][0]["id"]))
+    quando(amb, g.m, "09:20", g.due)
+    x = leggi(amb, g.m, g.v)
+    assert (x["assignment_execution_state"], x["cancellable"]) == ("eseguibile", False)
+    assert annulla_visita(amb, g.m, g.v.id, x["version"]).status_code == 409
+
+
+def test_il_titolo_rinnovato_dopo_il_passaggio_ferma_da_allora(amb: Amb, az: Azienda) -> None:
+    m = mondo(amb, az, veicoli=2, operatori=2)
+    v = fissa(amb, m, "09:00")
+    uno, due = persona(amb, m, v.ops[0]), persona(amb, m, altro_operatore(m, v))
+    g = SimpleNamespace(m=m, az=az, v=v, uno=uno, due=due)
+    quando(amb, m, "07:00", uno, due)
+    noto = salva(amb, uno)["as_of"]
+    passa(amb, g)
+    assert leggi(amb, m, v)["assignment_execution_state"] == "eseguibile"
+    rientra(amb, m, "08:00", uno)  # il titolo nuovo; l'agenda che conserva e ancora quella di prima
+    x = leggi(amb, m, v)
+    assert (x["assignment_execution_state"], x["handovers"][0]["blocking"]) == (
+        "in_attesa_comunicazione",
+        True,
+    )
+    s = salva(amb, uno, noto)
+    adesso_piu(amb, g, "08:01")
+    salva(amb, uno, s["as_of"])
+    x = leggi(amb, m, v)
+    assert (x["assignment_execution_state"], x["handovers"][0]["state"]) == ("eseguibile", "consegnato")
+    # chi l'ha gia persa non la ferma piu, anche con un altro titolo
+    rientra(amb, m, "08:30", uno)
+    assert leggi(amb, m, v)["assignment_execution_state"] == "eseguibile"
 
 
 def test_permessi_e_isolamento(amb: Amb, g: SimpleNamespace) -> None:
@@ -377,6 +480,45 @@ def test_ca_com_001_l_ufficio_vede_che_cosa_e_arrivato(amb: Amb, g: SimpleNamesp
     assert stato()[0] == "consegnata"
     [voce] = [v for v in ok(amb.client.get(amb.s(g.az, g.m.sede, "visits"), headers=g.m.h, params={"from": GIORNO, "to": GIORNO}))["items"]]  # fmt: skip
     assert voce["delivery_state"] == "consegnata"
+
+
+def test_tornata_a_chi_l_aveva_persa_non_risulta_consegnata(amb: Amb, g: SimpleNamespace) -> None:
+    def consegna() -> str:
+        return str(leggi(amb, g.m, g.v)["deliveries"][0]["state"])
+
+    quando(amb, g.m, "08:00", g.due)
+    passa(amb, g)
+    rientra(amb, g.m, "08:01", g.uno)
+    s = salva(amb, g.uno, g.noto)
+    adesso_piu(amb, g, "08:02")
+    s = salva(amb, g.uno, s["as_of"])
+    assert leggi(amb, g.m, g.v)["handovers"][0]["state"] == "consegnato"
+    passa(amb, g, g.uno.op)
+    x = leggi(amb, g.m, g.v)
+    assert (x["handovers"], x["assignment_execution_state"], consegna()) == (
+        [],
+        "eseguibile",
+        "non_consegnata",
+    )
+    adesso_piu(amb, g, "08:04")
+    rientra(amb, g.m, "08:04", g.uno)
+    s = salva(amb, g.uno, s["as_of"])
+    assert consegna() == "non_consegnata"  # mandata, non ancora confermata
+    adesso_piu(amb, g, "08:05")
+    salva(amb, g.uno, s["as_of"])
+    assert consegna() == "consegnata"
+
+
+def test_spostata_oltre_i_sette_giorni_chi_ha_quella_di_prima_si_vede(amb: Amb, g: SimpleNamespace) -> None:
+    """Oltre i sette giorni di solito non si guarda: qui il telefono ha gia la visita, con le istruzioni di prima."""
+    rientra(amb, g.m, "07:01", g.uno)
+    salva(amb, g.uno, g.noto)
+    corpo = {"kind": "istruzioni", "body": "Suonare due volte", "observed_revision": 0}
+    ok(amb.client.patch(amb.s(g.az, g.m.sede, "visits", g.v.id, "notes"), headers=g.m.h, json=corpo))
+    from tests.test_giri_api import istante
+
+    adesso(amb, g.m, istante("2030-05-20T09:00:00+02:00"))
+    assert leggi(amb, g.m, g.v)["delivery_state"] == "aggiornamento_non_consegnato"
 
 
 def ok_aperta(amb: Amb, g: SimpleNamespace) -> None:

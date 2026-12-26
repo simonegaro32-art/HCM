@@ -818,7 +818,7 @@ test("visite e ricerca solo da tastiera: il titolo della visita riceve il focus,
 test("giro in corso solo da tastiera: note separate e recupero in giornata; nulla parte prima del salvataggio", async ({ page }) => {
   const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: {
     visite: [visita({ agreed_start: new Date().toISOString(), execution_state: "non_eseguita", execution: { arrived_at: null, started_at: null, ended_at: null, closed_at: new Date().toISOString(), reason_code: "paziente_assente", revision: 1, corrected: false, reopened_at: null } })],
-    dettaglio: { changeable: false, recoverable: true },
+    dettaglio: { changeable: false, cancellable: false, recoverable: true },
   } });
   await api.pronto;
   await page.goto("/");
@@ -850,7 +850,7 @@ test("rettifiche solo da tastiera: orari corretti dopo l'anteprima, nulla parte 
   const json = (corpo: unknown) => () => new Response(JSON.stringify(corpo), { status: 200, headers: { "Content-Type": "application/json" } });
   const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: {
     visite: [visita({ agreed_start: new Date().toISOString(), execution_state: "completata", execution: { ...orari, closed_at: orari.ended_at, reason_code: null, revision: 3, corrected: false, reopened_at: null } })],
-    dettaglio: { changeable: false },
+    dettaglio: { changeable: false, cancellable: false },
     forza: {
       [`POST /visits/${id}/actual-time-corrections/preview`]: [json({ before: { times: orari, duration_s: 1800, start_delay_min: 2 }, after: { times: orari, duration_s: 2580, start_delay_min: 2 }, overlaps: [] })],
       [`POST /visits/${id}/actual-time-corrections`]: [json({ visit_id: id, execution_state: "completata", execution_revision: 4 })],

@@ -230,6 +230,10 @@ _REGISTRA = text(
     "event_type, occurred_at, received_at, client_event_id, reason_code, note, device_id) "
     "VALUES (:id, :t, :s, :v, :rev, :by, :op, :tipo, :ora, :ricevuta, :cid, :motivo, :nota, :dispositivo)"
 )
+# in fila con una modifica in corso: se la visita sta passando ad altri si rilegge, altrimenti chi modifica sa che e gia consegnata
+_FERME = text(
+    "SELECT id FROM visit WHERE tenant_id = :t AND id = ANY(CAST(:visite AS uuid[])) ORDER BY id FOR SHARE"
+)
 _CONSEGNA = text(
     "INSERT INTO visit_known_content (tenant_id, site_id, visit_id, operator_id, content_hash, delivered_at) "
     "SELECT :t, :s, x.v, :op, x.h, :ora FROM unnest(CAST(:visite AS uuid[]), CAST(:impronte AS text[])) AS x(v, h) "
@@ -311,13 +315,21 @@ class ServizioAgenda:
             "t": t, "s": s, "op": op, "da": inizio, "a": fine, "ora": adesso, "lim": VOCI_MASSIME + 1,
             "paz": permessi.consentito(attore, visite.CH_PAZIENTE, s),
         }  # fmt: skip
-        righe = [visite._riga(r) for r in await conn.execute(_AGENDA, valori)]
+        bloccate: set[uuid.UUID] = set()
+        while True:
+            righe = [visite._riga(r) for r in await conn.execute(_AGENDA, valori)]
+            viste = {
+                r[0]: (r[2], r[3])
+                for r in await conn.execute(
+                    visite._IMPRONTE, {"t": t, "op": op, "ids": [r.id for r in righe]}
+                )
+            }
+            nuove = sorted((v for v, (_, nota) in viste.items() if nota is None), key=str)
+            if bloccate.issuperset(nuove):
+                break
+            await conn.execute(_FERME, {"t": t, "visite": nuove})
+            bloccate.update(nuove)
         luoghi = {r[0]: (r[1], r[2]) for r in await conn.execute(_LUOGHI, {"t": t, "ids": [r.id for r in righe]})}  # fmt: skip
-        viste = {
-            r[0]: (r[2], r[3])
-            for r in await conn.execute(visite._IMPRONTE, {"t": t, "op": op, "ids": [r.id for r in righe]})
-        }
-        nuove = sorted((v for v, (_, nota) in viste.items() if nota is None), key=str)
         if nuove:
             consegna = {"t": t, "s": s, "op": op, "ora": adesso, "visite": nuove}
             await conn.execute(_CONSEGNA, {**consegna, "impronte": [viste[v][0] for v in nuove]})
