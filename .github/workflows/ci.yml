@@ -156,9 +156,9 @@ jobs:
   # G1/G2 e contratto (HCM-10 INF-020, HCM-05 ARCH-VAL-025). Filtro dichiarato: senza
   # backend/pyproject.toml (prima di W-ARC-002) il job lo dice e termina verde.
   backend:
-    name: backend-checks (${{ matrix.parte }}/3)
+    name: backend-checks (${{ matrix.parte }}/4)
     runs-on: ubuntu-24.04
-    # 25 minuti per job (DEC-71). DEC-87 e DEC-110: la suite pytest si divide in 3 job paralleli, ciascuno col
+    # 25 minuti per job (DEC-71). DEC-87, DEC-110 e DEC-143: la suite pytest si divide in 4 job paralleli, ciascuno col
     # proprio PostgreSQL e RabbitMQ; ripartizione deterministica per file (scripts/ci/ripartisci_test_backend.py),
     # ogni file in esattamente una parte; i controlli statici girano nella parte 1. Nessun controllo tolto:
     # ci-ok richiede tutte le parti verdi.
@@ -166,7 +166,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        parte: [1, 2, 3]
+        parte: [1, 2, 3, 4]
     # PostgreSQL reale per i test `db` del backend (W-ARC-017): migrazioni upgrade/downgrade/upgrade,
     # vincoli, versione ottimistica, outbox, RLS con ruolo non superutente creato dai test.
     services:
@@ -215,13 +215,13 @@ jobs:
         if: steps.present.outputs.backend == 'true' && matrix.parte == 1
         working-directory: backend
         run: mypy
-      - name: Test unitari e di integrazione con PostgreSQL (Pytest, parte ${{ matrix.parte }} di 3)
+      - name: Test unitari e di integrazione con PostgreSQL (Pytest, parte ${{ matrix.parte }} di 4)
         if: steps.present.outputs.backend == 'true'
         working-directory: backend
         env:
           PARTE: ${{ matrix.parte }}
         run: |
-          mapfile -t FILES < <(python ../scripts/ci/ripartisci_test_backend.py "$PARTE" 3)
+          mapfile -t FILES < <(python ../scripts/ci/ripartisci_test_backend.py "$PARTE" 4)
           [ "${#FILES[@]}" -gt 0 ] || { echo "Nessun file di test nella parte $PARTE"; exit 1; }
           echo "Parte $PARTE: ${#FILES[@]} file di test"
           python -m pytest -q -rs "${FILES[@]}"

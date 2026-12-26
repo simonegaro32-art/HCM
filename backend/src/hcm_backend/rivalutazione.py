@@ -44,7 +44,16 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, caricamento, conflitti, fattibilita_corrente, osservabilita, storico, viaggi
+from hcm_backend import (
+    account,
+    caricamento,
+    conflitti,
+    esecuzione,
+    fattibilita_corrente,
+    osservabilita,
+    storico,
+    viaggi,
+)
 from hcm_backend.fattibilita import ImpegnoOperatore, impatti_import
 from hcm_backend.fattibilita_corrente import Valutazione, visita_del_blocco
 from hcm_backend.orari_reali import FINE_VISITA, RIENTRO_GIRO
@@ -100,7 +109,9 @@ async def evento(sede: uuid.UUID) -> AsyncIterator[None]:
 NON_CONCLUSA = (
     f"{RIENTRO_GIRO} > :ora AND NOT EXISTS (SELECT 1 FROM route_stop f WHERE f.tenant_id = a.tenant_id "
     "AND f.route_block_id = b.id AND f.visit_schedule_revision_id = v.current_schedule_revision_id "
-    f"AND {FINE_VISITA} <= :ora)"
+    f"AND {FINE_VISITA} <= :ora) "
+    # chiusa sul posto prima del previsto: non c'e piu niente da rivalutare
+    f"AND {esecuzione.NON_CHIUSA_SQL}"
 )
 _VISITE = text(
     "SELECT v.id FROM visit v "

@@ -139,6 +139,277 @@
         "title": "AccountPubblico",
         "type": "object"
       },
+      "AgeAgenda": {
+        "description": "`truncated`: il periodo contiene piu visite di quante se ne restituiscano.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgeVisita"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "truncated",
+          "as_of"
+        ],
+        "title": "AgeAgenda",
+        "type": "object"
+      },
+      "AgeEsito": {
+        "description": "`repeated`: l'invio era gia arrivato, niente di nuovo. `visit`: la visita com'e adesso.",
+        "properties": {
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "repeated": {
+            "title": "Repeated",
+            "type": "boolean"
+          },
+          "visit": {
+            "$ref": "#/components/schemas/VisMiaDettaglio"
+          }
+        },
+        "required": [
+          "event_id",
+          "repeated",
+          "visit"
+        ],
+        "title": "AgeEsito",
+        "type": "object"
+      },
+      "AgeEvento": {
+        "additionalProperties": false,
+        "description": "`observed_version`: la versione della visita che l'operatore aveva davanti.",
+        "properties": {
+          "action": {
+            "enum": [
+              "arrivo",
+              "inizio",
+              "fine",
+              "interruzione",
+              "non_eseguita"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "client_event_id": {
+            "description": "Id generato dall'app: rende l'invio idempotente",
+            "format": "uuid",
+            "title": "Client Event Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "observed_version": {
+            "minimum": 1.0,
+            "title": "Observed Version",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "paziente_assente",
+                  "contatto_non_riuscito",
+                  "paziente_rifiuta",
+                  "accesso_impossibile",
+                  "attrezzatura_mancante",
+                  "paziente",
+                  "attrezzatura",
+                  "operatore",
+                  "ambiente",
+                  "altro"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "action",
+          "observed_version",
+          "client_event_id"
+        ],
+        "title": "AgeEvento",
+        "type": "object"
+      },
+      "AgeVisita": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "agreed_start": {
+            "format": "date-time",
+            "title": "Agreed Start",
+            "type": "string"
+          },
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "delay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisRitardo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duration_s": {
+            "title": "Duration S",
+            "type": "integer"
+          },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisEsecuzione"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution_state": {
+            "enum": [
+              "non_applicabile",
+              "da_eseguire",
+              "arrivata",
+              "in_corso",
+              "completata",
+              "interrotta",
+              "non_eseguita"
+            ],
+            "title": "Execution State",
+            "type": "string"
+          },
+          "expected_start": {
+            "format": "date-time",
+            "title": "Expected Start",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "operators": {
+            "items": {
+              "$ref": "#/components/schemas/VisOperatore"
+            },
+            "title": "Operators",
+            "type": "array"
+          },
+          "patient_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patient Name"
+          },
+          "priority": {
+            "enum": [
+              "ordinaria",
+              "urgente"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          },
+          "site_name": {
+            "title": "Site Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "vehicle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisMezzo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "site_id",
+          "site_name",
+          "timezone",
+          "service_date",
+          "agreed_start",
+          "expected_start",
+          "delay",
+          "duration_s",
+          "patient_name",
+          "service_name",
+          "priority",
+          "address",
+          "city",
+          "operators",
+          "vehicle",
+          "execution_state",
+          "execution",
+          "version"
+        ],
+        "title": "AgeVisita",
+        "type": "object"
+      },
       "AnnEsito": {
         "properties": {
           "occurrence_id": {
@@ -2849,6 +3120,63 @@
         "title": "CruMezzo",
         "type": "object"
       },
+      "CruNonConclusa": {
+        "properties": {
+          "agreed_start": {
+            "format": "date-time",
+            "title": "Agreed Start",
+            "type": "string"
+          },
+          "closed_at": {
+            "format": "date-time",
+            "title": "Closed At",
+            "type": "string"
+          },
+          "execution_state": {
+            "enum": [
+              "interrotta",
+              "non_eseguita"
+            ],
+            "title": "Execution State",
+            "type": "string"
+          },
+          "reason_code": {
+            "enum": [
+              "paziente_assente",
+              "contatto_non_riuscito",
+              "paziente_rifiuta",
+              "accesso_impossibile",
+              "attrezzatura_mancante",
+              "paziente",
+              "attrezzatura",
+              "operatore",
+              "ambiente",
+              "altro"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
+          "visit_id": {
+            "format": "uuid",
+            "title": "Visit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "visit_id",
+          "agreed_start",
+          "service_name",
+          "execution_state",
+          "reason_code",
+          "closed_at"
+        ],
+        "title": "CruNonConclusa",
+        "type": "object"
+      },
       "CruOperatore": {
         "properties": {
           "id": {
@@ -3075,6 +3403,21 @@
       "CruVisite": {
         "description": "Visite confermate di oggi (giorno locale della sede).",
         "properties": {
+          "completed": {
+            "title": "Completed",
+            "type": "integer"
+          },
+          "in_progress": {
+            "title": "In Progress",
+            "type": "integer"
+          },
+          "not_done": {
+            "items": {
+              "$ref": "#/components/schemas/CruNonConclusa"
+            },
+            "title": "Not Done",
+            "type": "array"
+          },
           "not_feasible": {
             "title": "Not Feasible",
             "type": "integer"
@@ -3091,7 +3434,10 @@
         "required": [
           "total",
           "not_feasible",
-          "to_check"
+          "to_check",
+          "completed",
+          "in_progress",
+          "not_done"
         ],
         "title": "CruVisite",
         "type": "object"
@@ -15078,8 +15424,33 @@
             "title": "Duration S",
             "type": "integer"
           },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisEsecuzione"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution_events": {
+            "items": {
+              "$ref": "#/components/schemas/VisEventoEsecuzione"
+            },
+            "title": "Execution Events",
+            "type": "array"
+          },
           "execution_state": {
-            "const": "non_applicabile",
+            "enum": [
+              "non_applicabile",
+              "da_eseguire",
+              "arrivata",
+              "in_corso",
+              "completata",
+              "interrotta",
+              "non_eseguita"
+            ],
             "title": "Execution State",
             "type": "string"
           },
@@ -15215,6 +15586,7 @@
           "open_conflicts",
           "address_changed",
           "execution_state",
+          "execution",
           "assignment_execution_state",
           "delivery_state",
           "agreed_start",
@@ -15231,7 +15603,8 @@
           "route_block",
           "assignments",
           "revisions",
-          "address"
+          "address",
+          "execution_events"
         ],
         "title": "VisDettaglio",
         "type": "object"
@@ -15269,6 +15642,170 @@
           "as_of"
         ],
         "title": "VisElenco",
+        "type": "object"
+      },
+      "VisEsecuzione": {
+        "description": "Orari veri, registrati da chi era sul posto. Un orario mancante resta nullo. `closed_at`: quando si e chiusa, in\nqualunque modo; `ended_at` solo se era cominciata.",
+        "properties": {
+          "arrived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrived At"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "paziente_assente",
+                  "contatto_non_riuscito",
+                  "paziente_rifiuta",
+                  "accesso_impossibile",
+                  "attrezzatura_mancante",
+                  "paziente",
+                  "attrezzatura",
+                  "operatore",
+                  "ambiente",
+                  "altro"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          }
+        },
+        "required": [
+          "arrived_at",
+          "started_at",
+          "ended_at",
+          "closed_at",
+          "reason_code"
+        ],
+        "title": "VisEsecuzione",
+        "type": "object"
+      },
+      "VisEventoEsecuzione": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "arrivo",
+              "inizio",
+              "fine",
+              "interruzione",
+              "non_eseguita"
+            ],
+            "title": "Event Type",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "operator_id": {
+            "format": "uuid",
+            "title": "Operator Id",
+            "type": "string"
+          },
+          "operator_name": {
+            "title": "Operator Name",
+            "type": "string"
+          },
+          "reason_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "paziente_assente",
+                  "contatto_non_riuscito",
+                  "paziente_rifiuta",
+                  "accesso_impossibile",
+                  "attrezzatura_mancante",
+                  "paziente",
+                  "attrezzatura",
+                  "operatore",
+                  "ambiente",
+                  "altro"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason Code"
+          }
+        },
+        "required": [
+          "id",
+          "event_type",
+          "occurred_at",
+          "operator_id",
+          "operator_name",
+          "reason_code",
+          "note"
+        ],
+        "title": "VisEventoEsecuzione",
         "type": "object"
       },
       "VisIndirizzo": {
@@ -15410,8 +15947,27 @@
         "type": "object"
       },
       "VisMiaDettaglio": {
-        "description": "Proiezione dell'Operatore assegnato: nessuna nota interna, nessun nome di paziente, nessun margine.",
+        "description": "Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `actions`: cio che si puo registrare\nadesso; `actions_from`: da quando (la partenza prevista del giro).",
         "properties": {
+          "actions": {
+            "items": {
+              "enum": [
+                "arrivo",
+                "inizio",
+                "fine",
+                "interruzione",
+                "non_eseguita"
+              ],
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "actions_from": {
+            "format": "date-time",
+            "title": "Actions From",
+            "type": "string"
+          },
           "address": {
             "$ref": "#/components/schemas/VisIndirizzo"
           },
@@ -15433,6 +15989,16 @@
             "title": "Confirmation State",
             "type": "string"
           },
+          "delay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisRitardo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "delivery_state": {
             "const": "non_applicabile",
             "title": "Delivery State",
@@ -15442,8 +16008,40 @@
             "title": "Duration S",
             "type": "integer"
           },
+          "equipment": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Equipment",
+            "type": "array"
+          },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisEsecuzione"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution_events": {
+            "items": {
+              "$ref": "#/components/schemas/VisEventoEsecuzione"
+            },
+            "title": "Execution Events",
+            "type": "array"
+          },
           "execution_state": {
-            "const": "non_applicabile",
+            "enum": [
+              "non_applicabile",
+              "da_eseguire",
+              "arrivata",
+              "in_corso",
+              "completata",
+              "interrotta",
+              "non_eseguita"
+            ],
             "title": "Execution State",
             "type": "string"
           },
@@ -15457,9 +16055,48 @@
             "title": "Id",
             "type": "string"
           },
+          "operators": {
+            "items": {
+              "$ref": "#/components/schemas/VisOperatore"
+            },
+            "title": "Operators",
+            "type": "array"
+          },
+          "patient_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patient Name"
+          },
+          "priority": {
+            "enum": [
+              "ordinaria",
+              "urgente"
+            ],
+            "title": "Priority",
+            "type": "string"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          },
+          "service_name": {
+            "title": "Service Name",
+            "type": "string"
+          },
           "site_id": {
             "format": "uuid",
             "title": "Site Id",
+            "type": "string"
+          },
+          "site_name": {
+            "title": "Site Name",
             "type": "string"
           },
           "team": {
@@ -15468,6 +16105,20 @@
             },
             "title": "Team",
             "type": "array"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "vehicle": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisMezzo"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "vehicle_id": {
             "format": "uuid",
@@ -15482,16 +16133,30 @@
         "required": [
           "id",
           "site_id",
+          "site_name",
+          "timezone",
+          "service_date",
+          "patient_name",
+          "service_name",
+          "priority",
+          "delay",
           "agreed_start",
           "expected_start",
           "duration_s",
           "confirmation_state",
           "execution_state",
+          "execution",
+          "execution_events",
+          "actions",
+          "actions_from",
           "assignment_execution_state",
           "delivery_state",
           "address",
           "team",
+          "operators",
           "vehicle_id",
+          "vehicle",
+          "equipment",
           "version"
         ],
         "title": "VisMiaDettaglio",
@@ -15609,8 +16274,26 @@
             "title": "Duration S",
             "type": "integer"
           },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisEsecuzione"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "execution_state": {
-            "const": "non_applicabile",
+            "enum": [
+              "non_applicabile",
+              "da_eseguire",
+              "arrivata",
+              "in_corso",
+              "completata",
+              "interrotta",
+              "non_eseguita"
+            ],
             "title": "Execution State",
             "type": "string"
           },
@@ -15728,6 +16411,7 @@
           "open_conflicts",
           "address_changed",
           "execution_state",
+          "execution",
           "assignment_execution_state",
           "delivery_state",
           "agreed_start",
@@ -17542,6 +18226,106 @@
         ]
       }
     },
+    "/api/v1/me/agenda": {
+      "get": {
+        "description": "Le visite confermate assegnate all'Operatore, giorni locali compresi: al piu 42 giorni per volta,\nda 31 giorni fa a 90 giorni avanti. Una visita confermata compare subito.",
+        "operationId": "me_agenda",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgeAgenda"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Agenda",
+        "tags": [
+          "visite"
+        ]
+      }
+    },
     "/api/v1/me/checklists/daily": {
       "get": {
         "description": "La checklist propria del giorno (predefinito: oggi; da ieri a 7 giorni avanti) per la sede in cui\nl'Operatore lavora: dotazione propria, checklist della sede ed extra, una voce per tipo.",
@@ -18974,7 +19758,7 @@
     },
     "/api/v1/me/visits/{visit_id}": {
       "get": {
-        "description": "Dettaglio operativo della visita per l'Operatore ASSEGNATO nella revisione corrente (PER-033); ogni\naltro caso e un 404 uniforme. Nessuna nota interna, nessun nome di paziente, nessun margine.",
+        "description": "Dettaglio operativo della visita per l'Operatore ASSEGNATO nella revisione corrente (PER-033); ogni\naltro caso e un 404 uniforme. Nessuna nota interna, nessun margine. `actions`: cio che si puo\nregistrare adesso.",
         "operationId": "me_visita_dettaglio",
         "parameters": [
           {
@@ -19067,6 +19851,126 @@
           }
         },
         "summary": "Me Visita Dettaglio",
+        "tags": [
+          "visite"
+        ]
+      }
+    },
+    "/api/v1/me/visits/{visit_id}/events": {
+      "post": {
+        "description": "Arrivo, inizio, fine, interruzione o visita non eseguita (PER-034), per tutta la squadra. L'ora e\nquella del server. Idempotente per `client_event_id`. 409: `visita_cambiata`, `azione_non_ammessa`,\n`giro_non_partito`, `registrazione_scaduta`, `altra_visita_aperta`, `evento_duplicato`.",
+        "operationId": "me_visita_registra",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "visit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Visit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgeEvento"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgeEsito"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Visita non disponibile (anche se altrui)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Stato della visita incompatibile con l'azione"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Visita Registra",
         "tags": [
           "visite"
         ]

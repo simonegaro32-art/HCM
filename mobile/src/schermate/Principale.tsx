@@ -1,0 +1,60 @@
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useIsFocused } from "@react-navigation/native";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import type { Rotte } from "../rotte";
+import { bersaglioMinimo, colori, spazio, testoBase } from "../tema";
+import { Agenda } from "./Agenda";
+import { Checklist } from "./Checklist";
+import { Profilo } from "./Profilo";
+
+const SEZIONI = ["Agenda", "Checklist", "Profilo"] as const;
+type Sezione = (typeof SEZIONI)[number];
+
+/**
+ * Le sezioni dell'app con il dock in basso (W-APP-001). L'app si apre sull'Agenda. Mappa e Chat non si mostrano finché non esistono
+ * (ondata 6 di M08 e M09): un pulsante che non porta a niente farebbe perdere tempo a chi è in giro.
+ * L'Agenda resta montata: tornando si ritrova lo stesso giorno, con la stessa ricerca.
+ */
+export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Principale">) {
+  const [sezione, setSezione] = useState<Sezione>("Agenda");
+  const davanti = useIsFocused();
+  const bordi = useSafeAreaInsets();
+  return (
+    <View style={stili.pagina}>
+      <View style={[stili.contenuto, sezione !== "Agenda" && stili.nascosta]}>
+        <Agenda attiva={davanti && sezione === "Agenda"} apri={(id) => navigation.navigate("Visita", { id })} />
+      </View>
+      {sezione === "Checklist" && (
+        <View style={stili.contenuto}>
+          <Checklist />
+        </View>
+      )}
+      {sezione === "Profilo" && (
+        <View style={stili.contenuto}>
+          <Profilo apriCoda={() => navigation.navigate("Coda")} />
+        </View>
+      )}
+      <View style={[stili.dock, { paddingBottom: bordi.bottom }]} accessibilityRole="tablist">
+        {SEZIONI.map((s) => (
+          <Pressable key={s} accessibilityRole="tab" accessibilityLabel={s} accessibilityState={{ selected: s === sezione }} onPress={() => setSezione(s)} style={[stili.voce, s === sezione && stili.scelta]}>
+            <Text style={[stili.testo, s === sezione && stili.testoScelto]}>{s}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+const stili = StyleSheet.create({
+  pagina: { flex: 1, backgroundColor: colori.sfondo },
+  contenuto: { flex: 1 },
+  nascosta: { display: "none" },
+  dock: { flexDirection: "row", borderTopWidth: 1, borderColor: colori.bordo, backgroundColor: colori.sfondo },
+  voce: { flex: 1, minHeight: bersaglioMinimo + spazio.s, alignItems: "center", justifyContent: "center", borderTopWidth: 3, borderTopColor: "transparent" },
+  scelta: { borderTopColor: colori.accento },
+  testo: { color: colori.testo, fontSize: testoBase },
+  testoScelto: { color: colori.accento, fontWeight: "700" },
+});

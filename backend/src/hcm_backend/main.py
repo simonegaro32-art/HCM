@@ -41,6 +41,7 @@ from starlette.concurrency import run_in_threadpool
 from hcm_backend import (
     __version__,
     account,
+    agenda,
     annullamenti,
     assenze,
     audit,
@@ -400,6 +401,7 @@ def create_app(
         conferma.ServizioConferma(servizio_pianificazione) if servizio_pianificazione is not None else None
     )
     servizio_visite = visite.ServizioVisite(engine, registro, orologio) if engine is not None else None
+    servizio_agenda = agenda.ServizioAgenda(servizio_visite) if servizio_visite is not None else None
     servizio_cruscotto = (
         cruscotto.ServizioCruscotto(engine, registro, orologio) if engine is not None else None
     )
@@ -2648,6 +2650,11 @@ def create_app(
         if servizio_conflitti is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
         return servizio_conflitti
+
+    def agenda_o_503() -> agenda.ServizioAgenda:
+        if servizio_agenda is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_agenda
 
     def visite_o_503() -> visite.ServizioVisite:
         if servizio_visite is None:
@@ -5454,8 +5461,52 @@ def create_app(
         visit_id: uuid.UUID, sessione: realtime.Sessione = identita_me
     ) -> visite.VisMiaDettaglio:
         """Dettaglio operativo della visita per l'Operatore ASSEGNATO nella revisione corrente (PER-033); ogni
-        altro caso e un 404 uniforme. Nessuna nota interna, nessun nome di paziente, nessun margine."""
+        altro caso e un 404 uniforme. Nessuna nota interna, nessun margine. `actions`: cio che si puo
+        registrare adesso."""
         return await visite_o_503().mia(sessione, visit_id)
+
+    @app.get(
+        "/api/v1/me/agenda",
+        response_model=agenda.AgeAgenda,
+        tags=["visite"],
+        operation_id="me_agenda",
+        responses={
+            401: ERRORI_ME[401],
+            403: {"model": errori.Problema, "description": "Solo il ruolo Operatore"},
+            422: ERRORI_ME[422],
+            503: ERRORI_ME[503],
+        },
+    )
+    async def me_agenda(
+        da: Annotated[date, Query(alias="from")],
+        a: Annotated[date, Query(alias="to")],
+        sessione: realtime.Sessione = identita_me,
+    ) -> agenda.AgeAgenda:
+        """Le visite confermate assegnate all'Operatore, giorni locali compresi: al piu 42 giorni per volta,
+        da 31 giorni fa a 90 giorni avanti. Una visita confermata compare subito."""
+        return await agenda_o_503().agenda(sessione, da, a)
+
+    @app.post(
+        "/api/v1/me/visits/{visit_id}/events",
+        response_model=agenda.AgeEsito,
+        tags=["visite"],
+        operation_id="me_visita_registra",
+        responses={
+            401: ERRORI_ME[401],
+            403: {"model": errori.Problema, "description": "Solo il ruolo Operatore"},
+            404: {"model": errori.Problema, "description": "Visita non disponibile (anche se altrui)"},
+            409: {"model": errori.Problema, "description": "Stato della visita incompatibile con l'azione"},
+            422: ERRORI_ME[422],
+            503: ERRORI_ME[503],
+        },
+    )
+    async def me_visita_registra(
+        visit_id: uuid.UUID, dati: agenda.AgeEvento, sessione: realtime.Sessione = identita_me
+    ) -> agenda.AgeEsito:
+        """Arrivo, inizio, fine, interruzione o visita non eseguita (PER-034), per tutta la squadra. L'ora e
+        quella del server. Idempotente per `client_event_id`. 409: `visita_cambiata`, `azione_non_ammessa`,
+        `giro_non_partito`, `registrazione_scaduta`, `altra_visita_aperta`, `evento_duplicato`."""
+        return await agenda_o_503().registra(sessione, visit_id, dati)
 
     @app.post(
         "/api/v1/me/checklists/{checklist_id}/events",

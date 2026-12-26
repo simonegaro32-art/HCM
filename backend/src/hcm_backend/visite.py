@@ -8,11 +8,12 @@ API-013, API-016; DEC-96; DoR M06 §7.4).
   azienda: 404 uniforme.
 - `GET M/visits/{id}` (`/me/visits/{id}`, PER-033): SOLO l'operatore assegnato nella revisione CORRENTE, sulla sede
   della visita; ogni altro caso (visita di un collega, di un'altra sede o azienda, inesistente) e un 404 uniforme.
-  Campi operativi (orario concordato, durata, indirizzo e accesso, squadra); nessuna nota interna, nessun nome di
-  paziente, nessun margine di viaggio (API-013, API-016).
+  Campi operativi (orario, durata, prestazione, indirizzo e accesso, squadra, mezzo, dotazioni, esecuzione); il nome del
+  paziente solo con PER-021 (DEC-147); nessuna nota interna, nessun margine di viaggio (API-013, API-016).
 - Stati distinti (API-013): `confirmation_state` (confermata), `feasibility_state` (fattibilita CORRENTE con i suoi
-  motivi e il numero di conflitti aperti, W-VIS-001/002: cambia senza toccare la conferma); `execution_state`, `assignment_execution_state`, `delivery_state` =
-  `non_applicabile` fino a M08.
+  motivi e il numero di conflitti aperti, W-VIS-001/002: cambia senza toccare la conferma); `execution_state` (cio che e
+  successo sul posto, `esecuzione.py`; `non_applicabile` se annullata); `assignment_execution_state` e `delivery_state` =
+  `non_applicabile` fino all'ondata 4 di M08.
 
 Solo UUID, codici e i campi di indirizzo richiesti: mai nel log, nell'audit o nello storico.
 """
@@ -31,7 +32,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, permessi, sedi
+from hcm_backend import account, audit, contesto, esecuzione, identita, permessi, sedi
 from hcm_backend.realtime import Sessione
 
 CH_CALENDARIO = "operativo.calendario.consultare"  # PER-028
@@ -84,7 +85,8 @@ class VisRiga(BaseModel):
     feasibility_reasons: list[str]
     open_conflicts: int
     address_changed: bool
-    execution_state: Stato
+    execution_state: esecuzione.StatoEsecuzione
+    execution: esecuzione.VisEsecuzione | None
     assignment_execution_state: Stato
     delivery_state: Stato
     agreed_start: datetime
@@ -177,23 +179,39 @@ class VisDettaglio(VisRiga):
     assignments: list[VisAssegnazione]
     revisions: list[VisRevisione]
     address: VisIndirizzo | None
+    execution_events: list[esecuzione.VisEventoEsecuzione]
 
 
 class VisMiaDettaglio(BaseModel):
-    """Proiezione dell'Operatore assegnato: nessuna nota interna, nessun nome di paziente, nessun margine."""
+    """Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `actions`: cio che si puo registrare
+    adesso; `actions_from`: da quando (la partenza prevista del giro)."""
 
     id: uuid.UUID
     site_id: uuid.UUID
+    site_name: str
+    timezone: str
+    service_date: date
+    patient_name: str | None
+    service_name: str
+    priority: Literal["ordinaria", "urgente"]
+    delay: VisRitardo | None
     agreed_start: datetime
     expected_start: datetime  # come in `VisRiga`
     duration_s: int
     confirmation_state: Literal["confermata", "annullata"]
-    execution_state: Stato
+    execution_state: esecuzione.StatoEsecuzione
+    execution: esecuzione.VisEsecuzione | None
+    execution_events: list[esecuzione.VisEventoEsecuzione]
+    actions: list[esecuzione.Azione]
+    actions_from: datetime
     assignment_execution_state: Stato
     delivery_state: Stato
     address: VisIndirizzo
     team: list[VisAssegnazione]
+    operators: list[VisOperatore]
     vehicle_id: uuid.UUID
+    vehicle: VisMezzo | None
+    equipment: list[str]
     version: int
 
 
@@ -228,7 +246,8 @@ _BASE = (
     # riguarda la revisione corrente: quando il giro si riscrive non vale piu
     "(SELECT jsonb_build_object('expected_start', e.expected_start, 'expected_end', e.expected_end, 'state', e.state) "
     "FROM visit_eta e WHERE e.tenant_id = v.tenant_id AND e.visit_id = v.id "
-    "AND e.schedule_revision_id = v.current_schedule_revision_id) "
+    "AND e.schedule_revision_id = v.current_schedule_revision_id), "
+    f"{esecuzione.ESECUZIONE_SQL} "
     "FROM visit v "
     "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
     "JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
@@ -294,12 +313,49 @@ _ANNULLAMENTO = text(
     "SELECT reason_code, scope, cancelled_at, cancelled_by FROM occurrence_cancellation "
     "WHERE tenant_id = :t AND visit_id = :i"
 )
+_EVENTI = text(
+    "SELECT x.id, x.event_type, x.occurred_at, x.operator_id, w.last_name || ' ' || w.first_name, x.reason_code, x.note "
+    "FROM visit_execution_event x JOIN operator w ON w.tenant_id = x.tenant_id AND w.id = x.operator_id "
+    "WHERE x.tenant_id = :t AND x.visit_id = :i ORDER BY x.occurred_at, x.created_at"
+)
+_DOTAZIONI = text(
+    "SELECT DISTINCT q.label FROM occurrence_equipment_requirement e JOIN equipment_type q ON q.tenant_id = e.tenant_id "
+    "AND q.id = e.equipment_type_id WHERE e.tenant_id = :t AND e.occurrence_id = :o ORDER BY q.label"
+)
+_SEDE = text("SELECT name, timezone FROM site WHERE tenant_id = :t AND id = :s")
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
 _OPERATORE = text(
     "SELECT o.id FROM account a JOIN operator o ON o.tenant_id = a.tenant_id AND o.id = a.operator_id "
     "WHERE a.tenant_id = :t AND a.id = :a AND o.status = 'attivo'"
 )
 _SEDE_VISITA = text("SELECT site_id FROM visit WHERE tenant_id = :t AND id = :i")
+
+
+def confini(da: date, a: date, z: ZoneInfo) -> tuple[datetime, datetime]:
+    """Dall'inizio del primo giorno locale alla fine dell'ultimo."""
+    return (
+        datetime.combine(da, time.min, z).astimezone(UTC),
+        datetime.combine(a + timedelta(days=1), time.min, z).astimezone(UTC),
+    )
+
+
+def _stato_esecuzione(r: Any) -> esecuzione.StatoEsecuzione:
+    if r[4] != "confermata":
+        return NON_APPLICABILE
+    stato: esecuzione.StatoEsecuzione = r[20]["state"] if r[20] else "da_eseguire"
+    return stato
+
+
+async def _eventi(
+    conn: AsyncConnection, t: uuid.UUID, visita: uuid.UUID
+) -> list[esecuzione.VisEventoEsecuzione]:
+    return [
+        esecuzione.VisEventoEsecuzione(
+            id=x[0], event_type=x[1], occurred_at=x[2], operator_id=x[3], operator_name=x[4],
+            reason_code=x[5], note=x[6],
+        )
+        for x in await conn.execute(_EVENTI, {"t": t, "i": visita})
+    ]  # fmt: skip
 
 
 def _riga(r: Any) -> VisRiga:
@@ -318,7 +374,8 @@ def _riga(r: Any) -> VisRiga:
         feasibility_reasons=list(r[10]),
         open_conflicts=r[11],
         address_changed=bool(r[12]) and r[4] == "confermata",  # annullata: nulla da aggiornare
-        execution_state=NON_APPLICABILE,
+        execution_state=_stato_esecuzione(r),
+        execution=r[20],
         assignment_execution_state=NON_APPLICABILE,
         delivery_state=NON_APPLICABILE,
         agreed_start=r[6],
@@ -371,8 +428,7 @@ class ServizioVisite:
             if a < da or (a - da).days + 1 > GIORNI_MASSIMI:
                 raise account.RichiestaNonValida(M_FINESTRA, None, {s}, CH_CALENDARIO, "to")
             z = ZoneInfo(str((await conn.execute(_FUSO, {"t": t, "s": s})).scalar_one()))
-            inizio = datetime.combine(da, time.min, z).astimezone(UTC)
-            fine = datetime.combine(a + timedelta(days=1), time.min, z).astimezone(UTC)
+            inizio, fine = confini(da, a, z)
             limite = max(1, min(limite, LIMITE_PAGINA))
             righe = (
                 await conn.execute(
@@ -457,49 +513,74 @@ class ServizioVisite:
                     for x in rev
                 ],
                 address=indirizzo,
+                execution_events=await _eventi(conn, t, visita),
             )
 
     async def mia(self, sessione: Sessione, visita: uuid.UUID) -> VisMiaDettaglio:
         """`GET M/visits/{id}`: solo l'operatore assegnato nella revisione corrente (PER-033), altrimenti 404."""
         async with self.scrittura(sessione, A_MIA) as conn:
-            attore = await identita.carica_attore(conn, sessione, self.orologio())
-            if attore is None:
-                raise account.NonAutenticato("sessione_non_valida")
-            if attore.ruolo != identita.OPERATORE:
-                raise account.NonConsentito("ruolo_non_consentito", None, None, CH_AGENDA)
-            t = attore.tenant_id
-            op = (await conn.execute(_OPERATORE, {"t": t, "a": attore.account_id})).one_or_none()
-            sede_v = (await conn.execute(_SEDE_VISITA, {"t": t, "i": visita})).scalar_one_or_none()
-            if op is None or sede_v is None or not permessi.consentito(attore, CH_AGENDA, sede_v):
-                raise account.NonTrovato(M_NON_TROVATA, None, None, CH_AGENDA)
-            r = (
-                await conn.execute(
-                    _PER_ID_MIA,
-                    {"t": t, "i": visita, "op": op[0], "ora": self.orologio(), "paz": False},
-                )
-            ).one_or_none()
-            if r is None:
-                raise account.NonTrovato(M_NON_TROVATA, None, {sede_v}, CH_AGENDA)
-            if not await self._accesso(conn, t, sede_v, r[3]):
-                raise account.NonTrovato(M_NON_TROVATA, None, {sede_v}, CH_AGENDA)
-            d = (await conn.execute(_DETTAGLIO, {"t": t, "i": visita})).one()
-            ass = (await conn.execute(_ASSEGNAZIONI, {"t": t, "i": visita})).all()
-            indirizzo = _indirizzo((await conn.execute(_INDIRIZZO, {"t": t, "i": d[7]})).one())
-            return VisMiaDettaglio(
-                id=r[0],
-                site_id=sede_v,
-                agreed_start=r[6],
-                expected_start=r[18],
-                duration_s=r[7],
-                confirmation_state=r[4],
-                execution_state=NON_APPLICABILE,
-                assignment_execution_state=NON_APPLICABILE,
-                delivery_state=NON_APPLICABILE,
-                address=indirizzo,
-                team=[
-                    VisAssegnazione(occurrence_role_slot_id=x[0], operator_id=x[1], member_role=x[2])
-                    for x in ass
-                ],
-                vehicle_id=ass[0][3],
-                version=r[8],
-            )
+            attore, op = await self.operatore_m(conn, sessione)
+            return await self.leggi_mia(conn, attore, op, visita)
+
+    async def operatore_m(
+        self, conn: AsyncConnection, sessione: Sessione, chiave: str = CH_AGENDA
+    ) -> tuple[identita.Attore, uuid.UUID | None]:
+        """L'attore e il suo operatore attivo (None: nessuno collegato). 403 a chi non e un Operatore, prima di leggere."""
+        attore = await identita.carica_attore(conn, sessione, self.orologio())
+        if attore is None:
+            raise account.NonAutenticato("sessione_non_valida")
+        if attore.ruolo != identita.OPERATORE:
+            raise account.NonConsentito("ruolo_non_consentito", None, None, chiave)
+        valori = {"t": attore.tenant_id, "a": attore.account_id}
+        return attore, (await conn.execute(_OPERATORE, valori)).scalar_one_or_none()
+
+    async def leggi_mia(
+        self, conn: AsyncConnection, attore: identita.Attore, op: uuid.UUID | None, visita: uuid.UUID
+    ) -> VisMiaDettaglio:
+        t, ora = attore.tenant_id, self.orologio()
+        sede_v = (await conn.execute(_SEDE_VISITA, {"t": t, "i": visita})).scalar_one_or_none()
+        if op is None or sede_v is None or not permessi.consentito(attore, CH_AGENDA, sede_v):
+            raise account.NonTrovato(M_NON_TROVATA, None, None, CH_AGENDA)
+        vede = permessi.consentito(attore, CH_PAZIENTE, sede_v)
+        valori = {"t": t, "i": visita, "op": op, "ora": ora, "paz": vede}
+        r = (await conn.execute(_PER_ID_MIA, valori)).one_or_none()
+        if r is None or not await self._accesso(conn, t, sede_v, r[3]):
+            raise account.NonTrovato(M_NON_TROVATA, None, {sede_v}, CH_AGENDA)
+        d = (await conn.execute(_DETTAGLIO, {"t": t, "i": visita})).one()
+        ass = (await conn.execute(_ASSEGNAZIONI, {"t": t, "i": visita})).all()
+        indirizzo = _indirizzo((await conn.execute(_INDIRIZZO, {"t": t, "i": d[7]})).one())
+        nome, fuso = (await conn.execute(_SEDE, {"t": t, "s": sede_v})).one()
+        dotazioni = (await conn.execute(_DOTAZIONI, {"t": t, "o": r[1]})).scalars().all()
+        stato = _stato_esecuzione(r)
+        registra = r[4] == "confermata" and permessi.consentito(attore, esecuzione.CH_ESECUZIONE, sede_v)
+        return VisMiaDettaglio(
+            id=r[0],
+            site_id=sede_v,
+            site_name=nome,
+            timezone=fuso,
+            service_date=r[6].astimezone(ZoneInfo(fuso)).date(),
+            patient_name=r[13],
+            service_name=r[14],
+            priority=r[15],
+            delay=r[19],
+            agreed_start=r[6],
+            expected_start=r[18],
+            duration_s=r[7],
+            confirmation_state=r[4],
+            execution_state=stato,
+            execution=r[20],
+            execution_events=await _eventi(conn, t, visita),
+            actions=esecuzione.azioni_ammesse(stato, ora, ass[0][4], ass[0][5]) if registra else [],
+            actions_from=ass[0][4],
+            assignment_execution_state=NON_APPLICABILE,
+            delivery_state=NON_APPLICABILE,
+            address=indirizzo,
+            team=[
+                VisAssegnazione(occurrence_role_slot_id=x[0], operator_id=x[1], member_role=x[2]) for x in ass
+            ],
+            operators=r[17],
+            vehicle_id=ass[0][3],
+            vehicle=r[16],
+            equipment=list(dotazioni),
+            version=r[8],
+        )

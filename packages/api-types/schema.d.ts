@@ -215,6 +215,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/agenda": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Agenda
+         * @description Le visite confermate assegnate all'Operatore, giorni locali compresi: al piu 42 giorni per volta,
+         *     da 31 giorni fa a 90 giorni avanti. Una visita confermata compare subito.
+         */
+        get: operations["me_agenda"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/checklists/daily": {
         parameters: {
             query?: never;
@@ -516,11 +537,34 @@ export interface paths {
         /**
          * Me Visita Dettaglio
          * @description Dettaglio operativo della visita per l'Operatore ASSEGNATO nella revisione corrente (PER-033); ogni
-         *     altro caso e un 404 uniforme. Nessuna nota interna, nessun nome di paziente, nessun margine.
+         *     altro caso e un 404 uniforme. Nessuna nota interna, nessun margine. `actions`: cio che si puo
+         *     registrare adesso.
          */
         get: operations["me_visita_dettaglio"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/visits/{visit_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Visita Registra
+         * @description Arrivo, inizio, fine, interruzione o visita non eseguita (PER-034), per tutta la squadra. L'ora e
+         *     quella del server. Idempotente per `client_event_id`. 409: `visita_cambiata`, `azione_non_ammessa`,
+         *     `giro_non_partito`, `registrazione_scaduta`, `altra_visita_aperta`, `evento_duplicato`.
+         */
+        post: operations["me_visita_registra"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3535,6 +3579,117 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * AgeAgenda
+         * @description `truncated`: il periodo contiene piu visite di quante se ne restituiscano.
+         */
+        AgeAgenda: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["AgeVisita"][];
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * AgeEsito
+         * @description `repeated`: l'invio era gia arrivato, niente di nuovo. `visit`: la visita com'e adesso.
+         */
+        AgeEsito: {
+            /**
+             * Event Id
+             * Format: uuid
+             */
+            event_id: string;
+            /** Repeated */
+            repeated: boolean;
+            visit: components["schemas"]["VisMiaDettaglio"];
+        };
+        /**
+         * AgeEvento
+         * @description `observed_version`: la versione della visita che l'operatore aveva davanti.
+         */
+        AgeEvento: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "arrivo" | "inizio" | "fine" | "interruzione" | "non_eseguita";
+            /**
+             * Client Event Id
+             * Format: uuid
+             * @description Id generato dall'app: rende l'invio idempotente
+             */
+            client_event_id: string;
+            /** Note */
+            note?: string | null;
+            /** Observed Version */
+            observed_version: number;
+            /** Reason */
+            reason?: ("paziente_assente" | "contatto_non_riuscito" | "paziente_rifiuta" | "accesso_impossibile" | "attrezzatura_mancante" | "paziente" | "attrezzatura" | "operatore" | "ambiente" | "altro") | null;
+        };
+        /** AgeVisita */
+        AgeVisita: {
+            /** Address */
+            address: string;
+            /**
+             * Agreed Start
+             * Format: date-time
+             */
+            agreed_start: string;
+            /** City */
+            city: string;
+            delay: components["schemas"]["VisRitardo"] | null;
+            /** Duration S */
+            duration_s: number;
+            execution: components["schemas"]["VisEsecuzione"] | null;
+            /**
+             * Execution State
+             * @enum {string}
+             */
+            execution_state: "non_applicabile" | "da_eseguire" | "arrivata" | "in_corso" | "completata" | "interrotta" | "non_eseguita";
+            /**
+             * Expected Start
+             * Format: date-time
+             */
+            expected_start: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Operators */
+            operators: components["schemas"]["VisOperatore"][];
+            /** Patient Name */
+            patient_name: string | null;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "ordinaria" | "urgente";
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /** Service Name */
+            service_name: string;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Site Name */
+            site_name: string;
+            /** Timezone */
+            timezone: string;
+            vehicle: components["schemas"]["VisMezzo"] | null;
+            /** Version */
+            version: number;
+        };
         /** AnnEsito */
         AnnEsito: {
             /**
@@ -4683,6 +4838,36 @@ export interface components {
             /** Unavailable */
             unavailable: boolean;
         };
+        /** CruNonConclusa */
+        CruNonConclusa: {
+            /**
+             * Agreed Start
+             * Format: date-time
+             */
+            agreed_start: string;
+            /**
+             * Closed At
+             * Format: date-time
+             */
+            closed_at: string;
+            /**
+             * Execution State
+             * @enum {string}
+             */
+            execution_state: "interrotta" | "non_eseguita";
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "paziente_assente" | "contatto_non_riuscito" | "paziente_rifiuta" | "accesso_impossibile" | "attrezzatura_mancante" | "paziente" | "attrezzatura" | "operatore" | "ambiente" | "altro";
+            /** Service Name */
+            service_name: string;
+            /**
+             * Visit Id
+             * Format: uuid
+             */
+            visit_id: string;
+        };
         /** CruOperatore */
         CruOperatore: {
             /**
@@ -4793,6 +4978,12 @@ export interface components {
          * @description Visite confermate di oggi (giorno locale della sede).
          */
         CruVisite: {
+            /** Completed */
+            completed: number;
+            /** In Progress */
+            in_progress: number;
+            /** Not Done */
+            not_done: components["schemas"]["CruNonConclusa"][];
             /** Not Feasible */
             not_feasible: number;
             /** To Check */
@@ -9868,11 +10059,14 @@ export interface components {
             delivery_state: "non_applicabile";
             /** Duration S */
             duration_s: number;
+            execution: components["schemas"]["VisEsecuzione"] | null;
+            /** Execution Events */
+            execution_events: components["schemas"]["VisEventoEsecuzione"][];
             /**
              * Execution State
-             * @constant
+             * @enum {string}
              */
-            execution_state: "non_applicabile";
+            execution_state: "non_applicabile" | "da_eseguire" | "arrivata" | "in_corso" | "completata" | "interrotta" | "non_eseguita";
             /**
              * Expected Start
              * Format: date-time
@@ -9945,6 +10139,52 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /**
+         * VisEsecuzione
+         * @description Orari veri, registrati da chi era sul posto. Un orario mancante resta nullo. `closed_at`: quando si e chiusa, in
+         *     qualunque modo; `ended_at` solo se era cominciata.
+         */
+        VisEsecuzione: {
+            /** Arrived At */
+            arrived_at: string | null;
+            /** Closed At */
+            closed_at: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Reason Code */
+            reason_code: ("paziente_assente" | "contatto_non_riuscito" | "paziente_rifiuta" | "accesso_impossibile" | "attrezzatura_mancante" | "paziente" | "attrezzatura" | "operatore" | "ambiente" | "altro") | null;
+            /** Started At */
+            started_at: string | null;
+        };
+        /** VisEventoEsecuzione */
+        VisEventoEsecuzione: {
+            /**
+             * Event Type
+             * @enum {string}
+             */
+            event_type: "arrivo" | "inizio" | "fine" | "interruzione" | "non_eseguita";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /** Operator Name */
+            operator_name: string;
+            /** Reason Code */
+            reason_code: ("paziente_assente" | "contatto_non_riuscito" | "paziente_rifiuta" | "accesso_impossibile" | "attrezzatura_mancante" | "paziente" | "attrezzatura" | "operatore" | "ambiente" | "altro") | null;
+        };
         /** VisIndirizzo */
         VisIndirizzo: {
             /** Access Notes */
@@ -9982,9 +10222,17 @@ export interface components {
         };
         /**
          * VisMiaDettaglio
-         * @description Proiezione dell'Operatore assegnato: nessuna nota interna, nessun nome di paziente, nessun margine.
+         * @description Proiezione dell'Operatore assegnato: nessuna nota interna, nessun margine. `actions`: cio che si puo registrare
+         *     adesso; `actions_from`: da quando (la partenza prevista del giro).
          */
         VisMiaDettaglio: {
+            /** Actions */
+            actions: ("arrivo" | "inizio" | "fine" | "interruzione" | "non_eseguita")[];
+            /**
+             * Actions From
+             * Format: date-time
+             */
+            actions_from: string;
             address: components["schemas"]["VisIndirizzo"];
             /**
              * Agreed Start
@@ -10001,6 +10249,7 @@ export interface components {
              * @enum {string}
              */
             confirmation_state: "confermata" | "annullata";
+            delay: components["schemas"]["VisRitardo"] | null;
             /**
              * Delivery State
              * @constant
@@ -10008,11 +10257,16 @@ export interface components {
             delivery_state: "non_applicabile";
             /** Duration S */
             duration_s: number;
+            /** Equipment */
+            equipment: string[];
+            execution: components["schemas"]["VisEsecuzione"] | null;
+            /** Execution Events */
+            execution_events: components["schemas"]["VisEventoEsecuzione"][];
             /**
              * Execution State
-             * @constant
+             * @enum {string}
              */
-            execution_state: "non_applicabile";
+            execution_state: "non_applicabile" | "da_eseguire" | "arrivata" | "in_corso" | "completata" | "interrotta" | "non_eseguita";
             /**
              * Expected Start
              * Format: date-time
@@ -10023,13 +10277,34 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Operators */
+            operators: components["schemas"]["VisOperatore"][];
+            /** Patient Name */
+            patient_name: string | null;
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "ordinaria" | "urgente";
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /** Service Name */
+            service_name: string;
             /**
              * Site Id
              * Format: uuid
              */
             site_id: string;
+            /** Site Name */
+            site_name: string;
             /** Team */
             team: components["schemas"]["VisAssegnazione"][];
+            /** Timezone */
+            timezone: string;
+            vehicle: components["schemas"]["VisMezzo"] | null;
             /**
              * Vehicle Id
              * Format: uuid
@@ -10097,11 +10372,12 @@ export interface components {
             delivery_state: "non_applicabile";
             /** Duration S */
             duration_s: number;
+            execution: components["schemas"]["VisEsecuzione"] | null;
             /**
              * Execution State
-             * @constant
+             * @enum {string}
              */
-            execution_state: "non_applicabile";
+            execution_state: "non_applicabile" | "da_eseguire" | "arrivata" | "in_corso" | "completata" | "interrotta" | "non_eseguita";
             /**
              * Expected Start
              * Format: date-time
@@ -11159,6 +11435,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_agenda: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgeAgenda"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Autenticazione non configurata */
@@ -12234,6 +12571,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_visita_registra: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                visit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgeEvento"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgeEsito"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Visita non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Stato della visita incompatibile con l'azione */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Autenticazione non configurata */

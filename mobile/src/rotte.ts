@@ -1,7 +1,7 @@
 export type Rotte = {
-  Home: undefined;
+  Principale: undefined;
+  Visita: { id: string };
   Coda: undefined;
-  Checklist: undefined;
 };
 
 export type RotteAccesso = {

@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, audit, contesto, identita, permessi, scadenze, sedi
+from hcm_backend import account, audit, contesto, esecuzione, identita, permessi, scadenze, sedi
 from hcm_backend.conflitti_operativi import Causa
 from hcm_backend.pazienti import _like
 from hcm_backend.realtime import Sessione
@@ -58,12 +58,25 @@ class CruAvviso(BaseModel):
     detected_at: datetime
 
 
+class CruNonConclusa(BaseModel):
+    visit_id: uuid.UUID
+    agreed_start: datetime
+    service_name: str
+    execution_state: Literal["interrotta", "non_eseguita"]
+    reason_code: esecuzione.MotivoEsecuzione
+    closed_at: datetime
+
+
 class CruVisite(BaseModel):
     """Visite confermate di oggi (giorno locale della sede)."""
 
     total: int
     not_feasible: int
     to_check: int
+    completed: int
+    in_progress: int
+    # non eseguite o interrotte: l'ufficio decide se e come recuperarle, niente si riprogramma da solo
+    not_done: list[CruNonConclusa]
 
 
 class CruPendente(BaseModel):
@@ -183,13 +196,26 @@ _AVVISI = text(
     "ORDER BY (g.agreed_start >= :ora) DESC NULLS LAST, CASE WHEN g.agreed_start >= :ora THEN g.agreed_start END, "
     "c.detected_at DESC, c.id LIMIT :lim"
 )
+# una visita gia chiusa sul posto non ha piu una fattibilita da guardare
 _VISITE = text(
-    "SELECT count(*), count(*) FILTER (WHERE f.evaluation_state = 'non_fattibile'), "
-    "count(*) FILTER (WHERE COALESCE(f.evaluation_state, 'da_verificare') = 'da_verificare') FROM visit v "
+    "SELECT count(*), count(*) FILTER (WHERE y.closed_at IS NULL AND f.evaluation_state = 'non_fattibile'), "
+    "count(*) FILTER (WHERE y.closed_at IS NULL AND COALESCE(f.evaluation_state, 'da_verificare') = 'da_verificare'), "
+    "count(*) FILTER (WHERE y.state = 'completata'), count(*) FILTER (WHERE y.state IN ('arrivata', 'in_corso')) FROM visit v "
     "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id AND g.id = v.current_agreement_id "
+    "LEFT JOIN visit_execution y ON y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active "
     "LEFT JOIN visit_feasibility_current f ON f.tenant_id = v.tenant_id AND f.visit_id = v.id "
     "WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
     "AND g.agreed_start >= :da AND g.agreed_start < :a"
+)
+_NON_CONCLUSE = text(
+    "SELECT v.id, g.agreed_start, c.name, y.state, y.reason_code, y.closed_at FROM visit_execution y "
+    "JOIN visit v ON v.tenant_id = y.tenant_id AND v.id = y.visit_id "
+    "JOIN visit_agreement_revision g ON g.tenant_id = v.tenant_id AND g.visit_id = v.id AND g.id = v.current_agreement_id "
+    "JOIN occurrence o ON o.tenant_id = v.tenant_id AND o.id = v.occurrence_id "
+    "JOIN request_line l ON l.tenant_id = o.tenant_id AND l.id = o.request_line_id "
+    "JOIN service_catalog c ON c.tenant_id = l.tenant_id AND c.id = l.service_id "
+    "WHERE y.tenant_id = :t AND y.site_id = :s AND y.active AND y.state IN ('interrotta', 'non_eseguita') "
+    "AND g.agreed_start >= :da AND g.agreed_start < :a ORDER BY y.closed_at DESC, v.id LIMIT :lim"
 )
 _PENDENTI_DA = (
     "FROM occurrence o JOIN service_request q ON q.tenant_id = o.tenant_id AND q.id = o.request_id "
@@ -292,6 +318,14 @@ class ServizioCruscotto:
             totale = (await conn.execute(_AVVISI_TOTALE, p)).scalar_one()
             avvisi = (await conn.execute(_AVVISI, {**p, "ora": ora, "lim": AVVISI_MOSTRATI})).all()
             v = (await conn.execute(_VISITE, {**p, "da": da, "a": a})).one()
+            giorno = {**p, "da": da, "a": a, "lim": RIGHE_MOSTRATE}
+            non_concluse = [
+                CruNonConclusa(
+                    visit_id=r[0], agreed_start=r[1], service_name=r[2], execution_state=r[3],
+                    reason_code=r[4], closed_at=r[5],
+                )
+                for r in await conn.execute(_NON_CONCLUSE, giorno)
+            ]  # fmt: skip
             pendenti = operatori = mezzi = None
             if permessi.consentito(attore, CH_RICHIESTE, s):
                 n = (await conn.execute(_PENDENTI_TOTALE, p)).one()
@@ -320,7 +354,14 @@ class ServizioCruscotto:
                     )
                     for r in avvisi
                 ],
-                visits=CruVisite(total=v[0], not_feasible=v[1], to_check=v[2]),
+                visits=CruVisite(
+                    total=v[0],
+                    not_feasible=v[1],
+                    to_check=v[2],
+                    completed=v[3],
+                    in_progress=v[4],
+                    not_done=non_concluse,
+                ),
                 to_schedule=pendenti,
                 operators=operatori,
                 vehicles=mezzi,
