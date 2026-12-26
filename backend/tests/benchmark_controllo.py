@@ -183,6 +183,9 @@ def violazioni(c: Caso, cambi: Sequence[slot.Slot]) -> list[str]:
 def violazioni_scenario(c: Caso, s: scenari.Scenario) -> list[str]:
     """Come `violazioni`, per uno scenario: ogni visita dei giri colpiti e spostata, irrisolta o rimasta dov'era."""
     visite = {v.occorrenza.id: v for g in c.colpiti for v in g.visite}
+    ids = [x.occorrenza.id for x in s.cambi]
+    if len(set(ids)) != len(ids) or not set(ids) <= set(visite):
+        return ["visite dello scenario sbagliate"]
     # chi resta allo stesso orario non deve rispettare la finestra di oggi: conta l'accordo gia preso
     occ = {
         x.occorrenza.id: scenari.allo_stesso_orario(x.occorrenza, x.inizio)
@@ -190,8 +193,6 @@ def violazioni_scenario(c: Caso, s: scenari.Scenario) -> list[str]:
         else visite[x.occorrenza.id].occorrenza
         for x in s.cambi
     }
-    if len(occ) != len(s.cambi) or not set(occ) <= set(visite):
-        return ["visite dello scenario sbagliate"]
     cambiate = {visite[i].id for i in occ}
     irrisolte = {v for v, _ in s.irrisolte}
     toccati = [g.giro for g in c.colpiti if any(v.id in cambiate for v in g.visite)]
