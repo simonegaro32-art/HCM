@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
 import { VISITE } from "../unit/datiScenari";
-import { visita } from "../unit/servitoreHub";
+import { avviso, visita } from "../unit/servitoreHub";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
 
@@ -906,6 +906,29 @@ test("chi va avvisato solo da tastiera: si dice come gli si e parlato, niente pa
   await premi("Conferma: è avvisato");
   await expect(page.getByText("Fatto: Gialli Bruno risulta avvisato. La squadra nuova può cominciare.")).toBeVisible();
   expect(conferme()).toBe(1);
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("avvisi: dal numero nel menu alla visita di un'altra sede solo con la tastiera; testo ingrandito senza tagli; nessun dato nell'indirizzo", async ({ page }) => {
+  const altrove = avviso(2, { site_id: sedeB.id, site_name: sedeB.name });
+  const api = simulaApi(page, { sedi: [sedeA, sedeB], autenticato: true, hub: { visite: [visita()], avvisi: [avviso(1, { read: true }), altrove] } });
+  await api.pronto;
+  await page.goto("/");
+  await page.getByLabel("Sede Alfa (SA)").check();
+  await page.getByRole("button", { name: "Conferma sede Sede Alfa" }).click();
+  await page.getByRole("button", { name: "Avvisi (1 da leggere)" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Avvisi di tutte le tue sedi" })).toBeVisible();
+  await page.setViewportSize({ width: 640, height: 800 }); // come un ingrandimento al 200%
+  const largo = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(largo).toBeLessThanOrEqual(0);
+  await page.getByRole("row", { name: /Sede Beta/ }).getByRole("button", { name: "Apri la visita (passa alla sede Sede Beta)" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Sede Beta (SB)")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Visita del 21\/12\/2026/ })).toBeFocused();
+  expect(api.stato.contesto).toBe(sedeB.id);
+  expect(new URL(page.url()).search).toBe("");
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);
 });

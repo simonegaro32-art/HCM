@@ -27,6 +27,10 @@ pytestmark = pytest.mark.db
 TABELLA = "operator_operational_event"
 ALTRI_RUOLI = ("hcm_maintenance", "hcm_retention", "hcm_platform")
 INSERIBILI = {
+    "note",  # 0063: dall'app
+    "related_visit_id",
+    "device_id",
+    "received_at",
     "tenant_id",
     "site_id",
     "operator_id",
@@ -268,7 +272,11 @@ def test_istanti_conflitto_motivi_idempotenza_e_sola_aggiunta(schema: str) -> No
     evento(schema, az, operatore, attore, cid=cid)
     with pytest.raises(psycopg.errors.UniqueViolation):
         evento(schema, az, operatore, attore, cid=cid)
-    for sql in (f"UPDATE {TABELLA} SET source = 'hub'", f"DELETE FROM {TABELLA}", f"TRUNCATE {TABELLA}"):
+    for sql in (
+        f"UPDATE {TABELLA} SET source = 'hub'",
+        f"DELETE FROM {TABELLA}",
+        f"TRUNCATE {TABELLA} CASCADE",
+    ):
         with come(schema, az.id) as c, pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState):
             c.execute(sql)
 

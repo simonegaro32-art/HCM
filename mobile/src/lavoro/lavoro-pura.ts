@@ -17,7 +17,10 @@ import { FUSO_PREDEFINITO, oggiIn, piuGiorni } from "../agenda/date-pura";
 import { puoOperare, type VistaPorta } from "../auth/porta-offline-pura";
 import { orologiDiscordi, passato, type Istanti } from "../auth/titolo-offline-pura";
 import { leggiChecklist, leggiRisposta, type ChecklistDelGiorno, type Spunta, type VoceMia } from "../checklist/checklist-pura";
+import { conLetti, leggiAvvisi, segnaLetto, validaAvvisi, type Avvisi, type Avviso } from "../avvisi/avvisi-pura";
+import { finestraTurni, leggiProfilo, leggiTurni, validaProfilo, validaTurni, type Profilo, type Turni } from "../profilo/profilo-pura";
 import type { Fetch } from "../rete-pura";
+import { contenuto, eSegnalazione, TIPO_FINE_TURNO, tipoDi, type Segnalazione } from "../segnala/segnala-pura";
 import { AzioneNegata, bersaglio, type Ambito, type Coda, type Trasporto, type Voce } from "../sync/coda";
 import { HandshakeRichiesto, ReteAssente, type DatiComando } from "../sync/trasporto";
 import type { ArchivioCopie, TipoCopia } from "./copia-pura";
@@ -27,6 +30,8 @@ const FRESCHI_MS = 2 * 60_000;
 /** Dopo quanto un dettaglio si rilegge anche se dall'agenda non risulta cambiato. */
 const RILETTURA_DETTAGLIO_MS = 6 * 3_600_000;
 const INVIATE_MS = 24 * 3_600_000;
+/** Profilo e turni cambiano di rado: il giro automatico li rilegge ogni tanto, la schermata Profilo sempre. */
+const RILETTURA_PROFILO_MS = 15 * 60_000;
 const RESPINTE_MS = 48 * 3_600_000;
 const LETTURE_INSIEME = 4;
 
@@ -60,6 +65,13 @@ export interface Istantanea {
   readonly respinte: readonly Inviata[];
   /** Visite modificate già aperte dall'operatore: id -> impronta vista. */
   readonly aperte: ReadonlyMap<string, string>;
+  /** Avvisi della sede. I segni di lettura fatti qui stanno in `letti` finché il server non li conosce: id -> `last_at` visto. */
+  readonly avvisi: Letta<Avvisi> | null;
+  readonly letti: ReadonlyMap<string, string>;
+  readonly problemaAvvisi: Problema;
+  readonly profilo: Letta<Profilo> | null;
+  readonly turni: (Letta<Turni> & { readonly finestra: Finestra }) | null;
+  readonly problemaProfilo: Problema;
   /** Perché l'ultima lettura dell'agenda non è riuscita. La checklist è un altro permesso e un'altra lettura. */
   readonly problema: Problema;
   readonly problemaChecklist: Problema;
@@ -69,6 +81,7 @@ export interface Istantanea {
 
 const VUOTA: Istantanea = {
   pronta: false, agenda: null, visite: new Map(), checklist: null, inAttesa: [], daControllare: [], daVerificare: [], inviate: [], respinte: [], aperte: new Map(), problema: null, problemaChecklist: null, invioFallito: false,
+  avvisi: null, letti: new Map(), problemaAvvisi: null, profilo: null, turni: null, problemaProfilo: null,
 };
 
 // --- Lettura delle voci ------------------------------------------------------------------------------------------------
@@ -193,12 +206,17 @@ export function esitoVoce(s: Istantanea, id: string): EsitoVoce {
 
 /** Non si può registrare adesso, per lo stato delle cose e non per il permesso: nulla è stato salvato. */
 export class NonPossibile extends Error {
-  constructor(readonly codice: "stato_cambiato" | "altra_visita_aperta") {
+  constructor(readonly codice: "stato_cambiato" | "altra_visita_aperta" | "visita_da_chiudere" | "gia_segnalata") {
     super(codice);
   }
 }
 export const testoNonPossibile = (e: NonPossibile) =>
-  e.codice === "altra_visita_aperta" ? "La squadra ha un'altra visita aperta: chiudi prima quella." : "Lo stato della visita è cambiato: controllalo qui sotto.";
+  ({
+    altra_visita_aperta: "La squadra ha un'altra visita aperta: chiudi prima quella.", stato_cambiato: "Lo stato della visita è cambiato: controllalo qui sotto.",
+    visita_da_chiudere: "Hai una visita aperta: aprila dall'agenda e chiudila, poi segnala la fine del turno.", gia_segnalata: "Hai già segnalato la fine del turno: parte da sola appena c'è rete.",
+  })[e.codice];
+/** Avvisi come li vede l'operatore adesso; niente se il lavoro senza rete non è valido. */
+export const avvisiVisti = (s: Istantanea): Avviso[] => (s.avvisi === null ? [] : conLetti(s.avvisi.dati, s.letti));
 
 export interface OpzioniLavoro {
   readonly ambito: Ambito;
@@ -284,10 +302,10 @@ export class Lavoro {
     if (t < this.ultimoIstante) {
       const l = <T extends { readonly alle: number }>(x: T): T => (x.alle > t ? { ...x, alle: t } : x);
       const q = (i: Inviata): Inviata => (i.quando > t ? { ...i, quando: t } : i);
-      const { agenda, checklist, visite, inviate, respinte } = this.s;
+      const { agenda, checklist, visite, inviate, respinte, avvisi, profilo, turni } = this.s;
       this.imposta({
         agenda: agenda && l(agenda), checklist: checklist && l(checklist), visite: new Map([...visite].map(([k, v]) => [k, l(v)])),
-        inviate: inviate.map(q), respinte: respinte.map(q),
+        inviate: inviate.map(q), respinte: respinte.map(q), avvisi: avvisi && l(avvisi), profilo: profilo && l(profilo), turni: turni && l(turni),
       });
     }
     this.ultimoIstante = t;
@@ -311,6 +329,8 @@ export class Lavoro {
       await this.o.copie.tieniSolo(this.o.ambito);
       const visite = new Map<string, Letta<Visita>>();
       const aperte = new Map<string, string>();
+      const letti = new Map<string, string>();
+      let [avvisi, profilo, turni]: [Istantanea["avvisi"], Istantanea["profilo"], Istantanea["turni"]] = [null, null, null];
       const inviate: Inviata[] = [];
       const respinte: Inviata[] = [];
       let agenda: Istantanea["agenda"] = null;
@@ -334,12 +354,23 @@ export class Lavoro {
         } else if (c.tipo === "checklist") {
           const k = leggiRisposta(d);
           if (k !== null) checklist = { dati: k, alle };
+        } else if (c.tipo === "avvisi") {
+          const a = validaAvvisi(d);
+          if (a !== null) avvisi = { dati: a, alle };
+        } else if (c.tipo === "profilo") {
+          const x = validaProfilo(d);
+          if (x !== null) profilo = { dati: x, alle };
+        } else if (c.tipo === "turni") {
+          const x = d as { finestra?: Finestra; turni?: unknown };
+          const t = validaTurni(x.turni);
+          if (t !== null && x.finestra !== undefined) turni = { dati: t, alle, finestra: x.finestra };
         } else if (c.tipo === "aperta") aperte.set(c.chiave, String(d));
+        else if (c.tipo === "letto") letti.set(c.chiave, String(d));
         else (c.tipo === "inviata" ? inviate : respinte).push({ voce: d as Voce, quando: alle });
       }
       inviate.sort((a, b) => a.quando - b.quando);
       if (!this.o.attiva()) return;
-      this.imposta({ agenda, visite, checklist, aperte, inviate, respinte });
+      this.imposta({ agenda, visite, checklist, aperte, inviate, respinte, avvisi, letti, profilo, turni });
     } catch (e) {
       this.errore("copia_lettura", e); // senza copia si lavora con la rete: la coda è un'altra tabella
     }
@@ -439,6 +470,24 @@ export class Lavoro {
     return this.inFila(async () => {
       const dati: DatiComando = { target_id: checklist, occurred_at: this.istante("nuova", this.s.inAttesa), payload: { item_id: voce.item_id, status: stato } };
       const id = await this.o.coda.accoda(TIPO_SPUNTA, dati);
+      await this.accodata(id);
+      return id;
+    });
+  }
+
+  /**
+   * Salva sul telefono un imprevisto o la fine del turno. Nessuna visita cambia: lo decide la sede. Prima di finire il turno si chiude
+   * la visita aperta, altrimenti resterebbe a metà.
+   */
+  segnala(r: Segnalazione): Promise<string> {
+    return this.inFila(async () => {
+      await this.avvia();
+      const quando = this.istante("nuova", this.s.inAttesa);
+      if (r.tipo === "fine_turno") {
+        if (altraAperta(this.s, "", Date.parse(quando))) throw new NonPossibile("visita_da_chiudere");
+        if (this.s.inAttesa.some((v) => v.tipo === TIPO_FINE_TURNO)) throw new NonPossibile("gia_segnalata");
+      }
+      const id = await this.o.coda.accoda(tipoDi(r), (io: string) => ({ target_id: io, occurred_at: quando, payload: contenuto(r, notaPulita(r.nota)) }) satisfies DatiComando);
       await this.accodata(id);
       return id;
     });
@@ -565,7 +614,7 @@ export class Lavoro {
   }
 
   fuso(): string {
-    return this.s.agenda?.dati.items[0]?.timezone ?? FUSO_PREDEFINITO;
+    return this.s.agenda?.dati.items[0]?.timezone ?? this.s.profilo?.dati.operator?.current_site.timezone ?? FUSO_PREDEFINITO;
   }
   finestra(): Finestra {
     const oggi = oggiIn(this.fuso(), this.adesso());
@@ -582,8 +631,12 @@ export class Lavoro {
     const items = await this.leggiGiorni();
     // Due permessi diversi: la checklist si legge anche se l'agenda è negata o non risponde.
     if (!this.o.attiva()) return;
-    if (items === null && this.s.problema === "rete") return this.imposta({ problemaChecklist: "rete" });
+    if (items === null && this.s.problema === "rete") return this.imposta({ problemaChecklist: "rete", problemaAvvisi: "rete", problemaProfilo: "rete" });
     await this.leggiChecklist();
+    if (!this.o.attiva()) return;
+    await this.leggiAvvisi();
+    if (!this.o.attiva()) return;
+    await this.aggiornaProfilo(false);
     if (items === null || !this.o.attiva()) return;
     await this.titoloPerSedi(items);
     for (const [id, revision] of this.s.aperte) await this.diciAperta(id, revision);
@@ -727,6 +780,73 @@ export class Lavoro {
     }
   }
 
+  // --- Avvisi, profilo e turni -------------------------------------------------------------------------------------------
+
+  /** Avvisi della sede (W-APP-008). Un permesso a sé: se non c'è più, la copia si toglie. */
+  private async leggiAvvisi(): Promise<void> {
+    const prima = this.telefono();
+    const e = await leggiAvvisi(this.o.fetch, this.o.base);
+    if (!this.o.attiva()) return;
+    if (e.tipo !== "ok") {
+      if (e.tipo === "rete" || e.stato !== 403) return this.imposta({ problemaAvvisi: e.tipo === "rete" ? "rete" : "errore" });
+      this.imposta({ avvisi: null, problemaAvvisi: "negato" });
+      return this.provaRimuovi("avvisi", "correnti");
+    }
+    const alle = Math.min(prima, this.telefono());
+    this.imposta({ avvisi: { dati: e.dati, alle }, problemaAvvisi: null });
+    await this.provaSalva("avvisi", "correnti", e.dati, alle);
+    for (const [id, last_at] of [...this.s.letti]) {
+      const a = e.dati.items.find((x) => x.id === id);
+      if (a !== undefined && !a.read && a.last_at === last_at) await segnaLetto(this.o.fetch, this.o.base, id, last_at);
+      else await this.togliLetto(id, last_at); // la sede lo sa, l'avviso non c'è più, oppure c'è una novità da leggere
+    }
+  }
+  private async togliLetto(id: string, last_at: string): Promise<void> {
+    if (this.s.letti.get(id) !== last_at) return; // intanto si è letta una novità
+    const letti = new Map(this.s.letti);
+    letti.delete(id);
+    this.imposta({ letti });
+    await this.provaRimuovi("letto", id);
+  }
+
+  /** Letto sul telefono subito, anche senza rete; la sede lo sa appena si può. */
+  async avvisoLetto(a: Pick<Avviso, "id" | "last_at">): Promise<void> {
+    if (this.s.letti.get(a.id) === a.last_at) return;
+    this.imposta({ letti: new Map(this.s.letti).set(a.id, a.last_at) });
+    await this.provaSalva("letto", a.id, a.last_at, this.telefono());
+    if (this.o.attiva()) await segnaLetto(this.o.fetch, this.o.base, a.id, a.last_at);
+  }
+  /** La scheda appena riletta dalla sede contiene già le novità di quella visita: i suoi avvisi risultano letti. */
+  async avvisiDellaVisita(id: string): Promise<void> {
+    for (const a of avvisiVisti(this.s)) if (!a.read && a.visit_id === id) await this.avvisoLetto(a);
+  }
+
+  /** Profilo e turni del mese (W-APP-006). `subito`: li sta guardando. */
+  async aggiornaProfilo(subito = true): Promise<void> {
+    await this.avvia();
+    const prima = this.telefono();
+    const finestra = finestraTurni(oggiIn(this.fuso(), this.adesso()));
+    const { profilo, turni } = this.s;
+    if (!subito && profilo !== null && turni?.finestra.da === finestra.da && prima - Math.min(profilo.alle, turni.alle) < RILETTURA_PROFILO_MS) return;
+    const [p, t] = await Promise.all([leggiProfilo(this.o.fetch, this.o.base), leggiTurni(this.o.fetch, this.o.base, finestra.da, finestra.a)]);
+    if (!this.o.attiva()) return;
+    const alle = Math.min(prima, this.telefono());
+    if (p.tipo === "ok") {
+      this.imposta({ profilo: { dati: p.dati, alle } });
+      await this.provaSalva("profilo", "mio", p.dati, alle);
+    }
+    if (t.tipo === "ok") {
+      this.imposta({ turni: { dati: t.dati, alle, finestra } });
+      await this.provaSalva("turni", "miei", { finestra, turni: t.dati }, alle);
+    }
+    const peggio = [p, t].find((e) => e.tipo === "errore") ?? [p, t].find((e) => e.tipo === "rete");
+    if (peggio?.tipo === "errore" && peggio.stato === 403) {
+      this.imposta({ profilo: null, turni: null, problemaProfilo: "negato" });
+      await this.provaRimuovi("profilo", "mio");
+      await this.provaRimuovi("turni", "miei");
+    } else this.imposta({ problemaProfilo: peggio === undefined ? null : peggio.tipo === "rete" ? "rete" : "errore" });
+  }
+
   /** L'operatore sta guardando la visita modificata: il segno sparisce subito e la sede lo sa appena c'è rete (W-APP-009). */
   async vista(id: string, revision: string): Promise<void> {
     if (this.s.aperte.get(id) === revision) return;
@@ -752,6 +872,7 @@ export class Lavoro {
   private async pota(): Promise<void> {
     const adesso = this.telefono();
     const compresa = (i: Inviata) => {
+      if (eSegnalazione(i.voce.tipo)) return adesso - i.quando > INVIATE_MS; // non sta in nessun dato letto
       const id = bersaglio(i.voce) ?? "";
       const letture = i.voce.tipo === TIPO_SPUNTA ? [this.s.checklist?.alle ?? 0] : [this.s.agenda?.alle ?? 0, this.s.visite.get(id)?.alle ?? Infinity];
       return Math.min(...letture) > i.quando || adesso - i.quando > INVIATE_MS;

@@ -5,10 +5,12 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import type { Rotte, RotteAccesso } from "./src/rotte";
 import { Accesso, Attesa } from "./src/schermate/Accesso";
+import { Avvisi, Campanella } from "./src/schermate/Avvisi";
 import { BloccoSchermo } from "./src/schermate/BloccoSchermo";
 import { Coda } from "./src/schermate/Coda";
 import { IntestazioneAzienda } from "./src/schermate/IntestazioneAzienda";
 import { Principale } from "./src/schermate/Principale";
+import { Segnala } from "./src/schermate/Segnala";
 import { Visita } from "./src/schermate/Visita";
 import { Wipe } from "./src/schermate/Wipe";
 import { FornitoreStato, useStatoApp } from "./src/stato";
@@ -22,8 +24,10 @@ function Navigazione() {
     <Stack.Navigator>
       {stato.fase === "pronta" ? (
         <>
-          <Stack.Screen name="Principale" component={Principale} options={{ title: "HCM", headerTitle: () => <IntestazioneAzienda /> }} />
+          <Stack.Screen name="Principale" component={Principale} options={({ navigation }) => ({ title: "HCM", headerTitle: () => <IntestazioneAzienda />, headerRight: () => <Campanella apri={() => navigation.navigate("Avvisi")} /> })} />
           <Stack.Screen name="Coda" component={Coda} options={{ title: "Registrazioni", headerRight: () => <IntestazioneAzienda /> }} />
+          <Stack.Screen name="Avvisi" component={Avvisi} options={{ title: "Avvisi" }} />
+          <Stack.Screen name="Segnala" component={Segnala} options={{ title: "Segnalare alla sede" }} />
           <Stack.Screen name="Visita" component={Visita} options={{ title: "Visita" }} />
         </>
       ) : stato.fase === "accesso" ? (

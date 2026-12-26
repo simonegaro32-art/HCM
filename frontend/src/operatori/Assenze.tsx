@@ -10,7 +10,7 @@ import type { ContestoOperatori } from "./contesto";
 import { TESTO_RETE } from "./testi";
 
 const MOTIVO: Record<Assenza["reason_code"], string> = {
-  assenza_programmata: "Assenza programmata", assenza_imprevista: "Assenza imprevista", altro: "Altro", recupero_mezzo: "Rientro dopo un guasto del veicolo",
+  assenza_programmata: "Assenza programmata", assenza_imprevista: "Assenza imprevista", altro: "Altro", recupero_mezzo: "Rientro dopo un guasto del veicolo", fine_turno_anticipata: "Turno finito prima, detto dall'operatore",
 };
 const SCELTE: NuovaAssenza["reason_code"][] = ["assenza_imprevista", "assenza_programmata", "altro"];
 const STATO: Record<Assenza["state"], string> = { programmata: "Programmata", in_corso: "In corso", conclusa: "Conclusa", annullata: "Annullata" };
@@ -128,7 +128,7 @@ export default function Assenze({ ctx, operatoreId }: { ctx: ContestoOperatori; 
               <td>{STATO[x.state]}</td>
               <td>{x.state === "programmata" || x.state === "in_corso" ? (
                 <>
-                  <button type="button" disabled={invio} aria-describedby={`${uid}-r-${x.id}`} onClick={() => void termina(x, false)}>{x.state === "programmata" ? "Annulla assenza" : "Chiudi assenza adesso"}</button>
+                  <button type="button" disabled={invio} aria-describedby={`${uid}-r-${x.id}`} onClick={() => void termina(x, false)}>{x.state === "programmata" || x.reason_code === "fine_turno_anticipata" ? "Annulla assenza" : "Chiudi assenza adesso"}</button>
                   <div className="campo">
                     <label htmlFor={`${uid}-nf-${x.id}`}>Nuova fine dell'assenza</label>
                     <input id={`${uid}-nf-${x.id}`} type="datetime-local" aria-describedby={`${uid}-r-${x.id}`} value={fini[x.id] ?? ""} onChange={(ev) => setFini((f) => ({ ...f, [x.id]: ev.target.value }))} />

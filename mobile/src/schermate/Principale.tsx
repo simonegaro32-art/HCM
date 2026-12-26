@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Rotte } from "../rotte";
 import { bersaglioMinimo, colori, spazio, testoBase } from "../tema";
 import { Agenda } from "./Agenda";
+import { BandaAvvisi } from "./Avvisi";
 import { Checklist } from "./Checklist";
 import { BarraLavoro } from "./Lavoro";
 import { Profilo } from "./Profilo";
@@ -26,8 +27,9 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
   return (
     <View style={stili.pagina}>
       <BarraLavoro apri={() => navigation.navigate("Coda")} />
+      <BandaAvvisi apri={() => navigation.navigate("Avvisi")} />
       <View style={[stili.contenuto, sezione !== "Agenda" && stili.nascosta]}>
-        <Agenda attiva={davanti && sezione === "Agenda"} apri={(id) => navigation.navigate("Visita", { id })} />
+        <Agenda attiva={davanti && sezione === "Agenda"} apri={(id) => navigation.navigate("Visita", { id })} segnala={() => navigation.navigate("Segnala", { tipo: "imprevisto" })} />
       </View>
       {sezione === "Checklist" && (
         <View style={stili.contenuto}>
@@ -36,7 +38,7 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
       )}
       {sezione === "Profilo" && (
         <View style={stili.contenuto}>
-          <Profilo apriCoda={() => navigation.navigate("Coda")} />
+          <Profilo attiva={davanti} apriCoda={() => navigation.navigate("Coda")} segnala={(tipo) => navigation.navigate("Segnala", { tipo })} />
         </View>
       )}
       <View style={[stili.dock, { paddingBottom: bordi.bottom }]} accessibilityRole="tablist">

@@ -17,6 +17,7 @@ import type { Rotte } from "../rotte";
 import { AzioneNegata } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
+import { BandaAvvisi } from "./Avvisi";
 import { BarraLavoro, Respinta, Segno } from "./Lavoro";
 
 /** Quanto si aspetta la risposta della sede prima di dire che la registrazione è solo sul telefono. */
@@ -49,6 +50,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
     const e = await lavoro.leggi(id);
     setProblema(e === "ok" || e === "non_salvata" ? null : e);
     if (e === "tolta") setAzione(null);
+    if (e === "ok" || e === "non_salvata") void lavoro.avvisiDellaVisita(id);
   }, [lavoro, id]);
   useRilettura(davanti, carica);
 
@@ -179,6 +181,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
   return (
     <View style={stili.schermo}>
       <BarraLavoro apri={() => navigation.navigate("Coda")} />
+      <BandaAvvisi apri={() => navigation.navigate("Avvisi")} />
       <ScrollView contentContainerStyle={stili.pagina}>
         {esito}
         {vecchia !== null && <Text style={stili.avviso}>La sede ha modificato questa visita. Questi dati sono delle {ora(vecchia, v.timezone)}: collegati per vedere quelli nuovi.</Text>}
@@ -251,6 +254,7 @@ export function Visita({ route, navigation }: NativeStackScreenProps<Rotte, "Vis
         {altre.map((a) => (
           <Pulsante key={a} titolo={TITOLO_AZIONE[a]} secondario onPress={() => apriAzione(a)} />
         ))}
+        <Pulsante titolo="Segnalare un imprevisto" secondario onPress={() => navigation.navigate("Segnala", { tipo: "imprevisto", visita: v.id })} />
       </ScrollView>
       {(principale !== undefined || presto || blocco !== null) && (
         <View style={[stili.barra, { paddingBottom: spazio.m + bordi.bottom }]}>

@@ -787,7 +787,8 @@
               "assenza_programmata",
               "assenza_imprevista",
               "recupero_mezzo",
-              "altro"
+              "altro",
+              "fine_turno_anticipata"
             ],
             "title": "Reason Code",
             "type": "string"
@@ -874,7 +875,8 @@
               "assenza_programmata",
               "assenza_imprevista",
               "recupero_mezzo",
-              "altro"
+              "altro",
+              "fine_turno_anticipata"
             ],
             "title": "Reason Code",
             "type": "string"
@@ -7995,6 +7997,454 @@
         "title": "MotivoStato",
         "type": "object"
       },
+      "NotAvviso": {
+        "description": "`visits`: le prime 20, dalla piu vicina; `count`: quante sono. Nomi, targhe e nota solo a chi puo vedere il calendario di\nquella sede.",
+        "properties": {
+          "can_resolve": {
+            "title": "Can Resolve",
+            "type": "boolean"
+          },
+          "category": {
+            "enum": [
+              "conflitto",
+              "registrazione",
+              "esecuzione",
+              "segnalazione",
+              "passaggio",
+              "trasferimento",
+              "visita",
+              "istruzioni",
+              "ritardo"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "cause_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause Code"
+          },
+          "code": {
+            "enum": [
+              "conflitto_aperto",
+              "registrazione_da_controllare",
+              "visita_non_eseguita",
+              "visita_interrotta",
+              "imprevisto_segnalato",
+              "turno_finito_prima",
+              "passaggio_da_comunicare",
+              "richiesta_trasferita",
+              "visita_assegnata",
+              "visita_tolta",
+              "visita_annullata",
+              "visita_spostata",
+              "visita_modificata",
+              "visita_riaperta",
+              "istruzioni_cambiate",
+              "ritardo_segnalato",
+              "registrazione_accettata",
+              "registrazione_non_accettata"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "first_at": {
+            "format": "date-time",
+            "title": "First At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "occurrences": {
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "operator_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator Id"
+          },
+          "operator_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator Name"
+          },
+          "read": {
+            "title": "Read",
+            "type": "boolean"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NotSegnalazione"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "severity": {
+            "enum": [
+              "urgente",
+              "importante",
+              "informativa"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          },
+          "site_name": {
+            "title": "Site Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "aperto",
+              "risolto"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "vehicle_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Code"
+          },
+          "vehicle_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Id"
+          },
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/NotVisita"
+            },
+            "title": "Visits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "site_id",
+          "site_name",
+          "timezone",
+          "category",
+          "code",
+          "cause_code",
+          "severity",
+          "state",
+          "count",
+          "occurrences",
+          "visits",
+          "operator_id",
+          "operator_name",
+          "vehicle_id",
+          "vehicle_code",
+          "request_id",
+          "report",
+          "first_at",
+          "last_at",
+          "read",
+          "can_resolve",
+          "resolved_at"
+        ],
+        "title": "NotAvviso",
+        "type": "object"
+      },
+      "NotCentro": {
+        "description": "I conteggi riguardano tutti gli avvisi aperti delle sedi autorizzate, qualunque sia il filtro.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotAvviso"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "open_count": {
+            "title": "Open Count",
+            "type": "integer"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/NotSede"
+            },
+            "title": "Sites",
+            "type": "array"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          },
+          "urgent_count": {
+            "title": "Urgent Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "truncated",
+          "open_count",
+          "unread_count",
+          "urgent_count",
+          "sites",
+          "as_of"
+        ],
+        "title": "NotCentro",
+        "type": "object"
+      },
+      "NotLetto": {
+        "additionalProperties": false,
+        "description": "`last_at` dell'avviso che si aveva davanti: una novita arrivata dopo resta da leggere.",
+        "properties": {
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "last_at"
+        ],
+        "title": "NotLetto",
+        "type": "object"
+      },
+      "NotMiei": {
+        "description": "Prima quelli urgenti da leggere, poi dal piu recente. `on_shift`: chi chiede e in turno adesso.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotMio"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "on_shift": {
+            "title": "On Shift",
+            "type": "boolean"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "truncated",
+          "unread_count",
+          "on_shift",
+          "as_of"
+        ],
+        "title": "NotMiei",
+        "type": "object"
+      },
+      "NotMio": {
+        "properties": {
+          "category": {
+            "enum": [
+              "conflitto",
+              "registrazione",
+              "esecuzione",
+              "segnalazione",
+              "passaggio",
+              "trasferimento",
+              "visita",
+              "istruzioni",
+              "ritardo"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "code": {
+            "enum": [
+              "conflitto_aperto",
+              "registrazione_da_controllare",
+              "visita_non_eseguita",
+              "visita_interrotta",
+              "imprevisto_segnalato",
+              "turno_finito_prima",
+              "passaggio_da_comunicare",
+              "richiesta_trasferita",
+              "visita_assegnata",
+              "visita_tolta",
+              "visita_annullata",
+              "visita_spostata",
+              "visita_modificata",
+              "visita_riaperta",
+              "istruzioni_cambiate",
+              "ritardo_segnalato",
+              "registrazione_accettata",
+              "registrazione_non_accettata"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "read": {
+            "title": "Read",
+            "type": "boolean"
+          },
+          "severity": {
+            "enum": [
+              "urgente",
+              "importante",
+              "informativa"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "site_name": {
+            "title": "Site Name",
+            "type": "string"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "visit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Solo se la visita e ancora assegnata a chi chiede",
+            "title": "Visit Id"
+          }
+        },
+        "required": [
+          "id",
+          "site_name",
+          "timezone",
+          "category",
+          "code",
+          "severity",
+          "starts_at",
+          "visit_id",
+          "last_at",
+          "read"
+        ],
+        "title": "NotMio",
+        "type": "object"
+      },
       "NotModifica": {
         "additionalProperties": false,
         "description": "`observed_revision`: la revisione che si aveva davanti. `body` vuoto o nullo: la nota si toglie, le revisioni restano.",
@@ -8093,6 +8543,78 @@
         "title": "NotRevisione",
         "type": "object"
       },
+      "NotSede": {
+        "properties": {
+          "open_count": {
+            "title": "Open Count",
+            "type": "integer"
+          },
+          "site_id": {
+            "format": "uuid",
+            "title": "Site Id",
+            "type": "string"
+          },
+          "site_name": {
+            "title": "Site Name",
+            "type": "string"
+          },
+          "unread_count": {
+            "title": "Unread Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "site_id",
+          "site_name",
+          "open_count",
+          "unread_count"
+        ],
+        "title": "NotSede",
+        "type": "object"
+      },
+      "NotSegnalazione": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "operator_absent": {
+            "description": "Quando e arrivata l'operatore risultava assente: se no, le sue visite non sono state segnate",
+            "title": "Operator Absent",
+            "type": "boolean"
+          },
+          "reason_code": {
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason_code",
+          "note",
+          "occurred_at",
+          "received_at",
+          "operator_absent"
+        ],
+        "title": "NotSegnalazione",
+        "type": "object"
+      },
       "NotTesto": {
         "description": "`revision` 0: mai scritta. `history`: dalla piu recente, quella in vigore compresa.",
         "properties": {
@@ -8130,6 +8652,54 @@
           "history"
         ],
         "title": "NotTesto",
+        "type": "object"
+      },
+      "NotVisita": {
+        "description": "Che cosa riguarda: una visita, oppure una prestazione non ancora fissata (allora solo la richiesta).",
+        "properties": {
+          "request_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "visit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Id"
+          }
+        },
+        "required": [
+          "visit_id",
+          "request_id",
+          "starts_at"
+        ],
+        "title": "NotVisita",
         "type": "object"
       },
       "NuovaAssegnazione": {
@@ -10949,6 +11519,267 @@
           "events"
         ],
         "title": "PrestazioneDettaglio",
+        "type": "object"
+      },
+      "ProAssenza": {
+        "description": "Quando, mai perche.",
+        "properties": {
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "ProAssenza",
+        "type": "object"
+      },
+      "ProOperatore": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "current_site": {
+            "$ref": "#/components/schemas/ProSede"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "title": "Last Name",
+            "type": "string"
+          },
+          "main_site": {
+            "$ref": "#/components/schemas/ProSede"
+          },
+          "qualifications": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Qualifications",
+            "type": "array"
+          },
+          "transfers": {
+            "items": {
+              "$ref": "#/components/schemas/ProTrasferimento"
+            },
+            "title": "Transfers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "first_name",
+          "last_name",
+          "qualifications",
+          "main_site",
+          "current_site",
+          "transfers"
+        ],
+        "title": "ProOperatore",
+        "type": "object"
+      },
+      "ProProfilo": {
+        "description": "`operator` assente: l'accesso non e ancora collegato a un operatore.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "operator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProOperatore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "operator",
+          "as_of"
+        ],
+        "title": "ProProfilo",
+        "type": "object"
+      },
+      "ProSede": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "timezone"
+        ],
+        "title": "ProSede",
+        "type": "object"
+      },
+      "ProSegmento": {
+        "properties": {
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "lavoro",
+              "pausa"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "ProSegmento",
+        "type": "object"
+      },
+      "ProTrasferimento": {
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "site_name": {
+            "title": "Site Name",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_name",
+          "timezone",
+          "starts_at",
+          "ends_at",
+          "current"
+        ],
+        "title": "ProTrasferimento",
+        "type": "object"
+      },
+      "ProTurni": {
+        "properties": {
+          "absences": {
+            "items": {
+              "$ref": "#/components/schemas/ProAssenza"
+            },
+            "title": "Absences",
+            "type": "array"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProTurno"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "absences",
+          "timezone",
+          "as_of"
+        ],
+        "title": "ProTurni",
+        "type": "object"
+      },
+      "ProTurno": {
+        "properties": {
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ProSegmento"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "service_date": {
+            "format": "date",
+            "title": "Service Date",
+            "type": "string"
+          },
+          "site_name": {
+            "title": "Site Name",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service_date",
+          "site_name",
+          "timezone",
+          "segments"
+        ],
+        "title": "ProTurno",
         "type": "object"
       },
       "Problema": {
@@ -15033,7 +15864,7 @@
             "type": "integer"
           },
           "target_id": {
-            "description": "La visita o la checklist",
+            "description": "La visita o la checklist; per una segnalazione il suo stesso id",
             "format": "uuid",
             "title": "Target Id",
             "type": "string"
@@ -15045,7 +15876,7 @@
             "type": "boolean"
           },
           "type": {
-            "description": "`visit.…` o `checklist.item_checked`",
+            "description": "`visit.…`, `checklist.item_checked`, `incident.reported` o `shift.ended_early`",
             "maxLength": 60,
             "title": "Type",
             "type": "string"
@@ -20375,6 +21206,189 @@
         ]
       }
     },
+    "/api/v1/me/notifications": {
+      "get": {
+        "description": "Gli avvisi dell'Operatore degli ultimi 14 giorni: nessun nome e nessun indirizzo. `on_shift` dice\nse l'app puo richiamare l'attenzione adesso.",
+        "operationId": "me_avvisi",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotMiei"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Avvisi",
+        "tags": [
+          "avvisi"
+        ]
+      }
+    },
+    "/api/v1/me/notifications/{notification_id}/read": {
+      "post": {
+        "description": "Letto fino a `last_at`: una novita arrivata dopo resta da leggere.",
+        "operationId": "me_avviso_letto",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Notification Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotLetto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Avviso non disponibile (anche se altrui)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Avviso Letto",
+        "tags": [
+          "avvisi"
+        ]
+      }
+    },
     "/api/v1/me/password/change": {
       "post": {
         "description": "Cambio della propria password: verifica la corrente, applica la politica, revoca le sessioni.",
@@ -20490,6 +21504,86 @@
         "summary": "Me Password Change",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/me/profile": {
+      "get": {
+        "description": "Nome, codice, qualifiche, sede principale e di adesso, trasferimenti in corso o in arrivo.",
+        "operationId": "me_profilo_operatore",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProProfilo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Profilo Operatore",
+        "tags": [
+          "profilo"
         ]
       }
     },
@@ -20713,6 +21807,106 @@
         "summary": "Me Sessione Revoca",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/me/shifts": {
+      "get": {
+        "description": "I turni di chi chiede, al piu 42 giorni per volta, e quando risulta assente (mai perche).",
+        "operationId": "me_turni",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProTurni"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Turni",
+        "tags": [
+          "profilo"
         ]
       }
     },
@@ -26604,6 +27798,327 @@
         "summary": "Dotazioni Modifica",
         "tags": [
           "cataloghi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/notifications": {
+      "get": {
+        "description": "Gli avvisi di TUTTE le sedi autorizzate (PER-041), i piu gravi prima. Non da diritti in piu:\nper aprire cio che riguarda un'altra sede si passa prima a quella sede.",
+        "operationId": "avvisi_centro",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "default": "aperto",
+              "enum": [
+                "aperto",
+                "risolto"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Solo gli avvisi nati in questa sede",
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Solo gli avvisi nati in questa sede",
+              "title": "Origin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "urgente",
+                    "importante",
+                    "informativa"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Severity"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "conflitto",
+                    "registrazione",
+                    "esecuzione",
+                    "segnalazione",
+                    "passaggio",
+                    "trasferimento",
+                    "visita",
+                    "istruzioni",
+                    "ritardo"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "in": "query",
+            "name": "visit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Visit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "unread",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Unread",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotCentro"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Avvisi Centro",
+        "tags": [
+          "avvisi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/notifications/{notification_id}/read": {
+      "post": {
+        "description": "Letto da chi chiede, fino a `last_at`. Non risolve niente: il problema resta aperto per tutti.",
+        "operationId": "avviso_letto",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Notification Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotLetto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Avviso Letto",
+        "tags": [
+          "avvisi"
         ]
       }
     },
@@ -33219,6 +34734,136 @@
         "summary": "Hub Presenza",
         "tags": [
           "hub"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/notifications/{notification_id}/resolve": {
+      "post": {
+        "description": "Chiude una segnalazione di cui l'ufficio si e occupato. Un conflitto, una registrazione o un\npassaggio si chiudono da soli quando sono sistemati: 409 `avviso_si_chiude_da_solo`.",
+        "operationId": "avviso_risolvi",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notification_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Notification Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAvviso"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Avviso Risolvi",
+        "tags": [
+          "avvisi"
         ]
       }
     },

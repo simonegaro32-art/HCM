@@ -13,6 +13,7 @@ import { ProviderSede, type ContestoSede } from "./contesto/sede";
 import { leggiMarchio, type Marchio } from "./marchio/api";
 import { useLogoUrl } from "./marchio/useLogo";
 import { leggiOnboarding } from "./onboarding/api";
+import { leggiCentro, RILETTURA_AVVISI_MS, type Centro } from "./avvisi/api";
 import { elencoConflitti } from "./conflitti/api";
 import type { Meta } from "./hub/contesto";
 import type { Destinazione } from "./pagine/Onboarding";
@@ -25,6 +26,7 @@ const OperatoriPagina = lazy(() => import("./pagine/Operatori"));
 const VeicoliPagina = lazy(() => import("./pagine/Veicoli"));
 const PazientiPagina = lazy(() => import("./pagine/Pazienti"));
 const RichiestePagina = lazy(() => import("./pagine/Richieste"));
+const AvvisiPagina = lazy(() => import("./pagine/Avvisi"));
 const ConflittiPagina = lazy(() => import("./pagine/Conflitti"));
 const ChecklistPagina = lazy(() => import("./pagine/Checklist"));
 const TurniPagina = lazy(() => import("./pagine/Turni"));
@@ -33,7 +35,13 @@ const MarchioPagina = lazy(() => import("./pagine/Marchio"));
 const FormatiPagina = lazy(() => import("./pagine/Formati"));
 const OnboardingPagina = lazy(() => import("./pagine/Onboarding"));
 
-type Vista = "lavoro" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
+type ContoAvvisi = { daLeggere: number; urgenti: number } | "non_letti" | undefined;
+function testoMenuAvvisi(a: ContoAvvisi): string {
+  if (a === "non_letti") return "Avvisi (non aggiornati)";
+  const parti = [a?.daLeggere ? `${a.daLeggere} da leggere` : "", a?.urgenti ? `${a.urgenti} ${a.urgenti === 1 ? "urgente" : "urgenti"}` : ""].filter(Boolean);
+  return parti.length ? `Avvisi (${parti.join(", ")})` : "Avvisi";
+}
+type Vista = "lavoro" | "avvisi" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -73,6 +81,9 @@ export default function App({ client: dato }: { client?: Client }) {
   const [apertiConflitti, setApertiConflitti] = useState<{ sede: string; n: number } | undefined>();
   /** Scheda da aprire arrivando da un'altra pagina (mai nell'indirizzo del browser). */
   const [daAprire, setDaAprire] = useState<{ sede: string; t: Meta["t"]; id: string } | undefined>();
+  // Avvisi di tutte le sedi (W-LIF-006): numero nel menu, riletto da ogni pagina; voce nascosta dopo un 403.
+  const [avvisi, setAvvisi] = useState<ContoAvvisi>();
+  const [senzaAvvisi, setSenzaAvvisi] = useState(false);
   const [senzaChecklist, setSenzaChecklist] = useState<string | undefined>();
   // Sede per cui il server ha negato `operativo.turni.importare` (403 sui turni): la voce si nasconde.
   const [senzaTurni, setSenzaTurni] = useState<string | undefined>();
@@ -103,6 +114,8 @@ export default function App({ client: dato }: { client?: Client }) {
       setSenzaRichieste(undefined);
       setSenzaConflitti(undefined);
       setApertiConflitti(undefined);
+      setAvvisi(undefined);
+      setSenzaAvvisi(false);
       setDaAprire(undefined);
       setSenzaTurni(undefined);
       setAvviso(messaggio);
@@ -203,6 +216,21 @@ export default function App({ client: dato }: { client?: Client }) {
     }, () => undefined);
     return () => c.abort();
   }, [client, tenantId, sedeAttiva, ruolo, vista, fase, senzaConflitti]);
+  const contaAvvisi = useCallback((c: Centro) => setAvvisi({ daLeggere: c.unread_count, urgenti: c.urgent_count }), []);
+  useEffect(() => {
+    if (!tenantId || senzaAvvisi || vista === "avvisi" || (ruolo !== "direzione" && ruolo !== "amministrativo")) return; // la pagina conta da sé
+    const c = new AbortController();
+    const leggi = () => void leggiCentro(client, tenantId, { stato: "aperto", gravita: "urgente", daLeggere: true }, c.signal).then((e) => {
+      if (c.signal.aborted) return;
+      if (e.tipo === "ok") return contaAvvisi(e.dati);
+      if (e.tipo === "scaduta") return sessioneScaduta();
+      setAvvisi("non_letti"); // un numero vecchio, o nessun numero, direbbe che va tutto bene
+      if (e.tipo === "problema" && e.problema.stato === 403) setSenzaAvvisi(true);
+    }, () => undefined);
+    leggi();
+    const t = setInterval(leggi, RILETTURA_AVVISI_MS);
+    return () => { clearInterval(t); c.abort(); };
+  }, [client, tenantId, ruolo, vista, senzaAvvisi, contaAvvisi, sessioneScaduta]);
   const vaiDaOnboarding = useCallback((d: Destinazione) => {
     if (d === "parametri") {
       setPaginaLavoro("parametri");
@@ -247,24 +275,28 @@ export default function App({ client: dato }: { client?: Client }) {
     });
   }, [client, sessioneScaduta]);
 
-  async function confermaSede(sede: Sede) {
+  /** True solo quando il server ha confermato la sede. */
+  async function confermaSede(sede: Sede): Promise<boolean> {
     if (attiva?.id === sede.id) {
       setFase("lavoro");
-      return;
+      return true;
     }
     const gen = generazione.current;
     setInCorso(true);
     setAttiva(null); // i dati della sede precedente si chiudono subito, non dopo la risposta
     const r = await impostaSede(client, sede.id);
-    if (gen !== generazione.current) return;
+    if (gen !== generazione.current) return false;
     if (r.tipo === "ok") {
       setAttiva(sedi.find((s) => s.id === r.siteId) ?? sede);
       setAvviso(undefined);
       setFase("lavoro");
       setInCorso(false);
-      return;
+      return true;
     }
-    if (r.tipo === "non_autenticato") return sessioneScaduta();
+    if (r.tipo === "non_autenticato") {
+      sessioneScaduta();
+      return false;
+    }
     setAvviso(
       r.tipo === "vietato"
         ? "Il tuo accesso non consente di cambiare sede."
@@ -274,14 +306,18 @@ export default function App({ client: dato }: { client?: Client }) {
     );
     // Il server decide il contesto reale: lo rileggo invece di supporlo.
     const p = await leggiProfilo(client);
-    if (gen !== generazione.current) return;
-    if (p.tipo === "non_autenticato") return sessioneScaduta();
+    if (gen !== generazione.current) return false;
+    if (p.tipo === "non_autenticato") {
+      sessioneScaduta();
+      return false;
+    }
     if (p.tipo === "ok") {
       profiloRef.current = p.profilo;
       setSedi(p.profilo.sites);
       setAttiva(p.profilo.sites.find((s) => s.id === p.profilo.context_site_id) ?? null);
     }
     setInCorso(false);
+    return false;
   }
 
   async function uscita() {
@@ -320,6 +356,16 @@ export default function App({ client: dato }: { client?: Client }) {
     setDaAprire(attiva && id ? { sede: attiva.id, t: m.t, id } : undefined);
     setVista(VISTA_DI[m.t]);
   }
+  /** Da un avviso: prima la sede (la conferma il server), poi ciò di cui parla. */
+  async function apriDaAvviso(siteId: string, m?: Meta): Promise<boolean> {
+    const sede = sedi.find((s) => s.id === siteId);
+    if (!sede || !(await confermaSede(sede))) return false;
+    if (!m) return true;
+    setPaginaLavoro(undefined);
+    setDaAprire("id" in m ? { sede: siteId, t: m.t, id: m.id } : undefined);
+    setVista(m.t === "visita" ? "lavoro" : VISTA_DI[m.t]);
+    return true;
+  }
   const testoSede = attiva ? `${attiva.name} (${attiva.code})` : sedi.length === 0 ? "nessuna sede nel tuo ambito" : "da scegliere";
   return (
     <>
@@ -337,6 +383,9 @@ export default function App({ client: dato }: { client?: Client }) {
         </dl>
         {onboardingAperto && (
           <button type="button" aria-current={vista === "onboarding" ? "page" : undefined} onClick={() => setVista("onboarding")}>Configurazione iniziale</button>
+        )}
+        {gestore && (!senzaAvvisi || vista === "avvisi") && (
+          <button type="button" aria-current={vista === "avvisi" ? "page" : undefined} onClick={() => setVista("avvisi")}>{testoMenuAvvisi(avvisi)}</button>
         )}
         {gestore && (
           <button type="button" aria-current={vista === "account" ? "page" : undefined} onClick={() => setVista("account")}>Account</button>
@@ -388,6 +437,10 @@ export default function App({ client: dato }: { client?: Client }) {
         {vista === "onboarding" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>
             <OnboardingPagina client={client} profilo={profilo} vai={vaiDaOnboarding} suCompletato={onboardingCompletato} sessioneScaduta={sessioneScaduta} />
+          </Suspense>
+        ) : vista === "avvisi" ? (
+          <Suspense fallback={<p>Caricamento pagina…</p>}>
+            <AvvisiPagina client={client} tenantId={profilo.tenant_id} attiva={attiva} fuso={attiva?.timezone ?? sedi[0]?.timezone ?? "Europe/Rome"} inCorso={inCorso} suConteggio={contaAvvisi} suApri={apriDaAvviso} suNegato={() => setSenzaAvvisi(true)} suSedeDiversa={() => sedeNonValida(409)} sessioneScaduta={sessioneScaduta} />
           </Suspense>
         ) : vista === "mio" ? (
           <Account client={client} sessioneScaduta={sessioneScaduta} fuso={attiva?.timezone} />

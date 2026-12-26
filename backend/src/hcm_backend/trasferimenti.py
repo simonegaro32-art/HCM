@@ -240,7 +240,10 @@ class Effetti:
 _PERIODO = "tstzrange(CAST(:da AS timestamptz), CAST(:a AS timestamptz), '[)')"
 _BLOCCA = text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))")
 _SEDE = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
-_OPERATORE = text("SELECT id, main_site_id, status FROM operator WHERE tenant_id = :t AND id = :o FOR UPDATE")
+# NO KEY: chi intanto scrive un avviso per l'operatore non aspetta, e non ci si blocca a vicenda (0063)
+_OPERATORE = text(
+    "SELECT id, main_site_id, status FROM operator WHERE tenant_id = :t AND id = :o FOR NO KEY UPDATE"
+)
 _OPERATORE_VISIBILE = text(
     "SELECT o.id FROM operator o WHERE o.tenant_id = :t AND o.id = :o AND (o.main_site_id = :s "
     "OR EXISTS (SELECT 1 FROM operator_site_assignment a WHERE a.tenant_id = o.tenant_id "

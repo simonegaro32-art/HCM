@@ -3,7 +3,7 @@
 # installa l'APK standalone, apre l'app, fa l'accesso vero contro il server di prova
 # (scripts/ci/android_server_prova.sh) e registra l'arrivo con la rete. Poi, senza rete (M08 ondata 2): spunta della
 # checklist, inizio visita, riavvio dell'app (restano sessione, agenda e registrazioni, DB cifrato), fine visita.
-# Tornata la rete, tutto arriva in sede da solo.
+# Tornata la rete, tutto arriva in sede da solo. M08 ondata 5: profilo, centro avvisi e un imprevisto segnalato senza rete.
 # Residuo n.7 di G-M04: nome mostrato e logo dell'azienda nell'intestazione. W-REQ-005 (D18): checklist di oggi
 # con la voce della sede, spunta «Manca» e conferma della segnalazione in sede.
 # Uso: HCM_PROVA_AZIENDA=.. HCM_PROVA_UTENTE=.. HCM_PROVA_PASSWORD=.. scripts/ci/android_emulatore.sh <apk>
@@ -82,6 +82,12 @@ registra() {
   ui attendi "$2" 30 || return 1
 }
 
+# Il Profilo comincia con la persona e i turni: telefono, registrazioni e uscita stanno in fondo.
+in_fondo() {
+  for _ in 1 2 3; do "$ADB" shell input swipe 540 1700 540 500 300 || return 1; done
+  sleep 1
+}
+
 prova() {
   avvia || return 1
   # W-APP-011: l'app parte dalla schermata di accesso; accesso vero contro il server di prova della CI.
@@ -107,6 +113,18 @@ prova() {
   "$ADB" shell input keyevent 4  # Indietro: torna all'agenda
   ui attendi "Cerca e filtra" 30 || return 1  # solo nell'agenda: la scheda si è chiusa
   ui tocca_esatto "Profilo" || return 1
+  # M08 ondata 5: il profilo dice chi è l'operatore e in quale sede lavora; il centro avvisi si apre dall'intestazione.
+  ui attendi "Operatore Sintetico" 30 || return 1
+  ui attendi "Sede di adesso: Sede sintetica" 10 || return 1
+  ui tocca "Avvisi" || return 1
+  ui attendi "Istruzioni della sede cambiate" 30 || return 1
+  ui tocca "Istruzioni della sede cambiate" || return 1  # dall'avviso si apre la visita
+  ui attendi "Suonare due volte al cancello" 30 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Istruzioni della sede cambiate" 30 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Sede di adesso" 30 || return 1
+  in_fondo || return 1
   ui attendi "Database locale cifrato (SQLCipher" 30 || return 1
   ui attendi "Registrazioni in attesa di invio: 0" 30 || return 1
   ui tocca_esatto "Checklist" || return 1
@@ -115,23 +133,37 @@ prova() {
 
   # M08 ondata 2: il server non si raggiunge più. Spunta e inizio visita si salvano sul telefono.
   "$ADB" reverse --remove tcp:18000 || return 1
+  # Una connessione già aperta sopravvive qualche secondo: si continua solo quando è l'app a dire che la rete non c'è.
+  ui attendi "Senza rete: dati delle" 75 || return 1
   ui tocca "Manca" || return 1
   ui attendi "Salvato sul telefono: manca Borsa di prova" 30 || return 1
   ui tocca_esatto "Agenda" || return 1
   ui tocca "Sintetico Paziente" || return 1
   registra "Iniziare la visita" "Fatto: visita iniziata. È salvata sul telefono" || return 1
 
+  "$ADB" shell input keyevent 4
+  ui attendi "Cerca e filtra" 30 || return 1
+
+  # W-APP-007: un imprevisto senza rete si salva sul telefono come il resto.
+  ui tocca "Segnalare un imprevisto" || return 1
+  ui tocca "Traffico o strada chiusa" || return 1
+  in_fondo || return 1
+  ui tocca "Inviare la segnalazione" || return 1
+  ui attendi "Fatto: imprevisto segnalato. È salvata sul telefono" 30 || return 1
+
   # Riavvio dell'app senza rete: la sessione resta senza password, agenda e registrazioni sono nel DB cifrato.
   avvia || return 1
   ui attendi "Cerca e filtra" 60 || return 1
-  ui attendi "2 registrazioni in attesa di invio" 30 || return 1
+  ui attendi "3 registrazioni in attesa di invio" 30 || return 1
   ui tocca "Sintetico Paziente" || return 1
   ui attendi "Suonare due volte al cancello" 30 || return 1  # W-HUB-020: le istruzioni si leggono anche senza rete
   registra "Terminare la visita" "Fatto: visita completata. È salvata sul telefono" || return 1
   "$ADB" shell input keyevent 4
   ui attendi "Cerca e filtra" 30 || return 1
   ui tocca_esatto "Profilo" || return 1
-  ui attendi "Registrazioni in attesa di invio: 3" 10 || return 1
+  ui attendi "Sede di adesso: Sede sintetica" 10 || return 1  # W-APP-006: il profilo si legge anche senza rete
+  in_fondo || return 1
+  ui attendi "Registrazioni in attesa di invio: 4" 10 || return 1
 
   # Torna la rete: parte tutto da solo. «Segnalate in sede» compare solo se la sede ha ricevuto.
   "$ADB" reverse tcp:18000 tcp:18000 || return 1
@@ -145,6 +177,7 @@ prova() {
   ui attendi "Completata" 30 || return 1
   # Niente resta da inviare: si può uscire, e si torna all'accesso.
   ui tocca_esatto "Profilo" || return 1
+  in_fondo || return 1
   ui tocca "Uscire dall'account" || return 1
   ui attendi "Codice azienda" 60 || return 1
 }

@@ -6,6 +6,7 @@ import { ora } from "../agenda/date-pura";
 import { useAdesso } from "../agenda/usoAgenda";
 import { azioneDi, codiceDi, comando, type Istantanea, type Segni } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
+import { descriviSegnalazione, eSegnalazione } from "../segnala/segnala-pura";
 import { bersaglio, type Voce } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
@@ -69,6 +70,7 @@ export function descrivi(s: Istantanea, voce: Voce, fuso: string, conNomi: boole
     const chi = conNomi && id !== null ? s.visite.get(id)?.dati.patient_name : null;
     return `${EVENTO[azione]}${alle}${chi ? `, ${chi}` : ""}`;
   }
+  if (eSegnalazione(voce.tipo)) return descriviSegnalazione(voce.tipo, c?.payload, alle);
   const item = c?.payload["item_id"];
   const nome = conNomi ? s.checklist?.dati.checklists.flatMap((k) => k.items).find((i) => i.item_id === item)?.label : undefined;
   if (item !== undefined) return `Checklist${alle}: ${c?.payload["status"] === "disponibile" ? "ce l'ho" : "manca"}${nome ? `, ${nome}` : ""}`;

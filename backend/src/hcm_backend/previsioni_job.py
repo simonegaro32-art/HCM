@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -33,6 +34,7 @@ from hcm_backend import (
     pianificazione,
     previsioni,
     scenari_servizio,
+    segnalazioni,
 )
 
 TIPO = previsioni.TIPO_JOB
@@ -107,7 +109,27 @@ async def esegui_job(
     """`cerca`: la soglia l'ha superata una modifica o un annullamento, che ha gia scritto gli orari."""
     x = await ricalcola(scenari, t, s, visita)
     da_sistemare = x.oltre if cerca else x.da_sistemare
-    esito = {"orari_cambiati": x.cambiati, "da_sistemare": len(da_sistemare), "scenari": 0}
+    return await _alternative(scenari, t, s, da_sistemare, job, {"orari_cambiati": x.cambiati})
+
+
+async def fine_turno(
+    scenari: scenari_servizio.ServizioScenari, t: uuid.UUID, s: uuid.UUID, evento: uuid.UUID, job: uuid.UUID
+) -> dict[str, Any]:
+    """L'operatore ha finito prima (W-STA-012): le alternative per le visite che gli restavano. Nessuna si applica da sola."""
+    async with contesto.transazione_async(scenari.engine, t) as conn:
+        scoperte = await segnalazioni.visite_scoperte(conn, t, s, evento)
+    return await _alternative(scenari, t, s, scoperte, job, {})
+
+
+async def _alternative(
+    scenari: scenari_servizio.ServizioScenari,
+    t: uuid.UUID,
+    s: uuid.UUID,
+    da_sistemare: Sequence[uuid.UUID],
+    job: uuid.UUID,
+    esito: dict[str, Any],
+) -> dict[str, Any]:
+    esito = {**esito, "da_sistemare": len(da_sistemare), "scenari": 0}
     if not da_sistemare:
         return esito
     try:
@@ -134,17 +156,20 @@ async def _esegui(dsn: str, lavoro: jobs.Lavoro) -> dict[str, Any]:
             try:
                 _, sede, soggetto = valore.split(":")
                 s, dopo_modifica = uuid.UUID(sede), soggetto.startswith("visita.")
+                di_turno = soggetto.startswith(segnalazioni.SOGGETTO_JOB)
                 di_visita = dopo_modifica or soggetto.startswith("rettifica.")
-                e = uuid.UUID(soggetto.split(".")[1] if di_visita else soggetto)
+                e = uuid.UUID(soggetto.split(".")[1] if di_visita or di_turno else soggetto)
             except ValueError:
                 raise JobNonValido("chiave malformata") from None
             visita: uuid.UUID | None = e
-            if not di_visita:
+            if not (di_visita or di_turno):
                 visita = (await conn.execute(_VISITA, {"t": t, "s": s, "e": e})).scalar_one_or_none()
         if visita is None:
             raise JobNonValido("registrazione inesistente")
         base = pianificazione.ServizioPianificazione(engine, audit.RegistroAuditDb(engine), _ora)
         scenari = scenari_servizio.ServizioScenari(conferma.ServizioConferma(base))
+        if di_turno:
+            return await fine_turno(scenari, t, s, e, lavoro.job_id)
         return await esegui_job(scenari, t, s, visita, lavoro.job_id, dopo_modifica)
     finally:
         await engine.dispose()

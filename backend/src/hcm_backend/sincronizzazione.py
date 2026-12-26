@@ -13,6 +13,7 @@ CA-ARC-009-01, CA-APP-010-01; PER-027, PER-028, PER-034, PER-035; HCM-08 API-018
   chiudere una visita gia aperta: DEC-28, DEC-41) e che account, azienda, accesso e dispositivo non fossero gia revocati (DEC-42).
 - `to_review`: rimaste sul telefono quando e stato revocato o cancellato, arrivano dopo un nuovo accesso. Mai applicate da sole
   (DEC-30, DEC-44): vanno all'ufficio; di una spunta della checklist si dice solo che non vale.
+- Imprevisti e fine turno anticipata (`segnalazioni.py`): informazioni per l'ufficio, ognuna indipendente dalle altre.
 - `GET S/sync-conflicts` (PER-028) e `POST S/sync-conflicts/{id}/review` (PER-027): l'ufficio vede le registrazioni da controllare e
   dice, una volta sola, se erano valide. Gli orari veri si correggono con le rettifiche (ondata 4).
 """
@@ -31,7 +32,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, agenda, checklist, esecuzione, identita, permessi, sedi, visite
+from hcm_backend import account, agenda, checklist, esecuzione, identita, permessi, sedi, segnalazioni, visite
 from hcm_backend.realtime import Sessione
 
 log = logging.getLogger(__name__)
@@ -83,6 +84,10 @@ class HandshakeRichiesto(account.ConflittoRisorsa):
     voce = (M_HANDSHAKE, "Prima di inviare serve il controllo dell'accesso da questo telefono")
 
 
+class GuastoPasseggero(Exception):
+    """Il comando non e stato applicato per un guasto nostro: va ripetuto, mai rifiutato."""
+
+
 class GiaControllata(account.ConflittoRisorsa):
     voce = (M_CONTROLLATA, "La registrazione e gia stata controllata")
 
@@ -106,8 +111,13 @@ class SincComando(BaseModel):
 
     client_event_id: uuid.UUID = Field(description="Id generato dall'app: rende l'invio idempotente")
     schema_version: int = Field(ge=1)
-    type: str = Field(max_length=60, description="`visit.…` o `checklist.item_checked`")
-    target_id: uuid.UUID = Field(description="La visita o la checklist")
+    type: str = Field(
+        max_length=60,
+        description="`visit.…`, `checklist.item_checked`, `incident.reported` o `shift.ended_early`",
+    )
+    target_id: uuid.UUID = Field(
+        description="La visita o la checklist; per una segnalazione il suo stesso id"
+    )
     observed_version: int | None = Field(
         default=None, ge=1, description="Versione della visita che l'operatore vedeva"
     )
@@ -291,11 +301,11 @@ class ServizioSincronizzazione:
             if dispositivo is None:
                 raise HandshakeRichiesto(M_HANDSHAKE, None, attore.site_ids, esecuzione.CH_ESECUZIONE)
         esiti: list[SincEsito] = []
-        eventi: list[uuid.UUID] = []  # registrazioni nuove, da ricalcolare a invio finito
+        eventi: list[uuid.UUID] = []  # job da pubblicare a invio finito
         ferme: set[object] = set()  # cio che aspetta un comando precedente
         for c in invio.commands:
             # le visite di un operatore vanno in ordine fra loro: non si arriva alla seconda prima di aver chiuso la prima
-            fila: object = c.target_id if c.type == T_SPUNTA else "visite"
+            fila: object = "visite" if c.type in AZIONI else c.target_id
             ricevuta = self.orologio()
             if fila in ferme:
                 esiti.append(self._esito(c, "dependency_pending", ricevuta))
@@ -359,13 +369,17 @@ class ServizioSincronizzazione:
         ricevuta: datetime,
         eventi: list[uuid.UUID],
     ) -> SincEsito:
-        if c.schema_version != 1 or (c.type != T_SPUNTA and c.type not in AZIONI):
+        if c.schema_version != 1 or (
+            c.type != T_SPUNTA and c.type not in AZIONI and c.type not in segnalazioni.TIPI
+        ):
             return self._esito(c, "rejected", ricevuta, M_TIPO)
         try:
             if c.type == T_SPUNTA:
                 return await self._spunta(
                     sessione, dispositivo, c, _Spunta.model_validate(c.payload), ricevuta
                 )
+            if c.type in segnalazioni.TIPI:
+                return await self._segnalazione(sessione, dispositivo, c, ricevuta, eventi)
             contenuto = _Azione.model_validate(c.payload)
             dati = agenda.AgeEvento(
                 action=AZIONI[c.type], observed_version=c.observed_version or 1, client_event_id=c.client_event_id,
@@ -382,6 +396,8 @@ class ServizioSincronizzazione:
         except account.NonAutenticato:
             raise  # sessione chiusa nel frattempo: tutto l'invio si ripete dopo l'accesso
         except account.ErroreAccount as exc:
+            if exc.status >= 500:  # guasto passeggero, nulla e stato registrato: il telefono riprova
+                raise GuastoPasseggero(exc.motivo) from exc
             return self._esito(c, "rejected", ricevuta, exc.motivo or M_NON_VALIDO)
         esito, evento = await self._visita(sessione, dispositivo, c, dati, ricevuta)
         if evento is not None:
@@ -423,6 +439,30 @@ class ServizioSincronizzazione:
         if fatto == "applicata":
             return self._esito(c, "applied", ricevuta)
         return self._esito(c, "duplicate", ricevuta, M_SUPERATA if fatto == "superata" else None)
+
+    async def _segnalazione(
+        self,
+        sessione: Sessione,
+        dispositivo: uuid.UUID,
+        c: SincComando,
+        ricevuta: datetime,
+        eventi: list[uuid.UUID],
+    ) -> SincEsito:
+        modello = segnalazioni.Imprevisto if c.type == segnalazioni.T_IMPREVISTO else segnalazioni.FineTurno
+        dati = modello.model_validate(c.payload)
+        async with self.visite.scrittura(sessione, A_INVIO) as conn:
+            attore, _ = await self.visite.operatore_m(conn, sessione, segnalazioni.CH_SEGNALA)
+            suo = (
+                await conn.execute(_SUO_OPERATORE, {"t": attore.tenant_id, "a": attore.account_id})
+            ).scalar_one()
+            if suo is None:
+                raise account.NonConsentito("permesso_negato", None, attore.site_ids, segnalazioni.CH_SEGNALA)
+            esito, lavoro = await segnalazioni.registra(
+                conn, self.visite, attore, suo, dispositivo, c.client_event_id, dati, c.occurred_at, ricevuta, c.to_review
+            )  # fmt: skip
+        if lavoro is not None:
+            eventi.append(lavoro)
+        return self._esito(c, esito, ricevuta)
 
     async def _visita(
         self,

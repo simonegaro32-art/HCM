@@ -23,7 +23,7 @@ interface Letta { chiave: string; dati: Dati; alle: number }
  * sul telefono, che si aggiorna da sola ogni 30 secondi (W-HUB-031) e resta anche senza rete (W-APP-010); gli altri si leggono
  * quando si guardano. Se il permesso non c'è più, i dati si tolgono dallo schermo.
  */
-export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) => void }) {
+export function Agenda({ attiva, apri, segnala }: { attiva: boolean; apri: (id: string) => void; segnala: () => void }) {
   const { gestore } = useAzioniSessione();
   const { lavoro, s } = useLavoro();
   useAdesso();
@@ -117,6 +117,7 @@ export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) =
         <Piccolo titolo="Dopo" onPress={() => setScelto(sposta(vista, giorno, 1))} />
       </View>
       <Piccolo titolo={cercaAperta ? "Chiudere la ricerca" : "Cerca e filtra"} onPress={() => { setCercaAperta(!cercaAperta); setCerca(""); setFiltro("tutte"); }} />
+      <Piccolo titolo="Segnalare un imprevisto" onPress={segnala} />
       {cercaAperta && (
         <View style={stili.gruppo}>
           <Text style={stili.nome}>Paziente, prestazione o indirizzo</Text>
@@ -242,7 +243,7 @@ function Mese(p: { giorni: string[]; mese: string; oggi: string; perGiorno: Map<
   );
 }
 
-function Scelte<T extends string>(p: { voci: readonly (readonly [T, string])[]; valore: T; cambia: (v: T) => void }) {
+export function Scelte<T extends string>(p: { voci: readonly (readonly [T, string])[]; valore: T; cambia: (v: T) => void }) {
   return (
     <View style={stili.riga}>
       {p.voci.map(([v, etichetta]) => (
