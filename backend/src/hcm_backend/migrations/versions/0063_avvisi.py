@@ -246,13 +246,14 @@ BEGIN
 END
 $$
 """
+# Un lock solo per azienda: chi avvisa piu sedi non puo incrociarsi con un altro che le prende in ordine diverso.
 # Il lock dura fino alla fine della transazione, che e gia alla fine: i trigger che la chiamano sono differiti.
 APRI = """
 CREATE FUNCTION notification_apri(p_tenant uuid, p_site uuid, p_operator uuid, p_category text, p_code text, p_severity text,
     p_key text, p_cause text, p_visit uuid, p_subject uuid, p_vehicle uuid, p_request uuid, p_event uuid, p_starts timestamptz)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    PERFORM pg_advisory_xact_lock(hashtextextended('avvisi:' || p_tenant || ':' || p_site, 0));
+    PERFORM pg_advisory_xact_lock(hashtextextended('avvisi:' || p_tenant, 0));
     INSERT INTO public.notification AS n (tenant_id, site_id, operator_id, category, code, severity, dedup_key, cause_code, visit_id,
         subject_operator_id, subject_vehicle_id, request_id, event_id, starts_at)
     VALUES (p_tenant, p_site, p_operator, p_category, p_code, p_severity, p_key, p_cause, p_visit, p_subject, p_vehicle, p_request,
@@ -307,7 +308,7 @@ FONTI: tuple[tuple[str, str, str, str, str], ...] = (
                 NEW.vehicle_id, NULL, NULL, NULL);
         END IF;
     ELSIF NEW.state <> 'aperto' AND OLD.state = 'aperto' THEN
-        PERFORM pg_advisory_xact_lock(hashtextextended('avvisi:' || NEW.tenant_id || ':' || NEW.site_id, 0));
+        PERFORM pg_advisory_xact_lock(hashtextextended('avvisi:' || NEW.tenant_id, 0));
         IF NOT EXISTS (SELECT 1 FROM public.operational_conflict c WHERE c.tenant_id = NEW.tenant_id AND c.site_id = NEW.site_id
                 AND c.state = 'aperto' AND c.cause_code = NEW.cause_code
                 AND public.notification_chiave_conflitto(c.cause_code, c.vehicle_id, c.operator_id, c.visit_id) = v_chiave) THEN
@@ -325,7 +326,7 @@ FONTI: tuple[tuple[str, str, str, str, str], ...] = (
                 'importante', 'registrazione:' || NEW.operator_id, NULL, NULL, NEW.operator_id, NULL, NULL, NULL, NULL);
         END IF;
     ELSIF NEW.state <> 'aperto' AND OLD.state = 'aperto' THEN
-        PERFORM pg_advisory_xact_lock(hashtextextended('avvisi:' || NEW.tenant_id || ':' || NEW.site_id, 0));
+        PERFORM pg_advisory_xact_lock(hashtextextended('avvisi:' || NEW.tenant_id, 0));
         IF NOT EXISTS (SELECT 1 FROM public.sync_conflict c WHERE c.tenant_id = NEW.tenant_id AND c.site_id = NEW.site_id
                 AND c.operator_id = NEW.operator_id AND c.state = 'aperto') THEN
             PERFORM public.notification_chiudi(NEW.tenant_id, NEW.site_id, 'registrazione:' || NEW.operator_id);
@@ -360,7 +361,7 @@ FONTI: tuple[tuple[str, str, str, str, str], ...] = (
         "notification_da_passaggio", "assignment_handover", "INSERT OR UPDATE OF state, blocking",
         "",
         """
-    PERFORM pg_advisory_xact_lock(hashtextextended('avvisi:' || NEW.tenant_id || ':' || NEW.site_id, 0));
+    PERFORM pg_advisory_xact_lock(hashtextextended('avvisi:' || NEW.tenant_id, 0));
     IF NOT EXISTS (SELECT 1 FROM public.assignment_handover h WHERE h.tenant_id = NEW.tenant_id AND h.visit_id = NEW.visit_id
             AND h.affected_operator_id = NEW.affected_operator_id AND h.blocking AND h.state = 'aperto') THEN
         PERFORM public.notification_chiudi(NEW.tenant_id, NEW.site_id, 'passaggio:' || NEW.visit_id || ':' || NEW.affected_operator_id);

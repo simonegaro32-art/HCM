@@ -90,7 +90,7 @@ _OPERATORE = text(
 _UTENTE = text("SELECT username_normalized FROM account WHERE tenant_id = :t AND id = :a")
 _QUALIFICHE = text(
     "SELECT q.label FROM operator_qualification x JOIN qualification q ON q.tenant_id = x.tenant_id AND q.id = x.qualification_id "
-    "WHERE x.tenant_id = :t AND x.operator_id = :op AND x.valid_from <= :oggi AND (x.valid_to IS NULL OR x.valid_to >= :oggi) "
+    "WHERE x.tenant_id = :t AND x.operator_id = :op AND x.valid_from <= :oggi AND (x.valid_to IS NULL OR x.valid_to > :oggi) "
     "ORDER BY q.label"
 )
 _TRASFERIMENTI = text(

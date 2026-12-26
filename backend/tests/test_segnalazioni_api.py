@@ -148,6 +148,26 @@ def test_fine_turno_arrivata_tardi_e_solo_una_segnalazione(
     assert (fine is None) == (caso == "senza_turno")
 
 
+def test_seconda_fine_turno_dopo_che_l_ufficio_aveva_accorciato_l_assenza(
+    amb: Amb, giro: SimpleNamespace
+) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "09:32", p)
+    with come(amb.owner, g.az.id) as k:  # torna alle 14
+        k.execute(
+            "INSERT INTO operator_unavailability (tenant_id, site_id, operator_id, period, reason_code, created_by) "
+            "VALUES (%s, %s, %s, tstzrange(%s, %s, '[)'), 'fine_turno_anticipata', %s)",
+            (g.az.id, g.m.sede, p.op, alle("09:32"), alle("14:00"), g.m.d),
+        )
+        k.commit()
+    assert invia(amb, p, fine_turno("09:32")) == [("applied", None)]
+    [n] = centro(amb, g.m, category="segnalazione")["items"]
+    assert n["code"] == "turno_finito_prima"
+    [(fine,)] = amb.righe(g.az, "SELECT max(upper(period)) FROM operator_unavailability")
+    assert fine == istante(alle("18:00"))
+    assert invia(amb, p, fine_turno("09:33")) == [("duplicate", None)]
+
+
 def test_un_guasto_passeggero_non_perde_la_fine_turno(
     amb: Amb, giro: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -220,6 +240,11 @@ def test_ca_app_006_profilo_e_turni_durante_un_trasferimento(amb: Amb, giro: Sim
     [d] = turni["items"]
     assert d["service_date"] == GIORNO and [(s["kind"], istante(s["starts_at"])) for s in d["segments"]] == [("lavoro", istante(alle("08:00")))]  # fmt: skip
     assert turni["absences"] == []
+    # tolta oggi: da oggi non c'e piu, come per la pianificazione
+    with come(amb.owner, g.az.id) as k:
+        k.execute("UPDATE operator_qualification SET valid_to = %s, closed_by = %s WHERE operator_id = %s", (GIORNO, g.m.d, p.op))
+        k.commit()
+    assert ok(amb.client.get("/api/v1/me/profile", headers=p.h))["operator"]["qualifications"] == []
 
 
 def test_turni_periodo_assenze_e_ruoli(amb: Amb, giro: SimpleNamespace) -> None:

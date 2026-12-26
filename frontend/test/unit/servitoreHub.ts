@@ -30,6 +30,8 @@ export const avviso = (n: number, over: Partial<S["NotAvviso"]> = {}): S["NotAvv
 });
 
 export interface OpzioniHub {
+  /** Codice d'errore alla chiusura di un avviso. */
+  chiusuraNegata?: [number, string];
   visite?: Visita[];
   quadro?: Partial<S["CruQuadro"]>;
   /** Che cosa hanno registrato gli operatori sulla visita aperta. */
@@ -90,6 +92,7 @@ export function creaHub(opz: OpzioniHub = {}) {
       const a = tutti.find((x) => x.id === quale);
       if (!a) return problema(404, "avviso_non_disponibile");
       if (azione === "read") { a.read = a.last_at <= (corpo!["last_at"] as string); return new Response(null, { status: 204 }); }
+      if (opz.chiusuraNegata) return problema(...opz.chiusuraNegata);
       if (a.state !== "aperto") return problema(409, "avviso_gia_risolto");
       a.state = "risolto";
       a.can_resolve = false;

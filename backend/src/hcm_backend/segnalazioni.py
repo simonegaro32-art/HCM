@@ -97,7 +97,7 @@ _TURNO = text(
 )
 _GIA_FINITO = text(
     "SELECT 1 FROM operator_unavailability WHERE tenant_id = :t AND operator_id = :op AND reason_code = :motivo "
-    "AND cancelled_at IS NULL AND period @> CAST(:ora AS timestamptz) LIMIT 1"
+    "AND cancelled_at IS NULL AND period @> CAST(:ora AS timestamptz) AND (upper(period) IS NULL OR upper(period) >= :fine) LIMIT 1"
 )
 _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
 _CREA = text(
@@ -161,13 +161,13 @@ async def registra(
         if sua is not None:  # mai stata sua: la segnalazione vale lo stesso, senza la visita
             sede, visita = sua, dati.visit_id
     if fine:
-        if (
-            await conn.execute(_GIA_FINITO, {"t": t, "op": op, "motivo": MOTIVO_ASSENZA, "ora": ricevuta})
-        ).first() is not None:
-            return "duplicate", None
         turno = (await conn.execute(_TURNO, {"t": t, "op": op, "ora": ora})).one_or_none()
         if turno is not None:
             sede = turno[1]
+            # gia assente fino alla fine di quel turno: non c'e niente di nuovo. Se l'ufficio l'aveva accorciata, invece, vale
+            gia_assente = {"t": t, "op": op, "motivo": MOTIVO_ASSENZA, "ora": ricevuta, "fine": turno[3]}
+            if (await conn.execute(_GIA_FINITO, gia_assente)).first() is not None:
+                return "duplicate", None
     fuso = ZoneInfo(str((await conn.execute(_FUSO, {"t": t, "s": sede})).scalar_one()))
     creata = await conn.execute(
         _CREA,

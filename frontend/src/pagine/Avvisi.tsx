@@ -15,11 +15,12 @@ import { quandoSede } from "../trasferimenti/ora";
 
 const PREDEFINITI: Filtri = { stato: "aperto" };
 
-export default function Avvisi({ client, tenantId, attiva, fuso, inCorso, suConteggio, suApri, suNegato, sessioneScaduta }: {
+export default function Avvisi({ client, tenantId, attiva, fuso, inCorso, suConteggio, suApri, suNegato, suSedeDiversa, sessioneScaduta }: {
   client: Client; tenantId: string; attiva: Sede | null; /** Fuso in cui dire l'ora dell'aggiornamento. */ fuso: string; /** Cambio di sede in corso. */ inCorso: boolean;
   suConteggio(c: Centro): void;
   /** Passa alla sede dell'avviso, se serve, e apre la destinazione; senza destinazione cambia solo sede. False se il cambio non riesce. */
   suApri(sede: string, meta?: Meta): Promise<boolean>;
+  /** La sede di lavoro non è più quella che si credeva. */ suSedeDiversa(): void;
   suNegato(): void; sessioneScaduta(): void;
 }) {
   const uid = useId();
@@ -27,6 +28,7 @@ export default function Avvisi({ client, tenantId, attiva, fuso, inCorso, suCont
   const [dati, setDati] = useState<Centro | null>(null);
   const [errore, setErrore] = useState<string | undefined>();
   const [fatto, setFatto] = useState<string | undefined>();
+  const [erroreAzione, setErroreAzione] = useState<string | undefined>(); // la rilettura automatica non lo toglie
   const [negato, setNegato] = useState(false);
   const [invio, setInvio] = useState(false);
   const [daChiudere, setDaChiudere] = useState<string | undefined>();
@@ -60,16 +62,17 @@ export default function Avvisi({ client, tenantId, attiva, fuso, inCorso, suCont
     return () => { clearInterval(t); c.abort(); };
   }, [client, tenantId, filtri, giro, spiega]);
 
-  const cambia = (f: Partial<Filtri>) => { setFatto(undefined); setDaChiudere(undefined); setDati(null); setFiltri((x) => ({ ...x, ...f })); };
+  const cambia = (f: Partial<Filtri>) => { setFatto(undefined); setErroreAzione(undefined); setDaChiudere(undefined); setDati(null); setFiltri((x) => ({ ...x, ...f })); };
 
   async function letto(a: Avviso) {
     if (invio) return;
     setInvio(true);
     setFatto(undefined);
+    setErroreAzione(undefined);
     const e = await segnaLetto(client, tenantId, a);
     if (!viva.current) return;
     setInvio(false);
-    if (e.tipo !== "ok") return setErrore(spiega(e, "Il segno di lettura"));
+    if (e.tipo !== "ok") return setErroreAzione(spiega(e, "Il segno di lettura"));
     setFatto("Fatto: avviso segnato come letto. Resta aperto finché il problema c'è.");
     h.current?.focus();
     setGiro((n) => n + 1);
@@ -78,13 +81,15 @@ export default function Avvisi({ client, tenantId, attiva, fuso, inCorso, suCont
     if (invio) return;
     setInvio(true);
     setFatto(undefined);
+    setErroreAzione(undefined);
     const e = await segnaGestito(client, tenantId, a.site_id, a.id);
     if (!viva.current) return;
     setInvio(false);
     setDaChiudere(undefined);
     h.current?.focus();
     if (e.tipo === "ok") setFatto("Fatto: avviso chiuso per tutti.");
-    else setErrore(spiega(e, "La chiusura dell'avviso"));
+    else setErroreAzione(spiega(e, "La chiusura dell'avviso"));
+    if (e.tipo === "problema" && e.problema.code === "contesto_sede_diverso") return suSedeDiversa(); // cambiata in un'altra finestra: torna il pulsante per passarci
     if (e.tipo === "ok" || (e.tipo === "problema" && e.problema.stato !== 409)) setGiro((n) => n + 1);
     else if (e.tipo === "problema") setDati((d) => d && (e.problema.code === "avviso_gia_risolto" ? { ...d, items: d.items.filter((x) => x.id !== a.id) } : d));
   }
@@ -92,12 +97,13 @@ export default function Avvisi({ client, tenantId, attiva, fuso, inCorso, suCont
     if (invio) return;
     setInvio(true);
     setFatto(undefined);
+    setErroreAzione(undefined);
     if (meta && !a.read && a.state === "aperto") await segnaLetto(client, tenantId, a).catch(() => undefined); // se non riesce resta da leggere
     const ok = viva.current && (await suApri(a.site_id, meta));
     if (!viva.current) return;
     setInvio(false);
-    if (!ok) setErrore(`Errore: il cambio alla sede ${a.site_name} non è riuscito. Riprova.`);
-    else if (!meta) { setErrore(undefined); setFatto(`Fatto: adesso lavori nella sede ${a.site_name}.`); h.current?.focus(); }
+    if (!ok) setErroreAzione(`Errore: il cambio alla sede ${a.site_name} non è riuscito. Riprova.`);
+    else if (!meta) { setFatto(`Fatto: adesso lavori nella sede ${a.site_name}.`); h.current?.focus(); }
   }
 
   if (negato) {
@@ -127,12 +133,13 @@ export default function Avvisi({ client, tenantId, attiva, fuso, inCorso, suCont
           <Selezione id={`${uid}-ca`} etichetta="Argomento" valore={filtri.categoria ?? ""} suCambio={(v) => cambia({ categoria: CATEGORIE.find((c) => c.valore === v)?.valore })} vuota="Tutti" opzioni={CATEGORIE} />
           <div className="campo"><label><input type="checkbox" checked={filtri.daLeggere ?? false} onChange={(e) => cambia({ daLeggere: e.target.checked })} /> Solo da leggere</label></div>
           <div className="azioni">
-            <button type="button" disabled={!filtrato} onClick={() => { setDati(null); setFatto(undefined); setFiltri(PREDEFINITI); }}>Togli i filtri</button>
-            <button type="button" onClick={() => { setFatto(undefined); setGiro((n) => n + 1); }}>Aggiorna l'elenco</button>
+            <button type="button" disabled={!filtrato} onClick={() => { setDati(null); setFatto(undefined); setErroreAzione(undefined); setFiltri(PREDEFINITI); }}>Togli i filtri</button>
+            <button type="button" onClick={() => { setFatto(undefined); setErroreAzione(undefined); setGiro((n) => n + 1); }}>Aggiorna l'elenco</button>
           </div>
         </fieldset>
       </form>
       <Messaggio testo={fatto} tipo="ok" />
+      <Messaggio testo={erroreAzione} />
       <Messaggio testo={errore} />
       {!dati && !errore && <p role="status">Caricamento degli avvisi…</p>}
       {dati && righe.length === 0 && <p role="status">{filtrato ? "Nessun avviso corrisponde ai filtri. Cambia i filtri o toglili." : "Nessun avviso aperto: per ora non c'è nulla da sistemare."}</p>}

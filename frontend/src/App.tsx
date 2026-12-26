@@ -434,7 +434,7 @@ export default function App({ client: dato }: { client?: Client }) {
           </Suspense>
         ) : vista === "avvisi" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>
-            <AvvisiPagina client={client} tenantId={profilo.tenant_id} attiva={attiva} fuso={attiva?.timezone ?? sedi[0]?.timezone ?? "Europe/Rome"} inCorso={inCorso} suConteggio={contaAvvisi} suApri={apriDaAvviso} suNegato={() => setSenzaAvvisi(true)} sessioneScaduta={sessioneScaduta} />
+            <AvvisiPagina client={client} tenantId={profilo.tenant_id} attiva={attiva} fuso={attiva?.timezone ?? sedi[0]?.timezone ?? "Europe/Rome"} inCorso={inCorso} suConteggio={contaAvvisi} suApri={apriDaAvviso} suNegato={() => setSenzaAvvisi(true)} suSedeDiversa={() => sedeNonValida(409)} sessioneScaduta={sessioneScaduta} />
           </Suspense>
         ) : vista === "mio" ? (
           <Account client={client} sessioneScaduta={sessioneScaduta} fuso={attiva?.timezone} />

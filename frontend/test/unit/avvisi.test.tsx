@@ -170,3 +170,28 @@ test("la lettura non riesce: lo si dice e i dati di prima restano; nessun avviso
   clic("Aggiorna l'elenco");
   expect((await screen.findByRole("alert")).textContent).toContain("il servizio non è disponibile");
 });
+
+test("se la chiusura non riesce, l'errore resta anche dopo la rilettura dell'elenco", async () => {
+  const s = avvia({ avvisi: [avviso(1)], chiusuraNegata: [503, "servizio_non_disponibile"] });
+  fireEvent.click(await screen.findByRole("button", { name: /^Avvisi/ }));
+  await riga(/Imprevisto segnalato/);
+  const prima = s.conteggio("GET", `/api/v1/tenants/${TENANT}/notifications`);
+  clic("Segna come gestito");
+  clic("Conferma: è gestito");
+  await screen.findByRole("alert");
+  await waitFor(() => expect(s.conteggio("GET", `/api/v1/tenants/${TENANT}/notifications`)).toBeGreaterThan(prima));
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getByRole("alert").textContent).toMatch(/Errore/);
+});
+
+test("sede cambiata in un'altra finestra: lo si dice e si può ripassare alla sede dell'avviso", async () => {
+  const s = avvia({ avvisi: [avviso(1)], chiusuraNegata: [409, "contesto_sede_diverso"] });
+  fireEvent.click(await screen.findByRole("button", { name: /^Avvisi/ }));
+  await riga(/Imprevisto segnalato/);
+  clic("Segna come gestito");
+  clic("Conferma: è gestito");
+  fireEvent.click(await screen.findByRole("button", { name: "Passa alla sede Sede Alfa per gestirlo" }));
+  await screen.findByText("Fatto: adesso lavori nella sede Sede Alfa.");
+  expect(s.conteggio("POST", "/api/v1/me/context")).toBe(1);
+  expect(screen.getByRole("button", { name: "Segna come gestito" })).toBeTruthy();
+});
