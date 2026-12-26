@@ -45,7 +45,7 @@ def test_gli_elenchi_della_migrazione_sono_quelli_del_codice() -> None:
     assert set(m.MOTIVI) - {"non_valutata"} | set(m.SCADENZE) == set(conflitti.CAUSE)
     senza_causa = {"conferma", "riesame", "scadenza", "migrazione", "ritardo", "controllo"}
     assert set(m.ORIGINI) == set(conflitti.CAUSA_DA_ORIGINE) | senza_causa
-    assert m.MOTIVI_ASSENZA == assenze.MOTIVI
+    assert (*m.MOTIVI_ASSENZA, "fine_turno_anticipata") == assenze.MOTIVI  # 0063
     assert (m.MOTIVI_RITARDO, m.ESITI_RITARDO) == (ritardi_giro.MOTIVI, ritardi_giro.ESITI)
     assert m.TIPI_CONTROLLO == controlli.TIPI
     assert m.CODICI_SCENARIO == scenari.CODICI

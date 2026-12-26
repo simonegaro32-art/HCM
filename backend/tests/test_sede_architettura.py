@@ -123,6 +123,8 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits/{visit_id}/reopen",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/assignment-notices/{notice_id}",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/planning/assignment-notices/{notice_id}/verify-communication",
+    # M08 ondata 5: centro avvisi
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/notifications/{notification_id}/resolve",
 )
 
 
@@ -286,6 +288,7 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/planning/proposals", "GET"),
         (f"{base}/planning/proposals/{{proposal_id}}", "GET"),
         (f"{base}/planning/proposals/{{proposal_id}}/confirm", "POST"),
+        (f"{base}/notifications/{{notification_id}}/resolve", "POST"),  # W-LIF-006
         (f"{base}/sync-conflicts", "GET"),  # W-ARC-009
         (f"{base}/sync-conflicts/{{conflict_id}}/review", "POST"),
         (f"{base}/visits", "GET"),

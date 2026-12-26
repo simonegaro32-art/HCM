@@ -23,6 +23,12 @@ export const evento = (over: Partial<S["EventoStoricoPubblico"]> = {}): S["Event
   actor_account_id: IO, reason_code: "richiesta_paziente", correlation_id: "c", corrects_event_id: null, before_after_minimal: { before: { inizio: "2026-12-21t07:00z", veicolo: VEA }, after: { inizio: "2026-12-21t08:00z", veicolo: VEB } }, ...over,
 } as S["EventoStoricoPubblico"]);
 
+export const avviso = (n: number, over: Partial<S["NotAvviso"]> = {}): S["NotAvviso"] => ({
+  id: `ab000000-0000-4000-8000-${String(n).padStart(12, "0")}`, site_id: "aaaaaaaa-0000-4000-8000-00000000000a", site_name: "Sede Alfa", timezone: "Europe/Rome", category: "segnalazione", code: "imprevisto_segnalato", cause_code: null, severity: "importante", state: "aperto",
+  count: 1, occurrences: 1, visits: [{ visit_id: VIS, request_id: null, starts_at: "2026-12-21T08:00:00Z" }], operator_id: OPA, operator_name: "Neri Anna", vehicle_id: null, vehicle_code: null, request_id: null,
+  report: { reason_code: "traffico", note: "Strada chiusa", occurred_at: "2026-12-14T08:00:00Z", received_at: "2026-12-14T08:00:05Z" }, first_at: "2026-12-14T08:00:05Z", last_at: "2026-12-14T08:00:05Z", read: false, can_resolve: true, resolved_at: null, ...over,
+});
+
 export interface OpzioniHub {
   visite?: Visita[];
   quadro?: Partial<S["CruQuadro"]>;
@@ -41,6 +47,8 @@ export interface OpzioniHub {
   viste?: S["VistaSalvata"][];
   altri?: S["PreAltro"][];
   controlli?: S["ConControllo"][];
+  /** Avvisi di tutte le sedi: l'array cambia come farebbe il server. */
+  avvisi?: S["NotAvviso"][];
   /** Risposte forzate, consumate in ordine: chiave "METODO /coda". */
   forza?: Record<string, (() => Response | Promise<Response>)[]>;
 }
@@ -60,7 +68,7 @@ export function creaHub(opz: OpzioniHub = {}) {
   /** undefined: la rotta non e dell'hub. */
   async function risposta(r: Request): Promise<Response | undefined> {
     const u = new URL(r.url);
-    const m = /\/(?:sites\/[^/]+\/)?(dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
+    const m = /\/(?:sites\/[^/]+\/)?(notifications|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
     if (!m) return undefined;
     const coda = `/${m[1]}${m[2] ?? ""}`;
     const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? (JSON.parse((await r.clone().text()) || "{}") as Record<string, unknown>) : undefined;
@@ -69,6 +77,25 @@ export function creaHub(opz: OpzioniHub = {}) {
     const forzata = opz.forza?.[`${r.method} ${coda}`]?.shift();
     if (forzata) return forzata();
     const figlio = m[2]?.slice(1);
+    if (m[1] === "notifications") {
+      const tutti = opz.avvisi ?? [];
+      const q = u.searchParams;
+      if (r.method === "GET") {
+        const aperti = tutti.filter((x) => x.state === "aperto");
+        const items = tutti.filter((x) => x.state === (q.get("state") ?? "aperto") && (!q.get("origin") || x.site_id === q.get("origin")) && (!q.get("severity") || x.severity === q.get("severity")) && (!q.get("category") || x.category === q.get("category")) && (q.get("unread") !== "true" || !x.read) && (!q.get("visit") || x.visits.some((v) => v.visit_id === q.get("visit"))));
+        const sedi = [...new Map(tutti.map((x) => [x.site_id, x.site_name]))].map(([site_id, site_name]) => ({ site_id, site_name, open_count: aperti.filter((x) => x.site_id === site_id).length, unread_count: aperti.filter((x) => x.site_id === site_id && !x.read).length }));
+        return json(200, { items, truncated: false, open_count: aperti.length, unread_count: aperti.filter((x) => !x.read).length, urgent_count: aperti.filter((x) => x.severity === "urgente").length, sites: sedi, as_of: TS } satisfies S["NotCentro"]);
+      }
+      const [quale, azione] = figlio!.split("/");
+      const a = tutti.find((x) => x.id === quale);
+      if (!a) return problema(404, "avviso_non_disponibile");
+      if (azione === "read") { a.read = a.last_at <= (corpo!["last_at"] as string); return new Response(null, { status: 204 }); }
+      if (a.state !== "aperto") return problema(409, "avviso_gia_risolto");
+      a.state = "risolto";
+      a.can_resolve = false;
+      a.resolved_at = TS;
+      return json(200, a);
+    }
     if (m[1] === "planning/checks") return json(200, { items: opz.controlli ?? [] });
     if (m[1] === "planning/scenario-searches") {
       if (figlio) return json(200, { id: figlio, source: "ritardo", reference_at: TS, result_class: "INFEASIBLE_PROVEN", diagnostic_codes: [], affected: [], scenarios: [] } satisfies S["SceRicerca"]);

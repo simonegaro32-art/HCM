@@ -14,6 +14,9 @@ risposta elenca le sole visite della sede di chi registra.
 Il turno resta com'e: chi pianifica legge i turni meno le assenze (`turni.senza_assenze`), con la riga dell'operatore bloccata, cosi una
 conferma concorrente aspetta e vede l'assenza.
 
+`fine_turno_anticipata` (W-STA-012) nasce solo dal telefono dell'operatore (`segnalazioni.py`) e finisce con il suo turno.
+`end` senza orario la annulla, anche se e gia cominciata: era uno sbaglio e l'operatore non ha mai smesso.
+
 `recupero_mezzo` nasce solo da un mezzo immobilizzato (W-VEH-005): la squadra del giro in corso non lavora finche non e
 rientrata.
 
@@ -47,8 +50,16 @@ TIPO = "operator_unavailability"
 M_PERIODO = "periodo_non_valido"
 M_ASSENZA = "assenza_non_disponibile"
 M_STATO = "stato_cambiato"
-MOTIVI: tuple[str, ...] = ("assenza_programmata", "assenza_imprevista", "recupero_mezzo", "altro")
-MotivoAssenza = Literal["assenza_programmata", "assenza_imprevista", "recupero_mezzo", "altro"]
+MOTIVI: tuple[str, ...] = (
+    "assenza_programmata",
+    "assenza_imprevista",
+    "recupero_mezzo",
+    "altro",
+    "fine_turno_anticipata",
+)
+MotivoAssenza = Literal[
+    "assenza_programmata", "assenza_imprevista", "recupero_mezzo", "altro", "fine_turno_anticipata"
+]
 MotivoRegistrabile = Literal["assenza_programmata", "assenza_imprevista", "altro"]
 StatoAssenza = Literal["programmata", "in_corso", "conclusa", "annullata"]
 ELENCO_MASSIMO = 100
@@ -310,7 +321,9 @@ class ServizioAssenze:
         fine = dati.ends_at
         if fine is not None and (fine < adesso or (a is not None and fine >= a)):
             raise account.RichiestaNonValida(M_PERIODO, operatore, {sede}, CH_OPERATORI, "ends_at")
-        annulla = adesso < da and (fine is None or fine <= da)
+        # una fine turno chiusa senza dire quando era uno sbaglio: l'operatore non ha mai smesso
+        sbaglio = riga[2] == "fine_turno_anticipata" and fine is None
+        annulla = sbaglio or (adesso < da and (fine is None or fine <= da))
         valori: dict[str, Any] = {
             "t": attore.tenant_id,
             "i": assenza,

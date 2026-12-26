@@ -344,6 +344,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Avvisi
+         * @description Gli avvisi dell'Operatore degli ultimi 14 giorni: nessun nome e nessun indirizzo. `on_shift` dice
+         *     se l'app puo richiamare l'attenzione adesso.
+         */
+        get: operations["me_avvisi"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notifications/{notification_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Avviso Letto
+         * @description Letto fino a `last_at`: una novita arrivata dopo resta da leggere.
+         */
+        post: operations["me_avviso_letto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/password/change": {
         parameters: {
             query?: never;
@@ -358,6 +399,26 @@ export interface paths {
          * @description Cambio della propria password: verifica la corrente, applica la politica, revoca le sessioni.
          */
         post: operations["me_password_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Profilo Operatore
+         * @description Nome, codice, qualifiche, sede principale e di adesso, trasferimenti in corso o in arrivo.
+         */
+        get: operations["me_profilo_operatore"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -419,6 +480,26 @@ export interface paths {
          * @description Revoca una propria sessione. Sessione di un altro account, inesistente o gia chiusa: stesso 404.
          */
         delete: operations["me_sessione_revoca"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Turni
+         * @description I turni di chi chiede, al piu 42 giorni per volta, e quando risulta assente (mai perche).
+         */
+        get: operations["me_turni"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1249,6 +1330,47 @@ export interface paths {
         patch: operations["dotazioni_modifica"];
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Avvisi Centro
+         * @description Gli avvisi di TUTTE le sedi autorizzate (PER-041), i piu gravi prima. Non da diritti in piu:
+         *     per aprire cio che riguarda un'altra sede si passa prima a quella sede.
+         */
+        get: operations["avvisi_centro"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/notifications/{notification_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Avviso Letto
+         * @description Letto da chi chiede, fino a `last_at`. Non risolve niente: il problema resta aperto per tutti.
+         */
+        post: operations["avviso_letto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/onboarding": {
         parameters: {
             query?: never;
@@ -2020,6 +2142,27 @@ export interface paths {
          *     facendo. Solo informativo: non blocca nessuno e scade da solo (W-HUB-011).
          */
         post: operations["hub_presenza"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/notifications/{notification_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Avviso Risolvi
+         * @description Chiude una segnalazione di cui l'ufficio si e occupato. Un conflitto, una registrazione o un
+         *     passaggio si chiudono da soli quando sono sistemati: 409 `avviso_si_chiude_da_solo`.
+         */
+        post: operations["avviso_risolvi"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4126,7 +4269,7 @@ export interface components {
              * Reason Code
              * @enum {string}
              */
-            reason_code: "assenza_programmata" | "assenza_imprevista" | "recupero_mezzo" | "altro";
+            reason_code: "assenza_programmata" | "assenza_imprevista" | "recupero_mezzo" | "altro" | "fine_turno_anticipata";
             /**
              * Starts At
              * Format: date-time
@@ -4173,7 +4316,7 @@ export interface components {
              * Reason Code
              * @enum {string}
              */
-            reason_code: "assenza_programmata" | "assenza_imprevista" | "recupero_mezzo" | "altro";
+            reason_code: "assenza_programmata" | "assenza_imprevista" | "recupero_mezzo" | "altro" | "fine_turno_anticipata";
             /**
              * Starts At
              * Format: date-time
@@ -7015,6 +7158,174 @@ export interface components {
             reason_note?: string | null;
         };
         /**
+         * NotAvviso
+         * @description `visits`: le prime 20, dalla piu vicina; `count`: quante sono. Nomi, targhe e nota solo a chi puo vedere il calendario di
+         *     quella sede.
+         */
+        NotAvviso: {
+            /** Can Resolve */
+            can_resolve: boolean;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo";
+            /** Cause Code */
+            cause_code: string | null;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "conflitto_aperto" | "registrazione_da_controllare" | "visita_non_eseguita" | "visita_interrotta" | "imprevisto_segnalato" | "turno_finito_prima" | "passaggio_da_comunicare" | "richiesta_trasferita" | "visita_assegnata" | "visita_tolta" | "visita_annullata" | "visita_spostata" | "visita_modificata" | "visita_riaperta" | "istruzioni_cambiate" | "ritardo_segnalato" | "registrazione_accettata" | "registrazione_non_accettata";
+            /** Count */
+            count: number;
+            /**
+             * First At
+             * Format: date-time
+             */
+            first_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last At
+             * Format: date-time
+             */
+            last_at: string;
+            /** Occurrences */
+            occurrences: number;
+            /** Operator Id */
+            operator_id: string | null;
+            /** Operator Name */
+            operator_name: string | null;
+            /** Read */
+            read: boolean;
+            report: components["schemas"]["NotSegnalazione"] | null;
+            /** Request Id */
+            request_id: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "urgente" | "importante" | "informativa";
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Site Name */
+            site_name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "aperto" | "risolto";
+            /** Timezone */
+            timezone: string;
+            /** Vehicle Code */
+            vehicle_code: string | null;
+            /** Vehicle Id */
+            vehicle_id: string | null;
+            /** Visits */
+            visits: components["schemas"]["NotVisita"][];
+        };
+        /**
+         * NotCentro
+         * @description I conteggi riguardano tutti gli avvisi aperti delle sedi autorizzate, qualunque sia il filtro.
+         */
+        NotCentro: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["NotAvviso"][];
+            /** Open Count */
+            open_count: number;
+            /** Sites */
+            sites: components["schemas"]["NotSede"][];
+            /** Truncated */
+            truncated: boolean;
+            /** Unread Count */
+            unread_count: number;
+            /** Urgent Count */
+            urgent_count: number;
+        };
+        /**
+         * NotLetto
+         * @description `last_at` dell'avviso che si aveva davanti: una novita arrivata dopo resta da leggere.
+         */
+        NotLetto: {
+            /**
+             * Last At
+             * Format: date-time
+             */
+            last_at: string;
+        };
+        /**
+         * NotMiei
+         * @description Prima quelli urgenti da leggere, poi dal piu recente. `on_shift`: chi chiede e in turno adesso.
+         */
+        NotMiei: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["NotMio"][];
+            /** On Shift */
+            on_shift: boolean;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /** NotMio */
+        NotMio: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo";
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "conflitto_aperto" | "registrazione_da_controllare" | "visita_non_eseguita" | "visita_interrotta" | "imprevisto_segnalato" | "turno_finito_prima" | "passaggio_da_comunicare" | "richiesta_trasferita" | "visita_assegnata" | "visita_tolta" | "visita_annullata" | "visita_spostata" | "visita_modificata" | "visita_riaperta" | "istruzioni_cambiate" | "ritardo_segnalato" | "registrazione_accettata" | "registrazione_non_accettata";
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last At
+             * Format: date-time
+             */
+            last_at: string;
+            /** Read */
+            read: boolean;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "urgente" | "importante" | "informativa";
+            /** Site Name */
+            site_name: string;
+            /** Starts At */
+            starts_at: string | null;
+            /** Timezone */
+            timezone: string;
+            /**
+             * Visit Id
+             * @description Solo se la visita e ancora assegnata a chi chiede
+             */
+            visit_id: string | null;
+        };
+        /**
          * NotModifica
          * @description `observed_revision`: la revisione che si aveva davanti. `body` vuoto o nullo: la nota si toglie, le revisioni restano.
          */
@@ -7051,6 +7362,37 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** NotSede */
+        NotSede: {
+            /** Open Count */
+            open_count: number;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Site Name */
+            site_name: string;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /** NotSegnalazione */
+        NotSegnalazione: {
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Reason Code */
+            reason_code: string;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+        };
         /**
          * NotTesto
          * @description `revision` 0: mai scritta. `history`: dalla piu recente, quella in vigore compresa.
@@ -7064,6 +7406,18 @@ export interface components {
             history: components["schemas"]["NotRevisione"][];
             /** Revision */
             revision: number;
+        };
+        /**
+         * NotVisita
+         * @description Che cosa riguarda: una visita, oppure una prestazione non ancora fissata (allora solo la richiesta).
+         */
+        NotVisita: {
+            /** Request Id */
+            request_id: string | null;
+            /** Starts At */
+            starts_at: string | null;
+            /** Visit Id */
+            visit_id: string | null;
         };
         /**
          * NuovaAssegnazione
@@ -8257,6 +8611,125 @@ export interface components {
             revisions: components["schemas"]["RevisionePrestazione"][];
             /** Version */
             version: number;
+        };
+        /**
+         * ProAssenza
+         * @description Quando, mai perche.
+         */
+        ProAssenza: {
+            /** Ends At */
+            ends_at: string | null;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /** ProOperatore */
+        ProOperatore: {
+            /** Code */
+            code: string;
+            current_site: components["schemas"]["ProSede"];
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+            main_site: components["schemas"]["ProSede"];
+            /** Qualifications */
+            qualifications: string[];
+            /** Transfers */
+            transfers: components["schemas"]["ProTrasferimento"][];
+        };
+        /**
+         * ProProfilo
+         * @description `operator` assente: l'accesso non e ancora collegato a un operatore.
+         */
+        ProProfilo: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            operator: components["schemas"]["ProOperatore"] | null;
+            /** Username */
+            username: string;
+        };
+        /** ProSede */
+        ProSede: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Timezone */
+            timezone: string;
+        };
+        /** ProSegmento */
+        ProSegmento: {
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "lavoro" | "pausa";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /** ProTrasferimento */
+        ProTrasferimento: {
+            /** Current */
+            current: boolean;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Site Name */
+            site_name: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /** Timezone */
+            timezone: string;
+        };
+        /** ProTurni */
+        ProTurni: {
+            /** Absences */
+            absences: components["schemas"]["ProAssenza"][];
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["ProTurno"][];
+            /** Timezone */
+            timezone: string;
+        };
+        /** ProTurno */
+        ProTurno: {
+            /** Segments */
+            segments: components["schemas"]["ProSegmento"][];
+            /**
+             * Service Date
+             * Format: date
+             */
+            service_date: string;
+            /** Site Name */
+            site_name: string;
+            /** Timezone */
+            timezone: string;
         };
         /**
          * Problema
@@ -10134,7 +10607,7 @@ export interface components {
             /**
              * Target Id
              * Format: uuid
-             * @description La visita o la checklist
+             * @description La visita o la checklist; per una segnalazione il suo stesso id
              */
             target_id: string;
             /**
@@ -10145,7 +10618,7 @@ export interface components {
             to_review: boolean;
             /**
              * Type
-             * @description `visit.…` o `checklist.item_checked`
+             * @description `visit.…`, `checklist.item_checked`, `incident.reported` o `shift.ended_early`
              */
             type: string;
         };
@@ -12781,6 +13254,135 @@ export interface operations {
             };
         };
     };
+    me_avvisi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotMiei"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_avviso_letto: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotLetto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Avviso non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     me_password_change: {
         parameters: {
             query?: never;
@@ -12850,6 +13452,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_profilo_operatore: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProProfilo"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Autenticazione non configurata */
@@ -13006,6 +13666,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_turni: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProTurni"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Autenticazione non configurata */
@@ -16791,6 +17512,155 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    avvisi_centro: {
+        parameters: {
+            query?: {
+                state?: "aperto" | "risolto";
+                /** @description Solo gli avvisi nati in questa sede */
+                origin?: string | null;
+                severity?: ("urgente" | "importante" | "informativa") | null;
+                category?: ("conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo") | null;
+                visit?: string | null;
+                unread?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotCentro"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    avviso_letto: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                notification_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotLetto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Database non configurato o analisi impatti fallita */
@@ -20725,6 +21595,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    avviso_risolvi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                notification_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotAvviso"];
                 };
             };
             /** @description Non autenticato */

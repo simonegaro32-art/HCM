@@ -9,7 +9,7 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | Milestone | M08 — Esecuzione e logistica (HCM-15 §M08, r.191-199; tabella r.517-564) |
 | Prerequisiti | G-M06 e G-M07 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-26 |
-| Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152; ondata 3 = DEC-153…156; ondata 4 = DEC-157…160 |
+| Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152; ondata 3 = DEC-153…156; ondata 4 = DEC-157…160; ondata 5 = DEC-161…164 |
 | Gate | G-M08: report nell'ondata 7 |
 | Revisione baseline | 1.1 |
 
@@ -31,18 +31,25 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | 2 | W-ARC-009 Invio e conflitti | IMPLEMENTED con la deroga di DEC-148 | come sopra |
 | 2 | W-APP-010 Indicazione di sincronizzazione | IMPLEMENTED | come sopra |
 | 2 | W-APP-005 Checklist giornaliera unificata | IMPLEMENTED | come sopra |
-| 2 | W-APP-009 Visita modificata | IMPLEMENTED; avviso nell'ondata 5 | come sopra, CA parziale |
+| 2 | W-APP-009 Visita modificata | IMPLEMENTED; avviso dall'ondata 5 | come sopra |
 | 3 | W-OPS-001 Ricalcolo a visita terminata (record dell'ondata: [W-OPS-001.md](pacchetti/W-OPS-001.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 3 | W-OPS-002 Rientro intermedio | IMPLEMENTED come consiglio | come sopra |
 | 3 | W-OPS-003 Finire prima | IMPLEMENTED | come sopra |
-| 3 | W-STA-013 Gestione del ritardo | IMPLEMENTED; avviso nell'ondata 5 | come sopra |
+| 3 | W-STA-013 Gestione del ritardo | IMPLEMENTED; avviso dall'ondata 5 | come sopra |
 | 3 | W-SCH-001, W-SCH-002 Orario concordato e previsto | IMPLEMENTED | come sopra |
 | 3 | W-HUB-020 Modifiche durante la visita | IMPLEMENTED | come sopra |
 | 3 | W-HUB-019 Note separate | IMPLEMENTED | come sopra |
 | 4 | W-HUB-021 Correzione degli orari veri (record dell'ondata: [W-HUB-021.md](pacchetti/W-HUB-021.md)) | IMPLEMENTED; indicatori ricalcolati in M10 | PASS solo con `ci-ok` verde della PR dell'ondata |
 | 4 | W-HUB-022 Riapertura | IMPLEMENTED | come sopra |
 | 4 | W-SCH-003 Orario effettivo, correzione | IMPLEMENTED | come sopra |
-| 4 | W-OPS-008 Visita cambiata con l'operatore senza rete | IMPLEMENTED; avviso nell'ondata 5 | come sopra |
+| 4 | W-OPS-008 Visita cambiata con l'operatore senza rete | IMPLEMENTED; avviso dall'ondata 5 | come sopra |
 | 4 | W-COM-001 Versione arrivata ai telefoni | IMPLEMENTED | come sopra |
 | 4 | W-COM-002 Verifica delle consegne | IMPLEMENTED | come sopra |
-| 5-7 | Gli altri pacchetti (DoR §2) | NOT_STARTED | NOT_RUN |
+| 5 | W-LIF-006 Avvisi (record dell'ondata: [W-LIF-006.md](pacchetti/W-LIF-006.md)) | IMPLEMENTED; notifica ad app chiusa rinviata (DEC-162) | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 5 | W-HUB-004 Avvisi nell'hub | IMPLEMENTED | come sopra |
+| 5 | W-HUB-017 Centro avvisi di tutte le sedi | IMPLEMENTED | come sopra |
+| 5 | W-APP-008 Centro avvisi dell'app | IMPLEMENTED; notifica ad app chiusa rinviata | come sopra |
+| 5 | W-APP-007 Segnalare un imprevisto | IMPLEMENTED | come sopra |
+| 5 | W-STA-012 Fine turno anticipata | IMPLEMENTED | come sopra |
+| 5 | W-APP-006 Profilo e turni | IMPLEMENTED | come sopra |
+| 6-7 | Gli altri pacchetti (DoR §2) | NOT_STARTED | NOT_RUN |

@@ -7,9 +7,9 @@ import type { Ambito } from "../sync/coda";
 /**
  * `agenda`, `visita`, `checklist`: dati letti dal server. `inviata`: registrazione confermata, finché i dati letti non la
  * comprendono. `aperta`: visita modificata aperta senza rete, da dire al server. `respinta`: registrazione respinta già vista
- * dall'operatore.
+ * dall'operatore. `avvisi`, `profilo`, `turni`: dati letti dal server; `letto`: avviso già letto, da dire al server.
  */
-export type TipoCopia = "agenda" | "visita" | "checklist" | "inviata" | "aperta" | "respinta";
+export type TipoCopia = "agenda" | "visita" | "checklist" | "inviata" | "aperta" | "respinta" | "avvisi" | "letto" | "profilo" | "turni";
 
 export interface Copia {
   readonly tipo: TipoCopia;

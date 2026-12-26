@@ -2,6 +2,8 @@
 // gia esistenti, «Modifica» (con anteprima) e «Annulla la visita», piu ritardo, sostituzione e riorganizzazione del giro
 // (ondata 6 di M07). Nessuna scorciatoia: passano dalle stesse regole.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { leggiCentro, type Avviso } from "../avvisi/api";
+import { dettaglio } from "../avvisi/testi";
 import { Messaggio } from "../componenti/moduli";
 import type { Nomi } from "../conflitti/api";
 import { testoCausa } from "../conflitti/testi";
@@ -55,6 +57,9 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
   const [lettura, setLettura] = useState(0);
   /** Una ricerca gia fatta dal server per questa visita, con proposte ancora valide. */
   const [pronti, setPronti] = useState<string | undefined>();
+  /** Imprevisti segnalati dagli operatori su questa visita e non ancora gestiti (W-APP-007). */
+  const [imprevisti, setImprevisti] = useState<Avviso[]>([]);
+  const [errImprevisti, setErrImprevisti] = useState(false);
   const viva = useRef(true);
   const titolo = useRef<HTMLHeadingElement>(null);
   const suLettaRef = useRef(suLetta);
@@ -87,9 +92,15 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
     setErrore(undefined);
     setV(e.dati);
     setLettura((n) => n + 1);
-    const inRitardo = e.dati.delay !== null && e.dati.delay.state !== "assorbito";
-    void (inRitardo ? scenariPronti(l.current, id, segnale) : Promise.resolve(undefined)).then((x) => { if (viva.current && !segnale?.aborted) setPronti(x); }).catch(() => undefined);
+    // un ritardo, un'assenza o un turno finito prima: il server può aver già cercato le alternative
+    const conProposte = (e.dati.delay !== null && e.dati.delay.state !== "assorbito") || e.dati.feasibility_state === "non_fattibile";
+    void (conProposte ? scenariPronti(l.current, id, segnale) : Promise.resolve(undefined)).then((x) => { if (viva.current && !segnale?.aborted) setPronti(x); }).catch(() => undefined);
     suLettaRef.current?.(e.dati.agreed_start);
+    void leggiCentro(l.current.client, l.current.tenantId, { stato: "aperto", categoria: "segnalazione", visita: id }, segnale).then((x) => {
+      if (!viva.current || segnale?.aborted) return;
+      setImprevisti(x.tipo === "ok" ? x.dati.items.filter((n) => n.code === "imprevisto_segnalato") : []);
+      setErrImprevisti(x.tipo !== "ok" && !(x.tipo === "problema" && x.problema.stato === 403)); // chi non vede gli avvisi vede il resto
+    }).catch(() => undefined);
     await storia(undefined, segnale);
   }, [id, storia]);
   useEffect(() => {
@@ -158,6 +169,13 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
           <Giro giro={v.route_block} visita={v.id} fuso={fuso} fermo={inInvio} annullata={v.cancellation !== null} suApri={(x) => vai({ t: "visita", id: x })} />
           <Consegne ctx={ctx} visita={v} fermo={inInvio || pannello !== null} suAvvisato={dopo} suInvio={setInInvio} suConflitti={() => vai({ t: "conflitti" })} />
           {v.address_changed && viva_ && !cominciata && <p className="messaggio attenzione">Attenzione: il domicilio del paziente è cambiato dopo la conferma. Questa visita vale ancora per quello di prima: per aggiornarla usa «Modifica la visita».</p>}
+          {errImprevisti && <Messaggio testo="Attenzione: non si è potuto controllare se ci sono imprevisti segnalati su questa visita. Chiudi e riapri la visita." />}
+          {imprevisti.length > 0 && (
+            <div className="messaggio attenzione">
+              <p>Attenzione: {imprevisti.length === 1 ? "un operatore ha segnalato un imprevisto" : "gli operatori hanno segnalato degli imprevisti"}. Quando te ne sei occupato, chiudilo dalla pagina «Avvisi».</p>
+              <ul>{imprevisti.map((n) => <li key={n.id}>{dettaglio({ ...n, visits: [] })}, il {quandoSede(n.report?.occurred_at ?? n.last_at, fuso)}{n.report?.note ? `. Nota: ${n.report.note}` : ""}</li>)}</ul>
+            </div>
+          )}
           {v.open_conflicts > 0 && !chiusa(v) && (
             <div className="messaggio attenzione">
               <p>Attenzione: {v.open_conflicts === 1 ? "c'è un problema aperto" : `ci sono ${v.open_conflicts} problemi aperti`} su questa visita{v.feasibility_reasons.length ? `: ${v.feasibility_reasons.map(testoCausa).join(", ")}` : ""}.</p>
@@ -213,7 +231,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
           {viva_ && !cominciata && !v.changeable && <p>L'ora d'inizio è passata: orario, squadra e veicolo non si possono più cambiare. {v.cancellable ? "La squadra è ancora ferma: puoi annullare la visita." : "Se la squadra è in ritardo, segnalalo."}</p>}
           {pronti && !pannello && !chiusa(v) && (
             <div className="messaggio attenzione">
-              <p>Attenzione: questa visita è in ritardo e ci sono già proposte per riorganizzare il giro. Niente cambia finché non ne confermi una.</p>
+              <p>Attenzione: {v.delay !== null && v.delay.state !== "assorbito" ? "questa visita è in ritardo" : "questa visita non si può più fare così"} e ci sono già proposte per riorganizzare il giro. Niente cambia finché non ne confermi una.</p>
               <button type="button" onClick={() => apri("pronti")}>Vedi le proposte</button>
             </div>
           )}
@@ -245,7 +263,7 @@ export default function DettaglioVisita({ ctx, id, nomi, bozza, vai, suChiudi, s
             <Scenari key={pannello.n} ctx={ctx} avvio={{ t: "cerca", corpo: { visit_ids: [v.id] } }} titolo="Riorganizzare il giro di questa visita" suInvio={setInInvio} suConfermato={dopo} suChiudi={chiudiPannello} />
           )}
           {viva_ && pannello?.t === "pronti" && pronti && (
-            <Scenari key={pannello.n} ctx={ctx} avvio={{ t: "leggi", id: pronti }} titolo="Riorganizzare le visite dopo il ritardo" suInvio={setInInvio} suConfermato={dopo} suChiudi={chiudiPannello} />
+            <Scenari key={pannello.n} ctx={ctx} avvio={{ t: "leggi", id: pronti }} titolo={v.delay !== null && v.delay.state !== "assorbito" ? "Riorganizzare le visite dopo il ritardo" : "Riorganizzare le visite"} suInvio={setInInvio} suConfermato={dopo} suChiudi={chiudiPannello} />
           )}
           <Note ctx={ctx} visita={v.id} lettura={lettura} suSalvata={() => void storia()} />
           <h4>Storia della visita</h4>

@@ -517,6 +517,7 @@ QUERY = {
     "storico_operativo_elenco": _PERIODO,
     "sicurezza_audit_elenco": _PERIODO,
     "me_agenda": "?from=2030-06-03&to=2030-06-03",
+    "me_turni": "?from=2030-06-03&to=2030-06-03",
 }
 
 

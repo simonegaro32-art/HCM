@@ -178,6 +178,7 @@ export class Coda {
 
   /**
    * Accoda una registrazione. Passa dalla porta: se non è consentita lancia `AzioneNegata` e non scrive nulla.
+   * `dati` può essere una funzione: riceve l'id della voce, quando la registrazione parla di sé stessa.
    * Revoca (V3): una visita con registrazioni "da verificare" non si continua dal telefono, nemmeno con un nuovo titolo.
    */
   accoda(tipo: string, dati: unknown, visita?: SuVisita): Promise<string> {
@@ -198,11 +199,12 @@ export class Coda {
 
   private creaVoce(tipo: string, dati: unknown): Voce {
     if (tipo.trim() === "") throw new Error("tipo obbligatorio");
-    const serializzati = JSON.stringify(dati);
+    const id = this.nuovoId();
+    const serializzati = JSON.stringify(typeof dati === "function" ? (dati as (id: string) => unknown)(id) : dati);
     if (serializzati === undefined) throw new Error("dati non serializzabili");
     const adesso = this.ora();
     return {
-      id: this.nuovoId(),
+      id,
       tenantId: this.ambito.tenantId,
       accountId: this.ambito.accountId,
       tipo,

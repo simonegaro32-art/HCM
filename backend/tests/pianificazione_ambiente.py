@@ -20,6 +20,9 @@ from typing import Any
 import psycopg
 
 TABELLE_IN_ORDINE = (
+    "notification_recipient",  # 0063: citano visite, richieste, operatori e segnalazioni
+    "notification",
+    "operator_operational_event",  # da 0063 cita la visita
     "assignment_handover",  # 0062: citano la visita e la sua esecuzione
     "visit_reopen_event",
     "visit_execution_correction",

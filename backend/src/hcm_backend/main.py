@@ -68,6 +68,7 @@ from hcm_backend import (
     metriche,
     modifiche,
     note_visita,
+    notifiche,
     onboarding,
     operatori,
     osservabilita,
@@ -79,6 +80,7 @@ from hcm_backend import (
     piattaforma,
     previsioni_job,
     privacy_export,
+    profilo,
     realtime,
     recupero,
     recupero_visita,
@@ -218,6 +220,9 @@ AZIONI_AUDIT = {
     "controlli_crea": controlli.A_CONTROLLA,
     "controlli_elenco": controlli.A_ELENCO,
     "visite_ritardo_registra": ritardi_giro.A_REGISTRA,
+    "avvisi_centro": notifiche.A_ELENCO,
+    "avviso_letto": notifiche.A_LETTO,
+    "avviso_risolvi": notifiche.A_RISOLVI,
     "visite_elenco": visite.A_ELENCO,
     "visite_dettaglio": visite.A_DETTAGLIO,
     "visite_note": note_visita.A_LEGGI,
@@ -454,6 +459,8 @@ def create_app(
         if servizio_agenda is not None and servizio_checklist is not None
         else None
     )
+    servizio_notifiche = notifiche.ServizioNotifiche(servizio_visite) if servizio_visite is not None else None
+    servizio_profilo = profilo.ServizioProfilo(servizio_visite) if servizio_visite is not None else None
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
     )
@@ -3107,6 +3114,73 @@ def create_app(
             sede, conflict_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
         )
 
+    def notifiche_o_503() -> notifiche.ServizioNotifiche:
+        if servizio_notifiche is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_notifiche
+
+    def profilo_o_503() -> profilo.ServizioProfilo:
+        if servizio_profilo is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_profilo
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/notifications",
+        response_model=notifiche.NotCentro,
+        tags=["avvisi"],
+        operation_id="avvisi_centro",
+        responses=erroriconf(401, 403, 404, 422, 503),
+    )
+    async def avvisi_centro(
+        state: notifiche.Stato = "aperto",
+        origin: Annotated[uuid.UUID | None, Query(description="Solo gli avvisi nati in questa sede")] = None,
+        severity: notifiche.Gravita | None = None,
+        category: notifiche.Categoria | None = None,
+        visit: uuid.UUID | None = None,
+        unread: bool = False,
+        sessione: realtime.Sessione = identita_tenant,
+    ) -> notifiche.NotCentro:
+        """Gli avvisi di TUTTE le sedi autorizzate (PER-041), i piu gravi prima. Non da diritti in piu:
+        per aprire cio che riguarda un'altra sede si passa prima a quella sede."""
+        return await notifiche_o_503().centro(
+            sessione,
+            stato=state,
+            sede=origin,
+            gravita_=severity,
+            categoria=category,
+            visita=visit,
+            solo_da_leggere=unread,
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/notifications/{notification_id}/read",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["avvisi"],
+        operation_id="avviso_letto",
+        responses=erroriconf(401, 403, 404, 422, 503),
+    )
+    async def avviso_letto(
+        notification_id: uuid.UUID, dati: notifiche.NotLetto, sessione: realtime.Sessione = identita_tenant
+    ) -> None:
+        """Letto da chi chiede, fino a `last_at`. Non risolve niente: il problema resta aperto per tutti."""
+        await notifiche_o_503().letto(sessione, notification_id, dati)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/notifications/{notification_id}/resolve",
+        response_model=notifiche.NotAvviso,
+        tags=["avvisi"],
+        operation_id="avviso_risolvi",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def avviso_risolvi(
+        notification_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> notifiche.NotAvviso:
+        """Chiude una segnalazione di cui l'ufficio si e occupato. Un conflitto, una registrazione o un
+        passaggio si chiudono da soli quando sono sistemati: 409 `avviso_si_chiude_da_solo`."""
+        return await notifiche_o_503().risolvi(
+            sede, notification_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",
         response_model=visite.VisElenco,
@@ -5677,6 +5751,67 @@ def create_app(
         da 31 giorni fa a 90 giorni avanti. Una visita confermata compare subito. Con `keep`
         l'ufficio sa che cosa e arrivato al telefono: lo conferma `known_as_of` nella richiesta dopo."""
         return await agenda_o_503().agenda(sessione, da, a, keep, known_as_of)
+
+    ERRORI_OPERATORE: dict[int | str, dict[str, Any]] = {
+        401: ERRORI_ME[401],
+        403: {"model": errori.Problema, "description": "Solo il ruolo Operatore"},
+        422: ERRORI_ME[422],
+        503: ERRORI_ME[503],
+    }
+
+    @app.get(
+        "/api/v1/me/notifications",
+        response_model=notifiche.NotMiei,
+        tags=["avvisi"],
+        operation_id="me_avvisi",
+        responses=ERRORI_OPERATORE,
+    )
+    async def me_avvisi(sessione: realtime.Sessione = identita_me) -> notifiche.NotMiei:
+        """Gli avvisi dell'Operatore degli ultimi 14 giorni: nessun nome e nessun indirizzo. `on_shift` dice
+        se l'app puo richiamare l'attenzione adesso."""
+        return await notifiche_o_503().miei(sessione)
+
+    @app.post(
+        "/api/v1/me/notifications/{notification_id}/read",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["avvisi"],
+        operation_id="me_avviso_letto",
+        responses={
+            **ERRORI_OPERATORE,
+            404: {"model": errori.Problema, "description": "Avviso non disponibile (anche se altrui)"},
+        },
+    )
+    async def me_avviso_letto(
+        notification_id: uuid.UUID, dati: notifiche.NotLetto, sessione: realtime.Sessione = identita_me
+    ) -> None:
+        """Letto fino a `last_at`: una novita arrivata dopo resta da leggere."""
+        await notifiche_o_503().mio_letto(sessione, notification_id, dati)
+
+    @app.get(
+        "/api/v1/me/profile",
+        response_model=profilo.ProProfilo,
+        tags=["profilo"],
+        operation_id="me_profilo_operatore",
+        responses=ERRORI_OPERATORE,
+    )
+    async def me_profilo_operatore(sessione: realtime.Sessione = identita_me) -> profilo.ProProfilo:
+        """Nome, codice, qualifiche, sede principale e di adesso, trasferimenti in corso o in arrivo."""
+        return await profilo_o_503().profilo(sessione)
+
+    @app.get(
+        "/api/v1/me/shifts",
+        response_model=profilo.ProTurni,
+        tags=["profilo"],
+        operation_id="me_turni",
+        responses=ERRORI_OPERATORE,
+    )
+    async def me_turni(
+        da: Annotated[date, Query(alias="from")],
+        a: Annotated[date, Query(alias="to")],
+        sessione: realtime.Sessione = identita_me,
+    ) -> profilo.ProTurni:
+        """I turni di chi chiede, al piu 42 giorni per volta, e quando risulta assente (mai perche)."""
+        return await profilo_o_503().turni(sessione, da, a)
 
     @app.post(
         "/api/v1/me/visits/{visit_id}/events",
