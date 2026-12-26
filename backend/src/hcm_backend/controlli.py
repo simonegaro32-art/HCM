@@ -37,6 +37,7 @@ from hcm_backend import (
     audit,
     conferma,
     contesto,
+    esecuzione,
     jobs,
     parametri,
     permessi,
@@ -140,7 +141,7 @@ _VISITE = text(
     "JOIN route_stop f ON f.tenant_id = v.tenant_id AND f.visit_schedule_revision_id = v.current_schedule_revision_id "
     "WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
     "AND g.agreed_start >= :da AND g.agreed_start < :a "
-    f"AND {FINE_VISITA} > :ora "
+    f"AND {FINE_VISITA} > :ora AND {esecuzione.NON_CHIUSA_SQL} "
     "GROUP BY v.id ORDER BY min(g.agreed_start), v.id"
 )
 _CONFERMATE = text(

@@ -4984,8 +4984,12 @@ export interface components {
             in_progress: number;
             /** Not Done */
             not_done: components["schemas"]["CruNonConclusa"][];
+            /** Not Done Total */
+            not_done_total: number;
             /** Not Feasible */
             not_feasible: number;
+            /** Ready */
+            ready: number;
             /** To Check */
             to_check: number;
             /** Total */

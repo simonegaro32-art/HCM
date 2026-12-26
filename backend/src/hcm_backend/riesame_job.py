@@ -48,6 +48,7 @@ from hcm_backend import (
     conflitti,
     contesto,
     controlli,
+    esecuzione,
     jobs,
     osservabilita,
     parametri,
@@ -129,7 +130,7 @@ _VISITE_FUTURE = text(
     # quelle gia finite di un giro in corso non si rivalutano (DEC-136)
     "AND NOT EXISTS (SELECT 1 FROM route_stop f WHERE f.tenant_id = b.tenant_id AND f.route_block_id = b.id "
     "AND f.visit_schedule_revision_id = v.current_schedule_revision_id "
-    f"AND {FINE_VISITA} <= :da) "
+    f"AND {FINE_VISITA} <= :da) AND {esecuzione.NON_CHIUSA_SQL} "
     f"GROUP BY v.id HAVING max({RIENTRO_GIRO}) > :da AND min(b.planned_departure) < :a "
     "ORDER BY min(b.planned_departure), v.id"
 )

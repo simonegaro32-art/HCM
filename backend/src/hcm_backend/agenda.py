@@ -155,7 +155,8 @@ _LUOGHI = text(
 )
 _CORRENTE = text(
     "SELECT v.site_id, v.version, v.lifecycle_state, v.current_schedule_revision_id, b.planned_departure, b.planned_return, "
-    "COALESCE((SELECT y.state FROM visit_execution y WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active), 'da_eseguire') "
+    "COALESCE((SELECT y.state FROM visit_execution y WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active), 'da_eseguire'), "
+    "(SELECT GREATEST(y.arrived_at, y.started_at) FROM visit_execution y WHERE y.tenant_id = v.tenant_id AND y.visit_id = v.id AND y.active) "
     "FROM visit v JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id AND a.visit_schedule_revision_id = v.current_schedule_revision_id "
     "AND a.operator_id = :op JOIN route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id "
     "WHERE v.tenant_id = :t AND v.id = :v LIMIT 1"
@@ -206,7 +207,10 @@ class ServizioAgenda:
                 nome, fuso = (await conn.execute(visite._SEDE, {"t": attore.tenant_id, "s": s})).one()
                 z = ZoneInfo(fuso)
                 oggi = adesso.astimezone(z).date()
-                if da < oggi - timedelta(days=GIORNI_INDIETRO) or a > oggi + timedelta(days=GIORNI_AVANTI):
+                # un giorno di tolleranza: l'orologio del telefono e un'altra sede possono stare gia su un altro giorno
+                if da < oggi - timedelta(days=GIORNI_INDIETRO + 1) or a > oggi + timedelta(
+                    days=GIORNI_AVANTI + 1
+                ):
                     raise account.RichiestaNonValida(visite.M_FINESTRA, None, {s}, visite.CH_AGENDA, "from")
                 if op is not None:
                     voci += await self._di_sede(conn, attore, op, s, nome, z, (da, a), adesso)
@@ -269,7 +273,8 @@ class ServizioAgenda:
                     raise EventoDuplicato(M_DUPLICATO, visita, {s}, ch)
                 return AgeEsito(event_id=gia[0], repeated=True, visit=await self.visite.leggi_mia(conn, attore, op, visita))  # fmt: skip
             v = (await conn.execute(_CORRENTE, {"t": t, "v": visita, "op": op})).one_or_none()
-            if v is None or v[1] != dati.observed_version:
+            # cominciata: persone, mezzo e orario sono fermi (0059); se cambia versione e solo il resto del giro
+            if v is None or (v[6] == "da_eseguire" and v[1] != dati.observed_version):
                 raise VisitaCambiata(M_CAMBIATA, visita, {s}, ch)
             ora, stato = self.orologio(), v[6]
             nuovo = esecuzione.TRANSIZIONI.get((stato, dati.action))
@@ -284,6 +289,8 @@ class ServizioAgenda:
                 altra = {"t": t, "v": visita, "ops": list(squadra), "soglia": soglia}
                 if (await conn.execute(_ALTRA_APERTA, altra)).scalar_one():
                     raise AltraVisitaAperta(M_ALTRA_APERTA, visita, {s}, ch)
+            if v[7] is not None:
+                ora = max(ora, v[7])  # l'orologio del server puo tornare indietro di poco: l'ordine resta
             evento = uuid.uuid4()
             riga = {
                 "id": evento, "t": t, "s": s, "v": visita, "rev": v[3], "by": attore.account_id, "op": op, "tipo": dati.action,

@@ -39,11 +39,13 @@ export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) =
   const chiaveAttuale = useRef(chiave);
   chiaveAttuale.current = chiave;
 
+  const turno = useRef(0); // una risposta vecchia non copre una più nuova
   const carica = useCallback(async () => {
     if (chiave === "") return;
+    const mio = ++turno.current;
     const [da, a] = chiave.split("/") as [string, string];
     const e = await leggiAgenda((u, i) => gestore.sessione.fetch(u, i), URL_API, da, a);
-    if (chiaveAttuale.current !== chiave) return; // intanto si è cambiato periodo
+    if (chiaveAttuale.current !== chiave || mio !== turno.current) return; // intanto si è cambiato periodo o riletto
     if (e.tipo === "ok") {
       setLetta({ chiave, dati: e.dati, alle: Date.now() });
       setProblema(null);
@@ -68,7 +70,7 @@ export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) =
   const giorni = giorniVista(vista, giorno);
   const inCerca = cerca.trim() !== "" || filtro !== "tutte";
   // si indica solo se si guarda un periodo che comprende oggi: altrove «prossima» vorrebbe dire un'altra cosa
-  const prox = giorni.includes(oggi) && !inCerca ? prossima(voci ?? [], adesso) : undefined;
+  const prox = giorni.includes(oggi) && !inCerca ? prossima(voci ?? [], adesso, oggi) : undefined;
   const altrove = prox !== undefined && !giorni.includes(prox.service_date) ? prox : undefined;
   const mostrate = giorni.reduce((n, g) => n + (perGiorno.get(g)?.length ?? 0), 0);
   const titolo = vista === "giorno" ? `${giorno === oggi ? "Oggi, " : ""}${giornoLungo(giorno)}` : vista === "settimana" ? `Dal ${giornoLungo(giorni[0]!)} al ${giornoLungo(giorni[6]!)}` : meseLungo(giorno);
@@ -139,7 +141,7 @@ export function Agenda({ attiva, apri }: { attiva: boolean; apri: (id: string) =
           {altrove !== undefined && (
             <View style={stili.gruppo}>
               <Text style={stili.sottotitolo} accessibilityRole="header">
-                Poi, {giornoLungo(altrove.service_date)}
+                {altrove.service_date < oggi ? "Ancora aperta" : "Poi"}, {giornoLungo(altrove.service_date)}
               </Text>
               <Scheda v={altrove} prossima apri={apri} />
             </View>

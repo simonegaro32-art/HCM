@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
-  chiaveInvio, dividiAzioni, filtra, fineConcordata, giorniVista, leggiAgenda, leggiVisita, linkNavigazione, linkTelefono, mancanza, MOTIVI, orario, periodo, previsto,
+  ATTESA_MS, chiaveInvio, dividiAzioni, filtra, fineConcordata, giaRegistrata, giorniVista, leggiAgenda, leggiVisita, linkNavigazione, linkTelefono, mancanza, MOTIVI, orario, periodo, previsto,
   prossima, registra, sposta, testoEsito, testoEvento, validaAgenda, validaVisita, type Visita, type VoceAgenda,
 } from "../src/agenda/agenda-pura";
 import { giornoLungo, giornoSettimana, lunedi, meseLungo, oggiIn, ora, piuGiorni, piuMesi } from "../src/agenda/date-pura";
@@ -43,8 +43,8 @@ describe("viste e periodo (W-APP-003)", () => {
     expect(giorniVista("mese", "2027-01-12")[0]).toBe("2026-12-28");
     expect(giorniVista("settimana", "2027-01-12")).toEqual(["2027-01-11", "2027-01-12", "2027-01-13", "2027-01-14", "2027-01-15", "2027-01-16", "2027-01-17"]);
   });
-  it("il periodo resta nei limiti del server; oggi legge anche i giorni dopo per la prossima visita", () => {
-    expect(periodo("giorno", "2027-01-12", "2027-01-12")).toEqual({ da: "2027-01-12", a: "2027-01-19" });
+  it("il periodo resta nei limiti del server; oggi legge anche ieri, per le visite ancora aperte, e i giorni dopo", () => {
+    expect(periodo("giorno", "2027-01-12", "2027-01-12")).toEqual({ da: "2027-01-11", a: "2027-01-19" });
     expect(periodo("giorno", "2027-01-13", "2027-01-12")).toEqual({ da: "2027-01-13", a: "2027-01-13" });
     expect(periodo("mese", "2026-12-20", "2027-01-12")).toEqual({ da: "2026-12-12", a: "2027-01-10" });
     expect(periodo("mese", "2027-04-20", "2027-01-12")?.a).toBe("2027-04-12");
@@ -68,10 +68,13 @@ describe("viste e periodo (W-APP-003)", () => {
     const fatta = voce({ id: "a", execution_state: "completata" });
     const daFare = voce({ id: "b" });
     const inCorso = voce({ id: "c", execution_state: "in_corso" });
-    expect(prossima([fatta, daFare, inCorso], adesso)?.id).toBe("c");
-    expect(prossima([fatta, daFare], adesso)?.id).toBe("b");
-    expect(prossima([fatta], adesso)).toBeUndefined();
-    expect(prossima([daFare], fineConcordata(daFare) + 13 * 3_600_000)).toBeUndefined();
+    expect(prossima([fatta, daFare, inCorso], adesso, "2027-01-12")?.id).toBe("c");
+    expect(prossima([fatta, daFare], adesso, "2027-01-12")?.id).toBe("b");
+    const ieri = { service_date: "2027-01-11" };
+    expect(prossima([voce({ id: "i", ...ieri }), daFare], adesso, "2027-01-12")?.id).toBe("b");
+    expect(prossima([voce({ id: "i", ...ieri, execution_state: "arrivata" }), daFare], adesso, "2027-01-12")?.id).toBe("i");
+    expect(prossima([fatta], adesso, "2027-01-12")).toBeUndefined();
+    expect(prossima([daFare], fineConcordata(daFare) + 13 * 3_600_000, "2027-01-12")).toBeUndefined();
   });
   it("orario concordato e orario previsto restano distinti (CA-SCH-003)", () => {
     expect(orario(voce())).toBe("09:00–09:30");
@@ -110,14 +113,27 @@ describe("registrazione (W-OPS-005, W-OPS-006, W-HUB-023)", () => {
     expect(corpo).toEqual({ action: "arrivo", observed_version: 3, client_event_id: "id-1" });
     expect(e).toEqual({ tipo: "ok", visita: dopo });
   });
-  it("il rifiuto porta il codice del server; senza rete non si dice mai che è registrata", async () => {
+  it("il rifiuto porta il codice del server; senza risposta si dice che non si sa", async () => {
     const rifiuto = await registra(async () => risposta(409, { code: "altra_visita_aperta" }), "http://x", visita(), { azione: "arrivo" }, "i");
     expect(rifiuto).toEqual({ tipo: "rifiutata", codice: "altra_visita_aperta" });
     const rete = await registra(async () => Promise.reject(new Error("rete")), "http://x", visita(), { azione: "arrivo" }, "i");
     expect(rete).toEqual({ tipo: "rete" });
-    expect(testoEsito({ tipo: "rete" })).toContain("non è partita");
+    expect(testoEsito({ tipo: "rete" })).toContain("non so se la registrazione è arrivata");
     const testi = ["azione_non_ammessa", "visita_cambiata", "giro_non_partito", "registrazione_scaduta", "altra_visita_aperta", "da_rileggere", "ignoto"].map((codice) => testoEsito({ tipo: "rifiutata", codice }));
     expect(new Set(testi).size).toBe(testi.length);
+  });
+  it("se la risposta si perde, la rilettura dice se l'azione era arrivata", () => {
+    const e = { id: "e1", event_type: "arrivo" as const, occurred_at: "2027-01-12T08:00:00Z", operator_name: "Ada Finta", reason_code: null, note: null };
+    expect(giaRegistrata(visita(), visita({ execution_events: [e] }), "arrivo")).toBe(true);
+    expect(giaRegistrata(visita(), visita(), "arrivo")).toBe(false);
+    expect(giaRegistrata(visita({ execution_events: [e] }), visita({ execution_events: [e] }), "arrivo")).toBe(false);
+  });
+  it("una rete che non risponde mai si ferma dopo l'attesa massima", async () => {
+    vi.useFakeTimers();
+    const e = registra((_u, i) => new Promise((_ok, no) => i?.signal?.addEventListener("abort", () => no(new Error("fermata")))), "http://x", visita(), { azione: "arrivo" }, "i");
+    await vi.advanceTimersByTimeAsync(ATTESA_MS);
+    expect(await e).toEqual({ tipo: "rete" });
+    vi.useRealTimers();
   });
   it("riuscita ma illeggibile: si rilegge, non si dice fallita", async () => {
     expect(await registra(async () => risposta(200, null), "http://x", visita(), { azione: "fine" }, "i")).toEqual({ tipo: "rifiutata", codice: "da_rileggere" });

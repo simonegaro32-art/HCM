@@ -7,7 +7,9 @@ API-013; HCM-09 FLOW-08/09; DEC-145, DEC-146; DoR M08 §4).
   attiva per visita; le rettifiche (ondata 4) aggiungeranno revisioni. Un orario mancante resta vuoto, non si ricava.
 - Ordine ammesso: arrivo, inizio, fine o interruzione; «non eseguita» solo prima dell'inizio. Lo garantisce il database, con la
   visita bloccata: due telefoni insieme non registrano due volte la stessa azione.
-- Una visita con l'esecuzione cominciata o chiusa non cambia piu piano, accordo o conferma.
+- Una visita con l'esecuzione cominciata o chiusa non cambia piu accordo o conferma. Il giro si puo ancora riscrivere intorno a
+  lei (un'urgenza dopo, una collega malata: DEC-130, DEC-137), ma lei resta con le stesse persone, lo stesso mezzo e lo stesso
+  orario: lo controlla un trigger a fine transazione, quando assegnazioni e fermate nuove ci sono.
 
 La nota e testo libero: sta solo qui, mai in storico, audit, outbox o log.
 
@@ -184,12 +186,32 @@ PROTEGGI_VISITA = """
 CREATE FUNCTION visit_con_esecuzione_ferma() RETURNS trigger LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    IF (NEW.current_schedule_revision_id, NEW.current_agreement_id, NEW.lifecycle_state)
-       IS DISTINCT FROM (OLD.current_schedule_revision_id, OLD.current_agreement_id, OLD.lifecycle_state)
+    IF (NEW.current_agreement_id, NEW.lifecycle_state) IS DISTINCT FROM (OLD.current_agreement_id, OLD.lifecycle_state)
        AND EXISTS (SELECT 1 FROM public.visit_execution x WHERE x.tenant_id = OLD.tenant_id AND x.visit_id = OLD.id) THEN
-        RAISE EXCEPTION 'visit: l''esecuzione e gia cominciata, piano e conferma non cambiano' USING ERRCODE = '23514';
+        RAISE EXCEPTION 'visit: l''esecuzione e gia cominciata, accordo e conferma non cambiano' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
+END
+$$
+"""
+# Persone per posto, mezzo e orario di una revisione della visita: devono restare uguali
+PIANO = """
+        SELECT a.occurrence_role_slot_id, a.operator_id, b.vehicle_id, f.planned_start
+        FROM public.visit_role_assignment a
+        JOIN public.route_block b ON b.tenant_id = a.tenant_id AND b.id = a.route_block_id
+        LEFT JOIN public.route_stop f ON f.tenant_id = a.tenant_id AND f.route_block_id = a.route_block_id
+            AND f.visit_schedule_revision_id = a.visit_schedule_revision_id
+        WHERE a.tenant_id = OLD.tenant_id AND a.visit_schedule_revision_id = {rev}"""
+PROTEGGI_PIANO = f"""
+CREATE FUNCTION visit_con_esecuzione_stesso_piano() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM public.visit_execution x WHERE x.tenant_id = OLD.tenant_id AND x.visit_id = OLD.id)
+       AND (EXISTS ({PIANO.format(rev="OLD.current_schedule_revision_id")} EXCEPT {PIANO.format(rev="NEW.current_schedule_revision_id")})
+         OR EXISTS ({PIANO.format(rev="NEW.current_schedule_revision_id")} EXCEPT {PIANO.format(rev="OLD.current_schedule_revision_id")})) THEN
+        RAISE EXCEPTION 'visit: l''esecuzione e gia cominciata, persone, mezzo e orario non cambiano' USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
 END
 $$
 """
@@ -207,6 +229,12 @@ def upgrade() -> None:
     op.execute(
         "CREATE TRIGGER visit_con_esecuzione_ferma BEFORE UPDATE ON visit "
         "FOR EACH ROW EXECUTE FUNCTION visit_con_esecuzione_ferma()"
+    )
+    op.execute(PROTEGGI_PIANO)
+    op.execute(
+        "CREATE CONSTRAINT TRIGGER visit_con_esecuzione_stesso_piano AFTER UPDATE ON visit DEFERRABLE INITIALLY DEFERRED "
+        "FOR EACH ROW WHEN (OLD.current_schedule_revision_id IS DISTINCT FROM NEW.current_schedule_revision_id) "
+        "EXECUTE FUNCTION visit_con_esecuzione_stesso_piano()"
     )
     op.execute(
         "CREATE TRIGGER visit_execution_event_no_change BEFORE UPDATE OR DELETE ON visit_execution_event "
@@ -269,6 +297,8 @@ def downgrade() -> None:
         $$
         """
     )
+    op.execute("DROP TRIGGER visit_con_esecuzione_stesso_piano ON visit")
+    op.execute("DROP FUNCTION visit_con_esecuzione_stesso_piano()")
     op.execute("DROP TRIGGER visit_con_esecuzione_ferma ON visit")
     op.execute("DROP FUNCTION visit_con_esecuzione_ferma()")
     op.execute("DROP TABLE visit_execution")

@@ -1,11 +1,11 @@
 /**
- * Agenda dell'operatore e scheda della visita (W-HUB-031, W-APP-001/002/003, W-OPS-005/006, W-HUB-023, DEC-145…148). Logica pura,
+ * Agenda dell'operatore e scheda della visita (W-HUB-031, W-APP-001/002/003, W-OPS-005/006, W-HUB-023, DEC-145…147). Logica pura,
  * senza moduli nativi: lettura di `GET /me/agenda` e `GET /me/visits/{id}`, registrazione con `POST /me/visits/{id}/events`.
  *
  * - Sola lettura per la pianificazione: da qui nessun orario cambia.
  * - Che cosa si può registrare adesso lo dice il server (`actions`): l'app non lo indovina.
  * - Un invio porta un `client_event_id`: ripetere lo STESSO tocco dopo un errore di rete non registra due volte.
- * - In questa ondata serve la rete: senza, l'app lo dice e non finge che la registrazione sia partita. La copia sul telefono e la
+ * - In questa ondata serve la rete: senza risposta l'app dice che non sa se la registrazione è arrivata. La copia sul telefono e la
  *   coda arrivano con l'ondata 2 (W-OPS-007, W-APP-010).
  * - Nessun conteggio del lavoro svolto (REQ-APP-012).
  */
@@ -110,15 +110,40 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 export type EsitoLettura<T> = { tipo: "ok"; dati: T } | { tipo: "rete" } | { tipo: "errore"; stato: number };
 const CLIENT = { "X-HCM-Client": "android" };
 
-async function leggi<T>(fetch: Fetch, url: string, valida: (corpo: unknown) => T | null): Promise<EsitoLettura<T>> {
-  let r: Response;
+export const ATTESA_MS = 20_000;
+
+/** Con una rete pessima non si aspetta per sempre: oltre `ATTESA_MS` vale come senza rete. */
+async function chiama(fetch: Fetch, url: string, init: RequestInit): Promise<{ r: Response; corpo: unknown } | null> {
+  const c = new AbortController();
+  let fine: ReturnType<typeof setTimeout> | undefined;
+  // la corsa ferma l'attesa anche se è il rinnovo della sessione, dentro `fetch`, a non rispondere
+  const scaduta = new Promise<null>((ok) => {
+    fine = setTimeout(() => {
+      c.abort();
+      ok(null);
+    }, ATTESA_MS);
+  });
+  const lettura = async () => {
+    try {
+      const r = await fetch(url, { ...init, signal: c.signal });
+      return { r, corpo: (await r.json().catch(() => null)) as unknown };
+    } catch {
+      return null;
+    }
+  };
   try {
-    r = await fetch(url, { headers: CLIENT });
-  } catch {
-    return { tipo: "rete" };
+    return await Promise.race([lettura(), scaduta]);
+  } finally {
+    clearTimeout(fine);
   }
+}
+
+async function leggi<T>(fetch: Fetch, url: string, valida: (corpo: unknown) => T | null): Promise<EsitoLettura<T>> {
+  const x = await chiama(fetch, url, { headers: CLIENT });
+  if (x === null) return { tipo: "rete" };
+  const { r } = x;
   if (!r.ok) return { tipo: "errore", stato: r.status };
-  const dati = valida(await r.json().catch(() => null));
+  const dati = valida(x.corpo);
   return dati === null ? { tipo: "errore", stato: r.status } : { tipo: "ok", dati };
 }
 export const leggiAgenda = (fetch: Fetch, base: string, da: string, a: string) =>
@@ -136,13 +161,9 @@ export const notaPulita = (n: string | undefined) => n?.trim().replace(/\s+/g, "
 export async function registra(fetch: Fetch, base: string, v: Pick<Visita, "id" | "version">, r: Registrazione, clientEventId: string): Promise<EsitoRegistrazione> {
   const nota = notaPulita(r.nota);
   const corpo = { action: r.azione, observed_version: v.version, client_event_id: clientEventId, ...(r.motivo ? { reason: r.motivo } : {}), ...(nota ? { note: nota } : {}) };
-  let risposta: Response;
-  try {
-    risposta = await fetch(`${base}/api/v1/me/visits/${encodeURIComponent(v.id)}/events`, { method: "POST", headers: { "content-type": "application/json", ...CLIENT }, body: JSON.stringify(corpo) });
-  } catch {
-    return { tipo: "rete" };
-  }
-  const dati = (await risposta.json().catch(() => null)) as unknown;
+  const x = await chiama(fetch, `${base}/api/v1/me/visits/${encodeURIComponent(v.id)}/events`, { method: "POST", headers: { "content-type": "application/json", ...CLIENT }, body: JSON.stringify(corpo) });
+  if (x === null) return { tipo: "rete" };
+  const { r: risposta, corpo: dati } = x;
   if (risposta.status === 409) return { tipo: "rifiutata", codice: oggetto(dati) && typeof dati["code"] === "string" ? dati["code"] : "" };
   if (!risposta.ok) return { tipo: "errore", stato: risposta.status };
   const visita = oggetto(dati) ? validaVisita(dati["visit"]) : null;
@@ -151,7 +172,7 @@ export async function registra(fetch: Fetch, base: string, v: Pick<Visita, "id" 
 }
 
 export function testoEsito(e: Exclude<EsitoRegistrazione, { tipo: "ok" }>): string {
-  if (e.tipo === "rete") return "Senza rete la registrazione non è partita: riprova quando c'è connessione.";
+  if (e.tipo === "rete") return "La sede non ha risposto: non so se la registrazione è arrivata. Riprova quando c'è rete, non si registra due volte.";
   if (e.tipo === "errore") return e.stato === 404 || e.stato === 403 ? "Questa visita non è più tua: torna all'agenda." : "Registrazione non riuscita. Riprova.";
   switch (e.codice) {
     case "azione_non_ammessa":
@@ -189,6 +210,11 @@ export const MOTIVI: Record<"non_eseguita" | "interruzione", readonly Motivo[]> 
   non_eseguita: ["paziente_assente", "contatto_non_riuscito", "paziente_rifiuta", "accesso_impossibile", "attrezzatura_mancante", "altro"],
   interruzione: ["paziente", "attrezzatura", "operatore", "ambiente", "altro"],
 };
+/** Dopo un errore di rete: la visita riletta mostra che l'azione era arrivata lo stesso. */
+export function giaRegistrata(prima: Pick<Visita, "execution_events">, dopo: Pick<Visita, "execution_events">, azione: Azione): boolean {
+  const note = new Set(prima.execution_events.map((e) => e.id));
+  return dopo.execution_events.some((e) => e.event_type === azione && !note.has(e.id));
+}
 /** Che cosa manca prima di poter registrare; null se è tutto a posto. */
 export function mancanza(r: Registrazione): string | null {
   if (r.azione !== "non_eseguita" && r.azione !== "interruzione") return null;
@@ -244,7 +270,9 @@ export function giorniVista(vista: Vista, giorno: string): string[] {
 export function periodo(vista: Vista, giorno: string, oggi: string): { da: string; a: string } | undefined {
   const g = giorniVista(vista, giorno);
   const fine = vista === "giorno" && giorno === oggi ? piuGiorni(oggi, 7) : g[g.length - 1]!;
-  const da = g[0]! < piuGiorni(oggi, -INDIETRO) ? piuGiorni(oggi, -INDIETRO) : g[0]!;
+  // oggi si legge anche ieri: una visita aperta prima di mezzanotte va ancora chiusa
+  const inizio = vista === "giorno" && giorno === oggi ? piuGiorni(oggi, -1) : g[0]!;
+  const da = inizio < piuGiorni(oggi, -INDIETRO) ? piuGiorni(oggi, -INDIETRO) : inizio;
   const a = fine > piuGiorni(oggi, AVANTI) ? piuGiorni(oggi, AVANTI) : fine;
   return da <= a ? { da, a } : undefined;
 }
@@ -260,7 +288,7 @@ export function filtra(voci: readonly VoceAgenda[], cerca: string, filtro: Filtr
     return parole.every((p) => dove.includes(p));
   });
 }
-/** Quella da guardare adesso: la visita aperta, altrimenti la prima ancora da fare che non sia finita da più di 12 ore. */
-export function prossima(voci: readonly VoceAgenda[], adesso: number): VoceAgenda | undefined {
-  return voci.find((v) => aperta(v.execution_state)) ?? voci.find((v) => v.execution_state === "da_eseguire" && fineConcordata(v) + 12 * 3_600_000 >= adesso);
+/** Quella da guardare adesso: la visita aperta, anche di ieri, altrimenti la prima ancora da fare da `oggi` in poi. */
+export function prossima(voci: readonly VoceAgenda[], adesso: number, oggi: string): VoceAgenda | undefined {
+  return voci.find((v) => aperta(v.execution_state)) ?? voci.find((v) => v.service_date >= oggi && v.execution_state === "da_eseguire" && fineConcordata(v) + 12 * 3_600_000 >= adesso);
 }

@@ -549,6 +549,8 @@ class ServizioVisite:
         d = (await conn.execute(_DETTAGLIO, {"t": t, "i": visita})).one()
         ass = (await conn.execute(_ASSEGNAZIONI, {"t": t, "i": visita})).all()
         indirizzo = _indirizzo((await conn.execute(_INDIRIZZO, {"t": t, "i": d[7]})).one())
+        if not vede:  # il contatto puo essere il paziente stesso
+            indirizzo = indirizzo.model_copy(update={"contact_name": None, "contact_phone": None})
         nome, fuso = (await conn.execute(_SEDE, {"t": t, "s": sede_v})).one()
         dotazioni = (await conn.execute(_DOTAZIONI, {"t": t, "o": r[1]})).scalars().all()
         stato = _stato_esecuzione(r)

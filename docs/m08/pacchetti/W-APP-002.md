@@ -9,7 +9,9 @@ L'operatore apre l'app e trova le sue visite, per giorno, settimana o mese. Quan
 
 Dalla partenza del giro registra l'arrivo, l'inizio e la fine. Se la visita non si può fare, o si interrompe, sceglie il motivo e può scrivere una nota.
 
-L'hub mostra subito che cosa è successo davvero, chi l'ha registrato e quando. Il quadro del giorno segnala le visite non eseguite e interrotte.
+L'hub mostra che cosa è successo davvero, chi l'ha registrato e quando. Il quadro del giorno si rilegge ogni minuto e segnala le visite non eseguite e interrotte; elenco e scheda si rileggono quando si aprono.
+
+Il motore sa quali visite sono cominciate: un'urgenza o uno scenario possono riscrivere il giro intorno, ma non le spostano.
 
 L'orario concordato col paziente non cambia mai per una registrazione, e nessuna visita viene riprogrammata da sola.
 
@@ -20,6 +22,7 @@ L'orario concordato col paziente non cambia mai per una registrazione, e nessuna
 | Regole | `backend/tests/test_esecuzione_regole.py` |
 | API, permessi, aziende diverse, invii ripetuti e insieme | `backend/tests/test_agenda_api.py` |
 | Database: eventi non modificabili, stato derivato, piano fermo | `backend/tests/test_migrazione_0059.py`, `test_isolamento_inventario.py` |
+| Urgenze, scenari, ritardi, riesame e controlli con visite cominciate o chiuse; mezzanotte | `backend/tests/test_esecuzione_giro_api.py` |
 | Hub | `frontend/test/unit/amministrativo.test.tsx` |
 | App: regole, richieste e testi | `mobile/test/agenda.test.ts` |
 | App vera su emulatore Android, contro il server vero | CI, job `android-build`: agenda, scheda, arrivo, inizio, fine |
@@ -29,7 +32,13 @@ La visita usata sull'emulatore è scritta da `scripts/ci/visita_sintetica.sql`. 
 
 ## Revisioni
 
-@@REVISIONI@@
+Revisione DEC-26 (`domain-architect`): 1 rilievo bloccante, 1 alto, 5 medi, 7 bassi. Tutti corretti.
+- Bloccante: dopo il primo arrivo registrato non si poteva più inserire un'urgenza nel giro, né sostituire chi si ammalava. Il database ora tiene ferma la visita cominciata, non il giro intorno.
+- Alto: chi pianifica decideva «cominciata» solo dall'orologio; ora conta anche la registrazione.
+- Medi: una visita chiusa si ricontrollava ancora con il riesame, i controlli e i ritardi, e accettava ritardi; l'app diceva «non è partita» quando non lo sapeva; il quadro contava due volte le visite in corso; le visite a cavallo della mezzanotte sparivano.
+- Bassi: orologio del server che torna indietro, limiti dell'agenda con fusi diversi, letture sovrapposte e attesa senza fine nell'app, contatto visibile senza PER-021, una prova Android debole, frasi inesatte nei documenti.
+
+@@REVISIONE2@@
 
 ## Residui
 

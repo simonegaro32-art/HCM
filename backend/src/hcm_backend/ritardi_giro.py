@@ -37,6 +37,7 @@ from hcm_backend import (
     ambito,
     caricamento,
     conferma,
+    esecuzione,
     giri,
     modifiche,
     osservabilita,
@@ -278,8 +279,14 @@ class ServizioRitardi:
         risorse = await caricamento.carica_risorse(
             conn, t, s, g.partenza - timedelta(days=1), g.rientro + timedelta(days=1)
         )
+        if f.esecuzione in esecuzione.CHIUSE:
+            raise modifiche.VisitaNonModificabile("visita_non_modificabile", visita, {s}, CH_CONFERMA)
         previsti = regola(g, visita, *chiesti, slot.senza_giri(risorse, {g.id}, ritardi=True))
         viaggi.esigi_completi()
+        chiuse = {x.visita for x in g.fermate if x.esecuzione in esecuzione.CHIUSE}
+        previsti = [
+            p for p in previsti if p.visita not in chiuse
+        ]  # di quelle gia chiuse non si prevede piu niente
         tolleranza = int(await parametri.valore_di_sede(conn, t, s, PARAMETRO))
         serve = serve_uno_scenario(previsti, tolleranza)
         # finche nessuno segnala niente vale l'orario del giro: ripeterlo non e una novita

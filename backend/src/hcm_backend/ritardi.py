@@ -62,8 +62,10 @@ def inserisci(
     nuova: giri.Fermata, prima: Sequence[giri.Fermata], dopo: Sequence[giri.Fermata], sede: SedeDati
 ) -> tuple[giri.Fermata, ...] | None:
     """Le fermate con `nuova` fra `prima` e `dopo`, con gli orari previsti di `dopo` spostati quanto serve. None se la
-    squadra non arriva all'urgenza in orario. `DatiNonDisponibili` se di una tratta non si conosce la strada."""
+    squadra non arriva all'urgenza in orario, o se una visita dopo e gia registrata sul posto: non si ritarda. `DatiNonDisponibili` se di una tratta non si conosce la strada."""
     if prima and giri.arrivo_a(prima[-1], nuova, sede) > nuova.inizio:
+        return None
+    if any(f.esecuzione is not None for f in dopo):
         return None
     esito = [*prima, nuova]
     for f in dopo:

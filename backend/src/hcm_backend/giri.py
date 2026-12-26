@@ -64,6 +64,12 @@ class Fermata:
     revisione: uuid.UUID | None = None
     ritardo_s: int = 0
     previsto: Previsto | None = field(default=None, compare=False)
+    # lo stato registrato sul posto (`esecuzione.py`); None: nessuno ha registrato niente
+    esecuzione: str | None = field(default=None, compare=False)
+
+    def cominciata(self, adesso: datetime) -> bool:
+        """Registrata dalla squadra, anche in anticipo, oppure passata l'ora in cui doveva cominciare."""
+        return self.esecuzione is not None or self.inizio_reale <= adesso
 
     @property
     def inizio_reale(self) -> datetime:
@@ -269,8 +275,11 @@ def _per_le_tolte(
     """Per ogni visita tolta che tiene comunque fuori la squadra: fin quando non e di nuovo in sede. Sono la prossima visita, se
     ci stanno gia andando (arrivano li e tornano), e quelle segnalate in ritardo, prima del quale non si muovono."""
     esito: list[tuple[Fermata, datetime]] = []
-    iniziate = [f for f in g.fermate if f.inizio_reale <= adesso]
-    prossima = next((f for f in g.fermate if f.inizio_reale > adesso), None)
+    prossima = next((f for f in g.fermate if not f.cominciata(adesso)), None)
+    # una visita piu avanti gia segnata come non eseguita non dice dove si trova la squadra
+    iniziate = [
+        f for f in g.fermate if f.cominciata(adesso) and (prossima is None or f.inizio < prossima.inizio)
+    ]
     if prossima is not None and prossima.visita not in restano:
         if iniziate:
             u = _reale(iniziate[-1], iniziate[-1].inizio_reale, iniziate[-1].fine_reale)

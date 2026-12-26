@@ -102,6 +102,7 @@ prova() {
   done
   ui attendi "Stato: Completata" 10 || return 1
   "$ADB" shell input keyevent 4  # Indietro: torna all'agenda, che si rilegge
+  ui attendi "Cerca e filtra" 30 || return 1  # solo nell'agenda: la scheda si è chiusa
   ui attendi "Completata" 30 || return 1
   ui tocca_esatto "Profilo" || return 1
   ui attendi "Database locale cifrato (SQLCipher" 30 || return 1

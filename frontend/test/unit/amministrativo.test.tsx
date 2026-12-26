@@ -85,7 +85,7 @@ test("pagina iniziale: avvisi in cima, riepilogo coerente, apre la visita e port
     visite: settimana,
     quadro: {
       alerts_total: 12, alerts: [{ id: "a1", visit_id: V2, request_id: null, cause_code: "veicolo_indisponibile", detected_at: "2026-12-14T08:00:00Z", agreed_start: "2026-12-15T10:00:00Z" }],
-      visits: { total: 5, not_feasible: 1, to_check: 1, completed: 0, in_progress: 0, not_done: [] }, to_schedule: { total: 3, urgent: 1, items: [{ occurrence_id: "o1", request_id: RIC, service_name: "Prelievo", priority: "urgente", intended_date: "2026-12-16", deadline_at: "2026-12-15T09:00:00Z", deadline_state: "a_rischio" }] },
+      visits: { total: 5, not_feasible: 1, to_check: 1, completed: 0, in_progress: 0, ready: 3, not_done: [], not_done_total: 0 }, to_schedule: { total: 3, urgent: 1, items: [{ occurrence_id: "o1", request_id: RIC, service_name: "Prelievo", priority: "urgente", intended_date: "2026-12-16", deadline_at: "2026-12-15T09:00:00Z", deadline_state: "a_rischio" }] },
       operators: [{ id: OPA, name: "Anna Neri", shift_start: "2026-12-14T07:00:00Z", shift_end: "2026-12-14T13:00:00Z" }], vehicles: null,
     },
   });
@@ -104,7 +104,7 @@ test("pagina iniziale: avvisi in cima, riepilogo coerente, apre la visita e port
 });
 
 test("pagina iniziale: un aggiornamento fallito lo dice e tiene l'ora dei dati; 403 toglie i dati", async () => {
-  monta({ forza: { "GET /dashboard": [() => json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 7, not_feasible: 0, to_check: 0, completed: 0, in_progress: 0, not_done: [] }, to_schedule: null, operators: null, vehicles: null }), () => { throw new TypeError("rete"); }, () => problema(403, "permesso_negato")] } });
+  monta({ forza: { "GET /dashboard": [() => json(200, { day: "2026-12-14", as_of: "2026-12-14T09:00:00Z", alerts_total: 0, alerts: [], visits: { total: 7, not_feasible: 0, to_check: 0, completed: 0, in_progress: 0, ready: 7, not_done: [], not_done_total: 0 }, to_schedule: null, operators: null, vehicles: null }), () => { throw new TypeError("rete"); }, () => problema(403, "permesso_negato")] } });
   await screen.findByRole("region", { name: "Riepilogo di oggi" });
   const aggiorna = () => screen.getByRole("button", { name: "Aggiorna adesso" });
   await waitFor(() => expect((aggiorna() as HTMLButtonElement).disabled).toBe(false));
@@ -121,13 +121,13 @@ test("eseguite sul posto: il quadro avvisa di quelle non eseguite, il dettaglio 
   const passo = (event_type: "arrivo" | "non_eseguita", occurred_at: string) => ({ id: `e-${event_type}`, event_type, occurred_at, operator_id: OPA, operator_name: "Neri Anna", reason_code: event_type === "arrivo" ? null : ("paziente_assente" as const), note: event_type === "arrivo" ? null : "Nessuno risponde" });
   const s = monta({
     visite: [chiusa], esecuzione: [passo("arrivo", "2026-12-21T08:05:00Z"), passo("non_eseguita", "2026-12-21T08:20:00Z")],
-    quadro: { visits: { total: 3, not_feasible: 0, to_check: 0, completed: 1, in_progress: 1, not_done: [{ visit_id: V2, agreed_start: "2026-12-21T08:00:00Z", service_name: "Medicazione", execution_state: "non_eseguita", reason_code: "paziente_assente", closed_at: "2026-12-21T08:20:00Z" }] } },
+    quadro: { visits: { total: 3, not_feasible: 0, to_check: 0, completed: 1, in_progress: 1, ready: 0, not_done_total: 1, not_done: [{ visit_id: V2, agreed_start: "2026-12-21T08:00:00Z", service_name: "Medicazione", execution_state: "non_eseguita", reason_code: "paziente_assente", closed_at: "2026-12-21T08:20:00Z" }] } },
   });
   const avviso = await screen.findByRole("region", { name: "Visite di oggi non eseguite o interrotte (1)" });
   expect(avviso.textContent).toContain("Non eseguita (!) alle 09:20: Medicazione, prevista alle 09:00. Paziente assente.");
   const riepilogo = screen.getByRole("region", { name: "Riepilogo di oggi" }).textContent;
   expect(riepilogo).toContain("Completate: 1");
-  expect(riepilogo).toContain("Da fare, senza problemi noti: 1");
+  expect(riepilogo).toContain("Da fare, senza problemi noti: 0");
   fireEvent.click(within(avviso).getByRole("button", { name: /^Apri la visita/ }));
   const fatti = await screen.findByRole("table", { name: /Che cosa è successo sul posto/ });
   expect(within(fatti).getByRole("row", { name: /Non eseguita .*09:20 Neri Anna Paziente assente\. Nessuno risponde/ })).toBeTruthy();

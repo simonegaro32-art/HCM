@@ -6,7 +6,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  chiaveInvio, chiusa, dividiAzioni, FATTO, leggiVisita, linkNavigazione, linkTelefono, mancanza, MOTIVI, NOTA_MASSIMA, orario, previsto, registra,
+  chiaveInvio, chiusa, dividiAzioni, FATTO, giaRegistrata, leggiVisita, linkNavigazione, linkTelefono, mancanza, MOTIVI, NOTA_MASSIMA, orario, previsto, registra,
   testoEsito, testoEvento, testoMotivo, testoStato, TITOLO_AZIONE, type Azione, type Motivo, type Visita as Dati,
 } from "../agenda/agenda-pura";
 import { giornoLungo, ora } from "../agenda/date-pura";
@@ -38,6 +38,7 @@ export function Visita({ route }: NativeStackScreenProps<Rotte, "Visita">) {
   const [invio, setInvio] = useState(false);
   const inCorso = useRef(false);
   const tentativi = useRef(new Map<string, string>()); // stesso contenuto -> stesso id, anche dopo un errore di rete
+  const sospesa = useRef<{ visita: Dati; azione: Azione } | null>(null); // inviata senza sapere com'è finita
   const turno = useRef(0); // una lettura partita prima di una registrazione non deve riportare indietro lo stato
   const fetch = useCallback((u: string, i?: RequestInit) => gestore.sessione.fetch(u, i), [gestore]);
 
@@ -50,7 +51,16 @@ export function Visita({ route }: NativeStackScreenProps<Rotte, "Visita">) {
     const mio = ++turno.current;
     const e = await leggiVisita(fetch, URL_API, id);
     if (mio !== turno.current) return;
-    if (e.tipo === "ok") mostra(e.dati);
+    if (e.tipo === "ok") {
+      const s = sospesa.current;
+      if (s !== null && giaRegistrata(s.visita, e.dati, s.azione)) {
+        // la risposta si era persa, ma la registrazione era arrivata
+        sospesa.current = null;
+        setAzione(null);
+        setMessaggio({ testo: FATTO[s.azione], errore: false });
+      }
+      mostra(e.dati);
+    }
     else if (e.tipo === "rete") setProblema("rete");
     else if (e.stato === 403 || e.stato === 404) {
       setVisita(null); // non è più sua: i dati del paziente si tolgono dallo schermo
@@ -82,12 +92,14 @@ export function Visita({ route }: NativeStackScreenProps<Rotte, "Visita">) {
     const chiave = chiaveInvio(v, r);
     const evento = tentativi.current.get(chiave) ?? randomUUID();
     tentativi.current.set(chiave, evento);
+    sospesa.current = null;
     const e = await registra(fetch, URL_API, v, r, evento);
     if (e.tipo === "ok") {
       apriAzione(null);
       mostra(e.visita);
       setMessaggio({ testo: FATTO[a], errore: false });
     } else {
+      if (e.tipo === "rete") sospesa.current = { visita: v, azione: a };
       if (e.tipo === "rifiutata") {
         tentativi.current.delete(chiave);
         apriAzione(null);

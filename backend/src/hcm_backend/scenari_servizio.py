@@ -1028,7 +1028,7 @@ class ServizioScenari:
                 raise superata
             dei_giri = {f.visita for g in toccati for f in g.fermate if f.visita is not None}
             valutate, _ = await rivalutazione.valuta_visite(conn, t, s, list(basi))
-            iniziate = {f.visita for g in toccati for f in g.fermate if f.inizio_reale <= adesso}
+            iniziate = {f.visita for g in toccati for f in g.fermate if f.cominciata(adesso)}
             for x in valutate.values():
                 if x.id in iniziate:  # cominciata mentre si decideva
                     raise modifiche.VisitaNonModificabile("visita_non_modificabile", x.id, {s}, CH_CONFERMA)

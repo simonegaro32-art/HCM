@@ -121,14 +121,12 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
   const corpo = (p: Riquadro["panel"], dati: Dati) => {
     const nascosto = <p>Il tuo accesso non consente di vedere questi dati.</p>;
     if (p === "riepilogo") {
-      const chiuse = dati.visits.completed + dati.visits.not_done.length;
-      const ok = Math.max(0, dati.visits.total - chiuse - dati.visits.not_feasible - dati.visits.to_check);
       return (
         <dl className="riepilogo">
           <div><dt>Visite confermate oggi:</dt> <dd>{dati.visits.total}</dd></div>
           <div><dt>Completate:</dt> <dd>{dati.visits.completed}</dd></div>
           <div><dt>In corso adesso:</dt> <dd>{dati.visits.in_progress}</dd></div>
-          <div><dt>Da fare, senza problemi noti:</dt> <dd>{ok}</dd></div>
+          <div><dt>Da fare, senza problemi noti:</dt> <dd>{dati.visits.ready}</dd></div>
           <div><dt>Non fattibili:</dt> <dd>{dati.visits.not_feasible > 0 ? <strong>{dati.visits.not_feasible} (!)</strong> : 0}</dd></div>
           <div><dt>Da verificare:</dt> <dd>{dati.visits.to_check > 0 ? <strong>{dati.visits.to_check} (?)</strong> : 0}</dd></div>
         </dl>
@@ -252,7 +250,8 @@ export default function Quadro({ client, vai }: { client: Client; vai: Vai }) {
           </section>
           {d.visits.not_done.length > 0 && (
             <section className="avvisi avvisi-aperti" aria-labelledby={`${uid}-n`}>
-              <h3 id={`${uid}-n`}>Visite di oggi non eseguite o interrotte ({d.visits.not_done.length})</h3>
+              <h3 id={`${uid}-n`}>Visite di oggi non eseguite o interrotte ({d.visits.not_done_total})</h3>
+              {d.visits.not_done_total > d.visits.not_done.length && <p>Qui vedi le ultime {d.visits.not_done.length}.</p>}
               <p>Niente si riprogramma da solo: senti il paziente e, se serve, crea una nuova richiesta.</p>
               <ul>{d.visits.not_done.map((x) => (
                 <li key={x.visit_id}>

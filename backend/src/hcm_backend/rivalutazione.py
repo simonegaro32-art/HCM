@@ -199,8 +199,8 @@ _RISOLVI = text(
     "WHERE tenant_id = :t AND site_id = :s AND id = :i AND state = 'aperto'"
 )
 _ANCORA_CONFERMATE = text(
-    "SELECT id FROM visit WHERE tenant_id = :t AND site_id = :s AND lifecycle_state = 'confermata' "
-    "AND id = ANY(:ids) ORDER BY id"
+    "SELECT v.id FROM visit v WHERE v.tenant_id = :t AND v.site_id = :s AND v.lifecycle_state = 'confermata' "
+    f"AND v.id = ANY(:ids) AND {esecuzione.NON_CHIUSA_SQL} ORDER BY v.id"
 ).bindparams(bindparam("ids", type_=_IDS))
 _SCADENZE_APERTE = text(
     "SELECT id FROM operational_conflict WHERE tenant_id = :t AND site_id = :s AND state = 'aperto' "
@@ -691,7 +691,8 @@ async def applica(
             r[0]: (r[1], str(r[2]), tuple(r[3]))
             for r in await conn.execute(_FATTIBILITA_BLOCCO, {"t": tenant, "s": sede, "ids": ids})
         }
-        # una visita annullata mentre si aspettava la sua fattibilita non si valuta piu (DEC-106)
+        # una visita annullata mentre si aspettava la sua fattibilita non si valuta piu (DEC-106), e nemmeno
+        # una chiusa sul posto, chiunque lo chieda (DEC-145)
         ids = list(
             (await conn.execute(_ANCORA_CONFERMATE, {"t": tenant, "s": sede, "ids": list(ids)})).scalars()
         )

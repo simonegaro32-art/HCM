@@ -245,8 +245,8 @@ def test_invio_ripetuto_e_dati_diversi(amb: Amb, az: Azienda) -> None:
     assert codice(registra(amb, p, a.id, "inizio", client_event_id=cid)) == "evento_duplicato"
     assert codice(registra(amb, p, b.id, "arrivo", client_event_id=cid)) == "evento_duplicato"
     # versione vecchia davanti agli occhi: si rilegge
-    v = mia(amb, p, a.id)["version"]
-    assert codice(registra(amb, p, a.id, "inizio", observed_version=v + 1)) == "visita_cambiata"
+    v = mia(amb, p, b.id)["version"]
+    assert codice(registra(amb, p, b.id, "arrivo", observed_version=v + 1)) == "visita_cambiata"
     assert conta(amb, az, *REGISTRI) == foto
 
 

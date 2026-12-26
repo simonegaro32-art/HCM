@@ -3418,8 +3418,16 @@
             "title": "Not Done",
             "type": "array"
           },
+          "not_done_total": {
+            "title": "Not Done Total",
+            "type": "integer"
+          },
           "not_feasible": {
             "title": "Not Feasible",
+            "type": "integer"
+          },
+          "ready": {
+            "title": "Ready",
             "type": "integer"
           },
           "to_check": {
@@ -3437,7 +3445,9 @@
           "to_check",
           "completed",
           "in_progress",
-          "not_done"
+          "ready",
+          "not_done",
+          "not_done_total"
         ],
         "title": "CruVisite",
         "type": "object"
