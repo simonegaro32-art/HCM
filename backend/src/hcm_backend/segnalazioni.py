@@ -82,6 +82,12 @@ _SUA_VISITA = text(
     "SELECT v.site_id FROM visit v WHERE v.tenant_id = :t AND v.id = :v AND EXISTS (SELECT 1 FROM visit_role_assignment a "
     "WHERE a.tenant_id = v.tenant_id AND a.visit_id = v.id AND a.operator_id = :op)"
 )
+# la sede in cui lavorava a quell'ora: chi e stato trasferito puo mandarla quando e gia tornato
+_SEDE_ALLORA = text(
+    "SELECT COALESCE((SELECT a.destination_site_id FROM operator_site_assignment a WHERE a.tenant_id = o.tenant_id "
+    "AND a.operator_id = o.id AND a.cancelled_at IS NULL AND a.period @> CAST(:ora AS timestamptz) LIMIT 1), o.main_site_id) "
+    "FROM operator o WHERE o.tenant_id = :t AND o.id = :op"
+)
 _TURNO = text(
     "SELECT r.id, r.site_id, r.service_date, max(upper(g.period)) FILTER (WHERE g.kind = 'lavoro') FROM shift_revision r "
     "JOIN shift_segment g ON g.tenant_id = r.tenant_id AND g.shift_revision_id = r.id "
@@ -145,14 +151,14 @@ async def registra(
         if tuple(gia) != (tipo, op, motivo, dati.note):
             raise SegnalazioneDuplicata(M_DUPLICATO, None, None, CH_SEGNALA)
         return "duplicate", None
-    ammesse = sorted(permessi.sedi_abilitate(attore, CH_SEGNALA), key=str)
-    if not ammesse:
+    if not permessi.sedi_abilitate(attore, CH_SEGNALA):
         raise account.NonConsentito("permesso_negato", None, attore.site_ids, CH_SEGNALA)
     ora = min(accaduto.astimezone(UTC), ricevuta)
-    sede, visita, turno = ammesse[0], None, None
+    sede: uuid.UUID = (await conn.execute(_SEDE_ALLORA, {"t": t, "op": op, "ora": ora})).scalar_one()
+    visita, turno = None, None
     if isinstance(dati, Imprevisto) and dati.visit_id is not None:
         sua = (await conn.execute(_SUA_VISITA, {"t": t, "v": dati.visit_id, "op": op})).scalar_one_or_none()
-        if sua in ammesse:  # altrimenti la segnalazione vale lo stesso, senza la visita
+        if sua is not None:  # mai stata sua: la segnalazione vale lo stesso, senza la visita
             sede, visita = sua, dati.visit_id
     if fine:
         if (
@@ -160,10 +166,8 @@ async def registra(
         ).first() is not None:
             return "duplicate", None
         turno = (await conn.execute(_TURNO, {"t": t, "op": op, "ora": ora})).one_or_none()
-        if turno is not None and turno[1] in ammesse:
+        if turno is not None:
             sede = turno[1]
-        else:
-            turno = None
     fuso = ZoneInfo(str((await conn.execute(_FUSO, {"t": t, "s": sede})).scalar_one()))
     creata = await conn.execute(
         _CREA,

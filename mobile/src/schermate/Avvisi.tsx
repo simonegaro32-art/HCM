@@ -7,6 +7,7 @@ import { ora } from "../agenda/date-pura";
 import { arrivato, perQuando, testoArgomento, testoGravita, titoloAvviso, type Avviso } from "../avvisi/avvisi-pura";
 import { avvisiVisti } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
+import { inTurno } from "../profilo/profilo-pura";
 import type { Rotte } from "../rotte";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
@@ -29,7 +30,7 @@ export function Campanella({ apri }: { apri: () => void }) {
 export function BandaAvvisi({ apri }: { apri: () => void }) {
   const { lavoro, s } = useLavoro();
   useAdesso();
-  if (s.avvisi === null || !s.avvisi.dati.on_shift || lavoro.visibilita() !== "tutto") return null;
+  if (s.avvisi === null || lavoro.visibilita() !== "tutto" || !inTurno(s.avvisi.dati.on_shift, s.turni?.dati ?? null, lavoro.adesso())) return null;
   const nuovi = avvisiVisti(s).filter((a) => !a.read && a.severity !== "informativa");
   const primo = nuovi[0];
   if (primo === undefined) return null;

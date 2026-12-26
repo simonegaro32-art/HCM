@@ -259,7 +259,7 @@ BEGIN
         p_event, p_starts)
     ON CONFLICT (tenant_id, site_id, dedup_key) WHERE state = 'aperto' DO UPDATE SET code = EXCLUDED.code,
         severity = EXCLUDED.severity, starts_at = EXCLUDED.starts_at, visit_id = EXCLUDED.visit_id, request_id = EXCLUDED.request_id,
-        event_id = EXCLUDED.event_id, occurrences = n.occurrences + 1, last_at = clock_timestamp();
+        event_id = EXCLUDED.event_id, subject_operator_id = EXCLUDED.subject_operator_id, occurrences = n.occurrences + 1, last_at = clock_timestamp();
 END
 $$
 """
@@ -296,10 +296,11 @@ $$
 # funzione, tabella, evento, corpo
 FONTI: tuple[tuple[str, str, str, str, str], ...] = (
     (
-        "notification_da_conflitto", "operational_conflict", "INSERT OR UPDATE OF state",
+        "notification_da_conflitto", "operational_conflict", "INSERT OR UPDATE OF state, occurrences",
         "DECLARE v_chiave text := public.notification_chiave_conflitto(NEW.cause_code, NEW.vehicle_id, NEW.operator_id, NEW.visit_id);",
         """
-    IF TG_OP = 'INSERT' THEN
+    -- `occurrences` cresce solo se un evento nuovo causa lo stesso conflitto: l'avviso torna da leggere
+    IF TG_OP = 'INSERT' OR NEW.occurrences > OLD.occurrences THEN
         IF EXISTS (SELECT 1 FROM public.operational_conflict c WHERE c.tenant_id = NEW.tenant_id AND c.id = NEW.id AND c.state = 'aperto') THEN
             PERFORM public.notification_apri(NEW.tenant_id, NEW.site_id, NULL, 'conflitto', 'conflitto_aperto', 'importante', v_chiave,
                 NEW.cause_code, CASE WHEN num_nonnulls(NEW.vehicle_id, NEW.operator_id) = 0 THEN NEW.visit_id END, NEW.operator_id,
@@ -361,11 +362,11 @@ FONTI: tuple[tuple[str, str, str, str, str], ...] = (
         """
     PERFORM pg_advisory_xact_lock(hashtextextended('avvisi:' || NEW.tenant_id || ':' || NEW.site_id, 0));
     IF NOT EXISTS (SELECT 1 FROM public.assignment_handover h WHERE h.tenant_id = NEW.tenant_id AND h.visit_id = NEW.visit_id
-            AND h.blocking AND h.state = 'aperto') THEN
-        PERFORM public.notification_chiudi(NEW.tenant_id, NEW.site_id, 'passaggio:' || NEW.visit_id);
+            AND h.affected_operator_id = NEW.affected_operator_id AND h.blocking AND h.state = 'aperto') THEN
+        PERFORM public.notification_chiudi(NEW.tenant_id, NEW.site_id, 'passaggio:' || NEW.visit_id || ':' || NEW.affected_operator_id);
     ELSIF NEW.blocking AND NEW.state = 'aperto' AND (TG_OP = 'INSERT' OR NOT OLD.blocking) THEN
         PERFORM public.notification_apri(NEW.tenant_id, NEW.site_id, NULL, 'passaggio', 'passaggio_da_comunicare', 'importante',
-            'passaggio:' || NEW.visit_id, NULL, NEW.visit_id, NEW.affected_operator_id, NULL, NULL, NULL, NULL);
+            'passaggio:' || NEW.visit_id || ':' || NEW.affected_operator_id, NULL, NEW.visit_id, NEW.affected_operator_id, NULL, NULL, NULL, NULL);
     END IF;""",
     ),
     (
@@ -483,7 +484,7 @@ BEGIN
             'registrazione:' || k.operator_id, NULL, NULL, k.operator_id, NULL, NULL, NULL, NULL)
             FROM public.sync_conflict k WHERE k.state = 'aperto';
         PERFORM public.notification_apri(h.tenant_id, h.site_id, NULL, 'passaggio', 'passaggio_da_comunicare', 'importante',
-            'passaggio:' || h.visit_id, NULL, h.visit_id, h.affected_operator_id, NULL, NULL, NULL, NULL)
+            'passaggio:' || h.visit_id || ':' || h.affected_operator_id, NULL, h.visit_id, h.affected_operator_id, NULL, NULL, NULL, NULL)
             FROM public.assignment_handover h WHERE h.state = 'aperto' AND h.blocking;
         PERFORM public.notification_apri(r.tenant_id, r.to_site_id, NULL, 'trasferimento', 'richiesta_trasferita', 'importante',
             'trasferimento:' || r.request_id, NULL, NULL, NULL, NULL, r.request_id, NULL, NULL)

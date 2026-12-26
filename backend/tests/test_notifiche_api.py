@@ -13,7 +13,7 @@ from typing import Any
 import psycopg
 import pytest
 
-from hcm_backend import notifiche
+from hcm_backend import notifiche, trasferimenti
 from tests.account_ambiente import Azienda, azienda_nuova
 from tests.parametri_ambiente import A, Amb, D
 from tests.pian_ambiente import mondo, richiesta_pianificabile
@@ -115,6 +115,38 @@ def test_ca_lif_006_un_mezzo_fermo_fa_un_solo_avviso_che_resta_dopo_la_lettura(a
     assert n["id"] not in {v["id"] for v in centro(amb, m)["items"]}
     [chiuso] = [v for v in centro(amb, m, state="risolto")["items"] if v["id"] == n["id"]]
     assert chiuso["state"] == "risolto" and chiuso["resolved_at"]
+
+
+def test_lo_stesso_problema_che_si_ripete_torna_da_leggere(amb: Amb, az: Azienda) -> None:
+    m, (a, *_) = tre(amb, az, veicoli=2, operatori=2)
+    assert assente(amb, m, a.ops[0], "09:00", "09:20").status_code == 201
+
+    def suo() -> dict[str, Any]:
+        [n] = [v for v in centro(amb, m)["items"] if v["cause_code"] == "assenza_dopo_conferma"]
+        return dict(n)
+
+    n = suo()
+    assert leggi_avviso(amb, m, n).status_code == 204 and suo()["read"]
+    assert assente(amb, m, a.ops[0], "09:20", "09:40").status_code == 201
+    d = suo()
+    assert d["id"] == n["id"] and not d["read"] and d["occurrences"] > n["occurrences"]
+
+
+def test_un_trasferimento_e_un_avviso_insieme_non_si_bloccano(amb: Amb, az: Azienda) -> None:
+    """Chi trasferisce tiene l'operatore e poi apre un avviso; chi cambia le istruzioni avvisa quell'operatore: nessuno stallo."""
+    m, (a, *_) = tre(amb, az)
+    op, avviso = str(a.ops[0]), (
+        "SELECT notification_apri(%s, %s, %s, 'visita', 'visita_modificata', 'importante', %s, NULL, NULL, NULL, NULL, NULL, NULL, NULL)"
+    )  # fmt: skip
+    with psycopg.connect(amb.owner) as uno, psycopg.connect(amb.owner) as due:
+        for k in (uno, due):
+            k.execute("SELECT set_config('hcm.tenant_id', %s, true)", (str(az.id),))
+            k.execute("SET LOCAL lock_timeout = '5s'")
+        uno.execute(str(trasferimenti._OPERATORE).replace(":t", "%s").replace(":o", "%s"), (az.id, op))
+        due.execute(avviso, (az.id, m.sede, op, "prova:1"))
+        due.commit()
+        uno.execute(avviso, (az.id, m.sede, op, "prova:2"))
+        uno.commit()
 
 
 def test_ca_hub_004_dall_avviso_alla_visita_e_dalla_visita_all_avviso(amb: Amb, az: Azienda) -> None:
@@ -257,6 +289,49 @@ def test_passaggio_che_blocca_si_chiude_con_la_verifica(amb: Amb, giro: SimpleNa
     )  # fmt: skip
     assert r.status_code == 200, r.text
     assert centro(amb, g.m, category="passaggio")["items"] == []
+
+
+def test_un_avviso_per_ogni_operatore_da_chiamare(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    altro = next(str(o) for o in g.m.ops if str(o) != p.op)
+    salva(amb, p)
+    passa_a(amb, g.m, g.c, altro)
+    apri = (
+        "INSERT INTO assignment_handover SELECT (jsonb_populate_record(h, jsonb_build_object('id', gen_random_uuid(), "
+        "'affected_operator_id', %s::text))).* FROM assignment_handover h WHERE h.blocking AND h.state = 'aperto'"
+    )
+    with come(amb.owner, g.az.id) as k:
+        k.execute(apri, (altro,))
+        k.commit()
+    voci = centro(amb, g.m, category="passaggio")["items"]
+    assert {n["operator_id"] for n in voci} == {p.op, altro}
+    with come(amb.owner, g.az.id) as k:
+        k.execute(
+            "UPDATE assignment_handover SET state = 'superato' WHERE affected_operator_id = %s AND state = 'aperto'",
+            (p.op,),
+        )
+        k.commit()
+    assert [n["operator_id"] for n in centro(amb, g.m, category="passaggio")["items"]] == [altro]
+
+
+def test_trasferito_altrove_sa_della_visita_tolta(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    altro = next(str(o) for o in g.m.ops if str(o) != p.op)
+    passa_a(amb, g.m, g.c, altro)
+    with come(amb.owner, g.az.id) as k:
+        k.execute(
+            "INSERT INTO operator_site_assignment (tenant_id, operator_id, origin_site_id, destination_site_id, period, approved_by) "
+            "VALUES (%s, %s, %s, %s, tstzrange(%s, %s, '[)'), %s)",
+            (g.az.id, p.op, g.az.s1, g.az.s2, alle("07:00"), alle("20:00"), g.m.d),
+        )
+        k.commit()
+    quando(amb, g.m, "08:30", p)
+    [n] = [x for x in miei(amb, p)["items"] if x["code"] == "visita_tolta"]
+    assert n["visit_id"] is None
+    r = amb.client.post(
+        f"/api/v1/me/notifications/{n['id']}/read", headers=p.h, json={"last_at": n["last_at"]}
+    )
+    assert r.status_code == 204, r.text
 
 
 # --- app ---------------------------------------------------------------------------------------------------------------

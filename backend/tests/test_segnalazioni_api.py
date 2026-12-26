@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from hcm_backend import segnalazioni
+from hcm_backend import rivalutazione, segnalazioni
 from tests.parametri_ambiente import Amb
 from tests.pian_ambiente import GIORNO, conta
 from tests.previsioni_ambiente import ricalcola
@@ -146,6 +146,44 @@ def test_fine_turno_arrivata_tardi_e_solo_una_segnalazione(
     assert impronta(amb, g.az) == prima
     [(fine,)] = amb.righe(g.az, "SELECT planned_end FROM operator_operational_event")
     assert (fine is None) == (caso == "senza_turno")
+
+
+def test_un_guasto_passeggero_non_perde_la_fine_turno(
+    amb: Amb, giro: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    g, p = giro, giro.p
+    rientra(amb, g.m, "09:32", p)
+    c = fine_turno("09:32")
+
+    async def rotta(*_: Any, **__: Any) -> None:
+        raise rivalutazione.RivalutazioneFallita("servizio_non_disponibile", None, {g.m.sede})
+
+    with monkeypatch.context() as finto:
+        finto.setattr(rivalutazione, "assenza_cambiata", rotta)
+        assert invia(amb, p, c) == [("retryable", None)]
+    assert conta(amb, g.az, "operator_operational_event", "operator_unavailability") == [0, 0]
+    assert invia(amb, p, c) == [("applied", None)]
+    assert conta(amb, g.az, "operator_operational_event", "operator_unavailability") == [1, 1]
+
+
+def test_arrivata_dopo_un_cambio_di_sede_va_alla_sede_di_allora(amb: Amb, giro: SimpleNamespace) -> None:
+    g, p = giro, giro.p
+    with come(amb.owner, g.az.id) as k:
+        k.execute(
+            "INSERT INTO operator_site_assignment (tenant_id, operator_id, origin_site_id, destination_site_id, period, approved_by) "
+            "VALUES (%s, %s, %s, %s, tstzrange(%s, %s, '[)'), %s)",
+            (g.az.id, p.op, g.az.s1, g.az.s2, alle("10:00"), alle("20:00"), g.m.d),
+        )
+        k.commit()
+    rientra(amb, g.m, "10:30", p)
+    # senza rete: alle 9 era ancora nella sede 1, la visita e della sede 1; alle 10:20 era gia nella 2
+    assert (
+        invia(amb, p, imprevisto("09:00"), imprevisto("10:20", "mezzo", visit_id=g.b.id), imprevisto("10:20", "accesso"))
+        == [("applied", None)] * 3
+    )  # fmt: skip
+    dove = dict(amb.righe(g.az, "SELECT structured_reason, site_id::text FROM operator_operational_event"))
+    assert dove == {"traffico": str(g.az.s1), "mezzo": str(g.az.s1), "accesso": str(g.az.s2)}
+    assert conta(amb, g.az, "notification_recipient") == [0]
 
 
 def test_una_segnalazione_non_aspetta_le_visite_e_serve_il_permesso(amb: Amb, giro: SimpleNamespace) -> None:

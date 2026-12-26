@@ -84,6 +84,10 @@ class HandshakeRichiesto(account.ConflittoRisorsa):
     voce = (M_HANDSHAKE, "Prima di inviare serve il controllo dell'accesso da questo telefono")
 
 
+class GuastoPasseggero(Exception):
+    """Il comando non e stato applicato per un guasto nostro: va ripetuto, mai rifiutato."""
+
+
 class GiaControllata(account.ConflittoRisorsa):
     voce = (M_CONTROLLATA, "La registrazione e gia stata controllata")
 
@@ -392,6 +396,8 @@ class ServizioSincronizzazione:
         except account.NonAutenticato:
             raise  # sessione chiusa nel frattempo: tutto l'invio si ripete dopo l'accesso
         except account.ErroreAccount as exc:
+            if exc.status >= 500:  # guasto passeggero, nulla e stato registrato: il telefono riprova
+                raise GuastoPasseggero(exc.motivo) from exc
             return self._esito(c, "rejected", ricevuta, exc.motivo or M_NON_VALIDO)
         esito, evento = await self._visita(sessione, dispositivo, c, dati, ricevuta)
         if evento is not None:

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { conLetti, perQuando, titoloAvviso, validaAvvisi, type Avviso } from "../src/avvisi/avvisi-pura";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { avvisiVisti, esitoVoce, Lavoro, NonPossibile } from "../src/lavoro/lavoro-pura";
-import { assenzeDel, finestraTurni, giorniPeriodo, orarioTurno, turnoDiAdesso, validaProfilo, validaTurni, type Turni } from "../src/profilo/profilo-pura";
+import { assenzeDel, finestraTurni, giorniPeriodo, inTurno, orarioTurno, turnoDiAdesso, validaProfilo, validaTurni, type Turni } from "../src/profilo/profilo-pura";
 import { descriviSegnalazione, TIPO_FINE_TURNO, TIPO_IMPREVISTO } from "../src/segnala/segnala-pura";
 import { ArchivioMemoria, AzioneNegata, Coda } from "../src/sync/coda";
 import { trasportoHttp } from "../src/sync/trasporto";
@@ -289,5 +289,13 @@ describe("profilo e turni (CA-APP-006-01)", () => {
     expect(validaProfilo({ ...PROFILO, operator: { ...PROFILO.operator, qualifications: [1] } })).toBeNull();
     expect(validaProfilo({ username: "ada", operator: null })).not.toBeNull();
     expect(validaTurni({ ...TURNI, items: [{ ...TURNI.items[0]!, segments: [{ kind: "ferie", starts_at: iso(T0), ends_at: iso(T0) }] }] })).toBeNull();
+  });
+});
+
+describe("in turno anche senza rete", () => {
+  it("la risposta della sede resta ferma, l'ora no", () => {
+    const durante = Date.parse("2026-12-07T10:00:00Z");
+    const dopo = Date.parse("2026-12-07T13:30:00Z");
+    expect([inTurno(true, TURNI, durante), inTurno(true, TURNI, dopo), inTurno(false, TURNI, durante), inTurno(true, null, dopo)]).toEqual([true, false, false, true]);
   });
 });

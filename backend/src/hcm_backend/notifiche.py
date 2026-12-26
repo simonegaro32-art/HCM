@@ -177,8 +177,9 @@ _BASE = (
 )
 _APERTI = text(_BASE + "AND n.state = 'aperto'")
 _RISOLTI = text(
-    _BASE
-    + "AND n.state = 'risolto' AND (CAST(:cat AS text) IS NULL OR n.category = :cat) ORDER BY n.resolved_at DESC, n.id LIMIT :lim"
+    _BASE + "AND n.state = 'risolto' AND (CAST(:cat AS text) IS NULL OR n.category = :cat) "
+    "AND (CAST(:grav AS text) IS NULL OR n.severity = :grav) AND (CAST(:v AS uuid) IS NULL OR n.visit_id = :v) "
+    "AND NOT (:leggere AND COALESCE(r.seen_through >= n.last_at, false)) ORDER BY n.resolved_at DESC, n.id LIMIT :lim"
 )
 _UNO = text(_BASE + "AND n.id = :i")
 # le visite e le prestazioni di ogni gruppo di conflitti o di registrazioni ancora aperto
@@ -198,7 +199,7 @@ _MEMBRI = text(
 _LETTO = text(
     "INSERT INTO notification_recipient AS r (tenant_id, notification_id, account_id, seen_through) "
     "SELECT n.tenant_id, n.id, :a, LEAST(n.last_at, CAST(:fino AS timestamptz)) FROM notification n "
-    "WHERE n.tenant_id = :t AND n.id = :i AND n.site_id = ANY(:sedi) AND n.operator_id IS NOT DISTINCT FROM CAST(:op AS uuid) "
+    "WHERE n.tenant_id = :t AND n.id = :i AND (CAST(:op AS uuid) IS NOT NULL OR n.site_id = ANY(:sedi)) AND n.operator_id IS NOT DISTINCT FROM CAST(:op AS uuid) "
     "ON CONFLICT (tenant_id, notification_id, account_id) DO UPDATE SET seen_through = GREATEST(r.seen_through, EXCLUDED.seen_through) "
     "RETURNING 1"
 )
@@ -209,15 +210,16 @@ _RISOLVI = text(
     "UPDATE notification SET state = 'risolto', resolved_at = clock_timestamp(), resolved_by = :a WHERE tenant_id = :t AND id = :i"
 )
 _SEDI = text("SELECT id, name FROM site WHERE tenant_id = :t AND id = ANY(:sedi) ORDER BY name, id")
+# sono suoi e senza nomi: si leggono anche se intanto lavora in un'altra sede; la visita si apre solo dalla sede di adesso
 _MIEI = text(
     "SELECT n.id, s.name, s.timezone, n.category, n.code, n.severity, n.starts_at, "
     "(SELECT v.id FROM visit v JOIN visit_role_assignment a ON a.tenant_id = v.tenant_id "
     "AND a.visit_schedule_revision_id = v.current_schedule_revision_id AND a.operator_id = :op "
-    "WHERE v.tenant_id = n.tenant_id AND v.id = n.visit_id AND v.lifecycle_state = 'confermata' LIMIT 1), "
+    "WHERE v.tenant_id = n.tenant_id AND v.id = n.visit_id AND v.lifecycle_state = 'confermata' AND v.site_id = ANY(:sedi) LIMIT 1), "
     "n.last_at, COALESCE(r.seen_through >= n.last_at, false) AS letto "
     "FROM notification n JOIN site s ON s.tenant_id = n.tenant_id AND s.id = n.site_id "
     "LEFT JOIN notification_recipient r ON r.tenant_id = n.tenant_id AND r.notification_id = n.id AND r.account_id = :a "
-    "WHERE n.tenant_id = :t AND n.operator_id = :op AND n.site_id = ANY(:sedi) AND n.state = 'aperto' "
+    "WHERE n.tenant_id = :t AND n.operator_id = :op AND n.state = 'aperto' "
     "AND n.last_at > clock_timestamp() - make_interval(days => :giorni) "
     "AND (n.starts_at IS NULL OR n.starts_at > :soglia) ORDER BY n.last_at DESC, n.id LIMIT :lim"
 )
@@ -326,7 +328,7 @@ class ServizioNotifiche:
             aperti = _ordina(await self._pubblica(conn, attore, righe, ammesse))
             voci = aperti
             if stato == "risolto":
-                scelte = {**valori, "sedi": [sede] if sede else ammesse, "cat": categoria, "lim": LIMITE + 1}
+                scelte = {**valori, "sedi": [sede] if sede else ammesse, "cat": categoria, "grav": gravita_, "v": visita, "leggere": solo_da_leggere, "lim": LIMITE + 1}  # fmt: skip
                 chiusi = (await conn.execute(_RISOLTI, scelte)).all()
                 voci = await self._pubblica(conn, attore, chiusi, ammesse)
             nomi = (await conn.execute(_SEDI, {"t": attore.tenant_id, "sedi": ammesse})).all()
