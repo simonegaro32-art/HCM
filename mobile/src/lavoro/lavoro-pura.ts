@@ -22,8 +22,9 @@ import { finestraTurni, leggiProfilo, leggiTurni, validaProfilo, validaTurni, ty
 import { contenutoCorrezione, correzioneDa, TIPO_CORREZIONE, type PropostaIndirizzo } from "../domicilio/domicilio-pura";
 import {
   contenutoMessaggio, conversazioneCon, daConservare, daLeggere, leggiChat, leggiPagina, mancano, righe, segnaLetti, testoPulito, TIPO_MESSAGGIO, ultimoNumero, unisci, validaChat, validaPagina,
-  type Chat, type Destinatario, type Locale, type Pagina, type Riga, type StatoRiga,
+  type Chat, type Destinatario, type Letto, type Locale, type Pagina, type Riga, type StatoRiga,
 } from "../messaggi/messaggi-pura";
+import { leggiAnnuncio, leggiAnnunci, leggiArchivio, scaduto, segnaAperto, validaAnnunci, type Annunci, type Annuncio, type AnnuncioIntero } from "../annunci/annunci-pura";
 import type { Fetch } from "../rete-pura";
 import { contenuto, eSegnalazione, TIPO_FINE_TURNO, tipoDi, type Segnalazione } from "../segnala/segnala-pura";
 import { AzioneNegata, bersaglio, type Ambito, type Coda, type Trasporto, type Voce } from "../sync/coda";
@@ -84,6 +85,11 @@ export interface Istantanea {
   readonly messaggi: ReadonlyMap<string, Pagina>;
   readonly chatLette: ReadonlyMap<string, number>;
   readonly problemaChat: Problema;
+  /** Annunci attivi della sede di adesso, i loro testi e quando si sono aperti qui, finché la sede non lo sa. Per id dell'annuncio. */
+  readonly annunci: Letta<Annunci> | null;
+  readonly testiAnnunci: ReadonlyMap<string, string>;
+  readonly annunciAperti: ReadonlyMap<string, string>;
+  readonly problemaAnnunci: Problema;
   /** Perché l'ultima lettura dell'agenda non è riuscita. La checklist è un altro permesso e un'altra lettura. */
   readonly problema: Problema;
   readonly problemaChecklist: Problema;
@@ -94,6 +100,7 @@ export interface Istantanea {
 const VUOTA: Istantanea = {
   pronta: false, agenda: null, visite: new Map(), checklist: null, inAttesa: [], daControllare: [], daVerificare: [], inviate: [], respinte: [], aperte: new Map(), problema: null, problemaChecklist: null, invioFallito: false,
   avvisi: null, letti: new Map(), problemaAvvisi: null, profilo: null, turni: null, problemaProfilo: null, chat: null, messaggi: new Map(), chatLette: new Map(), problemaChat: null,
+  annunci: null, testiAnnunci: new Map(), annunciAperti: new Map(), problemaAnnunci: null,
 };
 
 // --- Lettura delle voci ------------------------------------------------------------------------------------------------
@@ -260,6 +267,14 @@ export function daLeggereCon(s: Istantanea, d: Destinatario): number {
 }
 export const chatDaLeggere = (s: Istantanea): number => (s.chat?.dati.items ?? []).reduce((n, c) => n + daLeggere(c, s.chatLette.get(c.id), s.messaggi.get(c.id)), 0);
 
+export type AnnuncioVisto = Annuncio & { readonly nuovo: boolean };
+/** Gli annunci sul telefono come stanno adesso: quelli scaduti intanto sono già in archivio, anche senza rete. */
+export function annunciVisti(s: Istantanea, adesso: number): { attivi: AnnuncioVisto[]; scaduti: AnnuncioVisto[] } {
+  const tutti = (s.annunci?.dati.items ?? []).map((a) => ({ ...a, nuovo: a.opened_at === null && !s.annunciAperti.has(a.id) }));
+  return { attivi: tutti.filter((a) => !scaduto(a, adesso)), scaduti: tutti.filter((a) => scaduto(a, adesso)) };
+}
+export const annunciNuovi = (s: Istantanea, adesso: number): number => annunciVisti(s, adesso).attivi.filter((a) => a.nuovo).length;
+
 export interface OpzioniLavoro {
   readonly ambito: Ambito;
   readonly coda: Coda;
@@ -299,6 +314,8 @@ export class Lavoro {
   private caricamento: Promise<void> | null = null;
   private letturaChat: Promise<void> | null = null;
   private chatNegataAlle: number | null = null;
+  private letturaAnnunci: Promise<void> | null = null;
+  private annunciNegatiAlle: number | null = null;
   /** Testi cominciati e non inviati, per destinatario. Solo in memoria: con l'app si chiudono anche loro. */
   readonly bozze = new Map<string, string>();
 
@@ -348,10 +365,10 @@ export class Lavoro {
     if (t < this.ultimoIstante) {
       const l = <T extends { readonly alle: number }>(x: T): T => (x.alle > t ? { ...x, alle: t } : x);
       const q = (i: Inviata): Inviata => (i.quando > t ? { ...i, quando: t } : i);
-      const { agenda, checklist, visite, inviate, respinte, avvisi, profilo, turni, chat } = this.s;
+      const { agenda, checklist, visite, inviate, respinte, avvisi, profilo, turni, chat, annunci } = this.s;
       this.imposta({
         agenda: agenda && l(agenda), checklist: checklist && l(checklist), visite: new Map([...visite].map(([k, v]) => [k, l(v)])),
-        inviate: inviate.map(q), respinte: respinte.map(q), avvisi: avvisi && l(avvisi), profilo: profilo && l(profilo), turni: turni && l(turni), chat: chat && l(chat),
+        inviate: inviate.map(q), respinte: respinte.map(q), avvisi: avvisi && l(avvisi), profilo: profilo && l(profilo), turni: turni && l(turni), chat: chat && l(chat), annunci: annunci && l(annunci),
       });
     }
     this.ultimoIstante = t;
@@ -380,6 +397,9 @@ export class Lavoro {
       let chat: Istantanea["chat"] = null;
       const messaggi = new Map<string, Pagina>();
       const chatLette = new Map<string, number>();
+      let annunci: Istantanea["annunci"] = null;
+      const testiAnnunci = new Map<string, string>();
+      const annunciAperti = new Map<string, string>();
       const inviate: Inviata[] = [];
       const respinte: Inviata[] = [];
       let agenda: Istantanea["agenda"] = null;
@@ -421,13 +441,20 @@ export class Lavoro {
           if (x !== null) messaggi.set(c.chiave, x);
         } else if (c.tipo === "chat_letto") {
           if (Number.isInteger(d)) chatLette.set(c.chiave, d as number);
+        } else if (c.tipo === "annunci") {
+          const x = validaAnnunci(d);
+          if (x !== null) annunci = { dati: x, alle };
+        } else if (c.tipo === "annuncio_testo") {
+          if (typeof d === "string") testiAnnunci.set(c.chiave, d);
+        } else if (c.tipo === "annuncio_aperto") {
+          if (typeof d === "string") annunciAperti.set(c.chiave, d);
         } else if (c.tipo === "aperta") aperte.set(c.chiave, String(d));
         else if (c.tipo === "letto") letti.set(c.chiave, String(d));
         else (c.tipo === "inviata" ? inviate : respinte).push({ voce: d as Voce, quando: alle });
       }
       inviate.sort((a, b) => a.quando - b.quando);
       if (!this.o.attiva()) return;
-      this.imposta({ agenda, visite, checklist, aperte, inviate, respinte, avvisi, letti, profilo, turni, chat, messaggi, chatLette });
+      this.imposta({ agenda, visite, checklist, aperte, inviate, respinte, avvisi, letti, profilo, turni, chat, messaggi, chatLette, annunci, testiAnnunci, annunciAperti });
     } catch (e) {
       this.errore("copia_lettura", e); // senza copia si lavora con la rete: la coda è un'altra tabella
     }
@@ -717,12 +744,14 @@ export class Lavoro {
     const items = await this.leggiGiorni();
     // Due permessi diversi: la checklist si legge anche se l'agenda è negata o non risponde.
     if (!this.o.attiva()) return;
-    if (items === null && this.s.problema === "rete") return this.imposta({ problemaChecklist: "rete", problemaAvvisi: "rete", problemaProfilo: "rete", ...(this.chatNegataAlle === null ? { problemaChat: "rete" as const } : {}) });
+    if (items === null && this.s.problema === "rete") return this.imposta({ problemaChecklist: "rete", problemaAvvisi: "rete", problemaProfilo: "rete", ...(this.chatNegataAlle === null ? { problemaChat: "rete" as const } : {}), ...(this.annunciNegatiAlle === null ? { problemaAnnunci: "rete" as const } : {}) });
     await this.leggiChecklist();
     if (!this.o.attiva()) return;
     await this.leggiAvvisi();
     if (!this.o.attiva()) return;
     await this.aggiornaChat();
+    if (!this.o.attiva()) return;
+    await this.aggiornaAnnunci();
     if (!this.o.attiva()) return;
     await this.aggiornaProfilo(false);
     if (items === null || !this.o.attiva()) return;
@@ -1002,6 +1031,104 @@ export class Lavoro {
     chatLette.delete(id);
     this.imposta({ chatLette });
     await this.provaRimuovi("chat_letto", id);
+  }
+
+  // --- Annunci -----------------------------------------------------------------------------------------------------------
+
+  /** Rilegge gli annunci attivi della sede di adesso, con i testi che mancano. Senza permesso si riprova di rado, come per i messaggi. */
+  aggiornaAnnunci(subito = false): Promise<void> {
+    const dopo = this.annunciNegatiAlle === null ? Infinity : this.o.istanti().monotono - this.annunciNegatiAlle;
+    if (!subito && dopo >= 0 && dopo < PAUSA_CHAT_NEGATA_MS) return Promise.resolve();
+    this.letturaAnnunci ??= this.eseguiAnnunci()
+      .catch((e: unknown) => {
+        this.errore("annunci", e);
+        this.imposta({ problemaAnnunci: "errore" });
+      })
+      .finally(() => {
+        this.letturaAnnunci = null;
+      });
+    return this.letturaAnnunci;
+  }
+  private async eseguiAnnunci(): Promise<void> {
+    await this.avvia();
+    const prima = this.telefono();
+    const e = await leggiAnnunci(this.o.fetch, this.o.base);
+    if (!this.o.attiva()) return;
+    this.annunciNegatiAlle = null;
+    if (e.tipo !== "ok") {
+      if (e.tipo === "rete" || e.stato !== 403) return this.imposta({ problemaAnnunci: e.tipo === "rete" ? "rete" : "errore" });
+      this.annunciNegatiAlle = this.o.istanti().monotono;
+      this.imposta({ annunci: null, problemaAnnunci: "negato" });
+      await this.provaRimuovi("annunci", "attivi");
+      return this.tieniTesti(new Set()); // le aperture da dire restano: si diranno se il permesso torna
+    }
+    const alle = Math.min(prima, this.telefono());
+    this.imposta({ annunci: { dati: e.dati, alle } });
+    await this.provaSalva("annunci", "attivi", e.dati, alle);
+    await this.tieniTesti(new Set(e.dati.items.map((a) => a.id))); // archiviati, o della sede di prima
+    const mancano = e.dati.items.filter((a) => !this.s.testiAnnunci.has(a.id));
+    let problema: Problema = null;
+    for (let i = 0; i < mancano.length && problema !== "rete"; i += LETTURE_INSIEME) {
+      const esiti = await Promise.all(mancano.slice(i, i + LETTURE_INSIEME).map((a) => this.leggiTesto(a.id)));
+      if (!this.o.attiva()) return;
+      problema = esiti.find((x) => x !== null) ?? problema;
+    }
+    this.imposta({ problemaAnnunci: problema }); // un annuncio nell'elenco senza il testo va detto
+    if (problema === "rete") return;
+    for (const [id, quando] of [...this.s.annunciAperti]) {
+      const a = e.dati.items.find((x) => x.id === id);
+      if (a?.opened_at != null && Date.parse(a.opened_at) <= Date.parse(quando)) await this.togliAperto(id, quando);
+      else if (!(await this.diAperto(id, quando, a !== undefined && a.opened_at === null))) return; // senza rete non si aspetta per ognuna
+    }
+  }
+  private async leggiTesto(id: string): Promise<"rete" | "errore" | null> {
+    const e = await leggiAnnuncio(this.o.fetch, this.o.base, id);
+    if (!this.o.attiva()) return null;
+    if (e.tipo === "rete") return "rete";
+    if (e.tipo === "errore") return e.stato === 404 ? null : "errore"; // archiviato o cambio di sede proprio adesso: lo dirà l'elenco
+    if (this.s.annunci?.dati.items.some((a) => a.id === id) !== true) return null;
+    this.imposta({ testiAnnunci: new Map(this.s.testiAnnunci).set(id, e.dati.body) });
+    await this.provaSalva("annuncio_testo", id, e.dati.body, this.telefono());
+    return null;
+  }
+  private async tieniTesti(ids: ReadonlySet<string>): Promise<void> {
+    const via = [...this.s.testiAnnunci.keys()].filter((id) => !ids.has(id));
+    if (via.length === 0) return;
+    this.imposta({ testiAnnunci: new Map([...this.s.testiAnnunci].filter(([id]) => ids.has(id))) });
+    for (const id of via) await this.provaRimuovi("annuncio_testo", id);
+  }
+  private async togliAperto(id: string, quando: string): Promise<void> {
+    if (this.s.annunciAperti.get(id) !== quando) return;
+    const annunciAperti = new Map(this.s.annunciAperti);
+    annunciAperti.delete(id);
+    this.imposta({ annunciAperti });
+    await this.provaRimuovi("annuncio_aperto", id);
+  }
+
+  /**
+   * L'operatore ha il testo davanti. Si segna la prima volta soltanto, subito sul telefono; la sede lo sa appena si può, anche se
+   * intanto l'annuncio è finito in archivio o l'operatore ha cambiato sede.
+   */
+  async annuncioAperto(a: Pick<Annuncio, "id" | "published_at" | "opened_at">): Promise<void> {
+    if (a.opened_at !== null || this.s.annunciAperti.has(a.id)) return;
+    const quando = new Date(Math.max(this.adesso(), Date.parse(a.published_at))).toISOString();
+    this.imposta({ annunciAperti: new Map(this.s.annunciAperti).set(a.id, quando) });
+    await this.provaSalva("annuncio_aperto", a.id, quando, this.telefono());
+    if (this.o.attiva()) await this.diAperto(a.id, quando, this.s.annunci?.dati.items.some((x) => x.id === a.id) === true);
+  }
+  /** `false`: la rete non c'è. `nuovo`: l'elenco sul telefono lo dà ancora mai aperto; il segno resta finché una lettura non lo conferma. Un rifiuto lo toglie: riaprirlo conta. */
+  private async diAperto(id: string, quando: string, nuovo: boolean): Promise<boolean> {
+    const e = await segnaAperto(this.o.fetch, this.o.base, id, quando);
+    if (this.o.attiva() && (e === "rifiutato" || (e === "si" && !nuovo))) await this.togliAperto(id, quando);
+    return e !== "rete" && this.o.attiva();
+  }
+  /** L'archivio, a pagine: solo con la rete, e non resta sul telefono. */
+  archivioAnnunci(prima?: string) {
+    return leggiArchivio(this.o.fetch, this.o.base, prima);
+  }
+  /** Un annuncio che non è fra quelli sul telefono: solo con la rete. */
+  annuncioIntero(id: string): Promise<Letto<AnnuncioIntero>> {
+    return leggiAnnuncio(this.o.fetch, this.o.base, id);
   }
 
   /** Profilo e turni del mese (W-APP-006). `subito`: li sta guardando. */

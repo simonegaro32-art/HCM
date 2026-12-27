@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAdesso } from "../agenda/usoAgenda";
-import { chatDaLeggere } from "../lavoro/lavoro-pura";
+import { annunciNuovi, chatDaLeggere } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
 import { mettiPosizioneDiProva } from "../mappa/posizione";
 import type { Rotte } from "../rotte";
@@ -22,7 +22,7 @@ const SEZIONI = ["Agenda", "Mappa", "Checklist", "Chat", "Profilo"] as const;
 type Sezione = (typeof SEZIONI)[number];
 
 /**
- * Le sezioni dell'app con il dock in basso (W-APP-001). L'app si apre sull'Agenda. Accanto alla Chat, quanti messaggi da leggere.
+ * Le sezioni dell'app con il dock in basso (W-APP-001). L'app si apre sull'Agenda. Accanto alla Chat, quanti messaggi e annunci da leggere.
  * L'Agenda resta montata: tornando si ritrova lo stesso giorno, con la stessa ricerca.
  */
 export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Principale">) {
@@ -30,7 +30,7 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
   const davanti = useIsFocused();
   const { lavoro, s: noto } = useLavoro();
   useAdesso();
-  const nuovi = lavoro.visibilita() === "tutto" ? chatDaLeggere(noto) : 0;
+  const nuovi = lavoro.visibilita() === "tutto" ? chatDaLeggere(noto) + annunciNuovi(noto, lavoro.adesso()) : 0;
   const bordi = useSafeAreaInsets();
   const [scartata, setScartata] = useState<string | null>(null);
   useEffect(() => () => mettiPosizioneDiProva(null), []); // uscendo si dimentica
@@ -55,7 +55,7 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
       )}
       {sezione === "Chat" && (
         <View style={stili.contenuto}>
-          <Chat attiva={davanti} apri={(con) => navigation.navigate("Conversazione", { con })} />
+          <Chat attiva={davanti} apri={(con) => navigation.navigate("Conversazione", { con })} apriAnnunci={() => navigation.navigate("Annunci")} />
         </View>
       )}
       {sezione === "Profilo" && (

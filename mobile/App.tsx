@@ -6,6 +6,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { titoloDi } from "./src/messaggi/messaggi-pura";
 import type { Rotte, RotteAccesso } from "./src/rotte";
 import { Accesso, Attesa } from "./src/schermate/Accesso";
+import { Annunci, Annuncio } from "./src/schermate/Annunci";
 import { Avvisi, Campanella } from "./src/schermate/Avvisi";
 import { BloccoSchermo } from "./src/schermate/BloccoSchermo";
 import { Coda } from "./src/schermate/Coda";
@@ -31,6 +32,8 @@ function Navigazione() {
           <Stack.Screen name="Coda" component={Coda} options={{ title: "Registrazioni", headerRight: () => <IntestazioneAzienda /> }} />
           <Stack.Screen name="Avvisi" component={Avvisi} options={{ title: "Avvisi" }} />
           <Stack.Screen name="Conversazione" component={Conversazione} options={({ route }) => ({ title: titoloDi(route.params.con) })} />
+          <Stack.Screen name="Annunci" component={Annunci} options={{ title: "Annunci della sede" }} />
+          <Stack.Screen name="Annuncio" component={Annuncio} options={{ title: "Annuncio" }} />
           <Stack.Screen name="Segnala" component={Segnala} options={{ title: "Segnalare alla sede" }} />
           <Stack.Screen name="Indirizzo" component={Indirizzo} options={{ title: "Correggere l'indirizzo" }} />
           <Stack.Screen name="Visita" component={Visita} options={{ title: "Visita" }} />

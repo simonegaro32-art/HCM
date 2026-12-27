@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
 import { VISITE } from "../unit/datiScenari";
-import { avviso, visita, conversazione, mappa, messaggio, proposta, urgenza } from "../unit/servitoreHub";
+import { annuncio, avviso, visita, conversazione, mappa, messaggio, proposta, urgenza } from "../unit/servitoreHub";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
 
@@ -952,6 +952,43 @@ test("messaggi: si legge e si risponde solo con la tastiera; testo ingrandito se
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("log").getByText("Suona al vicino")).toBeInViewport();
+  expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("annunci solo con la tastiera: pubblicare, vedere chi ha aperto, archiviare; testo ingrandito senza tagli", async ({ page }) => {
+  const vecchio = annuncio(1, { title: `Riunione ${"x".repeat(100)}`, opened_count: 1, not_opened_count: 1 });
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: { annunci: [vecchio], apertureDi: { [vecchio.id]: [{ operator_name: "Neri Anna", first_opened_at: "2026-12-14T08:30:00Z", received_at: "2026-12-14T09:00:00Z" }] } } });
+  await api.pronto;
+  await page.goto("/");
+  const premi = async (nome: string | RegExp) => { await page.getByRole("button", { name: nome, exact: true }).first().focus(); await page.keyboard.press("Enter"); };
+  const largo = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  await premi("Annunci");
+  await premi("Scrivi un annuncio");
+  await expect(page.getByLabel("Titolo")).toBeFocused();
+  await page.keyboard.type("Chiusura del 24");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type(`La sede chiude alle 13 ${"y".repeat(120)}`);
+  if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/annunci-nuovo.png`, fullPage: true });
+  await premi("Pubblica l'annuncio");
+  await expect(page.locator("p[role=status]")).toContainText("«Chiusura del 24» pubblicato");
+  await expect(page.getByRole("heading", { name: "Annunci per gli operatori" })).toBeFocused();
+  await page.setViewportSize({ width: 640, height: 800 }); // come un ingrandimento al 200%
+  const riunione = page.getByRole("article", { name: /^Riunione/ });
+  await riunione.getByRole("button", { name: "Vedi chi l'ha aperto" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(riunione).toContainText("Neri Anna: 14/12/2026, 09:30, senza rete");
+  await riunione.getByRole("button", { name: "Archivia" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(riunione.getByRole("button", { name: "Sì, archivia" })).toBeFocused();
+  expect(await largo()).toBeLessThanOrEqual(0);
+  if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/annunci.png`, fullPage: true });
+  await page.keyboard.press("Enter");
+  await expect(riunione).toHaveCount(0);
+  await premi("Archivio");
+  await expect(riunione).toContainText("Archiviato il");
+  await expect(riunione.getByRole("button", { name: "Archivia" })).toHaveCount(0);
   expect(new URL(page.url()).search).toBe("");
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);

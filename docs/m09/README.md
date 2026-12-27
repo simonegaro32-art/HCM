@@ -9,7 +9,7 @@ Questo file è l'**indice** di M09: evidenze, revisioni e residui stanno in `pac
 | Milestone | M09 — Comunicazioni (HCM-15 §M09, r.205-215; tabella r.565-590) |
 | Prerequisiti | G-M06, G-M07 e G-M08 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-27 |
-| Decisioni | Ondate = DEC-171; ondata 1 = DEC-172…174; ondata 2 = DEC-175…177 |
+| Decisioni | Ondate = DEC-171; ondata 1 = DEC-172…174; ondata 2 = DEC-175…177; ondata 3 = DEC-178…180 |
 | Gate | G-M09: da preparare nell'ondata 6 |
 | Revisione baseline | 1.1 |
 
@@ -21,7 +21,7 @@ Questo file è l'**indice** di M09: evidenze, revisioni e residui stanno in `pac
 | 1 | W-CHT-001 Messaggi di testo | IMPLEMENTED | come sopra |
 | 1 | W-CHT-008 Messaggi non modificabili | IMPLEMENTED | come sopra |
 | 1 | W-CHT-009 Nessun legame con le visite | IMPLEMENTED | come sopra |
-| 1 | W-CHT-014 Trasferimento | IMPLEMENTED per i messaggi; annunci nell'ondata 3 | come sopra, CA parziale |
+| 1 | W-CHT-014 Trasferimento | IMPLEMENTED per i messaggi; annunci: vedi ondata 3 | come sopra, CA parziale |
 | 1 | W-CHT-016 Nessuna telefonia | IMPLEMENTED | come sopra |
 | 1 | W-CHT-017 Fine del rapporto | IMPLEMENTED | come sopra |
 | 1 | W-CHT-018 Assenza | IMPLEMENTED; avvisi solo in turno nell'ondata 6 | come sopra |
@@ -30,3 +30,7 @@ Questo file è l'**indice** di M09: evidenze, revisioni e residui stanno in `pac
 | 2 | W-CHT-005 Riassegnazione | IMPLEMENTED | come sopra |
 | 2 | W-CHT-006 Disponibilità dell'ufficio | IMPLEMENTED; tempi provvisori (TBD-18) | come sopra |
 | 2 | W-CHT-007 Riepilogo | IMPLEMENTED per il riepilogo; archivio nell'ondata 5 | come sopra, CA parziale |
+| 3 | W-CHT-010 Annunci della sede (record dell'ondata: [W-CHT-010.md](pacchetti/W-CHT-010.md)) | IMPLEMENTED per il testo; allegati nell'ondata 4 | PASS solo con `ci-ok` verde della PR dell'ondata, CA parziale |
+| 3 | W-CHT-011 Chi ha aperto un annuncio | IMPLEMENTED | come sopra |
+| 3 | W-CHT-012 Scadenza e archivio | IMPLEMENTED | come sopra |
+| 3 | W-CHT-014 Trasferimento, parte annunci | IMPLEMENTED | come sopra |

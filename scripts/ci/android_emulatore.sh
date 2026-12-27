@@ -70,6 +70,18 @@ ui() { python3 "$QUI/android_ui.py" "$ADB" "$@"; }
 # PIN del solo emulatore di prova (nessun dato reale): serve al controllo del blocco schermo.
 PIN_EMULATORE="$(( RANDOM % 9000 + 1000 ))"
 
+apertura_arrivata() {
+  local db righe
+  db="$(docker ps -q -f label=com.docker.compose.service=db | head -1)"
+  for _ in $(seq 1 45); do
+    righe="$(docker exec "$db" psql -tA -U postgres -d hcm \
+      -c "SELECT count(*), bool_and(first_opened_at < received_at - interval '5 seconds') FROM announcement_view")"
+    [ "$righe" = "1|t" ] && return 0
+    sleep 2
+  done
+  echo "aperture nel database: $righe"; return 1
+}
+
 avvia() {
   "$ADB" shell am force-stop "$PACCHETTO"
   "$ADB" shell monkey -p "$PACCHETTO" -c android.intent.category.LAUNCHER 1 >/dev/null
@@ -142,15 +154,15 @@ prova() {
   ui attendi "Checklist di oggi · Sede sintetica" 30 || return 1
   ui attendi "Da controllare: 1" 10 || return 1
 
-  # M09 ondata 1: accanto alla Chat il numero dei messaggi da leggere; aperta la conversazione il numero sparisce.
-  ui tocca_esatto "Chat (1)" || return 1
+  # M09 ondata 1: accanto alla Chat il numero di messaggi e annunci da leggere; aperta la conversazione il numero cala.
+  ui tocca_esatto "Chat (2)" || return 1
   ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
   ui tocca_esatto "Ufficio della sede" || return 1
   ui attendi "Buongiorno dalla sede" 30 || return 1
   ui attendi "Lo legge tutto l'ufficio della sede Sede sintetica" 10 || return 1
   "$ADB" shell input keyevent 4
   ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
-  ui tocca_esatto "Chat" || return 1  # senza numero: letto
+  ui tocca_esatto "Chat (1)" || return 1  # il messaggio è letto, resta l'annuncio
   ui tocca_esatto "Checklist" || return 1
   ui attendi "Checklist di oggi · Sede sintetica" 30 || return 1
 
@@ -193,7 +205,22 @@ prova() {
   sleep 2  # la visita deve essere tornata davanti: solo allora «indietro» porta all'agenda
   "$ADB" shell input keyevent 4
   ui attendi "Cerca e filtra" 30 || return 1
-  ui tocca_esatto "Chat" || return 1
+  ui tocca_esatto "Chat (1)" || return 1
+  # W-CHT-012: l'annuncio mai aperto si legge intero anche senza rete, e aprirlo toglie il numero.
+  ui tocca "Annunci della sede" || return 1
+  ui attendi "Riunione di prova" 30 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
+  ui tocca_esatto "Chat (1)" || return 1  # vedere l'elenco non è aprirlo
+  ui tocca "Annunci della sede" || return 1
+  ui tocca "Riunione di prova" || return 1
+  ui attendi "Agli annunci non si risponde" 30 || return 1
+  ui attendi "Portare il calendario dei turni" 10 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Vedere l'archivio" 30 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
+  ui tocca_esatto "Chat" || return 1  # senza numero: aperto
   ui tocca_esatto "Ufficio della sede" || return 1
   ui attendi "Buongiorno dalla sede" 30 || return 1
   ui scrivi "Messaggio per Ufficio della sede" "Strada_chiusa" || return 1
@@ -228,6 +255,8 @@ prova() {
   ui attendi "mancanti: 1 (segnalate in sede)" 30 || return 1
   ui tocca_esatto "Agenda" || return 1
   ui attendi "Completata" 30 || return 1
+  # W-CHT-011: la sede sa che l'annuncio è stato aperto, una volta, con l'ora di quando mancava la rete.
+  apertura_arrivata || { echo "ERRORE: l'apertura dell'annuncio non è arrivata alla sede"; return 1; }
   # Il messaggio è arrivato una volta, con l'ora in cui era stato scritto.
   ui tocca_esatto "Chat" || return 1
   ui tocca_esatto "Ufficio della sede" || return 1

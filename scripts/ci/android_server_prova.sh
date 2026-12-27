@@ -83,6 +83,10 @@ INSERT INTO chat_message (tenant_id, site_id, conversation_id, author_account_id
     written_at, sent_at)
   VALUES ('${TENANT}', '${SEDE}', '${CONVERSAZIONE}', '${UFFICIO}', 'ufficio', 'Buongiorno dalla sede', gen_random_uuid(),
           now(), now());
+-- M09 ondata 3: un annuncio della sede, da leggere senza rete.
+INSERT INTO announcement (id, tenant_id, site_id, author_account_id, client_announcement_id, title, body, published_at)
+  VALUES (gen_random_uuid(), '${TENANT}', '${SEDE}', '${UFFICIO}', gen_random_uuid(), 'Riunione di prova',
+          'Portare il calendario dei turni', now());
 COMMIT;
 SQL
 # M08 ondata 1: una visita sintetica di oggi, con il giro già partito, da registrare dall'app.

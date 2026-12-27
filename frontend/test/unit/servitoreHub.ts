@@ -53,6 +53,11 @@ export const messaggio = (n: number, body: string, over: Partial<S["MesMessaggio
   id: `ca000000-0000-4000-8000-${String(n).padStart(12, "0")}`, sequence: n, author_side: "operatore", author_name: "Anna Neri", mine: false, body, written_at: "2026-12-14T08:00:00Z", sent_at: "2026-12-14T08:00:02Z", client_message_id: null, urgent: null, ...over,
 });
 export const COLLEGA = { account_id: "cd000000-0000-4000-8000-000000000002", name: "Collega Prova", me: false };
+/** Annuncio `n` della sede; `aperture` sta in `OpzioniHub.apertureDi`. */
+export const annuncio = (n: number, over: Partial<S["AnnVoce"]> = {}): S["AnnVoce"] => ({
+  id: `cd000000-0000-4000-8000-${String(n).padStart(12, "0")}`, version: 1, title: `Annuncio ${n}`, body: `Testo ${n}`, author_name: "Collega Prova", published_at: "2026-12-14T08:00:00Z", expires_at: null, archived_at: null, expired: false,
+  opened_count: 0, not_opened_count: 2, ...over,
+});
 /** Il messaggio urgente `n` di Neri Anna, che nessuno ha ancora preso. */
 export const urgenza = (n: number, over: Partial<S["UrgVoce"]> = {}): S["UrgVoce"] => ({
   id: `cc000000-0000-4000-8000-${String(n).padStart(12, "0")}`, state: "in_attesa", version: 1, opened_at: "2026-12-14T08:00:02Z", assigned_name: null, assigned_to_me: false, claimed_at: null, resolved_at: null, outcome: null,
@@ -91,6 +96,10 @@ export interface OpzioniHub {
   urgenzeA?: Partial<Pick<S["UrgElenco"], "people" | "can_manage">>;
   riepilogo?: Partial<S["UrgQuadro"]>;
   chatA?: Partial<Pick<S["MesElenco"], "operators" | "can_write_site" | "can_write_direct">>;
+  /** Annunci della sede: l'array cambia come farebbe il server. */
+  annunci?: S["AnnVoce"][];
+  annunciA?: Partial<Pick<S["AnnElenco"], "can_publish" | "can_see_views">>;
+  apertureDi?: Record<string, S["AnnApertura"][]>;
   /** Mezzi fuori adesso; senza, nessuno. */
   mappa?: S["MapMappa"];
   /** Correzioni di indirizzo: l'array cambia come farebbe il server. */
@@ -115,7 +124,7 @@ export function creaHub(opz: OpzioniHub = {}) {
   /** undefined: la rotta non e dell'hub. */
   async function risposta(r: Request): Promise<Response | undefined> {
     const u = new URL(r.url);
-    const m = /\/(?:sites\/[^/]+\/)?(chat|admin-presence|fleet-map|addresses|address-proposals|notifications|conversations|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
+    const m = /\/(?:sites\/[^/]+\/)?(announcements|chat|admin-presence|fleet-map|addresses|address-proposals|notifications|conversations|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
     if (!m) return undefined;
     const coda = `/${m[1]}${m[2] ?? ""}`;
     const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? (JSON.parse((await r.clone().text()) || "{}") as Record<string, unknown>) : undefined;
@@ -128,6 +137,33 @@ export function creaHub(opz: OpzioniHub = {}) {
     if (m[1] === "admin-presence") {
       if (typeof corpo!["unavailable"] === "boolean") io = { available: !corpo!["unavailable"], unavailable: corpo!["unavailable"] };
       return json(200, io);
+    }
+    if (m[1] === "announcements") {
+      const tutti = (opz.annunci ??= []);
+      const PAGINA = 20;
+      if (r.method === "GET" && !figlio) {
+        const chiusi = u.searchParams.get("state") === "archiviati";
+        const visti = tutti.filter((x) => (x.archived_at !== null) === chiusi).sort((a, b) => (b.archived_at ?? b.published_at).localeCompare(a.archived_at ?? a.published_at));
+        const da = visti.findIndex((x) => x.id === u.searchParams.get("before")) + 1;
+        return json(200, { items: chiusi ? visti.slice(da, da + PAGINA) : visti, has_more: chiusi && visti.length > da + PAGINA, can_publish: true, can_see_views: true, as_of: TS, ...opz.annunciA } satisfies S["AnnElenco"]);
+      }
+      if (!figlio) {
+        const x = corpo as unknown as S["AnnPubblica"];
+        if ((x.last_day as unknown) === "") return problema(422, "dato_non_valido"); // come il server vero
+        let a = tutti.find((y) => y.id === x.client_announcement_id);
+        if (!a) tutti.push((a = annuncio(0, { id: x.client_announcement_id, title: x.title, body: x.body, author_name: "Utente Prova", published_at: TS, expires_at: x.last_day ? new Date(Date.parse(`${x.last_day}T23:00:00Z`)).toISOString() : null })));
+        return json(200, a);
+      }
+      const [quale, azione] = figlio.split("/");
+      const a = tutti.find((x) => x.id === quale);
+      if (!a) return problema(404, "risorsa_non_disponibile");
+      if (azione === "views") {
+        const items = opz.apertureDi?.[a.id] ?? [];
+        return json(200, { announcement_id: a.id, opened_count: items.length, not_opened_count: a.not_opened_count, items, as_of: TS } satisfies S["AnnAperture"]);
+      }
+      if (a.archived_at || a.version !== corpo!["observed_version"]) return problema(409, "annuncio_gia_archiviato");
+      Object.assign(a, { archived_at: TS, version: 2, not_opened_count: null });
+      return json(200, a);
     }
     if (m[1] === "chat") {
       const tutte = opz.urgenze ?? [];

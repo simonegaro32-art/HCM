@@ -63,9 +63,9 @@ class DestinatarioNonAttivo(account.ConflittoRisorsa):
     voce = (M_NON_ATTIVO, "Questa persona non puo piu ricevere messaggi in questa sede")
 
 
-def testo_pulito(v: str) -> str:
+def testo_pulito(v: str, massimo: int = TESTO_MASSIMO) -> str:
     pulito = v.replace("\r\n", "\n").replace("\r", "\n").strip()
-    if not pulito or len(pulito) > TESTO_MASSIMO:
+    if not pulito or len(pulito) > massimo:
         raise ValueError("lunghezza non ammessa")
     if any(unicodedata.category(c) in ("Cc", "Cs") and c not in "\n\t" for c in pulito):
         raise ValueError("carattere non ammesso")
@@ -244,7 +244,7 @@ class Messaggio(BaseModel):
 # --- SQL -------------------------------------------------------------------------------------------------------------
 
 # la sede in cui l'operatore `o` lavora adesso
-_SEDE_ADESSO = (
+SEDE_ADESSO = (
     "COALESCE((SELECT a.destination_site_id FROM operator_site_assignment a WHERE a.tenant_id = o.tenant_id AND a.operator_id = o.id "
     "AND a.cancelled_at IS NULL AND a.period @> CAST(:ora AS timestamptz) LIMIT 1), o.main_site_id)"
 )
@@ -253,12 +253,12 @@ _OPERATORE_ATTIVO = (
     "AND w.role_code = 'operatore' AND w.status = 'attivo'))"
 )
 # l'operatore `o` puo leggere quel tipo di conversazione nella sede `:s`: nessuna eccezione glielo toglie
-_LEGGE = (
+LEGGE = (
     "NOT EXISTS (SELECT 1 FROM account w JOIN permission_exception e ON e.tenant_id = w.tenant_id AND e.account_id = w.id "
     "WHERE w.tenant_id = o.tenant_id AND w.operator_id = o.id AND w.role_code = 'operatore' AND w.status = 'attivo' "
     "AND e.permission_key = {} AND e.effect = 'deny' AND e.revoked_at IS NULL AND (e.scope_site_id IS NULL OR e.scope_site_id = :s))"
 )
-_LEGGE_SEDE, _LEGGE_INDIVIDUALE = _LEGGE.format(f"'{CH_CANALE}'"), _LEGGE.format(f"'{CH_INDIVIDUALE}'")
+_LEGGE_SEDE, _LEGGE_INDIVIDUALE = LEGGE.format(f"'{CH_CANALE}'"), LEGGE.format(f"'{CH_INDIVIDUALE}'")
 # la persona dell'ufficio `u` puo ancora scrivere da sola nella sede `:s`
 _UFFICIO_ATTIVO = (
     "(u.status = 'attivo' AND u.role_code IN ('direzione', 'amministrativo') AND EXISTS (SELECT 1 FROM account_site_scope z "
@@ -280,8 +280,8 @@ _AMMESSA = "((c.kind = 'sede' AND :canale) OR (c.kind = 'individuale' AND :indiv
 _UFFICIO = text(
     "SELECT * FROM (SELECT c.id, c.kind, c.operator_id, o.last_name || ' ' || o.first_name, c.last_sequence, "
     f"{_NON_LETTI.format('operatore', ' AND x.sent_at > :da')} AS nuovi, m.author_side, w.display_name, left(m.body, :anteprima), m.sent_at, "
-    f"{_OPERATORE_ATTIVO} AND (o.main_site_id = :s OR {_SEDE_ADESSO} = :s) "
-    f"AND CASE c.kind WHEN 'sede' THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, {_SEDE_ADESSO} = :s, "
+    f"{_OPERATORE_ATTIVO} AND (o.main_site_id = :s OR {SEDE_ADESSO} = :s) "
+    f"AND CASE c.kind WHEN 'sede' THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, {SEDE_ADESSO} = :s, "
     "sum(" + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + ") OVER (), "
     "count(*) FILTER (WHERE " + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + " > 0) OVER () "
     "FROM conversation c JOIN operator o ON o.tenant_id = c.tenant_id AND o.id = c.operator_id " + _ULTIMO +
@@ -289,13 +289,13 @@ _UFFICIO = text(
     "AND (CAST(:solo AS uuid) IS NULL OR c.operator_id = :solo)) q ORDER BY (q.nuovi = 0), q.sent_at DESC, q.id LIMIT :lim"
 )  # fmt: skip
 _OPERATORI = text(
-    f"SELECT o.id, o.last_name || ' ' || o.first_name, {_LEGGE_SEDE}, {_LEGGE_INDIVIDUALE}, {_SEDE_ADESSO} = :s "
+    f"SELECT o.id, o.last_name || ' ' || o.first_name, {_LEGGE_SEDE}, {_LEGGE_INDIVIDUALE}, {SEDE_ADESSO} = :s "
     f"FROM operator o WHERE o.tenant_id = :t AND {_OPERATORE_ATTIVO} "
-    f"AND (o.main_site_id = :s OR {_SEDE_ADESSO} = :s) ORDER BY o.last_name, o.first_name, o.id"
+    f"AND (o.main_site_id = :s OR {SEDE_ADESSO} = :s) ORDER BY o.last_name, o.first_name, o.id"
 )
 _DESTINATARIO = text(
     f"SELECT {_OPERATORE_ATTIVO} AND CASE WHEN :sede THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, "
-    f"o.main_site_id = :s OR {_SEDE_ADESSO} = :s, "
+    f"o.main_site_id = :s OR {SEDE_ADESSO} = :s, "
     "EXISTS (SELECT 1 FROM conversation c WHERE c.tenant_id = o.tenant_id AND c.site_id = :s AND c.operator_id = o.id "
     f"AND {_AMMESSA}) FROM operator o WHERE o.tenant_id = :t AND o.id = :op"
 )
@@ -307,7 +307,7 @@ _MIE = text(
     "WHERE c.tenant_id = :t AND c.site_id = :s AND c.operator_id = :op "
     "AND ((c.kind = 'sede' AND :canale) OR (c.kind = 'individuale' AND :individuale)) ORDER BY c.last_message_at DESC, c.id LIMIT :lim"
 )  # fmt: skip
-_SEDE = text("SELECT name, timezone FROM site WHERE tenant_id = :t AND id = :s")
+SEDE = text("SELECT name, timezone FROM site WHERE tenant_id = :t AND id = :s")
 # si comincia solo con un amministrativo; alla Direzione si risponde, se ha scritto lei
 _PERSONE = text(
     f"SELECT u.id, u.display_name FROM account u WHERE u.tenant_id = :t AND u.role_code = 'amministrativo' AND {_UFFICIO_ATTIVO} "
@@ -332,11 +332,12 @@ _CAMPI = (
     f"{CAMPI_URGENZA} FROM chat_message m JOIN account w ON w.tenant_id = m.tenant_id AND w.id = m.author_account_id "
     f"LEFT JOIN chat_urgent_case q ON q.tenant_id = m.tenant_id AND q.message_id = m.id {RESPONSABILE}WHERE m.tenant_id = :t "
 )
+# tutte le aperte, e le ultime risolte contate a parte: un'aperta non ne nasconde una
 _MIE_URGENZE = text(
     "SELECT x.* FROM (SELECT q.conversation_id, q.message_id, "
-    f"{CAMPI_URGENZA}, row_number() OVER (PARTITION BY q.conversation_id ORDER BY q.opened_at DESC, q.id) AS n "
+    f"{CAMPI_URGENZA}, row_number() OVER (PARTITION BY q.conversation_id, q.state = 'risolta' ORDER BY q.opened_at DESC, q.id) AS n "
     f"FROM chat_urgent_case q {RESPONSABILE}JOIN conversation c ON c.tenant_id = q.tenant_id AND c.id = q.conversation_id "
-    "WHERE q.tenant_id = :t AND c.site_id = :s AND c.operator_id = :op) x WHERE x.state <> 'risolta' OR x.n <= :recenti ORDER BY x.n"
+    "WHERE q.tenant_id = :t AND c.site_id = :s AND c.operator_id = :op) x WHERE x.state <> 'risolta' OR x.n <= :recenti ORDER BY x.opened_at DESC, x.id"
 )
 _PAGINA = text(
     _CAMPI + "AND m.conversation_id = :i AND (CAST(:prima AS bigint) IS NULL OR m.sequence < :prima) "
@@ -687,7 +688,7 @@ class ServizioMessaggi:
                 "lim": LIMITE_CONVERSAZIONI,
                 "recenti": URGENZE_RECENTI,
             }
-            nome, fuso = (await conn.execute(_SEDE, valori)).one()
+            nome, fuso = (await conn.execute(SEDE, valori)).one()
             righe = (await conn.execute(_MIE, valori)).all()
             persone = (await conn.execute(_PERSONE, valori)).all() if valori["individuale"] else []
             urgenze: dict[uuid.UUID, list[MesMiaUrgenza]] = defaultdict(list)

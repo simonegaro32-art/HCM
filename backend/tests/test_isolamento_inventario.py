@@ -115,6 +115,8 @@ ATTESE = {
     "conversation",  # W-CHT-002 (0065)
     "chat_message",
     "conversation_read_cursor",
+    "announcement",  # W-CHT-010 (0067)
+    "announcement_view",
     "chat_urgent_case",  # W-CHT-004 (0066)
     "chat_urgent_event",
     "office_presence",
