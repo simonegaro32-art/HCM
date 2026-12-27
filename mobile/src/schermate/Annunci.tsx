@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
-import { firma, validita, type Annuncio as Dati, type AnnuncioIntero } from "../annunci/annunci-pura";
+import { firma, unisciArchivio, validita, type Annuncio as Dati, type AnnuncioIntero } from "../annunci/annunci-pura";
 import { annunciVisti, type Problema } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
 import type { Rotte } from "../rotte";
@@ -27,6 +27,7 @@ export function Annunci({ navigation }: NativeStackScreenProps<Rotte, "Annunci">
   const davanti = useIsFocused();
   const bordi = useSafeAreaInsets();
   const [tira, setTira] = useState(false);
+  const [tirate, setTirate] = useState(0);
   useRilettura(davanti, useCallback(() => lavoro.aggiornaAnnunci(), [lavoro]));
   const visibile = lavoro.visibilita() === "tutto";
   const dati = visibile ? (s.annunci?.dati ?? null) : null;
@@ -39,7 +40,7 @@ export function Annunci({ navigation }: NativeStackScreenProps<Rotte, "Annunci">
     <ScrollView
       style={stili.cornice}
       contentContainerStyle={[stili.pagina, { paddingBottom: spazio.m + bordi.bottom }]}
-      refreshControl={<RefreshControl refreshing={tira} onRefresh={() => { setTira(true); void rileggi().finally(() => setTira(false)); }} />}
+      refreshControl={<RefreshControl refreshing={tira} onRefresh={() => { setTira(true); setTirate((n) => n + 1); void rileggi().finally(() => setTira(false)); }} />}
     >
       {!visibile && <Text style={stili.avviso}>{TITOLO_SCADUTO}</Text>}
       {visibile && dati === null && <Text style={s.problemaAnnunci === null ? stili.testo : stili.avviso}>{s.problemaAnnunci === null ? "Caricamento degli annunci…" : PERCHE[s.problemaAnnunci]}</Text>}
@@ -51,7 +52,7 @@ export function Annunci({ navigation }: NativeStackScreenProps<Rotte, "Annunci">
           <Text style={stili.titolo} accessibilityRole="header">Annunci della sede {sede.site_name}</Text>
           {attivi.length === 0 && <Text style={stili.testo}>Nessun annuncio adesso.</Text>}
           {attivi.map((a) => <Voce key={a.id} a={a} nuovo={a.nuovo} fuso={fuso} adesso={lavoro.adesso()} apri={apri} />)}
-          <Archivio key={sede.site_id} scaduti={scaduti} fuso={fuso} apri={apri} />
+          <Archivio key={sede.site_id} giro={`${tirate} ${dati!.items.map((a) => a.id).join()}`} scaduti={scaduti} fuso={fuso} apri={apri} />
         </>
       )}
     </ScrollView>
@@ -70,32 +71,45 @@ function Voce({ a, nuovo, fuso, adesso, apri }: { a: Dati; nuovo: boolean; fuso:
 }
 
 /** Quelli che non valgono più. Si caricano quando li si chiede e non restano sul telefono; gli scaduti da poco possono esserci già. */
-function Archivio({ scaduti, fuso, apri }: { scaduti: readonly Dati[]; fuso: string; apri: (id: string) => void }) {
+function Archivio({ scaduti, fuso, giro, apri }: { scaduti: readonly Dati[]; fuso: string; /** Cambia quando qualcosa può essere finito in archivio: si rilegge l'inizio. */ giro: string; apri: (id: string) => void }) {
   const { lavoro } = useLavoro();
-  const [letti, setLetti] = useState<Dati[] | null>(null);
-  const [altri, setAltri] = useState(false);
+  const [letti, setLetti] = useState<ReturnType<typeof unisciArchivio> | null>(null);
   const [stato, setStato] = useState<"chiuso" | "in_corso" | "aperto" | Exclude<Problema, null>>("chiuso");
   const viva = useRef(true);
   useEffect(() => { viva.current = true; return () => { viva.current = false; }; }, []);
-  async function leggi() {
+  const ultima = useRef(0);
+  const fallita = useRef<string | undefined>(undefined);
+  /** Senza `prima`: l'inizio dell'archivio. */
+  const leggi = useCallback(async (prima?: string) => {
+    const questa = ++ultima.current;
     setStato("in_corso");
-    const e = await lavoro.archivioAnnunci(letti?.at(-1)?.id);
-    if (!viva.current) return;
-    if (e.tipo !== "ok") return setStato(e.tipo === "rete" ? "rete" : e.stato === 403 ? "negato" : "errore");
-    setLetti((x) => [...(x ?? []), ...e.dati.items]);
-    setAltri(e.dati.has_more);
+    const e = await lavoro.archivioAnnunci(prima);
+    if (!viva.current || questa !== ultima.current) return;
+    if (e.tipo !== "ok") {
+      fallita.current = prima;
+      return setStato(e.tipo === "rete" ? "rete" : e.stato === 403 ? "negato" : "errore");
+    }
+    setLetti((x) => (prima === undefined || x === null ? unisciArchivio(x, e.dati) : { voci: [...x.voci, ...e.dati.items], altri: e.dati.has_more }));
     setStato("aperto");
-  }
-  const tutti = [...scaduti.filter((a) => !letti?.some((x) => x.id === a.id)), ...(letti ?? [])];
+  }, [lavoro]);
+  const visto = useRef(giro);
+  useEffect(() => {
+    if (visto.current === giro) return;
+    visto.current = giro;
+    if (stato !== "chiuso") void leggi();
+  }, [giro, stato, leggi]);
+  const voci = letti?.voci ?? [];
+  const tutti = [...scaduti.filter((a) => !voci.some((x) => x.id === a.id)), ...voci];
   const mostra = stato !== "chiuso";
+  const male = stato === "rete" || stato === "errore" || stato === "negato";
   return (
     <>
       {mostra && <Text style={stili.titolo} accessibilityRole="header">Archivio</Text>}
       {mostra && tutti.map((a) => <Voce key={a.id} a={a} nuovo={false} fuso={fuso} adesso={lavoro.adesso()} apri={apri} />)}
       {stato === "aperto" && tutti.length === 0 && <Text style={stili.testo}>Nessun annuncio in archivio.</Text>}
-      {(stato === "rete" || stato === "errore" || stato === "negato") && <Text style={stili.avviso} accessibilityLiveRegion="polite">{stato === "rete" ? "L'archivio si legge solo con la rete. Riprova quando c'è connessione." : PERCHE[stato]}</Text>}
-      {(stato !== "aperto" || altri) && (
-        <Pulsante secondario disabilitato={stato === "in_corso"} titolo={stato === "in_corso" ? "Caricamento…" : stato === "chiuso" ? "Vedere l'archivio" : stato === "aperto" ? "Annunci precedenti" : "Riprovare"} onPress={() => void leggi()} />
+      {male && <Text style={stili.avviso} accessibilityLiveRegion="polite">{stato === "rete" ? "L'archivio si legge solo con la rete. Riprova quando c'è connessione." : PERCHE[stato]}</Text>}
+      {(stato !== "aperto" || letti?.altri === true) && (
+        <Pulsante secondario disabilitato={stato === "in_corso"} titolo={stato === "in_corso" ? "Caricamento…" : stato === "chiuso" ? "Vedere l'archivio" : male ? "Riprovare" : "Annunci precedenti"} onPress={() => void leggi(male ? fallita.current : letti?.voci.at(-1)?.id)} />
       )}
     </>
   );

@@ -1080,7 +1080,7 @@ export class Lavoro {
     for (const [id, quando] of [...this.s.annunciAperti]) {
       const a = e.dati.items.find((x) => x.id === id);
       if (a?.opened_at != null && Date.parse(a.opened_at) <= Date.parse(quando)) await this.togliAperto(id, quando);
-      else if ((await segnaAperto(this.o.fetch, this.o.base, id, quando)) && a?.opened_at !== null) await this.togliAperto(id, quando); // gli altri li conferma la prossima lettura
+      else await this.diAperto(id, quando, a !== undefined && a.opened_at === null);
     }
   }
   private async leggiTesto(id: string): Promise<"rete" | "errore" | null> {
@@ -1116,8 +1116,12 @@ export class Lavoro {
     const quando = new Date(Math.max(this.adesso(), Date.parse(a.published_at))).toISOString();
     this.imposta({ annunciAperti: new Map(this.s.annunciAperti).set(a.id, quando) });
     await this.provaSalva("annuncio_aperto", a.id, quando, this.telefono());
-    if (!this.o.attiva() || !(await segnaAperto(this.o.fetch, this.o.base, a.id, quando))) return;
-    if (this.o.attiva() && this.s.annunci?.dati.items.some((x) => x.id === a.id) !== true) await this.togliAperto(a.id, quando);
+    if (this.o.attiva()) await this.diAperto(a.id, quando, this.s.annunci?.dati.items.some((x) => x.id === a.id) === true);
+  }
+  /** `nuovo`: l'elenco sul telefono lo dà ancora mai aperto; il segno resta finché una lettura non lo conferma. Un rifiuto lo toglie: riaprirlo conta. */
+  private async diAperto(id: string, quando: string, nuovo: boolean): Promise<void> {
+    const e = await segnaAperto(this.o.fetch, this.o.base, id, quando);
+    if (this.o.attiva() && (e === "rifiutato" || (e === "si" && !nuovo))) await this.togliAperto(id, quando);
   }
   /** L'archivio, a pagine: solo con la rete, e non resta sul telefono. */
   archivioAnnunci(prima?: string) {

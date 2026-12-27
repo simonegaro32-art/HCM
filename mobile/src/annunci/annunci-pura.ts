@@ -37,10 +37,16 @@ export const leggiAnnunci = (fetch: Fetch, base: string): Promise<Letto<Annunci>
 export const leggiArchivio = (fetch: Fetch, base: string, prima?: string): Promise<Letto<Annunci>> =>
   leggi(fetch, `${base}${RADICE}?state=archiviati${prima === undefined ? "" : `&before=${encodeURIComponent(prima)}`}`, validaAnnunci);
 export const leggiAnnuncio = (fetch: Fetch, base: string, id: string): Promise<Letto<AnnuncioIntero>> => leggi(fetch, `${base}${RADICE}/${encodeURIComponent(id)}`, validaIntero);
-/** `false`: la sede non l'ha saputo, si ridirà. Un annuncio che non è più per lui, o un dato che la sede non accetta, non si ripete. */
-export async function segnaAperto(fetch: Fetch, base: string, id: string, quando: string): Promise<boolean> {
+/** La rilettura dell'inizio dell'archivio non toglie le pagine già caricate; se non si toccano più, si riparte dall'inizio. */
+export function unisciArchivio(prima: { voci: Annuncio[]; altri: boolean } | null, dati: Annunci): { voci: Annuncio[]; altri: boolean } {
+  const nuovi = new Set(dati.items.map((a) => a.id));
+  if (prima === null || !prima.voci.some((a) => nuovi.has(a.id))) return { voci: dati.items, altri: dati.has_more };
+  return { voci: [...dati.items, ...prima.voci.filter((a) => !nuovi.has(a.id))], altri: prima.altri };
+}
+/** `no`: la sede non l'ha saputo, si ridirà. `rifiutato`: in quel momento l'annuncio non era per lui; ripeterlo non serve. */
+export async function segnaAperto(fetch: Fetch, base: string, id: string, quando: string): Promise<"si" | "no" | "rifiutato"> {
   const x = await chiama(fetch, `${base}${RADICE}/${encodeURIComponent(id)}/view`, { method: "POST", headers: { "X-HCM-Client": "android", "content-type": "application/json" }, body: JSON.stringify({ opened_at: quando }) });
-  return x !== null && (x.r.ok || x.r.status === 404 || x.r.status === 422);
+  return x === null ? "no" : x.r.ok ? "si" : x.r.status === 404 || x.r.status === 422 ? "rifiutato" : "no";
 }
 
 export const scaduto = (a: Pick<Annuncio, "expires_at">, adesso: number): boolean => a.expires_at !== null && Date.parse(a.expires_at) <= adesso;

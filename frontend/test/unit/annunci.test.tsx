@@ -112,23 +112,49 @@ test("archiviare chiede conferma; se un collega lo ha già fatto lo si dice", as
   fireEvent.click(voce(1).getByRole("button", { name: "Sì, archivia" }));
   await screen.findByText(/«Annuncio 1» archiviato/);
   await waitFor(() => expect(screen.queryByRole("article", { name: "Annuncio 1" })).toBeNull());
-  b.version = 2; // un collega
+  Object.assign(b, { version: 2, archived_at: "2026-12-14T08:30:00Z" }); // un collega
   fireEvent.click(voce(2).getByRole("button", { name: "Archivia" }));
   fireEvent.click(voce(2).getByRole("button", { name: "Sì, archivia" }));
   await screen.findByText(/era già in archivio/);
+  await waitFor(() => expect(screen.queryByRole("article", { name: "Annuncio 2" })).toBeNull());
+  expect(screen.getByText(/era già in archivio.*«Annuncio 2»/)).toBeTruthy(); // la voce non c'è più, il perché resta
+  expect(document.activeElement?.tagName).toBe("H2");
   clic("Archivio");
   const chiuso = within(await screen.findByRole("article", { name: "Annuncio 1" }));
   expect(chiuso.getByText(/Archiviato il/)).toBeTruthy();
   expect(chiuso.queryByRole("button", { name: "Archivia" })).toBeNull();
 });
 
-test("l'archivio si legge a pagine, senza doppioni", async () => {
-  avvia({ annunci: Array.from({ length: 25 }, (_, i) => annuncio(i + 1, { archived_at: `2026-12-${String(i + 1).padStart(2, "0")}T08:00:00Z` })) });
+test("cambiando elenco mentre si pubblica il modulo resta, e la conferma arriva", async () => {
+  let rispondi: () => void = () => undefined;
+  const attesa = new Promise<void>((ok) => { rispondi = ok; });
+  const s = avvia({ annunci: [], forza: { "POST /announcements": [async () => { await attesa; return new Response(JSON.stringify(annuncio(7, { title: "Lento" })), { status: 200, headers: { "content-type": "application/json" } }); }] } });
+  await apri("Annunci");
+  await apri("Scrivi un annuncio");
+  scrivi(/^Titolo/, "Lento");
+  scrivi(/^Testo/, "Testo");
+  clic("Pubblica l'annuncio");
+  clic("Archivio");
+  await screen.findByText("Nessun annuncio in archivio.");
+  expect(screen.getByRole("button", { name: "Pubblicazione in corso…" })).toBeTruthy();
+  await act(async () => rispondi());
+  await screen.findByText("Fatto: annuncio «Lento» pubblicato.");
+  expect(screen.getByRole("button", { name: "Attivi" }).getAttribute("aria-current")).toBe("page");
+  expect(pubblicati(s)).toHaveLength(1);
+});
+
+test("l'archivio si legge a pagine, senza doppioni; rileggendo non perde righe e il pulsante non torna", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const annunci = Array.from({ length: 25 }, (_, i) => annuncio(i + 1, { archived_at: `2026-12-${String(i + 1).padStart(2, "0")}T08:00:00Z` }));
+  avvia({ annunci });
   await apri("Annunci");
   await apri("Archivio");
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(20));
   clic("Mostra gli annunci precedenti");
   await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(25));
+  annunci.push(annuncio(26, { archived_at: "2026-12-26T08:00:00Z" }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(26));
   expect(screen.queryByRole("button", { name: "Mostra gli annunci precedenti" })).toBeNull();
 });
 

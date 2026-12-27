@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { firma, validaAnnunci, validaIntero, validita, type Annuncio, type AnnuncioIntero, type Annunci } from "../src/annunci/annunci-pura";
+import { firma, unisciArchivio, validaAnnunci, validaIntero, validita, type Annuncio, type AnnuncioIntero, type Annunci } from "../src/annunci/annunci-pura";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { annunciNuovi, annunciVisti, Lavoro } from "../src/lavoro/lavoro-pura";
 import { ArchivioMemoria, Coda } from "../src/sync/coda";
@@ -184,6 +184,22 @@ describe("prima apertura (CA-CHT-011-01)", () => {
     expect(server.aperture).toHaveLength(2);
   });
 
+  it("un'apertura che la sede rifiuta non resta appesa: riaprendolo adesso conta", async () => {
+    server.annuncio("uno");
+    const l = nuovo();
+    await l.aggiornaAnnunci();
+    server.rete = false;
+    await l.annuncioAperto(voce(l, "uno")); // in quel momento lavorava in un'altra sede, e il telefono non lo sapeva
+    server.rete = true;
+    server.statoAperture = 404;
+    await l.aggiornaAnnunci();
+    expect([copieDi("annuncio_aperto"), nuovi(l)]).toEqual([[], 1]);
+    server.statoAperture = 204;
+    p.avanza(ORA);
+    await l.annuncioAperto(voce(l, "uno"));
+    expect(server.di("uno").opened_at).toBe(iso(l.adesso()));
+  });
+
   it("un errore della sede non perde l'apertura; un orologio indietro non la mette prima della pubblicazione", async () => {
     server.annuncio("uno", { published_at: iso(T0 + 5 * ORA) });
     const l = nuovo();
@@ -227,6 +243,15 @@ describe("scadenza, archivio e cambio di sede (CA-CHT-010-01)", () => {
     expect(copieDi("annuncio_testo")).toEqual([]);
     server.rete = false;
     expect(await l.archivioAnnunci()).toEqual({ tipo: "rete" });
+  });
+
+  it("rileggere l'inizio dell'archivio aggiunge i nuovi e tiene le pagine già caricate", () => {
+    const voci = (...ids: string[]) => ids.map((id) => ({ id, title: "T", preview: "P", author_name: "A", published_at: iso(T0), expires_at: null, archived_at: iso(T0), opened_at: null }));
+    const pagina = (has_more: boolean, ...ids: string[]) => ({ site: null, items: voci(...ids), has_more, as_of: iso(T0) });
+    const ids = (x: ReturnType<typeof unisciArchivio>) => [x.voci.map((a) => a.id).join(""), x.altri];
+    expect(ids(unisciArchivio(null, pagina(true, "c", "b")))).toEqual(["cb", true]);
+    expect(ids(unisciArchivio({ voci: voci("c", "b", "a"), altri: false }, pagina(true, "d", "c")))).toEqual(["dcba", false]);
+    expect(ids(unisciArchivio({ voci: voci("b", "a"), altri: false }, pagina(true, "f", "e")))).toEqual(["fe", true]); // in mezzo ne mancherebbero
   });
 
   it("al cambio di sede i testi di prima spariscono, ma l'apertura fatta senza rete arriva lo stesso", async () => {

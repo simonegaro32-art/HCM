@@ -17,16 +17,24 @@ const VUOTA: Bozza = { titolo: "", testo: "", giorno: "" };
 const BOZZA = "annuncio";
 const ATTESE = 3;
 
+interface Vista { dati: ElencoAnnunci; voci: Annuncio[]; /** Nell'archivio ce ne sono di più vecchi. */ altri: boolean }
+/** La rilettura della prima pagina non toglie le pagine già caricate; se non si toccano più, si riparte dall'inizio. */
+function conPrimaPagina(v: Vista | null, dati: ElencoAnnunci): Vista {
+  const nuovi = new Set(dati.items.map((x) => x.id));
+  const archivio = v !== null && v.dati.items.some((x) => x.archived_at) && v.voci.some((x) => nuovi.has(x.id));
+  return archivio ? { dati, voci: [...dati.items, ...v.voci.filter((x) => !nuovi.has(x.id))], altri: v.altri } : { dati, voci: dati.items, altri: dati.has_more };
+}
+
 export default function Annunci({ client }: { client: Client }) {
   const ctx = useHub(client);
   const { sede, leggiBozza, scriviBozza } = useSede();
   const uid = useId();
   const [stato, setStato] = useState<Stato>("attivi");
-  const [elenco, setElenco] = useState<ElencoAnnunci | null>(null);
-  const [vecchi, setVecchi] = useState<Annuncio[]>([]); // le pagine dell'archivio dopo la prima
-  const [altri, setAltri] = useState<"no" | "fermo" | "in_corso">("no");
+  const [vista, setVista] = useState<Vista | null>(null);
+  const [cerca, setCerca] = useState(false); // si sta caricando una pagina dell'archivio
+  const [puoPubblicare, setPuoPubblicare] = useState(false); // resta cambiando elenco: il modulo non sparisce mentre pubblica
   const [errore, setErrore] = useState<string | undefined>();
-  const [fatto, setFatto] = useState<string | undefined>();
+  const [fatto, setFatto] = useState<{ testo: string; tipo: "ok" | "attenzione" } | undefined>();
   const [negato, setNegato] = useState(false);
   const [giro, setGiro] = useState(0);
   const [scrive, setScrive] = useState(() => leggiBozza(BOZZA) !== "");
@@ -53,8 +61,8 @@ export default function Annunci({ client }: { client: Client }) {
       leggiAnnunci(ctx, stato, undefined, signal).then((e) => {
         if (signal.aborted) return;
         inCorso = false;
-        if (e.tipo === "ok") { setElenco(e.dati); setErrore(undefined); setAltri((x) => (x === "no" && e.dati.has_more ? "fermo" : x)); return; }
-        if (e.tipo === "problema" && e.problema.stato === 403) { clearInterval(t); setElenco(null); setNegato(true); return; }
+        if (e.tipo === "ok") { setVista((v) => conPrimaPagina(v, e.dati)); setPuoPubblicare(e.dati.can_publish); setErrore(undefined); return; }
+        if (e.tipo === "problema" && e.problema.stato === 403) { clearInterval(t); setVista(null); setNegato(true); return; }
         setErrore(ctx.fallimento(e, "La lettura degli annunci", testoErroreAnnunci));
       }, () => undefined);
     };
@@ -65,28 +73,26 @@ export default function Annunci({ client }: { client: Client }) {
   const rileggi = useCallback(() => setGiro((n) => n + 1), []);
 
   function mostra(s: Stato) {
-    if (s === stato) return;
+    if (s === quale.current) return;
     setStato(s);
-    setElenco(null);
-    setVecchi([]);
-    setAltri("no");
+    setVista(null);
+    setCerca(false);
     setErrore(undefined);
     setFatto(undefined);
   }
-  // un annuncio può passare in archivio mentre si legge la seconda pagina: ognuno si mostra una volta sola
-  const visti = elenco ? [...elenco.items, ...vecchi.filter((v) => !elenco.items.some((x) => x.id === v.id))] : [];
+  const visti = vista?.voci ?? [];
   async function piuVecchi() {
     const ultimo = visti.at(-1);
-    if (!ultimo || altri === "in_corso") return;
-    setAltri("in_corso");
+    if (!ultimo || cerca) return;
+    setCerca(true);
     const e = await leggiAnnunci(ctx, "archiviati", ultimo.id).catch(() => ({ tipo: "rete" }) as const);
     if (!viva.current || quale.current !== "archiviati") return;
-    setAltri(e.tipo === "ok" && !e.dati.has_more ? "no" : "fermo");
-    if (e.tipo === "ok") setVecchi((v) => [...v, ...e.dati.items]);
+    setCerca(false);
+    if (e.tipo === "ok") setVista((v) => (v && v.voci.at(-1)?.id === ultimo.id ? { ...v, voci: [...v.voci, ...e.dati.items], altri: e.dati.has_more } : v));
     else setErrore(ctx.fallimento(e, "La lettura degli annunci precedenti", testoErroreAnnunci));
   }
-  function esito(testo: string) {
-    setFatto(testo);
+  function esito(testo: string, tipo: "ok" | "attenzione" = "ok") {
+    setFatto({ testo, tipo });
     rileggi();
     titolo.current?.focus(); // il pulsante premuto non c'è più
   }
@@ -103,25 +109,25 @@ export default function Annunci({ client }: { client: Client }) {
     <section aria-labelledby={`${uid}-t`}>
       <h2 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Annunci per gli operatori</h2>
       <p>Li leggono nell'app tutti gli operatori che lavorano adesso nella sede {sede.name}. Non possono rispondere. Un annuncio pubblicato non si modifica: per correggerlo archivialo e pubblicane un altro.</p>
-      <Messaggio testo={fatto} tipo="ok" />
-      <Messaggio testo={errore && elenco ? `${errore} Qui sotto vedi gli annunci di prima.` : errore} />
-      {elenco?.can_publish && !scrive && <div className="azioni"><button type="button" className="primaria" onClick={() => { setFatto(undefined); setScrive(true); }}>Scrivi un annuncio</button></div>}
-      {elenco?.can_publish && scrive && (
+      <Messaggio testo={fatto?.testo} tipo={fatto?.tipo === "ok" ? "ok" : undefined} />
+      <Messaggio testo={errore && vista ? `${errore} Qui sotto vedi gli annunci di prima.` : errore} />
+      {puoPubblicare && !scrive && <div className="azioni"><button type="button" className="primaria" onClick={() => { setFatto(undefined); setScrive(true); }}>Scrivi un annuncio</button></div>}
+      {puoPubblicare && scrive && (
         <Nuovo ctx={ctx} sede={sede.name} suChiudi={() => { scriviBozza(BOZZA, ""); setScrive(false); titolo.current?.focus(); }} suForse={rileggi}
-          suPubblicato={(a) => { setScrive(false); if (stato !== "attivi") mostra("attivi"); esito(`Fatto: annuncio «${a.title}» pubblicato.`); }} />
+          suPubblicato={(a) => { setScrive(false); mostra("attivi"); esito(`Fatto: annuncio «${a.title}» pubblicato.`); }} />
       )}
       <nav className="pagine" aria-label="Quali annunci">
         <button type="button" aria-current={stato === "attivi" ? "page" : undefined} onClick={() => mostra("attivi")}>Attivi</button>
         <button type="button" aria-current={stato === "archiviati" ? "page" : undefined} onClick={() => mostra("archiviati")}>Archivio</button>
       </nav>
-      {!elenco && !errore && <p role="status">Caricamento degli annunci…</p>}
-      {elenco && visti.length === 0 && <p role="status">{stato === "attivi" ? "Nessun annuncio attivo in questa sede." : "Nessun annuncio in archivio."}</p>}
+      {!vista && !errore && <p role="status">Caricamento degli annunci…</p>}
+      {vista && visti.length === 0 && <p role="status">{stato === "attivi" ? "Nessun annuncio attivo in questa sede." : "Nessun annuncio in archivio."}</p>}
       <ul className="annunci">
         {visti.map((a) => (
-          <Voce key={a.id} ctx={ctx} a={a} puoArchiviare={elenco?.can_publish === true} puoVedere={elenco?.can_see_views === true} rileggi={rileggi} suArchiviato={() => esito(`Fatto: annuncio «${a.title}» archiviato. Lo trovi in Archivio.`)} />
+          <Voce key={a.id} ctx={ctx} a={a} puoArchiviare={puoPubblicare} puoVedere={vista?.dati.can_see_views === true} rileggi={rileggi} suIncerto={(testo) => esito(testo, "attenzione")} suArchiviato={() => esito(`Fatto: annuncio «${a.title}» archiviato. Lo trovi in Archivio.`)} />
         ))}
       </ul>
-      {stato === "archiviati" && altri !== "no" && <button type="button" disabled={altri === "in_corso"} onClick={() => void piuVecchi()}>{altri === "in_corso" ? "Caricamento…" : "Mostra gli annunci precedenti"}</button>}
+      {stato === "archiviati" && vista?.altri && <button type="button" disabled={cerca} onClick={() => void piuVecchi()}>{cerca ? "Caricamento…" : "Mostra gli annunci precedenti"}</button>}
     </section>
   );
 }
@@ -189,7 +195,7 @@ function Nuovo({ ctx, sede, suPubblicato, suChiudi, suForse }: { ctx: ContestoHu
   );
 }
 
-function Voce({ ctx, a, puoArchiviare, puoVedere, suArchiviato, rileggi }: { ctx: ContestoHub; a: Annuncio; puoArchiviare: boolean; puoVedere: boolean; suArchiviato(): void; rileggi(): void }) {
+function Voce({ ctx, a, puoArchiviare, puoVedere, suArchiviato, suIncerto, rileggi }: { ctx: ContestoHub; a: Annuncio; puoArchiviare: boolean; puoVedere: boolean; suArchiviato(): void; /** Forse è già in archivio: la voce può sparire, quindi lo dice la pagina. */ suIncerto(perche: string): void; rileggi(): void }) {
   const uid = useId();
   const [chiede, setChiede] = useState(false);
   const [invio, setInvio] = useState(false);
@@ -209,7 +215,9 @@ function Voce({ ctx, a, puoArchiviare, puoVedere, suArchiviato, rileggi }: { ctx
     setInvio(false);
     if (e.tipo === "ok") return suArchiviato();
     setChiede(false);
-    setErrore(ctx.fallimento(e, "L'archiviazione", testoErroreAnnunci));
+    const perche = ctx.fallimento(e, "L'archiviazione", testoErroreAnnunci);
+    if (perche && (e.tipo === "rete" || (e.tipo === "problema" && e.problema.stato === 409))) return suIncerto(`${perche} (annuncio «${a.title}»)`);
+    setErrore(perche);
     rileggi();
   }
   const aperture = testoAperture(a);
