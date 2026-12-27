@@ -189,7 +189,8 @@ prova() {
   ui attendi "Fatto: correzione salvata. È salvata sul telefono" 30 || return 1
 
   # W-CHT-019: un messaggio scritto senza rete resta sul telefono, in attesa.
-  ui tocca "Tornare indietro" || return 1
+  ui tocca "Tornare alla visita" || return 1
+  sleep 2  # la visita deve essere tornata davanti: solo allora «indietro» porta all'agenda
   "$ADB" shell input keyevent 4
   ui attendi "Cerca e filtra" 30 || return 1
   ui tocca_esatto "Chat" || return 1
