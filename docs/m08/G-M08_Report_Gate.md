@@ -6,7 +6,7 @@ Data 2026-12-27 (Roma). Milestone M08 "Esecuzione e logistica". Baseline 1.1 int
 
 ## 1. Requisiti (43 di 43)
 
-42 pacchetti W più REQ-OPS-004, assorbito: nessun codice suo, solo la verifica integrata (HCM-15). Ogni PR è unita solo con `ci-ok` verde tramite `scripts/hcm_merge_pr.py`; per l'ondata 7 e questo report vale la stessa condizione. Ogni ondata ha avuto revisioni indipendenti, con esiti nei record.
+42 pacchetti W più REQ-OPS-004, assorbito: nessun codice suo, solo la verifica integrata (HCM-15). Ogni PR è unita solo con `ci-ok` verde tramite `scripts/hcm_merge_pr.py`; per l'ondata 7 e questo report vale la stessa condizione, e le prove di `operatore.spec.ts` devono risultare eseguite, non saltate. Ogni ondata ha avuto revisioni indipendenti, con esiti nei record.
 
 | Ondata | W | Contenuto | PR | Implementazione | Verifica |
 |---|---|---|---|---|---|
@@ -16,7 +16,7 @@ Data 2026-12-27 (Roma). Milestone M08 "Esecuzione e logistica". Baseline 1.1 int
 | 4 | W-HUB-021, 022, W-OPS-008, W-COM-001, 002 | Correzione degli orari veri, riapertura, passaggio con l'operatore senza rete | #164 | IMPLEMENTED | PASS; indicatori ricalcolati in M10 |
 | 5 | W-LIF-006, W-HUB-004, 017, W-APP-006, 007, 008, W-STA-012 | Avvisi nell'ufficio e nell'app, imprevisti, fine turno, profilo | #165 | IMPLEMENTED in parte | PASS per gli avvisi dentro hub e app; notifica ad app chiusa **non realizzata** (TBD-23) |
 | 6 | W-APP-004, W-OPS-009, 010, 011, 012, W-SEC-010, W-VEH-009 | Mappa, posizione simulata, rientro in ritardo, correzione degli indirizzi | #166 | IMPLEMENTED con sorgente simulata | PASS per la parte simulata; sfondo Google e GPS vero **non realizzati** |
-| 7 | Verifica integrata di REQ-OPS-004, demo, guida | Ufficio e telefono sullo stesso server | PR di questo report | IMPLEMENTED | PASS solo con `ci-ok` verde della PR |
+| 7 | Verifica integrata di REQ-OPS-004, demo, guida | Ufficio e telefono sullo stesso server | PR di questo report | IMPLEMENTED | PASS solo con `ci-ok` verde della PR e con UA-06, UA-07 e UA-08 eseguite (di sera si saltano: NOT_RUN) |
 
 ## 2. Criteri del gate (HCM-15, §M08)
 
@@ -24,7 +24,7 @@ Data 2026-12-27 (Roma). Milestone M08 "Esecuzione e logistica". Baseline 1.1 int
 |---|---|---|
 | Visite confermate visibili subito | `test_agenda_api.py` (CA-HUB-031-01); contro il server vero, `operatore.spec.ts` trova sul telefono le visite appena confermate | PASS |
 | Invio dal telefono ripetibile senza doppioni | `test_sincronizzazione_api.py` (ripetuti, fuori ordine, due telefoni, CA-OPS-004-01 da due strade); `operatore.spec.ts` manda ogni registrazione due volte; app vera sull'emulatore con rete tolta e ridata | PASS |
-| Nessuna doppia visita in una riassegnazione critica | `test_passaggi_api.py`, blocco anche nel database; `operatore.spec.ts` (UA-08): la squadra nuova resta ferma finché l'ufficio non avvisa chi è senza rete | PASS |
+| Nessuna doppia visita in una riassegnazione critica | `test_passaggi_api.py`: il blocco vero, anche nel database; `operatore.spec.ts` (UA-08): lo stato sul telefono e il percorso dell'ufficio che avvisa chi è senza rete | PASS |
 | Orari previsti separati dai concordati | `test_giro_in_corso_api.py`, `test_previsioni.py` | PASS |
 | Stato reale corretto | `test_agenda_api.py`, `test_rettifiche_api.py`; ufficio e telefono leggono lo stesso stato | PASS |
 | Notifiche in turno e avvisi | Avvisi nell'hub e nell'app aperta, striscia solo in turno (`test_notifiche_api.py`, `mobile/test/avvisi.test.ts`) | **PASS parziale**: ad app chiusa il telefono non suona. Serve un fornitore esterno, scelta del titolare |
@@ -43,7 +43,7 @@ Data 2026-12-27 (Roma). Milestone M08 "Esecuzione e logistica". Baseline 1.1 int
 |---|---|---|
 | L02-L03 unità e proprietà | pytest, Vitest di hub e app | PASS |
 | L04-L06 persistenza, contratto, integrazione | PostgreSQL vero, migrazioni 0059-0064 con RLS e ritorno indietro, OpenAPI, `compose-integration` | PASS |
-| L07 hub nel browser | Prove simulate e contro il server vero (`hub-reale`), da questa ondata anche UA-06, UA-07 e UA-08 con un telefono simulato | PASS |
+| L07 hub nel browser | Prove simulate e contro il server vero (`hub-reale`), da questa ondata anche le parti di UA-06, UA-07 e UA-08 fra telefono (simulato) e ufficio; checklist e mappa dell'app sono in L08, «interrotta» senza rete è in `test_sincronizzazione_api.py` | PASS |
 | L08 app Android | APK vero su emulatore in CI: accesso, mappa, visita, senza rete, riavvio, invio | PASS su emulatore; telefono vero NOT_RUN |
 | L09 matematica | Solo per gli orari previsti, con regole pure (`test_previsioni.py`); il motore non è cambiato | PASS |
 | L11 resilienza | Ricalcolo che fallisce, risposta persa, rete che cade e torna, telefono revocato (`test_giro_in_corso_api.py`, `test_sincronizzazione_api.py`) | PASS nelle prove; aggiornamento dell'app su telefoni veri NOT_RUN |

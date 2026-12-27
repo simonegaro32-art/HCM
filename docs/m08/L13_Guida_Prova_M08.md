@@ -57,6 +57,9 @@ Tieni Chrome e il telefono finto uno accanto all'altro. In Chrome entra come `la
 3. Guarda l'agenda: ci sono le due visite. Apri la prima: prima della partenza dice da che ora potrai registrare.
 4. In basso premi «Checklist» e segna «Ce l'ho» sulla borsa. Poi premi «Mappa»: vedi la sede, le due visite e l'ordine.
 
+5. Torna alla visita e premi «Aprire in Google Maps»: si apre la mappa o il browser dell'emulatore. La via è inventata, quindi il
+   punto può essere sbagliato. Poi torna all'app HCM.
+
 **Deve succedere:** le visite confermate sono già sul telefono, senza fare niente.
 
 ### 2. L'ufficio vede il giro

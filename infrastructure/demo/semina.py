@@ -100,8 +100,22 @@ def crea_accesso(fai: Any, via: str, codice: str) -> None:
     accedi(APP[codice], r["password_temporanea"])
 
 
-def conferma(fai: Any, s: str, occ: str, p: dict[str, Any]) -> bool:
-    """Conferma una proposta con l'accordo (inventato) del paziente. Falso: non va piu bene, vale quella dopo."""
+def accesso_pronto(fai: Any, t: str, account_id: str) -> str:
+    """Il nome utente vero dell'accesso, dopo aver provato che entra con la password della demo; se no la si rimette."""
+    a = fai("GET", f"{t}/accounts/{account_id}")
+    try:
+        accedi(a["username"])
+    except Errore as exc:
+        if exc.stato != 401:
+            raise
+        r = fai("POST", f"{t}/accounts/{account_id}/reset-password", If_Match=f'"{a["version"]}"')
+        accedi(a["username"], r["password_temporanea"])
+    return str(a["username"])
+
+
+def conferma(fai: Any, s: str, occ: str, p: dict[str, Any], cambia_mezzo: bool = False) -> bool:
+    """Conferma una proposta con l'accordo (inventato) del paziente. Falso: non va piu bene, vale quella dopo.
+    `cambia_mezzo`: se quel giorno la persona guida altro, si assegna a mano approvando il cambio (BR-VEH-002)."""
     verifica = {"occurrence_id": occ, "channel": "telefono", "outcome": "accettato"}
     verifica["declared_at"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     corpo = {"selected_occurrence_ids": [occ], "patient_verifications": [verifica]}
@@ -112,6 +126,25 @@ def conferma(fai: Any, s: str, occ: str, p: dict[str, Any]) -> bool:
     except Errore as exc:  # p.es. cambio di veicolo da approvare: vale lo slot successivo
         if exc.stato not in (409, 422):
             raise
+        if not (cambia_mezzo and "cambio_mezzo_da_approvare" in str(exc)):
+            print(f"Proposta scartata: {exc}", file=sys.stderr)
+            return False
+    c = p["changes"][0]
+    chi = [{k: x[k] for k in ("occurrence_role_slot_id", "operator_id")} for x in c["assignments"]]
+    scelta = {"start": c["proposed_start"], "vehicle_id": c["vehicle_id"], "assignments": chi}
+    m = fai("POST", f"{s}/planning/manual-previews", {"occurrence_id": occ, **scelta})
+    if not m["feasible"]:
+        return False
+    cambi = [{k: x[k] for k in ("operator_id", "other_vehicle_id")} for x in m["vehicle_changes"]]
+    corpo = {"patient_verification": verifica, "approved_vehicle_changes": cambi}
+    chiavi = {"If_Match": f'"{m["digest"]}"', "Idempotency_Key": str(uuid.uuid4())}
+    try:
+        fai("POST", f"{s}/planning/manual-previews/{m['id']}/confirm", corpo, **chiavi)
+        return True
+    except Errore as exc:
+        if exc.stato not in (409, 422):
+            raise
+        print(f"Proposta scartata: {exc}", file=sys.stderr)
         return False
 
 
@@ -287,6 +320,9 @@ def main() -> None:
     ):
         confermate += pianifica(richiesta(paziente, servizio, quando, da, a))
 
+    if confermate == 0:
+        raise SystemExit("Nessuna visita confermata: i motivi sono qui sopra.")
+
     # Lasciate da fare per la prova guidata: una ordinaria (UA-01), una ricorrente oltre i turni (UA-02), una
     # urgente e una bozza non ancora inviata.
     # Prestazioni e giorni scelti perche nessuno cambi veicolo nel turno (servirebbe un'approvazione).
@@ -343,24 +379,42 @@ def visite_di_oggi(passaggio: bool) -> None:
     persone = {}
     fine = adesso + timedelta(hours=6)
     for o in fai("GET", f"{s}/operators?limit=100")["items"]:
-        if o["code"] not in APP:
+        if o["code"] not in APP or o["status"] != "attivo":
             continue
-        persone[o["id"]] = APP[o["code"]]
         if o["account_id"] is None:  # demo creata prima di M08
             crea_accesso(fai, f"{s}/operators/{o['id']}", o["code"])
+            persone[o["id"]] = APP[o["code"]]
+        else:
+            persone[o["id"]] = accesso_pronto(fai, t, o["account_id"])
         turni = fai("GET", f"{s}/shifts?from={oggi}&to={oggi}&operator_id={o['id']}")["items"]
-        ore = [(x["local_start"], x["local_end"]) for y in turni for x in y["segments"]]
-        da = min([f"{adesso:%H}:00", *(x[0] for x in ore)])
-        a = max([f"{fine:%H}:00" if fine.date() == oggi else "24:00", *(x[1] for x in ore)])
-        segmenti = {"segments": [{"kind": "lavoro", "start": da, "end": a}]}
+        da = f"{adesso:%H}:00"
+        a = f"{fine:%H}:00" if fine.date() == oggi else "24:00"
         if not turni:
-            fai("POST", f"{s}/shifts", {"operator_id": o["id"], "service_date": oggi.isoformat(), **segmenti})
-        elif ore != [(da, a)]:
-            fai("PATCH", f"{s}/shifts/{turni[0]['id']}", segmenti)
+            corpo = {"operator_id": o["id"], "service_date": oggi.isoformat()}
+            fai("POST", f"{s}/shifts", {**corpo, "segments": [{"kind": "lavoro", "start": da, "end": a}]})
+            continue
+        # il turno si allunga soltanto: pause e buchi gia inseriti restano
+        segmenti = [
+            {"kind": x["kind"], "start": x["local_start"], "end": x["local_end"]}
+            for x in turni[0]["segments"]
+        ]
+        prima_ora, ultima_ora = min(x["start"] for x in segmenti), max(x["end"] for x in segmenti)
+        in_piu = [(da, prima_ora)] if da < prima_ora else []
+        in_piu += [(ultima_ora, a)] if ultima_ora < a else []
+        if in_piu:
+            segmenti += [{"kind": "lavoro", "start": x, "end": y} for x, y in in_piu]
+            fai("PATCH", f"{s}/shifts/{turni[0]['id']}", {"segments": segmenti})
+    if not persone or (passaggio and len(persone) < 2):
+        raise SystemExit(
+            "Anna Neri ed Elena Azzurri devono essere attive nell'hub (pagina Operatori): riattivale e riprova."
+        )
 
     c = fai("GET", s)["coordinates"]
     casa = viaggi.Punto(c["x"], c["y"])
     impegnati = {x["patient_id"] for x in fai("GET", f"{s}/visits?from={oggi}&to={oggi}&limit=100")["items"]}
+    # chi ha una richiesta ancora da pianificare viene per ultimo: serve alla prova dell'ufficio (UA-01, UA-02)
+    aperte = fai("GET", f"{s}/requests?state=da_pianificare&limit=100")["items"]
+    in_attesa = {x["patient_id"] for x in aperte}
     luoghi: dict[str, viaggi.Punto] = {}
     nomi: dict[str, str] = {}
     for x in fai("GET", f"{s}/patients?limit=100")["items"]:
@@ -376,8 +430,8 @@ def visite_di_oggi(passaggio: bool) -> None:
         return -(adesso.minute + 2 + strada) % 15 + 2
 
     def visita(i: str, da: datetime, seguito: bool) -> dict[str, Any] | None:
-        """Una medicazione nell'ora dopo `da`, al primo orario libero. `seguito`: nel giro di una visita
-        gia fissata; altrimenti con un'uscita sua."""
+        """Una medicazione nell'ora dopo `da`, al primo orario libero di chi ha l'app. `seguito`: nel giro di una
+        visita gia fissata; altrimenti con un'uscita sua. Se non si trova, la richiesta si annulla."""
         da = da.replace(minute=da.minute // 15 * 15)
         a = da + timedelta(hours=1)
         finestra = {
@@ -389,39 +443,54 @@ def visite_di_oggi(passaggio: bool) -> None:
         corpo = {"patient_id": i, "priority": "ordinaria", "lines": [riga]}
         r = fai("POST", f"{s}/requests", corpo, Idempotency_Key=str(uuid.uuid4()))
         fai("PATCH", f"{s}/requests/{r['id']}", {"state": "da_pianificare"}, If_Match=f'"{r["version"]}"')
-        occ = fai("GET", f"{s}/requests/{r['id']}/occurrences")["items"][0]["id"]
+        occorrenze = f"{s}/requests/{r['id']}/occurrences"
+        occ = fai("GET", occorrenze)["items"][0]["id"]
         proposte = fai("POST", f"{s}/planning/slot-searches", {"occurrence_id": occ})["proposals"]
         for p in sorted(proposte, key=lambda p: str(p["changes"][0]["proposed_start"])):
             cambio = dict(p["changes"][0])
-            if bool(cambio["joined_block_ids"]) == seguito and conferma(fai, s, occ, p):
+            sua = all(x["operator_id"] in persone for x in cambio["assignments"])
+            if sua and bool(cambio["joined_block_ids"]) == seguito and conferma(fai, s, occ, p, True):
                 return cambio
+        versione = fai("GET", occorrenze)["items"][0]["version"]
+        motivo = {"reason_code": "errore_inserimento"}
+        fai("POST", f"{occorrenze}/{occ}/cancel", motivo, If_Match=f'"{versione}"')
         return None
 
     def ora(iso: str) -> datetime:
         return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(FUSO)
 
-    in_ordine = sorted(luoghi, key=attesa)
-    prima = (
-        visita(in_ordine[0], adesso + timedelta(hours=3 if passaggio else 0), False) if in_ordine else None
-    )
+    def prima_possibile(
+        pazienti: list[str], da: datetime, seguito: bool
+    ) -> tuple[str, dict[str, Any]] | None:
+        for i in pazienti:
+            if (v := visita(i, da, seguito)) is not None:
+                return i, v
+        return None
+
+    inizio = adesso + timedelta(hours=3 if passaggio else 0)
+    prima = prima_possibile(sorted(luoghi, key=lambda i: (i in in_attesa, attesa(i))), inizio, False)
     if prima is None:
         raise SystemExit(
             "Nessun orario libero adesso: concludi nell'app le visite gia cominciate, oppure riprova fra un po'."
         )
-    primo = in_ordine[0]
-    righe = [f"  {ora(prima['proposed_start']):%H:%M}  {nomi[primo]}"]
-    if not passaggio and len(in_ordine) > 1:
-        vicino = min(in_ordine[1:], key=lambda i: viaggi.distanza_km(luoghi[primo], luoghi[i]))
-        seconda = visita(vicino, ora(prima["proposed_end"]), True)
-        if seconda:
-            righe.append(f"  {ora(seconda['proposed_start']):%H:%M}  {nomi[vicino]}")
-    chi = persone[prima["assignments"][0]["operator_id"]]
-    print(
-        "\n".join(
-            ["Visite di oggi:", *righe, f"Partenza dalla sede: {ora(prima['planned_departure']):%H:%M}"]
+    primo, v = prima
+    fatte = [prima]
+    if not passaggio:
+        vicini = sorted(
+            luoghi.keys() - {primo},
+            key=lambda i: (i in in_attesa, viaggi.distanza_km(luoghi[primo], luoghi[i])),
         )
-    )
-    print(f"Nell'app entra come: {chi}")
+        seconda = prima_possibile(vicini, ora(v["proposed_end"]), True)
+        fatte += [seconda] if seconda else []
+    print("Visite di oggi:")
+    for i, x in fatte:
+        print(f"  {ora(x['proposed_start']):%H:%M}  {nomi[i]}")
+    print(f"Partenza dalla sede: {ora(v['planned_departure']):%H:%M}")
+    print(f"Nell'app entra come: {persone[v['assignments'][0]['operator_id']]}")
+    if not passaggio and len(fatte) == 1:
+        raise SystemExit(
+            "La seconda visita non ci stava: puoi provare con questa, oppure riprovare fra un po'."
+        )
 
 
 if __name__ == "__main__":

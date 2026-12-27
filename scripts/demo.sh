@@ -124,12 +124,23 @@ avvia() {
   fi
   for _ in $(seq 1 30); do curl -fsS -o /dev/null "http://127.0.0.1:${PORTA}/" 2>/dev/null && break; sleep 1; done
   curl -fsS -o /dev/null "http://127.0.0.1:${PORTA}/" || { echo "L'hub non risponde. Mandami quello che vedi con: docker logs hcm-demo-hub-1"; exit 1; }
+  local accesi s; accesi="$(dc ps --status running --services)"
+  for s in worker worker-urgente programmatore; do
+    [ "$s" != programmatore ] || grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE" || continue
+    printf '%s\n' "$accesi" | grep -qx "$s" || { echo "Un lavoro in sottofondo non è partito. Mandami quello che vedi con: docker logs hcm-demo-$s-1"; exit 1; }
+  done
   echo "Pronta."
   credenziali
 }
 
+# Con la demo ferma adb riesce lo stesso, ma l'app non si collega: meglio dirlo subito.
+serve_accesa() {
+  curl -sS -o /dev/null "http://127.0.0.1:$(dal_file HCM_API_PORT "$ENV_FILE")/" 2>/dev/null \
+    || { echo "La demo è spenta. Accendila con: bash scripts/demo.sh"; exit 1; }
+}
+
 visite_app() {   # $1: giro o passaggio
-  serve_docker; serve_pronta
+  serve_docker; serve_pronta; serve_accesa
   HCM_DEMO_PASSWORD="$(dal_file HCM_DEMO_PASSWORD "$STATO/accessi")"
   export HCM_DEMO_PASSWORD
   dc exec -T -e HCM_DEMO_PASSWORD api python - "$1" < infrastructure/demo/semina.py
@@ -148,7 +159,7 @@ trova_emulatore() {
 collega() { "$ADB" -s "$EMU" reverse tcp:18000 "tcp:$(dal_file HCM_API_PORT "$ENV_FILE")" >/dev/null; }
 
 app() {
-  serve_pronta
+  serve_pronta; serve_accesa
   trova_emulatore
   local apk="${1:-}" zip provvisoria="" esito ok
   if [ -z "$apk" ]; then   # il più recente fra quelli scaricati; Safari può avere già aperto lo ZIP
@@ -172,11 +183,12 @@ app() {
     exit 1
   fi
   # L'app si apre solo su un telefono con il blocco schermo (DEC-45). Se un PIN c'è già non cambia.
-  if "$ADB" -s "$EMU" shell locksettings set-pin 1234 2>&1 | grep -qi "set to"; then
-    echo "Ho messo all'emulatore il PIN 1234."
-  else
-    echo "L'emulatore ha già un blocco schermo: resta quello."
-  fi
+  esito="$("$ADB" -s "$EMU" shell locksettings set-pin 1234 2>&1 || true)"
+  case "$esito" in
+    *"set to"*) echo "Ho messo all'emulatore il PIN 1234." ;;
+    *[Oo]"ld password"*) echo "L'emulatore ha già un blocco schermo: resta quello." ;;
+    *) echo "Non so se l'emulatore ha un blocco schermo ($esito). Se l'app lo chiede, metti un PIN nelle Impostazioni dell'emulatore, alla voce Security." ;;
+  esac
   collega
   "$ADB" -s "$EMU" shell monkey -p it.hcm.mobile -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 \
     || { echo "L'app è installata ma non si è aperta: aprila tu dall'icona HCM nell'emulatore."; exit 1; }
@@ -186,12 +198,13 @@ app() {
 stacca() {
   serve_stato; trova_emulatore
   "$ADB" -s "$EMU" reverse --remove tcp:18000 >/dev/null 2>&1 || true   # già tolta: va bene
-  if "$ADB" -s "$EMU" reverse --list | grep -q 'tcp:18000'; then echo "Non sono riuscito a togliere la rete all'app. Riprova."; exit 1; fi
+  local regole; regole="$("$ADB" -s "$EMU" reverse --list)" || { echo "L'emulatore non risponde. Aspetta qualche secondo e riprova."; exit 1; }
+  case "$regole" in *tcp:18000*) echo "Non sono riuscito a togliere la rete all'app. Riprova."; exit 1 ;; esac
   echo "L'app è senza rete. Entro un minuto lo scrive in alto. Per ridarla: bash scripts/demo.sh riattacca"
 }
 
 riattacca() {
-  serve_stato; trova_emulatore; collega
+  serve_stato; serve_accesa; trova_emulatore; collega
   echo "L'app ha di nuovo la rete. Entro un minuto manda in sede quello che aveva salvato."
 }
 

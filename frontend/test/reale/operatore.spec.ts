@@ -46,7 +46,7 @@ test("UA-06 e UA-07: il giro registrato dal telefono si vede nell'ufficio, una v
   };
   await apriDallaMappa();
   await expect(registrato.getByRole("rowheader")).toHaveText(["Arrivo", "Inizio"]);
-  // il lavoro in sottofondo ha ricalcolato gli orari previsti: la visita è cominciata prima dell'orario concordato, che resta
+  // il lavoro in sottofondo ha ricalcolato gli orari previsti: la visita è cominciata prima dell'orario concordato
   await expect(async () => {
     await apriDallaMappa();
     await expect(visita.locator("dt", { hasText: "Orario previsto adesso:" }).locator("+ dd")).toContainText("cominciata alle", { timeout: 2_000 });
@@ -84,6 +84,7 @@ test("UA-08: visita passata a un'altra persona mentre chi l'aveva è senza rete;
   const { items, routes } = await tel.agenda();
   const giro = routes.filter((r) => r.stops.length === 1).sort((a, b) => b.departure.localeCompare(a.departure))[0]!;
   const v = items.find((x) => x.id === giro.stops[0]!.visit_id)!;
+  expect((await tel.dettaglio(v.id)).actions).toEqual([]); // parte fra ore: prima della partenza non si registra (DEC-146)
   await tel.agenda(); // il telefono conferma di averla; da qui non si collega più
 
   const page = await entra(browser, "laura.conti");
@@ -110,4 +111,5 @@ test("UA-08: visita passata a un'altra persona mentre chi l'aveva è senza rete;
   await visita.getByRole("button", { name: "Conferma: è avvisato" }).click();
   await expect(visita.getByText(/La squadra nuova può cominciare\./)).toBeVisible();
   expect(await stato()).toBe("eseguibile");
+  expect((await tel.agenda()).items.some((x) => x.id === v.id)).toBe(false); // al ritorno della rete non è più nella sua agenda
 });

@@ -11,7 +11,7 @@ baseline_commit: e7adbe5   # main dopo PR #166
 branch: claude/project-thread-h3saij
 pr: "PR dell'ondata 7 di M08 dal branch qui sopra (demo, prove, documenti; nessun codice del prodotto): vale come chiusura solo se unita"
 requirements: [REQ-OPS-004]
-acceptance: [CA-OPS-004-01]   # più UA-06, UA-07 e UA-08 automatizzati con un telefono simulato
+acceptance: [CA-OPS-004-01]   # più le parti di UA-06, UA-07 e UA-08 fra telefono (simulato) e ufficio
 implementation_state: IMPLEMENTED
 verification_state: PASS            # ci-ok verde della PR (condizione per unirla); L13 di M06, M07 e M08 NOT_RUN, firme assenti
 changed_files: [scripts/, infrastructure/demo/, frontend/test/reale/, backend/tests/, docs/]

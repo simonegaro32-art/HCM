@@ -225,6 +225,9 @@ def test_ca_ops_004_la_stessa_fine_da_due_strade_e_una_sola_transizione(
     assert invia(amb, p, fine) == [("applied", None)]  # dalla coda del telefono
     registri = ("visit_execution_event", "operational_history_event", "tec_job")
     foto = conta(amb, g.az, *registri)
+    # un ricalcolo per ogni registrazione, da qualunque strada arrivi
+    [(ricalcoli,)] = amb.righe(g.az, "SELECT count(*) FROM tec_job WHERE tipo = 'pianificazione.previsioni'")
+    assert ricalcoli == 3
     doppio = ok(registra(amb, p, g.a.id, "fine", client_event_id=fine["client_event_id"]))
     assert doppio["repeated"]
     assert codice(registra(amb, p, g.a.id, "fine")) == "azione_non_ammessa"
@@ -242,6 +245,26 @@ def test_ca_ops_004_la_stessa_fine_da_due_strade_e_una_sola_transizione(
     assert (
         istante(x["execution"]["ended_at"]) == istante(y["execution"]["ended_at"]) == istante(alle("09:30"))
     )
+
+
+def test_visita_interrotta_senza_rete_arriva_con_motivo_e_un_solo_avviso(
+    amb: Amb, giro: SimpleNamespace
+) -> None:
+    """UA-07 dalla coda del telefono: stato, motivo e avviso sono quelli della registrazione con la rete."""
+    g, p = giro, giro.p
+    rientra(amb, g.m, "10:00", p)
+    fatti = [
+        fatto(p, g.a.id, "arrivo", "09:02"),
+        fatto(p, g.a.id, "inizio", "09:05"),
+        fatto(p, g.a.id, "interruzione", "09:15", reason="ambiente"),
+    ]
+    assert invia(amb, p, *fatti) == [("applied", None)] * 3
+    assert invia(amb, p, *fatti) == [("duplicate", None)] * 3
+    x = leggi(amb, g.m, g.a)
+    assert x["execution_state"] == "interrotta"
+    assert "ambiente" in str(x["execution"])
+    avvisi = amb.righe(g.az, "SELECT severity FROM notification WHERE code = 'visita_interrotta'")
+    assert [a[0] for a in avvisi] == ["urgente"]
 
 
 def test_orologi_poco_diversi_si_allineano_e_istanti_impossibili_no(amb: Amb, az: Azienda) -> None:
