@@ -5,6 +5,7 @@
  * con la rete. Aprirne uno si dice alla sede, anche ore dopo: vuol dire «aperto», non «capito».
  */
 import { giornoLungo, oggiIn } from "../agenda/date-pura";
+import { validaAllegati, type Allegato } from "../file/file-pura";
 import { chiama, type Fetch } from "../rete-pura";
 import { leggi, type Letto } from "../messaggi/messaggi-pura";
 
@@ -15,6 +16,8 @@ export interface Annuncio {
   archived_at: string | null;
   /** La prima volta che l'operatore l'ha aperto, da qualunque telefono. */
   opened_at: string | null;
+  /** Assente nelle copie salvate da una versione di prima. */
+  attachments?: Allegato[];
 }
 export interface AnnuncioIntero extends Annuncio { body: string }
 export interface Annunci { site: { site_id: string; site_name: string; timezone: string } | null; items: Annuncio[]; /** Solo l'archivio: ce ne sono di più vecchi. */ has_more: boolean; as_of: string }
@@ -24,7 +27,7 @@ const oggetto = (v: unknown): v is Oggetto => typeof v === "object" && v !== nul
 const istante = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
 const testi = (x: Oggetto, ...k: string[]) => k.every((y) => typeof x[y] === "string");
 const annuncio = (x: unknown): x is Oggetto =>
-  oggetto(x) && testi(x, "id", "title", "preview", "author_name") && istante(x["published_at"]) && ["expires_at", "archived_at", "opened_at"].every((k) => x[k] === null || istante(x[k]));
+  oggetto(x) && testi(x, "id", "title", "preview", "author_name") && istante(x["published_at"]) && ["expires_at", "archived_at", "opened_at"].every((k) => x[k] === null || istante(x[k])) && validaAllegati(x["attachments"]);
 export function validaAnnunci(d: unknown): Annunci | null {
   if (!oggetto(d) || !Array.isArray(d["items"]) || typeof d["has_more"] !== "boolean" || !istante(d["as_of"])) return null;
   if (d["site"] !== null && !(oggetto(d["site"]) && testi(d["site"], "site_id", "site_name", "timezone"))) return null;

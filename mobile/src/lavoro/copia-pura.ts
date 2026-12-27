@@ -54,8 +54,9 @@ export class ArchivioCopieMemoria implements ArchivioCopie {
 /** Fasi in cui sul telefono non deve restare niente da leggere: fuori dall'account o in cancellazione (DEC-149). */
 export const senzaCopie = (fase: string): boolean => fase === "accesso" || fase === "wipe";
 
-/** Toglie tutto ciò che è stato letto dal server, di ogni account: agenda, visite, checklist, note, logo. La coda non si tocca. */
-export async function cancellaCopie(copie: { cancellaTutto(): Promise<void> }, marchio: { cancellaTutto(): Promise<void> }): Promise<void> {
-  const esiti = await Promise.allSettled([copie.cancellaTutto(), marchio.cancellaTutto()]); // una che fallisce non salva l'altra
+/** Toglie tutto ciò che è stato letto dal server, di ogni account: agenda, visite, checklist, note, logo, file ricevuti. La coda e i
+ * file che devono ancora partire non si toccano. */
+export async function cancellaCopie(copie: { cancellaTutto(): Promise<void> }, marchio: { cancellaTutto(): Promise<void> }, file: { cancellaRicevuti(): Promise<void> }): Promise<void> {
+  const esiti = await Promise.allSettled([copie.cancellaTutto(), marchio.cancellaTutto(), file.cancellaRicevuti()]); // una che fallisce non salva l'altra
   for (const e of esiti) if (e.status === "rejected") throw e.reason;
 }

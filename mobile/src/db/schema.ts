@@ -67,4 +67,27 @@ export const MIGRAZIONI: readonly string[] = [
      PRIMARY KEY (tenant_id, account_id, tipo, chiave)
    );
    DROP TABLE operazione_aperta;`,
+  // Migrazione 7 (W-CHT-003): foto e file dei messaggi e degli annunci, col contenuto, dentro il DB cifrato. Quelli in uscita restano
+  // finché la loro registrazione è sul telefono; quelli ricevuti si cancellano uscendo, come le altre copie.
+  `CREATE TABLE file_in_uscita (
+     tenant_id TEXT NOT NULL,
+     account_id TEXT NOT NULL,
+     id TEXT NOT NULL,
+     nome TEXT NOT NULL,
+     tipo TEXT NOT NULL,
+     byte INTEGER NOT NULL,
+     stato TEXT NOT NULL CHECK (stato IN ('nuovo', 'mandato', 'in_verifica', 'pronto', 'rifiutato')),
+     codice TEXT,
+     dati BLOB NOT NULL,
+     PRIMARY KEY (tenant_id, account_id, id)
+   );
+   CREATE TABLE file_ricevuto (
+     tenant_id TEXT NOT NULL,
+     account_id TEXT NOT NULL,
+     id TEXT NOT NULL,
+     byte INTEGER NOT NULL,
+     arrivato INTEGER NOT NULL,
+     dati BLOB NOT NULL,
+     PRIMARY KEY (tenant_id, account_id, id)
+   );`,
 ];

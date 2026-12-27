@@ -930,6 +930,30 @@ alternative = "React Native senza Expo (più configurazione nativa a mano)"
 approvazione = "W-ARC-004, delega del titolare DEC-20"
 
 [[pacchetto]]
+nome = "expo-file-system"
+versione = "58.0.17"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Scegliere un documento da allegare e aprire un file ricevuto con l'app del telefono (W-CHT-003)"
+alternative = "expo-document-picker e expo-sharing (due librerie al posto di una, già presente dentro expo); react-native-blob-util"
+approvazione = "W-CHT-003, DEC-183, delega del titolare DEC-20"
+
+[[pacchetto]]
+nome = "expo-image-picker"
+versione = "58.0.10"
+ecosistema = "npm"
+repository = "github.com/expo/expo"
+firmata = true
+licenza = "MIT"
+ambito = "runtime"
+funzione = "Scattare o scegliere una foto da allegare, senza permesso sulla raccolta (W-CHT-003)"
+alternative = "expo-camera (schermata della fotocamera da costruire); react-native-image-picker"
+approvazione = "W-CHT-003, DEC-183, delega del titolare DEC-20"
+
+[[pacchetto]]
 nome = "expo-sqlite"
 versione = "58.0.18"
 ecosistema = "npm"

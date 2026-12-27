@@ -12,6 +12,7 @@
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_BACKGROUND_LOCATION"
@@ -22,7 +23,8 @@
     },
     "plugins": [
       ["expo-sqlite", { "useSQLCipher": true }],
-      "expo-secure-store"
+      "expo-secure-store",
+      ["expo-image-picker", { "cameraPermission": "Per allegare una foto a un messaggio per la sede.", "photosPermission": "Per allegare una foto a un messaggio per la sede.", "microphonePermission": false }]
     ]
   }
 }

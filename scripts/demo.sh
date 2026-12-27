@@ -72,6 +72,27 @@ s = sys.stdin.read().strip()
 print(totp.codice(base64.b32decode(s + "=" * (-len(s) % 8)), datetime.now(UTC)))'
 }
 
+# Foto e file dei messaggi (M09): archivio e antivirus, tutto sul computer. Se non partono il resto della demo funziona lo stesso.
+accendi_file() {
+  if dc up -d storage antivirus && dc exec -T api python -c '
+import time
+from hcm_backend.allegati import ArchivioS3
+from hcm_backend.config import Settings
+s = Settings.from_env()
+for i in range(30):
+    try:
+        ArchivioS3(s.s3_url, s.s3_access_key, s.s3_secret_key).assicura_bucket()
+        break
+    except Exception:
+        if i == 29:
+            raise
+        time.sleep(2)' 2>/dev/null; then
+    echo "        L'antivirus è pronto fra un minuto circa: fino ad allora gli allegati restano «in controllo»."
+  else
+    echo "        Attenzione: l'archivio dei file non è partito. Messaggi e annunci funzionano, gli allegati no. Mandami: docker logs hcm-demo-storage-1"
+  fi
+}
+
 avvia() {
   serve_docker
   mkdir -p "$STATO"
@@ -96,6 +117,7 @@ avvia() {
   dc run --rm migrazioni >/dev/null
   echo "3 di 4. Accendo il server e l'hub…"
   dc up -d --wait api
+  accendi_file
   # i lavori in sottofondo: orari ricalcolati, avvisi, mappa dei mezzi (M08)
   if grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE"; then
     dc up -d hub worker worker-urgente programmatore

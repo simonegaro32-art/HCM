@@ -40,6 +40,32 @@ export class Telefono {
   async segnala(payload: Record<string, string>): Promise<void> {
     await this.invia({ type: "incident.reported", target_id: randomUUID(), payload });
   }
+  /** Un messaggio a tutto l'ufficio con un file: prima il file, poi il messaggio, come fa l'app. */
+  async messaggioConFile(testo: string, nome: string, tipo: string, dati: Buffer): Promise<void> {
+    const id = randomUUID();
+    let f = await corpo<{ state: string }>(await this.api.post(`/api/v1/me/files?client_file_id=${id}`, { headers: { ...this.h, "content-type": tipo, "X-HCM-File-Name": encodeURIComponent(nome) }, data: dati, timeout: 60_000 }));
+    // l'antivirus appena acceso ci mette circa un minuto a leggere le sue firme: intanto il file non si può mandare
+    for (let i = 0; f.state === "in_verifica" && i < 60; i++) {
+      await new Promise((fatto) => setTimeout(fatto, 3_000));
+      f = await corpo(await this.api.post(`/api/v1/me/files/${id}/check`, { headers: this.h, timeout: 60_000 }));
+    }
+    expect(f.state).toBe("pronto");
+    const { site } = await corpo<{ site: { site_id: string } }>(await this.api.get("/api/v1/me/conversations", { headers: this.h }));
+    await this.invia({ type: "chat.message_sent", target_id: site.site_id, payload: { kind: "sede", site_id: site.site_id, body: testo, attachments: id } });
+  }
+  /** Il contenuto del file con questo nome, da una delle conversazioni. */
+  async fileRicevuto(nome: string): Promise<Buffer> {
+    const { items } = await corpo<{ items: { id: string }[] }>(await this.api.get("/api/v1/me/conversations", { headers: this.h }));
+    for (const c of items) {
+      const p = await corpo<{ items: { attachments: { id: string; name: string }[] }[] }>(await this.api.get(`/api/v1/me/conversations/${c.id}/messages`, { headers: this.h }));
+      const f = p.items.flatMap((m) => m.attachments).find((x) => x.name === nome);
+      if (f === undefined) continue;
+      const r = await this.api.get(`/api/v1/me/files/${f.id}/content`, { headers: this.h });
+      expect(r.ok()).toBe(true);
+      return r.body();
+    }
+    throw new Error(`${nome} non è arrivato al telefono`);
+  }
   private async invia(comando: Record<string, unknown>): Promise<void> {
     const id = comando["type"] === "incident.reported" ? comando["target_id"] : randomUUID();
     const tutto = { client_event_id: id, schema_version: 1, occurred_at: new Date().toISOString(), ...comando };

@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { EVENTO, ferma, testoRespinta, type VoceAgenda } from "../agenda/agenda-pura";
+import { EVENTO, ferma, type VoceAgenda } from "../agenda/agenda-pura";
 import { ora } from "../agenda/date-pura";
 import { useAdesso } from "../agenda/usoAgenda";
 import { TIPO_CORREZIONE } from "../domicilio/domicilio-pura";
 import { azioneDi, codiceDi, comando, type Istantanea, type Segni } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
 import { descriviSegnalazione, eSegnalazione } from "../segnala/segnala-pura";
-import { TIPO_MESSAGGIO } from "../messaggi/messaggi-pura";
+import { quantiAllegati, spiega } from "../file/file-pura";
+import { fileDi, TIPO_MESSAGGIO } from "../messaggi/messaggi-pura";
 import { bersaglio, type Voce } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
@@ -72,7 +73,8 @@ export function descrivi(s: Istantanea, voce: Voce, fuso: string, conNomi: boole
     const chi = conNomi && id !== null ? s.visite.get(id)?.dati.patient_name : null;
     return `${EVENTO[azione]}${alle}${chi ? `, ${chi}` : ""}`;
   }
-  if (voce.tipo === TIPO_MESSAGGIO) return `Messaggio all'ufficio${alle}${conNomi && c?.payload["body"] ? `: «${c.payload["body"].slice(0, 80)}${c.payload["body"].length > 80 ? "…" : ""}»` : ""}`;
+  const file = fileDi(c?.payload).length;
+  if (voce.tipo === TIPO_MESSAGGIO) return `Messaggio all'ufficio${alle}${conNomi && c?.payload["body"] ? `: «${c.payload["body"].slice(0, 80)}${c.payload["body"].length > 80 ? "…" : ""}»` : ""}${file > 0 ? `, ${quantiAllegati(file)}` : ""}`;
   if (eSegnalazione(voce.tipo)) return descriviSegnalazione(voce.tipo, c?.payload, alle);
   if (voce.tipo === TIPO_CORREZIONE) {
     const chi = conNomi && id !== null ? s.visite.get(id)?.dati.patient_name : null;
@@ -94,7 +96,7 @@ export function Respinta({ voce, conNomi }: { voce: Voce; conNomi: boolean }) {
     <View style={stili.respinta}>
       <Text style={stili.avviso}>Non accettata: {descrivi(s, voce, lavoro.fuso(), conNomi)}</Text>
       <Text style={stili.testo}>
-        {testoRespinta(codiceDi(voce))} {inSede ? "La sede l'ha ricevuta e la controlla." : "La sede non ce l'ha: se è importante, chiamala."}
+        {spiega(codiceDi(voce))} {inSede ? "La sede l'ha ricevuta e la controlla." : "La sede non ce l'ha: se è importante, chiamala."}
       </Text>
       <Pulsante secondario titolo="Ho capito" onPress={() => void lavoro.hoCapito(voce.id).then(() => setErrore(false), () => setErrore(true))} />
       {errore && (

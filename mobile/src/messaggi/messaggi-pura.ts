@@ -6,6 +6,7 @@
  * registrazione. Il server manda solo la sede in cui si lavora adesso.
  */
 import { giornoLungo, oggiIn, ora } from "../agenda/date-pura";
+import { quantiAllegati, validaAllegati, type Allegato, type FileInUscita } from "../file/file-pura";
 import { chiama, type Fetch } from "../rete-pura";
 
 export const TIPO_MESSAGGIO = "chat.message_sent";
@@ -22,17 +23,19 @@ export interface MessaggioChat {
   client_message_id: string | null;
   /** Com'era alla lettura; assente nelle copie salvate da una versione di prima. */
   urgent?: Urgenza | null;
+  /** Assente nelle copie salvate da una versione di prima. */
+  attachments?: Allegato[];
 }
 export interface Pagina { items: MessaggioChat[]; has_more: boolean }
 export interface Conversazione {
   id: string; kind: "sede" | "individuale"; site_id: string; office_account_id: string | null; office_name: string | null; last_sequence: number; read_sequence: number; unread_count: number;
-  last_message: { author_side: Lato; author_name: string; preview: string; sent_at: string };
+  last_message: { author_side: Lato; author_name: string; preview: string; sent_at: string; attachment_count?: number };
   can_write: boolean;
   /** Tutte quelle aperte e le ultime risolte: cambiano senza un messaggio nuovo. */
   urgent_cases?: (Urgenza & { message_id: string })[];
 }
 export interface Persona { account_id: string; name: string }
-export interface Chat { site: { site_id: string; site_name: string; timezone: string } | null; /** Può scrivere a tutto l'ufficio. */ site_channel: boolean; /** Può segnare un messaggio come urgente. */ can_mark_urgent?: boolean; items: Conversazione[]; people: Persona[]; unread_count: number; as_of: string }
+export interface Chat { site: { site_id: string; site_name: string; timezone: string } | null; /** Può scrivere a tutto l'ufficio. */ site_channel: boolean; /** Può segnare un messaggio come urgente. */ can_mark_urgent?: boolean; /** Può allegare e aprire file. */ can_attach?: boolean; items: Conversazione[]; people: Persona[]; unread_count: number; as_of: string }
 
 /** A chi si scrive: tutto l'ufficio della sede, o una persona sola. */
 export type Destinatario = { tipo: "sede" } | { tipo: "individuale"; id: string; nome: string };
@@ -56,12 +59,12 @@ const conversazione = (x: unknown) =>
   typeof x["can_write"] === "boolean" && urgenze(x["urgent_cases"]) && oggetto(x["last_message"]) && lato(x["last_message"]["author_side"]) && testi(x["last_message"], "author_name", "preview") && istante(x["last_message"]["sent_at"]);
 export function validaChat(d: unknown): Chat | null {
   if (!oggetto(d) || !Array.isArray(d["items"]) || !Array.isArray(d["people"]) || typeof d["site_channel"] !== "boolean" || !numeri(d, "unread_count") || !istante(d["as_of"])) return null;
-  if (d["can_mark_urgent"] !== undefined && typeof d["can_mark_urgent"] !== "boolean") return null;
+  if (["can_mark_urgent", "can_attach"].some((k) => d[k] !== undefined && typeof d[k] !== "boolean")) return null;
   if (d["site"] !== null && !(oggetto(d["site"]) && testi(d["site"], "site_id", "site_name", "timezone"))) return null;
   return d["items"].every(conversazione) && d["people"].every((p) => oggetto(p) && testi(p, "account_id", "name")) ? (d as unknown as Chat) : null;
 }
 const messaggio = (x: unknown) =>
-  oggetto(x) && testi(x, "id", "author_name", "body") && numeri(x, "sequence") && lato(x["author_side"]) && typeof x["mine"] === "boolean" && istante(x["written_at"]) && istante(x["sent_at"]) && testoONulla(x["client_message_id"]) && (x["urgent"] === undefined || x["urgent"] === null || urgenza(x["urgent"]));
+  oggetto(x) && testi(x, "id", "author_name", "body") && numeri(x, "sequence") && lato(x["author_side"]) && typeof x["mine"] === "boolean" && istante(x["written_at"]) && istante(x["sent_at"]) && testoONulla(x["client_message_id"]) && (x["urgent"] === undefined || x["urgent"] === null || urgenza(x["urgent"])) && validaAllegati(x["attachments"]);
 export function validaPagina(d: unknown): Pagina | null {
   return oggetto(d) && Array.isArray(d["items"]) && typeof d["has_more"] === "boolean" && d["items"].every(messaggio) ? (d as unknown as Pagina) : null;
 }
@@ -115,15 +118,20 @@ export function testoPulito(t: string): string | null {
   const x = t.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "").trim();
   return x === "" ? null : x.slice(0, TESTO_MASSIMO);
 }
-export const contenutoMessaggio = (d: Destinatario, sede: string, testo: string, urgente = false): { target_id: string; payload: Record<string, string> } => ({
-  target_id: d.tipo === "sede" ? sede : d.id, payload: { kind: d.tipo, site_id: sede, body: testo, ...(urgente && d.tipo === "sede" ? { urgent: "true" } : {}) }, // solo a tutto l'ufficio: chiunque deve poterla prendere
+export const contenutoMessaggio = (d: Destinatario, sede: string, testo: string, urgente = false, file: readonly string[] = []): { target_id: string; payload: Record<string, string> } => ({
+  target_id: d.tipo === "sede" ? sede : d.id, payload: { kind: d.tipo, site_id: sede, body: testo, ...(urgente && d.tipo === "sede" ? { urgent: "true" } : {}), ...(file.length > 0 ? { attachments: file.join() } : {}) }, // urgente solo a tutto l'ufficio: chiunque deve poterla prendere
 });
+
+/** Gli id dei file di un messaggio che è ancora una registrazione. */
+export const fileDi = (payload: Readonly<Record<string, string>> | undefined): string[] => payload?.["attachments"]?.split(",") ?? [];
 
 // --- Ciò che si vede ---------------------------------------------------------------------------------------------------
 
 /** `sede`: la sede l'ha preso. `attesa`: è ancora sul telefono. `respinto`: non è partito e non partirà. */
 export type StatoRiga = "sede" | "attesa" | "respinto";
-export interface Riga { chiave: string; mio: boolean; autore: string; testo: string; quando: string; scritto: string; stato: StatoRiga; codice?: string | undefined; /** `nota`: la sede non ha ancora detto a che punto è. */ urgente?: Urgenza | "nota" }
+export interface Riga { chiave: string; mio: boolean; autore: string; testo: string; quando: string; scritto: string; stato: StatoRiga; codice?: string | undefined; file: FileDiRiga[]; /** `nota`: la sede non ha ancora detto a che punto è. */ urgente?: Urgenza | "nota" }
+/** `sede`: si apre dalla sede. `telefono`: è un file scelto qui, che la sede non ha ancora dato indietro. */
+export type FileDiRiga = { da: "sede"; f: Allegato } | { da: "telefono"; f: FileInUscita };
 export interface Locale { id: string; target_id: string; occurred_at: string; payload: Readonly<Record<string, string>>; stato: StatoRiga; codice?: string | undefined }
 
 const conUrgenza = (u: Urgenza | "nota" | null) => (u === null ? {} : { urgente: u });
@@ -137,12 +145,12 @@ function urgenzaDi(m: MessaggioChat, c: Conversazione | undefined): Urgenza | nu
 
 /** Ciò che la sede conosce, nel suo ordine, poi i propri messaggi che quella lettura non comprende ancora. Uno non accettato sta
  * dove è stato scritto: in fondo sembrerebbe sempre l'ultimo. */
-export function righe(d: Destinatario, sede: string, p: Pagina | undefined, locali: readonly Locale[], c?: Conversazione): Riga[] {
+export function righe(d: Destinatario, sede: string, p: Pagina | undefined, locali: readonly Locale[], c?: Conversazione, file: ReadonlyMap<string, FileInUscita> = new Map()): Riga[] {
   const noti = new Set(p?.items.map((m) => m.client_message_id));
   const miei = locali.filter((l) => l.payload["kind"] === d.tipo && l.payload["site_id"] === sede && (d.tipo === "sede" || l.target_id === d.id) && !noti.has(l.id));
   const tutte = [
-    ...(p?.items ?? []).map((m): Riga => ({ chiave: m.id, mio: m.mine, autore: m.mine ? "Tu" : m.author_name, testo: m.body, quando: m.sent_at, scritto: m.written_at, stato: "sede", ...conUrgenza(urgenzaDi(m, c)) })),
-    ...miei.map((l): Riga => ({ chiave: l.id, mio: true, autore: "Tu", testo: l.payload["body"] ?? "", quando: l.occurred_at, scritto: l.occurred_at, stato: l.stato, codice: l.codice, ...conUrgenza(l.payload["urgent"] === "true" ? "nota" : null) })),
+    ...(p?.items ?? []).map((m): Riga => ({ chiave: m.id, mio: m.mine, autore: m.mine ? "Tu" : m.author_name, testo: m.body, quando: m.sent_at, scritto: m.written_at, stato: "sede", file: (m.attachments ?? []).map((f) => ({ da: "sede", f })), ...conUrgenza(urgenzaDi(m, c)) })),
+    ...miei.map((l): Riga => ({ chiave: l.id, mio: true, autore: "Tu", testo: l.payload["body"] ?? "", quando: l.occurred_at, scritto: l.occurred_at, stato: l.stato, codice: l.codice, file: fileDi(l.payload).flatMap((id) => (file.has(id) ? [{ da: "telefono" as const, f: file.get(id)! }] : [])), ...conUrgenza(l.payload["urgent"] === "true" ? "nota" : null) })),
   ];
   const viste = tutte.filter((r) => r.stato !== "respinto");
   for (const r of tutte.filter((x) => x.stato === "respinto")) {
@@ -151,6 +159,9 @@ export function righe(d: Destinatario, sede: string, p: Pagina | undefined, loca
   }
   return viste;
 }
+
+/** Nell'elenco delle conversazioni: il testo, o quanti file se non c'è altro. */
+export const inBreve = (testo: string, allegati: number): string => [testo, allegati > 0 ? quantiAllegati(allegati) : ""].filter((x) => x !== "").join(" · ");
 
 export const titoloDi = (d: Destinatario) => (d.tipo === "sede" ? "Ufficio della sede" : d.nome);
 export const chiLegge = (d: Destinatario, sede: string) =>
@@ -162,7 +173,7 @@ export function quandoRiga(iso: string, fuso: string, adesso: number): string {
 }
 /** Sotto a un messaggio: dove si trova, sempre a parole. Niente «letto»: la sede non dice chi l'ha aperto. */
 export function testoStato(r: Riga, fuso: string): string | null {
-  if (r.stato === "attesa") return "In attesa: parte da solo appena c'è rete.";
+  if (r.stato === "attesa") return r.file.some((x) => x.da === "telefono" && x.f.stato !== "pronto") ? "In attesa: parte da solo, dopo i suoi file, appena c'è rete." : "In attesa: parte da solo appena c'è rete.";
   if (r.stato === "respinto") return "Non inviato: la sede non ce l'ha.";
   if (Date.parse(r.quando) - Date.parse(r.scritto) > 120_000) return `Scritto ${oggiIn(fuso, Date.parse(r.scritto)) === oggiIn(fuso, Date.parse(r.quando)) ? "alle " : ""}${quandoRiga(r.scritto, fuso, Date.parse(r.quando))}, inviato quando è tornata la rete.`;
   return r.mio ? "Inviato" : null;
