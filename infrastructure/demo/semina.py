@@ -263,8 +263,8 @@ def main() -> None:
         # solo per le visite di prova dell'app: vicini fra loro (giro unico) e a distanze diverse dalla sede, cosi a
         # ogni ora uno dei tre fa partire dopo pochi minuti
         ("Ferri", "Olga", "Via del Mughetto", "2", 12.4600, 41.8800),
-        ("Longo", "Dino", "Via dell'Erica", "11", 12.4500, 41.8730),
-        ("Galli", "Rosa", "Via della Salvia", "7", 12.4390, 41.8650),
+        ("Longo", "Dino", "Via dell'Erica", "11", 12.4382, 41.8663),
+        ("Galli", "Rosa", "Via della Salvia", "7", 12.4163, 41.8526),
     ):
         domicilio = {
             "street": via_, "civic": civico, "city": "Roma", "coordinates": {"east": x, "north": y},

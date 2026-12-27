@@ -428,7 +428,7 @@ jobs:
   hub_reale:
     name: hub-reale
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25   # la prova dell'operatore aspetta la partenza vera del giro, fino a 12 minuti (DEC-170)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
