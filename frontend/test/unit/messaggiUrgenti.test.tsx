@@ -285,7 +285,7 @@ test("nella conversazione aperta lo stato segue l'urgenza, anche risolta da un c
 test("il riepilogo dice che cosa aspetta e porta alla conversazione; non misura le persone", async () => {
   const c = conversazione(1, [messaggio(1, "Il citofono non va")]);
   const { messaggi: _m, letti: _l, ...riga } = c;
-  avvia({ chat: [c], urgenze: [urgenza(1), urgenza(2, MIA)], riepilogo: { unread_count: 1, unread_conversations: 1, conversations: [{ ...riga, last_sequence: 1, unread_count: 1, last_message: { author_side: "operatore", author_name: "Anna Neri", preview: "Il citofono non va", sent_at: "2026-12-14T08:00:02Z" } }] } });
+  avvia({ chat: [c], urgenze: [urgenza(1), urgenza(2, MIA)], riepilogo: { unread_count: 1, unread_conversations: 1, conversations: [{ ...riga, last_sequence: 1, unread_count: 1, last_message: { author_side: "operatore", author_name: "Anna Neri", preview: "Il citofono non va", sent_at: "2026-12-14T08:00:02Z", attachment_count: 0 } }] } });
   await apri(/^Messaggi/);
   const r = within(await screen.findByRole("region", { name: "Riepilogo" }));
   const voci = async () => (await r.findAllByRole("definition")).map((x) => x.textContent);

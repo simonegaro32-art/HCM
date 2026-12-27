@@ -50,14 +50,16 @@ export const proposta = (over: Partial<S["CorProposta"]> = {}): S["CorProposta"]
 
 export type Chat = Pick<S["MesConversazione"], "id" | "kind" | "operator_id" | "operator_name" | "can_write" | "operator_here"> & { messaggi: S["MesMessaggio"][]; letti: number };
 export const messaggio = (n: number, body: string, over: Partial<S["MesMessaggio"]> = {}): S["MesMessaggio"] => ({
-  id: `ca000000-0000-4000-8000-${String(n).padStart(12, "0")}`, sequence: n, author_side: "operatore", author_name: "Anna Neri", mine: false, body, written_at: "2026-12-14T08:00:00Z", sent_at: "2026-12-14T08:00:02Z", client_message_id: null, urgent: null, ...over,
+  id: `ca000000-0000-4000-8000-${String(n).padStart(12, "0")}`, sequence: n, author_side: "operatore", author_name: "Anna Neri", mine: false, body, written_at: "2026-12-14T08:00:00Z", sent_at: "2026-12-14T08:00:02Z", client_message_id: null, urgent: null, attachments: [], ...over,
 });
 export const COLLEGA = { account_id: "cd000000-0000-4000-8000-000000000002", name: "Collega Prova", me: false };
 /** Annuncio `n` della sede; `aperture` sta in `OpzioniHub.apertureDi`. */
 export const annuncio = (n: number, over: Partial<S["AnnVoce"]> = {}): S["AnnVoce"] => ({
   id: `cd000000-0000-4000-8000-${String(n).padStart(12, "0")}`, version: 1, title: `Annuncio ${n}`, body: `Testo ${n}`, author_name: "Collega Prova", published_at: "2026-12-14T08:00:00Z", expires_at: null, archived_at: null, expired: false,
-  opened_count: 0, not_opened_count: 2, ...over,
+  opened_count: 0, not_opened_count: 2, attachments: [], ...over,
 });
+/** Un file ricevuto. */
+export const allegato = (n: number, name = "turni.pdf", media_type = "application/pdf"): S["FilAllegato"] => ({ id: `f1000000-0000-4000-8000-${String(n).padStart(12, "0")}`, name, media_type, size_bytes: 2048, client_file_id: null });
 /** Il messaggio urgente `n` di Neri Anna, che nessuno ha ancora preso. */
 export const urgenza = (n: number, over: Partial<S["UrgVoce"]> = {}): S["UrgVoce"] => ({
   id: `cc000000-0000-4000-8000-${String(n).padStart(12, "0")}`, state: "in_attesa", version: 1, opened_at: "2026-12-14T08:00:02Z", assigned_name: null, assigned_to_me: false, claimed_at: null, resolved_at: null, outcome: null,
@@ -95,10 +97,12 @@ export interface OpzioniHub {
   urgenze?: S["UrgVoce"][];
   urgenzeA?: Partial<Pick<S["UrgElenco"], "people" | "can_manage">>;
   riepilogo?: Partial<S["UrgQuadro"]>;
-  chatA?: Partial<Pick<S["MesElenco"], "operators" | "can_write_site" | "can_write_direct">>;
+  chatA?: Partial<Pick<S["MesElenco"], "operators" | "can_write_site" | "can_write_direct" | "can_attach">>;
   /** Annunci della sede: l'array cambia come farebbe il server. */
   annunci?: S["AnnVoce"][];
-  annunciA?: Partial<Pick<S["AnnElenco"], "can_publish" | "can_see_views">>;
+  /** Il contenuto di ogni file aperto. */
+  contenuto?: BodyInit;
+  annunciA?: Partial<Pick<S["AnnElenco"], "can_publish" | "can_see_views" | "can_attach">>;
   apertureDi?: Record<string, S["AnnApertura"][]>;
   /** Mezzi fuori adesso; senza, nessuno. */
   mappa?: S["MapMappa"];
@@ -121,12 +125,27 @@ export function creaHub(opz: OpzioniHub = {}) {
   const note: S["NotNote"] = opz.note ?? { internal: vuota(), instructions: vuota() };
   const voce = ({ new_request: _a, visit_change: _b, ...v }: S["BozDettaglio"]) => v;
 
+  const caricati = new Map<string, S["FilCaricato"]>();
+  const messi = (ids: string[] = []): S["FilAllegato"][] => ids.map((x) => { const f = caricati.get(x)!; return { id: x, name: f.name, media_type: f.media_type, size_bytes: f.size_bytes, client_file_id: x }; });
+
   /** undefined: la rotta non e dell'hub. */
   async function risposta(r: Request): Promise<Response | undefined> {
     const u = new URL(r.url);
-    const m = /\/(?:sites\/[^/]+\/)?(announcements|chat|admin-presence|fleet-map|addresses|address-proposals|notifications|conversations|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
+    const m = /\/(?:sites\/[^/]+\/)?(files|announcements|chat|admin-presence|fleet-map|addresses|address-proposals|notifications|conversations|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
     if (!m) return undefined;
     const coda = `/${m[1]}${m[2] ?? ""}`;
+    if (m[1] === "files") {
+      const [quale, azione] = (m[2]?.slice(1) ?? "").split("/");
+      const cid = quale || u.searchParams.get("client_file_id")!;
+      const byte = r.method === "POST" && !quale ? (await r.clone().arrayBuffer()).byteLength : 0;
+      chiamate.push({ metodo: r.method, coda, query: u.searchParams, ifMatch: null, ...(byte ? { corpo: { byte, tipo: r.headers.get("content-type"), nome: decodeURIComponent(r.headers.get("x-hcm-file-name")!) } } : {}) });
+      const voluta = opz.forza?.[azione === "check" ? "POST /files/check" : `${r.method} ${coda}`]?.shift();
+      if (voluta) return voluta();
+      if (azione === "content") return new Response(opz.contenuto ?? "%PDF-1.7", { status: 200, headers: { "Content-Type": "application/pdf" } });
+      if (!quale) caricati.set(cid, { client_file_id: cid, state: "pronto", name: decodeURIComponent(r.headers.get("x-hcm-file-name")!), media_type: r.headers.get("content-type")!, size_bytes: byte });
+      const f = caricati.get(cid);
+      return f ? json(200, f) : problema(404, "risorsa_non_disponibile");
+    }
     const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? (JSON.parse((await r.clone().text()) || "{}") as Record<string, unknown>) : undefined;
     const ifMatch = r.headers.get("if-match");
     chiamate.push({ metodo: r.method, coda, query: u.searchParams, ifMatch, ...(corpo ? { corpo } : {}) });
@@ -145,13 +164,13 @@ export function creaHub(opz: OpzioniHub = {}) {
         const chiusi = u.searchParams.get("state") === "archiviati";
         const visti = tutti.filter((x) => (x.archived_at !== null) === chiusi).sort((a, b) => (b.archived_at ?? b.published_at).localeCompare(a.archived_at ?? a.published_at));
         const da = visti.findIndex((x) => x.id === u.searchParams.get("before")) + 1;
-        return json(200, { items: chiusi ? visti.slice(da, da + PAGINA) : visti, has_more: chiusi && visti.length > da + PAGINA, can_publish: true, can_see_views: true, as_of: TS, ...opz.annunciA } satisfies S["AnnElenco"]);
+        return json(200, { items: chiusi ? visti.slice(da, da + PAGINA) : visti, has_more: chiusi && visti.length > da + PAGINA, can_publish: true, can_see_views: true, can_attach: true, as_of: TS, ...opz.annunciA } satisfies S["AnnElenco"]);
       }
       if (!figlio) {
         const x = corpo as unknown as S["AnnPubblica"];
         if ((x.last_day as unknown) === "") return problema(422, "dato_non_valido"); // come il server vero
         let a = tutti.find((y) => y.id === x.client_announcement_id);
-        if (!a) tutti.push((a = annuncio(0, { id: x.client_announcement_id, title: x.title, body: x.body, author_name: "Utente Prova", published_at: TS, expires_at: x.last_day ? new Date(Date.parse(`${x.last_day}T23:00:00Z`)).toISOString() : null })));
+        if (!a) tutti.push((a = annuncio(0, { id: x.client_announcement_id, title: x.title, body: x.body, author_name: "Utente Prova", published_at: TS, attachments: messi(x.attachments), expires_at: x.last_day ? new Date(Date.parse(`${x.last_day}T23:00:00Z`)).toISOString() : null })));
         return json(200, a);
       }
       const [quale, azione] = figlio.split("/");
@@ -228,12 +247,12 @@ export function creaHub(opz: OpzioniHub = {}) {
       if (!figlio) {
         const items = tutte.filter((c) => c.messaggi.length).map(({ messaggi, letti, ...c }) => {
           const x = messaggi.at(-1)!;
-          return { ...c, last_sequence: x.sequence, unread_count: messaggi.filter((y) => y.sequence > letti && y.author_side === "operatore").length, last_message: { author_side: x.author_side, author_name: x.author_name, preview: x.body.slice(0, 120), sent_at: x.sent_at } };
+          return { ...c, last_sequence: x.sequence, unread_count: messaggi.filter((y) => y.sequence > letti && y.author_side === "operatore").length, last_message: { author_side: x.author_side, author_name: x.author_name, preview: x.body.slice(0, 120), sent_at: x.sent_at, attachment_count: x.attachments.length } };
         }).sort((a, b) => b.last_message.sent_at.localeCompare(a.last_message.sent_at));
         const solo = u.searchParams.get("operator");
         const visti = items.filter((c) => !solo || c.operator_id === solo);
         const limite = opz.chatLimite ?? 200;
-        return json(200, { items: visti.slice(0, limite), truncated: visti.length > limite, unread_count: items.reduce((t, c) => t + c.unread_count, 0), operators: [{ operator_id: OPA, operator_name: "Neri Anna", reads_site: true, reads_direct: true, operator_here: true }], can_write_site: true, can_write_direct: true, as_of: TS, ...opz.chatA } satisfies S["MesElenco"]);
+        return json(200, { items: visti.slice(0, limite), truncated: visti.length > limite, unread_count: items.reduce((t, c) => t + c.unread_count, 0), operators: [{ operator_id: OPA, operator_name: "Neri Anna", reads_site: true, reads_direct: true, operator_here: true }], can_write_site: true, can_write_direct: true, can_attach: true, as_of: TS, ...opz.chatA } satisfies S["MesElenco"]);
       }
       if (figlio === "messages") {
         const x = corpo as unknown as S["MesInvia"];
@@ -242,7 +261,7 @@ export function creaHub(opz: OpzioniHub = {}) {
         if (!c) tutte.push((c = conversazione(90 + tutte.length, [], { kind: x.kind, operator_id: x.operator_id, operator_name: opz.chatA?.operators?.find((o) => o.operator_id === x.operator_id)?.operator_name ?? "Neri Anna" })));
         let nuovo = c.messaggi.find((y) => y.client_message_id === x.client_message_id);
         if (nuovo && nuovo.body !== x.body) return problema(409, "evento_duplicato");
-        if (!nuovo) c.messaggi.push((nuovo = messaggio((c.messaggi.at(-1)?.sequence ?? 0) + 1, x.body, { id: id(), author_side: "ufficio", author_name: "Utente Prova", mine: true, written_at: TS, sent_at: TS, client_message_id: x.client_message_id })));
+        if (!nuovo) c.messaggi.push((nuovo = messaggio((c.messaggi.at(-1)?.sequence ?? 0) + 1, x.body, { id: id(), author_side: "ufficio", author_name: "Utente Prova", mine: true, written_at: TS, sent_at: TS, client_message_id: x.client_message_id, attachments: messi(x.attachments) })));
         return json(200, { conversation_id: c.id, message: nuovo } satisfies S["MesInviato"]);
       }
       const [quale, azione] = figlio.split("/");

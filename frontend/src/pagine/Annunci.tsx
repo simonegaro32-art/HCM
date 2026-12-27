@@ -8,6 +8,8 @@ import {
 import type { Client } from "../api/client";
 import { Messaggio } from "../componenti/moduli";
 import { useSede } from "../contesto/sede";
+import { ElencoFile, ScegliFile, useAllegati } from "../messaggi/Allegati";
+import { testoAllegatiRespinti } from "../messaggi/file";
 import { useHub, type ContestoHub } from "../hub/contesto";
 import { quandoSede } from "../trasferimenti/ora";
 
@@ -15,6 +17,7 @@ import { quandoSede } from "../trasferimenti/ora";
 interface Bozza { titolo: string; testo: string; giorno: string; id?: string; inviato?: string; errore?: string }
 const VUOTA: Bozza = { titolo: "", testo: "", giorno: "" };
 const BOZZA = "annuncio";
+const BOZZA_FILE = "annuncio:file";
 const ATTESE = 3;
 
 interface Vista { dati: ElencoAnnunci; voci: Annuncio[]; /** Nell'archivio ce ne sono di più vecchi. */ altri: boolean }
@@ -33,11 +36,12 @@ export default function Annunci({ client }: { client: Client }) {
   const [vista, setVista] = useState<Vista | null>(null);
   const [cerca, setCerca] = useState(false); // si sta caricando una pagina dell'archivio
   const [puoPubblicare, setPuoPubblicare] = useState(false); // resta cambiando elenco: il modulo non sparisce mentre pubblica
+  const [puoAllegare, setPuoAllegare] = useState(false);
   const [errore, setErrore] = useState<string | undefined>();
   const [fatto, setFatto] = useState<{ testo: string; tipo: "ok" | "attenzione" } | undefined>();
   const [negato, setNegato] = useState(false);
   const [giro, setGiro] = useState(0);
-  const [scrive, setScrive] = useState(() => leggiBozza(BOZZA) !== "");
+  const [scrive, setScrive] = useState(() => leggiBozza(BOZZA) !== "" || leggiBozza(BOZZA_FILE) !== "");
   const titolo = useRef<HTMLHeadingElement>(null);
   const viva = useRef(true);
   const quale = useRef(stato);
@@ -61,7 +65,7 @@ export default function Annunci({ client }: { client: Client }) {
       leggiAnnunci(ctx, stato, undefined, signal).then((e) => {
         if (signal.aborted) return;
         inCorso = false;
-        if (e.tipo === "ok") { setVista((v) => conPrimaPagina(v, e.dati)); setPuoPubblicare(e.dati.can_publish); setErrore(undefined); return; }
+        if (e.tipo === "ok") { setVista((v) => conPrimaPagina(v, e.dati)); setPuoPubblicare(e.dati.can_publish); setPuoAllegare(e.dati.can_attach); setErrore(undefined); return; }
         if (e.tipo === "problema" && e.problema.stato === 403) { clearInterval(t); setVista(null); setNegato(true); return; }
         setErrore(ctx.fallimento(e, "La lettura degli annunci", testoErroreAnnunci));
       }, () => undefined);
@@ -113,7 +117,7 @@ export default function Annunci({ client }: { client: Client }) {
       <Messaggio testo={errore && vista ? `${errore} Qui sotto vedi gli annunci di prima.` : errore} />
       {puoPubblicare && !scrive && <div className="azioni"><button type="button" className="primaria" onClick={() => { setFatto(undefined); setScrive(true); }}>Scrivi un annuncio</button></div>}
       {puoPubblicare && scrive && (
-        <Nuovo ctx={ctx} sede={sede.name} suChiudi={() => { scriviBozza(BOZZA, ""); setScrive(false); titolo.current?.focus(); }} suForse={rileggi}
+        <Nuovo ctx={ctx} sede={sede.name} puoAllegare={puoAllegare} suChiudi={() => { scriviBozza(BOZZA, ""); scriviBozza(BOZZA_FILE, ""); setScrive(false); titolo.current?.focus(); }} suForse={rileggi}
           suPubblicato={(a) => {
             setScrive(false);
             mostra(a.archived_at ? "archiviati" : "attivi");
@@ -129,7 +133,7 @@ export default function Annunci({ client }: { client: Client }) {
       {vista && visti.length === 0 && <p role="status">{stato === "attivi" ? "Nessun annuncio attivo in questa sede." : "Nessun annuncio in archivio."}</p>}
       <ul className="annunci">
         {visti.map((a) => (
-          <Voce key={a.id} ctx={ctx} a={a} puoArchiviare={puoPubblicare} puoVedere={vista?.dati.can_see_views === true} rileggi={rileggi} suIncerto={(testo) => esito(testo, "attenzione")} suArchiviato={() => esito(`Fatto: annuncio «${a.title}» archiviato. Lo trovi in Archivio.`)} />
+          <Voce key={a.id} ctx={ctx} a={a} puoAllegare={puoAllegare} puoArchiviare={puoPubblicare} puoVedere={vista?.dati.can_see_views === true} rileggi={rileggi} suIncerto={(testo) => esito(testo, "attenzione")} suArchiviato={() => esito(`Fatto: annuncio «${a.title}» archiviato. Lo trovi in Archivio.`)} />
         ))}
       </ul>
       {stato === "archiviati" && vista?.altri && <button type="button" disabled={cerca} onClick={() => void piuVecchi()}>{cerca ? "Caricamento…" : "Mostra gli annunci precedenti"}</button>}
@@ -137,22 +141,23 @@ export default function Annunci({ client }: { client: Client }) {
   );
 }
 
-function Nuovo({ ctx, sede, suPubblicato, suChiudi, suForse }: { ctx: ContestoHub; sede: string; suPubblicato(a: Annuncio): void; suChiudi(): void; /** L'esito non si sa: conviene rileggere. */ suForse(): void }) {
+function Nuovo({ ctx, sede, puoAllegare, suPubblicato, suChiudi, suForse }: { ctx: ContestoHub; sede: string; puoAllegare: boolean; suPubblicato(a: Annuncio): void; suChiudi(): void; /** L'esito non si sa: conviene rileggere. */ suForse(): void }) {
   const { leggiBozza, scriviBozza } = useSede();
   const uid = useId();
   const [b, setB] = useState<Bozza>(() => { const x = leggiBozza(BOZZA); return x ? (JSON.parse(x) as Bozza) : VUOTA; });
   const [invio, setInvio] = useState(false);
+  const allegati = useAllegati(ctx, BOZZA_FILE);
   const viva = useRef(true);
   const primo = useRef<HTMLInputElement>(null);
   useEffect(() => { viva.current = true; primo.current?.focus(); return () => { viva.current = false; }; }, []);
   // la bozza resta anche cambiando pagina, con l'esito di un invio che non si è visto finire
   const salva = (x: Bozza) => { scriviBozza(BOZZA, JSON.stringify(x)); if (viva.current) setB(x); };
   const cambia = (x: Partial<Bozza>) => { const { errore: _via, ...resto } = b; salva({ ...resto, ...x }); };
-  const pronto = b.titolo.trim() !== "" && b.testo.trim() !== "";
+  const pronto = b.titolo.trim() !== "" && b.testo.trim() !== "" && allegati.pronti;
 
   async function pubblica() {
     if (!pronto || invio) return;
-    const corpo = { title: b.titolo.trim(), body: b.testo.trim(), last_day: b.giorno || null };
+    const corpo = { title: b.titolo.trim(), body: b.testo.trim(), last_day: b.giorno || null, attachments: allegati.ids };
     const inviato = JSON.stringify(corpo);
     const { errore: _via, ...pulita } = b;
     const tentata = { ...pulita, inviato, id: b.id && b.inviato === inviato ? b.id : crypto.randomUUID() };
@@ -161,10 +166,12 @@ function Nuovo({ ctx, sede, suPubblicato, suChiudi, suForse }: { ctx: ContestoHu
     const e = await pubblicaAnnuncio(ctx, { ...corpo, client_announcement_id: tentata.id });
     if (e.tipo === "ok") {
       scriviBozza(BOZZA, "");
+      allegati.svuota(corpo.attachments);
       if (viva.current) suPubblicato(e.dati);
       return;
     }
-    const perche = esitoIncerto(e) ? PUBBLICA_INCERTO : ctx.fallimento(e, "La pubblicazione", testoErroreAnnunci);
+    const perche = esitoIncerto(e) ? PUBBLICA_INCERTO : ctx.fallimento(e, "La pubblicazione", (p, azione) => testoAllegatiRespinti(p) ?? testoErroreAnnunci(p, azione));
+    if (e.tipo === "problema" && e.problema.code === "allegato_non_pronto") allegati.ricontrolla();
     if (e.tipo === "scaduta") return; // uscito: niente resta in memoria
     salva({ ...tentata, errore: perche });
     if (!viva.current) return;
@@ -190,6 +197,7 @@ function Nuovo({ ctx, sede, suPubblicato, suChiudi, suForse }: { ctx: ContestoHu
         <input id={`${uid}-g`} type="date" value={b.giorno} readOnly={invio} aria-describedby={`${uid}-ga`} onChange={(e) => cambia({ giorno: e.target.value })} />
         <p id={`${uid}-ga`} className="aiuto">A fine giornata passa da solo in archivio. Senza una data resta attivo finché non lo archivi.</p>
       </div>
+      {puoAllegare && <ScegliFile a={allegati} fermo={invio} />}
       <p>Lo leggeranno tutti gli operatori che lavorano nella sede {sede}. Dopo la pubblicazione non si modifica.</p>
       <Messaggio testo={b.errore} />
       <div className="azioni">
@@ -200,7 +208,7 @@ function Nuovo({ ctx, sede, suPubblicato, suChiudi, suForse }: { ctx: ContestoHu
   );
 }
 
-function Voce({ ctx, a, puoArchiviare, puoVedere, suArchiviato, suIncerto, rileggi }: { ctx: ContestoHub; a: Annuncio; puoArchiviare: boolean; puoVedere: boolean; suArchiviato(): void; /** Forse è già in archivio: la voce può sparire, quindi lo dice la pagina. */ suIncerto(perche: string): void; rileggi(): void }) {
+function Voce({ ctx, a, puoAllegare, puoArchiviare, puoVedere, suArchiviato, suIncerto, rileggi }: { ctx: ContestoHub; a: Annuncio; puoAllegare: boolean; puoArchiviare: boolean; puoVedere: boolean; suArchiviato(): void; /** Forse è già in archivio: la voce può sparire, quindi lo dice la pagina. */ suIncerto(perche: string): void; rileggi(): void }) {
   const uid = useId();
   const [chiede, setChiede] = useState(false);
   const [invio, setInvio] = useState(false);
@@ -233,6 +241,7 @@ function Voce({ ctx, a, puoArchiviare, puoVedere, suArchiviato, suIncerto, rileg
         <h3 id={`${uid}-t`}>{a.title}</h3>
         <p className="aiuto">{a.author_name}, {quandoSede(a.published_at, ctx.fuso)} · {testoStato(a, ctx.fuso)}</p>
         <p className="testo-libero">{a.body}</p>
+        <ElencoFile ctx={ctx} file={a.attachments} puo={puoAllegare} />
         {aperture && <p>{aperture}</p>}
         <Messaggio testo={errore} />
         <div className="azioni">

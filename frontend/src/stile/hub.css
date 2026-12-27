@@ -162,6 +162,11 @@ summary { cursor: pointer; min-height: 2.5rem; padding: var(--spazio-2) 0; font-
 .urgenze > ul > li { background: var(--colore-superficie); border: var(--bordo); border-radius: var(--raggio); padding: var(--spazio-3) var(--spazio-4); min-width: 0; overflow-wrap: anywhere; }
 .urgenze > ul > li.urgenza-attesa { border-color: var(--colore-attenzione); outline: 1px solid var(--colore-attenzione); }
 .urgenze > ul > li > p { margin: 0 0 var(--spazio-2); }
+/* File da mandare e ricevuti: una riga per file, con lo stato a parole. Vale anche dentro una bolla della conversazione. */
+.allegati, .chat-foglio .allegati { list-style: none; margin: var(--spazio-2) 0 0; padding: 0; display: grid; gap: var(--spazio-2); }
+.allegati li, .chat-foglio .allegati li { max-width: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--spazio-1) var(--spazio-3); padding: var(--spazio-2) 0 0; border: 0; border-top: var(--bordo); border-radius: 0; background: none; overflow-wrap: anywhere; }
+.allegati .azioni { margin: 0; }
+.allegati img { max-width: 100%; max-height: 24rem; border: var(--bordo); }
 .striscia-urgenze { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spazio-3); }
 @media (max-width: 60rem) { .chat { grid-template-columns: minmax(0, 1fr); } }
 .riquadro-chat > h3 { margin-top: 0; }

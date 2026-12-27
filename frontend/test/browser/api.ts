@@ -135,7 +135,7 @@ export function simulaApi(page: Page, opz: Opzioni) {
     const r = route.request();
     const percorso = new URL(r.url()).pathname;
     const metodo = r.method();
-    const corpo = metodo === "GET" || metodo === "DELETE" || percorso.endsWith("/branding/logo") ? undefined : (r.postDataJSON() as Record<string, unknown> | null) ?? undefined;
+    const corpo = metodo === "GET" || metodo === "DELETE" || percorso.endsWith("/branding/logo") || percorso.endsWith("/files") ? undefined : (r.postDataJSON() as Record<string, unknown> | null) ?? undefined;
     chiamate.push({ metodo, percorso, ...(corpo ? { corpo } : {}), ifMatch: r.headers()["if-match"] ?? null, chiave: r.headers()["idempotency-key"] ?? null });
     const chiave = `${metodo} ${percorso}`;
     const radice = `/api/v1/tenants/${TENANT}`;
@@ -159,7 +159,8 @@ export function simulaApi(page: Page, opz: Opzioni) {
     }
     if (!stato.autenticato) return problema(route, 401, "non_autenticato");
     const corpoHub = r.postData();
-    const dellHub = await hub.risposta(new Request(r.url(), { method: r.method(), headers: { "if-match": r.headers()["if-match"] ?? "" }, ...(corpoHub ? { body: corpoHub } : {}) }));
+    const dellHub = await hub.risposta(new Request(r.url(), { method: r.method(), headers: { "if-match": r.headers()["if-match"] ?? "", "content-type": r.headers()["content-type"] ?? "", "x-hcm-file-name": r.headers()["x-hcm-file-name"] ?? "" }, ...(corpoHub ? { body: corpoHub } : {}) }));
+    if (dellHub && percorso.endsWith("/content") && dellHub.ok) return route.fulfill({ status: 200, contentType: "application/octet-stream", body: Buffer.from(await dellHub.arrayBuffer()) });
     if (dellHub) return dellHub.status === 204 ? route.fulfill({ status: 204 }) : json(route, dellHub.status, await dellHub.json());
 
     if (chiave === "GET /api/v1/me") return json(route, 200, profilo());
