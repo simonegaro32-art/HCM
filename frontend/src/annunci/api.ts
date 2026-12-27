@@ -44,12 +44,16 @@ export function testoAperture(a: Pick<Annuncio, "opened_count" | "not_opened_cou
   const si = a.opened_count === 0 ? "Nessun operatore l'ha ancora aperto" : a.opened_count === 1 ? "Aperto da 1 operatore" : `Aperto da ${a.opened_count} operatori`;
   const no = a.not_opened_count;
   if (typeof no !== "number" || a.opened_count === 0) return `${si}.`;
-  return no === 0 ? `${si}: tutti quelli che lavorano adesso nella sede.` : `${si}. ${no === 1 ? "Ne manca 1" : `Ne mancano ${no}`} fra chi lavora adesso nella sede.`;
+  return no === 0 ? `${si}: tutti quelli che adesso nella sede possono leggerlo.` : `${si}. ${no === 1 ? "Ne manca 1" : `Ne mancano ${no}`} fra chi adesso nella sede può leggerlo.`;
 }
 
 /** Minuti dopo: il telefono era senza rete e l'ora è la sua. */
 export const apertoSenzaRete = (x: S["AnnApertura"]) => Date.parse(x.received_at) - Date.parse(x.first_opened_at) > 120_000;
 
+/** Senza risposta, o con un errore del server, può essere riuscita lo stesso. */
+export const esitoIncerto = (e: { tipo: string; problema?: { stato: number } }): boolean => e.tipo === "rete" || (e.tipo === "problema" && (e.problema?.stato ?? 0) >= 500);
+export const PUBBLICA_INCERTO = "Attenzione: il server non ha confermato. L'annuncio potrebbe essere già pubblicato. Se il testo è lo stesso premi di nuovo Pubblica, non uscirà due volte; se vuoi cambiarlo, controlla prima l'elenco.";
+export const ARCHIVIA_INCERTO = "Attenzione: il server non ha confermato. L'annuncio potrebbe essere già in archivio: controlla l'elenco.";
 export function testoErroreAnnunci(p: Problema, azione: string): string {
   if (p.stato === 403) return "Errore: il tuo accesso non consente questa operazione.";
   if (p.code === "annuncio_gia_archiviato") return "Attenzione: l'annuncio era già in archivio, forse lo ha archiviato un collega.";

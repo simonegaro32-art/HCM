@@ -52,7 +52,7 @@ export function Chat({ attiva, apri, apriAnnunci }: { attiva: boolean; apri: (co
       }
     >
       {!visibile && <Text style={stili.avviso}>{TITOLO_SCADUTO}</Text>}
-      {visibile && s.problemaAnnunci !== "negato" && <VoceAnnunci nuovi={annunciNuovi(s, lavoro.adesso())} apri={apriAnnunci} />}
+      {visibile && s.problemaAnnunci !== "negato" && <VoceAnnunci nuovi={annunciNuovi(s, lavoro.adesso())} vecchi={s.problemaAnnunci === "errore" || (s.problemaAnnunci === "rete" && s.problemaChat !== "rete")} apri={apriAnnunci} />}
       {visibile && <Aggiornamento s={s} fuso={sede?.timezone ?? lavoro.fuso()} />}
       {visibile && chat === null && (
         <Text style={s.problemaChat === null ? stili.testo : stili.avviso}>
@@ -85,8 +85,8 @@ export function Chat({ attiva, apri, apriAnnunci }: { attiva: boolean; apri: (co
 }
 
 /** Un permesso a sé: gli annunci ci sono anche per chi non può scrivere messaggi. */
-function VoceAnnunci({ nuovi, apri }: { nuovi: number; apri: () => void }) {
-  const stato = nuovi > 0 ? `${nuovi} da leggere` : null;
+function VoceAnnunci({ nuovi, vecchi, apri }: { nuovi: number; /** L'ultima lettura non è riuscita: il numero può essere sbagliato. */ vecchi: boolean; apri: () => void }) {
+  const stato = [nuovi > 0 ? `${nuovi} da leggere` : null, vecchi ? "Annunci non aggiornati" : null].filter((x) => x !== null).join(". ") || null;
   const sotto = "La sede li scrive per tutti gli operatori. Non si risponde.";
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={["Annunci della sede", stato, sotto].filter((x) => x !== null).join(". ")} onPress={apri} style={({ pressed }) => [stili.voce, pressed && stili.premuta]}>

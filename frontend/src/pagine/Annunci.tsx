@@ -2,7 +2,7 @@
 // a tutti gli operatori della sede. Azione primaria: pubblicare. Un annuncio pubblicato non si cambia: si archivia, e resta leggibile.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  apertoSenzaRete, archiviaAnnuncio, leggiAnnunci, leggiAperture, pubblicaAnnuncio, RILETTURA_ANNUNCI_MS, TESTO_MASSIMO, testoAperture, testoErroreAnnunci, testoStato, TITOLO_MASSIMO,
+  apertoSenzaRete, ARCHIVIA_INCERTO, archiviaAnnuncio, esitoIncerto, leggiAnnunci, leggiAperture, PUBBLICA_INCERTO, pubblicaAnnuncio, RILETTURA_ANNUNCI_MS, TESTO_MASSIMO, testoAperture, testoErroreAnnunci, testoStato, TITOLO_MASSIMO,
   type Annuncio, type Aperture, type ElencoAnnunci, type Stato,
 } from "../annunci/api";
 import type { Client } from "../api/client";
@@ -114,7 +114,12 @@ export default function Annunci({ client }: { client: Client }) {
       {puoPubblicare && !scrive && <div className="azioni"><button type="button" className="primaria" onClick={() => { setFatto(undefined); setScrive(true); }}>Scrivi un annuncio</button></div>}
       {puoPubblicare && scrive && (
         <Nuovo ctx={ctx} sede={sede.name} suChiudi={() => { scriviBozza(BOZZA, ""); setScrive(false); titolo.current?.focus(); }} suForse={rileggi}
-          suPubblicato={(a) => { setScrive(false); mostra("attivi"); esito(`Fatto: annuncio «${a.title}» pubblicato.`); }} />
+          suPubblicato={(a) => {
+            setScrive(false);
+            mostra(a.archived_at ? "archiviati" : "attivi");
+            if (a.archived_at) esito(`Attenzione: annuncio «${a.title}» era già stato pubblicato, e ora è in archivio.`, "attenzione"); // si riprovava dopo una risposta persa
+            else esito(`Fatto: annuncio «${a.title}» pubblicato.`);
+          }} />
       )}
       <nav className="pagine" aria-label="Quali annunci">
         <button type="button" aria-current={stato === "attivi" ? "page" : undefined} onClick={() => mostra("attivi")}>Attivi</button>
@@ -159,7 +164,7 @@ function Nuovo({ ctx, sede, suPubblicato, suChiudi, suForse }: { ctx: ContestoHu
       if (viva.current) suPubblicato(e.dati);
       return;
     }
-    const perche = e.tipo === "rete" ? "Attenzione: server non raggiungibile. L'annuncio potrebbe non essere pubblicato: premi di nuovo Pubblica, non uscirà due volte." : ctx.fallimento(e, "La pubblicazione", testoErroreAnnunci);
+    const perche = esitoIncerto(e) ? PUBBLICA_INCERTO : ctx.fallimento(e, "La pubblicazione", testoErroreAnnunci);
     if (e.tipo === "scaduta") return; // uscito: niente resta in memoria
     salva({ ...tentata, errore: perche });
     if (!viva.current) return;
@@ -215,8 +220,9 @@ function Voce({ ctx, a, puoArchiviare, puoVedere, suArchiviato, suIncerto, rileg
     setInvio(false);
     if (e.tipo === "ok") return suArchiviato();
     setChiede(false);
-    const perche = ctx.fallimento(e, "L'archiviazione", testoErroreAnnunci);
-    if (perche && (e.tipo === "rete" || (e.tipo === "problema" && e.problema.stato === 409))) return suIncerto(`${perche} (annuncio «${a.title}»)`);
+    const incerto = esitoIncerto(e);
+    const perche = incerto ? ARCHIVIA_INCERTO : ctx.fallimento(e, "L'archiviazione", testoErroreAnnunci);
+    if (perche && (incerto || (e.tipo === "problema" && e.problema.stato === 409))) return suIncerto(`${perche} (annuncio «${a.title}»)`);
     setErrore(perche);
     rileggi();
   }

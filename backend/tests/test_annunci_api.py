@@ -22,7 +22,7 @@ from tests.pian_ambiente import conta
 from tests.test_agenda_api import codice, ok, quando
 from tests.test_conflitti_api import impronta
 from tests.test_giri_api import alle, istante
-from tests.test_messaggi_api import base, rientro, trasferito, ufficio  # noqa: F401
+from tests.test_messaggi_api import base, disattiva, rientro, trasferito, ufficio  # noqa: F401
 from tests.test_sincronizzazione_api import giro  # noqa: F401
 from tests.variazioni_ambiente import amb, az  # noqa: F401
 
@@ -134,6 +134,11 @@ def test_pubblicare_due_volte_e_dati_non_validi(amb: Amb, base: SimpleNamespace)
     ok(pubblica(amb, b.m, b.anna, body="x" * 4000, last_day=oggi(366)))
     assert conta(amb, b.az, "announcement") == [2]
     # l'id di un invio e di chi pubblica: un collega puo averlo uguale, lo stesso autore no, nemmeno in un'altra sede
+    # anche a cavallo del cambio dell'ora finisce a mezzanotte della sede
+    inverno = f"{oggi()[:4]}-12-24"
+    assert istante(ok(pubblica(amb, b.m, b.bruno, "Inverno", last_day=inverno))["expires_at"]) == istante(
+        f"{inverno}T23:00:00Z"
+    )
     ok(pubblica(amb, b.m, b.bruno, client_announcement_id=cid))
     ok(pubblica(amb, b.m, b.m, client_announcement_id=cid))
     amb.sede(b.m.h, b.az.s2)
@@ -145,6 +150,13 @@ def test_oltre_il_limite_si_archivia_prima(
     amb: Amb, base: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     b = base
+    monkeypatch.setattr(annunci, "ATTIVI_MASSIMI", 1)
+    x: dict[str, Any] = {"client_announcement_id": str(uuid.uuid4()), "last_day": oggi()}
+    uno = ok(pubblica(amb, b.m, b.anna, **x))
+    assert ok(pubblica(amb, b.m, b.anna, **x))["id"] == uno["id"]  # risposta persa: era gia uscito
+    ok(archivia(amb, b.m, b.anna, uno["id"]))
+    r = ok(pubblica(amb, b.m, b.anna, **x))
+    assert r["id"] == uno["id"] and r["archived_at"]
     monkeypatch.setattr(annunci, "ATTIVI_MASSIMI", 2)
     with ThreadPoolExecutor(4) as pool:
         stati = sorted(r.status_code for r in pool.map(lambda _: pubblica(amb, b.m, b.anna), range(4)))
@@ -168,21 +180,31 @@ def test_ca_cht_011_una_sola_apertura_anche_senza_rete_e_da_due_telefoni(
     x = miei(amb, b.p)
     assert x["unread_count"] == 0 and istante(x["items"][0]["opened_at"]) == istante(alle("12:00"))
     # l'altro telefono era senza rete e lo aveva aperto prima: vale la prima volta
+    rientro(amb, b, "13:00")
     assert apre(amb, b.p, i, "10:00").status_code == 204
     assert apre(amb, b.p, i, "11:00").status_code == 204
     v = ok(aperture(amb, b.m, b.anna, i))
     [a] = v["items"]
     assert (v["opened_count"], v["not_opened_count"]) == (1, 1)
     assert istante(a["first_opened_at"]) == istante(alle("10:00")) and istante(a["received_at"]) == istante(
-        alle("12:00")
+        alle("13:00")
     )
     assert set(a) == {"operator_name", "first_opened_at", "received_at"}  # niente che dica «capito»
     # orologio sbagliato: mai prima della pubblicazione, mai nel futuro
     assert apre(amb, b.q, i, "06:00").status_code == 204
     assert istante(miei(amb, b.q)["items"][0]["opened_at"]) == istante(alle("08:00"))
+    nomi = [
+        amb.righe(
+            b.az,
+            "SELECT o.last_name || ' ' || o.first_name FROM operator o JOIN account w ON w.operator_id = o.id WHERE w.id = %s",
+            p.id,
+        )[0][0]
+        for p in (b.q, b.p)
+    ]
+    assert [x["operator_name"] for x in ok(aperture(amb, b.m, b.anna, i))["items"]] == nomi
     j = ok(pubblica(amb, b.m, b.anna, "Secondo"))["id"]
     assert apre(amb, b.q, j, "18:00").status_code == 204
-    assert istante(miei(amb, b.q)["items"][0]["opened_at"]) == istante(alle("12:00"))
+    assert istante(miei(amb, b.q)["items"][0]["opened_at"]) == istante(alle("13:00"))
     e = {v["id"]: (v["opened_count"], v["not_opened_count"]) for v in elenco(amb, b.m, b.anna)["items"]}
     assert e == {i: (2, 0), j: (1, 1)}
     assert apre(amb, b.p, str(uuid.uuid4()), "12:00").status_code == 404
@@ -195,6 +217,10 @@ def test_ca_cht_011_una_sola_apertura_anche_senza_rete_e_da_due_telefoni(
     for assurda in ("0001-01-01T00:00:00+01:00", "9999-12-31T23:00:00-05:00"):
         r = amb.client.post(f"{MIEI}/{i}/view", headers=b.p.h, json={"opened_at": assurda})
         assert r.status_code == 422
+    # chi non lavora piu li non si conta fra chi manca; quello che aveva aperto resta
+    disattiva(amb, b, b.p.id)
+    e = {v["id"]: (v["opened_count"], v["not_opened_count"]) for v in elenco(amb, b.m, b.anna)["items"]}
+    assert e == {i: (2, 0), j: (1, 0)}
 
 
 # --- archivio -----------------------------------------------------------------------------------------------------------
@@ -202,7 +228,8 @@ def test_ca_cht_011_una_sola_apertura_anche_senza_rete_e_da_due_telefoni(
 
 def test_ca_cht_012_alla_scadenza_si_archivia_solo_quello_che_scade(amb: Amb, base: SimpleNamespace) -> None:
     b = base
-    scade = ok(pubblica(amb, b.m, b.anna, "Scade", last_day=oggi()))
+    scade_il, cid = oggi(), str(uuid.uuid4())
+    scade = ok(pubblica(amb, b.m, b.anna, "Scade", last_day=scade_il, client_announcement_id=cid))
     resta = ok(pubblica(amb, b.m, b.anna, "Resta"))
     fine = istante(scade["expires_at"])
     assert fine == istante(alle("00:00")) + timedelta(days=1)  # mezzanotte della sede, non di Londra
@@ -220,6 +247,9 @@ def test_ca_cht_012_alla_scadenza_si_archivia_solo_quello_che_scade(amb: Amb, ba
     assert x["id"] == scade["id"] and x["expired"] and istante(x["archived_at"]) == fine and x["body"]
     assert x["not_opened_count"] is None and x["opened_count"] == 0
     assert codice(archivia(amb, b.m, b.anna, scade["id"])) == "annuncio_gia_archiviato"
+    # riprovare dopo mezzanotte un invio gia riuscito ridice quello, non «giorno passato»
+    di_nuovo = pubblica(amb, b.m, b.anna, "Scade", last_day=scade_il, client_announcement_id=cid)
+    assert ok(di_nuovo)["id"] == scade["id"]
     # l'operatore lo legge ancora, e la prima apertura conta
     assert ids(miei(amb, b.p, state="archiviati")) == [scade["id"]]
     assert ok(amb.client.get(f"{MIEI}/{scade['id']}", headers=b.p.h))["body"]
@@ -246,10 +276,12 @@ def test_archivio_a_pagine(amb: Amb, base: SimpleNamespace, monkeypatch: pytest.
     b = base
     monkeypatch.setattr(annunci, "PAGINA", 2)
     tutti = []
-    for n in range(5):  # archiviati nello stesso istante: l'ordine resta stabile
+    for n in range(7):  # gli ultimi due archiviati nello stesso istante: l'ordine resta stabile
+        amb.banco.orologio.ora += timedelta(minutes=n < 6)
         i = ok(pubblica(amb, b.m, b.anna, f"N{n}"))["id"]
         ok(archivia(amb, b.m, b.anna, i))
         tutti.append(i)
+    attesi = sorted(tutti[5:], reverse=True) + tutti[4::-1]
     dall_hub: Callable[..., dict[str, Any]] = partial(elenco, amb, b.m, b.anna)
     for leggi in (dall_hub, partial(miei, amb, b.p)):
         visti: list[str] = []
@@ -258,7 +290,7 @@ def test_archivio_a_pagine(amb: Amb, base: SimpleNamespace, monkeypatch: pytest.
             x = leggi(state="archiviati", **({"before": visti[-1]} if visti else {}))
             visti += ids(x)
             altri = x["has_more"]
-        assert len(visti) == 5 and set(visti) == set(tutti)
+        assert visti == attesi
         assert ids(leggi(state="archiviati", before=str(uuid.uuid4()))) == []
 
 
@@ -298,6 +330,9 @@ def test_ca_cht_014_durante_un_trasferimento(amb: Amb, base: SimpleNamespace) ->
     rientro(amb, b, "15:00")
     assert set(ids(miei(amb, b.p))) == {uno, altro}
     assert amb.client.get(f"{MIEI}/{due}", headers=b.p.h).status_code == 404
+    # tornato, il telefono racconta le aperture fatte la senza rete; non ne inventa qui mentre era via
+    assert apre(amb, b.p, due, "11:00").status_code == 204
+    assert apre(amb, b.p, altro, "11:00").status_code == 404
 
 
 def test_permessi_separati_ruoli_e_altra_azienda(amb: Amb, base: SimpleNamespace) -> None:

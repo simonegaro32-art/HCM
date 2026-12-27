@@ -149,6 +149,7 @@ export function creaHub(opz: OpzioniHub = {}) {
       }
       if (!figlio) {
         const x = corpo as unknown as S["AnnPubblica"];
+        if ((x.last_day as unknown) === "") return problema(422, "dato_non_valido"); // come il server vero
         let a = tutti.find((y) => y.id === x.client_announcement_id);
         if (!a) tutti.push((a = annuncio(0, { id: x.client_announcement_id, title: x.title, body: x.body, author_name: "Utente Prova", published_at: TS, expires_at: x.last_day ? new Date(Date.parse(`${x.last_day}T23:00:00Z`)).toISOString() : null })));
         return json(200, a);

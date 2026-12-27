@@ -125,13 +125,17 @@ export function Annuncio({ route }: NativeStackScreenProps<Rotte, "Annuncio">) {
   const visibile = lavoro.visibilita() === "tutto";
   const sede = s.annunci?.dati.site ?? null;
   const fuso = sede?.timezone ?? lavoro.fuso();
-  const [letto, setLetto] = useState<{ sede: string | undefined; dati: AnnuncioIntero } | null>(null);
+  const [letto, setLetto] = useState<{ sede: string | undefined; elencato: boolean; dati: AnnuncioIntero } | null>(null);
   const [problema, setProblema] = useState<"rete" | "errore" | "tolto" | null>(null);
   const [riprova, setRiprova] = useState(0);
   const voce = s.annunci?.dati.items.find((a) => a.id === id);
   const testo = s.testiAnnunci.get(id);
-  // dall'archivio, o archiviato mentre lo si leggeva; se intanto si cambia sede non resta davanti
-  const dati: AnnuncioIntero | null = !visibile ? null : voce !== undefined && testo !== undefined ? { ...voce, body: testo } : letto?.sede === sede?.site_id ? (letto?.dati ?? null) : null;
+  const elencato = useRef(false);
+  elencato.current = voce !== undefined;
+  // dall'archivio, o archiviato mentre lo si leggeva: allora si rilegge, perché quello di prima lo dava ancora valido; se intanto si
+  // cambia sede non resta davanti
+  const buono = letto !== null && letto.sede === sede?.site_id && !(letto.elencato && voce === undefined);
+  const dati: AnnuncioIntero | null = !visibile ? null : voce !== undefined && testo !== undefined ? { ...voce, body: testo } : buono ? letto.dati : null;
   const serve = visibile && dati === null;
   useEffect(() => {
     if (!serve) return;
@@ -139,7 +143,7 @@ export function Annuncio({ route }: NativeStackScreenProps<Rotte, "Annuncio">) {
     setProblema(null);
     void lavoro.annuncioIntero(id).then((e) => {
       if (!viva) return;
-      if (e.tipo === "ok") setLetto({ sede: sede?.site_id, dati: e.dati });
+      if (e.tipo === "ok") setLetto({ sede: sede?.site_id, elencato: elencato.current, dati: e.dati });
       else setProblema(e.tipo === "rete" ? "rete" : e.stato === 404 || e.stato === 403 ? "tolto" : "errore");
     }, () => viva && setProblema("errore"));
     return () => { viva = false; };

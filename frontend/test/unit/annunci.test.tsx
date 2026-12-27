@@ -64,7 +64,29 @@ test("caduta la rete la bozza resta, anche cambiando pagina, e riprovando non es
   await screen.findByText("Fatto: annuncio «Due» pubblicato.");
   const [a, b, c] = pubblicati(s).map((x) => x["client_announcement_id"]);
   expect(a).toBe(b);
+  expect(pubblicati(s)[0]!["last_day"]).toBeNull();
   expect(c).not.toBe(a);
+});
+
+test("riprovando dopo una risposta persa, se intanto è finito in archivio lo si dice; l'archiviazione senza risposta resta incerta", async () => {
+  const a = annuncio(3);
+  avvia({ annunci: [a], forza: {
+    "POST /announcements": [() => problema(502, "x"), () => new Response(JSON.stringify(annuncio(9, { title: "Uno", archived_at: "2026-12-14T08:30:00Z" })), { status: 200, headers: { "content-type": "application/json" } })],
+    [`POST /announcements/${a.id}/archive`]: [rete],
+  } });
+  await apri("Annunci");
+  await apri("Scrivi un annuncio");
+  scrivi(/^Titolo/, "Uno");
+  scrivi(/^Testo/, "Testo");
+  clic("Pubblica l'annuncio");
+  await screen.findByText(/potrebbe essere già pubblicato/);
+  clic("Pubblica l'annuncio");
+  await screen.findByText(/«Uno» era già stato pubblicato, e ora è in archivio/);
+  expect(screen.queryByText(/^Fatto/)).toBeNull();
+  clic("Attivi");
+  await apri("Archivia");
+  clic("Sì, archivia");
+  await screen.findByText(/potrebbe essere già in archivio.*«Annuncio 3»/);
 });
 
 test("un rifiuto del server si spiega e il testo resta", async () => {
@@ -89,7 +111,7 @@ test("chi l'ha aperto: nomi e ore, con quelle arrivate dopo; mai «letto» o «c
     { operator_name: "Gialli Bruno", first_opened_at: "2026-12-14T09:00:00Z", received_at: "2026-12-14T12:00:00Z" },
   ] }, forza: { [`GET /announcements/${a.id}/views`]: [rete] } });
   await apri("Annunci");
-  await screen.findByText("Aperto da 2 operatori. Ne manca 1 fra chi lavora adesso nella sede.");
+  await screen.findByText("Aperto da 2 operatori. Ne manca 1 fra chi adesso nella sede può leggerlo.");
   clic("Vedi chi l'ha aperto");
   await screen.findByRole("alert");
   clic("Riprova");
@@ -206,6 +228,6 @@ test("testi di stato e conteggi", () => {
   const t = (o: number | null, n: number | null) => testoAperture({ opened_count: o, not_opened_count: n });
   expect(t(null, null)).toBeUndefined();
   expect(t(0, 3)).toBe("Nessun operatore l'ha ancora aperto.");
-  expect(t(1, 0)).toBe("Aperto da 1 operatore: tutti quelli che lavorano adesso nella sede.");
+  expect(t(1, 0)).toBe("Aperto da 1 operatore: tutti quelli che adesso nella sede possono leggerlo.");
   expect(t(4, null)).toBe("Aperto da 4 operatori.");
 });

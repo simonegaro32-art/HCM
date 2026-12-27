@@ -81,6 +81,8 @@ def test_ca_cht_012_si_puo_solo_archiviare_una_volta(schema: str, app_dsn: str) 
     ):  # fmt: skip
         with pytest.raises(RIFIUTO):
             scrivi(app_dsn, k, chiudi, quando, chi, 1)
+    with pytest.raises(FERMO):  # archiviando non si ritocca il testo
+        scrivi(schema, k, chiudi + ", title = 'altro'", PARTENZA + ORA, k.m.ua, 1)
     assert scrivi(app_dsn, k, chiudi, PARTENZA + ORA, k.m.ua, 1) == 1
     with pytest.raises(FERMO):
         scrivi(app_dsn, k, chiudi, PARTENZA + 2 * ORA, k.m.ua, 1)

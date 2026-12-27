@@ -1058,12 +1058,9 @@ export class Lavoro {
     if (e.tipo !== "ok") {
       if (e.tipo === "rete" || e.stato !== 403) return this.imposta({ problemaAnnunci: e.tipo === "rete" ? "rete" : "errore" });
       this.annunciNegatiAlle = this.o.istanti().monotono;
-      const aperti = [...this.s.annunciAperti];
       this.imposta({ annunci: null, problemaAnnunci: "negato" });
       await this.provaRimuovi("annunci", "attivi");
-      await this.tieniTesti(new Set());
-      for (const [id, quando] of aperti) await this.togliAperto(id, quando);
-      return;
+      return this.tieniTesti(new Set()); // le aperture da dire restano: si diranno se il permesso torna
     }
     const alle = Math.min(prima, this.telefono());
     this.imposta({ annunci: { dati: e.dati, alle } });
@@ -1077,10 +1074,11 @@ export class Lavoro {
       problema = esiti.find((x) => x !== null) ?? problema;
     }
     this.imposta({ problemaAnnunci: problema }); // un annuncio nell'elenco senza il testo va detto
+    if (problema === "rete") return;
     for (const [id, quando] of [...this.s.annunciAperti]) {
       const a = e.dati.items.find((x) => x.id === id);
       if (a?.opened_at != null && Date.parse(a.opened_at) <= Date.parse(quando)) await this.togliAperto(id, quando);
-      else await this.diAperto(id, quando, a !== undefined && a.opened_at === null);
+      else if (!(await this.diAperto(id, quando, a !== undefined && a.opened_at === null))) return; // senza rete non si aspetta per ognuna
     }
   }
   private async leggiTesto(id: string): Promise<"rete" | "errore" | null> {
@@ -1118,10 +1116,11 @@ export class Lavoro {
     await this.provaSalva("annuncio_aperto", a.id, quando, this.telefono());
     if (this.o.attiva()) await this.diAperto(a.id, quando, this.s.annunci?.dati.items.some((x) => x.id === a.id) === true);
   }
-  /** `nuovo`: l'elenco sul telefono lo dà ancora mai aperto; il segno resta finché una lettura non lo conferma. Un rifiuto lo toglie: riaprirlo conta. */
-  private async diAperto(id: string, quando: string, nuovo: boolean): Promise<void> {
+  /** `false`: la rete non c'è. `nuovo`: l'elenco sul telefono lo dà ancora mai aperto; il segno resta finché una lettura non lo conferma. Un rifiuto lo toglie: riaprirlo conta. */
+  private async diAperto(id: string, quando: string, nuovo: boolean): Promise<boolean> {
     const e = await segnaAperto(this.o.fetch, this.o.base, id, quando);
     if (this.o.attiva() && (e === "rifiutato" || (e === "si" && !nuovo))) await this.togliAperto(id, quando);
+    return e !== "rete" && this.o.attiva();
   }
   /** L'archivio, a pagine: solo con la rete, e non resta sul telefono. */
   archivioAnnunci(prima?: string) {

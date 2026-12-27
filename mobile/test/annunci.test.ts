@@ -273,8 +273,12 @@ it("senza permesso gli annunci spariscono dal telefono e si riprova di rado; agg
   server.annuncio("uno");
   const l = nuovo();
   await l.aggiornaAnnunci();
+  server.statoAperture = 500;
+  await l.annuncioAperto(voce(l, "uno"));
+  server.statoAperture = 204;
   server.stato = 403;
   await l.aggiornaAnnunci();
+  expect(copieDi("annuncio_aperto")).toEqual(["uno"]); // da dire se il permesso torna
   expect([l.istantanea().annunci, l.istantanea().problemaAnnunci, copieDi("annunci"), copieDi("annuncio_testo")]).toEqual([null, "negato", [], []]);
   server.stato = 200;
   server.elenchi = 0;
@@ -283,6 +287,7 @@ it("senza permesso gli annunci spariscono dal telefono e si riprova di rado; agg
   expect(server.elenchi).toBe(0);
   await l.aggiornaAnnunci(true);
   expect([attivi(l), l.istantanea().problemaAnnunci]).toEqual([["uno"], null]);
+  expect(server.di("uno").opened_at).not.toBeNull();
 });
 
 describe("testi e risposte", () => {
