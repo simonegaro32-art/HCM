@@ -2731,7 +2731,7 @@
         "type": "object"
       },
       "CerPagina": {
-        "description": "Dal piu recente. `next_cursor`: ce ne sono altri. `pending_files`: allegati il cui contenuto non e ancora stato letto;\n`unreadable_files`: quelli che non si riescono a leggere, si trovano solo dal nome. Tutti e due 0 senza parole da cercare o senza\nPER-051.",
+        "description": "Dal piu recente. `next_cursor`: ce ne sono altri. `pending_files`: allegati il cui contenuto non e ancora stato letto;\n`partial_files`: letti solo in parte, perche lunghi o rovinati; `unreadable_files`: quelli che non si riescono a leggere, si\ntrovano solo dal nome. Tutti 0 senza parole da cercare o\nsenza PER-051.",
         "properties": {
           "as_of": {
             "format": "date-time",
@@ -2756,6 +2756,10 @@
             ],
             "title": "Next Cursor"
           },
+          "partial_files": {
+            "title": "Partial Files",
+            "type": "integer"
+          },
           "pending_files": {
             "title": "Pending Files",
             "type": "integer"
@@ -2775,6 +2779,7 @@
           "next_cursor",
           "searches_files",
           "pending_files",
+          "partial_files",
           "unreadable_files",
           "as_of"
         ],
@@ -2782,8 +2787,20 @@
         "type": "object"
       },
       "CerVoce": {
-        "description": "Un messaggio o un annuncio (`kind` = `annuncio`: con `title`, senza conversazione). `preview`: `body` e solo l'inizio, il resto si\nlegge aprendo l'annuncio. `found_in_files`: gli allegati nel cui contenuto c'e una parola che il testo non ha.",
+        "description": "Un messaggio o un annuncio (`kind` = `annuncio`: con `title`, senza conversazione). `preview`: `body` e solo l'inizio, il resto si\nlegge aprendo l'annuncio. `archived_at`: l'annuncio non vale piu, archiviato o scaduto. `found_in_files`: gli allegati nel cui contenuto c'e una parola che il testo non ha.",
         "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
           "attachments": {
             "items": {
               "$ref": "#/components/schemas/FilAllegato"
@@ -2945,6 +2962,7 @@
           "title",
           "body",
           "preview",
+          "archived_at",
           "author_side",
           "author_name",
           "mine",

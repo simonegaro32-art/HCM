@@ -5,9 +5,9 @@ import { accoda, cerca, conversazioneDi, nonGuardati, perche, PERCHE_NO, titoloT
 
 const pdf = { id: "f-1", name: "verbale.pdf", media_type: "application/pdf", size_bytes: 10, client_file_id: null };
 const voce = (id: string, x: Partial<Trovato> = {}): Trovato => ({
-  id, kind: "sede", office_account_id: null, office_name: null, title: null, body: `Testo ${id}`, preview: false, author_name: "Anna", mine: false, sent_at: "2026-12-14T08:00:00Z", urgent: null, attachments: [], found_in_files: [], ...x,
+  id, kind: "sede", office_account_id: null, office_name: null, title: null, body: `Testo ${id}`, preview: false, archived_at: null, author_name: "Anna", mine: false, sent_at: "2026-12-14T08:00:00Z", urgent: null, attachments: [], found_in_files: [], ...x,
 });
-const pagina = (x: Partial<Risultati> = {}): Risultati => ({ items: [], next_cursor: null, searches_files: true, pending_files: 0, unreadable_files: 0, ...x });
+const pagina = (x: Partial<Risultati> = {}): Risultati => ({ items: [], next_cursor: null, searches_files: true, pending_files: 0, partial_files: 0, unreadable_files: 0, ...x });
 const rispondi = (stato: number, corpo: unknown) => {
   const chiesti: string[] = [];
   return { chiesti, fetch: async (u: string) => { chiesti.push(u); return new Response(JSON.stringify(corpo), { status: stato }); } };
@@ -30,7 +30,7 @@ describe("cercare nei messaggi", () => {
 
   it("rifiuta una risposta che non capisce", () => {
     expect(validaRisultati(pagina({ items: [voce("a", { attachments: [pdf], found_in_files: ["f-1"] }), voce("b", { kind: "annuncio", title: "T" }), voce("c", { kind: "individuale", office_account_id: "u" })] }))).not.toBeNull();
-    for (const x of [voce("a", { kind: "annuncio" }), voce("a", { kind: "individuale" }), voce("a", { sent_at: "ieri" }), { ...voce("a"), found_in_files: null }]) expect(validaRisultati({ ...pagina(), items: [x] })).toBeNull();
+    for (const x of [voce("a", { kind: "annuncio" }), voce("a", { kind: "individuale" }), voce("a", { sent_at: "ieri" }), { ...voce("a"), archived_at: undefined }, { ...voce("a"), found_in_files: null }]) expect(validaRisultati({ ...pagina(), items: [x] })).toBeNull();
     expect(validaRisultati({ ...pagina(), pending_files: null })).toBeNull();
   });
 
@@ -52,6 +52,8 @@ describe("cercare nei messaggi", () => {
     expect(nonGuardati(pagina())).toBeNull();
     expect(nonGuardati(pagina({ pending_files: 1 }))).toContain("1 file si trova solo dal nome: la sede non ha ancora letto");
     expect(nonGuardati(pagina({ unreadable_files: 2 }))).toBe("2 file si trovano solo dal nome: non si riesce a leggere che cosa c'è scritto.");
+    expect(nonGuardati(pagina({ partial_files: 1 }))).toBe("1 file è stato letto solo in parte: una parola potrebbe essere nel resto.");
+    expect(nonGuardati(pagina({ partial_files: 2, unreadable_files: 1 }))).toMatch(/^1 file si trova.*2 file sono stati letti solo in parte/);
     expect(nonGuardati(pagina({ searches_files: false }))).toContain("solo i testi e i nomi");
   });
 });

@@ -195,7 +195,7 @@ class AnnAperto(BaseModel):
 
 # --- SQL -------------------------------------------------------------------------------------------------------------
 
-_CHIUSO = "COALESCE(n.archived_at, CASE WHEN n.expires_at <= :ora THEN n.expires_at END)"
+CHIUSO = "COALESCE(n.archived_at, CASE WHEN n.expires_at <= :ora THEN n.expires_at END)"
 # gli operatori che lavorano adesso nella sede e possono leggere gli annunci
 _DESTINATARI = (
     f"SELECT w.id FROM operator o JOIN account w ON w.tenant_id = o.tenant_id AND w.operator_id = o.id AND w.role_code = 'operatore' "
@@ -203,20 +203,20 @@ _DESTINATARI = (
     f"AND {messaggi.LEGGE.format(f"'{CH_LEGGI}'")}"
 )
 _CAMPI = (
-    f"SELECT n.id, n.version, n.title, n.body, w.display_name, n.published_at, n.expires_at, {_CHIUSO} AS chiuso, n.archived_at IS NULL, "
+    f"SELECT n.id, n.version, n.title, n.body, w.display_name, n.published_at, n.expires_at, {CHIUSO} AS chiuso, n.archived_at IS NULL, "
     "CASE WHEN :conti THEN (SELECT count(*) FROM announcement_view v WHERE v.tenant_id = n.tenant_id AND v.announcement_id = n.id) END, "
-    f"CASE WHEN :conti AND {_CHIUSO} IS NULL THEN (SELECT count(*) FROM ({_DESTINATARI}) d WHERE NOT EXISTS (SELECT 1 "
+    f"CASE WHEN :conti AND {CHIUSO} IS NULL THEN (SELECT count(*) FROM ({_DESTINATARI}) d WHERE NOT EXISTS (SELECT 1 "
     "FROM announcement_view v WHERE v.tenant_id = n.tenant_id AND v.announcement_id = n.id AND v.account_id = d.id)) END, "
     f"{file_comunicazioni.colonna('announcement_id', 'n')} "
     "FROM announcement n JOIN account w ON w.tenant_id = n.tenant_id AND w.id = n.author_account_id WHERE n.tenant_id = :t AND n.site_id = :s "
 )
 _PRIMA = (
-    f"AND (CAST(:prima AS uuid) IS NULL OR ({_CHIUSO}, n.id) < (SELECT {_CHIUSO}, n.id FROM announcement n "
+    f"AND (CAST(:prima AS uuid) IS NULL OR ({CHIUSO}, n.id) < (SELECT {CHIUSO}, n.id FROM announcement n "
     "WHERE n.tenant_id = :t AND n.site_id = :s AND n.id = :prima)) "
 )
 _FILTRO: dict[Stato, str] = {
-    "attivi": f"AND {_CHIUSO} IS NULL ORDER BY n.published_at DESC, n.id DESC",
-    "archiviati": f"AND {_CHIUSO} IS NOT NULL {_PRIMA}ORDER BY {_CHIUSO} DESC, n.id DESC LIMIT :lim",
+    "attivi": f"AND {CHIUSO} IS NULL ORDER BY n.published_at DESC, n.id DESC",
+    "archiviati": f"AND {CHIUSO} IS NOT NULL {_PRIMA}ORDER BY {CHIUSO} DESC, n.id DESC LIMIT :lim",
 }
 _ELENCO = {k: text(_CAMPI + v) for k, v in _FILTRO.items()}
 _UNO = text(_CAMPI + "AND n.id = :i")
@@ -224,7 +224,7 @@ _FUSO = text("SELECT timezone FROM site WHERE tenant_id = :t AND id = :s")
 # una pubblicazione per volta nella sede: due invii uguali si riconoscono e il limite vale davvero
 _FILA = text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))")
 _ATTIVI = text(
-    f"SELECT count(*) FROM announcement n WHERE n.tenant_id = :t AND n.site_id = :s AND {_CHIUSO} IS NULL"
+    f"SELECT count(*) FROM announcement n WHERE n.tenant_id = :t AND n.site_id = :s AND {CHIUSO} IS NULL"
 )
 _PER_CLIENTE = text(
     f"SELECT n.id, n.site_id, n.title, n.body, n.expires_at, {file_comunicazioni.id_cliente('announcement_id', 'n')} FROM announcement n "
@@ -235,7 +235,7 @@ _CREA = text(
     "attachment_count) VALUES (:i, :t, :s, :a, :cid, :titolo, :testo, :ora, :scade, :allegati)"
 )
 _BLOCCA = text(
-    f"SELECT n.version, {_CHIUSO} FROM announcement n WHERE n.tenant_id = :t AND n.site_id = :s AND n.id = :i FOR UPDATE"
+    f"SELECT n.version, {CHIUSO} FROM announcement n WHERE n.tenant_id = :t AND n.site_id = :s AND n.id = :i FOR UPDATE"
 )
 _ARCHIVIA = text(
     "UPDATE announcement SET archived_at = :ora, archived_by = :a, version = version + 1 WHERE tenant_id = :t AND id = :i"
@@ -247,7 +247,7 @@ _APERTURE = text(
     "WHERE v.tenant_id = :t AND v.announcement_id = :i ORDER BY v.first_opened_at, v.account_id"
 )
 _MIO = (
-    f"SELECT n.id, n.title, left(n.body, {ANTEPRIMA}), w.display_name, n.published_at, n.expires_at, {_CHIUSO}, v.first_opened_at, n.body, "
+    f"SELECT n.id, n.title, left(n.body, {ANTEPRIMA}), w.display_name, n.published_at, n.expires_at, {CHIUSO}, v.first_opened_at, n.body, "
     f"{file_comunicazioni.colonna('announcement_id', 'n')} "
     "FROM announcement n JOIN account w ON w.tenant_id = n.tenant_id AND w.id = n.author_account_id "
     "LEFT JOIN announcement_view v ON v.tenant_id = n.tenant_id AND v.announcement_id = n.id AND v.account_id = :a "
@@ -256,7 +256,7 @@ _MIO = (
 _MIEI = {k: text(_MIO + v) for k, v in _FILTRO.items()}
 _UNO_MIO = text(_MIO + "AND n.id = :i")
 _DA_APRIRE = text(
-    f"SELECT count(*) FROM announcement n WHERE n.tenant_id = :t AND n.site_id = :s AND {_CHIUSO} IS NULL "
+    f"SELECT count(*) FROM announcement n WHERE n.tenant_id = :t AND n.site_id = :s AND {CHIUSO} IS NULL "
     "AND NOT EXISTS (SELECT 1 FROM announcement_view v WHERE v.tenant_id = n.tenant_id AND v.announcement_id = n.id AND v.account_id = :a)"
 )
 # l'annuncio, se quando l'ha aperto (`:ora`, mai prima della pubblicazione) l'operatore lavorava in quella sede; il permesso e quello di adesso

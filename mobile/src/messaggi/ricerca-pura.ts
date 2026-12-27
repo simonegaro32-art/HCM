@@ -9,21 +9,21 @@ import { leggi, type Destinatario, type Letto, type Urgenza } from "./messaggi-p
 export const PAROLE_MASSIME = 80; // caratteri
 
 export interface Trovato {
-  id: string; kind: "sede" | "individuale" | "annuncio"; office_account_id: string | null; office_name: string | null; title: string | null; body: string; /** `body` è solo l'inizio. */ preview: boolean;
+  id: string; kind: "sede" | "individuale" | "annuncio"; office_account_id: string | null; office_name: string | null; title: string | null; body: string; /** `body` è solo l'inizio. */ preview: boolean; /** Un annuncio archiviato o scaduto. */ archived_at: string | null;
   author_name: string; mine: boolean; sent_at: string; urgent: Urgenza | null; attachments: Allegato[]; /** Nel contenuto di quali file. */ found_in_files: string[];
 }
-export interface Risultati { items: Trovato[]; next_cursor: string | null; searches_files: boolean; pending_files: number; unreadable_files: number }
+export interface Risultati { items: Trovato[]; next_cursor: string | null; searches_files: boolean; pending_files: number; partial_files: number; unreadable_files: number }
 
 type Oggetto = Record<string, unknown>;
 const oggetto = (v: unknown): v is Oggetto => typeof v === "object" && v !== null;
 const testi = (x: Oggetto, ...k: string[]) => k.every((y) => typeof x[y] === "string");
 const vero = (x: Oggetto, ...k: string[]) => k.every((y) => typeof x[y] === "boolean");
 const trovato = (x: unknown) =>
-  oggetto(x) && testi(x, "id", "body", "author_name", "sent_at") && !Number.isNaN(Date.parse(x["sent_at"] as string)) && vero(x, "preview", "mine") &&
+  oggetto(x) && testi(x, "id", "body", "author_name", "sent_at") && !Number.isNaN(Date.parse(x["sent_at"] as string)) && vero(x, "preview", "mine") && (x["archived_at"] === null || testi(x, "archived_at")) &&
   (x["kind"] === "sede" || (x["kind"] === "individuale" && testi(x, "office_account_id")) || (x["kind"] === "annuncio" && testi(x, "title"))) &&
   validaAllegati(x["attachments"]) && Array.isArray(x["found_in_files"]);
 export const validaRisultati = (d: unknown): Risultati | null =>
-  oggetto(d) && Array.isArray(d["items"]) && d["items"].every(trovato) && (d["next_cursor"] === null || testi(d, "next_cursor")) && vero(d, "searches_files") && Number.isInteger(d["pending_files"]) && Number.isInteger(d["unreadable_files"]) ? (d as unknown as Risultati) : null;
+  oggetto(d) && Array.isArray(d["items"]) && d["items"].every(trovato) && (d["next_cursor"] === null || testi(d, "next_cursor")) && vero(d, "searches_files") && ["pending_files", "partial_files", "unreadable_files"].every((k) => Number.isInteger(d[k])) ? (d as unknown as Risultati) : null;
 
 export const cerca = (fetch: Fetch, base: string, parole: string, cursore?: string): Promise<Letto<Risultati>> =>
   leggi(fetch, `${base}/api/v1/me/chat/search?q=${encodeURIComponent(parole.trim())}${cursore === undefined ? "" : `&cursor=${encodeURIComponent(cursore)}`}`, validaRisultati);
@@ -46,9 +46,11 @@ export function trovatoDentro(x: Trovato): string | null {
 export function nonGuardati(r: Risultati): string | null {
   if (!r.searches_files) return "Il tuo accesso non consente gli allegati: la ricerca guarda solo i testi e i nomi dei file.";
   const n = r.pending_files + r.unreadable_files;
-  if (n === 0) return null;
+  const parte = r.partial_files === 0 ? null : `${r.partial_files === 1 ? "1 file è stato letto" : `${r.partial_files} file sono stati letti`} solo in parte: una parola potrebbe essere nel resto.`;
+  if (n === 0) return parte;
   const chi = n === 1 ? "1 file si trova" : `${n} file si trovano`;
-  return `${chi} solo dal nome: ${r.pending_files === 0 ? "non si riesce a leggere che cosa c'è scritto" : "la sede non ha ancora letto che cosa c'è scritto. Riprova più tardi"}.`;
+  const dalNome = `${chi} solo dal nome: ${r.pending_files === 0 ? "non si riesce a leggere che cosa c'è scritto" : "la sede non ha ancora letto che cosa c'è scritto. Riprova più tardi"}.`;
+  return parte === null ? dalNome : `${dalNome} ${parte}`;
 }
 
 export const PERCHE_NO = {

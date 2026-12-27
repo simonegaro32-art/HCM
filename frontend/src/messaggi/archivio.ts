@@ -53,6 +53,7 @@ export function nonGuardati(p: PaginaArchivio, cercato: boolean): string[] {
   const uno = (n: number, x: string, y: string) => (n === 1 ? x : y);
   return [
     p.pending_files ? `Attenzione: ${quantiAllegati(p.pending_files)} ${uno(p.pending_files, "non è ancora stato letto e per ora si trova", "non sono ancora stati letti e per ora si trovano")} solo dal nome. Riprova più tardi.` : "",
+    p.partial_files ? `${quantiAllegati(p.partial_files)} ${uno(p.partial_files, "è stato letto", "sono stati letti")} solo in parte, perché molto ${uno(p.partial_files, "lungo o rovinato", "lunghi o rovinati")}: una parola potrebbe essere nel resto.` : "",
     p.unreadable_files ? `${quantiAllegati(p.unreadable_files)} ${uno(p.unreadable_files, "non si riesce a leggere e si trova", "non si riescono a leggere e si trovano")} solo dal nome: per esempio perché ${uno(p.unreadable_files, "è protetto", "sono protetti")} da password.` : "",
   ].filter(Boolean);
 }

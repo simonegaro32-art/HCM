@@ -80,6 +80,7 @@ function Voce({ x, fuso, adesso, navigation }: { x: Trovato; fuso: string; adess
       <View accessible style={stili.dentro}>
         <Text style={stili.nome}>{titoloTrovato(x)}</Text>
         <Text style={stili.piccolo}>{x.mine ? "Tu" : x.author_name} · {quandoRiga(x.sent_at, fuso, adesso)}</Text>
+        {x.archived_at !== null && <Text style={stili.testo}>In archivio: non vale più.</Text>}
         {x.body !== "" && <Text style={stili.testo} selectable>{x.body}{x.preview ? "…" : ""}</Text>}
         {x.urgent !== null && <Text style={stili.testo}>Messaggio urgente</Text>}
         {dentro !== null && <Text style={stili.testo}>{dentro}</Text>}

@@ -7,7 +7,7 @@ DEC-185…187; DoR M09 §8).
   maiuscole, accenti e punteggiatura non contano.
 - Il contenuto dei file si cerca solo con PER-051: senza, trovarlo direbbe che cosa c'e scritto. `found_in_files` dice in quali file.
 - Senza parole e l'archivio: tutto, dal piu recente, con i filtri.
-- `pending_files` e `unreadable_files`: che cosa la ricerca non ha potuto guardare. Non si tace.
+- `pending_files`, `partial_files` e `unreadable_files`: che cosa la ricerca non ha potuto guardare. Non si tace.
 - Le parole cercate non vanno in audit, log o eventi.
 """
 
@@ -80,7 +80,7 @@ class CerFiltri(NamedTuple):
 
 class CerVoce(BaseModel):
     """Un messaggio o un annuncio (`kind` = `annuncio`: con `title`, senza conversazione). `preview`: `body` e solo l'inizio, il resto si
-    legge aprendo l'annuncio. `found_in_files`: gli allegati nel cui contenuto c'e una parola che il testo non ha."""
+    legge aprendo l'annuncio. `archived_at`: l'annuncio non vale piu, archiviato o scaduto. `found_in_files`: gli allegati nel cui contenuto c'e una parola che il testo non ha."""
 
     id: uuid.UUID
     kind: Dove
@@ -93,6 +93,7 @@ class CerVoce(BaseModel):
     title: str | None
     body: str
     preview: bool
+    archived_at: datetime | None
     author_side: messaggi.Lato
     author_name: str
     mine: bool
@@ -104,13 +105,15 @@ class CerVoce(BaseModel):
 
 class CerPagina(BaseModel):
     """Dal piu recente. `next_cursor`: ce ne sono altri. `pending_files`: allegati il cui contenuto non e ancora stato letto;
-    `unreadable_files`: quelli che non si riescono a leggere, si trovano solo dal nome. Tutti e due 0 senza parole da cercare o senza
-    PER-051."""
+    `partial_files`: letti solo in parte, perche lunghi o rovinati; `unreadable_files`: quelli che non si riescono a leggere, si
+    trovano solo dal nome. Tutti 0 senza parole da cercare o
+    senza PER-051."""
 
     items: list[CerVoce]
     next_cursor: str | None
     searches_files: bool = Field(description="Cerca anche nel contenuto dei file (PER-051)")
     pending_files: int
+    partial_files: int
     unreadable_files: int
     as_of: datetime
 
@@ -167,7 +170,7 @@ def _messaggi(ammessa: str) -> Any:
 _UFFICIO, _OPERATORE = _messaggi(messaggi.AMMESSA), _messaggi(messaggi.AMMESSA_OPERATORE)
 _ANNUNCI = text(
     f"SELECT n.id, n.published_at, n.title, n.body, w.display_name, n.author_account_id = :a, {file_comunicazioni.colonna('announcement_id', 'n')}, "
-    f"{_trovati('n', 'announcement_id')} FROM announcement n JOIN account w ON w.tenant_id = n.tenant_id AND w.id = n.author_account_id "
+    f"{_trovati('n', 'announcement_id')}, {annunci.CHIUSO} FROM announcement n JOIN account w ON w.tenant_id = n.tenant_id AND w.id = n.author_account_id "
     "WHERE n.tenant_id = :t AND n.site_id = :s " + _condizioni("n", "announcement_id", "n.published_at")
 )
 _INTERI = text(messaggi.CAMPI + "AND m.id = ANY(:ids)").bindparams(bindparam("ids", type_=_IDS))
@@ -175,7 +178,8 @@ _INTERI = text(messaggi.CAMPI + "AND m.id = ANY(:ids)").bindparams(bindparam("id
 
 def _non_cercati(ammessa: str) -> Any:
     return text(
-        "SELECT count(*) FILTER (WHERE i.allegato_id IS NULL OR i.esito = 'in_corso'), count(*) FILTER (WHERE i.esito = 'non_leggibile') "
+        "SELECT count(*) FILTER (WHERE i.allegato_id IS NULL OR i.esito = 'in_corso'), count(*) FILTER (WHERE i.esito = 'parziale'), "
+        "count(*) FILTER (WHERE i.esito = 'non_leggibile') "
         f"FROM {_FILE} WHERE k.tenant_id = :t AND f.site_id = :s AND ("
         "EXISTS (SELECT 1 FROM announcement n WHERE :annunci AND n.tenant_id = k.tenant_id AND n.id = k.announcement_id AND n.site_id = :s) "
         "OR EXISTS (SELECT 1 FROM chat_message m JOIN conversation c ON c.tenant_id = m.tenant_id AND c.id = m.conversation_id "
@@ -243,7 +247,7 @@ class ServizioRicerca:
         fuso = ZoneInfo(fuso_)
         nei_file = puo(file_comunicazioni.CH_ALLEGATI)
         valori = {
-            "t": attore.tenant_id, "a": attore.account_id, "s": s, "op": op, "canale": canale, "individuale": individuale,
+            "ora": self.orologio(), "t": attore.tenant_id, "a": attore.account_id, "s": s, "op": op, "canale": canale, "individuale": individuale,
             "annunci": degli_annunci, "parole": parole, "nei_file": nei_file, "dove": f.dove, "operatore": f.operatore,
             "urgente": f.urgente, "tipi": _TIPI[f.allegato] if f.allegato else None, "lim": PAGINA + 1,
             "da": _giorno(f.da, fuso) if f.da else None, "a_fine": _giorno(f.a + timedelta(days=1), fuso) if f.a else None,
@@ -265,10 +269,10 @@ class ServizioRicerca:
                 messaggi.messaggio, (await conn.execute(_INTERI, {**valori, "ids": ids})).all() if ids else []
             )
         }
-        in_attesa = illeggibili = 0
+        in_attesa = parziali = illeggibili = 0
         if parole and nei_file:
             conta = _NON_CERCATI_UFFICIO if op is None else _NON_CERCATI_OPERATORE
-            in_attesa, illeggibili = (await conn.execute(conta, valori)).one()
+            in_attesa, parziali, illeggibili = (await conn.execute(conta, valori)).one()
         return CerPagina(
             items=[
                 self._di_messaggio(r, interi[r[0]])
@@ -279,6 +283,7 @@ class ServizioRicerca:
             next_cursor=_scrivi_cursore(pagina[-1][1], pagina[-1][0]) if len(righe) > PAGINA else None,
             searches_files=nei_file,
             pending_files=in_attesa,
+            partial_files=parziali,
             unreadable_files=illeggibili,
             as_of=self.orologio(),
         )
@@ -287,7 +292,7 @@ class ServizioRicerca:
     def _di_messaggio(r: Sequence[Any], m: messaggi.MesMessaggio) -> CerVoce:
         return CerVoce(
             id=m.id, kind=r[2], conversation_id=r[3], operator_id=r[4], operator_name=r[5], office_account_id=r[6], office_name=r[7],
-            sequence=m.sequence, title=None, body=m.body, preview=False, author_side=m.author_side, author_name=m.author_name, mine=m.mine,
+            sequence=m.sequence, title=None, body=m.body, preview=False, archived_at=None, author_side=m.author_side, author_name=m.author_name, mine=m.mine,
             sent_at=m.sent_at, urgent=m.urgent, attachments=m.attachments, found_in_files=r[8],
         )  # fmt: skip
 
@@ -297,7 +302,7 @@ class ServizioRicerca:
         corpo = r[3][: annunci.ANTEPRIMA] if operatore else r[3]
         return CerVoce(
             id=r[0], kind="annuncio", conversation_id=None, operator_id=None, operator_name=None, office_account_id=None, office_name=None,
-            sequence=None, title=r[2], body=corpo, preview=corpo != r[3], author_side="ufficio", author_name=r[4], mine=r[5], sent_at=r[1],
+            sequence=None, title=r[2], body=corpo, preview=corpo != r[3], archived_at=r[8], author_side="ufficio", author_name=r[4], mine=r[5], sent_at=r[1],
             urgent=None, attachments=file_comunicazioni.leggi(r[6], False), found_in_files=r[7],
         )  # fmt: skip
 

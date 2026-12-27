@@ -24,6 +24,7 @@ branch_labels = None
 depends_on = None
 
 PAROLA_MASSIMA = 40
+VETTORE_MASSIMO = 200_000  # caratteri: PostgreSQL rifiuta un tsvector con piu di 1 MB di parole
 ESITI = ("in_corso", "completo", "parziale", "vuoto", "non_leggibile")
 COLONNE = {
     "chat_message": "body",
@@ -40,9 +41,9 @@ CREATE FUNCTION ricerca_parole(testo text) RETURNS text[] LANGUAGE sql IMMUTABLE
             pg_catalog.normalize(testo, 'NFKD'), '[\u0300-\u036F]', '', 'g')), '[^[:alnum:]]+', ' ', 'g'), ' ')) p WHERE p <> '')
 $$
 """,
-    """
+    f"""
 CREATE FUNCTION ricerca_vettore(testo text) RETURNS tsvector LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $$
-    SELECT pg_catalog.array_to_tsvector(public.ricerca_parole(testo))
+    SELECT pg_catalog.array_to_tsvector(public.ricerca_parole(pg_catalog.left(testo, {VETTORE_MASSIMO})))
 $$
 """,
 )

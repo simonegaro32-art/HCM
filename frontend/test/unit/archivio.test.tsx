@@ -46,12 +46,14 @@ test("si apre con l'archivio più recente; parole e filtri vanno al server e si 
 
 test("si dice in quale file si è trovato e che cosa non si è potuto guardare", async () => {
   const [a, b] = [allegato(1, "verbale.pdf"), allegato(2, "altro.pdf")];
-  await avvia({ archivio: [{}, { items: [trovato(1, { attachments: [a, b], found_in_files: [a.id] }), trovato(2, { kind: "annuncio", title: "Orario", operator_name: null })], pending_files: 1, unreadable_files: 2 }, { searches_files: false }] });
+  await avvia({ archivio: [{}, { items: [trovato(1, { attachments: [a, b], found_in_files: [a.id] }), trovato(2, { kind: "annuncio", title: "Orario", operator_name: null, archived_at: "2026-12-10T08:00:00Z" })], pending_files: 1, partial_files: 1, unreadable_files: 2 }, { searches_files: false }] });
   scegli("Parole da cercare (facoltative)", "guanti");
   clic("Cerca");
   await screen.findByText("Trovato dentro il file «verbale.pdf».");
   expect(await risultati()).toEqual(["Neri Anna: canale della sede", "Annuncio: Orario"]);
   expect(screen.getByText(/^Attenzione: 1 allegato non è ancora stato letto e per ora si trova solo dal nome/)).toBeTruthy();
+  expect(screen.getAllByText(/^In archivio dal .*: non vale più\.$/)).toHaveLength(1);
+  expect(screen.getByText(/^1 allegato è stato letto solo in parte/)).toBeTruthy();
   expect(screen.getByText(/^2 allegati non si riescono a leggere e si trovano solo dal nome/)).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Apri la conversazione" })).toHaveLength(1); // un annuncio non ne ha
   clic("Cerca");
@@ -91,7 +93,7 @@ test("i più vecchi si aggiungono senza doppioni, con i filtri della ricerca fat
 
 test("errori: si dice che cosa correggere, e i risultati di prima non restano sotto", async () => {
   const non = (campo: string, codice: string) => () => new Response(JSON.stringify({ type: "about:blank", title: "x", status: 422, code: "dato_non_valido", correlation_id: "c-1", field_errors: [{ field: campo, code: codice }] }), { status: 422, headers: { "Content-Type": "application/json" } });
-  const primo = () => new Response(JSON.stringify({ items: [trovato(1)], next_cursor: null, searches_files: true, pending_files: 0, unreadable_files: 0, as_of: "2026-12-14T09:05:00Z" }), { status: 200, headers: { "Content-Type": "application/json" } });
+  const primo = () => new Response(JSON.stringify({ items: [trovato(1)], next_cursor: null, searches_files: true, pending_files: 0, partial_files: 0, unreadable_files: 0, as_of: "2026-12-14T09:05:00Z" }), { status: 200, headers: { "Content-Type": "application/json" } });
   await avvia({ forza: { "GET /chat/search": [primo, non("q", "ricerca_senza_parole"), non("to", "periodo_non_valido"), () => Promise.reject(new TypeError("rete")), () => problema(403, "permesso_negato")] } });
   await risultati();
   for (const atteso of [/da una a otto parole/, /il periodo non è valido/, /non raggiungibile|connessione|server/i, /non consente di cercare/]) {

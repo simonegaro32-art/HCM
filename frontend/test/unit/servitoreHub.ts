@@ -63,7 +63,7 @@ export const allegato = (n: number, name = "turni.pdf", media_type = "applicatio
 /** Un risultato dell'archivio: un messaggio di Neri Anna. */
 export const trovato = (n: number, over: Partial<S["CerVoce"]> = {}): S["CerVoce"] => ({
   id: `ce000000-0000-4000-8000-${String(n).padStart(12, "0")}`, kind: "sede", conversation_id: "cb000000-0000-4000-8000-000000000001", operator_id: OPA, operator_name: "Neri Anna", office_account_id: null, office_name: null, sequence: n, title: null, body: `Risultato ${n}`,
-  preview: false, author_side: "operatore", author_name: "Neri Anna", mine: false, sent_at: "2026-12-14T08:00:00Z", urgent: null, attachments: [], found_in_files: [], ...over,
+  preview: false, archived_at: null, author_side: "operatore", author_name: "Neri Anna", mine: false, sent_at: "2026-12-14T08:00:00Z", urgent: null, attachments: [], found_in_files: [], ...over,
 });
 /** Il messaggio urgente `n` di Neri Anna, che nessuno ha ancora preso. */
 export const urgenza = (n: number, over: Partial<S["UrgVoce"]> = {}): S["UrgVoce"] => ({
@@ -195,7 +195,7 @@ export function creaHub(opz: OpzioniHub = {}) {
       const tutte = opz.urgenze ?? [];
       const aperte = tutte.filter((x) => x.state !== "risolta");
       const conta = (f: (x: S["UrgVoce"]) => boolean) => tutte.filter(f).length;
-      if (figlio === "search") return json(200, { items: [], next_cursor: null, searches_files: true, pending_files: 0, unreadable_files: 0, as_of: TS, ...opz.archivio?.shift() } satisfies S["CerPagina"]);
+      if (figlio === "search") return json(200, { items: [], next_cursor: null, searches_files: true, pending_files: 0, partial_files: 0, unreadable_files: 0, as_of: TS, ...opz.archivio?.shift() } satisfies S["CerPagina"]);
       if (figlio === "dashboard") return json(200, { waiting_count: conta((x) => x.state === "in_attesa"), in_charge_count: conta((x) => x.state === "in_carico"), mine_count: conta((x) => x.state === "in_carico" && x.assigned_to_me), resolved_count: conta((x) => x.state === "risolta"), unread_count: 0, unread_conversations: 0, conversations: [], as_of: TS, ...opz.riepilogo } satisfies S["UrgQuadro"]);
       if (r.method === "GET") return json(200, { items: u.searchParams.get("state") === "risolte" ? tutte.filter((x) => x.state === "risolta") : aperte, truncated: false, waiting_count: conta((x) => x.state === "in_attesa"), mine_count: conta((x) => x.state === "in_carico" && x.assigned_to_me), people: [{ account_id: "cd000000-0000-4000-8000-000000000001", name: "Utente Prova", me: true }, COLLEGA], can_manage: true, me: io, as_of: TS, ...opz.urgenzeA } satisfies S["UrgElenco"]);
       const [, quale, azione] = figlio!.split("/");

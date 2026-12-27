@@ -16,7 +16,7 @@ Si trova solo ciò che si può già leggere. Le conversazioni a due restano dei 
 | Parte | Dove si prova |
 |---|---|
 | Ricerca, filtri, permessi, sedi e aziende diverse, pagine, parole mai nei registri | `backend/tests/test_ricerca_comunicazioni_api.py` |
-| Lettura vera di PDF, scansioni, foto, Word ed Excel; file guasti o ostili; limiti | `backend/tests/test_testo_file.py`; in CI `scripts/ci/lettore_smoke.py` dentro l'immagine del lettore |
+| Lettura vera di PDF, scansioni, foto, Word ed Excel; file guasti o ostili; limiti; niente rete né credenziali | `backend/tests/test_testo_file.py`, con i programmi obbligatori in CI; in CI `scripts/ci/lettore_smoke.py` dentro l'immagine del lettore |
 | Lettore: tentativi, archivio fermo, due lettori insieme, file tolto | `backend/tests/test_lettura_file.py` |
 | Database: parole senza accenti, forma dell'indice, annunci immutabili, andata e ritorno | `backend/tests/test_migrazione_0069.py` |
 | Hub | `frontend/test/unit/archivio.test.tsx`, `frontend/test/browser/hub.spec.ts` |
@@ -42,4 +42,5 @@ NOT_RUN: schermata di ricerca su emulatore o telefono vero; caratteri ingranditi
 - si trovano gli inizi delle parole, non le parti in mezzo né i sinonimi;
 - la ricerca scorre i messaggi della sede: con molti anni di archivio andrà misurata (M11);
 - una demo creata prima di M08 non ha il lettore: la ricerca lì guarda testi e nomi dei file;
+- nell'hub il filtro «Operatore» elenca gli operatori a cui si può scrivere e quelli delle conversazioni caricate (al più 200): di chi è uscito da tempo si trovano i messaggi per parole e periodo, non per nome;
 - conservazione ed esportazione in M10 (TBD-11, TBD-13).

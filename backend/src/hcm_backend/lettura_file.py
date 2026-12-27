@@ -4,7 +4,7 @@
   aspettare urgenze, ricalcoli o revoche. Finche e fermo tutto il resto funziona: la ricerca dice quanti file mancano.
 - Solo file puliti e gia mandati, dal piu recente; pochi per azienda a ogni giro, cosi nessuna aspetta tutte le altre.
 - La presa si scrive prima di aprire il file: se il lettore cade, dopo `PRESA` si riprova, e dopo `TENTATIVI` il file resta «non
-  leggibile». Se e l'archivio a non rispondere non si conta nulla.
+  leggibile». Se e l'archivio a non rispondere il tentativo non conta: si riprova dopo `PRESA`, e intanto si passa agli altri.
 - Un file tolto intanto non lascia testo: si riguarda lo stato nella stessa transazione che lo scrive.
 - Nome e testo non vanno mai in log o eventi: solo l'id e l'esito.
 """
@@ -25,6 +25,7 @@ from hcm_backend import allegati, contesto, jobs, osservabilita, testo_file
 
 PER_GIRO = 5  # per azienda
 TENTATIVI = 3
+ERRORE = "errore"  # non e un esito del file: e andato male il lettore o l'archivio
 PRESA = "15 minutes"  # piu di quanto dura una lettura (`testo_file.TEMPO_FILE_S` e un passo)
 
 _DA_LEGGERE = text(
@@ -39,6 +40,10 @@ _PRENDI = text(
     "INSERT INTO tec_indice_allegato AS i (allegato_id, tenant_id, testo, esito, tentativi) VALUES (:i, :t, '', 'in_corso', 1) "
     "ON CONFLICT (allegato_id) DO UPDATE SET tentativi = i.tentativi + 1, aggiornato_il = now() "
     f"WHERE i.esito = 'in_corso' AND i.aggiornato_il < now() - interval '{PRESA}' RETURNING i.tentativi"
+)
+_RIMANDA = text(
+    "INSERT INTO tec_indice_allegato AS i (allegato_id, tenant_id, testo, esito, tentativi) VALUES (:i, :t, '', 'in_corso', 0) "
+    f"ON CONFLICT (allegato_id) DO UPDATE SET aggiornato_il = now() WHERE i.esito = 'in_corso' AND i.aggiornato_il < now() - interval '{PRESA}'"
 )
 _ANCORA = text("SELECT stato FROM tec_allegato WHERE tenant_id = :t AND id = :i FOR SHARE")
 _SCRIVI = text(
@@ -55,6 +60,13 @@ def _leggi_uno(engine: Engine, archivio: allegati.Archivio, t: uuid.UUID, r: Any
         dati = archivio.leggi(allegati.ALLEGATI, f"{t}/{r.id}")
     except allegati.OggettoMancante:
         dati = None
+    except Exception as exc:  # uno che non si riesce a prendere non deve fermare quelli prima di lui
+        osservabilita.log().warning(
+            "lettura.archivio_non_risponde", allegato_id=str(r.id), errore=exc.__class__.__name__
+        )
+        with contesto.transazione(engine, t) as conn:
+            conn.execute(_RIMANDA, {"t": t, "i": r.id})
+        return ERRORE
     if dati is None or hashlib.sha256(dati).hexdigest() != r.sha256:
         osservabilita.log().error("lettura.contenuto_non_valido", allegato_id=str(r.id))
         dati = None
@@ -70,7 +82,7 @@ def _leggi_uno(engine: Engine, archivio: allegati.Archivio, t: uuid.UUID, r: Any
             conn.execute(_TOGLI, {"t": t, "i": r.id})
             return None
         conn.execute(_SCRIVI, {"t": t, "i": r.id, "n": n, "testo": letto.testo, "esito": letto.esito})
-    osservabilita.log().info("lettura.file", allegato_id=str(r.id), esito=letto.esito, tentativo=n)
+    osservabilita.log().info("lettura.file", allegato_id=str(r.id), lettura=letto.esito, tentativo=n)
     return letto.esito
 
 
@@ -79,7 +91,13 @@ def leggi_azienda(engine: Engine, archivio: allegati.Archivio, t: uuid.UUID) -> 
     with contesto.transazione(engine, t) as conn:
         righe = conn.execute(_DA_LEGGERE, {"t": t, "lim": PER_GIRO}).all()
     for r in righe:
-        esito = _leggi_uno(engine, archivio, t, r)
+        try:
+            esito = _leggi_uno(engine, archivio, t, r)
+        except testo_file.StrumentoMancante:
+            raise
+        except Exception as exc:  # resta preso: si riprova, al piu `TENTATIVI` volte
+            osservabilita.log().error("lettura.fallita", allegato_id=str(r.id), errore=exc.__class__.__name__)
+            esito = ERRORE
         if esito is not None:
             esiti[esito] += 1
     return esiti
@@ -91,8 +109,8 @@ def leggi_tutte(dsn: str, dsn_manutenzione: str, archivio: allegati.Archivio) ->
     x = contesto.per_ogni_tenant(jobs._engine(dsn_manutenzione), lambda t: leggi_azienda(engine, archivio, t))
     letti = sum(x.per_tenant.values(), Counter[str]())
     return (
-        f"testi: aziende {len(x.per_tenant)}, letti {letti.total() - letti['non_leggibile']}, "
-        f"non leggibili {letti['non_leggibile']}, errori {len(x.errori)}"
+        f"testi: aziende {len(x.per_tenant)}, letti {letti.total() - letti['non_leggibile'] - letti[ERRORE]}, "
+        f"non leggibili {letti['non_leggibile']}, errori {len(x.errori) + letti[ERRORE]}"
     )
 
 

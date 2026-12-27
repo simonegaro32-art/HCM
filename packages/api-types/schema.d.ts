@@ -5693,8 +5693,9 @@ export interface components {
         /**
          * CerPagina
          * @description Dal piu recente. `next_cursor`: ce ne sono altri. `pending_files`: allegati il cui contenuto non e ancora stato letto;
-         *     `unreadable_files`: quelli che non si riescono a leggere, si trovano solo dal nome. Tutti e due 0 senza parole da cercare o senza
-         *     PER-051.
+         *     `partial_files`: letti solo in parte, perche lunghi o rovinati; `unreadable_files`: quelli che non si riescono a leggere, si
+         *     trovano solo dal nome. Tutti 0 senza parole da cercare o
+         *     senza PER-051.
          */
         CerPagina: {
             /**
@@ -5706,6 +5707,8 @@ export interface components {
             items: components["schemas"]["CerVoce"][];
             /** Next Cursor */
             next_cursor: string | null;
+            /** Partial Files */
+            partial_files: number;
             /** Pending Files */
             pending_files: number;
             /**
@@ -5719,9 +5722,11 @@ export interface components {
         /**
          * CerVoce
          * @description Un messaggio o un annuncio (`kind` = `annuncio`: con `title`, senza conversazione). `preview`: `body` e solo l'inizio, il resto si
-         *     legge aprendo l'annuncio. `found_in_files`: gli allegati nel cui contenuto c'e una parola che il testo non ha.
+         *     legge aprendo l'annuncio. `archived_at`: l'annuncio non vale piu, archiviato o scaduto. `found_in_files`: gli allegati nel cui contenuto c'e una parola che il testo non ha.
          */
         CerVoce: {
+            /** Archived At */
+            archived_at: string | null;
             /** Attachments */
             attachments: components["schemas"]["FilAllegato"][];
             /** Author Name */

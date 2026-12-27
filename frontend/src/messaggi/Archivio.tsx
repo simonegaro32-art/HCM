@@ -111,6 +111,7 @@ function Risultato({ ctx, x, puoAllegare, suApri }: { ctx: ContestoHub; x: Trova
     <li aria-labelledby={`${uid}-t`}>
       <h3 id={`${uid}-t`}>{titolo}</h3>
       <p className="chat-autore"><strong>{x.mine ? "Tu" : x.author_name}</strong> · {quandoSede(x.sent_at, ctx.fuso)}</p>
+      {x.archived_at && <p className="aiuto">In archivio dal {quandoSede(x.archived_at, ctx.fuso)}: non vale più.</p>}
       {x.body && <p className="testo-libero">{x.body}</p>}
       {x.urgent && <p className="chat-urgente">{statoNelMessaggio(x, null)}</p>}
       <ElencoFile ctx={ctx} file={x.attachments} puo={puoAllegare} />

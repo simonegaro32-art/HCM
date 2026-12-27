@@ -38,7 +38,9 @@ from tests.test_messaggi_api import (  # noqa: F401
     leggi,
     rientro,
     trasferito,
+    ufficio,
 )
+from tests.test_messaggi_urgenti_api import agisci, aperto
 from tests.test_sincronizzazione_api import invia
 from tests.variazioni_ambiente import az  # noqa: F401
 
@@ -209,6 +211,13 @@ def test_si_dice_che_cosa_non_si_e_potuto_guardare(amb: Amb, base: SimpleNamespa
     assert ok(cerca(amb, b, b.anna))["pending_files"] == 0  # senza parole non serve
     letti(a=(PDF + b"1", ""), c=(PDF + b"2", ""))
     assert [conti(u) for u in (b.anna, b.bruno, b.p, b.q)] == [[0, 2], [0, 1], [0, 2], [0, 0]]
+    amb.righe(b.az, "UPDATE tec_indice_allegato SET esito = 'parziale', testo = 'inizio' RETURNING 1")
+    assert [ok(cerca(amb, b, u, "parola"))["partial_files"] for u in (b.anna, b.bruno, b.p, b.q)] == [
+        2,
+        1,
+        2,
+        0,
+    ]
 
 
 def test_le_parole_cercate_non_restano_da_nessuna_parte(
@@ -273,6 +282,36 @@ def test_ca_cht_007_filtri(amb: Amb, pieno: SimpleNamespace) -> None:
         {"from": "ieri"},
     ):
         assert cerca(amb, b, b.anna, **storto).status_code == 422
+
+
+def test_ca_cht_007_urgenze_in_ogni_stato(amb: Amb, base: SimpleNamespace) -> None:
+    b = base
+    invia(amb, b.p, chat(b.m.sede, "senza urgenza"))
+    k = aperto(amb, b, b.anna)
+
+    def trova() -> list[str]:
+        stati = ("qualsiasi", "in_attesa", "in_carico", "risolta")
+        return [x for x in stati if len(trovati(cerca(amb, b, b.bruno, urgent=x))) == 1]
+
+    assert trova() == ["qualsiasi", "in_attesa"]
+    k = ok(agisci(amb, b, b.anna, k, "claim"))
+    assert trova() == ["qualsiasi", "in_carico"]
+    ok(agisci(amb, b, b.anna, k, "resolve", outcome="sentito al telefono"))
+    assert trova() == ["qualsiasi", "risolta"]
+
+
+def test_l_ufficio_di_un_altra_sede_non_trova_e_non_conta(amb: Amb, pieno: SimpleNamespace) -> None:
+    b = pieno
+    amb.righe(b.az, "UPDATE tec_indice_allegato SET esito = 'non_leggibile', testo = '' RETURNING 1")
+    altrove = ufficio(amb, b.m, sedi=[b.az.s2])
+    assert cerca(amb, b, altrove, "deambulatore").status_code in (403, 404)
+    r = ok(
+        amb.client.get(
+            amb.s(b.az, b.az.s2, "chat", "search"), headers=altrove.h, params={"q": "deambulatore"}
+        )
+    )
+    assert (r["items"], r["pending_files"], r["partial_files"], r["unreadable_files"]) == ([], 0, 0, 0)
+    assert ok(cerca(amb, b, b.bruno, "deambulatore"))["unreadable_files"] == 3
 
 
 def test_periodo_nel_calendario_della_sede(amb: Amb, base: SimpleNamespace) -> None:
@@ -361,4 +400,7 @@ def test_dell_annuncio_l_operatore_trova_solo_l_inizio_e_non_lo_apre(
     assert not y["preview"] and y["body"].endswith("codafinale")
     assert amb.righe(b.az, "SELECT count(*) FROM announcement_view") == [(0,)]
     ok(archivia(amb, b.m, b.anna, b.annuncio["id"]))
-    assert trovati(cerca(amb, b, b.q, "codafinale")) == ["Orario estivo"]
+    assert x["archived_at"] is None and y["archived_at"] is None
+    for u in (b.q, b.bruno):  # resta nell'archivio, e si dice che non vale piu
+        [z] = ok(cerca(amb, b, u, "codafinale"))["items"]
+        assert z["title"] == "Orario estivo" and z["archived_at"] is not None

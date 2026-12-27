@@ -1,16 +1,19 @@
 """Il testo dentro i file (W-CHT-020; CA-CHT-020-01; DEC-187, DEC-188). Con i programmi veri: dove mancano le prove che li usano
 risultano SKIPPED = NOT_RUN. File SINTETICI."""
 
-# ruff: noqa: E501, S607 (righe lunghe nei test; programmi cercati nel PATH)
+# ruff: noqa: E501, S603, S607 (righe lunghe nei test; comandi costanti cercati nel PATH)
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from hcm_backend import formati_file as ff
+from hcm_backend import recinto
 from hcm_backend import testo_file as tf
 from tests.file_di_prova import PDF, SCANSIONE, office, pdf, png, word
 
@@ -22,7 +25,11 @@ def _strumenti() -> bool:
     return {"ita", "osd"} <= set(r.stdout.split())
 
 
-con_strumenti = pytest.mark.skipif(not _strumenti(), reason="poppler o tesseract (ita) non installati")
+# in CI i programmi ci devono essere: mancando, le prove falliscono invece di risultare saltate
+OBBLIGATORI = os.environ.get("HCM_STRUMENTI_REQUIRED") == "1"
+con_strumenti = pytest.mark.skipif(
+    not OBBLIGATORI and not _strumenti(), reason="poppler o tesseract (ita) non installati"
+)
 
 
 @con_strumenti
@@ -60,7 +67,6 @@ def test_file_guasti_o_senza_parole() -> None:
     assert tf.leggi(ff.PNG, png()).esito in ("vuoto", "non_leggibile")
 
 
-@con_strumenti
 def test_i_programmi_non_ricevono_credenziali_e_hanno_un_limite(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -76,7 +82,25 @@ def test_i_programmi_non_ricevono_credenziali_e_hanno_un_limite(
     assert not tf._lancia(tmp_path, "sleep", "5")
 
 
-@con_strumenti
+@pytest.mark.parametrize("tipo", ["INET", "UNIX"])
+def test_i_programmi_non_hanno_la_rete(tmp_path: Path, tipo: str) -> None:
+    apre = [sys.executable, "-c", f"import socket; socket.socket(socket.AF_{tipo}, socket.SOCK_STREAM)"]
+    assert subprocess.run(apre, check=False).returncode == 0  # fuori dal recinto si puo
+    assert not tf._lancia(tmp_path, *apre)
+    assert tf._lancia(tmp_path, sys.executable, "-c", "import socket")
+    # nemmeno un programma avviato dal programma
+    assert not tf._lancia(tmp_path, "sh", "-c", f"'{apre[0]}' -c '{apre[2]}'")
+
+
+def test_senza_recinto_non_si_apre_nulla(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(recinto, "_ARCHITETTURE", {})
+    assert recinto.main(["touch", str(tmp_path / "x")]) == recinto.SENZA_RECINTO
+    assert not (tmp_path / "x").exists()
+    monkeypatch.setattr(recinto, "SENZA_RECINTO", 7)
+    with pytest.raises(tf.StrumentoMancante, match="recinto"):
+        tf._lancia(tmp_path, "sh", "-c", "exit 7")
+
+
 def test_programma_mancante_e_un_guasto_del_lettore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(tf.StrumentoMancante):
         tf._lancia(tmp_path, "programma-che-non-esiste")
@@ -103,10 +127,19 @@ def test_excel_testi_numeri_e_nomi_dei_fogli() -> None:
     assert x.esito == "completo" and set(x.testo.split()) == {"Guanti", "Mascherine", "4471", "in", "riga"}
 
 
+def test_in_un_foglio_pieno_di_numeri_si_trovano_le_parole() -> None:
+    celle = b"".join(b"<c><v>%d</v></c>" % n for n in range(10**9, 10**9 + 30_000))
+    dati = office(ff.EXCEL, altre={"xl/worksheets/sheet1.xml": b"<w>" + celle + b"</w>", "xl/sharedStrings.xml": b"<sst><si><t>Deambulatore</t></si></sst>"})  # fmt: skip
+    x = tf.leggi(ff.EXCEL, dati)
+    assert x.esito == "parziale" and "Deambulatore" in x.testo
+
+
 def test_office_ostile_o_guasto(monkeypatch: pytest.MonkeyPatch) -> None:
     entita = b'<!DOCTYPE x [<!ENTITY a "aaaaaaaaaa">]><x><t>&a;</t></x>'
     assert tf.leggi(ff.WORD, word(altre={"word/header1.xml": entita})) == ("", "non_leggibile")
     assert tf.leggi(ff.WORD, b"PK niente") == ("", "non_leggibile")
+    sconosciuta = b'<?xml version="1.0" encoding="foo"?><x><t>a</t></x>'
+    assert tf.leggi(ff.WORD, word(altre={"word/header1.xml": sconosciuta})) == ("", "non_leggibile")
     x = tf.leggi(ff.WORD, word("prima parte", altre={"word/header1.xml": b"<x><t>rotto"}))
     assert x.esito == "parziale" and x.testo.startswith("prima parte")
     monkeypatch.setattr(tf, "XML_VOCE", 100_000)

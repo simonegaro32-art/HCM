@@ -224,6 +224,12 @@ jobs:
           mapfile -t FILES < <(python ../scripts/ci/ripartisci_test_backend.py "$PARTE" 6)
           [ "${#FILES[@]}" -gt 0 ] || { echo "Nessun file di test nella parte $PARTE"; exit 1; }
           echo "Parte $PARTE: ${#FILES[@]} file di test"
+          # W-CHT-020: poppler e Tesseract veri per leggere i file. Dove servono devono esserci: mancando, le prove falliscono.
+          if printf '%s\n' "${FILES[@]}" | grep -q 'test_testo_file\.py$'; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-ita
+            export HCM_STRUMENTI_REQUIRED=1
+          fi
           python -m pytest -q -rs "${FILES[@]}"
       - name: Contratto OpenAPI (un cambio non registrato fa fallire)
         if: steps.present.outputs.backend == 'true' && matrix.parte == 1

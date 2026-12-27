@@ -26,7 +26,7 @@ from tests.test_allegati_messaggi_api import (  # noqa: F401
     pronto,
     scanner,
 )
-from tests.test_messaggi_api import base  # noqa: F401
+from tests.test_messaggi_api import base, rientro  # noqa: F401
 from tests.test_sincronizzazione_api import invia
 from tests.variazioni_ambiente import az  # noqa: F401
 
@@ -92,16 +92,56 @@ def test_se_il_lettore_cade_si_riprova_e_poi_si_smette(
     assert leggi_file(amb, base, deposito) == {}
 
 
-def test_archivio_fermo_non_conta_contenuto_cambiato_si(
+def test_un_file_che_l_archivio_non_da_non_conta_e_non_ferma_gli_altri(
+    amb: Amb, base: SimpleNamespace, deposito: Deposito, mandato: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rientro(amb, base, "08:10")
+    f = pronto(amb, base, base.p, word("arrivato dopo"), "b.docx", ff.WORD)
+    assert invia(amb, base.p, con_file(base.m.sede, "", f)) == [("applied", None)]
+    monkeypatch.setattr(lettura_file, "PER_GIRO", 1)
+    deposito.fermo = True
+    assert leggi_file(amb, base, deposito) == {"errore": 1}
+    deposito.fermo = False
+    assert leggi_file(amb, base, deposito) == {"completo": 1}  # si passa a quello prima
+    assert sorted(x[:2] for x in indice(amb, base)) == [("completo", 1), ("in_corso", 0)]
+    for _ in range(lettura_file.TENTATIVI + 1):  # l'archivio fermo a lungo non lo perde
+        invecchia(amb, base)
+        deposito.fermo = True
+        assert leggi_file(amb, base, deposito) == {"errore": 1}
+    invecchia(amb, base)
+    deposito.fermo = False
+    assert leggi_file(amb, base, deposito) == {"completo": 1}
+
+
+def test_contenuto_cambiato_nell_archivio(
     amb: Amb, base: SimpleNamespace, deposito: Deposito, mandato: str
 ) -> None:
-    deposito.fermo = True
-    with pytest.raises(ConnectionError):
-        leggi_file(amb, base, deposito)
-    assert indice(amb, base) == []
-    deposito.fermo = False
     deposito.oggetti[al.ALLEGATI, f"{base.az.id}/{mandato}"] = word("altro")
     assert leggi_file(amb, base, deposito) == {"non_leggibile": 1}
+
+
+def test_un_errore_imprevisto_su_un_file_non_ferma_il_giro(
+    amb: Amb, base: SimpleNamespace, deposito: Deposito, mandato: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    f = pronto(amb, base, base.p, word("secondo"), "b.docx", ff.WORD)
+    assert invia(amb, base.p, con_file(base.m.sede, "", f)) == [("applied", None)]
+    vera, volte = testo_file.leggi, iter(range(9))
+
+    def una_volta(tipo: str, dati: bytes) -> Letto:
+        if next(volte) == 0:
+            raise OSError("disco pieno")
+        return vera(tipo, dati)
+
+    monkeypatch.setattr(testo_file, "leggi", una_volta)
+    assert leggi_file(amb, base, deposito) == {"errore": 1, "completo": 1}
+
+    def manca(*_: Any) -> Letto:
+        raise testo_file.StrumentoMancante("tesseract")
+
+    invecchia(amb, base)
+    monkeypatch.setattr(testo_file, "leggi", manca)
+    with pytest.raises(testo_file.StrumentoMancante):
+        leggi_file(amb, base, deposito)
 
 
 def test_un_file_tolto_durante_la_lettura_non_lascia_testo(
