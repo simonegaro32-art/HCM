@@ -2064,6 +2064,129 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/admin-presence/self": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Messaggi Presenza
+         * @description L'hub e aperto, da quanto non si usa, e se la persona si dice non disponibile per le urgenze:
+         *     allora le sue passano a un collega. Non cambia la sessione di accesso.
+         */
+        put: operations["messaggi_presenza"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Messaggi Quadro
+         * @description Quante urgenze aspettano, quante sono in carico, che cosa c'e da leggere e le conversazioni con
+         *     novita (PER-046). Solo cio che chi chiede puo leggere.
+         */
+        get: operations["messaggi_quadro"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Messaggi Urgenze
+         * @description I messaggi urgenti della sede con responsabile e storia (PER-042) e chi e disponibile adesso.
+         */
+        get: operations["messaggi_urgenze"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Messaggi Urgenza Prendi
+         * @description Prende in carico un'urgenza in attesa: se due persone provano insieme ci riesce una sola, all'altra
+         *     409 `urgenza_gia_presa`. Chi si e detto non disponibile: 409 `non_disponibile`.
+         */
+        post: operations["messaggi_urgenza_prendi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Messaggi Urgenza Passa
+         * @description La passa a una persona dell'ufficio disponibile adesso, anche a se. Se non lo e, 409.
+         */
+        post: operations["messaggi_urgenza_passa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Messaggi Urgenza Risolvi
+         * @description La chiude chi l'ha in carico, dicendo com'e finita: lo legge anche l'operatore.
+         */
+        post: operations["messaggi_urgenza_risolvi"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/checklists": {
         parameters: {
             query?: never;
@@ -7731,6 +7854,7 @@ export interface components {
             sent_at: string;
             /** Sequence */
             sequence: number;
+            urgent: components["schemas"]["MesUrgenza"] | null;
             /**
              * Written At
              * Format: date-time
@@ -7739,7 +7863,8 @@ export interface components {
         };
         /**
          * MesMia
-         * @description `office_account_id` e `office_name` solo se individuale.
+         * @description `office_account_id` e `office_name` solo se individuale. `urgent_cases`: quelle aperte e le ultime risolte, dalla piu recente:
+         *     cambiano senza un messaggio nuovo.
          */
         MesMia: {
             /** Can Write */
@@ -7770,6 +7895,43 @@ export interface components {
             site_id: string;
             /** Unread Count */
             unread_count: number;
+            /** Urgent Cases */
+            urgent_cases: components["schemas"]["MesMiaUrgenza"][];
+        };
+        /** MesMiaUrgenza */
+        MesMiaUrgenza: {
+            /** Assigned Name */
+            assigned_name: string | null;
+            /** Assigned To Me */
+            assigned_to_me: boolean;
+            /** Claimed At */
+            claimed_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** Outcome */
+            outcome: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_attesa" | "in_carico" | "risolta";
+            /** Version */
+            version: number;
         };
         /**
          * MesMie
@@ -7782,6 +7944,8 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            /** Can Mark Urgent */
+            can_mark_urgent: boolean;
             /** Items */
             items: components["schemas"]["MesMia"][];
             /** People */
@@ -7848,6 +8012,40 @@ export interface components {
              * Format: date-time
              */
             sent_at: string;
+        };
+        /**
+         * MesUrgenza
+         * @description Il caso di un messaggio urgente. `assigned_name`: chi se ne occupa, o l'ha risolta. `outcome`: com'e finita, lo legge anche
+         *     l'operatore. Nessuna scadenza: resta in attesa finche una persona dell'ufficio non la prende.
+         */
+        MesUrgenza: {
+            /** Assigned Name */
+            assigned_name: string | null;
+            /** Assigned To Me */
+            assigned_to_me: boolean;
+            /** Claimed At */
+            claimed_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** Outcome */
+            outcome: string | null;
+            /** Resolved At */
+            resolved_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_attesa" | "in_carico" | "risolta";
+            /** Version */
+            version: number;
         };
         /**
          * ModificaAccount
@@ -7999,14 +8197,14 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo" | "mezzo" | "domicilio";
+            category: "conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo" | "mezzo" | "domicilio" | "messaggio";
             /** Cause Code */
             cause_code: string | null;
             /**
              * Code
              * @enum {string}
              */
-            code: "conflitto_aperto" | "registrazione_da_controllare" | "visita_non_eseguita" | "visita_interrotta" | "imprevisto_segnalato" | "turno_finito_prima" | "passaggio_da_comunicare" | "richiesta_trasferita" | "visita_assegnata" | "visita_tolta" | "visita_annullata" | "visita_spostata" | "visita_modificata" | "visita_riaperta" | "istruzioni_cambiate" | "ritardo_segnalato" | "registrazione_accettata" | "registrazione_non_accettata" | "mezzo_senza_segnale" | "rientro_in_ritardo" | "domicilio_da_controllare" | "domicilio_corretto" | "domicilio_non_corretto";
+            code: "conflitto_aperto" | "registrazione_da_controllare" | "visita_non_eseguita" | "visita_interrotta" | "imprevisto_segnalato" | "turno_finito_prima" | "passaggio_da_comunicare" | "richiesta_trasferita" | "visita_assegnata" | "visita_tolta" | "visita_annullata" | "visita_spostata" | "visita_modificata" | "visita_riaperta" | "istruzioni_cambiate" | "ritardo_segnalato" | "registrazione_accettata" | "registrazione_non_accettata" | "mezzo_senza_segnale" | "rientro_in_ritardo" | "domicilio_da_controllare" | "domicilio_corretto" | "domicilio_non_corretto" | "messaggio_urgente" | "urgenza_passata" | "urgenza_senza_responsabile";
             /** Count */
             count: number;
             /**
@@ -8124,12 +8322,12 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo" | "mezzo" | "domicilio";
+            category: "conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo" | "mezzo" | "domicilio" | "messaggio";
             /**
              * Code
              * @enum {string}
              */
-            code: "conflitto_aperto" | "registrazione_da_controllare" | "visita_non_eseguita" | "visita_interrotta" | "imprevisto_segnalato" | "turno_finito_prima" | "passaggio_da_comunicare" | "richiesta_trasferita" | "visita_assegnata" | "visita_tolta" | "visita_annullata" | "visita_spostata" | "visita_modificata" | "visita_riaperta" | "istruzioni_cambiate" | "ritardo_segnalato" | "registrazione_accettata" | "registrazione_non_accettata" | "mezzo_senza_segnale" | "rientro_in_ritardo" | "domicilio_da_controllare" | "domicilio_corretto" | "domicilio_non_corretto";
+            code: "conflitto_aperto" | "registrazione_da_controllare" | "visita_non_eseguita" | "visita_interrotta" | "imprevisto_segnalato" | "turno_finito_prima" | "passaggio_da_comunicare" | "richiesta_trasferita" | "visita_assegnata" | "visita_tolta" | "visita_annullata" | "visita_spostata" | "visita_modificata" | "visita_riaperta" | "istruzioni_cambiate" | "ritardo_segnalato" | "registrazione_accettata" | "registrazione_non_accettata" | "mezzo_senza_segnale" | "rientro_in_ritardo" | "domicilio_da_controllare" | "domicilio_corretto" | "domicilio_non_corretto" | "messaggio_urgente" | "urgenza_passata" | "urgenza_senza_responsabile";
             /**
              * Id
              * Format: uuid
@@ -11885,6 +12083,198 @@ export interface components {
             supersedes_id: string | null;
             /** Work Minutes */
             work_minutes: number;
+        };
+        /** UrgCollega */
+        UrgCollega: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Me */
+            me: boolean;
+            /** Name */
+            name: string;
+        };
+        /**
+         * UrgElenco
+         * @description Aperte: prima quelle in attesa, dalla piu vecchia. Risolte: degli ultimi 30 giorni, dalla piu recente. `people`: chi e
+         *     disponibile adesso.
+         */
+        UrgElenco: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Can Manage */
+            can_manage: boolean;
+            /** Items */
+            items: components["schemas"]["UrgVoce"][];
+            me: components["schemas"]["UrgIo"];
+            /** Mine Count */
+            mine_count: number;
+            /** People */
+            people: components["schemas"]["UrgCollega"][];
+            /** Truncated */
+            truncated: boolean;
+            /** Waiting Count */
+            waiting_count: number;
+        };
+        /**
+         * UrgIo
+         * @description `unavailable`: l'ha detto la persona, vale in tutte le sue sedi finche non lo toglie. `available`: puo ricevere urgenze adesso.
+         */
+        UrgIo: {
+            /** Available */
+            available: boolean;
+            /** Unavailable */
+            unavailable: boolean;
+        };
+        /** UrgPassa */
+        UrgPassa: {
+            /**
+             * To Account Id
+             * Format: uuid
+             */
+            to_account_id: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * UrgPassaggio
+         * @description `by_name` vuoto: e successo da solo.
+         */
+        UrgPassaggio: {
+            /** By Name */
+            by_name: string | null;
+            /** From Name */
+            from_name: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "aperta" | "presa" | "assegnata" | "passata" | "passata_da_sola" | "rimasta_senza" | "risolta";
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** To Name */
+            to_name: string | null;
+        };
+        /** UrgPrendi */
+        UrgPrendi: {
+            /** Version */
+            version: number;
+        };
+        /**
+         * UrgPresenza
+         * @description `idle_seconds`: da quanto la persona non usa l'hub. `unavailable`: assente = resta com'era.
+         */
+        UrgPresenza: {
+            /** Idle Seconds */
+            idle_seconds: number;
+            /** Unavailable */
+            unavailable?: boolean | null;
+        };
+        /**
+         * UrgQuadro
+         * @description I conti delle urgenze mancano a chi non puo leggerle (PER-042). `resolved_count`: negli ultimi 7 giorni. `conversations`: prima quelle da leggere, poi le piu recenti.
+         */
+        UrgQuadro: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Conversations */
+            conversations: components["schemas"]["MesConversazione"][];
+            /** In Charge Count */
+            in_charge_count: number | null;
+            /** Mine Count */
+            mine_count: number | null;
+            /** Resolved Count */
+            resolved_count: number | null;
+            /** Unread Conversations */
+            unread_conversations: number;
+            /** Unread Count */
+            unread_count: number;
+            /** Waiting Count */
+            waiting_count: number | null;
+        };
+        /** UrgRisolvi */
+        UrgRisolvi: {
+            /**
+             * Outcome
+             * @description Com'e finita, al piu 500 caratteri. Lo legge l'operatore
+             */
+            outcome: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * UrgVoce
+         * @description `passed_to_me`: me l'ha data un collega, o e arrivata da sola. `left_without`: era in carico, poi non c'era piu nessuno.
+         */
+        UrgVoce: {
+            /** Assigned Name */
+            assigned_name: string | null;
+            /** Assigned To Me */
+            assigned_to_me: boolean;
+            /** Claimed At */
+            claimed_at: string | null;
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** History */
+            history: components["schemas"]["UrgPassaggio"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Left Without */
+            left_without: boolean;
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /** Operator Name */
+            operator_name: string;
+            /** Outcome */
+            outcome: string | null;
+            /** Passed To Me */
+            passed_to_me: boolean;
+            /** Preview */
+            preview: string;
+            /** Resolved At */
+            resolved_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "in_attesa" | "in_carico" | "risolta";
+            /** Version */
+            version: number;
+            /**
+             * Written At
+             * Format: date-time
+             */
+            written_at: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -18595,7 +18985,7 @@ export interface operations {
                 /** @description Solo gli avvisi nati in questa sede */
                 origin?: string | null;
                 severity?: ("urgente" | "importante" | "informativa") | null;
-                category?: ("conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo" | "mezzo" | "domicilio") | null;
+                category?: ("conflitto" | "registrazione" | "esecuzione" | "segnalazione" | "passaggio" | "trasferimento" | "visita" | "istruzioni" | "ritardo" | "mezzo" | "domicilio" | "messaggio") | null;
                 visit?: string | null;
                 unread?: boolean;
             };
@@ -21731,6 +22121,501 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EsitoGeocodifica"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_presenza: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UrgPresenza"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrgIo"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_quadro: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrgQuadro"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_urgenze: {
+        parameters: {
+            query?: {
+                state?: "aperte" | "risolte";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrgElenco"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_urgenza_prendi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                case_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UrgPrendi"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrgVoce"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_urgenza_passa: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                case_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UrgPassa"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrgVoce"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_urgenza_risolvi: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                case_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UrgRisolvi"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UrgVoce"];
                 };
             };
             /** @description Non autenticato */

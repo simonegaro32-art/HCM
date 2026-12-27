@@ -108,6 +108,7 @@ from hcm_backend import (
     turni,
     turni_formati,
     turni_import,
+    urgenze_chat,
     veicoli,
     veicoli_rientri,
     visite,
@@ -232,6 +233,12 @@ AZIONI_AUDIT = {
     "messaggi_conversazione": messaggi.A_LEGGI,
     "messaggi_invia": messaggi.A_SCRIVI,
     "messaggi_letti": messaggi.A_LETTO,
+    "messaggi_urgenze": urgenze_chat.A_ELENCO,
+    "messaggi_urgenza_prendi": urgenze_chat.A_PRENDI,
+    "messaggi_urgenza_passa": urgenze_chat.A_PASSA,
+    "messaggi_urgenza_risolvi": urgenze_chat.A_RISOLVI,
+    "messaggi_quadro": urgenze_chat.A_QUADRO,
+    "messaggi_presenza": urgenze_chat.A_PRESENZA,
     "avvisi_centro": notifiche.A_ELENCO,
     "avviso_letto": notifiche.A_LETTO,
     "avviso_risolvi": notifiche.A_RISOLVI,
@@ -481,6 +488,7 @@ def create_app(
     )
     servizio_notifiche = notifiche.ServizioNotifiche(servizio_visite) if servizio_visite is not None else None
     servizio_messaggi = messaggi.ServizioMessaggi(servizio_visite) if servizio_visite is not None else None
+    servizio_urgenze = urgenze_chat.ServizioUrgenze(servizio_visite) if servizio_visite is not None else None
     servizio_profilo = profilo.ServizioProfilo(servizio_visite) if servizio_visite is not None else None
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
@@ -3278,6 +3286,99 @@ def create_app(
         """Letti da chi chiede fino a `last_seen_sequence`; non torna indietro. Vale solo per lui."""
         await messaggi_o_503().letto(
             sede, conversation_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    def urgenze_o_503() -> urgenze_chat.ServizioUrgenze:
+        if servizio_urgenze is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_urgenze
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/dashboard",
+        response_model=urgenze_chat.UrgQuadro,
+        tags=["messaggi"],
+        operation_id="messaggi_quadro",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_quadro(sede: sedi.SedeAttiva = guardia_sede) -> urgenze_chat.UrgQuadro:
+        """Quante urgenze aspettano, quante sono in carico, che cosa c'e da leggere e le conversazioni con
+        novita (PER-046). Solo cio che chi chiede puo leggere."""
+        return await urgenze_o_503().quadro(sede)
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases",
+        response_model=urgenze_chat.UrgElenco,
+        tags=["messaggi"],
+        operation_id="messaggi_urgenze",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_urgenze(
+        state: Annotated[Literal["aperte", "risolte"], Query()] = "aperte",
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> urgenze_chat.UrgElenco:
+        """I messaggi urgenti della sede con responsabile e storia (PER-042) e chi e disponibile adesso."""
+        return await urgenze_o_503().elenco(sede, state)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/claim",
+        response_model=urgenze_chat.UrgVoce,
+        tags=["messaggi"],
+        operation_id="messaggi_urgenza_prendi",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_urgenza_prendi(
+        case_id: uuid.UUID, dati: urgenze_chat.UrgPrendi, sede: sedi.SedeAttiva = guardia_sede
+    ) -> urgenze_chat.UrgVoce:
+        """Prende in carico un'urgenza in attesa: se due persone provano insieme ci riesce una sola, all'altra
+        409 `urgenza_gia_presa`. Chi si e detto non disponibile: 409 `non_disponibile`."""
+        return await urgenze_o_503().prendi(
+            sede, case_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/reassign",
+        response_model=urgenze_chat.UrgVoce,
+        tags=["messaggi"],
+        operation_id="messaggi_urgenza_passa",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_urgenza_passa(
+        case_id: uuid.UUID, dati: urgenze_chat.UrgPassa, sede: sedi.SedeAttiva = guardia_sede
+    ) -> urgenze_chat.UrgVoce:
+        """La passa a una persona dell'ufficio disponibile adesso, anche a se. Se non lo e, 409."""
+        return await urgenze_o_503().passa(
+            sede, case_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases/{case_id}/resolve",
+        response_model=urgenze_chat.UrgVoce,
+        tags=["messaggi"],
+        operation_id="messaggi_urgenza_risolvi",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_urgenza_risolvi(
+        case_id: uuid.UUID, dati: urgenze_chat.UrgRisolvi, sede: sedi.SedeAttiva = guardia_sede
+    ) -> urgenze_chat.UrgVoce:
+        """La chiude chi l'ha in carico, dicendo com'e finita: lo legge anche l'operatore."""
+        return await urgenze_o_503().risolvi(
+            sede, case_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.put(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/admin-presence/self",
+        response_model=urgenze_chat.UrgIo,
+        tags=["messaggi"],
+        operation_id="messaggi_presenza",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_presenza(
+        dati: urgenze_chat.UrgPresenza, sede: sedi.SedeAttiva = guardia_sede
+    ) -> urgenze_chat.UrgIo:
+        """L'hub e aperto, da quanto non si usa, e se la persona si dice non disponibile per le urgenze:
+        allora le sue passano a un collega. Non cambia la sessione di accesso."""
+        return await urgenze_o_503().presenza(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
         )
 
     @app.get(

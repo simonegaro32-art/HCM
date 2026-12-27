@@ -8,6 +8,7 @@ HCM-08 §9; DEC-172…174; DoR M09 §4).
   adesso: durante un trasferimento le conversazioni dell'altra sede non si vedono, al ritorno si ritrovano (REQ-CHT-014).
 - L'ufficio scrive solo a chi puo leggere: account attivo e sede principale o di adesso. Un'assenza non cambia nulla (REQ-CHT-018).
 - Un messaggio inviato non si modifica e non si cancella, qui e nel database: ci si corregge con un altro messaggio.
+- `urgent`: solo dall'operatore e solo nel canale della sede; il caso da prendere in carico lo apre il database (`urgenze_chat.py`).
 - Nessuna telefonata, nessun legame con visite, pazienti o richieste. Il testo non va mai in audit, log o eventi.
 """
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import unicodedata
 import uuid
+from collections import defaultdict
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, NamedTuple
@@ -34,6 +36,7 @@ A_LETTO = "messaggi.letto"
 A_MIE = "messaggi.mie"
 CH_CANALE = "operativo.comunicazioni.canale_sede"  # PER-042
 CH_INDIVIDUALE = "operativo.comunicazioni.chat_individuale"  # PER-043
+CH_URGENTE = "operativo.comunicazioni.urgente_marcare"  # PER-044
 T_MESSAGGIO = "chat.message_sent"
 M_CONVERSAZIONE = "conversazione_non_disponibile"
 M_DESTINATARIO = "destinatario_non_disponibile"
@@ -44,10 +47,12 @@ TESTO_MASSIMO = 2000
 PAGINA = 50
 LIMITE_CONVERSAZIONI = 200
 ANTEPRIMA = 120
+URGENZE_RECENTI = 20  # per conversazione, oltre a quelle ancora aperte
 DA_LEGGERE_ENTRO = timedelta(days=30)  # per l'ufficio: chi arriva oggi non trova da leggere anni di messaggi
 
 Tipo = Literal["sede", "individuale"]
 Lato = Literal["operatore", "ufficio"]
+StatoUrgenza = Literal["in_attesa", "in_carico", "risolta"]
 
 
 class MessaggioDuplicato(account.ConflittoRisorsa):
@@ -76,6 +81,21 @@ Testo = Annotated[
 # --- Modelli ---------------------------------------------------------------------------------------------------------
 
 
+class MesUrgenza(BaseModel):
+    """Il caso di un messaggio urgente. `assigned_name`: chi se ne occupa, o l'ha risolta. `outcome`: com'e finita, lo legge anche
+    l'operatore. Nessuna scadenza: resta in attesa finche una persona dell'ufficio non la prende."""
+
+    id: uuid.UUID
+    state: StatoUrgenza
+    version: int
+    opened_at: datetime
+    assigned_name: str | None
+    assigned_to_me: bool
+    claimed_at: datetime | None
+    resolved_at: datetime | None
+    outcome: str | None
+
+
 class MesMessaggio(BaseModel):
     """`written_at`: quando e stato scritto; molto prima di `sent_at` se il telefono era senza rete."""
 
@@ -88,6 +108,7 @@ class MesMessaggio(BaseModel):
     written_at: datetime
     sent_at: datetime
     client_message_id: uuid.UUID | None = Field(description="Solo per i propri: il telefono riconosce il suo")
+    urgent: MesUrgenza | None
 
 
 class MesPagina(BaseModel):
@@ -164,8 +185,13 @@ class MesLetto(BaseModel):
     last_seen_sequence: int = Field(ge=1, le=2**62)
 
 
+class MesMiaUrgenza(MesUrgenza):
+    message_id: uuid.UUID
+
+
 class MesMia(BaseModel):
-    """`office_account_id` e `office_name` solo se individuale."""
+    """`office_account_id` e `office_name` solo se individuale. `urgent_cases`: quelle aperte e le ultime risolte, dalla piu recente:
+    cambiano senza un messaggio nuovo."""
 
     id: uuid.UUID
     kind: Tipo
@@ -177,6 +203,7 @@ class MesMia(BaseModel):
     unread_count: int
     last_message: MesUltimo
     can_write: bool
+    urgent_cases: list[MesMiaUrgenza]
 
 
 class MesCanale(BaseModel):
@@ -196,6 +223,7 @@ class MesMie(BaseModel):
 
     site: MesCanale | None
     site_channel: bool
+    can_mark_urgent: bool
     items: list[MesMia]
     people: list[MesPersona]
     unread_count: int
@@ -210,6 +238,7 @@ class Messaggio(BaseModel):
     kind: Tipo
     site_id: uuid.UUID
     body: Testo
+    urgent: bool = False  # nel comando `"true"`: i contenuti della coda sono testi
 
 
 # --- SQL -------------------------------------------------------------------------------------------------------------
@@ -253,7 +282,8 @@ _UFFICIO = text(
     f"{_NON_LETTI.format('operatore', ' AND x.sent_at > :da')} AS nuovi, m.author_side, w.display_name, left(m.body, :anteprima), m.sent_at, "
     f"{_OPERATORE_ATTIVO} AND (o.main_site_id = :s OR {_SEDE_ADESSO} = :s) "
     f"AND CASE c.kind WHEN 'sede' THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, {_SEDE_ADESSO} = :s, "
-    "sum(" + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + ") OVER () "
+    "sum(" + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + ") OVER (), "
+    "count(*) FILTER (WHERE " + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + " > 0) OVER () "
     "FROM conversation c JOIN operator o ON o.tenant_id = c.tenant_id AND o.id = c.operator_id " + _ULTIMO +
     f"WHERE c.tenant_id = :t AND c.site_id = :s AND {_AMMESSA} "
     "AND (CAST(:solo AS uuid) IS NULL OR c.operator_id = :solo)) q ORDER BY (q.nuovi = 0), q.sent_at DESC, q.id LIMIT :lim"
@@ -294,9 +324,19 @@ _CONVERSAZIONE_MIA = text(
     "SELECT c.id FROM conversation c WHERE c.tenant_id = :t AND c.id = :i AND c.site_id = :s AND c.operator_id = :op "
     "AND ((c.kind = 'sede' AND :canale) OR (c.kind = 'individuale' AND :individuale))"
 )
+# le colonne di `urgenza`, dal caso `q` e dal suo responsabile `k`
+CAMPI_URGENZA = "q.id, q.state, q.version, q.opened_at, k.display_name, q.assigned_account_id = :a, q.claimed_at, q.resolved_at, q.outcome"
+RESPONSABILE = "LEFT JOIN account k ON k.tenant_id = q.tenant_id AND k.id = q.assigned_account_id "
 _CAMPI = (
-    "SELECT m.id, m.sequence, m.author_side, w.display_name, m.author_account_id = :a, m.body, m.written_at, m.sent_at, m.client_message_id "
-    "FROM chat_message m JOIN account w ON w.tenant_id = m.tenant_id AND w.id = m.author_account_id WHERE m.tenant_id = :t "
+    "SELECT m.id, m.sequence, m.author_side, w.display_name, m.author_account_id = :a, m.body, m.written_at, m.sent_at, m.client_message_id, "
+    f"{CAMPI_URGENZA} FROM chat_message m JOIN account w ON w.tenant_id = m.tenant_id AND w.id = m.author_account_id "
+    f"LEFT JOIN chat_urgent_case q ON q.tenant_id = m.tenant_id AND q.message_id = m.id {RESPONSABILE}WHERE m.tenant_id = :t "
+)
+_MIE_URGENZE = text(
+    "SELECT x.* FROM (SELECT q.conversation_id, q.message_id, "
+    f"{CAMPI_URGENZA}, row_number() OVER (PARTITION BY q.conversation_id ORDER BY q.opened_at DESC, q.id) AS n "
+    f"FROM chat_urgent_case q {RESPONSABILE}JOIN conversation c ON c.tenant_id = q.tenant_id AND c.id = q.conversation_id "
+    "WHERE q.tenant_id = :t AND c.site_id = :s AND c.operator_id = :op) x WHERE x.state <> 'risolta' OR x.n <= :recenti ORDER BY x.n"
 )
 _PAGINA = text(
     _CAMPI + "AND m.conversation_id = :i AND (CAST(:prima AS bigint) IS NULL OR m.sequence < :prima) "
@@ -312,7 +352,7 @@ _LETTO = text(
 # due invii insieme della stessa persona: in fila, cosi il secondo riconosce il primo
 _FILA = text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))")
 _PER_CLIENTE = text(
-    "SELECT m.id, c.id, c.site_id, c.kind, c.operator_id, c.office_account_id, m.body FROM chat_message m "
+    "SELECT m.id, c.id, c.site_id, c.kind, c.operator_id, c.office_account_id, m.body, m.urgent FROM chat_message m "
     "JOIN conversation c ON c.tenant_id = m.tenant_id AND c.id = m.conversation_id "
     "WHERE m.tenant_id = :t AND m.author_account_id = :a AND m.client_message_id = :cid"
 )
@@ -325,7 +365,7 @@ _TROVA_CONVERSAZIONE = text(
 )
 _CREA = text(
     "INSERT INTO chat_message (id, tenant_id, site_id, conversation_id, author_account_id, author_side, body, client_message_id, device_id, "
-    "written_at, sent_at) VALUES (:id, :t, :s, :c, :a, :lato, :testo, :cid, :d, :scritto, :ora)"
+    "written_at, sent_at, urgent) VALUES (:id, :t, :s, :c, :a, :lato, :testo, :cid, :d, :scritto, :ora, :urgente)"
 )
 
 
@@ -336,10 +376,28 @@ class _Dove(NamedTuple):
     ufficio: uuid.UUID | None
 
 
+def urgenza(r: Sequence[Any]) -> MesUrgenza | None:
+    """Dalle colonne di `CAMPI_URGENZA`."""
+    if r[0] is None:
+        return None
+    return MesUrgenza(
+        id=r[0], state=r[1], version=r[2], opened_at=r[3], assigned_name=r[4], assigned_to_me=r[5] is True, claimed_at=r[6],
+        resolved_at=r[7], outcome=r[8],
+    )  # fmt: skip
+
+
+def _conversazione(r: Any) -> MesConversazione:
+    return MesConversazione(
+        id=r[0], kind=r[1], operator_id=r[2], operator_name=r[3], last_sequence=r[4], unread_count=r[5],
+        last_message=MesUltimo(author_side=r[6], author_name=r[7], preview=r[8], sent_at=r[9]),
+        can_write=r[10], operator_here=r[11],
+    )  # fmt: skip
+
+
 def _messaggio(r: Any) -> MesMessaggio:
     return MesMessaggio(
         id=r[0], sequence=r[1], author_side=r[2], author_name=r[3], mine=r[4], body=r[5], written_at=r[6], sent_at=r[7],
-        client_message_id=r[8] if r[4] else None,
+        client_message_id=r[8] if r[4] else None, urgent=urgenza(r[9:18]),
     )  # fmt: skip
 
 
@@ -348,14 +406,19 @@ async def _in_fila(conn: AsyncConnection, attore: identita.Attore) -> None:
 
 
 async def _gia_inviato(
-    conn: AsyncConnection, attore: identita.Attore, cliente: uuid.UUID, dove: _Dove, testo: str
+    conn: AsyncConnection,
+    attore: identita.Attore,
+    cliente: uuid.UUID,
+    dove: _Dove,
+    testo: str,
+    urgente: bool = False,
 ) -> tuple[uuid.UUID, uuid.UUID] | None:
     """(messaggio, conversazione) di un invio gia arrivato."""
     valori = {"t": attore.tenant_id, "a": attore.account_id, "cid": cliente}
     r = (await conn.execute(_PER_CLIENTE, valori)).one_or_none()
     if r is None:
         return None
-    if tuple(r)[2:] != (*dove, testo):
+    if tuple(r)[2:] != (*dove, testo, urgente):
         raise MessaggioDuplicato(M_DUPLICATO, None, {dove.sede}, _chiave(dove.tipo))
     return r[0], r[1]
 
@@ -369,6 +432,7 @@ async def _scrivi(
     cliente: uuid.UUID,
     istanti: tuple[datetime, datetime],
     dispositivo: uuid.UUID | None,
+    urgente: bool = False,
 ) -> tuple[uuid.UUID, uuid.UUID]:
     t = attore.tenant_id
     chi = {"t": t, "s": dove.sede, "tipo": dove.tipo, "op": dove.operatore, "u": dove.ufficio}
@@ -379,7 +443,7 @@ async def _scrivi(
         _CREA,
         {
             "id": messaggio, "t": t, "s": dove.sede, "c": conversazione, "a": attore.account_id, "lato": lato, "testo": testo,
-            "cid": cliente, "d": dispositivo, "scritto": istanti[0], "ora": istanti[1],
+            "cid": cliente, "d": dispositivo, "scritto": istanti[0], "ora": istanti[1], "urgente": urgente,
         },
     )  # fmt: skip
     return messaggio, conversazione
@@ -404,12 +468,12 @@ async def ricevi(
     """Il messaggio di un operatore, dalla coda del telefono. Vale chi e adesso: se intanto ha cambiato sede, o la persona non c'e
     piu, il messaggio non parte e il telefono glielo dice. `revocato`: motivo del rifiuto di cio che era su un telefono revocato; uno gia
     arrivato si riconosce lo stesso."""
-    if dati.kind == "sede" and bersaglio != dati.site_id:
+    if (dati.kind == "sede" and bersaglio != dati.site_id) or (dati.urgent and dati.kind != "sede"):
         raise account.RichiestaNonValida("comando_non_valido", None, None, CH_CANALE)
     dove = _Dove(dati.site_id, dati.kind, op, None if dati.kind == "sede" else bersaglio)
     chiave = _chiave(dati.kind)
     await _in_fila(conn, attore)
-    if await _gia_inviato(conn, attore, cliente, dove, dati.body) is not None:
+    if await _gia_inviato(conn, attore, cliente, dove, dati.body, dati.urgent) is not None:
         return "duplicate"
     if revocato is not None:
         raise account.ConflittoRisorsa(revocato, None, attore.site_ids, chiave)
@@ -417,6 +481,8 @@ async def ricevi(
         raise account.NonTrovato(M_CONVERSAZIONE, None, None, chiave)
     if not permessi.consentito(attore, chiave, dati.site_id):
         raise account.NonConsentito("permesso_negato", None, {dati.site_id}, chiave)
+    if dati.urgent and not permessi.consentito(attore, CH_URGENTE, dati.site_id):
+        raise account.NonConsentito("permesso_negato", None, {dati.site_id}, CH_URGENTE)
     if dove.ufficio is not None:
         valori = {
             "t": attore.tenant_id,
@@ -431,8 +497,28 @@ async def ricevi(
         if not r[1]:
             raise DestinatarioNonAttivo(M_NON_ATTIVO, None, {dove.sede}, chiave)
     istanti = (min(scritto.astimezone(UTC), ricevuta), ricevuta)
-    await _scrivi(conn, attore, "operatore", dove, dati.body, cliente, istanti, dispositivo)
+    await _scrivi(conn, attore, "operatore", dove, dati.body, cliente, istanti, dispositivo, dati.urgent)
     return "applied"
+
+
+async def recenti(
+    conn: AsyncConnection, filtro: dict[str, Any], ora: datetime, quante: int
+) -> tuple[list[MesConversazione], int, int]:
+    """Le prime conversazioni della sede (quelle da leggere, poi le piu recenti), i messaggi da leggere e in quante sono."""
+    valori = {
+        **filtro,
+        "ora": ora,
+        "da": ora - DA_LEGGERE_ENTRO,
+        "anteprima": ANTEPRIMA,
+        "lim": quante,
+        "solo": None,
+    }
+    righe = (await conn.execute(_UFFICIO, valori)).all()
+    return (
+        [_conversazione(r) for r in righe],
+        int(righe[0][12]) if righe else 0,
+        int(righe[0][13]) if righe else 0,
+    )
 
 
 class ServizioMessaggi:
@@ -461,7 +547,7 @@ class ServizioMessaggi:
     # --- hub -------------------------------------------------------------------------------------------------------
 
     @staticmethod
-    def _filtro(attore: identita.Attore, s: uuid.UUID) -> dict[str, Any]:
+    def filtro(attore: identita.Attore, s: uuid.UUID) -> dict[str, Any]:
         """Che cosa puo vedere in quella sede; 403 se niente."""
         canale, individuale = (permessi.consentito(attore, k, s) for k in (CH_CANALE, CH_INDIVIDUALE))
         if not canale and not individuale:
@@ -473,7 +559,7 @@ class ServizioMessaggi:
     async def _della_sede(
         self, conn: AsyncConnection, attore: identita.Attore, s: uuid.UUID, conversazione: uuid.UUID
     ) -> None:
-        valori = {**self._filtro(attore, s), "i": conversazione}
+        valori = {**self.filtro(attore, s), "i": conversazione}
         if (await conn.execute(_CONVERSAZIONE_UFFICIO, valori)).first() is None:
             raise account.NonTrovato(M_CONVERSAZIONE, None, {s}, CH_CANALE)
 
@@ -481,17 +567,13 @@ class ServizioMessaggi:
         async with self.visite.scrittura(sede.sessione, A_ELENCO) as conn:
             ora = self.orologio()
             attore = await sedi.verifica_in(conn, sede, ora)
-            valori = {**self._filtro(attore, sede.site_id), "ora": ora}
+            valori = {**self.filtro(attore, sede.site_id), "ora": ora}
             altri = {"da": ora - DA_LEGGERE_ENTRO, "anteprima": ANTEPRIMA, "lim": LIMITE_CONVERSAZIONI + 1}
             righe = (await conn.execute(_UFFICIO, {**valori, **altri, "solo": operatore})).all()
             operatori = (await conn.execute(_OPERATORI, valori)).all()
         return MesElenco(
             items=[
-                MesConversazione(
-                    id=r[0], kind=r[1], operator_id=r[2], operator_name=r[3], last_sequence=r[4], unread_count=r[5],
-                    last_message=MesUltimo(author_side=r[6], author_name=r[7], preview=r[8], sent_at=r[9]),
-                    can_write=r[10], operator_here=r[11],
-                )
+                _conversazione(r)
                 for r in sorted(righe[:LIMITE_CONVERSAZIONI], key=lambda r: r[9], reverse=True)
             ],
             truncated=len(righe) > LIMITE_CONVERSAZIONI,
@@ -534,7 +616,7 @@ class ServizioMessaggi:
         s, chiave = sede.site_id, _chiave(dati.kind)
         async with self.visite.scrittura(sede.sessione, A_SCRIVI) as conn:
             attore = await verifica(conn)
-            filtro = self._filtro(attore, s)
+            filtro = self.filtro(attore, s)
             if not permessi.consentito(attore, chiave, s):
                 raise account.NonConsentito("permesso_negato", None, {s}, chiave)
             dove = _Dove(s, dati.kind, dati.operator_id, None if dati.kind == "sede" else attore.account_id)
@@ -576,6 +658,7 @@ class ServizioMessaggi:
         s = ammesse[0]  # un operatore collegato lavora in una sede sola per volta
         return attore, {
             "t": attore.tenant_id, "a": attore.account_id, "op": op, "s": s, "canale": s in canale, "individuale": s in individuale,
+            "urgente": s in canale and permessi.consentito(attore, CH_URGENTE, s),
         }  # fmt: skip
 
     async def _mia(self, conn: AsyncConnection, sessione: Sessione, i: uuid.UUID) -> identita.Attore:
@@ -589,19 +672,38 @@ class ServizioMessaggi:
             _, valori = await self._io(conn, sessione)
             ora = self.orologio()
             if valori is None:
-                return MesMie(site=None, site_channel=False, items=[], people=[], unread_count=0, as_of=ora)
-            valori |= {"chiave": CH_INDIVIDUALE, "anteprima": ANTEPRIMA, "lim": LIMITE_CONVERSAZIONI}
+                return MesMie(
+                    site=None,
+                    site_channel=False,
+                    can_mark_urgent=False,
+                    items=[],
+                    people=[],
+                    unread_count=0,
+                    as_of=ora,
+                )
+            valori |= {
+                "chiave": CH_INDIVIDUALE,
+                "anteprima": ANTEPRIMA,
+                "lim": LIMITE_CONVERSAZIONI,
+                "recenti": URGENZE_RECENTI,
+            }
             nome, fuso = (await conn.execute(_SEDE, valori)).one()
             righe = (await conn.execute(_MIE, valori)).all()
             persone = (await conn.execute(_PERSONE, valori)).all() if valori["individuale"] else []
+            urgenze: dict[uuid.UUID, list[MesMiaUrgenza]] = defaultdict(list)
+            for conversazione, messaggio, *campi in await conn.execute(_MIE_URGENZE, valori):
+                caso = urgenza(campi)
+                if caso is not None:
+                    urgenze[conversazione].append(MesMiaUrgenza(message_id=messaggio, **caso.model_dump()))
         return MesMie(
             site=MesCanale(site_id=valori["s"], site_name=nome, timezone=fuso),
             site_channel=valori["canale"],
+            can_mark_urgent=valori["urgente"],
             items=[
                 MesMia(
                     id=r[0], kind=r[1], site_id=r[2], office_account_id=r[3], office_name=r[4], last_sequence=r[5], read_sequence=r[6],
                     unread_count=r[7], last_message=MesUltimo(author_side=r[8], author_name=r[9], preview=r[10], sent_at=r[11]),
-                    can_write=r[12],
+                    can_write=r[12], urgent_cases=urgenze[r[0]],
                 )
                 for r in righe
             ],

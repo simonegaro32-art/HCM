@@ -35,6 +35,7 @@ A_RISOLVI = "avvisi.risolto"
 A_MIEI = "avvisi.miei"
 TIPO = "notification"
 CH_NOTIFICHE = "operativo.notifiche.consultare"  # PER-041
+CH_CANALE = "operativo.comunicazioni.canale_sede"  # PER-042, come in messaggi.py
 M_AVVISO = "avviso_non_disponibile"
 M_AUTOMATICO = "avviso_si_chiude_da_solo"
 M_CHIUSO = "avviso_gia_risolto"
@@ -48,14 +49,14 @@ VISITE_MASSIME = 20
 
 Categoria = Literal[
     "conflitto", "registrazione", "esecuzione", "segnalazione", "passaggio", "trasferimento", "visita", "istruzioni", "ritardo",
-    "mezzo", "domicilio",
+    "mezzo", "domicilio", "messaggio",
 ]  # fmt: skip
 CodiceAvviso = Literal[
     "conflitto_aperto", "registrazione_da_controllare", "visita_non_eseguita", "visita_interrotta", "imprevisto_segnalato",
     "turno_finito_prima", "passaggio_da_comunicare", "richiesta_trasferita", "visita_assegnata", "visita_tolta", "visita_annullata",
     "visita_spostata", "visita_modificata", "visita_riaperta", "istruzioni_cambiate", "ritardo_segnalato", "registrazione_accettata",
     "registrazione_non_accettata", "mezzo_senza_segnale", "rientro_in_ritardo", "domicilio_da_controllare", "domicilio_corretto",
-    "domicilio_non_corretto",
+    "domicilio_non_corretto", "messaggio_urgente", "urgenza_passata", "urgenza_senza_responsabile",
 ]  # fmt: skip
 Gravita = Literal["urgente", "importante", "informativa"]
 Stato = Literal["aperto", "risolto"]
@@ -196,6 +197,7 @@ _BASE = (
     "AND n.code = 'rientro_in_ritardo' AND n.state = 'aperto' "
     "LEFT JOIN notification_recipient r ON r.tenant_id = n.tenant_id AND r.notification_id = n.id AND r.account_id = :a "
     "WHERE n.tenant_id = :t AND n.site_id = ANY(:sedi) AND n.operator_id IS NULL "
+    "AND (n.category <> 'messaggio' OR n.site_id = ANY(:canale)) "
 )
 _APERTI = text(_BASE + "AND n.state = 'aperto'")
 _RISOLTI = text(
@@ -293,6 +295,11 @@ class ServizioNotifiche:
             raise account.NonConsentito("permesso_negato", None, attore.site_ids, CH_NOTIFICHE)
         return attore, ammesse
 
+    @staticmethod
+    def _canale(attore: identita.Attore, ammesse: list[uuid.UUID]) -> list[uuid.UUID]:
+        """Dove puo leggere i messaggi della sede (PER-042): altrove non vede nemmeno che ce n'e uno urgente."""
+        return [s for s in ammesse if permessi.consentito(attore, CH_CANALE, s)]
+
     async def _pubblica(
         self, conn: AsyncConnection, attore: identita.Attore, righe: Sequence[Any], ammesse: list[uuid.UUID]
     ) -> list[NotAvviso]:
@@ -352,7 +359,12 @@ class ServizioNotifiche:
             attore, ammesse = await self._autorizzate(conn, sessione)
             if sede is not None and sede not in ammesse:  # fuori ambito o inesistente: la stessa risposta
                 raise account.NonTrovato("sede_non_disponibile", None, None, CH_NOTIFICHE)
-            valori = {"t": attore.tenant_id, "a": attore.account_id, "sedi": ammesse}
+            valori = {
+                "t": attore.tenant_id,
+                "a": attore.account_id,
+                "sedi": ammesse,
+                "canale": self._canale(attore, ammesse),
+            }
             righe = (await conn.execute(_APERTI, valori)).all()
             aperti = _ordina(await self._pubblica(conn, attore, righe, ammesse))
             voci = aperti
@@ -429,7 +441,11 @@ class ServizioNotifiche:
             )
             if traccia is not None:
                 await self.registro.registra(traccia, conn)
-            riga = (await conn.execute(_UNO, {**valori, "a": attore.account_id, "sedi": [s]})).one()
+            riga = (
+                await conn.execute(
+                    _UNO, {**valori, "a": attore.account_id, "sedi": [s], "canale": self._canale(attore, [s])}
+                )
+            ).one()
             return (await self._pubblica(conn, attore, [riga], [s]))[0]
 
     # --- app -------------------------------------------------------------------------------------------------------

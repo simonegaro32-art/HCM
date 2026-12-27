@@ -24,6 +24,19 @@ test("UA-01: da una richiesta alla visita confermata, subito in agenda anche per
   await laura.getByRole("button", { name: /^Cerca slot per il/ }).click();
   const slot = laura.getByRole("button", { name: /^Anteprima e conferma dello slot/ });
   await expect(slot).toHaveCount(5);
+
+  // Quante ne vede la collega prima: a certe ore il giro di prova dell'app ha già dato una visita allo stesso paziente.
+  const marco = await entra(browser, "marco.riva");
+  await pagina(marco, "Cerca");
+  await marco.getByLabel("Che cosa cerchi").fill("Greco");
+  const cerca = async () => {
+    await marco.getByRole("search", { name: "Ricerca nella sede" }).getByRole("button", { name: "Cerca" }).click();
+    await expect(marco.getByText("Risultati per «Greco» in questa sede.")).toBeVisible();
+  };
+  await cerca();
+  const sue = marco.getByRole("region", { name: "Visite" }).getByText(/Medicazione, confermata/);
+  const prima = await sue.count();
+
   await slot.first().click();
   const anteprima = laura.getByRole("region", { name: /^Anteprima e conferma della proposta/ });
   await expect(anteprima.getByText(/Veicolo (PANDA|DOBLO)-\d\. Equipaggio: /)).toBeVisible();
@@ -35,11 +48,8 @@ test("UA-01: da una richiesta alla visita confermata, subito in agenda anche per
   await anteprima.getByRole("button", { name: "Conferma le visite" }).click();
   await expect(laura.getByText("Fatto: il server ha confermato 1 visita.")).toBeVisible();
 
-  const marco = await entra(browser, "marco.riva");
-  await pagina(marco, "Cerca");
-  await marco.getByLabel("Che cosa cerchi").fill("Greco");
-  await marco.getByRole("search", { name: "Ricerca nella sede" }).getByRole("button", { name: "Cerca" }).click();
-  await expect(marco.getByRole("region", { name: "Visite" }).getByText(/Medicazione, confermata/)).toBeVisible();
+  await cerca();
+  await expect(sue).toHaveCount(prima + 1);
 });
 
 test("UA-02: serie oltre i turni inseriti, si confermano solo le occorrenze coperte", async ({ browser }) => {

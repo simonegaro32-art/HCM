@@ -115,6 +115,10 @@ ATTESE = {
     "conversation",  # W-CHT-002 (0065)
     "chat_message",
     "conversation_read_cursor",
+    "chat_urgent_case",  # W-CHT-004 (0066)
+    "chat_urgent_event",
+    "office_presence",
+    "office_availability",
     "notification",  # W-LIF-006 (0063)
     "notification_recipient",
     "visit_feasibility_current",  # W-VIS-001 (0049)

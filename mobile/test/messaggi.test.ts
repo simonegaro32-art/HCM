@@ -1,5 +1,5 @@
 /**
- * Messaggi con l'ufficio dal telefono (W-CHT-001, W-CHT-002, W-CHT-014, W-CHT-019; DEC-174): coda, copia locale
+ * Messaggi con l'ufficio dal telefono (W-CHT-001, W-CHT-002, W-CHT-014, W-CHT-019, W-CHT-004; DEC-174, DEC-175): coda, copia locale
  * e invio veri; server finto che assegna i numeri e riconosce i doppioni, come quello vero. Dati sintetici.
  */
 import { beforeEach, describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { chatDaLeggere, daLeggereCon, Lavoro, messaggiCon, NonPossibile } from "../src/lavoro/lavoro-pura";
 import {
-  chiLegge, daConservare, quandoRiga, testoPulito, testoStato, unisci, validaChat, validaPagina, type Chat, type Conversazione, type Destinatario, type MessaggioChat, type Pagina,
+  chiLegge, comeParte, daConservare, quandoRiga, testoPulito, testoStato, testoUrgenza, unisci, urgenzeAperte, validaChat, validaPagina, type Chat, type Conversazione, type Destinatario, type MessaggioChat, type Pagina, type Riga, type Urgenza,
 } from "../src/messaggi/messaggi-pura";
 import { ArchivioMemoria, AzioneNegata, Coda } from "../src/sync/coda";
 import { trasportoHttp } from "../src/sync/trasporto";
@@ -17,6 +17,8 @@ const AMBITO = { tenantId: "t-1", accountId: "a-1" };
 const iso = (ms: number) => new Date(ms).toISOString();
 const SEDE: Destinatario = { tipo: "sede" };
 const ANNA: Destinatario = { tipo: "individuale", id: "u-anna", nome: "Anna Ufficio" };
+
+const APERTA: Urgenza = { state: "in_attesa", assigned_name: null, outcome: null };
 
 interface Comando { client_event_id: string; type: string; target_id: string; occurred_at: string; payload: Record<string, string>; to_review?: boolean }
 interface Tenuta { id: string; sede: string; con: string | null; messaggi: MessaggioChat[]; letto: number }
@@ -33,6 +35,9 @@ class Server {
   perdiRisposta = false;
   statoPagine = 200;
   elenchi = 0;
+  /** I casi che l'elenco porta con sé, per id del messaggio. */
+  urgenze = new Map<string, Urgenza>();
+  vecchia = false;
   adesso = () => T0;
 
   di(sede: string, con: string | null): Tenuta {
@@ -61,6 +66,7 @@ class Server {
         return {
           id: c.id, kind: c.con === null ? "sede" : "individuale", site_id: c.sede, office_account_id: c.con, office_name: c.con === null ? null : "Anna Ufficio", last_sequence: x.sequence, read_sequence: c.letto,
           unread_count: c.messaggi.filter((m) => m.sequence > c.letto && m.author_side === "ufficio").length, last_message: { author_side: x.author_side, author_name: x.author_name, preview: x.body, sent_at: x.sent_at }, can_write: true,
+          ...(this.vecchia ? {} : { urgent_cases: [...this.urgenze].map(([message_id, u]) => ({ message_id, ...u })) }),
         };
       });
       return json(200, { site: { site_id: this.sede, site_name: `Sede ${this.sede}`, timezone: "Europe/Rome" }, site_channel: true, items, people: [{ account_id: "u-anna", name: "Anna Ufficio" }], unread_count: 0, as_of: iso(T0) } satisfies Chat);
@@ -88,7 +94,8 @@ class Server {
         if (no !== null) return { client_event_id: c.client_event_id, outcome: "rejected", code: no };
         const dove = this.di(c.payload["site_id"]!, c.payload["kind"] === "sede" ? null : c.target_id);
         if (dove.messaggi.some((x) => x.client_message_id === c.client_event_id)) return { client_event_id: c.client_event_id, outcome: "duplicate", code: null };
-        this.metti(dove, { author_side: "operatore", author_name: "Ada Finta", mine: true, body: c.payload["body"]!, client_message_id: c.client_event_id, written_at: c.occurred_at });
+        this.metti(dove, { author_side: "operatore", author_name: "Ada Finta", mine: true, body: c.payload["body"]!, client_message_id: c.client_event_id, written_at: c.occurred_at, urgent: c.payload["urgent"] === "true" ? APERTA : null });
+        if (c.payload["urgent"] === "true") this.urgenze.set(dove.messaggi.at(-1)!.id, APERTA);
         return { client_event_id: c.client_event_id, outcome: "applied", code: null };
       });
       if (this.perdiRisposta) {
@@ -232,6 +239,91 @@ describe("scrivere senza rete (CA-CHT-019-01, lato telefono)", () => {
     expect(l.istantanea().inAttesa).toEqual([]);
     expect(testoPulito("a\u0000b\r\nc\u001b\td")).toBe("ab\nc\td");
     expect(testoPulito("z".repeat(3000))).toHaveLength(2000);
+  });
+});
+
+describe("messaggi urgenti (CA-CHT-004-01, lato telefono)", () => {
+  const ultimo = (l: Lavoro) => testoUrgenza(messaggiCon(l.istantanea(), SEDE).at(-1)!);
+  const aperte = (l: Lavoro) => urgenzeAperte(l.istantanea().chat!.dati.items[0], messaggiCon(l.istantanea(), SEDE));
+  it("un'urgenza aperta si conta anche se il messaggio non è più fra gli ultimi sul telefono", async () => {
+    const l = nuovo();
+    await l.giro();
+    await l.scrivi(SEDE, "s-1", "Uno", true);
+    await l.invia();
+    for (let i = 1; i <= 60; i += 1) server.ufficio(`m${i}`);
+    const m = nuovo();
+    copie.righe.clear();
+    await m.giro();
+    expect(messaggiCon(m.istantanea(), SEDE).some((r) => r.urgente !== undefined)).toBe(false);
+    expect(aperte(m)).toBe("1 urgente che aspetta");
+  });
+  it("scritto senza rete non sembra ricevuto; poi si vede chi se ne occupa e com'è finita, senza messaggi nuovi", async () => {
+    server.ufficio("Buongiorno");
+    const l = nuovo();
+    await l.giro();
+    server.rete = false;
+    await l.scrivi(SEDE, "s-1", "La porta è chiusa", true);
+    expect(ultimo(l)).toContain("non l'ha ancora ricevuto");
+    expect(ultimo(l)).toContain("telefona");
+    const m = nuovo(); // anche dopo un riavvio resta urgente
+    await m.giro();
+    server.rete = true;
+    await m.giro();
+    expect(server.invii.at(-1)!.payload).toEqual({ kind: "sede", site_id: "s-1", body: "La porta è chiusa", urgent: "true" });
+    expect(ultimo(m)).toContain("nessuno se ne occupa ancora");
+    expect(aperte(m)).toBe("1 urgente che aspetta");
+    const [id] = [...server.urgenze.keys()];
+    const lette = server.pagine.length;
+    server.urgenze.set(id!, { state: "in_carico", assigned_name: "Anna Ufficio", outcome: null });
+    await m.giro();
+    expect(ultimo(m)).toBe("Urgente: se ne occupa Anna Ufficio.");
+    server.urgenze.set(id!, { state: "risolta", assigned_name: "Anna Ufficio", outcome: "Apre la figlia" });
+    await m.giro();
+    expect(ultimo(m)).toBe("Urgente, risolto da Anna Ufficio: Apre la figlia");
+    expect(aperte(m)).toBeNull();
+    server.urgenze.clear(); // risolta da tempo: l'elenco non la porta più
+    await m.giro();
+    expect(ultimo(m)).toBe("Urgente, risolto.");
+    expect(server.pagine).toHaveLength(lette);
+  });
+
+  it("urgente solo a tutto l'ufficio; un messaggio normale non lo diventa", async () => {
+    const l = nuovo();
+    await l.giro();
+    await l.scrivi(ANNA, "s-1", "Solo a te", true);
+    await l.scrivi(SEDE, "s-1", "Normale");
+    await l.invia();
+    expect(server.invii.map((c) => "urgent" in c.payload)).toEqual([false, false]);
+    expect(ultimo(l)).toBeNull();
+  });
+
+  it("tolto il permesso mentre si scrive, un urgente non parte come normale", () => {
+    expect([comeParte(true, true), comeParte(true, false), comeParte(false, true), comeParte(false, false)]).toEqual(["urgente", "negato", "normale", "normale"]);
+  });
+
+  it("non accettato: si dice di telefonare; confermato ma non riletto: solo che è arrivato", async () => {
+    const l = nuovo();
+    await l.giro();
+    server.rifiuta = "permesso_negato";
+    await l.scrivi(SEDE, "s-1", "Uno", true);
+    await l.invia();
+    expect(ultimo(l)).toBe("Urgente: l'ufficio non l'ha ricevuto. Telefona.");
+    server.rifiuta = null;
+    server.statoPagine = 503;
+    p.avanza(60_000);
+    await l.scrivi(SEDE, "s-1", "Due", true);
+    await l.invia();
+    expect(ultimo(l)).toBe("Urgente: l'ufficio l'ha ricevuto.");
+  });
+
+  it("con dati salvati da una versione di prima non inventa uno stato", async () => {
+    server.vecchia = true;
+    const l = nuovo();
+    await l.giro();
+    await l.scrivi(SEDE, "s-1", "Uno", true);
+    await l.invia();
+    await l.giro();
+    expect(ultimo(l)).toContain("nessuno se ne occupa ancora"); // com'era alla lettura
   });
 });
 
@@ -402,6 +494,11 @@ describe("pezzi puri", () => {
   it("una risposta che non torna non si mostra", () => {
     expect(validaPagina(pagina(1, 2))).not.toBeNull();
     expect(validaPagina({ items: [{ ...m(1), body: 3 }], has_more: false })).toBeNull();
+    expect(validaPagina({ items: [{ ...m(1), urgent: APERTA }], has_more: false })).not.toBeNull();
+    expect(validaPagina({ items: [{ ...m(1), urgent: { ...APERTA, state: "boh" } }], has_more: false })).toBeNull();
+    const riga = { chiave: "x", mio: true, autore: "Tu", testo: "x", quando: iso(T0), scritto: iso(T0), stato: "sede" } satisfies Riga;
+    const presa = { ...APERTA, state: "in_carico" as const };
+    expect(urgenzeAperte(undefined, [{ ...riga, urgente: presa }, { ...riga, urgente: presa }])).toBe("2 urgenti in carico all'ufficio");
     expect(validaChat({ site: null, site_channel: false, items: [], people: [], unread_count: 0, as_of: iso(T0) })).not.toBeNull();
     expect(validaChat({ site: null, site_channel: false, items: [{}], people: [], unread_count: 0, as_of: iso(T0) })).toBeNull();
   });

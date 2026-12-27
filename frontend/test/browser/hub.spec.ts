@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
 import { VISITE } from "../unit/datiScenari";
-import { avviso, visita, conversazione, mappa, messaggio, proposta } from "../unit/servitoreHub";
+import { avviso, visita, conversazione, mappa, messaggio, proposta, urgenza } from "../unit/servitoreHub";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
 
@@ -80,7 +80,7 @@ test("parametri: conferma fuori dal consigliato e ripristino del valore dell'azi
   await conferma.getByRole("button", { name: "Salva fuori dal consigliato" }).click();
 
   await expect(page.getByText(/valore salvato \(25%\)/)).toBeVisible();
-  const put = api.chiamate.find((c) => c.metodo === "PUT");
+  const put = api.chiamate.find((c) => c.metodo === "PUT" && !c.percorso.includes("/admin-presence/")); // il segnale dell'hub parte da solo
   expect(put?.ifMatch).toBe('"0"');
   expect(put?.corpo).toEqual({ value: 25, confirm_outside_recommended: true });
   await expect(voce.getByText("(valore di questa sede)")).toBeVisible();
@@ -260,12 +260,12 @@ test("marchio: due aziende con nome e logo diversi, ognuna vede il proprio; la D
   await page.getByRole("button", { name: "Carica il logo" }).click();
   await expect(page.getByText("Logo caricato.")).toBeVisible();
   expect(await sorgente(page)).toEqual([200, 30, 30]);
-  expect(blu.api.chiamate.find((c) => c.metodo === "PUT")?.ifMatch).toBe('"2"');
+  expect(blu.api.chiamate.find((c) => c.metodo === "PUT" && !c.percorso.includes("/admin-presence/"))?.ifMatch).toBe('"2"');
 
   // Un file che non e PNG si ferma prima dell'invio.
   await page.getByLabel("Nuovo logo (PNG)").setInputFiles({ name: "foto.jpg", mimeType: "image/jpeg", buffer: Buffer.from("x") });
   await expect(page.getByRole("alert")).toContainText("non è un PNG");
-  expect(blu.api.chiamate.filter((c) => c.metodo === "PUT").length).toBe(1);
+  expect(blu.api.chiamate.filter((c) => c.metodo === "PUT" && !c.percorso.includes("/admin-presence/")).length).toBe(1);
 
   await page.getByRole("button", { name: "Togli il logo" }).click();
   expect(blu.api.chiamate.filter((c) => c.metodo === "DELETE").length).toBe(0);
@@ -952,6 +952,38 @@ test("messaggi: si legge e si risponde solo con la tastiera; testo ingrandito se
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("log").getByText("Suona al vicino")).toBeInViewport();
+  expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("messaggi urgenti solo con la tastiera: dall'avviso in ogni pagina a «risolta»; testo ingrandito senza tagli", async ({ page }) => {
+  const u = urgenza(1, { preview: `La porta è chiusa ${"x".repeat(100)}` });
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: { visite: [visita()], urgenze: [u, urgenza(2, { state: "in_carico", assigned_name: "Collega Prova" })], chat: [conversazione(1, [messaggio(1, u.preview, { urgent: u })])] } });
+  await api.pronto;
+  await page.goto("/");
+  const premi = async (nome: string | RegExp) => { await page.getByRole("button", { name: nome }).first().focus(); await page.keyboard.press("Enter"); };
+  const largo = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  await expect(page.getByRole("alert")).toContainText("1 urgente da prendere in carico");
+  if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/urgenze-striscia.png` });
+  await premi("Apri i messaggi urgenti");
+  const zona = page.getByRole("region", { name: "Messaggi urgenti" });
+  await expect(zona).toContainText("nessuno l'ha ancora presa in carico");
+  if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/urgenze.png`, fullPage: true });
+  await premi("Prendi in carico");
+  await expect(zona).toContainText("In carico a te");
+  await page.setViewportSize({ width: 640, height: 800 }); // come un ingrandimento al 200%
+  expect(await largo()).toBeLessThanOrEqual(0);
+  await premi("Risolvi");
+  await page.getByLabel(/^Com'è finita/).focus();
+  await page.keyboard.type("Ha aperto la figlia");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(zona).toContainText("Fatto: urgenza di Neri Anna risolta.");
+  expect(await largo()).toBeLessThanOrEqual(0);
+  await premi(/^Non sono disponibile$/);
+  await expect(page.getByText("non disponibile", { exact: true })).toBeVisible();
+  if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/urgenze-stretta.png`, fullPage: true });
   expect(new URL(page.url()).search).toBe("");
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);

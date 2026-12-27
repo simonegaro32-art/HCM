@@ -1,5 +1,5 @@
 /**
- * Messaggi con l'ufficio (W-CHT-001, W-CHT-002, W-CHT-014, W-CHT-019; DEC-172…174). Logica pura: letture,
+ * Messaggi con l'ufficio (W-CHT-001, W-CHT-002, W-CHT-004, W-CHT-014, W-CHT-019; DEC-172…175). Logica pura: letture,
  * unione con ciò che è ancora sul telefono, testi.
  *
  * Si scrive a qualcuno, non «in una conversazione»: così si comincia anche senza rete. Il messaggio parte con la coda, come ogni
@@ -14,19 +14,25 @@ export const TESTO_MASSIMO = 2000;
 export const MESSAGGI_SUL_TELEFONO = 50;
 
 export type Lato = "operatore" | "ufficio";
+/** Un messaggio urgente: nessuno l'ha ancora preso, qualcuno se ne occupa, o è risolto e si legge com'è finita. */
+export interface Urgenza { state: "in_attesa" | "in_carico" | "risolta"; assigned_name: string | null; outcome: string | null }
 export interface MessaggioChat {
   id: string; sequence: number; author_side: Lato; author_name: string; mine: boolean; body: string; written_at: string; sent_at: string;
   /** Solo per i propri: l'id della voce della coda. */
   client_message_id: string | null;
+  /** Com'era alla lettura; assente nelle copie salvate da una versione di prima. */
+  urgent?: Urgenza | null;
 }
 export interface Pagina { items: MessaggioChat[]; has_more: boolean }
 export interface Conversazione {
   id: string; kind: "sede" | "individuale"; site_id: string; office_account_id: string | null; office_name: string | null; last_sequence: number; read_sequence: number; unread_count: number;
   last_message: { author_side: Lato; author_name: string; preview: string; sent_at: string };
   can_write: boolean;
+  /** Tutte quelle aperte e le ultime risolte: cambiano senza un messaggio nuovo. */
+  urgent_cases?: (Urgenza & { message_id: string })[];
 }
 export interface Persona { account_id: string; name: string }
-export interface Chat { site: { site_id: string; site_name: string; timezone: string } | null; /** Può scrivere a tutto l'ufficio. */ site_channel: boolean; items: Conversazione[]; people: Persona[]; unread_count: number; as_of: string }
+export interface Chat { site: { site_id: string; site_name: string; timezone: string } | null; /** Può scrivere a tutto l'ufficio. */ site_channel: boolean; /** Può segnare un messaggio come urgente. */ can_mark_urgent?: boolean; items: Conversazione[]; people: Persona[]; unread_count: number; as_of: string }
 
 /** A chi si scrive: tutto l'ufficio della sede, o una persona sola. */
 export type Destinatario = { tipo: "sede" } | { tipo: "individuale"; id: string; nome: string };
@@ -43,16 +49,19 @@ const testoONulla = (v: unknown) => v === null || typeof v === "string";
 const numeri = (x: Oggetto, ...k: string[]) => k.every((y) => Number.isInteger(x[y]));
 const lato = (v: unknown) => v === "operatore" || v === "ufficio";
 
+const urgenza = (v: unknown) => oggetto(v) && (v["state"] === "in_attesa" || v["state"] === "in_carico" || v["state"] === "risolta") && testoONulla(v["assigned_name"]) && testoONulla(v["outcome"]);
+const urgenze = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((u) => urgenza(u) && testi(u as Oggetto, "message_id")));
 const conversazione = (x: unknown) =>
   oggetto(x) && testi(x, "id", "site_id") && (x["kind"] === "sede" || (x["kind"] === "individuale" && testi(x, "office_account_id"))) && testoONulla(x["office_name"]) && numeri(x, "last_sequence", "read_sequence", "unread_count") &&
-  typeof x["can_write"] === "boolean" && oggetto(x["last_message"]) && lato(x["last_message"]["author_side"]) && testi(x["last_message"], "author_name", "preview") && istante(x["last_message"]["sent_at"]);
+  typeof x["can_write"] === "boolean" && urgenze(x["urgent_cases"]) && oggetto(x["last_message"]) && lato(x["last_message"]["author_side"]) && testi(x["last_message"], "author_name", "preview") && istante(x["last_message"]["sent_at"]);
 export function validaChat(d: unknown): Chat | null {
   if (!oggetto(d) || !Array.isArray(d["items"]) || !Array.isArray(d["people"]) || typeof d["site_channel"] !== "boolean" || !numeri(d, "unread_count") || !istante(d["as_of"])) return null;
+  if (d["can_mark_urgent"] !== undefined && typeof d["can_mark_urgent"] !== "boolean") return null;
   if (d["site"] !== null && !(oggetto(d["site"]) && testi(d["site"], "site_id", "site_name", "timezone"))) return null;
   return d["items"].every(conversazione) && d["people"].every((p) => oggetto(p) && testi(p, "account_id", "name")) ? (d as unknown as Chat) : null;
 }
 const messaggio = (x: unknown) =>
-  oggetto(x) && testi(x, "id", "author_name", "body") && numeri(x, "sequence") && lato(x["author_side"]) && typeof x["mine"] === "boolean" && istante(x["written_at"]) && istante(x["sent_at"]) && testoONulla(x["client_message_id"]);
+  oggetto(x) && testi(x, "id", "author_name", "body") && numeri(x, "sequence") && lato(x["author_side"]) && typeof x["mine"] === "boolean" && istante(x["written_at"]) && istante(x["sent_at"]) && testoONulla(x["client_message_id"]) && (x["urgent"] === undefined || x["urgent"] === null || urgenza(x["urgent"]));
 export function validaPagina(d: unknown): Pagina | null {
   return oggetto(d) && Array.isArray(d["items"]) && typeof d["has_more"] === "boolean" && d["items"].every(messaggio) ? (d as unknown as Pagina) : null;
 }
@@ -80,7 +89,7 @@ export function unisci(prima: Pagina | undefined, nuova: Pagina): Pagina {
   if (nuova.items.length === 0) return prima;
   const [vecchi, recenti] = prima.items[0]!.sequence <= nuova.items[0]!.sequence ? [prima, nuova] : [nuova, prima];
   if (ultimoNumero(vecchi) + 1 < recenti.items[0]!.sequence) return recenti;
-  const tutti = new Map([...vecchi.items, ...recenti.items].map((m) => [m.sequence, m]));
+  const tutti = new Map([...prima.items, ...nuova.items].map((m) => [m.sequence, m]));
   return { items: [...tutti.values()].sort((a, b) => a.sequence - b.sequence), has_more: vecchi.has_more };
 }
 export const ultimoNumero = (p: Pagina | undefined): number => p?.items.at(-1)?.sequence ?? 0;
@@ -106,25 +115,34 @@ export function testoPulito(t: string): string | null {
   const x = t.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "").trim();
   return x === "" ? null : x.slice(0, TESTO_MASSIMO);
 }
-export const contenutoMessaggio = (d: Destinatario, sede: string, testo: string): { target_id: string; payload: Record<string, string> } => ({
-  target_id: d.tipo === "sede" ? sede : d.id, payload: { kind: d.tipo, site_id: sede, body: testo },
+export const contenutoMessaggio = (d: Destinatario, sede: string, testo: string, urgente = false): { target_id: string; payload: Record<string, string> } => ({
+  target_id: d.tipo === "sede" ? sede : d.id, payload: { kind: d.tipo, site_id: sede, body: testo, ...(urgente && d.tipo === "sede" ? { urgent: "true" } : {}) }, // solo a tutto l'ufficio: chiunque deve poterla prendere
 });
 
 // --- Ciò che si vede ---------------------------------------------------------------------------------------------------
 
 /** `sede`: la sede l'ha preso. `attesa`: è ancora sul telefono. `respinto`: non è partito e non partirà. */
 export type StatoRiga = "sede" | "attesa" | "respinto";
-export interface Riga { chiave: string; mio: boolean; autore: string; testo: string; quando: string; scritto: string; stato: StatoRiga; codice?: string | undefined }
+export interface Riga { chiave: string; mio: boolean; autore: string; testo: string; quando: string; scritto: string; stato: StatoRiga; codice?: string | undefined; /** `nota`: la sede non ha ancora detto a che punto è. */ urgente?: Urgenza | "nota" }
 export interface Locale { id: string; target_id: string; occurred_at: string; payload: Readonly<Record<string, string>>; stato: StatoRiga; codice?: string | undefined }
+
+const conUrgenza = (u: Urgenza | "nota" | null) => (u === null ? {} : { urgente: u });
+/** L'elenco delle conversazioni è più nuovo dei messaggi salvati, e ha tutte quelle aperte: una che non c'è più è risolta. */
+function urgenzaDi(m: MessaggioChat, c: Conversazione | undefined): Urgenza | null {
+  if (m.urgent === undefined || m.urgent === null) return null;
+  const adesso = c?.urgent_cases?.find((u) => u.message_id === m.id);
+  if (adesso !== undefined) return adesso;
+  return c?.urgent_cases !== undefined && m.sequence <= c.last_sequence && m.urgent.state !== "risolta" ? { state: "risolta", assigned_name: null, outcome: null } : m.urgent;
+}
 
 /** Ciò che la sede conosce, nel suo ordine, poi i propri messaggi che quella lettura non comprende ancora. Uno non accettato sta
  * dove è stato scritto: in fondo sembrerebbe sempre l'ultimo. */
-export function righe(d: Destinatario, sede: string, p: Pagina | undefined, locali: readonly Locale[]): Riga[] {
+export function righe(d: Destinatario, sede: string, p: Pagina | undefined, locali: readonly Locale[], c?: Conversazione): Riga[] {
   const noti = new Set(p?.items.map((m) => m.client_message_id));
   const miei = locali.filter((l) => l.payload["kind"] === d.tipo && l.payload["site_id"] === sede && (d.tipo === "sede" || l.target_id === d.id) && !noti.has(l.id));
   const tutte = [
-    ...(p?.items ?? []).map((m): Riga => ({ chiave: m.id, mio: m.mine, autore: m.mine ? "Tu" : m.author_name, testo: m.body, quando: m.sent_at, scritto: m.written_at, stato: "sede" })),
-    ...miei.map((l): Riga => ({ chiave: l.id, mio: true, autore: "Tu", testo: l.payload["body"] ?? "", quando: l.occurred_at, scritto: l.occurred_at, stato: l.stato, codice: l.codice })),
+    ...(p?.items ?? []).map((m): Riga => ({ chiave: m.id, mio: m.mine, autore: m.mine ? "Tu" : m.author_name, testo: m.body, quando: m.sent_at, scritto: m.written_at, stato: "sede", ...conUrgenza(urgenzaDi(m, c)) })),
+    ...miei.map((l): Riga => ({ chiave: l.id, mio: true, autore: "Tu", testo: l.payload["body"] ?? "", quando: l.occurred_at, scritto: l.occurred_at, stato: l.stato, codice: l.codice, ...conUrgenza(l.payload["urgent"] === "true" ? "nota" : null) })),
   ];
   const viste = tutte.filter((r) => r.stato !== "respinto");
   for (const r of tutte.filter((x) => x.stato === "respinto")) {
@@ -149,3 +167,24 @@ export function testoStato(r: Riga, fuso: string): string | null {
   if (Date.parse(r.quando) - Date.parse(r.scritto) > 120_000) return `Scritto ${oggiIn(fuso, Date.parse(r.scritto)) === oggiIn(fuso, Date.parse(r.quando)) ? "alle " : ""}${quandoRiga(r.scritto, fuso, Date.parse(r.quando))}, inviato quando è tornata la rete.`;
   return r.mio ? "Inviato" : null;
 }
+
+/** A che punto è un messaggio urgente. Finché è sul telefono nessuno lo sa: si dice di telefonare. */
+export function testoUrgenza(r: Riga): string | null {
+  if (r.urgente === undefined) return null;
+  if (r.stato === "attesa") return "Urgente, ma l'ufficio non l'ha ancora ricevuto. Se non puoi aspettare, telefona.";
+  if (r.stato === "respinto") return "Urgente: l'ufficio non l'ha ricevuto. Telefona.";
+  if (r.urgente === "nota") return "Urgente: l'ufficio l'ha ricevuto.";
+  const chi = r.urgente.assigned_name;
+  if (r.urgente.state === "in_attesa") return "Urgente: nessuno se ne occupa ancora. Se non puoi aspettare, telefona.";
+  if (r.urgente.state === "in_carico") return `Urgente: se ne occupa ${chi ?? "l'ufficio"}.`;
+  return `Urgente, risolto${chi === null ? "" : ` da ${chi}`}${r.urgente.outcome === null ? "." : `: ${r.urgente.outcome}`}`;
+}
+/** Nell'elenco: le urgenze ancora aperte. Le dice la sede, anche se il messaggio non è fra quelli sul telefono. */
+export function urgenzeAperte(c: Conversazione | undefined, righe: readonly Riga[]): string | null {
+  const tutte = c?.urgent_cases ?? righe.flatMap((r) => (r.stato === "sede" && typeof r.urgente === "object" ? [r.urgente] : []));
+  const di = (stato: Urgenza["state"]) => tutte.filter((u) => u.state === stato).length;
+  const [attesa, carico] = [di("in_attesa"), di("in_carico")];
+  return attesa > 0 ? `${attesa} ${attesa === 1 ? "urgente che aspetta" : "urgenti che aspettano"}` : carico > 0 ? `${carico} ${carico === 1 ? "urgente" : "urgenti"} in carico all'ufficio` : null;
+}
+/** Che cosa parte. `negato`: era segnato urgente ma nel frattempo non si può più: non deve partire come normale credendolo urgente. */
+export const comeParte = (segnato: boolean, puo: boolean): "urgente" | "normale" | "negato" => (segnato ? (puo ? "urgente" : "negato") : "normale");

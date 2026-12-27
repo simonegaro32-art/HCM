@@ -15,8 +15,11 @@ export const statoConversazione = (c: Conversazione): string | undefined =>
 /** Ore dopo: il telefono era senza rete. */
 export const scrittoPrima = (m: Pick<MessaggioChat, "written_at" | "sent_at">) => Date.parse(m.sent_at) - Date.parse(m.written_at) > 120_000;
 
-export const testoMenu = (n: number | "non_letti" | undefined) =>
-  n === "non_letti" ? "Messaggi (non aggiornati)" : n ? `Messaggi (${n} da leggere)` : "Messaggi";
+export function testoMenu(n: number | "non_letti" | undefined, urgenti: number | "non_lette" = 0): string {
+  if (n === "non_letti" || urgenti === "non_lette") return "Messaggi (non aggiornati)";
+  const parti = [n ? `${n} da leggere` : "", urgenti ? `${urgenti} ${urgenti === 1 ? "urgente" : "urgenti"}` : ""].filter(Boolean);
+  return parti.length ? `Messaggi (${parti.join(", ")})` : "Messaggi";
+}
 
 export function testoErroreMessaggi(p: Problema, azione: string): string {
   if (p.stato === 403) return "Errore: il tuo accesso non consente questa operazione.";

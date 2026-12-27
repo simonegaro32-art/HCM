@@ -3,7 +3,7 @@
 // effettiva la decide il server). Ogni modifica usa If-Match con la versione
 // letta e mostra l'esito solo dopo la risposta del server; dopo 412/428/409 si ricaricano i dati. Nessuna prestazione
 // o classifica: solo anagrafica, qualifiche e collegamento all'account.
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { elencoAccount, leggiAccount, type AccountPubblico } from "../api/gestione";
 import { Campo, Messaggio, Selezione } from "../componenti/moduli";
 import RiquadroPassword, { type PasswordTemporanea } from "../componenti/RiquadroPassword";
@@ -158,7 +158,8 @@ function Dati({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggiornato
   const viva = useRef(true);
   useEffect(() => () => { viva.current = false; }, []);
   // Dopo un ricaricamento (versione nuova) il modulo riparte dai dati del server.
-  useEffect(() => { setNome(op.first_name); setCognome(op.last_name); setGuida(op.driving_eligible); setStato(op.status); setMotivo(""); setConferma(false); }, [op.version, op.first_name, op.last_name, op.driving_eligible, op.status]);
+  // insieme al disegno, non dopo: ciò che si scrive appena salvato non deve essere riportato a prima
+  useLayoutEffect(() => { setNome(op.first_name); setCognome(op.last_name); setGuida(op.driving_eligible); setStato(op.status); setMotivo(""); setConferma(false); }, [op.version, op.first_name, op.last_name, op.driving_eligible, op.status]);
 
   const cambiaStato = stato !== op.status;
   const corpo = {
@@ -236,7 +237,7 @@ function Qualifiche({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggi
   const viva = useRef(true);
   useEffect(() => () => { viva.current = false; }, []);
   const chiave = attuali.slice().sort().join();
-  useEffect(() => setScelte(attuali), [op.version, chiave]);
+  useLayoutEffect(() => setScelte(attuali), [op.version, chiave]);
 
   // Si offrono le qualifiche attive; quelle gia assegnate ma disattivate restano visibili e si possono togliere.
   const opzioni = [
@@ -295,7 +296,7 @@ function Dotazione({ ctx, op, ricarica, suAggiornato }: PropsSezione & { suAggio
   const viva = useRef(true);
   useEffect(() => () => { viva.current = false; }, []);
   const chiave = attuali.slice().sort().join();
-  useEffect(() => setScelte(attuali), [op.version, chiave]);
+  useLayoutEffect(() => setScelte(attuali), [op.version, chiave]);
 
   // Si offrono i tipi attivi; quelli gia assegnati ma disattivati restano visibili e si possono togliere.
   const opzioni = [

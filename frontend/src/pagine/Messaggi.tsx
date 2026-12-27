@@ -8,6 +8,9 @@ import { useSede } from "../contesto/sede";
 import { useHub } from "../hub/contesto";
 import { aggiungi, inviaMessaggio, leggiConversazioni, leggiFermi, leggiMessaggi, mancano, RILETTURA_CHAT_MS, segnaLetti, stessa, TESTO_MASSIMO, unisci, type Conversazione, type Destinazione, type Elenco, type Pagina } from "../messaggi/api";
 import { chiLegge, scrittoPrima, statoConversazione, testoErroreMessaggi, TIPO } from "../messaggi/testi";
+import { Riepilogo } from "../messaggi/Riepilogo";
+import { segno, statoNelMessaggio, type ElencoUrgenze } from "../messaggi/urgenze";
+import { Urgenze } from "../messaggi/Urgenze";
 import { quandoSede } from "../trasferimenti/ora";
 
 type Scelta = Destinazione & { nome: string };
@@ -16,7 +19,9 @@ const ATTESE = 3;
 const FERMI = "messaggi:fermi";
 const chiave = (d: Destinazione) => `messaggio:${d.kind}:${d.operator_id}`;
 
-export default function Messaggi({ client, suNegato, suConteggio }: { client: Client; suNegato(): void; suConteggio(n: number): void }) {
+export default function Messaggi({ client, urgenze, urgenzeNonLette, rileggiUrgenze, suNegato, suConteggio }: {
+  client: Client; /** Quelle aperte, rilette da chi contiene la pagina. */ urgenze: ElencoUrgenze | null; urgenzeNonLette: boolean; rileggiUrgenze(): void; suNegato(): void; suConteggio(n: number): void;
+}) {
   const ctx = useHub(client);
   const { sede, leggiBozza } = useSede();
   const uid = useId();
@@ -90,7 +95,7 @@ export default function Messaggi({ client, suNegato, suConteggio }: { client: Cl
   return (
     <section aria-labelledby={`${uid}-t`}>
       <h2 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Messaggi con gli operatori</h2>
-      <p>Per le cose urgenti telefona: un messaggio può essere letto più tardi. Quello che scrivi qui non cambia le visite e, una volta inviato, non si modifica e non si cancella.</p>
+      <p>Se non puoi aspettare telefona: un messaggio può essere letto più tardi. Quello che scrivi qui non cambia le visite e, una volta inviato, non si modifica e non si cancella.</p>
       <Messaggio testo={errore && elenco ? `${errore} Qui sotto vedi i messaggi di prima.` : errore} />
       {leggiFermi(leggiBozza(FERMI)).filter((f) => !scelta || !stessa(f, scelta)).map((f) => (
         <div key={chiave(f)}>
@@ -98,6 +103,7 @@ export default function Messaggi({ client, suNegato, suConteggio }: { client: Cl
           <div className="azioni"><button type="button" onClick={() => apri({ kind: f.kind, operator_id: f.operator_id, nome: f.nome })}>Riapri la conversazione con {f.nome}</button></div>
         </div>
       ))}
+      <Urgenze ctx={ctx} urgenze={urgenze} nonLette={urgenzeNonLette} rileggi={rileggiUrgenze} suApri={(u) => apri({ kind: "sede", operator_id: u.operator_id, nome: u.operator_name })} />
       {!elenco && !errore && <p role="status">Caricamento dei messaggi…</p>}
       {elenco && (
         <div className="chat">
@@ -145,17 +151,17 @@ export default function Messaggi({ client, suNegato, suConteggio }: { client: Cl
           {scelta
             ? <Aperta key={chiave(scelta)} ctx={ctx} scelta={scelta} id={aperta?.id} ultimo={aperta?.last_sequence ?? 0} daLeggere={aperta?.unread_count ?? 0} puoScrivere={aperta ? aperta.can_write : (scelta.kind === "sede" ? scelto?.reads_site : scelto?.reads_direct) === true}
                 altrove={aperta ? aperta.can_write && !aperta.operator_here : scelto?.operator_here === false} permesso={scelta.kind === "sede" ? elenco.can_write_site : elenco.can_write_direct} sede={sede.name} giro={elenco}
-                inRicerca={cerca && !cercata} rileggi={rileggi} />
-            : <p className="chat-vuota">Scegli una conversazione per leggerla.</p>}
+                inRicerca={cerca && !cercata} rileggi={rileggi} urgenze={scelta.kind === "sede" ? urgenze : null} />
+            : <Riepilogo ctx={ctx} giro={elenco} urgenze={urgenze} suApri={(c) => apri({ kind: c.kind, operator_id: c.operator_id, nome: c.operator_name })} />}
         </div>
       )}
     </section>
   );
 }
 
-function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, permesso, sede, giro, inRicerca, rileggi }: {
+function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, permesso, sede, giro, inRicerca, rileggi, urgenze }: {
   ctx: ReturnType<typeof useHub>; scelta: Scelta; /** Manca finché non c'è un messaggio. */ id: string | undefined; ultimo: number; daLeggere: number; puoScrivere: boolean;
-  /** L'operatore adesso lavora in un'altra sede. */ altrove: boolean; permesso: boolean; sede: string; /** Cambia a ogni rilettura dell'elenco. */ giro: Elenco; /** Non si sa ancora se una conversazione c'è. */ inRicerca: boolean; rileggi(): void;
+  /** L'operatore adesso lavora in un'altra sede. */ altrove: boolean; permesso: boolean; sede: string; /** Cambia a ogni rilettura dell'elenco. */ giro: Elenco; /** Non si sa ancora se una conversazione c'è. */ inRicerca: boolean; rileggi(): void; urgenze: ElencoUrgenze | null;
 }) {
   const { leggiBozza, scriviBozza } = useSede();
   const bozza = chiave(scelta);
@@ -204,17 +210,19 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
     if (testo.trim() === t.testo) { setTesto(""); scriviBozza(bozza, ""); }
   }, [pagina, invio, bozza]);
   const letti = pagina?.items.at(-1)?.sequence ?? 0;
+  const aperte = segno(urgenze, scelta.operator_id);
+  const cambiate = useRef(aperte);
   useEffect(() => {
-    if (!id || (pagina && letti >= ultimo)) return;
+    if (!id || (pagina && letti >= ultimo && cambiate.current === aperte)) return;
     const c = new AbortController();
     leggiMessaggi(ctx, id, undefined, c.signal).then((e) => {
       if (c.signal.aborted) return;
-      if (e.tipo === "ok") { setPagina((p) => unisci(p, e.dati)); setErrore(undefined); }
+      if (e.tipo === "ok") { cambiate.current = aperte; setPagina((p) => unisci(p, e.dati)); setErrore(undefined); }
       else setErrore(ctx.fallimento(e, "La lettura della conversazione", testoErroreMessaggi));
     }, () => undefined);
     return () => c.abort();
-    // si rilegge quando l'elenco dice che c'è qualcosa di nuovo
-  }, [ctx, id, ultimo, riprova]);
+    // si rilegge quando l'elenco dice che c'è qualcosa di nuovo, o quando cambia un'urgenza
+  }, [ctx, id, ultimo, riprova, aperte]);
   // letto è ciò che si è visto davvero: solo in fondo alla conversazione, e non con la finestra nascosta
   useEffect(() => {
     if (!id || !daLeggere || !letti || sotto || indietro || !fondo) return;
@@ -294,6 +302,7 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
             <li key={m.id} className={m.author_side === "ufficio" ? "chat-ufficio" : "chat-operatore"}>
               <p className="chat-autore"><strong>{m.mine ? "Tu" : m.author_name}</strong> · {quandoSede(m.sent_at, ctx.fuso)}</p>
               <p className="testo-libero">{m.body}</p>
+              {m.urgent && <p className="chat-urgente">{statoNelMessaggio(m, urgenze)}</p>}
               {scrittoPrima(m) && <p className="aiuto">Scritto il {quandoSede(m.written_at, ctx.fuso)}, arrivato quando è tornata la rete.</p>}
             </li>
           ))}

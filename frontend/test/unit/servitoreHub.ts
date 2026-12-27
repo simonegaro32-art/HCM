@@ -50,7 +50,14 @@ export const proposta = (over: Partial<S["CorProposta"]> = {}): S["CorProposta"]
 
 export type Chat = Pick<S["MesConversazione"], "id" | "kind" | "operator_id" | "operator_name" | "can_write" | "operator_here"> & { messaggi: S["MesMessaggio"][]; letti: number };
 export const messaggio = (n: number, body: string, over: Partial<S["MesMessaggio"]> = {}): S["MesMessaggio"] => ({
-  id: `ca000000-0000-4000-8000-${String(n).padStart(12, "0")}`, sequence: n, author_side: "operatore", author_name: "Anna Neri", mine: false, body, written_at: "2026-12-14T08:00:00Z", sent_at: "2026-12-14T08:00:02Z", client_message_id: null, ...over,
+  id: `ca000000-0000-4000-8000-${String(n).padStart(12, "0")}`, sequence: n, author_side: "operatore", author_name: "Anna Neri", mine: false, body, written_at: "2026-12-14T08:00:00Z", sent_at: "2026-12-14T08:00:02Z", client_message_id: null, urgent: null, ...over,
+});
+export const COLLEGA = { account_id: "cd000000-0000-4000-8000-000000000002", name: "Collega Prova", me: false };
+/** Il messaggio urgente `n` di Neri Anna, che nessuno ha ancora preso. */
+export const urgenza = (n: number, over: Partial<S["UrgVoce"]> = {}): S["UrgVoce"] => ({
+  id: `cc000000-0000-4000-8000-${String(n).padStart(12, "0")}`, state: "in_attesa", version: 1, opened_at: "2026-12-14T08:00:02Z", assigned_name: null, assigned_to_me: false, claimed_at: null, resolved_at: null, outcome: null,
+  message_id: `ca000000-0000-4000-8000-${String(n).padStart(12, "0")}`, conversation_id: "cb000000-0000-4000-8000-000000000001", operator_id: OPA, operator_name: "Neri Anna", preview: "La porta è chiusa", written_at: "2026-12-14T08:00:00Z",
+  passed_to_me: false, left_without: false, history: [{ kind: "aperta", from_name: null, to_name: null, by_name: null, occurred_at: "2026-12-14T08:00:02Z" }], ...over,
 });
 export const conversazione = (n: number, messaggi: S["MesMessaggio"][], over: Partial<Chat> = {}): Chat => ({
   id: `cb000000-0000-4000-8000-${String(n).padStart(12, "0")}`, kind: "sede", operator_id: OPA, operator_name: "Neri Anna", can_write: true, operator_here: true, messaggi, letti: 0, ...over,
@@ -80,6 +87,9 @@ export interface OpzioniHub {
   chat?: Chat[];
   /** A chi si può scrivere, e come. */
   chatLimite?: number;
+  urgenze?: S["UrgVoce"][];
+  urgenzeA?: Partial<Pick<S["UrgElenco"], "people" | "can_manage">>;
+  riepilogo?: Partial<S["UrgQuadro"]>;
   chatA?: Partial<Pick<S["MesElenco"], "operators" | "can_write_site" | "can_write_direct">>;
   /** Mezzi fuori adesso; senza, nessuno. */
   mappa?: S["MapMappa"];
@@ -93,6 +103,7 @@ export function creaHub(opz: OpzioniHub = {}) {
   const bozze = opz.bozze ?? [];
   const viste = opz.viste ?? [];
   let disposizione: S["CruDisposizioneUscita"] = { panels: [], version: 0 };
+  let io: S["UrgIo"] = { available: true, unavailable: false };
   const chiamate: { metodo: string; coda: string; query: URLSearchParams; corpo?: Record<string, unknown>; ifMatch: string | null }[] = [];
   let n = 0;
   const id = () => `ee000000-0000-4000-8000-${String((n += 1)).padStart(12, "0")}`;
@@ -104,7 +115,7 @@ export function creaHub(opz: OpzioniHub = {}) {
   /** undefined: la rotta non e dell'hub. */
   async function risposta(r: Request): Promise<Response | undefined> {
     const u = new URL(r.url);
-    const m = /\/(?:sites\/[^/]+\/)?(fleet-map|addresses|address-proposals|notifications|conversations|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
+    const m = /\/(?:sites\/[^/]+\/)?(chat|admin-presence|fleet-map|addresses|address-proposals|notifications|conversations|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
     if (!m) return undefined;
     const coda = `/${m[1]}${m[2] ?? ""}`;
     const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? (JSON.parse((await r.clone().text()) || "{}") as Record<string, unknown>) : undefined;
@@ -114,6 +125,29 @@ export function creaHub(opz: OpzioniHub = {}) {
     if (forzata) return forzata();
     if (m[1] === "addresses") return undefined; // solo risposte forzate
     const figlio = m[2]?.slice(1);
+    if (m[1] === "admin-presence") {
+      if (typeof corpo!["unavailable"] === "boolean") io = { available: !corpo!["unavailable"], unavailable: corpo!["unavailable"] };
+      return json(200, io);
+    }
+    if (m[1] === "chat") {
+      const tutte = opz.urgenze ?? [];
+      const aperte = tutte.filter((x) => x.state !== "risolta");
+      const conta = (f: (x: S["UrgVoce"]) => boolean) => tutte.filter(f).length;
+      if (figlio === "dashboard") return json(200, { waiting_count: conta((x) => x.state === "in_attesa"), in_charge_count: conta((x) => x.state === "in_carico"), mine_count: conta((x) => x.state === "in_carico" && x.assigned_to_me), resolved_count: conta((x) => x.state === "risolta"), unread_count: 0, unread_conversations: 0, conversations: [], as_of: TS, ...opz.riepilogo } satisfies S["UrgQuadro"]);
+      if (r.method === "GET") return json(200, { items: u.searchParams.get("state") === "risolte" ? tutte.filter((x) => x.state === "risolta") : aperte, truncated: false, waiting_count: conta((x) => x.state === "in_attesa"), mine_count: conta((x) => x.state === "in_carico" && x.assigned_to_me), people: [{ account_id: "cd000000-0000-4000-8000-000000000001", name: "Utente Prova", me: true }, COLLEGA], can_manage: true, me: io, as_of: TS, ...opz.urgenzeA } satisfies S["UrgElenco"]);
+      const [, quale, azione] = figlio!.split("/");
+      const x = tutte.find((y) => y.id === quale);
+      if (!x) return problema(404, "urgenza_non_disponibile");
+      if (x.state === "risolta") return problema(409, "urgenza_gia_risolta");
+      if (azione === "claim" && x.state !== "in_attesa") return problema(409, "urgenza_gia_presa");
+      if (x.version !== corpo!["version"]) return problema(409, "urgenza_cambiata");
+      const a = azione === "reassign" && corpo!["to_account_id"] === COLLEGA.account_id;
+      const passo = (kind: S["UrgPassaggio"]["kind"]): S["UrgPassaggio"] => ({ kind, from_name: x.assigned_name, to_name: a ? COLLEGA.name : "Utente Prova", by_name: "Utente Prova", occurred_at: TS });
+      if (azione === "resolve") Object.assign(x, { state: "risolta", resolved_at: TS, outcome: corpo!["outcome"], history: [...x.history, passo("risolta")] });
+      else Object.assign(x, { state: "in_carico", claimed_at: TS, assigned_name: a ? COLLEGA.name : "Utente Prova", assigned_to_me: !a, passed_to_me: false, history: [...x.history, passo(azione === "claim" ? "presa" : x.assigned_name ? "passata" : "assegnata")] });
+      x.version += 1;
+      return json(200, x);
+    }
     if (m[1] === "fleet-map") return json(200, opz.mappa ?? mappa({ vehicles: [] }));
     if (m[1] === "address-proposals") {
       const tutte = opz.proposte ?? [];

@@ -14,8 +14,11 @@ import { leggiMarchio, type Marchio } from "./marchio/api";
 import { useLogoUrl } from "./marchio/useLogo";
 import { leggiOnboarding } from "./onboarding/api";
 import { leggiCentro, RILETTURA_AVVISI_MS, type Centro } from "./avvisi/api";
-import { leggiConversazioni, RILETTURA_MENU_MS } from "./messaggi/api";
+import { leggiConversazioni, RILETTURA_CHAT_MS, RILETTURA_MENU_MS } from "./messaggi/api";
+import { Messaggio } from "./componenti/moduli";
 import { testoMenu } from "./messaggi/testi";
+import { inAttesa, testoDisponibile } from "./messaggi/urgenze";
+import { usePresenza, useUrgenze } from "./messaggi/usoUrgenze";
 import { elencoConflitti } from "./conflitti/api";
 import type { Meta } from "./hub/contesto";
 import type { Destinazione } from "./pagine/Onboarding";
@@ -260,6 +263,11 @@ export default function App({ client: dato }: { client?: Client }) {
     const t = setInterval(leggi, RILETTURA_MENU_MS);
     return () => { clearInterval(t); c.abort(); };
   }, [client, tenantId, sedeAttiva, ruolo, vista, fase, senzaMessaggi, sessioneScaduta]);
+  // Urgenze e disponibilità (W-CHT-004, W-CHT-006): da ogni pagina, finché c'è una sede di lavoro.
+  const ufficio = useMemo(() => (tenantId && sedeAttiva && fase === "lavoro" && (ruolo === "direzione" || ruolo === "amministrativo") ? { client, tenantId, siteId: sedeAttiva } : null), [client, tenantId, sedeAttiva, fase, ruolo]);
+  const { urgenze, nonLette: urgenzeNonLette, rileggi: rileggiUrgenze } = useUrgenze(ufficio, vista === "messaggi" ? RILETTURA_CHAT_MS : RILETTURA_MENU_MS, sessioneScaduta);
+  const presenza = usePresenza(ufficio, sessioneScaduta, rileggiUrgenze);
+  const passate = urgenze?.items.filter((u) => u.passed_to_me).length ?? 0;
   const vaiDaOnboarding = useCallback((d: Destinazione) => {
     if (d === "parametri") {
       setPaginaLavoro("parametri");
@@ -379,7 +387,7 @@ export default function App({ client: dato }: { client?: Client }) {
   const direzione = profilo.role === "direzione";
   const scheda = (t: Meta["t"]) => (daAprire && daAprire.sede === attiva?.id && daAprire.t === t ? daAprire.id : undefined);
   const chiave = (t: Meta["t"]) => `${attiva?.id ?? ""}-${scheda(t) ?? ""}`;
-  const VISTA_DI = { nuova: "richieste", richiesta: "richieste", richieste: "richieste", paziente: "pazienti", operatore: "operatori", veicolo: "veicoli", conflitti: "conflitti", mappa: "mappa", indirizzi: "indirizzi" } as const;
+  const VISTA_DI = { nuova: "richieste", richiesta: "richieste", richieste: "richieste", paziente: "pazienti", operatore: "operatori", veicolo: "veicoli", conflitti: "conflitti", mappa: "mappa", indirizzi: "indirizzi", messaggi: "messaggi" } as const;
   function vaiDaLavoro(m: Exclude<Meta, { t: "visita" }>) {
     const id = "id" in m ? m.id : "bozza" in m ? m.bozza : undefined;
     setDaAprire(attiva && id ? { sede: attiva.id, t: m.t, id } : undefined);
@@ -414,7 +422,11 @@ export default function App({ client: dato }: { client?: Client }) {
             </dd>
           </div>
           <div><dt>Sede:</dt> <dd>{inCorso ? "cambio in corso…" : testoSede}</dd></div>
+          {ufficio && (presenza.io || presenza.errore) && <div role="status"><dt>Per le urgenze sei:</dt> <dd>{presenza.errore || !presenza.io ? "non aggiornato, il server non risponde" : testoDisponibile(presenza.io)}</dd></div>}
         </dl>
+        {ufficio && presenza.io && (
+          <button type="button" disabled={presenza.inCorso} onClick={() => void presenza.cambia(!presenza.io!.unavailable)}>{presenza.io.unavailable ? "Torna disponibile" : "Non sono disponibile"}</button>
+        )}
         {onboardingAperto && (
           <button type="button" aria-current={vista === "onboarding" ? "page" : undefined} onClick={() => setVista("onboarding")}>Configurazione iniziale</button>
         )}
@@ -422,7 +434,7 @@ export default function App({ client: dato }: { client?: Client }) {
           <button type="button" aria-current={vista === "avvisi" ? "page" : undefined} onClick={() => setVista("avvisi")}>{testoMenuAvvisi(avvisi)}</button>
         )}
         {gestore && attiva && (senzaMessaggi !== attiva.id || vista === "messaggi") && (
-          <button type="button" aria-current={vista === "messaggi" ? "page" : undefined} onClick={() => setVista("messaggi")}>{testoMenu(messaggi?.sede === attiva.id ? messaggi.n : undefined)}</button>
+          <button type="button" aria-current={vista === "messaggi" ? "page" : undefined} onClick={() => setVista("messaggi")}>{testoMenu(messaggi?.sede === attiva.id ? messaggi.n : undefined, urgenzeNonLette ? "non_lette" : urgenze?.items.length)}</button>
         )}
         {gestore && (
           <button type="button" aria-current={vista === "account" ? "page" : undefined} onClick={() => setVista("account")}>Account</button>
@@ -477,6 +489,13 @@ export default function App({ client: dato }: { client?: Client }) {
         <button type="button" onClick={() => void uscita()}>Esci</button>
       </header>
       <main className="contenuto">
+        {ufficio && presenza.nonSalvato && <Messaggio testo="Errore: il cambio della tua disponibilità per le urgenze non è confermato. Guarda in alto come risulti e riprova." />}
+        {ufficio && vista !== "messaggi" && urgenze && (urgenze.waiting_count > 0 || passate > 0) && (
+          <div className="messaggio attenzione striscia-urgenze" role="alert">
+            <span>Attenzione: {[urgenze.waiting_count > 0 ? inAttesa(urgenze.waiting_count) : "", passate > 0 ? `${passate} ${passate === 1 ? "urgenza passata" : "urgenze passate"} a te` : ""].filter(Boolean).join(", ")}.</span>
+            <button type="button" onClick={() => setVista("messaggi")}>Apri i messaggi urgenti</button>
+          </div>
+        )}
         {vista === "onboarding" ? (
           <Suspense fallback={<p>Caricamento pagina…</p>}>
             <OnboardingPagina client={client} profilo={profilo} vai={vaiDaOnboarding} suCompletato={onboardingCompletato} sessioneScaduta={sessioneScaduta} />
@@ -563,7 +582,7 @@ export default function App({ client: dato }: { client?: Client }) {
           contesto ? (
             <ProviderSede value={contesto}>
               <Suspense fallback={<p>Caricamento pagina…</p>}>
-                <MessaggiPagina key={contesto.sede.id} client={client} suNegato={() => setSenzaMessaggi(contesto.sede.id)} suConteggio={(n) => setMessaggi({ sede: contesto.sede.id, n })} />
+                <MessaggiPagina key={contesto.sede.id} client={client} urgenze={urgenze} urgenzeNonLette={urgenzeNonLette} rileggiUrgenze={rileggiUrgenze} suNegato={() => setSenzaMessaggi(contesto.sede.id)} suConteggio={(n) => setMessaggi({ sede: contesto.sede.id, n })} />
               </Suspense>
             </ProviderSede>
           ) : (
