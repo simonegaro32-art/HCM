@@ -8722,8 +8722,12 @@
         "type": "object"
       },
       "MesOperatore": {
-        "description": "`reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali.",
+        "description": "`reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali. `operator_here` falso: adesso\nlavora in un'altra sede e legge quando torna.",
         "properties": {
+          "operator_here": {
+            "title": "Operator Here",
+            "type": "boolean"
+          },
           "operator_id": {
             "format": "uuid",
             "title": "Operator Id",
@@ -8746,7 +8750,8 @@
           "operator_id",
           "operator_name",
           "reads_site",
-          "reads_direct"
+          "reads_direct",
+          "operator_here"
         ],
         "title": "MesOperatore",
         "type": "object"

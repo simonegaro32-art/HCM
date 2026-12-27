@@ -364,7 +364,7 @@ def test_ca_cht_014_durante_un_trasferimento(amb: Amb, base: SimpleNamespace) ->
     e = elenco(amb, b.m, b.anna)
     [k] = e["items"]
     assert k["id"] == k1["id"] and k["can_write"] and not k["operator_here"]
-    assert b.p.op not in {o["operator_id"] for o in e["operators"]}
+    assert {o["operator_id"]: o["operator_here"] for o in e["operators"]} == {b.p.op: False, b.q.op: True}
     ok(scrive(amb, b.m, b.anna, b.p.op, "per quando torni"))
     # l'altra sede vede solo la sua
     m2 = SimpleNamespace(az=b.az, sede=s2)
@@ -401,9 +401,18 @@ def test_ca_cht_017_operatore_senza_accesso_la_storia_resta_ma_non_si_scrive(
 ) -> None:
     b = base
     invia(amb, b.p, chat(b.m.sede, "ultimo"))
-    with come(amb.owner, b.az.id) as k:
-        k.execute("UPDATE account SET status = 'sospeso' WHERE id = %s", (b.p.id,))
-        k.commit()
+    u = f"/api/v1/tenants/{b.az.id}/accounts/{b.p.id}"
+    versione = amb.client.get(u, headers=b.m.h).headers["ETag"]
+    r = amb.client.post(
+        f"{u}/deactivate", headers={**b.m.h, "If-Match": versione}, json={"reason_code": "fine_rapporto"}
+    )
+    assert r.status_code == 200, r.text
+    # lui non legge e non scrive piu
+    assert amb.client.get("/api/v1/me/conversations", headers=b.p.h).status_code == 401
+    r = amb.client.post(
+        "/api/v1/me/sync/commands", headers=b.p.h, json={"commands": [chat(b.m.sede, "ancora io")]}
+    )
+    assert r.status_code == 401 and conta(amb, b.az, "chat_message") == [1]
     e = elenco(amb, b.m, b.anna)
     [c] = e["items"]
     assert not c["can_write"] and [o["operator_id"] for o in e["operators"]] == [b.q.op]

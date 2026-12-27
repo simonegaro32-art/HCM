@@ -94,6 +94,10 @@ export function daLeggere(c: Conversazione, letto: number | undefined, p: Pagina
   return Math.min(c.unread_count, p?.items.filter((m) => m.author_side === "ufficio" && m.sequence > letto).length ?? c.unread_count);
 }
 
+/** Fra quelli da leggere ce ne sono di più vecchi dei messaggi caricati: finché non si caricano non sono letti. */
+export const mancano = (c: Conversazione, p: Pagina | undefined): boolean =>
+  p?.has_more === true && c.unread_count > 0 && p.items.filter((m) => m.author_side === "ufficio" && m.sequence > c.read_sequence).length < c.unread_count;
+
 // --- Scrivere ----------------------------------------------------------------------------------------------------------
 
 /** Il testo come lo salva la sede; `null` se è vuoto. */

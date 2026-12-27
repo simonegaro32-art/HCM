@@ -6,7 +6,7 @@ import type { Client } from "../api/client";
 import { Messaggio, Selezione } from "../componenti/moduli";
 import { useSede } from "../contesto/sede";
 import { useHub } from "../hub/contesto";
-import { aggiungi, inviaMessaggio, leggiConversazioni, leggiMessaggi, RILETTURA_CHAT_MS, segnaLetti, stessa, TESTO_MASSIMO, unisci, type Conversazione, type Destinazione, type Elenco, type Pagina } from "../messaggi/api";
+import { aggiungi, inviaMessaggio, leggiConversazioni, leggiMessaggi, mancano, RILETTURA_CHAT_MS, segnaLetti, stessa, TESTO_MASSIMO, unisci, type Conversazione, type Destinazione, type Elenco, type Pagina } from "../messaggi/api";
 import { chiLegge, scrittoPrima, statoConversazione, testoErroreMessaggi, TIPO } from "../messaggi/testi";
 import { quandoSede } from "../trasferimenti/ora";
 
@@ -133,11 +133,11 @@ export default function Messaggi({ client, suNegato, suConteggio }: { client: Cl
                 );
               })}
             </ul>
-            {elenco.truncated && <p>Qui vedi le {elenco.items.length} conversazioni più recenti.</p>}
+            {elenco.truncated && <p>Qui vedi {elenco.items.length} conversazioni: ci sono quelle da leggere e le più recenti. Per le altre premi «Scrivi a un operatore».</p>}
           </nav>
           {scelta
             ? <Aperta key={chiave(scelta)} ctx={ctx} scelta={scelta} id={aperta?.id} ultimo={aperta?.last_sequence ?? 0} daLeggere={aperta?.unread_count ?? 0} puoScrivere={aperta ? aperta.can_write : (scelta.kind === "sede" ? scelto?.reads_site : scelto?.reads_direct) === true}
-                altrove={aperta ? aperta.can_write && !aperta.operator_here : false} permesso={scelta.kind === "sede" ? elenco.can_write_site : elenco.can_write_direct} sede={sede.name}
+                altrove={aperta ? aperta.can_write && !aperta.operator_here : scelto?.operator_here === false} permesso={scelta.kind === "sede" ? elenco.can_write_site : elenco.can_write_direct} sede={sede.name}
                 inRicerca={cerca && !cercata} rileggi={rileggi} />
             : <p className="chat-vuota">Scegli una conversazione per leggerla.</p>}
         </div>
@@ -176,6 +176,15 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
   const inFondo = useRef(true);
   useEffect(() => { viva.current = true; h.current?.focus(); return () => { viva.current = false; }; }, []);
 
+  const indietro = mancano(pagina, daLeggere);
+  // un invio che sembrava non riuscito è invece arrivato: il tentativo è chiuso, e lo stesso testo riscritto è un messaggio nuovo
+  useEffect(() => {
+    const [tentato, ...righe] = leggiBozza(`invio:${bozza}`).split("\n");
+    if (invio || !tentato || !pagina?.items.some((m) => m.client_message_id === tentato)) return;
+    scriviBozza(`invio:${bozza}`, "");
+    setErroreInvio(undefined);
+    if (testo.trim() === righe.join("\n")) { setTesto(""); scriviBozza(bozza, ""); }
+  }, [pagina, invio, bozza]);
   const letti = pagina?.items.at(-1)?.sequence ?? 0;
   useEffect(() => {
     if (!id || (pagina && letti >= ultimo)) return;
@@ -190,7 +199,7 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
   }, [ctx, id, ultimo, riprova]);
   // letto è ciò che si è visto davvero: solo in fondo alla conversazione, e non con la finestra nascosta
   useEffect(() => {
-    if (!id || !daLeggere || !letti || sotto || !inFondo.current) return;
+    if (!id || !daLeggere || !letti || sotto || indietro || !inFondo.current) return;
     const segna = () => {
       if (document.visibilityState === "hidden") return;
       void segnaLetti(ctx, id, letti).then((e) => { if (viva.current && e.tipo === "ok") rileggi(); }, () => undefined); // se non riesce resta da leggere
@@ -198,7 +207,7 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
     segna();
     document.addEventListener("visibilitychange", segna);
     return () => document.removeEventListener("visibilitychange", segna);
-  }, [ctx, id, daLeggere, letti, sotto, rileggi]);
+  }, [ctx, id, daLeggere, letti, sotto, indietro, rileggi]);
   const aperto = useRef(false);
   useLayoutEffect(() => {
     const f = foglio.current;
@@ -247,6 +256,7 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
       <Messaggio testo={errore} />
       {errore && <div className="azioni"><button type="button" onClick={() => setRiprova((n) => n + 1)}>Rileggi la conversazione</button></div>}
       <Messaggio testo={erroreAltri} />
+      {indietro && <p className="messaggio attenzione">Ci sono messaggi da leggere anche più indietro: premi «Mostra i messaggi precedenti».</p>}
       {pagina?.has_more && <button type="button" disabled={altri} onClick={() => void precedenti()}>{altri ? "Caricamento…" : "Mostra i messaggi precedenti"}</button>}
       <div className="chat-foglio" ref={foglio} role="log" aria-label={`Messaggi con ${scelta.nome}`} tabIndex={0} onScroll={(e) => { const x = e.currentTarget; inFondo.current = x.scrollHeight - x.scrollTop - x.clientHeight < 40; if (inFondo.current) setSotto(false); }}>
         {inRicerca && <p role="status">Caricamento della conversazione…</p>}

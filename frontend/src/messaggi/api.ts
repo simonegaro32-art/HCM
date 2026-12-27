@@ -46,6 +46,10 @@ export function aggiungi(p: Pagina | null, m: MessaggioChat): Pagina | null {
 
 export const stessa = (a: Destinazione, b: Destinazione) => a.kind === b.kind && a.operator_id === b.operator_id;
 
+/** Fra quelli da leggere ce ne sono di più vecchi dei messaggi caricati: finché non si caricano non sono letti. */
+export const mancano = (p: Pagina | null, daLeggere: number) =>
+  p?.has_more === true && p.items.filter((m) => m.author_side === "operatore").length < daLeggere;
+
 /** Mette insieme ciò che c'è e una pagina appena letta, senza doppioni e in ordine. Se in mezzo manca qualcosa tiene solo la pagina
  * più nuova: un buco non si vedrebbe. */
 export function unisci(prima: Pagina | null, nuova: Pagina): Pagina {

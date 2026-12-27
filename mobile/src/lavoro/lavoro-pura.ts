@@ -21,7 +21,7 @@ import { conLetti, leggiAvvisi, segnaLetto, validaAvvisi, type Avvisi, type Avvi
 import { finestraTurni, leggiProfilo, leggiTurni, validaProfilo, validaTurni, type Profilo, type Turni } from "../profilo/profilo-pura";
 import { contenutoCorrezione, correzioneDa, TIPO_CORREZIONE, type PropostaIndirizzo } from "../domicilio/domicilio-pura";
 import {
-  contenutoMessaggio, conversazioneCon, daConservare, daLeggere, leggiChat, leggiPagina, righe, segnaLetti, testoPulito, TIPO_MESSAGGIO, ultimoNumero, unisci, validaChat, validaPagina,
+  contenutoMessaggio, conversazioneCon, daConservare, daLeggere, leggiChat, leggiPagina, mancano, righe, segnaLetti, testoPulito, TIPO_MESSAGGIO, ultimoNumero, unisci, validaChat, validaPagina,
   type Chat, type Destinatario, type Locale, type Pagina, type Riga, type StatoRiga,
 } from "../messaggi/messaggi-pura";
 import type { Fetch } from "../rete-pura";
@@ -989,6 +989,7 @@ export class Lavoro {
     const c = this.s.chat === null ? undefined : conversazioneCon(this.s.chat.dati, d);
     if (c === undefined) return;
     const fino = ultimoNumero(this.s.messaggi.get(c.id));
+    if (mancano(c, this.s.messaggi.get(c.id))) return; // i più vecchi non si sono ancora visti
     if (fino <= Math.max(c.read_sequence, this.s.chatLette.get(c.id) ?? 0) || daLeggere(c, this.s.chatLette.get(c.id), this.s.messaggi.get(c.id)) === 0) return;
     this.imposta({ chatLette: new Map(this.s.chatLette).set(c.id, fino) });
     await this.provaSalva("chat_letto", c.id, fino, this.telefono());
@@ -1052,8 +1053,10 @@ export class Lavoro {
   /** Toglie le registrazioni confermate ormai comprese in ciò che è stato letto, e quelle troppo vecchie. */
   private async pota(): Promise<void> {
     const adesso = this.telefono();
+    const sede = this.s.chat?.dati.site?.site_id;
     const messaggi = new Set([...this.s.messaggi.values()].flatMap((p) => p.items.map((m) => m.client_message_id)));
     const compresa = (i: Inviata) => {
+      if (i.voce.tipo === TIPO_MESSAGGIO && (this.s.problemaChat === "negato" || (sede !== undefined && comando(i.voce)?.payload["site_id"] !== sede))) return true; // di un'altra sede, o senza più il permesso
       if (i.voce.tipo === TIPO_MESSAGGIO) return messaggi.has(i.voce.id) || adesso - i.quando > INVIATE_MS;
       if (eSegnalazione(i.voce.tipo)) return adesso - i.quando > INVIATE_MS; // non sta in nessun dato letto
       const id = bersaglio(i.voce) ?? "";

@@ -273,6 +273,18 @@ describe("leggere", () => {
     expect(visti(l)).toHaveLength(2);
   });
 
+  it("tornato dopo molti messaggi: non sono letti finché non si caricano tutti", async () => {
+    for (let i = 1; i <= 60; i += 1) server.ufficio(`m${i}`);
+    const l = nuovo();
+    await l.giro();
+    await l.chatLetta(SEDE);
+    expect([server.letture.length, daLeggereCon(l.istantanea(), SEDE)]).toEqual([0, 60]);
+    await l.precedenti(SEDE);
+    await l.chatLetta(SEDE);
+    expect(server.letture).toEqual([{ id: "c-1", fino: 60 }]);
+    expect(daLeggereCon(l.istantanea(), SEDE)).toBe(0);
+  });
+
   it("i precedenti si chiedono e non restano sul telefono", async () => {
     for (let i = 1; i <= 60; i += 1) server.ufficio(`m${i}`);
     const l = nuovo();
@@ -310,6 +322,19 @@ describe("sede e permesso (CA-CHT-014-01)", () => {
     server.sede = "s-1";
     await l.giro();
     expect(visti(l)).toEqual([["Dalla prima sede", "sede"], ["Scritto prima di partire", "respinto"]]);
+  });
+
+  it("anche i propri messaggi appena confermati si tolgono dal telefono cambiando sede", async () => {
+    const l = nuovo();
+    await l.giro();
+    server.statoPagine = 503; // confermato, ma non ancora riletto dalla sede
+    await l.scrivi(SEDE, "s-1", "Confermato");
+    await l.invia();
+    expect(copieDi("inviata")).toHaveLength(1);
+    server.sede = "s-2";
+    p.avanza(1000);
+    await l.giro();
+    expect(copieDi("inviata")).toEqual([]);
   });
 
   it("senza più il permesso non resta niente da leggere", async () => {

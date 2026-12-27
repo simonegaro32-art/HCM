@@ -10,7 +10,7 @@ import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { testoNegato } from "../auth/porta-offline-pura";
 import { daLeggereCon, messaggiCon, NonPossibile, testoNonPossibile, type Istantanea } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
-import { chiaveDi, chiLegge, conversazioneCon, quandoRiga, TESTO_MASSIMO, testoStato, titoloDi, ultimoNumero, type Destinatario, type Riga } from "../messaggi/messaggi-pura";
+import { chiaveDi, chiLegge, conversazioneCon, mancano, quandoRiga, TESTO_MASSIMO, testoStato, titoloDi, ultimoNumero, type Destinatario, type Riga } from "../messaggi/messaggi-pura";
 import type { Rotte } from "../rotte";
 import { AzioneNegata } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
@@ -134,10 +134,12 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
 
   // letto è ciò che si vede: solo in fondo alla conversazione
   const [giu, setGiu] = useState(true);
-  const ultimo = conversazione === undefined ? 0 : ultimoNumero(s.messaggi.get(conversazione.id));
+  const pagina = conversazione === undefined ? undefined : s.messaggi.get(conversazione.id);
+  const ultimo = ultimoNumero(pagina);
+  const indietro = conversazione !== undefined && mancano(conversazione, pagina);
   useEffect(() => {
     if (davanti && visibile && !cambiata && giu) void lavoro.chatLetta(con);
-  }, [lavoro, con, davanti, visibile, cambiata, giu, ultimo]);
+  }, [lavoro, con, davanti, visibile, cambiata, giu, ultimo, indietro]);
 
   function cambia(t: string) {
     setTesto(t);
@@ -182,6 +184,7 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
           {visibile && <Aggiornamento s={s} fuso={sede?.timezone ?? lavoro.fuso()} />}
           {cambiata && <Text style={stili.avviso}>Adesso lavori nella sede {sede.site_name}: questa conversazione la ritrovi quando torni. Torna indietro per scrivere alla sede di adesso.</Text>}
           {sede !== null && !cambiata && <Text style={stili.testo}>{chiLegge(con, sede.site_name)}</Text>}
+          {indietro && !cambiata && <Text style={stili.avviso}>Ci sono messaggi da leggere anche più indietro: tocca «Messaggi precedenti».</Text>}
           {altri && !cambiata && (
             <Pulsante
               secondario

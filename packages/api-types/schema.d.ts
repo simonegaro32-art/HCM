@@ -7794,9 +7794,12 @@ export interface components {
         };
         /**
          * MesOperatore
-         * @description `reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali.
+         * @description `reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali. `operator_here` falso: adesso
+         *     lavora in un'altra sede e legge quando torna.
          */
         MesOperatore: {
+            /** Operator Here */
+            operator_here: boolean;
             /**
              * Operator Id
              * Format: uuid

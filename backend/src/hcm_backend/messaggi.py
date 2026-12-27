@@ -120,12 +120,14 @@ class MesConversazione(BaseModel):
 
 
 class MesOperatore(BaseModel):
-    """`reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali."""
+    """`reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali. `operator_here` falso: adesso
+    lavora in un'altra sede e legge quando torna."""
 
     operator_id: uuid.UUID
     operator_name: str
     reads_site: bool
     reads_direct: bool
+    operator_here: bool
 
 
 class MesElenco(BaseModel):
@@ -257,9 +259,9 @@ _UFFICIO = text(
     "AND (CAST(:solo AS uuid) IS NULL OR c.operator_id = :solo)) q ORDER BY (q.nuovi = 0), q.sent_at DESC, q.id LIMIT :lim"
 )  # fmt: skip
 _OPERATORI = text(
-    f"SELECT o.id, o.last_name || ' ' || o.first_name, {_LEGGE_SEDE}, {_LEGGE_INDIVIDUALE} FROM operator o "
-    f"WHERE o.tenant_id = :t AND {_OPERATORE_ATTIVO} "
-    f"AND {_SEDE_ADESSO} = :s ORDER BY o.last_name, o.first_name, o.id"
+    f"SELECT o.id, o.last_name || ' ' || o.first_name, {_LEGGE_SEDE}, {_LEGGE_INDIVIDUALE}, {_SEDE_ADESSO} = :s "
+    f"FROM operator o WHERE o.tenant_id = :t AND {_OPERATORE_ATTIVO} "
+    f"AND (o.main_site_id = :s OR {_SEDE_ADESSO} = :s) ORDER BY o.last_name, o.first_name, o.id"
 )
 _DESTINATARIO = text(
     f"SELECT {_OPERATORE_ATTIVO} AND CASE WHEN :sede THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, "
@@ -495,7 +497,9 @@ class ServizioMessaggi:
             truncated=len(righe) > LIMITE_CONVERSAZIONI,
             unread_count=int(righe[0][12]) if righe else 0,
             operators=[
-                MesOperatore(operator_id=r[0], operator_name=r[1], reads_site=r[2], reads_direct=r[3])
+                MesOperatore(
+                    operator_id=r[0], operator_name=r[1], reads_site=r[2], reads_direct=r[3], operator_here=r[4]
+                )
                 for r in operatori
             ],
             can_write_site=valori["canale"],

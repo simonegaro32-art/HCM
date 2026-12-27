@@ -43,7 +43,7 @@ test("il menu dice quanti sono da leggere; aperta la conversazione si segnano le
   expect(inviati(s)[0]!.corpo).toMatchObject({ kind: "sede", operator_id: c.operator_id, body: "Chiama il vicino" });
   expect((screen.getByLabelText(/^Messaggio per/) as HTMLTextAreaElement).value).toBe("");
   // nessun modo di cambiare, cancellare o telefonare
-  expect(screen.queryByRole("button", { name: /modifica|elimina|cancella|chiama/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^(modifica|elimina|cancella|chiama|telefona)/i })).toBeNull();
   expect(document.querySelector('a[href^="tel:"]')).toBeNull();
 });
 
@@ -173,11 +173,45 @@ test("tolto il permesso a pagina aperta, si smette di chiedere", async () => {
 test("fuori dalle più recenti, la conversazione scelta si cerca: non si dice che è vuota", async () => {
   avvia({ chatLimite: 1, chat: [conversazione(1, [messaggio(1, "Vecchio")]), conversazione(2, [messaggio(1, "Nuovo", { sent_at: "2026-12-15T08:00:00Z" })], { operator_id: OPB, operator_name: "Gialli Bruno" })] });
   await apri(/^Messaggi/);
-  await screen.findByText("Qui vedi le 1 conversazioni più recenti.");
+  await screen.findByText(/^Qui vedi 1 conversazioni/);
   clic("Scrivi a un operatore");
   fireEvent.change(screen.getByLabelText("Operatore"), { target: { value: screen.getByRole<HTMLOptionElement>("option", { name: "Neri Anna" }).value } });
   clic("Apri la conversazione");
   await waitFor(() => expect(foglio().getByText("Vecchio")).toBeTruthy());
+});
+
+test("arrivato ma con la risposta persa: lo si vede, il campo si svuota e lo stesso testo riscritto parte davvero", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const c = conversazione(1, [messaggio(1, "Uno")]);
+  const forza: NonNullable<OpzioniHub["forza"]> = {};
+  const s = avvia({ chat: [c], forza });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  await waitFor(() => expect(foglio().getByText("Uno")).toBeTruthy());
+  forza["POST /conversations/messages"] = [() => {
+    c.messaggi.push(messaggio(2, "Ok", { author_side: "ufficio", mine: true, client_message_id: inviati(s)[0]!.corpo!["client_message_id"] as string }));
+    return Promise.reject(new TypeError("rete"));
+  }];
+  scrivi("Ok");
+  clic("Invia");
+  await screen.findByRole("alert");
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await waitFor(() => expect((screen.getByLabelText(/^Messaggio per/) as HTMLTextAreaElement).value).toBe(""));
+  expect(screen.queryByRole("alert")).toBeNull();
+  scrivi("Ok");
+  clic("Invia");
+  await waitFor(() => expect(foglio().getAllByText("Ok")).toHaveLength(2));
+});
+
+test("da leggere più di una pagina: non sono letti finché non si caricano i più vecchi", async () => {
+  const c = conversazione(1, Array.from({ length: 60 }, (_, i) => messaggio(i + 1, `m${i + 1}.`)));
+  avvia({ chat: [c] });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  await screen.findByText(/messaggi da leggere anche più indietro/);
+  expect(c.letti).toBe(0);
+  clic("Mostra i messaggi precedenti");
+  await waitFor(() => expect(c.letti).toBe(60));
 });
 
 test("il testo in sospeso resta alla sua persona, anche cambiando pagina", async () => {

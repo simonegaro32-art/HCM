@@ -163,7 +163,7 @@ export function creaHub(opz: OpzioniHub = {}) {
         const solo = u.searchParams.get("operator");
         const visti = items.filter((c) => !solo || c.operator_id === solo);
         const limite = opz.chatLimite ?? 200;
-        return json(200, { items: visti.slice(0, limite), truncated: visti.length > limite, unread_count: items.reduce((t, c) => t + c.unread_count, 0), operators: [{ operator_id: OPA, operator_name: "Neri Anna", reads_site: true, reads_direct: true }], can_write_site: true, can_write_direct: true, as_of: TS, ...opz.chatA } satisfies S["MesElenco"]);
+        return json(200, { items: visti.slice(0, limite), truncated: visti.length > limite, unread_count: items.reduce((t, c) => t + c.unread_count, 0), operators: [{ operator_id: OPA, operator_name: "Neri Anna", reads_site: true, reads_direct: true, operator_here: true }], can_write_site: true, can_write_direct: true, as_of: TS, ...opz.chatA } satisfies S["MesElenco"]);
       }
       if (figlio === "messages") {
         const x = corpo as unknown as S["MesInvia"];
