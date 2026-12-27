@@ -23,6 +23,8 @@ TABELLE_IN_ORDINE = (
     "vehicle_position_current",  # 0064: citano mezzi, giri e visite
     "vehicle_late_return",
     "address_correction_proposal",
+    "announcement_view",  # 0067: citano account
+    "announcement",
     "chat_urgent_event",  # 0066: citano messaggi e account
     "chat_urgent_case",
     "office_presence",

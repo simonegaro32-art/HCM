@@ -8,9 +8,10 @@ import type { Ambito } from "../sync/coda";
  * `agenda`, `visita`, `checklist`: dati letti dal server. `inviata`: registrazione confermata, finché i dati letti non la
  * comprendono. `aperta`: visita modificata aperta senza rete, da dire al server. `respinta`: registrazione respinta già vista
  * dall'operatore. `avvisi`, `profilo`, `turni`: dati letti dal server; `letto`: avviso già letto, da dire al server. `chat`: elenco
- * delle conversazioni; `chat_messaggi`: gli ultimi di una; `chat_letto`: fin dove si è letto, da dire al server.
+ * delle conversazioni; `chat_messaggi`: gli ultimi di una; `chat_letto`: fin dove si è letto, da dire al server. `annunci`: quelli
+ * attivi della sede; `annuncio_testo`: il testo di uno; `annuncio_aperto`: quando è stato aperto, da dire al server.
  */
-export type TipoCopia = "agenda" | "visita" | "checklist" | "inviata" | "aperta" | "respinta" | "avvisi" | "letto" | "profilo" | "turni" | "chat" | "chat_messaggi" | "chat_letto";
+export type TipoCopia = "agenda" | "visita" | "checklist" | "inviata" | "aperta" | "respinta" | "avvisi" | "letto" | "profilo" | "turni" | "chat" | "chat_messaggi" | "chat_letto" | "annunci" | "annuncio_testo" | "annuncio_aperto";
 
 export interface Copia {
   readonly tipo: TipoCopia;

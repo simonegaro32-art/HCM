@@ -33,6 +33,7 @@ const PazientiPagina = lazy(() => import("./pagine/Pazienti"));
 const RichiestePagina = lazy(() => import("./pagine/Richieste"));
 const AvvisiPagina = lazy(() => import("./pagine/Avvisi"));
 const MessaggiPagina = lazy(() => import("./pagine/Messaggi"));
+const AnnunciPagina = lazy(() => import("./pagine/Annunci"));
 const ConflittiPagina = lazy(() => import("./pagine/Conflitti"));
 const ChecklistPagina = lazy(() => import("./pagine/Checklist"));
 const MappaPagina = lazy(() => import("./pagine/Mappa"));
@@ -49,7 +50,7 @@ function testoMenuAvvisi(a: ContoAvvisi): string {
   const parti = [a?.daLeggere ? `${a.daLeggere} da leggere` : "", a?.urgenti ? `${a.urgenti} ${a.urgenti === 1 ? "urgente" : "urgenti"}` : ""].filter(Boolean);
   return parti.length ? `Avvisi (${parti.join(", ")})` : "Avvisi";
 }
-type Vista = "lavoro" | "avvisi" | "messaggi" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "mappa" | "indirizzi" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
+type Vista = "lavoro" | "avvisi" | "messaggi" | "annunci" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "mappa" | "indirizzi" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -436,6 +437,9 @@ export default function App({ client: dato }: { client?: Client }) {
         {gestore && attiva && (senzaMessaggi !== attiva.id || vista === "messaggi") && (
           <button type="button" aria-current={vista === "messaggi" ? "page" : undefined} onClick={() => setVista("messaggi")}>{testoMenu(messaggi?.sede === attiva.id ? messaggi.n : undefined, urgenzeNonLette ? "non_lette" : urgenze?.items.length)}</button>
         )}
+        {gestore && attiva && (
+          <button type="button" aria-current={vista === "annunci" ? "page" : undefined} onClick={() => setVista("annunci")}>Annunci</button>
+        )}
         {gestore && (
           <button type="button" aria-current={vista === "account" ? "page" : undefined} onClick={() => setVista("account")}>Account</button>
         )}
@@ -587,6 +591,16 @@ export default function App({ client: dato }: { client?: Client }) {
             </ProviderSede>
           ) : (
             <p>Per leggere i messaggi scegli prima la sede di lavoro.</p>
+          )
+        ) : vista === "annunci" ? (
+          contesto ? (
+            <ProviderSede value={contesto}>
+              <Suspense fallback={<p>Caricamento pagina…</p>}>
+                <AnnunciPagina key={contesto.sede.id} client={client} />
+              </Suspense>
+            </ProviderSede>
+          ) : (
+            <p>Per leggere gli annunci scegli prima la sede di lavoro.</p>
           )
         ) : vista === "mappa" ? (
           contesto ? (

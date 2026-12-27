@@ -43,6 +43,7 @@ from hcm_backend import (
     account,
     agenda,
     annullamenti,
+    annunci,
     assenze,
     audit,
     autenticazione,
@@ -119,6 +120,9 @@ from hcm_backend.config import Settings
 from hcm_backend.posta import Posta
 from hcm_backend.ticket import TicketHMAC
 
+AnnunciPrima = Annotated[
+    uuid.UUID | None, Query(description="Solo quelli archiviati prima di questo; vale con `archiviati`")
+]
 PrimaDi = Annotated[int | None, Query(ge=1, le=2**62, description="Solo i messaggi con `sequence` minore")]
 A_SESSIONE_LIMITATA = "sessione.limitata_negata"  # DEC-43: richiesta negata a una sessione limitata dal wipe
 
@@ -229,6 +233,10 @@ AZIONI_AUDIT = {
     "domicili_proposte": correzioni_domicilio.A_ELENCO,
     "domicilio_proposta_approva": correzioni_domicilio.A_APPROVA,
     "domicilio_proposta_rifiuta": correzioni_domicilio.A_RIFIUTA,
+    "annunci_elenco": annunci.A_ELENCO,
+    "annunci_pubblica": annunci.A_PUBBLICA,
+    "annunci_archivia": annunci.A_ARCHIVIA,
+    "annunci_aperture": annunci.A_APERTURE,
     "messaggi_elenco": messaggi.A_ELENCO,
     "messaggi_conversazione": messaggi.A_LEGGI,
     "messaggi_invia": messaggi.A_SCRIVI,
@@ -488,6 +496,7 @@ def create_app(
     )
     servizio_notifiche = notifiche.ServizioNotifiche(servizio_visite) if servizio_visite is not None else None
     servizio_messaggi = messaggi.ServizioMessaggi(servizio_visite) if servizio_visite is not None else None
+    servizio_annunci = annunci.ServizioAnnunci(servizio_visite) if servizio_visite is not None else None
     servizio_urgenze = urgenze_chat.ServizioUrgenze(servizio_visite) if servizio_visite is not None else None
     servizio_profilo = profilo.ServizioProfilo(servizio_visite) if servizio_visite is not None else None
     servizio_titolo = (
@@ -3288,6 +3297,70 @@ def create_app(
             sede, conversation_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
         )
 
+    def annunci_o_503() -> annunci.ServizioAnnunci:
+        if servizio_annunci is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_annunci
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/announcements",
+        response_model=annunci.AnnElenco,
+        tags=["annunci"],
+        operation_id="annunci_elenco",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def annunci_elenco(
+        state: annunci.Stato = "attivi", before: AnnunciPrima = None, sede: sedi.SedeAttiva = guardia_sede
+    ) -> annunci.AnnElenco:
+        """Gli annunci della sede (PER-048): tutti quelli attivi, o quelli archiviati a pagine di 20."""
+        return await annunci_o_503().elenco(sede, state, before)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/announcements",
+        response_model=annunci.AnnVoce,
+        tags=["annunci"],
+        operation_id="annunci_pubblica",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def annunci_pubblica(
+        dati: annunci.AnnPubblica, sede: sedi.SedeAttiva = guardia_sede
+    ) -> annunci.AnnVoce:
+        """Pubblica un annuncio per gli operatori che lavorano nella sede (PER-047). Lo stesso
+        `client_announcement_id` non duplica. Un annuncio pubblicato non si modifica: si archivia. Con 50
+        annunci attivi: 409 `troppi_annunci_attivi`."""
+        return await annunci_o_503().pubblica(
+            sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/announcements/{announcement_id}/archive",
+        response_model=annunci.AnnVoce,
+        tags=["annunci"],
+        operation_id="annunci_archivia",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def annunci_archivia(
+        announcement_id: uuid.UUID, dati: annunci.AnnArchivia, sede: sedi.SedeAttiva = guardia_sede
+    ) -> annunci.AnnVoce:
+        """Toglie l'annuncio da quelli attivi (PER-047). Non lo cancella e non si torna indietro. Gia
+        archiviato, o scaduto: 409 `annuncio_gia_archiviato`."""
+        return await annunci_o_503().archivia(
+            sede, announcement_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/announcements/{announcement_id}/views",
+        response_model=annunci.AnnAperture,
+        tags=["annunci"],
+        operation_id="annunci_aperture",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def annunci_aperture(
+        announcement_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> annunci.AnnAperture:
+        """Quali operatori hanno aperto l'annuncio e quando (PER-049). Aperto non vuol dire capito."""
+        return await annunci_o_503().aperture(sede, announcement_id)
+
     def urgenze_o_503() -> urgenze_chat.ServizioUrgenze:
         if servizio_urgenze is None:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
@@ -6086,6 +6159,57 @@ def create_app(
     ) -> None:
         """Letti fino a `last_seen_sequence`. Non e una conferma di aver capito."""
         await messaggi_o_503().mia_letta(sessione, conversation_id, dati)
+
+    ERRORI_ANNUNCIO: dict[int | str, dict[str, Any]] = {
+        **ERRORI_OPERATORE,
+        404: {
+            "model": errori.Problema,
+            "description": "Annuncio non disponibile (anche se di un'altra sede)",
+        },
+    }
+
+    @app.get(
+        "/api/v1/me/announcements",
+        response_model=annunci.AnnMiei,
+        tags=["annunci"],
+        operation_id="me_annunci",
+        responses=ERRORI_OPERATORE,
+    )
+    async def me_annunci(
+        state: annunci.Stato = "attivi",
+        before: AnnunciPrima = None,
+        sessione: realtime.Sessione = identita_me,
+    ) -> annunci.AnnMiei:
+        """Gli annunci della sede in cui l'Operatore lavora ADESSO: tutti quelli attivi, o quelli archiviati
+        a pagine di 20. Sola lettura: non si risponde."""
+        return await annunci_o_503().miei(sessione, state, before)
+
+    @app.get(
+        "/api/v1/me/announcements/{announcement_id}",
+        response_model=annunci.AnnMioTesto,
+        tags=["annunci"],
+        operation_id="me_annuncio",
+        responses=ERRORI_ANNUNCIO,
+    )
+    async def me_annuncio(
+        announcement_id: uuid.UUID, sessione: realtime.Sessione = identita_me
+    ) -> annunci.AnnMioTesto:
+        """Il testo intero. Non lo segna come aperto."""
+        return await annunci_o_503().mio(sessione, announcement_id)
+
+    @app.post(
+        "/api/v1/me/announcements/{announcement_id}/view",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["annunci"],
+        operation_id="me_annuncio_aperto",
+        responses=ERRORI_ANNUNCIO,
+    )
+    async def me_annuncio_aperto(
+        announcement_id: uuid.UUID, dati: annunci.AnnAperto, sessione: realtime.Sessione = identita_me
+    ) -> None:
+        """L'Operatore ha aperto l'annuncio, anche senza rete. Conta la prima volta, una sola per persona.
+        Non e una conferma di aver capito."""
+        await annunci_o_503().aperto(sessione, announcement_id, dati)
 
     @app.get(
         "/api/v1/me/profile",

@@ -8,7 +8,7 @@ import { testoRespinta } from "../agenda/agenda-pura";
 import { ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { testoNegato } from "../auth/porta-offline-pura";
-import { daLeggereCon, messaggiCon, NonPossibile, testoNonPossibile, type Istantanea } from "../lavoro/lavoro-pura";
+import { annunciNuovi, daLeggereCon, messaggiCon, NonPossibile, testoNonPossibile, type Istantanea } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
 import { chiaveDi, chiLegge, comeParte, conversazioneCon, mancano, quandoRiga, TESTO_MASSIMO, testoStato, testoUrgenza, titoloDi, ultimoNumero, urgenzeAperte, type Destinatario, type Riga } from "../messaggi/messaggi-pura";
 import type { Rotte } from "../rotte";
@@ -26,11 +26,11 @@ function Aggiornamento({ s, fuso }: { s: Istantanea; fuso: string }) {
 }
 
 /** A chi si può scrivere e che cosa c'è da leggere (UI-APP-08): prima tutto l'ufficio, poi le persone. Nessun numero di telefono. */
-export function Chat({ attiva, apri }: { attiva: boolean; apri: (con: Destinatario) => void }) {
+export function Chat({ attiva, apri, apriAnnunci }: { attiva: boolean; apri: (con: Destinatario) => void; apriAnnunci: () => void }) {
   const { lavoro, s } = useLavoro();
   useAdesso();
   const [tira, setTira] = useState(false);
-  useRilettura(attiva, useCallback(() => lavoro.aggiornaChat(), [lavoro]));
+  useRilettura(attiva, useCallback(async () => void (await Promise.all([lavoro.aggiornaChat(), lavoro.aggiornaAnnunci()])), [lavoro]));
   const visibile = lavoro.visibilita() === "tutto";
   const chat = visibile ? (s.chat?.dati ?? null) : null;
   const sede = chat?.site ?? null;
@@ -46,12 +46,13 @@ export function Chat({ attiva, apri }: { attiva: boolean; apri: (con: Destinatar
           refreshing={tira}
           onRefresh={() => {
             setTira(true);
-            void Promise.all([lavoro.giro(), lavoro.aggiornaChat(true)]).finally(() => setTira(false));
+            void Promise.all([lavoro.giro(), lavoro.aggiornaChat(true), lavoro.aggiornaAnnunci(true)]).finally(() => setTira(false));
           }}
         />
       }
     >
       {!visibile && <Text style={stili.avviso}>{TITOLO_SCADUTO}</Text>}
+      {visibile && s.problemaAnnunci !== "negato" && <VoceAnnunci nuovi={annunciNuovi(s, lavoro.adesso())} apri={apriAnnunci} />}
       {visibile && <Aggiornamento s={s} fuso={sede?.timezone ?? lavoro.fuso()} />}
       {visibile && chat === null && (
         <Text style={s.problemaChat === null ? stili.testo : stili.avviso}>
@@ -80,6 +81,19 @@ export function Chat({ attiva, apri }: { attiva: boolean; apri: (con: Destinatar
         </>
       )}
     </ScrollView>
+  );
+}
+
+/** Un permesso a sé: gli annunci ci sono anche per chi non può scrivere messaggi. */
+function VoceAnnunci({ nuovi, apri }: { nuovi: number; apri: () => void }) {
+  const stato = nuovi > 0 ? `${nuovi} da leggere` : null;
+  const sotto = "La sede li scrive per tutti gli operatori. Non si risponde.";
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={["Annunci della sede", stato, sotto].filter((x) => x !== null).join(". ")} onPress={apri} style={({ pressed }) => [stili.voce, pressed && stili.premuta]}>
+      <Text style={stili.nome}>Annunci della sede</Text>
+      {stato !== null && <Text style={stili.avviso}>{stato}</Text>}
+      <Text style={stili.testo}>{sotto}</Text>
+    </Pressable>
   );
 }
 

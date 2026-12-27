@@ -142,15 +142,15 @@ prova() {
   ui attendi "Checklist di oggi · Sede sintetica" 30 || return 1
   ui attendi "Da controllare: 1" 10 || return 1
 
-  # M09 ondata 1: accanto alla Chat il numero dei messaggi da leggere; aperta la conversazione il numero sparisce.
-  ui tocca_esatto "Chat (1)" || return 1
+  # M09 ondata 1: accanto alla Chat il numero di messaggi e annunci da leggere; aperta la conversazione il numero cala.
+  ui tocca_esatto "Chat (2)" || return 1
   ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
   ui tocca_esatto "Ufficio della sede" || return 1
   ui attendi "Buongiorno dalla sede" 30 || return 1
   ui attendi "Lo legge tutto l'ufficio della sede Sede sintetica" 10 || return 1
   "$ADB" shell input keyevent 4
   ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
-  ui tocca_esatto "Chat" || return 1  # senza numero: letto
+  ui tocca_esatto "Chat (1)" || return 1  # il messaggio è letto, resta l'annuncio
   ui tocca_esatto "Checklist" || return 1
   ui attendi "Checklist di oggi · Sede sintetica" 30 || return 1
 
@@ -193,7 +193,17 @@ prova() {
   sleep 2  # la visita deve essere tornata davanti: solo allora «indietro» porta all'agenda
   "$ADB" shell input keyevent 4
   ui attendi "Cerca e filtra" 30 || return 1
-  ui tocca_esatto "Chat" || return 1
+  ui tocca_esatto "Chat (1)" || return 1
+  # W-CHT-012: l'annuncio mai aperto si legge intero anche senza rete, e aprirlo toglie il numero.
+  ui tocca "Annunci della sede" || return 1
+  ui tocca "Riunione di prova" || return 1
+  ui attendi "Agli annunci non si risponde" 30 || return 1
+  ui attendi "Portare il calendario dei turni" 10 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Vedere l'archivio" 30 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
+  ui tocca_esatto "Chat" || return 1  # senza numero: aperto
   ui tocca_esatto "Ufficio della sede" || return 1
   ui attendi "Buongiorno dalla sede" 30 || return 1
   ui scrivi "Messaggio per Ufficio della sede" "Strada_chiusa" || return 1

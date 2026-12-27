@@ -9,6 +9,9 @@ export type Rotte = {
   Avvisi: undefined;
   /** Messaggi con tutto l'ufficio, o con una persona sola. */
   Conversazione: { con: Destinatario };
+  /** Annunci della sede: elenco e archivio, poi uno intero. */
+  Annunci: undefined;
+  Annuncio: { id: string };
   Segnala: { tipo: "imprevisto" | "fine_turno"; /** La visita da cui si segnala. */ visita?: string };
 };
 

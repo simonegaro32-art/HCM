@@ -68,7 +68,7 @@ export function validaPagina(d: unknown): Pagina | null {
 
 const CLIENT = { "X-HCM-Client": "android" };
 export type Letto<T> = { tipo: "ok"; dati: T } | { tipo: "rete" } | { tipo: "errore"; stato: number };
-async function leggi<T>(fetch: Fetch, url: string, valida: (d: unknown) => T | null): Promise<Letto<T>> {
+export async function leggi<T>(fetch: Fetch, url: string, valida: (d: unknown) => T | null): Promise<Letto<T>> {
   const x = await chiama(fetch, url, { headers: CLIENT });
   if (x === null) return { tipo: "rete" };
   const dati = x.r.ok ? valida(x.corpo) : null;

@@ -260,7 +260,12 @@ def test_tv_cfg_006_due_aziende_attivate_hanno_lo_stesso_prodotto(amb: Ambiente,
     # unica eccezione (W-CFG-005): il logo di un'azienda nuova non c'e ancora, 404 identico nelle due aziende
     logo = "/api/v1/tenants/{tenant_id}/branding/logo"
     # M08 ondata 5: letture della sola app dell'Operatore: 403 per il ruolo, identico nelle due aziende
-    solo_operatore = {"/api/v1/me/notifications", "/api/v1/me/conversations", "/api/v1/me/profile"}
+    solo_operatore = {
+        "/api/v1/me/notifications",
+        "/api/v1/me/announcements",
+        "/api/v1/me/conversations",
+        "/api/v1/me/profile",
+    }
     assert {(p, s) for p, s in esiti[0] if p in solo_operatore} == {(p, 403) for p in solo_operatore}
     altre = {stato for percorso, stato in esiti[0] if percorso not in {logo, *solo_operatore}}
     assert altre <= {200, 422}, esiti[0]
