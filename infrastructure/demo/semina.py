@@ -130,7 +130,9 @@ def conferma(fai: Any, s: str, occ: str, p: dict[str, Any], cambia_mezzo: bool =
             print(f"Proposta scartata: {exc}", file=sys.stderr)
             return False
     c = p["changes"][0]
-    chi = [{k: x[k] for k in ("occurrence_role_slot_id", "operator_id")} for x in c["assignments"]]
+    chi = [
+        {k: x[k] for k in ("occurrence_role_slot_id", "operator_id", "member_role")} for x in c["assignments"]
+    ]
     scelta = {"start": c["proposed_start"], "vehicle_id": c["vehicle_id"], "assignments": chi}
     m = fai("POST", f"{s}/planning/manual-previews", {"occurrence_id": occ, **scelta})
     if not m["feasible"]:
@@ -303,9 +305,11 @@ def main() -> None:
         return any(conferma(fai, s, occ, p) for p in proposte)
 
     confermate = 0
-    ora = adesso.hour + 2  # le visite di oggi stanno nel futuro; di sera non ce ne sono
-    if ora <= 17:
-        for i, (paziente, servizio) in enumerate((("Bianchi", "MED"), ("Verdi", "IGI"), ("Marini", "FIS"))):
+    # le visite di oggi stanno nel futuro, ma non subito, e non toccano a chi ha l'app: restano liberi mezzi e persone per le
+    # visite di prova del giro e del passaggio. Di sera non ce ne sono
+    ora = adesso.hour + 3
+    if ora <= 18:
+        for i, (paziente, servizio) in enumerate((("Bianchi", "LOG"), ("Verdi", "IGI"), ("Marini", "FIS"))):
             confermate += pianifica(
                 richiesta(paziente, servizio, oggi, f"{ora + min(i, 1)}:00".zfill(5), "20:00")
             )

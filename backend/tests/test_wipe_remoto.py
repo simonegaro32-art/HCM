@@ -518,6 +518,7 @@ QUERY = {
     "sicurezza_audit_elenco": _PERIODO,
     "me_agenda": "?from=2030-06-03&to=2030-06-03",
     "me_turni": "?from=2030-06-03&to=2030-06-03",
+    "me_file_carica": f"?client_file_id={uuid.uuid4()}",  # W-CHT-003
 }
 
 
@@ -628,6 +629,8 @@ def test_sessione_limitata_ammette_solo_rinnovo_handshake_conferma_e_logout(amb_
                     if any(p.get("name") == "if-match" for p in op.get("parameters", []))
                     else {}
                 )
+                if any(p["name"].lower() == "x-hcm-file-name" for p in op.get("parameters", [])):
+                    intest["X-HCM-File-Name"] = "a.pdf"
                 kw: dict[str, Any] = {}
                 if op["operationId"] in CORPI_FISSI:
                     kw["json"] = CORPI_FISSI[op["operationId"]]

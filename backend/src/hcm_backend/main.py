@@ -42,6 +42,7 @@ from hcm_backend import (
     __version__,
     account,
     agenda,
+    allegati_messaggi,
     annullamenti,
     annunci,
     assenze,
@@ -63,6 +64,7 @@ from hcm_backend import (
     db,
     dispositivi_altrui,
     errori,
+    formati_file,
     hub_personale,
     identita,
     jobs,
@@ -124,6 +126,15 @@ AnnunciPrima = Annotated[
     uuid.UUID | None, Query(description="Solo quelli archiviati prima di questo; vale con `archiviati`")
 ]
 PrimaDi = Annotated[int | None, Query(ge=1, le=2**62, description="Solo i messaggi con `sequence` minore")]
+NomeFile = Annotated[
+    str,
+    Header(
+        alias="X-HCM-File-Name",
+        min_length=1,
+        max_length=allegati_messaggi.NOME_CODIFICATO_MASSIMO,
+        description="Nome del file in UTF-8 con codifica percentuale; mai nell'indirizzo",
+    ),
+]
 A_SESSIONE_LIMITATA = "sessione.limitata_negata"  # DEC-43: richiesta negata a una sessione limitata dal wipe
 
 API_TITLE = "HomeCare Management API"
@@ -237,6 +248,9 @@ AZIONI_AUDIT = {
     "annunci_pubblica": annunci.A_PUBBLICA,
     "annunci_archivia": annunci.A_ARCHIVIA,
     "annunci_aperture": annunci.A_APERTURE,
+    "messaggi_file_carica": allegati_messaggi.A_CARICA,
+    "messaggi_file_controlla": allegati_messaggi.A_CONTROLLA,
+    "messaggi_file_apri": allegati_messaggi.A_APRI,
     "messaggi_elenco": messaggi.A_ELENCO,
     "messaggi_conversazione": messaggi.A_LEGGI,
     "messaggi_invia": messaggi.A_SCRIVI,
@@ -497,6 +511,11 @@ def create_app(
     servizio_notifiche = notifiche.ServizioNotifiche(servizio_visite) if servizio_visite is not None else None
     servizio_messaggi = messaggi.ServizioMessaggi(servizio_visite) if servizio_visite is not None else None
     servizio_annunci = annunci.ServizioAnnunci(servizio_visite) if servizio_visite is not None else None
+    servizio_file = (
+        allegati_messaggi.ServizioFile(servizio_visite, servizio_allegati)
+        if servizio_visite is not None
+        else None
+    )
     servizio_urgenze = urgenze_chat.ServizioUrgenze(servizio_visite) if servizio_visite is not None else None
     servizio_profilo = profilo.ServizioProfilo(servizio_visite) if servizio_visite is not None else None
     servizio_titolo = (
@@ -3296,6 +3315,96 @@ def create_app(
         await messaggi_o_503().letto(
             sede, conversation_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
         )
+
+    def file_o_503() -> allegati_messaggi.ServizioFile:
+        if servizio_file is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_file
+
+    async def file_ricevuto(request: Request, nome: str) -> allegati_messaggi.Preparato:
+        """Corpo grezzo, letto solo fino al limite; controllo e pulizia in un thread. I rifiuti del
+        contenuto si danno dopo il permesso."""
+        tipo = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        grezzo: bytes | None
+        try:
+            grezzo = await marchio.leggi_corpo_limitato(request, formati_file.MAX_BYTE)
+        except marchio.LogoNonValido:
+            grezzo = None
+        except marchio.RichiestaInterrotta:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "richiesta_interrotta") from None
+        return await run_in_threadpool(allegati_messaggi.prepara, nome, tipo, grezzo)
+
+    CORPO_FILE: dict[str, Any] = {
+        "requestBody": {
+            "required": True,
+            "content": {tipo: {"schema": BINARIO} for tipo in formati_file.ESTENSIONI},
+        }
+    }
+    CONTENUTO_FILE: dict[int | str, dict[str, Any]] = {
+        200: {"description": "Il file", "content": {"application/octet-stream": {"schema": BINARIO}}}
+    }
+
+    def risposta_file(x: allegati_messaggi.Contenuto) -> Response:
+        return Response(x.dati, media_type=x.tipo, headers=x.intestazioni())
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/files",
+        response_model=allegati_messaggi.FilCaricato,
+        tags=["messaggi"],
+        operation_id="messaggi_file_carica",
+        responses={
+            **erroriconf(401, 403, 404, 409, 422, 503),
+            400: {"model": errori.Problema, "description": "Invio interrotto"},
+        },
+        openapi_extra=CORPO_FILE,
+    )
+    async def messaggi_file_carica(
+        request: Request,
+        background: BackgroundTasks,
+        client_file_id: uuid.UUID,
+        nome: NomeFile,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> allegati_messaggi.FilCaricato:
+        """Carica un file da allegare a un messaggio o a un annuncio (PER-051): JPEG, PNG, PDF, `.docx` o
+        `.xlsx`, al piu 10 MB, corpo grezzo. Dalle foto si tolgono i dati nascosti. Lo stesso
+        `client_file_id` non duplica. Rifiuti: 422 con campo `file`. Se non si manda entro un giorno si
+        cancella."""
+        file = await file_ricevuto(request, nome)
+        x = await file_o_503().carica(
+            sede, client_file_id, file, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+        background.add_task(file_o_503().pulisci_in_sottofondo, sede.sessione)
+        return x
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/files/{client_file_id}/check",
+        response_model=allegati_messaggi.FilCaricato,
+        tags=["messaggi"],
+        operation_id="messaggi_file_controlla",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_file_controlla(
+        client_file_id: uuid.UUID, sede: sedi.SedeAttiva = guardia_sede
+    ) -> allegati_messaggi.FilCaricato:
+        """A che punto e un proprio file; se l'antivirus non aveva risposto, ci riprova. 404: va mandato."""
+        return await file_o_503().controlla(
+            sede, client_file_id, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/files/{file_id}/content",
+        response_class=Response,
+        tags=["messaggi"],
+        operation_id="messaggi_file_apri",
+        responses={**CONTENUTO_FILE, **erroriconf(401, 403, 404, 409, 422, 503)},
+    )
+    async def messaggi_file_apri(
+        file_id: uuid.UUID, background: BackgroundTasks, sede: sedi.SedeAttiva = guardia_sede
+    ) -> Response:
+        """Il contenuto, a chi puo leggere il messaggio o l'annuncio che lo contiene, ogni volta."""
+        x = await file_o_503().apri(sede, file_id)
+        background.add_task(file_o_503().pulisci_in_sottofondo, sede.sessione)
+        return risposta_file(x)
 
     def annunci_o_503() -> annunci.ServizioAnnunci:
         if servizio_annunci is None:
@@ -6159,6 +6268,65 @@ def create_app(
     ) -> None:
         """Letti fino a `last_seen_sequence`. Non e una conferma di aver capito."""
         await messaggi_o_503().mia_letta(sessione, conversation_id, dati)
+
+    ERRORI_FILE: dict[int | str, dict[str, Any]] = {
+        **ERRORI_OPERATORE,
+        404: {"model": errori.Problema, "description": "File non disponibile (anche se altrui)"},
+    }
+
+    @app.post(
+        "/api/v1/me/files",
+        response_model=allegati_messaggi.FilCaricato,
+        tags=["messaggi"],
+        operation_id="me_file_carica",
+        responses={
+            **ERRORI_OPERATORE,
+            400: {"model": errori.Problema, "description": "Invio interrotto"},
+            409: {"model": errori.Problema, "description": "Stesso id con dati diversi, o troppi file"},
+        },
+        openapi_extra=CORPO_FILE,
+    )
+    async def me_file_carica(
+        request: Request,
+        background: BackgroundTasks,
+        client_file_id: uuid.UUID,
+        nome: NomeFile,
+        sessione: realtime.Sessione = identita_me,
+    ) -> allegati_messaggi.FilCaricato:
+        """Carica un file da allegare a un messaggio, prima di mandarlo con `chat.message_sent`. Stesse regole
+        della rotta di sede."""
+        file = await file_ricevuto(request, nome)
+        x = await file_o_503().carica_mio(sessione, client_file_id, file)
+        background.add_task(file_o_503().pulisci_in_sottofondo, sessione)
+        return x
+
+    @app.post(
+        "/api/v1/me/files/{client_file_id}/check",
+        response_model=allegati_messaggi.FilCaricato,
+        tags=["messaggi"],
+        operation_id="me_file_controlla",
+        responses=ERRORI_FILE,
+    )
+    async def me_file_controlla(
+        client_file_id: uuid.UUID, sessione: realtime.Sessione = identita_me
+    ) -> allegati_messaggi.FilCaricato:
+        """A che punto e un proprio file. 404: va mandato."""
+        return await file_o_503().controlla_mio(sessione, client_file_id)
+
+    @app.get(
+        "/api/v1/me/files/{file_id}/content",
+        response_class=Response,
+        tags=["messaggi"],
+        operation_id="me_file_apri",
+        responses={**CONTENUTO_FILE, **ERRORI_FILE},
+    )
+    async def me_file_apri(
+        file_id: uuid.UUID, background: BackgroundTasks, sessione: realtime.Sessione = identita_me
+    ) -> Response:
+        """Il contenuto, se il messaggio o l'annuncio si puo leggere ADESSO."""
+        x = await file_o_503().apri_mio(sessione, file_id)
+        background.add_task(file_o_503().pulisci_in_sottofondo, sessione)
+        return risposta_file(x)
 
     ERRORI_ANNUNCIO: dict[int | str, dict[str, Any]] = {
         **ERRORI_OPERATORE,

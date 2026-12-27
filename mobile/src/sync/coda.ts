@@ -12,6 +12,7 @@
  * - un conflitto o un rifiuto non cancella e non sovrascrive nulla: la voce
  *   resta in coda in stato "conflitto" con il motivo, per una scelta umana;
  * - le voci partono nell'ordine in cui sono state fatte: nessuna supera quella prima, anche se è in attesa di un nuovo tentativo;
+ * - fa eccezione una voce che aspetta i suoi file (`pronta`, DEC-183): non parte, non viene contata come tentativo e non ferma le altre;
  * - errori di rete: nuovo tentativo con attesa esponenziale limitata, che chi chiama può saltare quando il server è tornato;
  * - ogni voce appartiene a un account (tenant_id, account_id; W-APP-011): la coda lavora
  *   solo sull'ambito dell'account autenticato, le voci altrui restano cifrate ma non si
@@ -85,7 +86,9 @@ export type Esito =
   | { readonly id: string; readonly esito: "applicato" }
   | { readonly id: string; readonly esito: "duplicato" }
   | { readonly id: string; readonly esito: "conflitto"; readonly motivo: string }
-  | { readonly id: string; readonly esito: "rifiutato"; readonly motivo: string };
+  | { readonly id: string; readonly esito: "rifiutato"; readonly motivo: string }
+  /** Il server non può ancora applicarla: si ritenta con lo stesso id. */
+  | { readonly id: string; readonly esito: "attesa"; readonly motivo: string };
 
 export interface Trasporto {
   /** Lancia un errore se la rete o il server non rispondono. */
@@ -122,6 +125,8 @@ export interface Opzioni {
   readonly nuovoId: () => string;
   /** Chiamata PRIMA di togliere dalla coda una voce confermata. Se fallisce la voce resta: il reinvio è un duplicato. */
   readonly suConferma?: (voce: Voce) => Promise<void>;
+  /** `false`: la voce aspetta qualcosa che deve arrivare prima al server (i suoi file). Non si chiede per quelle da verificare. */
+  readonly pronta?: (voce: Voce) => boolean;
   readonly ora?: () => number;
   readonly lotto?: number;
   readonly attesaBaseMs?: number;
@@ -152,6 +157,7 @@ export class Coda {
   private readonly attesaMassimaMs: number;
   private readonly porta: Porta;
   private readonly suConferma: (voce: Voce) => Promise<void>;
+  private readonly pronta: (voce: Voce) => boolean;
   private inCorso = false;
   private giroCorrente: Promise<unknown> = Promise.resolve();
   private serie: Promise<unknown> = Promise.resolve();
@@ -162,6 +168,7 @@ export class Coda {
     this.ambito = opzioni.ambito;
     this.nuovoId = opzioni.nuovoId;
     this.suConferma = opzioni.suConferma ?? (async () => undefined);
+    this.pronta = opzioni.pronta ?? (() => true);
     this.ora = opzioni.ora ?? Date.now;
     this.lotto = opzioni.lotto ?? 50;
     this.attesaBaseMs = opzioni.attesaBaseMs ?? 2_000;
@@ -195,6 +202,15 @@ export class Coda {
   /** Toglie dal telefono una voce respinta dal server, dopo che l'operatore l'ha letta. Le altre non si toccano. */
   scarta(id: string): Promise<boolean> {
     return this.inSerie(async () => (await this.conflitti()).some((v) => v.id === id) && (await this.archivio.rimuoviSe(id, "conflitto")));
+  }
+
+  /** Una voce che non potrà mai partire (un suo file non è ammesso): si mette da parte e l'operatore la vede. `false`: non era in attesa. */
+  respingi(id: string, codice: string): Promise<boolean> {
+    return this.inSerie(async () => {
+      await this.giroCorrente; // se sta partendo adesso, decide la sede
+      const voce = (await this.pendenti()).find((v) => v.id === id);
+      return voce !== undefined && (await this.archivio.aggiornaSe({ ...voce, stato: "conflitto", motivo: `rifiutato: ${codice}` }, "in_attesa"));
+    });
   }
 
   private creaVoce(tipo: string, dati: unknown): Voce {
@@ -302,7 +318,7 @@ export class Coda {
 
   private async giro(trasporto: Trasporto, subito: boolean): Promise<Resoconto> {
     const adesso = this.ora();
-    const attesa = await this.daInviare();
+    const attesa = (await this.daInviare()).filter((v) => v.stato === "da_verificare" || this.pronta(v));
     // Si ferma alla prima non pronta: un inizio non deve partire prima dell'arrivo che lo precede.
     const ferma = subito ? -1 : attesa.findIndex((v) => v.prossimoTentativo > adesso);
     const candidate = attesa.slice(0, ferma < 0 ? this.lotto : Math.min(ferma, this.lotto));
@@ -339,7 +355,7 @@ export class Coda {
     let errore: unknown;
     for (const voce of pronte) {
       const esito = perId.get(voce.id);
-      if (esito === undefined) {
+      if (esito === undefined || esito.esito === "attesa") {
         // Nessuna risposta per questa voce: è come un ACK perso, si ritenta con lo stesso ID.
         await this.rinvia(voce, adesso);
         daRitentare += 1;

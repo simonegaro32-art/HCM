@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { firma, unisciArchivio, validaAnnunci, validaIntero, validita, type Annuncio, type AnnuncioIntero, type Annunci } from "../src/annunci/annunci-pura";
+import { ArchivioFileMemoria } from "../src/file/file-pura";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { annunciNuovi, annunciVisti, Lavoro } from "../src/lavoro/lavoro-pura";
 import { ArchivioMemoria, Coda } from "../src/sync/coda";
@@ -74,7 +75,7 @@ let errori: string[];
 
 function nuovo(sue = copie): Lavoro {
   const lavoro: Lavoro = new Lavoro({
-    ambito: AMBITO,
+    ambito: AMBITO, file: new ArchivioFileMemoria(), nuovoId: () => crypto.randomUUID(),
     coda: new Coda({ archivio, porta: p.porta, ambito: AMBITO, nuovoId: () => "v", ora: () => p.stato.sistema, suConferma: (v) => lavoro.confermata(v) }),
     copie: sue, trasporto: trasportoHttp("http://x", server.fetch), fetch: server.fetch, base: "http://x", vista: p.porta.vista, istanti: p.porta.istanti, oraServerStimata: () => p.stato.sistema,
     handshakeRiuscito: () => p.stato.handshake,

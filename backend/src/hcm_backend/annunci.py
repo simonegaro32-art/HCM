@@ -9,6 +9,7 @@ HCM-08 §9; DEC-178…180; DoR M09 §6).
   Vuol dire «aperto», non «capito»: nessun sollecito. Le letture dell'ufficio non si registrano.
 - L'operatore legge solo la sede in cui lavora adesso (REQ-CHT-014). Un'apertura fatta prima di cambiare sede si registra lo stesso, se
   allora lavorava li.
+- Allegati (W-CHT-003): si caricano prima (`allegati_messaggi.py`) e si citano pubblicando. Dopo non se ne aggiungono.
 - Titolo e testo non vanno mai in audit, log o eventi.
 """
 
@@ -25,7 +26,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, identita, messaggi, permessi, sedi, visite
+from hcm_backend import account, file_comunicazioni, identita, messaggi, permessi, sedi, visite
 from hcm_backend.realtime import Sessione
 
 A_ELENCO = "annunci.elenco"
@@ -96,6 +97,7 @@ class AnnVoce(BaseModel):
     expired: bool
     opened_count: int | None
     not_opened_count: int | None
+    attachments: list[file_comunicazioni.FilAllegato]
 
 
 class AnnElenco(BaseModel):
@@ -105,6 +107,7 @@ class AnnElenco(BaseModel):
     has_more: bool
     can_publish: bool
     can_see_views: bool
+    can_attach: bool = Field(description="Puo allegare e aprire file (PER-051)")
     as_of: datetime
 
 
@@ -120,6 +123,7 @@ class AnnPubblica(BaseModel):
     client_announcement_id: uuid.UUID = Field(
         description="Generato da chi pubblica: un nuovo tentativo non lo duplica"
     )
+    attachments: file_comunicazioni.Allegati = Field(default_factory=list)
 
 
 class AnnArchivia(BaseModel):
@@ -157,6 +161,7 @@ class AnnMio(BaseModel):
     expires_at: datetime | None
     archived_at: datetime | None
     opened_at: datetime | None
+    attachments: list[file_comunicazioni.FilAllegato]
 
 
 class AnnMiei(BaseModel):
@@ -166,6 +171,7 @@ class AnnMiei(BaseModel):
     items: list[AnnMio]
     has_more: bool
     unread_count: int
+    can_attach: bool = Field(description="Puo aprire i file allegati (PER-051)")
     as_of: datetime
 
 
@@ -200,7 +206,8 @@ _CAMPI = (
     f"SELECT n.id, n.version, n.title, n.body, w.display_name, n.published_at, n.expires_at, {_CHIUSO} AS chiuso, n.archived_at IS NULL, "
     "CASE WHEN :conti THEN (SELECT count(*) FROM announcement_view v WHERE v.tenant_id = n.tenant_id AND v.announcement_id = n.id) END, "
     f"CASE WHEN :conti AND {_CHIUSO} IS NULL THEN (SELECT count(*) FROM ({_DESTINATARI}) d WHERE NOT EXISTS (SELECT 1 "
-    "FROM announcement_view v WHERE v.tenant_id = n.tenant_id AND v.announcement_id = n.id AND v.account_id = d.id)) END "
+    "FROM announcement_view v WHERE v.tenant_id = n.tenant_id AND v.announcement_id = n.id AND v.account_id = d.id)) END, "
+    f"{file_comunicazioni.colonna('announcement_id', 'n')} "
     "FROM announcement n JOIN account w ON w.tenant_id = n.tenant_id AND w.id = n.author_account_id WHERE n.tenant_id = :t AND n.site_id = :s "
 )
 _PRIMA = (
@@ -220,12 +227,12 @@ _ATTIVI = text(
     f"SELECT count(*) FROM announcement n WHERE n.tenant_id = :t AND n.site_id = :s AND {_CHIUSO} IS NULL"
 )
 _PER_CLIENTE = text(
-    "SELECT id, site_id, title, body, expires_at FROM announcement WHERE tenant_id = :t AND author_account_id = :a "
-    "AND client_announcement_id = :cid"
+    f"SELECT n.id, n.site_id, n.title, n.body, n.expires_at, {file_comunicazioni.id_cliente('announcement_id', 'n')} FROM announcement n "
+    "WHERE n.tenant_id = :t AND n.author_account_id = :a AND n.client_announcement_id = :cid"
 )
 _CREA = text(
-    "INSERT INTO announcement (id, tenant_id, site_id, author_account_id, client_announcement_id, title, body, published_at, expires_at) "
-    "VALUES (:i, :t, :s, :a, :cid, :titolo, :testo, :ora, :scade)"
+    "INSERT INTO announcement (id, tenant_id, site_id, author_account_id, client_announcement_id, title, body, published_at, expires_at, "
+    "attachment_count) VALUES (:i, :t, :s, :a, :cid, :titolo, :testo, :ora, :scade, :allegati)"
 )
 _BLOCCA = text(
     f"SELECT n.version, {_CHIUSO} FROM announcement n WHERE n.tenant_id = :t AND n.site_id = :s AND n.id = :i FOR UPDATE"
@@ -240,7 +247,8 @@ _APERTURE = text(
     "WHERE v.tenant_id = :t AND v.announcement_id = :i ORDER BY v.first_opened_at, v.account_id"
 )
 _MIO = (
-    f"SELECT n.id, n.title, left(n.body, {ANTEPRIMA}), w.display_name, n.published_at, n.expires_at, {_CHIUSO}, v.first_opened_at, n.body "
+    f"SELECT n.id, n.title, left(n.body, {ANTEPRIMA}), w.display_name, n.published_at, n.expires_at, {_CHIUSO}, v.first_opened_at, n.body, "
+    f"{file_comunicazioni.colonna('announcement_id', 'n')} "
     "FROM announcement n JOIN account w ON w.tenant_id = n.tenant_id AND w.id = n.author_account_id "
     "LEFT JOIN announcement_view v ON v.tenant_id = n.tenant_id AND v.announcement_id = n.id AND v.account_id = :a "
     "WHERE n.tenant_id = :t AND n.site_id = :s "
@@ -270,14 +278,14 @@ _APRI = text(
 def _voce(r: Any) -> AnnVoce:
     return AnnVoce(
         id=r[0], version=r[1], title=r[2], body=r[3], author_name=r[4], published_at=r[5], expires_at=r[6], archived_at=r[7],
-        expired=r[7] is not None and r[8], opened_count=r[9], not_opened_count=r[10],
+        expired=r[7] is not None and r[8], opened_count=r[9], not_opened_count=r[10], attachments=file_comunicazioni.leggi(r[11], False),
     )  # fmt: skip
 
 
 def _mio(r: Any) -> dict[str, Any]:
     return {
         "id": r[0], "title": r[1], "preview": r[2], "author_name": r[3], "published_at": r[4], "expires_at": r[5], "archived_at": r[6],
-        "opened_at": r[7],
+        "opened_at": r[7], "attachments": file_comunicazioni.leggi(r[9], False),
     }  # fmt: skip
 
 
@@ -321,6 +329,7 @@ class ServizioAnnunci:
             has_more=altri,
             can_publish=permessi.consentito(attore, CH_PUBBLICA, s),
             can_see_views=valori["conti"],
+            can_attach=permessi.consentito(attore, file_comunicazioni.CH_ALLEGATI, s),
             as_of=ora,
         )
 
@@ -343,7 +352,7 @@ class ServizioAnnunci:
                 scade = datetime(g.year, g.month, g.day, tzinfo=z).astimezone(UTC)
             gia = (await conn.execute(_PER_CLIENTE, valori)).one_or_none()
             if gia is not None:
-                if tuple(gia)[1:] != (s, dati.title, dati.body, scade):
+                if tuple(gia)[1:] != (s, dati.title, dati.body, scade, dati.attachments):
                     raise messaggi.MessaggioDuplicato(messaggi.M_DUPLICATO, None, {s}, CH_PUBBLICA)
                 i = gia[0]
             else:
@@ -351,9 +360,13 @@ class ServizioAnnunci:
                     raise account.RichiestaNonValida(M_GIORNO, None, {s}, CH_PUBBLICA, "last_day")
                 if (await conn.execute(_ATTIVI, valori)).scalar_one() >= ATTIVI_MASSIMI:
                     raise TroppiAnnunci(M_TROPPI, None, {s}, CH_PUBBLICA)
+                file = await file_comunicazioni.risolvi(conn, attore, s, dati.attachments)
                 i = uuid.uuid4()
-                creato = {**valori, "i": i, "titolo": dati.title, "testo": dati.body, "scade": scade}
+                creato = {
+                    **valori, "i": i, "titolo": dati.title, "testo": dati.body, "scade": scade, "allegati": len(file),
+                }  # fmt: skip
                 await account.esegui_protetto(conn, _CREA, creato, i)
+                await file_comunicazioni.collega(conn, attore.tenant_id, "announcement_id", i, file)
                 await self._traccia(conn, attore, A_PUBBLICA, i, s)
             return _voce((await conn.execute(_UNO, {**valori, "i": i})).one())
 
@@ -404,14 +417,18 @@ class ServizioAnnunci:
         if op is None:
             return None
         # un operatore collegato lavora in una sede sola per volta
-        return {"t": attore.tenant_id, "a": attore.account_id, "op": op, "s": ammesse[0], "ora": ora}
+        s = ammesse[0]
+        puo_file = permessi.consentito(attore, file_comunicazioni.CH_ALLEGATI, s)
+        return {"t": attore.tenant_id, "a": attore.account_id, "op": op, "s": s, "ora": ora, "file": puo_file}
 
     async def miei(self, sessione: Sessione, stato: Stato, prima: uuid.UUID | None) -> AnnMiei:
         async with self.visite.scrittura(sessione, A_MIEI, TIPO) as conn:
             ora = self.orologio()
             valori = await self._io(conn, sessione, ora)
             if valori is None:
-                return AnnMiei(site=None, items=[], has_more=False, unread_count=0, as_of=ora)
+                return AnnMiei(
+                    site=None, items=[], has_more=False, unread_count=0, can_attach=False, as_of=ora
+                )
             nome, fuso = (await conn.execute(messaggi.SEDE, valori)).one()
             righe = (await conn.execute(_MIEI[stato], {**valori, "prima": prima, "lim": PAGINA + 1})).all()
             nuovi = (await conn.execute(_DA_APRIRE, valori)).scalar_one()
@@ -421,6 +438,7 @@ class ServizioAnnunci:
             items=[AnnMio(**_mio(r)) for r in (righe[:PAGINA] if altri else righe)],
             has_more=altri,
             unread_count=nuovi,
+            can_attach=valori["file"],
             as_of=ora,
         )
 

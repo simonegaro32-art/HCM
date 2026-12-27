@@ -10,6 +10,7 @@ import type { Agenda, StatoEsecuzione, Visita } from "../src/agenda/agenda-pura"
 import { statoDopo } from "../src/agenda/agenda-pura";
 import { MIGRAZIONI } from "../src/db/schema";
 import { ArchivioCopieSqlite } from "../src/lavoro/archivio-sqlite";
+import { ArchivioFileMemoria } from "../src/file/file-pura";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { azioneDi, altraAperta, esitoVoce, Lavoro, NonPossibile, proietta, proiettaChecklist, schedaVecchia } from "../src/lavoro/lavoro-pura";
 import { ArchivioMemoria, AzioneNegata, Coda, type Voce } from "../src/sync/coda";
@@ -134,7 +135,7 @@ let sfasamento = 0;
 
 function nuovo(): Lavoro {
   const lavoro: Lavoro = new Lavoro({
-    ambito: AMBITO,
+    ambito: AMBITO, file: new ArchivioFileMemoria(), nuovoId: () => crypto.randomUUID(),
     coda: new Coda({ archivio, porta: p.porta, ambito: AMBITO, nuovoId: () => `v${++n}`, ora: () => p.stato.sistema, suConferma: (v) => lavoro.confermata(v) }),
     copie,
     trasporto: trasportoHttp("http://x", server.fetch),
@@ -937,11 +938,11 @@ describe("errori che non si nascondono", () => {
 describe("limite di tempo su ogni chiamata della sessione", () => {
   it("una rete che non risponde mai diventa un errore, e la richiesta si ferma", async () => {
     let segnale: AbortSignal | null | undefined;
-    const muta = conLimite((_u, i) => ((segnale = i?.signal), new Promise<Response>(() => {})), 10);
+    const muta = conLimite((_u, i) => ((segnale = i?.signal), new Promise<Response>(() => {})), () => 10);
     await expect(muta(new Request("http://x/a"))).rejects.toThrow("in tempo");
     expect(segnale?.aborted).toBe(true);
     const c = new AbortController();
-    const altra = conLimite((_u, i) => new Promise<Response>((_, no) => i?.signal?.addEventListener("abort", () => no(new Error("fermata")))), 10_000);
+    const altra = conLimite((_u, i) => new Promise<Response>((_, no) => i?.signal?.addEventListener("abort", () => no(new Error("fermata")))), () => 10_000);
     const r = altra("http://x/b", { signal: c.signal });
     c.abort();
     await expect(r).rejects.toThrow("fermata");
@@ -960,9 +961,9 @@ describe("trasporto", () => {
       { id: "a", esito: "applicato" }, { id: "b", esito: "rifiutato", motivo: "comando_non_valido" }, { id: "c", esito: "applicato" },
     ]);
   });
-  it("riprovabile, in attesa di un'altra o sconosciuto: nessun esito, si ritenta", async () => {
+  it("riprovabile, in attesa di un'altra o sconosciuto: si ritenta", async () => {
     const f = async () => new Response(JSON.stringify({ results: ["retryable", "dependency_pending", "boh"].map((outcome, k) => ({ client_event_id: `${k}`, outcome, code: null })) }));
-    expect(await trasportoHttp("http://x", f).invia([voce("0"), voce("1"), voce("2")])).toEqual([]);
+    expect(await trasportoHttp("http://x", f).invia([voce("0"), voce("1"), voce("2")])).toEqual([{ id: "1", esito: "attesa", motivo: "sconosciuto" }]);
   });
   it("le voci di prova delle versioni vecchie non partono; errori del server e handshake sono distinti", async () => {
     let chiamate = 0;

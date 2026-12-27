@@ -14,18 +14,21 @@ import {
   type Agenda, type Azione, type Evento, type Motivo, type Registrazione, type Visita, type VoceAgenda,
 } from "../agenda/agenda-pura";
 import { FUSO_PREDEFINITO, oggiIn, piuGiorni } from "../agenda/date-pura";
-import { puoOperare, type VistaPorta } from "../auth/porta-offline-pura";
+import { puoInviare, puoOperare, type VistaPorta } from "../auth/porta-offline-pura";
 import { orologiDiscordi, passato, type Istanti } from "../auth/titolo-offline-pura";
 import { leggiChecklist, leggiRisposta, type ChecklistDelGiorno, type Spunta, type VoceMia } from "../checklist/checklist-pura";
 import { conLetti, leggiAvvisi, segnaLetto, validaAvvisi, type Avvisi, type Avviso } from "../avvisi/avvisi-pura";
 import { finestraTurni, leggiProfilo, leggiTurni, validaProfilo, validaTurni, type Profilo, type Turni } from "../profilo/profilo-pura";
 import { contenutoCorrezione, correzioneDa, TIPO_CORREZIONE, type PropostaIndirizzo } from "../domicilio/domicilio-pura";
 import {
-  contenutoMessaggio, conversazioneCon, daConservare, daLeggere, leggiChat, leggiPagina, mancano, righe, segnaLetti, testoPulito, TIPO_MESSAGGIO, ultimoNumero, unisci, validaChat, validaPagina,
+  contenutoMessaggio, conversazioneCon, daConservare, daLeggere, fileDi, leggiChat, leggiPagina, mancano, righe, segnaLetti, testoPulito, TIPO_MESSAGGIO, ultimoNumero, unisci, validaChat, validaPagina,
   type Chat, type Destinatario, type Letto, type Locale, type Pagina, type Riga, type StatoRiga,
 } from "../messaggi/messaggi-pura";
 import { leggiAnnuncio, leggiAnnunci, leggiArchivio, scaduto, segnaAperto, validaAnnunci, type Annunci, type Annuncio, type AnnuncioIntero } from "../annunci/annunci-pura";
-import type { Fetch } from "../rete-pura";
+import {
+  chiediFile, mandaFile, scaricaFile, SPAZIO_RICEVUTI, type Allegato, type ArchivioFile, type EsitoFile, type FileInUscita, type FileLetto, type FileRicevuto, type FileScelto, type ProblemaFile, type StatoFile,
+} from "../file/file-pura";
+import { ATTESA_FILE_MS, type Fetch } from "../rete-pura";
 import { contenuto, eSegnalazione, TIPO_FINE_TURNO, tipoDi, type Segnalazione } from "../segnala/segnala-pura";
 import { AzioneNegata, bersaglio, type Ambito, type Coda, type Trasporto, type Voce } from "../sync/coda";
 import { HandshakeRichiesto, ReteAssente, type DatiComando } from "../sync/trasporto";
@@ -90,6 +93,14 @@ export interface Istantanea {
   readonly testiAnnunci: ReadonlyMap<string, string>;
   readonly annunciAperti: ReadonlyMap<string, string>;
   readonly problemaAnnunci: Problema;
+  /** File da mandare con i propri messaggi, per id. `null`: non ancora letti dal telefono. */
+  readonly inUscita: ReadonlyMap<string, FileInUscita> | null;
+  /** Quello che sta partendo adesso. */
+  readonly inInvio: string | null;
+  /** Un file non parte anche se c'è rete. */
+  readonly problemaFile: ProblemaFile | null;
+  /** File ricevuti che si aprono anche senza rete, per id. */
+  readonly ricevuti: ReadonlyMap<string, FileRicevuto>;
   /** Perché l'ultima lettura dell'agenda non è riuscita. La checklist è un altro permesso e un'altra lettura. */
   readonly problema: Problema;
   readonly problemaChecklist: Problema;
@@ -100,7 +111,7 @@ export interface Istantanea {
 const VUOTA: Istantanea = {
   pronta: false, agenda: null, visite: new Map(), checklist: null, inAttesa: [], daControllare: [], daVerificare: [], inviate: [], respinte: [], aperte: new Map(), problema: null, problemaChecklist: null, invioFallito: false,
   avvisi: null, letti: new Map(), problemaAvvisi: null, profilo: null, turni: null, problemaProfilo: null, chat: null, messaggi: new Map(), chatLette: new Map(), problemaChat: null,
-  annunci: null, testiAnnunci: new Map(), annunciAperti: new Map(), problemaAnnunci: null,
+  annunci: null, testiAnnunci: new Map(), annunciAperti: new Map(), problemaAnnunci: null, inUscita: null, inInvio: null, problemaFile: null, ricevuti: new Map(),
 };
 
 // --- Lettura delle voci ------------------------------------------------------------------------------------------------
@@ -231,7 +242,7 @@ export function esitoVoce(s: Istantanea, id: string): EsitoVoce {
 
 /** Non si può registrare adesso, per lo stato delle cose e non per il permesso: nulla è stato salvato. */
 export class NonPossibile extends Error {
-  constructor(readonly codice: "stato_cambiato" | "altra_visita_aperta" | "visita_da_chiudere" | "gia_segnalata" | "sede_cambiata") {
+  constructor(readonly codice: "urgente_senza_testo" | "stato_cambiato" | "altra_visita_aperta" | "visita_da_chiudere" | "gia_segnalata" | "sede_cambiata") {
     super(codice);
   }
 }
@@ -240,6 +251,7 @@ export const testoNonPossibile = (e: NonPossibile) =>
     altra_visita_aperta: "La squadra ha un'altra visita aperta: chiudi prima quella.", stato_cambiato: "Lo stato della visita è cambiato: controllalo qui sotto.",
     visita_da_chiudere: "Hai una visita aperta: aprila dall'agenda e chiudila, poi segnala la fine del turno.", gia_segnalata: "Hai già segnalato la fine del turno: parte da sola appena c'è rete.",
     sede_cambiata: "Adesso lavori in un'altra sede: torna indietro e scegli di nuovo a chi scrivere.",
+    urgente_senza_testo: "Un messaggio urgente deve avere un testo: scrivi che cosa succede.",
   })[e.codice];
 /** Avvisi come li vede l'operatore adesso; niente se il lavoro senza rete non è valido. */
 export const avvisiVisti = (s: Istantanea): Avviso[] => (s.avvisi === null ? [] : conLetti(s.avvisi.dati, s.letti));
@@ -259,12 +271,18 @@ export function messaggiCon(s: Istantanea, d: Destinatario): Riga[] {
   // confermata e tolta dalla coda sono due scritture: per un attimo la stessa voce è in entrambe
   const unici = [...new Map([...locali].reverse().map((l) => [l.id, l])).values()].sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at));
   const c = conversazioneCon(s.chat.dati, d);
-  return righe(d, sede, c === undefined ? undefined : s.messaggi.get(c.id), unici, c);
+  return righe(d, sede, c === undefined ? undefined : s.messaggi.get(c.id), unici, c, s.inUscita ?? new Map());
 }
+/** Un messaggio con dei file parte solo quando la sede li ha ricevuti e controllati tutti. */
+export const conFilePronti = (s: Istantanea, v: Voce): boolean => fileDi(comando(v)?.payload).every((id) => s.inUscita?.get(id)?.stato === "pronto");
 export function daLeggereCon(s: Istantanea, d: Destinatario): number {
   const c = s.chat === null ? undefined : conversazioneCon(s.chat.dati, d);
   return c === undefined ? 0 : daLeggere(c, s.chatLette.get(c.id), s.messaggi.get(c.id));
 }
+/** Dopo un file non passato (VALORE PROVVISORIO). */
+const PAUSA_FILE_MS = 5 * 60_000;
+/** L'ufficio gli ha tolto gli allegati: non si aprono più nemmeno quelli già sul telefono, e `potaFile` li toglie. */
+export const fileVietati = (s: Istantanea): boolean => [s.chat?.dati, s.annunci?.dati].some((d) => d?.site != null && d.can_attach === false);
 export const chatDaLeggere = (s: Istantanea): number => (s.chat?.dati.items ?? []).reduce((n, c) => n + daLeggere(c, s.chatLette.get(c.id), s.messaggi.get(c.id)), 0);
 
 export type AnnuncioVisto = Annuncio & { readonly nuovo: boolean };
@@ -279,6 +297,8 @@ export interface OpzioniLavoro {
   readonly ambito: Ambito;
   readonly coda: Coda;
   readonly copie: ArchivioCopie;
+  readonly file: ArchivioFile;
+  readonly nuovoId: () => string;
   readonly trasporto: Trasporto;
   readonly fetch: Fetch;
   readonly base: string;
@@ -316,8 +336,17 @@ export class Lavoro {
   private chatNegataAlle: number | null = null;
   private letturaAnnunci: Promise<void> | null = null;
   private annunciNegatiAlle: number | null = null;
+  private partenza: Promise<void> | null = null;
+  private altriFile = false;
+  private arrivo: Promise<void> | null = null;
+  /** File di annunci che la sede non dà: non si richiedono a ogni giro, ogni rifiuto è registrato. */
+  /** File degli annunci da non richiedere a ogni giro: negati, o che sul telefono non ci stanno. */
+  private readonly fileNegati = new Set<string>();
+  /** Fino a quando non rimandare un file che non è passato: ogni tentativo lo rispedisce tutto. */
+  private readonly filePausa = new Map<string, { readonly fino: number; readonly perche: ProblemaFile }>();
   /** Testi cominciati e non inviati, per destinatario. Solo in memoria: con l'app si chiudono anche loro. */
   readonly bozze = new Map<string, string>();
+  readonly bozzeFile = new Map<string, readonly FileScelto[]>();
 
   constructor(private readonly o: OpzioniLavoro) {}
 
@@ -458,6 +487,7 @@ export class Lavoro {
     } catch (e) {
       this.errore("copia_lettura", e); // senza copia si lavora con la rete: la coda è un'altra tabella
     }
+    await this.leggiFile();
     await this.rileggiCoda();
     this.imposta({ pronta: true });
   }
@@ -593,16 +623,28 @@ export class Lavoro {
    * Salva sul telefono un messaggio per l'ufficio. Parte da solo, anche ore dopo; da allora non si cambia più. Con la sede cambiata
    * mentre si scriveva non si salva niente: finirebbe a persone diverse da quelle scelte.
    */
-  scrivi(d: Destinatario, sede: string, testo: string, urgente = false): Promise<string | null> {
+  scrivi(d: Destinatario, sede: string, testo: string, urgente = false, file: readonly FileScelto[] = []): Promise<string | null> {
     return this.inFila(async () => {
       await this.avvia();
-      const pulito = testoPulito(testo);
-      if (pulito === null) return null;
+      const pulito = testoPulito(testo) ?? "";
+      if (pulito === "" && file.length === 0) return null;
+      if (pulito === "" && urgente) throw new NonPossibile("urgente_senza_testo");
       if (this.s.chat?.dati.site?.site_id !== sede) throw new NonPossibile("sede_cambiata");
-      const { target_id, payload } = contenutoMessaggio(d, sede, pulito, urgente);
-      const id = await this.o.coda.accoda(TIPO_MESSAGGIO, { target_id, occurred_at: this.istante("nuova", this.s.inAttesa), payload } satisfies DatiComando);
-      await this.accodata(id);
-      return id;
+      const occurred_at = this.istante("nuova", this.s.inAttesa);
+      if (file.length > 0 && this.s.inUscita === null && !(await this.leggiFile())) throw new Error("file sul telefono non leggibili");
+      const nuovi = file.map((f): FileInUscita => ({ id: this.o.nuovoId(), nome: f.nome, tipo: f.tipo, byte: f.dati.length, stato: "nuovo", codice: null }));
+      try {
+        // prima i file e poi il messaggio: un messaggio salvato ha sempre i suoi file
+        for (const [i, f] of nuovi.entries()) await this.o.file.aggiungi(this.o.ambito, f, file[i]!.dati);
+        if (nuovi.length > 0) this.imposta({ inUscita: new Map([...(this.s.inUscita ?? []), ...nuovi.map((f) => [f.id, f] as const)]) });
+        const { target_id, payload } = contenutoMessaggio(d, sede, pulito, urgente, nuovi.map((f) => f.id));
+        const id = await this.o.coda.accoda(TIPO_MESSAGGIO, { target_id, occurred_at, payload } satisfies DatiComando);
+        await this.accodata(id);
+        return id;
+      } catch (e) {
+        for (const f of nuovi) await this.togliInUscita(f.id);
+        throw e;
+      }
     });
   }
 
@@ -630,7 +672,9 @@ export class Lavoro {
       this.invio = null;
     });
     // La rilettura viene dopo, fuori dall'invio: ciò che si registra intanto parte subito.
-    if (await this.invio) await this.aggiorna();
+    const mosse = await this.invio;
+    void this.mandaFile();
+    if (mosse) await this.aggiorna();
   }
 
   /** `true` se la sede ha risposto su qualcosa: conviene rileggere. */
@@ -654,7 +698,10 @@ export class Lavoro {
     const trasporto: Trasporto = {
       invia: async (voci) => {
         try {
-          return await this.o.trasporto.invia(voci);
+          const esiti = await this.o.trasporto.invia(voci);
+          // la sede non ha più un file che risultava pronto (tolto dopo un giorno): si richiede e, se manca, si rimanda
+          for (const e of esiti) if (e.esito === "attesa" && e.motivo === "allegato_non_pronto") for (const id of fileDi((voci.find((v) => v.id === e.id)?.dati as DatiComando | undefined)?.payload)) await this.segnaFile(id, "mandato");
+          return esiti;
         } catch (e) {
           if (e instanceof ReteAssente || e instanceof HandshakeRichiesto) this.o.suReteAssente();
           if (e instanceof HandshakeRichiesto) serveHandshake = true;
@@ -702,6 +749,7 @@ export class Lavoro {
 
   /** Il giro automatico: prima si invia, poi si rilegge. */
   async giro(subito = false): Promise<void> {
+    if (subito) this.filePausa.clear();
     try {
       await this.avvia();
       await this.rileggiCoda();
@@ -753,6 +801,8 @@ export class Lavoro {
     if (!this.o.attiva()) return;
     await this.aggiornaAnnunci();
     if (!this.o.attiva()) return;
+    await this.potaFile();
+    void this.scaricaAnnunci();
     await this.aggiornaProfilo(false);
     if (items === null || !this.o.attiva()) return;
     await this.titoloPerSedi(items);
@@ -1129,6 +1179,230 @@ export class Lavoro {
   /** Un annuncio che non è fra quelli sul telefono: solo con la rete. */
   annuncioIntero(id: string): Promise<Letto<AnnuncioIntero>> {
     return leggiAnnuncio(this.o.fetch, this.o.base, id);
+  }
+
+  // --- Foto e file -------------------------------------------------------------------------------------------------------
+
+  private async leggiFile(): Promise<boolean> {
+    try {
+      await this.o.file.tieniSolo(this.o.ambito);
+      const [uscita, ricevuti] = await Promise.all([this.o.file.inUscita(this.o.ambito), this.o.file.ricevuti(this.o.ambito)]);
+      if (this.o.attiva()) this.imposta({ inUscita: new Map(uscita.map((f) => [f.id, f])), ricevuti: new Map(ricevuti.map((f) => [f.id, f])) });
+      return true;
+    } catch (e) {
+      this.errore("file_lettura", e); // i messaggi con file aspettano; si riprova al prossimo giro
+      return false;
+    }
+  }
+  private async segnaFile(id: string, stato: StatoFile, codice: string | null = null): Promise<void> {
+    const f = this.s.inUscita?.get(id);
+    if (f === undefined || (f.stato === stato && f.codice === codice)) return;
+    await this.o.file.segna(this.o.ambito, id, stato, codice);
+    this.imposta({ inUscita: new Map(this.s.inUscita).set(id, { ...f, stato, codice }) });
+  }
+  private async togliInUscita(id: string): Promise<void> {
+    try {
+      await this.o.file.togliInUscita(this.o.ambito, id);
+      const inUscita = new Map(this.s.inUscita);
+      if (inUscita.delete(id)) this.imposta({ inUscita });
+    } catch (e) {
+      this.errore("file_scrittura", e); // ci riprova `potaFile`
+    }
+  }
+
+  /** Manda i file dei messaggi in attesa, uno alla volta e a parte: un file lento non deve fermare le altre registrazioni. */
+  mandaFile(): Promise<void> {
+    this.altriFile = true;
+    this.partenza ??= this.eseguiPartenza()
+      .catch((e: unknown) => this.errore("file_invio", e))
+      .finally(() => {
+        this.partenza = null;
+      });
+    return this.partenza;
+  }
+  private async eseguiPartenza(): Promise<void> {
+    while (this.altriFile && this.o.attiva()) {
+      this.altriFile = false;
+      if (this.s.inUscita === null && !(await this.leggiFile())) return this.segnalaFile("telefono");
+      let problema: ProblemaFile | null = null;
+      for (const v of this.s.inAttesa.filter((x) => !conFilePronti(this.s, x))) {
+        if (!puoInviare(this.o.handshakeRiuscito(), this.o.vista())) await this.o.ricontrolla(); // V4, come per le registrazioni
+        if (!puoInviare(this.o.handshakeRiuscito(), this.o.vista()) || !this.o.attiva()) return;
+        const e = await this.mandaFileDi(v);
+        if (!this.o.attiva()) return;
+        if (e === "rete") return this.segnalaFile(problema); // si riprova al prossimo giro
+        if (typeof e === "object" && "problema" in e) problema ??= e.problema; // questo aspetta, gli altri partono
+        else if (typeof e === "object") {
+          await this.o.coda.respingi(v.id, e.rifiutato);
+          await this.rileggiCoda();
+        } else if (e === "pronti") void this.invia();
+      }
+      this.segnalaFile(problema);
+    }
+  }
+  private segnalaFile(problemaFile: ProblemaFile | null): void {
+    if (this.o.attiva() && this.s.problemaFile !== problemaFile) this.imposta({ problemaFile });
+  }
+  /** `controllo`: la sede li ha, ma non ha finito di controllarli. */
+  private async mandaFileDi(v: Voce): Promise<"pronti" | "controllo" | "rete" | { readonly rifiutato: string } | { readonly problema: ProblemaFile }> {
+    let pronti = true;
+    for (const id of fileDi(comando(v)?.payload)) {
+      const f = this.s.inUscita?.get(id);
+      if (f === undefined) return { rifiutato: "file_mancante" };
+      if (f.stato === "pronto") continue;
+      let e: EsitoFile = f.stato === "nuovo" ? { tipo: "assente" } : f.stato === "rifiutato" ? { tipo: "rifiutato", codice: f.codice ?? "file_non_valido" } : await chiediFile(this.o.fetch, this.o.base, id);
+      let durata = 0;
+      if (e.tipo === "assente" && this.o.attiva()) {
+        const pausa = this.filePausa.get(id);
+        if (pausa !== undefined && this.telefono() < pausa.fino) return { problema: pausa.perche };
+        let dati: Uint8Array | null;
+        try {
+          dati = await this.o.file.contenutoInUscita(this.o.ambito, id);
+        } catch (x) {
+          this.errore("file_lettura", x);
+          return { problema: "telefono" };
+        }
+        if (dati === null) return { rifiutato: "file_mancante" };
+        await this.segnaFile(id, "mandato"); // prima di mandarlo: se la risposta si perde si chiede, non si rimanda tutto
+        this.imposta({ inInvio: id });
+        const da = this.telefono();
+        try {
+          e = await mandaFile(this.o.fetch, this.o.base, f, dati);
+        } finally {
+          durata = this.telefono() - da;
+          this.imposta({ inInvio: null });
+        }
+      }
+      if (!this.o.attiva()) return "rete";
+      if (e.tipo === "rete") {
+        if (durata >= ATTESA_FILE_MS - 1000) return this.sospendi(id, "lento"); // tempo scaduto: la rete c'è
+        this.o.suReteAssente();
+        return "rete";
+      }
+      if (e.tipo === "assente" || e.tipo === "attesa") {
+        const troppi = e.tipo === "attesa" && e.codice === "troppi_file_in_attesa";
+        if (!troppi && this.s.problemaFile === null) this.errore("file_invio", new Error(`file non ricevuto: ${e.tipo === "attesa" ? e.http : 404}`));
+        return this.sospendi(id, troppi ? "troppi" : "sede");
+      }
+      this.filePausa.delete(id);
+      if (e.tipo === "rifiutato") {
+        await this.segnaFile(id, "rifiutato", e.codice);
+        return { rifiutato: e.codice };
+      }
+      await this.segnaFile(id, e.stato);
+      pronti &&= e.stato === "pronto";
+    }
+    return pronti ? "pronti" : "controllo";
+  }
+
+  private sospendi(id: string, perche: ProblemaFile): { readonly problema: ProblemaFile } {
+    this.filePausa.set(id, { fino: this.telefono() + PAUSA_FILE_MS, perche });
+    return { problema: perche };
+  }
+
+  private fileDegliAnnunci(): Allegato[] {
+    return (this.s.annunci?.dati.items ?? []).flatMap((a) => a.attachments ?? []);
+  }
+  /** I file degli annunci che valgono si leggono anche senza rete: arrivano da soli, dal più nuovo, finché c'è spazio. */
+  scaricaAnnunci(): Promise<void> {
+    this.arrivo ??= this.eseguiArrivo()
+      .catch((e: unknown) => this.errore("file_arrivo", e))
+      .finally(() => {
+        this.arrivo = null;
+      });
+    return this.arrivo;
+  }
+  private async eseguiArrivo(): Promise<void> {
+    await this.partenza; // prima ciò che la sede aspetta
+    if (fileVietati(this.s)) return this.fileNegati.clear(); // se il permesso torna, si richiedono
+    for (const f of this.annunciTenuti()) {
+      if (this.s.ricevuti.has(f.id) || this.fileNegati.has(f.id)) continue;
+      const e = await this.apriFile(f);
+      if (e.tipo === "rete" || !this.o.attiva()) return;
+      if (e.tipo === "tolto" || (e.tipo === "ok" && !this.s.ricevuti.has(f.id))) this.fileNegati.add(f.id);
+    }
+  }
+  /** I file degli annunci che hanno il posto assicurato: dal più nuovo, finché ci stanno. */
+  private annunciTenuti(): Allegato[] {
+    let byte = 0;
+    return this.fileDegliAnnunci().filter((f) => {
+      if (byte + f.size_bytes > SPAZIO_RICEVUTI) return false;
+      byte += f.size_bytes;
+      return true;
+    });
+  }
+
+  /** Il contenuto di un file ricevuto: dal telefono se c'è già, altrimenti dalla sede. */
+  async apriFile(f: Allegato): Promise<FileLetto> {
+    if (fileVietati(this.s)) return { tipo: "tolto" };
+    if (this.s.ricevuti.has(f.id)) {
+      try {
+        const dati = await this.o.file.contenutoRicevuto(this.o.ambito, f.id);
+        if (dati !== null) return { tipo: "ok", dati };
+      } catch (e) {
+        this.errore("file_lettura", e);
+      }
+    }
+    const e = await scaricaFile(this.o.fetch, this.o.base, f);
+    if (!this.o.attiva()) return { tipo: "errore" };
+    if (e.tipo === "ok") await this.conserva(f, e.dati);
+    return e;
+  }
+  /** Un file scelto qui e non ancora ricevuto dalla sede. */
+  async apriInUscita(id: string): Promise<FileLetto> {
+    try {
+      const dati = await this.o.file.contenutoInUscita(this.o.ambito, id);
+      return dati === null ? { tipo: "tolto" } : { tipo: "ok", dati };
+    } catch (e) {
+      this.errore("file_lettura", e);
+      return { tipo: "errore" };
+    }
+  }
+  private fileCitati(): Set<string> {
+    if (fileVietati(this.s)) return new Set();
+    return new Set([...this.fileDegliAnnunci(), ...[...this.s.messaggi.values()].flatMap((p) => p.items.flatMap((m) => m.attachments ?? []))].map((f) => f.id));
+  }
+  /** Se non c'è posto si toglie il più vecchio arrivato; gli annunci più nuovi restano. */
+  private async conserva(f: Allegato, dati: Uint8Array): Promise<void> {
+    if (!this.fileCitati().has(f.id)) return; // dall'archivio: si guarda e basta
+    try {
+      const tenuti = new Set(this.annunciTenuti().map((x) => x.id));
+      const altri = [...this.s.ricevuti.values()].filter((x) => x.id !== f.id);
+      let occupati = altri.reduce((n, x) => n + x.byte, 0);
+      const via = altri.filter((x) => !tenuti.has(x.id));
+      if (occupati - via.reduce((n, x) => n + x.byte, 0) + dati.length > SPAZIO_RICEVUTI) return; // non ci starebbe comunque: non si toglie niente
+      for (const x of via.sort((a, b) => a.arrivato - b.arrivato)) {
+        if (occupati + dati.length <= SPAZIO_RICEVUTI) break;
+        await this.togliRicevuto(x.id);
+        occupati -= x.byte;
+      }
+      if (!this.o.attiva()) return;
+      const nuovo: FileRicevuto = { id: f.id, byte: dati.length, arrivato: this.telefono() };
+      await this.o.file.ricevi(this.o.ambito, nuovo, dati);
+      if (!this.o.attiva()) return await this.o.file.togliRicevuto(this.o.ambito, f.id);
+      this.imposta({ ricevuti: new Map(this.s.ricevuti).set(f.id, nuovo) });
+    } catch (e) {
+      this.errore("file_scrittura", e); // si è visto lo stesso: la prossima volta serve la rete
+    }
+  }
+  private async togliRicevuto(id: string): Promise<void> {
+    await this.o.file.togliRicevuto(this.o.ambito, id);
+    const ricevuti = new Map(this.s.ricevuti);
+    ricevuti.delete(id);
+    this.imposta({ ricevuti });
+  }
+
+  /** Toglie i file di messaggi e annunci che sul telefono non ci sono più. In fila con `scrivi`: lì il file viene prima del messaggio. */
+  private potaFile(): Promise<void> {
+    return this.inFila(async () => {
+      if (this.s.inUscita === null) return;
+      await this.rileggiCoda();
+      const { inAttesa, daControllare, daVerificare, inviate, respinte } = this.s;
+      const miei = new Set([...inAttesa, ...daControllare, ...daVerificare, ...[...inviate, ...respinte].map((i) => i.voce)].flatMap((v) => fileDi(comando(v)?.payload)));
+      for (const id of [...this.s.inUscita.keys()]) if (!miei.has(id)) await this.togliInUscita(id);
+      const citati = this.fileCitati();
+      for (const id of [...this.s.ricevuti.keys()]) if (!citati.has(id)) await this.togliRicevuto(id);
+    }).catch((e: unknown) => this.errore("file_scrittura", e));
   }
 
   /** Profilo e turni del mese (W-APP-006). `subito`: li sta guardando. */

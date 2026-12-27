@@ -108,6 +108,9 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/messages",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/messages",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/read-cursor",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/files",  # M09 ondata 4, W-CHT-003
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/files/{client_file_id}/check",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/files/{file_id}/content",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/announcements",  # M09 ondata 3, W-CHT-010…012
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/announcements/{announcement_id}/archive",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/announcements/{announcement_id}/views",
@@ -314,6 +317,9 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/conversations/messages", "POST"),
         (f"{base}/conversations/{{conversation_id}}/messages", "GET"),
         (f"{base}/conversations/{{conversation_id}}/read-cursor", "POST"),
+        (f"{base}/files", "POST"),  # W-CHT-003
+        (f"{base}/files/{{client_file_id}}/check", "POST"),
+        (f"{base}/files/{{file_id}}/content", "GET"),
         (f"{base}/announcements", "GET"),  # W-CHT-010…012
         (f"{base}/announcements", "POST"),
         (f"{base}/announcements/{{announcement_id}}/archive", "POST"),

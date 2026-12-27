@@ -8,6 +8,8 @@ import { useSede } from "../contesto/sede";
 import { useHub } from "../hub/contesto";
 import { aggiungi, inviaMessaggio, leggiConversazioni, leggiFermi, leggiMessaggi, mancano, RILETTURA_CHAT_MS, segnaLetti, stessa, TESTO_MASSIMO, unisci, type Conversazione, type Destinazione, type Elenco, type Pagina } from "../messaggi/api";
 import { chiLegge, scrittoPrima, statoConversazione, testoErroreMessaggi, TIPO } from "../messaggi/testi";
+import { ElencoFile, ScegliFile, useAllegati } from "../messaggi/Allegati";
+import { anteprima, testoAllegatiRespinti } from "../messaggi/file";
 import { Riepilogo } from "../messaggi/Riepilogo";
 import { segno, statoNelMessaggio, type ElencoUrgenze } from "../messaggi/urgenze";
 import { Urgenze } from "../messaggi/Urgenze";
@@ -139,7 +141,7 @@ export default function Messaggi({ client, urgenze, urgenzeNonLette, rileggiUrge
                     <button type="button" aria-current={scelta && stessa(c, scelta) ? "true" : undefined} onClick={() => apri({ kind: c.kind, operator_id: c.operator_id, nome: c.operator_name })}>
                       <strong>{c.operator_name}</strong>
                       <span>{TIPO[c.kind]}{stato ? <> · <strong>{stato}</strong></> : null}</span>
-                      <span className="chat-anteprima">{c.last_message.author_side === "ufficio" ? `${c.last_message.author_name}: ` : ""}{c.last_message.preview}</span>
+                      <span className="chat-anteprima">{c.last_message.author_side === "ufficio" ? `${c.last_message.author_name}: ` : ""}{anteprima(c.last_message)}</span>
                       <span className="aiuto">{quandoSede(c.last_message.sent_at, ctx.fuso)}</span>
                     </button>
                   </li>
@@ -151,7 +153,7 @@ export default function Messaggi({ client, urgenze, urgenzeNonLette, rileggiUrge
           {scelta
             ? <Aperta key={chiave(scelta)} ctx={ctx} scelta={scelta} id={aperta?.id} ultimo={aperta?.last_sequence ?? 0} daLeggere={aperta?.unread_count ?? 0} puoScrivere={aperta ? aperta.can_write : (scelta.kind === "sede" ? scelto?.reads_site : scelto?.reads_direct) === true}
                 altrove={aperta ? aperta.can_write && !aperta.operator_here : scelto?.operator_here === false} permesso={scelta.kind === "sede" ? elenco.can_write_site : elenco.can_write_direct} sede={sede.name} giro={elenco}
-                inRicerca={cerca && !cercata} rileggi={rileggi} urgenze={scelta.kind === "sede" ? urgenze : null} />
+                puoAllegare={elenco.can_attach} inRicerca={cerca && !cercata} rileggi={rileggi} urgenze={scelta.kind === "sede" ? urgenze : null} />
             : <Riepilogo ctx={ctx} giro={elenco} urgenze={urgenze} suApri={(c) => apri({ kind: c.kind, operator_id: c.operator_id, nome: c.operator_name })} />}
         </div>
       )}
@@ -159,9 +161,9 @@ export default function Messaggi({ client, urgenze, urgenzeNonLette, rileggiUrge
   );
 }
 
-function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, permesso, sede, giro, inRicerca, rileggi, urgenze }: {
+function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, permesso, sede, giro, inRicerca, rileggi, urgenze, puoAllegare }: {
   ctx: ReturnType<typeof useHub>; scelta: Scelta; /** Manca finché non c'è un messaggio. */ id: string | undefined; ultimo: number; daLeggere: number; puoScrivere: boolean;
-  /** L'operatore adesso lavora in un'altra sede. */ altrove: boolean; permesso: boolean; sede: string; /** Cambia a ogni rilettura dell'elenco. */ giro: Elenco; /** Non si sa ancora se una conversazione c'è. */ inRicerca: boolean; rileggi(): void; urgenze: ElencoUrgenze | null;
+  /** L'operatore adesso lavora in un'altra sede. */ altrove: boolean; permesso: boolean; sede: string; /** Cambia a ogni rilettura dell'elenco. */ giro: Elenco; /** Non si sa ancora se una conversazione c'è. */ inRicerca: boolean; rileggi(): void; urgenze: ElencoUrgenze | null; puoAllegare: boolean;
 }) {
   const { leggiBozza, scriviBozza } = useSede();
   const bozza = chiave(scelta);
@@ -176,16 +178,17 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
   const [sotto, setSotto] = useState(false); // ci sono messaggi nuovi più in basso di dove si sta leggendo
   const [riprova, setRiprova] = useState(0);
   const viva = useRef(true);
-  // stesso testo, stesso invio, anche cambiando pagina: niente doppioni dopo un errore di rete. Prima riga l'id, poi il testo
+  const allegati = useAllegati(ctx, `file:${bozza}`);
+  // stesso contenuto, stesso invio, anche cambiando pagina: niente doppioni dopo un errore di rete. Prima riga l'id, poi i file, poi il testo
   const ricordato = () => {
-    const [id = "", ...righe] = leggiBozza(`invio:${bozza}`).split("\n");
-    return id ? { id, testo: righe.join("\n") } : null;
+    const [id = "", file = "", ...righe] = leggiBozza(`invio:${bozza}`).split("\n");
+    return id ? { id, file, testo: righe.join("\n") } : null;
   };
   // tenuto anche qui: se si torna mentre l'invio di prima è in corso, quello alla fine lo toglie dalle bozze
   const tentato = useRef(ricordato());
-  const tentativo = (corpo: string): string => {
-    if (tentato.current?.testo !== corpo) tentato.current = { id: crypto.randomUUID(), testo: corpo };
-    scriviBozza(`invio:${bozza}`, `${tentato.current.id}\n${corpo}`);
+  const tentativo = (corpo: string, file: string): string => {
+    if (tentato.current?.testo !== corpo || tentato.current.file !== file) tentato.current = { id: crypto.randomUUID(), file, testo: corpo };
+    scriviBozza(`invio:${bozza}`, `${tentato.current.id}\n${file}\n${corpo}`);
     return tentato.current.id;
   };
   const chiudiTentativo = () => { tentato.current = null; scriviBozza(`invio:${bozza}`, ""); };
@@ -207,6 +210,7 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
     if (invio || !t || !pagina?.items.some((m) => m.client_message_id === t.id)) return;
     chiudiTentativo();
     setErroreInvio(undefined);
+    allegati.svuota(t.file.split(","));
     if (testo.trim() === t.testo) { setTesto(""); scriviBozza(bozza, ""); }
   }, [pagina, invio, bozza]);
   const letti = pagina?.items.at(-1)?.sequence ?? 0;
@@ -250,15 +254,18 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
 
   async function invia() {
     const corpo = testo.trim();
-    if (!corpo || invio) return;
+    const file = allegati.ids;
+    if ((!corpo && !file.length) || !allegati.pronti || invio) return;
     setInvio(true);
     setErroreInvio(undefined);
-    const e = await inviaMessaggio(ctx, { kind: scelta.kind, operator_id: scelta.operator_id, body: corpo, client_message_id: tentativo(corpo) });
+    const e = await inviaMessaggio(ctx, { kind: scelta.kind, operator_id: scelta.operator_id, body: corpo, attachments: file, client_message_id: tentativo(corpo, file.join()) });
     if (e.tipo === "ok") {
       chiudiTentativo();
+      allegati.svuota(file);
       if (leggiBozza(bozza).trim() === corpo) scriviBozza(bozza, ""); // intanto può averne cominciato un altro
     }
-    const problema = e.tipo === "ok" ? undefined : e.tipo === "rete" ? "Attenzione: server non raggiungibile. Il messaggio potrebbe non essere partito: premi di nuovo Invia, non arriverà due volte." : ctx.fallimento(e, "L'invio", testoErroreMessaggi);
+    const problema = e.tipo === "ok" ? undefined : e.tipo === "rete" ? "Attenzione: server non raggiungibile. Il messaggio potrebbe non essere partito: premi di nuovo Invia, non arriverà due volte." : ctx.fallimento(e, "L'invio", (p, azione) => testoAllegatiRespinti(p) ?? testoErroreMessaggi(p, azione));
+    if (e.tipo === "problema" && e.problema.code === "allegato_non_pronto") allegati.ricontrolla();
     if (!viva.current) {
       if (problema) { segnaFermo(problema); rileggi(); }
       return;
@@ -301,7 +308,8 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
           {pagina?.items.map((m) => (
             <li key={m.id} className={m.author_side === "ufficio" ? "chat-ufficio" : "chat-operatore"}>
               <p className="chat-autore"><strong>{m.mine ? "Tu" : m.author_name}</strong> · {quandoSede(m.sent_at, ctx.fuso)}</p>
-              <p className="testo-libero">{m.body}</p>
+              {m.body && <p className="testo-libero">{m.body}</p>}
+              <ElencoFile ctx={ctx} file={m.attachments} puo={puoAllegare} />
               {m.urgent && <p className="chat-urgente">{statoNelMessaggio(m, urgenze)}</p>}
               {scrittoPrima(m) && <p className="aiuto">Scritto il {quandoSede(m.written_at, ctx.fuso)}, arrivato quando è tornata la rete.</p>}
             </li>
@@ -320,7 +328,8 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
             <textarea id={`${uid}-x`} rows={3} maxLength={TESTO_MASSIMO} value={testo} readOnly={invio} aria-describedby={`${uid}-a`} onChange={(e) => { setTesto(e.target.value); scriviBozza(bozza, e.target.value); }} />
             <p id={`${uid}-a`} className="aiuto">{lungo > TESTO_MASSIMO - 200 ? `Restano ${TESTO_MASSIMO - lungo} caratteri.` : "Non scrivere qui dati sulla salute dei pazienti."}</p>
           </div>
-          <button type="submit" className="primaria" disabled={invio || !lungo}>{invio ? "Invio in corso…" : "Invia"}</button>
+          <ScegliFile a={allegati} fermo={invio} puo={puoAllegare} />
+          <button type="submit" className="primaria" disabled={invio || (!lungo && !allegati.ids.length) || !allegati.pronti}>{invio ? "Invio in corso…" : "Invia"}</button>
         </form>
       )}
     </section>

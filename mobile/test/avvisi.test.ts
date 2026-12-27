@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { conLetti, perQuando, testoBanda, titoloAvviso, validaAvvisi, type Avviso } from "../src/avvisi/avvisi-pura";
+import { ArchivioFileMemoria } from "../src/file/file-pura";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { avvisiVisti, esitoVoce, Lavoro, NonPossibile } from "../src/lavoro/lavoro-pura";
 import { assenzeDel, finestraTurni, giorniPeriodo, inTurno, orarioTurno, turnoDiAdesso, validaProfilo, validaTurni, type Turni } from "../src/profilo/profilo-pura";
@@ -79,7 +80,7 @@ const fetchFinto = async (u: string, i?: RequestInit): Promise<Response> => {
 };
 function nuovo(): Lavoro {
   const l: Lavoro = new Lavoro({
-    ambito: AMBITO, copie, base: "http://x", fetch: fetchFinto, trasporto: trasportoHttp("http://x", fetchFinto), vista: p.porta.vista, istanti: p.porta.istanti, attiva: () => true,
+    ambito: AMBITO, file: new ArchivioFileMemoria(), nuovoId: () => crypto.randomUUID(), copie, base: "http://x", fetch: fetchFinto, trasporto: trasportoHttp("http://x", fetchFinto), vista: p.porta.vista, istanti: p.porta.istanti, attiva: () => true,
     coda: new Coda({ archivio, porta: p.porta, ambito: AMBITO, nuovoId: () => `e${++n}`, ora: () => p.stato.sistema, suConferma: (v) => l.confermata(v) }),
     oraServerStimata: () => (p.stato.titolo === null ? null : p.stato.sistema), handshakeRiuscito: () => p.stato.handshake,
     ricontrolla: async () => { if (rete) p.stato.handshake = true; }, suReteAssente: () => { p.stato.handshake = false; },

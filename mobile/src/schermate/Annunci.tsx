@@ -7,11 +7,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { firma, unisciArchivio, validita, type Annuncio as Dati, type AnnuncioIntero } from "../annunci/annunci-pura";
+import { quantiAllegati } from "../file/file-pura";
 import { annunciVisti, type Problema } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
 import type { Rotte } from "../rotte";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
+import { ElencoFile } from "./File";
 
 const TITOLO_SCADUTO = "Il lavoro senza rete non è più valido: collegati a internet per rivedere gli annunci.";
 const PERCHE: Record<Exclude<Problema, null>, string> = {
@@ -60,7 +62,7 @@ export function Annunci({ navigation }: NativeStackScreenProps<Rotte, "Annunci">
 }
 
 function Voce({ a, nuovo, fuso, adesso, apri }: { a: Dati; nuovo: boolean; fuso: string; adesso: number; apri: (id: string) => void }) {
-  const righe = [nuovo ? "Da leggere" : null, firma(a, fuso), validita(a, fuso, adesso)].filter((x): x is string => x !== null);
+  const righe = [nuovo ? "Da leggere" : null, firma(a, fuso), validita(a, fuso, adesso), a.attachments?.length ? quantiAllegati(a.attachments.length) : null].filter((x): x is string => x !== null);
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={[a.title, ...righe].join(". ")} onPress={() => apri(a.id)} style={({ pressed }) => [stili.voce, pressed && stili.premuta]}>
       <Text style={stili.nome}>{a.title}</Text>
@@ -165,6 +167,7 @@ export function Annuncio({ route }: NativeStackScreenProps<Rotte, "Annuncio">) {
           <Text style={stili.testo}>{firma(dati, fuso)}</Text>
           {vale !== null && <Text style={stili.nome}>{vale}</Text>}
           <Text style={stili.testo} selectable>{dati.body}</Text>
+          <ElencoFile file={(dati.attachments ?? []).map((f) => ({ da: "sede", f }))} />
           <Text style={stili.piccolo}>Agli annunci non si risponde. Per una domanda scrivi all'ufficio dalla Chat. La sede vede chi ha aperto l'annuncio e quando.</Text>
         </>
       )}

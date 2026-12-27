@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { ArchivioFileMemoria } from "../src/file/file-pura";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { chatDaLeggere, daLeggereCon, Lavoro, messaggiCon, NonPossibile } from "../src/lavoro/lavoro-pura";
 import {
@@ -118,7 +119,7 @@ let n = 0;
 
 function nuovo(): Lavoro {
   const lavoro: Lavoro = new Lavoro({
-    ambito: AMBITO,
+    ambito: AMBITO, file: new ArchivioFileMemoria(), nuovoId: () => crypto.randomUUID(),
     coda: new Coda({ archivio, porta: p.porta, ambito: AMBITO, nuovoId: () => `v${++n}`, ora: () => p.stato.sistema, suConferma: (v) => lavoro.confermata(v) }),
     copie, trasporto: trasportoHttp("http://x", server.fetch), fetch: server.fetch, base: "http://x", vista: p.porta.vista, istanti: p.porta.istanti, oraServerStimata: () => p.stato.sistema,
     handshakeRiuscito: () => p.stato.handshake,
@@ -496,14 +497,14 @@ describe("pezzi puri", () => {
     expect(validaPagina({ items: [{ ...m(1), body: 3 }], has_more: false })).toBeNull();
     expect(validaPagina({ items: [{ ...m(1), urgent: APERTA }], has_more: false })).not.toBeNull();
     expect(validaPagina({ items: [{ ...m(1), urgent: { ...APERTA, state: "boh" } }], has_more: false })).toBeNull();
-    const riga = { chiave: "x", mio: true, autore: "Tu", testo: "x", quando: iso(T0), scritto: iso(T0), stato: "sede" } satisfies Riga;
+    const riga = { chiave: "x", mio: true, autore: "Tu", testo: "x", quando: iso(T0), scritto: iso(T0), stato: "sede", file: [] } satisfies Riga;
     const presa = { ...APERTA, state: "in_carico" as const };
     expect(urgenzeAperte(undefined, [{ ...riga, urgente: presa }, { ...riga, urgente: presa }])).toBe("2 urgenti in carico all'ufficio");
     expect(validaChat({ site: null, site_channel: false, items: [], people: [], unread_count: 0, as_of: iso(T0) })).not.toBeNull();
     expect(validaChat({ site: null, site_channel: false, items: [{}], people: [], unread_count: 0, as_of: iso(T0) })).toBeNull();
   });
   it("dice chi legge e quando", () => {
-    const tardi = { chiave: "x", mio: true, autore: "Tu", testo: "x", quando: iso(T0), scritto: iso(T0 - 86_400_000), stato: "sede" as const };
+    const tardi = { chiave: "x", mio: true, autore: "Tu", testo: "x", quando: iso(T0), scritto: iso(T0 - 86_400_000), stato: "sede" as const, file: [] };
     expect(testoStato(tardi, "Europe/Rome")).toMatch(/^Scritto .*6 .*11:00, inviato quando/);
     expect(chiLegge(SEDE, "Alfa")).toContain("tutto l'ufficio della sede Alfa");
     expect(chiLegge(ANNA, "Alfa")).toContain("solo tu e Anna Ufficio");

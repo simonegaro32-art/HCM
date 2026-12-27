@@ -4,17 +4,18 @@ import { useCallback, useEffect, useRef, useState, type ComponentRef } from "rea
 import { KeyboardAvoidingView, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { testoRespinta } from "../agenda/agenda-pura";
+import { FILE_MASSIMI, spiega, type FileScelto } from "../file/file-pura";
 import { ora } from "../agenda/date-pura";
 import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { testoNegato } from "../auth/porta-offline-pura";
 import { annunciNuovi, daLeggereCon, messaggiCon, NonPossibile, testoNonPossibile, type Istantanea } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
-import { chiaveDi, chiLegge, comeParte, conversazioneCon, mancano, quandoRiga, TESTO_MASSIMO, testoStato, testoUrgenza, titoloDi, ultimoNumero, urgenzeAperte, type Destinatario, type Riga } from "../messaggi/messaggi-pura";
+import { chiaveDi, chiLegge, comeParte, conversazioneCon, inBreve, mancano, quandoRiga, TESTO_MASSIMO, testoStato, testoUrgenza, titoloDi, ultimoNumero, urgenzeAperte, type Destinatario, type Riga } from "../messaggi/messaggi-pura";
 import type { Rotte } from "../rotte";
 import { AzioneNegata } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
+import { ElencoFile, FileScelti, ScegliFile } from "./File";
 
 /** Con una conversazione aperta si rilegge più spesso (VALORE PROVVISORIO). */
 const RILETTURA_CHAT_MS = 10_000;
@@ -106,7 +107,7 @@ function Voce({ con, sotto, fuso, apri }: { con: Destinatario; sotto: string; fu
   const conversazione = s.chat === null ? undefined : conversazioneCon(s.chat.dati, con);
   const urgenti = urgenzeAperte(conversazione, tutti);
   const inSede = conversazione?.last_message; // i messaggi possono non essere ancora arrivati
-  const testo = ultima === undefined ? (inSede === undefined ? "Nessun messaggio" : `${inSede.author_side === "operatore" ? "Tu" : inSede.author_name}, ${quandoRiga(inSede.sent_at, fuso, lavoro.adesso())}: ${inSede.preview}`) : `${ultima.autore}, ${quandoRiga(ultima.quando, fuso, lavoro.adesso())}: ${ultima.testo}`;
+  const testo = ultima === undefined ? (inSede === undefined ? "Nessun messaggio" : `${inSede.author_side === "operatore" ? "Tu" : inSede.author_name}, ${quandoRiga(inSede.sent_at, fuso, lavoro.adesso())}: ${inBreve(inSede.preview, inSede.attachment_count ?? 0)}`) : `${ultima.autore}, ${quandoRiga(ultima.quando, fuso, lavoro.adesso())}: ${inBreve(ultima.testo, ultima.file.length)}`;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={[titoloDi(con), stato, urgenti, sotto, testo.slice(0, 200)].filter((x) => x !== null).join(". ")} onPress={() => apri(con)} style={({ pressed }) => [stili.voce, pressed && stili.premuta]}>
       <Text style={stili.nome}>{titoloDi(con)}</Text>
@@ -145,6 +146,9 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
   const [urgente, setUrgente] = useState(() => lavoro.bozze.has(chiaveUrgente));
   // si sceglie solo con tutto l'ufficio: chiunque ci sia deve poterlo prendere
   const puoUrgente = con.tipo === "sede" && chat?.can_mark_urgent === true;
+  const puoAllegare = chat?.can_attach === true;
+  const [file, setFile] = useState(() => lavoro.bozzeFile.get(chiaveBozza) ?? []);
+  const [sceglie, setSceglie] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
   const [salva, setSalva] = useState(false);
   const [prima, setPrima] = useState<"fermo" | "in_corso" | "non_riuscito">("fermo");
@@ -169,13 +173,20 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
     setErrore(null);
     lavoro.bozze.set(chiaveBozza, t);
   }
+  /** Nelle bozze prima che sullo schermo: dopo la fotocamera la pagina può essere stata chiusa dal blocco dell'app. */
+  function allega(cambia: (prima: readonly FileScelto[]) => readonly FileScelto[]) {
+    const dopo = cambia(lavoro.bozzeFile.get(chiaveBozza) ?? []);
+    if (dopo.length === 0) lavoro.bozzeFile.delete(chiaveBozza);
+    else lavoro.bozzeFile.set(chiaveBozza, dopo);
+    setFile(dopo);
+  }
   function segna(si: boolean) {
     setUrgente(si);
     if (si) lavoro.bozze.set(chiaveUrgente, "true");
     else lavoro.bozze.delete(chiaveUrgente);
   }
   async function invia() {
-    if (inCorso.current || partenza === undefined || testo.trim() === "") return;
+    if (inCorso.current || partenza === undefined || (testo.trim() === "" && file.length === 0)) return;
     const come = comeParte(urgente, puoUrgente);
     if (come === "negato") {
       // il permesso è cambiato mentre scriveva: non deve partire come normale credendolo urgente
@@ -187,10 +198,11 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
     setSalva(true);
     setErrore(null);
     try {
-      await lavoro.scrivi(con, partenza, testo, come === "urgente");
+      await lavoro.scrivi(con, partenza, testo, come === "urgente", file);
       segna(false); // il prossimo messaggio torna normale
       lavoro.bozze.delete(chiaveBozza);
       setTesto("");
+      allega(() => []);
       inFondo.current = true;
       void lavoro.invia();
     } catch (e) {
@@ -247,16 +259,29 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
                 {errore}
               </Text>
             )}
-            {puoScrivere ? (
+            {puoScrivere && sceglie ? (
+              <ScegliFile
+                posti={FILE_MASSIMI - file.length}
+                fuso={sede.timezone}
+                chiudi={() => setSceglie(false)}
+                presi={(nuovi, perche) => {
+                  allega((prima) => [...prima, ...nuovi]);
+                  setErrore(perche);
+                  setSceglie(false);
+                }}
+              />
+            ) : puoScrivere ? (
               <>
                 <TextInput accessibilityLabel={`Messaggio per ${titoloDi(con)}`} placeholder="Scrivi un messaggio" placeholderTextColor={colori.bordo} style={stili.campo} value={testo} onChangeText={cambia} editable={!salva} multiline maxLength={TESTO_MASSIMO} />
-                <Text style={stili.piccolo}>Non scrivere informazioni sulla salute. Una volta inviato non si cancella.</Text>
+                <Text style={stili.piccolo}>Non scrivere e non allegare informazioni sulla salute. Una volta inviato non si cancella.</Text>
+                <FileScelti file={file} bloccato={salva} togli={(i) => allega((prima) => prima.filter((_, k) => k !== i))} />
+                {puoAllegare && file.length < FILE_MASSIMI && <Pulsante secondario titolo={file.length === 0 ? "Allegare una foto o un file" : "Allegare un altro file"} disabilitato={salva} onPress={() => { setErrore(null); setSceglie(true); }} />}
                 {puoUrgente && (
                   <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: urgente, disabled: salva }} accessibilityLabel="Urgente: una persona dell'ufficio deve occuparsene" disabled={salva} onPress={() => segna(!urgente)} style={[stili.urgente, urgente && stili.urgenteScelto]}>
                     <Text style={[stili.testo, urgente && stili.sulAccento]}>{urgente ? "✓ Urgente: una persona dell'ufficio deve occuparsene" : "Segnare come urgente"}</Text>
                   </Pressable>
                 )}
-                <Pulsante titolo={urgente && puoUrgente ? "Inviare come urgente" : "Inviare"} disabilitato={salva || testo.trim() === ""} onPress={() => void invia()} />
+                <Pulsante titolo={urgente && puoUrgente ? "Inviare come urgente" : "Inviare"} disabilitato={salva || (testo.trim() === "" && file.length === 0)} onPress={() => void invia()} />
               </>
             ) : (
               <Text style={stili.avviso}>{con.tipo === "sede" ? "Non puoi scrivere in questa conversazione." : `${con.nome} non può più ricevere messaggi in questa sede. Scrivi all'ufficio.`}</Text>
@@ -269,18 +294,24 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
 }
 
 function Fumetto({ r, fuso, adesso }: { r: Riga; fuso: string; adesso: number }) {
-  const stato = testoStato(r, fuso);
+  const { s } = useLavoro();
+  const stato = testoStato(r, fuso, s.problemaFile);
   const urgenza = testoUrgenza(r);
   return (
-    <View accessible style={[stili.fumetto, r.mio && stili.mio, r.stato === "respinto" && stili.fermo]}>
-      <Text style={stili.piccolo}>
-        <Text style={stili.forte}>{r.autore}</Text> · {quandoRiga(r.quando, fuso, adesso)}
-      </Text>
-      <Text style={stili.testo} selectable>
-        {r.testo}
-      </Text>
-      {urgenza !== null && <Text style={stili.avviso}>{urgenza}</Text>}
-      {stato !== null && <Text style={r.stato === "respinto" ? stili.errore : stili.piccolo}>{r.codice === undefined ? stato : `${stato} ${testoRespinta(r.codice)}`}</Text>}
+    <View style={[stili.fumetto, r.mio && stili.mio, r.stato === "respinto" && stili.fermo]}>
+      <View accessible style={stili.dentro}>
+        <Text style={stili.piccolo}>
+          <Text style={stili.forte}>{r.autore}</Text> · {quandoRiga(r.quando, fuso, adesso)}
+        </Text>
+        {r.testo !== "" && (
+          <Text style={stili.testo} selectable>
+            {r.testo}
+          </Text>
+        )}
+        {urgenza !== null && <Text style={stili.avviso}>{urgenza}</Text>}
+        {stato !== null && <Text style={r.stato === "respinto" ? stili.errore : stili.piccolo}>{r.codice === undefined ? stato : `${stato} ${spiega(r.codice)}`}</Text>}
+      </View>
+      <ElencoFile file={r.file} />
     </View>
   );
 }
@@ -297,7 +328,8 @@ const stili = StyleSheet.create({
   errore: { color: colori.errore, fontSize: testoBase, fontWeight: "700" },
   voce: { gap: 4, minHeight: bersaglioMinimo, padding: spazio.m, borderWidth: 1, borderColor: colori.bordo, borderRadius: raggio },
   premuta: { opacity: 0.7 },
-  fumetto: { gap: 4, maxWidth: "88%", alignSelf: "flex-start", padding: spazio.s + 4, borderWidth: 1, borderColor: colori.bordo, borderRadius: raggio },
+  dentro: { gap: 4 },
+  fumetto: { gap: spazio.s, maxWidth: "88%", alignSelf: "flex-start", padding: spazio.s + 4, borderWidth: 1, borderColor: colori.bordo, borderRadius: raggio },
   mio: { alignSelf: "flex-end", borderColor: colori.accento, borderWidth: 2 },
   fermo: { borderColor: colori.errore },
   urgente: { justifyContent: "center", minHeight: bersaglioMinimo, paddingHorizontal: spazio.m, paddingVertical: spazio.s, borderWidth: 1, borderColor: colori.bordo, borderRadius: raggio },

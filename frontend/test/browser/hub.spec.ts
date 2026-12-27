@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
 import { VISITE } from "../unit/datiScenari";
-import { annuncio, avviso, visita, conversazione, mappa, messaggio, proposta, urgenza } from "../unit/servitoreHub";
+import { allegato, annuncio, avviso, visita, conversazione, mappa, messaggio, proposta, urgenza } from "../unit/servitoreHub";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
 
@@ -949,9 +949,45 @@ test("messaggi: si legge e si risponde solo con la tastiera; testo ingrandito se
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await page.getByLabel("Messaggio per Neri Anna").focus();
   await page.keyboard.type("Suona al vicino");
+  await page.keyboard.press("Tab"); // gli allegati, facoltativi
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("log").getByText("Suona al vicino")).toBeInViewport();
+  expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("allegati: si scelgono, si mandano e si aprono solo con la tastiera; testo ingrandito senza tagli; niente nell'indirizzo", async ({ page }) => {
+  const foto = allegato(1, `scala ${"x".repeat(100)}.png`, "image/png");
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: { contenuto: new Uint8Array(PNG_ROSSO), chat: [conversazione(1, [messaggio(1, "", { attachments: [foto, allegato(2, "ore.pdf")] })], { letti: 1 })] } });
+  await api.pronto;
+  await page.goto("/");
+  const premi = async (nome: string | RegExp) => { await page.getByRole("button", { name: nome }).first().focus(); await page.keyboard.press("Enter"); };
+  await premi("Messaggi");
+  await premi(/Neri Anna.*2 allegati/);
+  await page.getByLabel(/^Allegati \(/).setInputFiles([
+    { name: `Turni ${"y".repeat(100)}.pdf`, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") },
+    { name: "programma.exe", mimeType: "application/octet-stream", buffer: Buffer.from("MZ") },
+  ]);
+  const scelti = page.getByRole("list", { name: "File da mandare" });
+  await expect(scelti).toContainText("Pronto");
+  await expect(scelti).toContainText("non è una foto JPG o PNG");
+  await expect(page.getByRole("button", { name: "Invia", exact: true })).toBeDisabled();
+  await page.setViewportSize({ width: 640, height: 800 }); // come un ingrandimento al 200%
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env["HCM_SCATTI"]) await page.screenshot({ path: `${process.env["HCM_SCATTI"]}/allegati.png`, fullPage: true });
+  await premi("Togli programma.exe");
+  await expect(page.getByLabel(/^Allegati \(/)).toBeFocused();
+  await premi(/^Mostra scala/);
+  await expect(page.getByRole("img", { name: /^Foto scala/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Nascondi scala/ })).toBeFocused();
+  const scaricato = page.waitForEvent("download");
+  await premi("Scarica ore.pdf");
+  expect((await scaricato).suggestedFilename()).toBe("ore.pdf");
+  await premi(/^Invia$/);
+  await expect(page.getByRole("log").getByText(/^Turni y/)).toBeVisible();
+  await expect(scelti).toHaveCount(0);
   expect(new URL(page.url()).search).toBe("");
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);

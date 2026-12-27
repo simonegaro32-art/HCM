@@ -520,3 +520,13 @@ def test_ca_cht_009_un_messaggio_non_tocca_visite_e_pianificazione(amb: Amb, gir
     assert invia(amb, p, chat(g.m.sede, "Sono in ritardo di mezz'ora", ora="06:55")) == [("applied", None)]
     assert impronta(amb, g.az) == prima
     assert conta(amb, g.az, "notification", "tec_job", "tec_outbox") == prima_conta
+
+
+def test_senza_archivio_dei_file_i_messaggi_vanno_lo_stesso(amb: Amb, base: SimpleNamespace) -> None:
+    b = base
+    r = amb.client.post(
+        "/api/v1/me/files", params={"client_file_id": str(uuid.uuid4())}, content=b"%PDF-1.7",
+        headers={**b.p.h, "Content-Type": "application/pdf", "X-HCM-File-Name": "a.pdf"},
+    )  # fmt: skip
+    assert r.status_code == 503
+    assert invia(amb, b.p, chat(b.m.sede, "ciao")) == [("applied", None)]

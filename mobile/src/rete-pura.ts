@@ -2,9 +2,15 @@
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const ATTESA_MS = 20_000;
+/** Un file da 10 MB con poca rete ci mette molto di più (VALORE PROVVISORIO). */
+export const ATTESA_FILE_MS = 180_000;
+/** Quanto si aspetta: dipende solo da che cosa si chiede, così vale lo stesso limite qui e nella sessione. */
+export const attesaPer = (url: string): number => (/\/api\/v1\/me\/files(\/|\?|$)/.test(url) ? ATTESA_FILE_MS : ATTESA_MS);
 
-/** `null`: nessuna risposta entro `ATTESA_MS`, vale come senza rete. */
-export async function chiama(fetch: Fetch, url: string, init: RequestInit): Promise<{ r: Response; corpo: unknown } | null> {
+const comeJson = (r: Response): Promise<unknown> => r.json().catch(() => null);
+
+/** `null`: nessuna risposta in tempo, vale come senza rete. `corpo`: come si legge la risposta, se non è JSON. */
+export async function chiama<T = unknown>(fetch: Fetch, url: string, init: RequestInit, corpo: (r: Response) => Promise<T> = comeJson as (r: Response) => Promise<T>): Promise<{ r: Response; corpo: T } | null> {
   const c = new AbortController();
   let fine: ReturnType<typeof setTimeout> | undefined;
   // la corsa ferma l'attesa anche se è il rinnovo della sessione, dentro `fetch`, a non rispondere
@@ -12,12 +18,12 @@ export async function chiama(fetch: Fetch, url: string, init: RequestInit): Prom
     fine = setTimeout(() => {
       c.abort();
       ok(null);
-    }, ATTESA_MS);
+    }, attesaPer(url));
   });
   const lettura = async () => {
     try {
       const r = await fetch(url, { ...init, signal: c.signal });
-      return { r, corpo: (await r.json().catch(() => null)) as unknown };
+      return { r, corpo: await corpo(r) };
     } catch {
       return null;
     }
@@ -33,7 +39,7 @@ export async function chiama(fetch: Fetch, url: string, init: RequestInit): Prom
  * Il `fetch` della sessione con un limite di tempo su OGNI chiamata, rinnovo e controllo dell'accesso compresi: sono promesse
  * condivise, e una sola che non finisce mai fermerebbe tutti gli invii. Il limite vale anche per la lettura del corpo.
  */
-export function conLimite(http: typeof fetch, limite = ATTESA_MS): typeof fetch {
+export function conLimite(http: typeof fetch, limite: (url: string) => number = attesaPer): typeof fetch {
   return async (input, init) => {
     const c = new AbortController();
     const esterno = init?.signal ?? (typeof input === "object" && "signal" in input ? input.signal : null);
@@ -43,7 +49,7 @@ export function conLimite(http: typeof fetch, limite = ATTESA_MS): typeof fetch 
       setTimeout(() => {
         c.abort();
         no(new TypeError("nessuna risposta in tempo"));
-      }, limite);
+      }, limite(typeof input === "string" ? input : input instanceof URL ? input.href : input.url));
     });
     scaduta.catch(() => undefined); // se la risposta è già arrivata non interessa a nessuno
     return Promise.race([http(input, { ...init, signal: c.signal }), scaduta]);

@@ -32,6 +32,7 @@ function leggiEsito(r: unknown): Esito | null {
   if (CONFERMATO.has(String(outcome))) return { id, esito: outcome === "applied" ? "applicato" : "duplicato" };
   if (outcome === "conflict") return { id, esito: "conflitto", motivo };
   if (outcome === "rejected") return { id, esito: "rifiutato", motivo };
+  if (outcome === "dependency_pending") return { id, esito: "attesa", motivo };
   return null;
 }
 

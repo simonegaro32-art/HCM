@@ -68,6 +68,10 @@ class Scanner(Protocol):
     def scansiona(self, dati: bytes) -> Esito: ...
 
 
+class OggettoMancante(Exception):
+    """L'archivio risponde, ma quell'oggetto non c'e: diverso da un archivio che non risponde."""
+
+
 class ArchivioS3:
     """Storage compatibile S3 (SeaweedFS in dev/CI). Credenziali solo da variabili d'ambiente."""
 
@@ -96,7 +100,14 @@ class ArchivioS3:
         self.client.put_object(Bucket=bucket, Key=chiave, Body=dati)
 
     def leggi(self, bucket: str, chiave: str) -> bytes:
-        corpo: bytes = self.client.get_object(Bucket=bucket, Key=chiave)["Body"].read()
+        from botocore.exceptions import ClientError
+
+        try:
+            corpo: bytes = self.client.get_object(Bucket=bucket, Key=chiave)["Body"].read()
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "NoSuchKey":
+                raise OggettoMancante(bucket) from exc
+            raise
         return corpo
 
     def elimina(self, bucket: str, chiave: str) -> None:
@@ -184,6 +195,15 @@ class Allegati:
         osservabilita.log().info("allegato.in_quarantena", allegato_id=str(allegato_id), dimensione=len(dati))
         return allegato_id
 
+    def stato(self, tenant_id: uuid.UUID, allegato_id: uuid.UUID) -> str:
+        with self._tx(tenant_id) as conn:
+            return (
+                conn.execute(
+                    text("SELECT stato FROM tec_allegato WHERE id = :id"), {"id": allegato_id}
+                ).scalar()
+                or "inesistente"
+            )
+
     def scansiona(self, tenant_id: uuid.UUID, allegato_id: uuid.UUID) -> str:
         """Scansiona un file in quarantena e restituisce il nuovo stato."""
         chiave = f"{tenant_id}/{allegato_id}"
@@ -206,7 +226,7 @@ class Allegati:
                 conn.execute(
                     text(
                         "UPDATE tec_allegato SET stato = 'infetto', firma_virus = :f, aggiornato_il = now() "
-                        "WHERE id = :id"
+                        "WHERE id = :id AND stato = 'in_quarantena'"
                     ),
                     {"f": esito.firma, "id": allegato_id},
                 )
@@ -216,17 +236,29 @@ class Allegati:
             return "infetto"
         self.archivio.metti(ALLEGATI, chiave, dati)
         with self._tx(tenant_id) as conn:
-            conn.execute(
-                text("UPDATE tec_allegato SET stato = 'pulito', aggiornato_il = now() WHERE id = :id"),
+            uscito = conn.execute(
+                text(
+                    "UPDATE tec_allegato SET stato = 'pulito', aggiornato_il = now() "
+                    "WHERE id = :id AND stato = 'in_quarantena' RETURNING id"
+                ),
                 {"id": allegato_id},
-            )
-            if riga.tipo_mime == "text/plain":
+            ).one_or_none()
+            if uscito is None:  # intanto un'altra scansione ha finito, o il file e stato tolto
+                adesso = conn.execute(
+                    text("SELECT stato FROM tec_allegato WHERE id = :id"), {"id": allegato_id}
+                ).scalar_one()
+            elif riga.tipo_mime == "text/plain":
                 conn.execute(
                     text(
                         "INSERT INTO tec_indice_allegato (allegato_id, tenant_id, testo) VALUES (:id, :t, :x)"
                     ),
                     {"id": allegato_id, "t": tenant_id, "x": dati.decode("utf-8")},
                 )
+        if uscito is None:
+            if adesso == "rimosso":
+                self.archivio.elimina(ALLEGATI, chiave)
+                self.archivio.elimina(QUARANTENA, chiave)
+            return str(adesso)
         self.archivio.elimina(QUARANTENA, chiave)
         return "pulito"
 

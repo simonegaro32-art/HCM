@@ -205,7 +205,7 @@ function setup(prev?: { p: Persistenti; s: ReturnType<typeof nuovoS> }, opzioni:
         return n;
       },
       cancellaDati: async (i) => {
-        await cancellaCopie(p.copie, opzioni.marchio ?? { cancellaTutto: async () => undefined }); // la stessa funzione di stato.tsx
+        await cancellaCopie(p.copie, opzioni.marchio ?? { cancellaTutto: async () => undefined }, { cancellaRicevuti: async () => undefined }); // la stessa funzione di stato.tsx
         if (i !== null) {
           await p.titoli.cancella(i);
           await p.rev.cancella(i);
@@ -723,7 +723,7 @@ describe("copie sul telefono fuori dall'account (DEC-149)", () => {
     const copie = new ArchivioCopieMemoria();
     await copie.salva({ tenantId: "t", accountId: "a" }, { tipo: "visita", chiave: "v", dati: "{}", letta: 1 });
     const rotto = { cancellaTutto: async () => Promise.reject(new Error("db")) };
-    await expect(cancellaCopie(copie, rotto)).rejects.toThrow("db");
+    await expect(cancellaCopie(copie, rotto, { cancellaRicevuti: async () => undefined })).rejects.toThrow("db");
     expect(copie.righe.size).toBe(0);
   });
 });

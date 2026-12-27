@@ -13,10 +13,12 @@ import { URL_API } from "./config";
 import { apriDatabase, type DatabaseAperto } from "./db/database";
 import { ArchivioMarchioSqlite } from "./marchio/archivio-sqlite";
 import { aggiornaMarchio, reteMarchioHttp, type MarchioLocale } from "./marchio/marchio-pura";
+import { ArchivioFileSqlite } from "./file/archivio-sqlite";
+import { chiudiDocumenti, chiudiTutto } from "./file/telefono";
 import { conLimite } from "./rete-pura";
 import { ArchivioCopieSqlite } from "./lavoro/archivio-sqlite";
 import { cancellaCopie, senzaCopie } from "./lavoro/copia-pura";
-import { Lavoro } from "./lavoro/lavoro-pura";
+import { conFilePronti, Lavoro } from "./lavoro/lavoro-pura";
 import { ArchivioSqlite } from "./sync/archivio-sqlite";
 import { Coda, type Porta } from "./sync/coda";
 import { trasportoHttp } from "./sync/trasporto";
@@ -65,6 +67,16 @@ export interface AzioniSessione {
 const Contesto = createContext<StatoApp>({ fase: "avvio" });
 const ContestoAzioni = createContext<AzioniSessione | null>(null);
 
+/** Copie in chiaro dei file che si stavano guardando. `tutto`: anche la foto sullo schermo. */
+function chiudiFile(tutto: boolean): void {
+  try {
+    if (tutto) chiudiTutto();
+    else chiudiDocumenti();
+  } catch (e) {
+    segnalaErrore("file_aperti", e);
+  }
+}
+
 /** Errori del telefono: solo dove e il tipo di errore. Il messaggio di SQLite può contenere i dati, quindi non si scrive. */
 function segnalaErrore(dove: string, e: unknown): void {
   console.error(`hcm_errore_locale dove=${dove} tipo=${e instanceof Error ? e.name : typeof e}`);
@@ -79,7 +91,9 @@ function creaLavoro(gestore: GestoreAccesso, aperto: DatabaseAperto, identita: I
   const fetch = (u: string, i?: RequestInit) => gestore.sessione.fetch(u, i);
   const lavoro: Lavoro = new Lavoro({
     ambito: identita,
-    coda: new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore), ambito: identita, nuovoId: randomUUID, attesaMassimaMs: ATTESA_MASSIMA_MS, suConferma: (v) => lavoro.confermata(v) }),
+    coda: new Coda({ archivio: new ArchivioSqlite(aperto.db), porta: creaPorta(gestore), ambito: identita, nuovoId: randomUUID, attesaMassimaMs: ATTESA_MASSIMA_MS, suConferma: (v) => lavoro.confermata(v), pronta: (v) => conFilePronti(lavoro.istantanea(), v) }),
+    file: new ArchivioFileSqlite(aperto.db),
+    nuovoId: randomUUID,
     copie: new ArchivioCopieSqlite(aperto.db),
     trasporto: trasportoHttp(URL_API, fetch),
     fetch,
@@ -121,7 +135,8 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
           contaTenute: async () => contaVociTenute(new ArchivioSqlite((await ottieniDb()).db)),
           cancellaDati: async (ambito) => {
             const { db } = await ottieniDb();
-            await cancellaCopie(new ArchivioCopieSqlite(db), new ArchivioMarchioSqlite(db));
+            await cancellaCopie(new ArchivioCopieSqlite(db), new ArchivioMarchioSqlite(db), new ArchivioFileSqlite(db));
+            await new ArchivioFileSqlite(db).cancellaTutto(); // anche quelli non partiti: le registrazioni restano, le foto no (DEC-184)
             // Tutti gli account del telefono (indice persistente), non solo il corrente; e, per le installazioni
             // scritte prima dell'indice, anche le chiavi dell'account corrente.
             await cancellaTitoliERevoche();
@@ -167,10 +182,14 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
         if (attivo) setErrore(e instanceof Error ? e.message : String(e));
       },
     );
+    chiudiFile(true); // l'app può essere stata chiusa con un file aperto
     void gestore.avvia();
     const abbonamento = AppState.addEventListener("change", (s) => {
       if (s === "background") gestore.suBackground();
-      else if (s === "active") void gestore.suRipresa();
+      else if (s === "active") {
+        chiudiFile(false); // è tornato dal documento
+        void gestore.suRipresa();
+      }
     });
     // Alla riconnessione: nuovo handshake (non riattiva un titolo scaduto: lo fa solo un grant nuovo dal server).
     let eraRaggiungibile: boolean | undefined;
@@ -215,7 +234,8 @@ export function FornitoreStato({ children }: { children: ReactNode }) {
   const fase = sessione.fase;
   useEffect(() => {
     if (db === null || !senzaCopie(fase)) return;
-    void cancellaCopie(new ArchivioCopieSqlite(db.db), new ArchivioMarchioSqlite(db.db)).catch((e: unknown) => segnalaErrore("copia_cancellazione", e));
+    chiudiFile(true);
+    void cancellaCopie(new ArchivioCopieSqlite(db.db), new ArchivioMarchioSqlite(db.db), new ArchivioFileSqlite(db.db)).catch((e: unknown) => segnalaErrore("copia_cancellazione", e));
   }, [db, fase]);
 
   const lavorante = useMemo(
