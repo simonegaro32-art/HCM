@@ -503,13 +503,12 @@ class ServizioSincronizzazione:
             return self._esito(c, "rejected", ricevuta, M_ORA)
         async with self.visite.scrittura(sessione, A_INVIO) as conn:
             attore, op = await self.visite.operatore_m(conn, sessione, messaggi.CH_CANALE)
-            if c.to_review:
-                raise account.ConflittoRisorsa(M_REVOCATO, None, attore.site_ids, messaggi.CH_CANALE)
             if op is None:
                 raise account.NonConsentito("permesso_negato", None, attore.site_ids, messaggi.CH_CANALE)
             esito = await messaggi.ricevi(
-                conn, attore, op, dispositivo, c.client_event_id, c.target_id, dati, c.occurred_at, ricevuta
-            )
+                conn, attore, op, dispositivo, c.client_event_id, c.target_id, dati, c.occurred_at, ricevuta,
+                M_REVOCATO if c.to_review else None,
+            )  # fmt: skip
         return self._esito(c, esito, ricevuta)
 
     async def _chi_segnala(

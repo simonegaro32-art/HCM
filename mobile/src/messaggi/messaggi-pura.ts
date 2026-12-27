@@ -113,14 +113,21 @@ export type StatoRiga = "sede" | "attesa" | "respinto";
 export interface Riga { chiave: string; mio: boolean; autore: string; testo: string; quando: string; scritto: string; stato: StatoRiga; codice?: string | undefined }
 export interface Locale { id: string; target_id: string; occurred_at: string; payload: Readonly<Record<string, string>>; stato: StatoRiga; codice?: string | undefined }
 
-/** Prima ciò che la sede conosce, nel suo ordine, poi i propri messaggi che quella lettura non comprende ancora. */
+/** Ciò che la sede conosce, nel suo ordine, poi i propri messaggi che quella lettura non comprende ancora. Uno non accettato sta
+ * dove è stato scritto: in fondo sembrerebbe sempre l'ultimo. */
 export function righe(d: Destinatario, sede: string, p: Pagina | undefined, locali: readonly Locale[]): Riga[] {
   const noti = new Set(p?.items.map((m) => m.client_message_id));
   const miei = locali.filter((l) => l.payload["kind"] === d.tipo && l.payload["site_id"] === sede && (d.tipo === "sede" || l.target_id === d.id) && !noti.has(l.id));
-  return [
+  const tutte = [
     ...(p?.items ?? []).map((m): Riga => ({ chiave: m.id, mio: m.mine, autore: m.mine ? "Tu" : m.author_name, testo: m.body, quando: m.sent_at, scritto: m.written_at, stato: "sede" })),
     ...miei.map((l): Riga => ({ chiave: l.id, mio: true, autore: "Tu", testo: l.payload["body"] ?? "", quando: l.occurred_at, scritto: l.occurred_at, stato: l.stato, codice: l.codice })),
   ];
+  const viste = tutte.filter((r) => r.stato !== "respinto");
+  for (const r of tutte.filter((x) => x.stato === "respinto")) {
+    const i = viste.findIndex((v) => v.stato !== "respinto" && Date.parse(v.quando) > Date.parse(r.quando));
+    viste.splice(i < 0 ? viste.length : i, 0, r);
+  }
+  return viste;
 }
 
 export const titoloDi = (d: Destinatario) => (d.tipo === "sede" ? "Ufficio della sede" : d.nome);

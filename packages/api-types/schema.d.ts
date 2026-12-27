@@ -7606,7 +7606,7 @@ export interface components {
         };
         /**
          * MesConversazione
-         * @description `can_write` falso: account chiuso, oppure l'operatore non lavora piu in questa sede. `operator_here` falso: adesso lavora in
+         * @description `can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in
          *     un'altra sede e legge quando torna.
          */
         MesConversazione: {
@@ -7639,7 +7639,7 @@ export interface components {
         };
         /**
          * MesElenco
-         * @description Le conversazioni della sede, dalla piu recente. `operators`: a chi si puo scrivere adesso. `unread_count` le conta tutte.
+         * @description Le conversazioni della sede, dalla piu recente; con `truncated` ci sono di sicuro quelle da leggere. `operators`: a chi si puo scrivere adesso. `unread_count` le conta tutte.
          */
         MesElenco: {
             /**
@@ -7792,7 +7792,10 @@ export interface components {
             /** Unread Count */
             unread_count: number;
         };
-        /** MesOperatore */
+        /**
+         * MesOperatore
+         * @description `reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali.
+         */
         MesOperatore: {
             /**
              * Operator Id
@@ -7801,6 +7804,10 @@ export interface components {
             operator_id: string;
             /** Operator Name */
             operator_name: string;
+            /** Reads Direct */
+            reads_direct: boolean;
+            /** Reads Site */
+            reads_site: boolean;
         };
         /**
          * MesPagina
@@ -22185,7 +22192,10 @@ export interface operations {
     };
     messaggi_elenco: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Solo quelle con questo operatore */
+                operator?: string | null;
+            };
             header?: {
                 authorization?: string | null;
             };

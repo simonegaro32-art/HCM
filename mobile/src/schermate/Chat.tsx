@@ -10,7 +10,7 @@ import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { testoNegato } from "../auth/porta-offline-pura";
 import { daLeggereCon, messaggiCon, NonPossibile, testoNonPossibile, type Istantanea } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
-import { chiaveDi, chiLegge, conversazioneCon, quandoRiga, TESTO_MASSIMO, testoStato, titoloDi, type Destinatario, type Riga } from "../messaggi/messaggi-pura";
+import { chiaveDi, chiLegge, conversazioneCon, quandoRiga, TESTO_MASSIMO, testoStato, titoloDi, ultimoNumero, type Destinatario, type Riga } from "../messaggi/messaggi-pura";
 import type { Rotte } from "../rotte";
 import { AzioneNegata } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
@@ -46,7 +46,7 @@ export function Chat({ attiva, apri }: { attiva: boolean; apri: (con: Destinatar
           refreshing={tira}
           onRefresh={() => {
             setTira(true);
-            void lavoro.giro().finally(() => setTira(false));
+            void Promise.all([lavoro.giro(), lavoro.aggiornaChat(true)]).finally(() => setTira(false));
           }}
         />
       }
@@ -132,10 +132,12 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
   const [sopra, setSopra] = useState(0); // quanto è alta l'intestazione: serve per non finire sotto la tastiera
   useRilettura(davanti, useCallback(() => lavoro.aggiornaChat(), [lavoro]), RILETTURA_CHAT_MS);
 
-  const ultimo = righe.at(-1)?.chiave;
+  // letto è ciò che si vede: solo in fondo alla conversazione
+  const [giu, setGiu] = useState(true);
+  const ultimo = conversazione === undefined ? 0 : ultimoNumero(s.messaggi.get(conversazione.id));
   useEffect(() => {
-    if (davanti && visibile && !cambiata) void lavoro.chatLetta(con);
-  }, [lavoro, con, davanti, visibile, cambiata, ultimo]);
+    if (davanti && visibile && !cambiata && giu) void lavoro.chatLetta(con);
+  }, [lavoro, con, davanti, visibile, cambiata, giu, ultimo]);
 
   function cambia(t: string) {
     setTesto(t);
@@ -173,6 +175,7 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
           scrollEventThrottle={100}
           onScroll={({ nativeEvent: e }) => {
             inFondo.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40;
+            setGiu(inFondo.current);
           }}
         >
           {!visibile && <Text style={stili.avviso}>{TITOLO_SCADUTO}</Text>}
@@ -197,6 +200,7 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
             <Fumetto key={r.chiave} r={r} fuso={sede?.timezone ?? lavoro.fuso()} adesso={lavoro.adesso()} />
           ))}
         </ScrollView>
+        {!giu && !cambiata && daLeggereCon(s, con) > 0 && <Pulsante secondario titolo="Messaggi nuovi: vai in fondo" onPress={() => foglio.current?.scrollToEnd({ animated: true })} />}
         {sede !== null && !cambiata && (
           <View style={[stili.sotto, { paddingBottom: spazio.s + bordi.bottom }]}>
             {errore !== null && (

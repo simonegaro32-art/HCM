@@ -39,6 +39,8 @@ const INVIATE_MS = 24 * 3_600_000;
 const RILETTURA_PROFILO_MS = 15 * 60_000;
 const RESPINTE_MS = 48 * 3_600_000;
 const LETTURE_INSIEME = 4;
+/** Senza il permesso dei messaggi si richiede così di rado (VALORE PROVVISORIO). */
+const PAUSA_CHAT_NEGATA_MS = 10 * 60_000;
 
 const TIPO_AZIONE: Record<Azione, string> = {
   arrivo: "visit.arrival_confirmed", inizio: "visit.started", fine: "visit.completed", interruzione: "visit.interrupted", non_eseguita: "visit.not_performed",
@@ -296,6 +298,7 @@ export class Lavoro {
   private sediChieste = ""; // sedi per cui si è già chiesto un titolo nuovo
   private caricamento: Promise<void> | null = null;
   private letturaChat: Promise<void> | null = null;
+  private chatNegataAlle: number | null = null;
   /** Testi cominciati e non inviati, per destinatario. Solo in memoria: con l'app si chiudono anche loro. */
   readonly bozze = new Map<string, string>();
 
@@ -908,8 +911,11 @@ export class Lavoro {
 
   // --- Messaggi ----------------------------------------------------------------------------------------------------------
 
-  /** Rilegge le conversazioni della sede di adesso. Una lettura alla volta: la chiede anche la schermata aperta. */
-  aggiornaChat(): Promise<void> {
+  /** Rilegge le conversazioni della sede di adesso. Una lettura alla volta: la chiede anche la schermata aperta. Senza
+   * permesso si riprova di rado, o se lo chiede la persona (`subito`): ogni rifiuto è registrato e molti di fila fanno un avviso. */
+  aggiornaChat(subito = false): Promise<void> {
+    const dopo = this.chatNegataAlle === null ? Infinity : this.o.istanti().monotono - this.chatNegataAlle;
+    if (!subito && dopo >= 0 && dopo < PAUSA_CHAT_NEGATA_MS) return Promise.resolve();
     this.letturaChat ??= this.eseguiChat()
       .catch((e: unknown) => {
         this.errore("chat", e);
@@ -927,11 +933,13 @@ export class Lavoro {
     if (!this.o.attiva()) return;
     if (e.tipo !== "ok") {
       if (e.tipo === "rete" || e.stato !== 403) return this.imposta({ problemaChat: e.tipo === "rete" ? "rete" : "errore" });
+      this.chatNegataAlle = this.o.istanti().monotono;
       this.imposta({ chat: null, problemaChat: "negato" });
       await this.provaRimuovi("chat", "elenco");
       return this.tieniConversazioni(new Set());
     }
     const alle = Math.min(prima, this.telefono());
+    this.chatNegataAlle = null;
     this.imposta({ chat: { dati: e.dati, alle } });
     await this.provaSalva("chat", "elenco", e.dati, alle);
     await this.tieniConversazioni(new Set(e.dati.items.map((c) => c.id))); // con un trasferimento la sede di prima si toglie dal telefono

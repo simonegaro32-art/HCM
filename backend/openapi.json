@@ -8338,7 +8338,7 @@
         "type": "object"
       },
       "MesConversazione": {
-        "description": "`can_write` falso: account chiuso, oppure l'operatore non lavora piu in questa sede. `operator_here` falso: adesso lavora in\nun'altra sede e legge quando torna.",
+        "description": "`can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in\nun'altra sede e legge quando torna.",
         "properties": {
           "can_write": {
             "title": "Can Write",
@@ -8397,7 +8397,7 @@
         "type": "object"
       },
       "MesElenco": {
-        "description": "Le conversazioni della sede, dalla piu recente. `operators`: a chi si puo scrivere adesso. `unread_count` le conta tutte.",
+        "description": "Le conversazioni della sede, dalla piu recente; con `truncated` ci sono di sicuro quelle da leggere. `operators`: a chi si puo scrivere adesso. `unread_count` le conta tutte.",
         "properties": {
           "as_of": {
             "format": "date-time",
@@ -8722,6 +8722,7 @@
         "type": "object"
       },
       "MesOperatore": {
+        "description": "`reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali.",
         "properties": {
           "operator_id": {
             "format": "uuid",
@@ -8731,11 +8732,21 @@
           "operator_name": {
             "title": "Operator Name",
             "type": "string"
+          },
+          "reads_direct": {
+            "title": "Reads Direct",
+            "type": "boolean"
+          },
+          "reads_site": {
+            "title": "Reads Site",
+            "type": "boolean"
           }
         },
         "required": [
           "operator_id",
-          "operator_name"
+          "operator_name",
+          "reads_site",
+          "reads_direct"
         ],
         "title": "MesOperatore",
         "type": "object"
@@ -35630,6 +35641,25 @@
               "format": "uuid",
               "title": "Tenant Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Solo quelle con questo operatore",
+            "in": "query",
+            "name": "operator",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Solo quelle con questo operatore",
+              "title": "Operator"
             }
           },
           {

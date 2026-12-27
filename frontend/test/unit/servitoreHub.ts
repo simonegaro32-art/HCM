@@ -79,6 +79,7 @@ export interface OpzioniHub {
   /** Messaggi con gli operatori, dal punto di vista di chi usa l'hub; l'array cambia come farebbe il server. */
   chat?: Chat[];
   /** A chi si può scrivere, e come. */
+  chatLimite?: number;
   chatA?: Partial<Pick<S["MesElenco"], "operators" | "can_write_site" | "can_write_direct">>;
   /** Mezzi fuori adesso; senza, nessuno. */
   mappa?: S["MapMappa"];
@@ -159,7 +160,10 @@ export function creaHub(opz: OpzioniHub = {}) {
           const x = messaggi.at(-1)!;
           return { ...c, last_sequence: x.sequence, unread_count: messaggi.filter((y) => y.sequence > letti && y.author_side === "operatore").length, last_message: { author_side: x.author_side, author_name: x.author_name, preview: x.body.slice(0, 120), sent_at: x.sent_at } };
         }).sort((a, b) => b.last_message.sent_at.localeCompare(a.last_message.sent_at));
-        return json(200, { items, truncated: false, unread_count: items.reduce((t, c) => t + c.unread_count, 0), operators: [{ operator_id: OPA, operator_name: "Neri Anna" }], can_write_site: true, can_write_direct: true, as_of: TS, ...opz.chatA } satisfies S["MesElenco"]);
+        const solo = u.searchParams.get("operator");
+        const visti = items.filter((c) => !solo || c.operator_id === solo);
+        const limite = opz.chatLimite ?? 200;
+        return json(200, { items: visti.slice(0, limite), truncated: visti.length > limite, unread_count: items.reduce((t, c) => t + c.unread_count, 0), operators: [{ operator_id: OPA, operator_name: "Neri Anna", reads_site: true, reads_direct: true }], can_write_site: true, can_write_direct: true, as_of: TS, ...opz.chatA } satisfies S["MesElenco"]);
       }
       if (figlio === "messages") {
         const x = corpo as unknown as S["MesInvia"];

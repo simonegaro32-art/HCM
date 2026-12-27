@@ -3229,10 +3229,13 @@ def create_app(
         operation_id="messaggi_elenco",
         responses=erroriconf(401, 403, 404, 409, 422, 503),
     )
-    async def messaggi_elenco(sede: sedi.SedeAttiva = guardia_sede) -> messaggi.MesElenco:
+    async def messaggi_elenco(
+        operator: Annotated[uuid.UUID | None, Query(description="Solo quelle con questo operatore")] = None,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> messaggi.MesElenco:
         """Le conversazioni della sede che chi chiede puo leggere: il canale di ogni operatore (PER-042) e
         le PROPRIE individuali (PER-043). Quelle individuali dei colleghi non compaiono, nemmeno nei conti."""
-        return await messaggi_o_503().elenco(sede)
+        return await messaggi_o_503().elenco(sede, operator)
 
     @app.post(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/messages",

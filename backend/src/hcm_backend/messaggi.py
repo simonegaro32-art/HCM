@@ -105,7 +105,7 @@ class MesUltimo(BaseModel):
 
 
 class MesConversazione(BaseModel):
-    """`can_write` falso: account chiuso, oppure l'operatore non lavora piu in questa sede. `operator_here` falso: adesso lavora in
+    """`can_write` falso: account chiuso, l'operatore non lavora piu qui, o non puo leggere questi messaggi. `operator_here` falso: adesso lavora in
     un'altra sede e legge quando torna."""
 
     id: uuid.UUID
@@ -120,12 +120,16 @@ class MesConversazione(BaseModel):
 
 
 class MesOperatore(BaseModel):
+    """`reads_site`, `reads_direct`: se puo leggere il canale della sede e i messaggi individuali."""
+
     operator_id: uuid.UUID
     operator_name: str
+    reads_site: bool
+    reads_direct: bool
 
 
 class MesElenco(BaseModel):
-    """Le conversazioni della sede, dalla piu recente. `operators`: a chi si puo scrivere adesso. `unread_count` le conta tutte."""
+    """Le conversazioni della sede, dalla piu recente; con `truncated` ci sono di sicuro quelle da leggere. `operators`: a chi si puo scrivere adesso. `unread_count` le conta tutte."""
 
     items: list[MesConversazione]
     truncated: bool
@@ -217,6 +221,13 @@ _OPERATORE_ATTIVO = (
     "(o.status = 'attivo' AND EXISTS (SELECT 1 FROM account w WHERE w.tenant_id = o.tenant_id AND w.operator_id = o.id "
     "AND w.role_code = 'operatore' AND w.status = 'attivo'))"
 )
+# l'operatore `o` puo leggere quel tipo di conversazione nella sede `:s`: nessuna eccezione glielo toglie
+_LEGGE = (
+    "NOT EXISTS (SELECT 1 FROM account w JOIN permission_exception e ON e.tenant_id = w.tenant_id AND e.account_id = w.id "
+    "WHERE w.tenant_id = o.tenant_id AND w.operator_id = o.id AND w.role_code = 'operatore' AND w.status = 'attivo' "
+    "AND e.permission_key = {} AND e.effect = 'deny' AND e.revoked_at IS NULL AND (e.scope_site_id IS NULL OR e.scope_site_id = :s))"
+)
+_LEGGE_SEDE, _LEGGE_INDIVIDUALE = _LEGGE.format(f"'{CH_CANALE}'"), _LEGGE.format(f"'{CH_INDIVIDUALE}'")
 # la persona dell'ufficio `u` puo ancora scrivere da sola nella sede `:s`
 _UFFICIO_ATTIVO = (
     "(u.status = 'attivo' AND u.role_code IN ('direzione', 'amministrativo') AND EXISTS (SELECT 1 FROM account_site_scope z "
@@ -234,20 +245,25 @@ _NON_LETTI = (
     "AND x.sequence > COALESCE(r.last_seen_sequence, 0) AND x.author_side = '{}'{})"
 )
 _AMMESSA = "((c.kind = 'sede' AND :canale) OR (c.kind = 'individuale' AND :individuale AND c.office_account_id = :a))"
+# prima quelle da leggere: oltre il limite non se ne perde nessuna di vista
 _UFFICIO = text(
-    "SELECT c.id, c.kind, c.operator_id, o.last_name || ' ' || o.first_name, c.last_sequence, "
+    "SELECT * FROM (SELECT c.id, c.kind, c.operator_id, o.last_name || ' ' || o.first_name, c.last_sequence, "
     f"{_NON_LETTI.format('operatore', ' AND x.sent_at > :da')} AS nuovi, m.author_side, w.display_name, left(m.body, :anteprima), m.sent_at, "
-    f"{_OPERATORE_ATTIVO} AND (o.main_site_id = :s OR {_SEDE_ADESSO} = :s), {_SEDE_ADESSO} = :s, "
+    f"{_OPERATORE_ATTIVO} AND (o.main_site_id = :s OR {_SEDE_ADESSO} = :s) "
+    f"AND CASE c.kind WHEN 'sede' THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, {_SEDE_ADESSO} = :s, "
     "sum(" + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + ") OVER () "
     "FROM conversation c JOIN operator o ON o.tenant_id = c.tenant_id AND o.id = c.operator_id " + _ULTIMO +
-    f"WHERE c.tenant_id = :t AND c.site_id = :s AND {_AMMESSA} ORDER BY c.last_message_at DESC, c.id LIMIT :lim"
+    f"WHERE c.tenant_id = :t AND c.site_id = :s AND {_AMMESSA} "
+    "AND (CAST(:solo AS uuid) IS NULL OR c.operator_id = :solo)) q ORDER BY (q.nuovi = 0), q.sent_at DESC, q.id LIMIT :lim"
 )  # fmt: skip
 _OPERATORI = text(
-    f"SELECT o.id, o.last_name || ' ' || o.first_name FROM operator o WHERE o.tenant_id = :t AND {_OPERATORE_ATTIVO} "
+    f"SELECT o.id, o.last_name || ' ' || o.first_name, {_LEGGE_SEDE}, {_LEGGE_INDIVIDUALE} FROM operator o "
+    f"WHERE o.tenant_id = :t AND {_OPERATORE_ATTIVO} "
     f"AND {_SEDE_ADESSO} = :s ORDER BY o.last_name, o.first_name, o.id"
 )
 _DESTINATARIO = text(
-    f"SELECT {_OPERATORE_ATTIVO}, o.main_site_id = :s OR {_SEDE_ADESSO} = :s, "
+    f"SELECT {_OPERATORE_ATTIVO} AND CASE WHEN :sede THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, "
+    f"o.main_site_id = :s OR {_SEDE_ADESSO} = :s, "
     "EXISTS (SELECT 1 FROM conversation c WHERE c.tenant_id = o.tenant_id AND c.site_id = :s AND c.operator_id = o.id "
     f"AND {_AMMESSA}) FROM operator o WHERE o.tenant_id = :t AND o.id = :op"
 )
@@ -381,9 +397,11 @@ async def ricevi(
     dati: Messaggio,
     scritto: datetime,
     ricevuta: datetime,
+    revocato: str | None,
 ) -> Literal["applied", "duplicate"]:
     """Il messaggio di un operatore, dalla coda del telefono. Vale chi e adesso: se intanto ha cambiato sede, o la persona non c'e
-    piu, il messaggio non parte e il telefono glielo dice."""
+    piu, il messaggio non parte e il telefono glielo dice. `revocato`: motivo del rifiuto di cio che era su un telefono revocato; uno gia
+    arrivato si riconosce lo stesso."""
     if dati.kind == "sede" and bersaglio != dati.site_id:
         raise account.RichiestaNonValida("comando_non_valido", None, None, CH_CANALE)
     dove = _Dove(dati.site_id, dati.kind, op, None if dati.kind == "sede" else bersaglio)
@@ -391,6 +409,8 @@ async def ricevi(
     await _in_fila(conn, attore)
     if await _gia_inviato(conn, attore, cliente, dove, dati.body) is not None:
         return "duplicate"
+    if revocato is not None:
+        raise account.ConflittoRisorsa(revocato, None, attore.site_ids, chiave)
     if dati.site_id not in attore.site_ids:
         raise account.NonTrovato(M_CONVERSAZIONE, None, None, chiave)
     if not permessi.consentito(attore, chiave, dati.site_id):
@@ -455,13 +475,13 @@ class ServizioMessaggi:
         if (await conn.execute(_CONVERSAZIONE_UFFICIO, valori)).first() is None:
             raise account.NonTrovato(M_CONVERSAZIONE, None, {s}, CH_CANALE)
 
-    async def elenco(self, sede: sedi.SedeAttiva) -> MesElenco:
+    async def elenco(self, sede: sedi.SedeAttiva, operatore: uuid.UUID | None = None) -> MesElenco:
         async with self.visite.scrittura(sede.sessione, A_ELENCO) as conn:
             ora = self.orologio()
             attore = await sedi.verifica_in(conn, sede, ora)
             valori = {**self._filtro(attore, sede.site_id), "ora": ora}
             altri = {"da": ora - DA_LEGGERE_ENTRO, "anteprima": ANTEPRIMA, "lim": LIMITE_CONVERSAZIONI + 1}
-            righe = (await conn.execute(_UFFICIO, {**valori, **altri})).all()
+            righe = (await conn.execute(_UFFICIO, {**valori, **altri, "solo": operatore})).all()
             operatori = (await conn.execute(_OPERATORI, valori)).all()
         return MesElenco(
             items=[
@@ -470,11 +490,14 @@ class ServizioMessaggi:
                     last_message=MesUltimo(author_side=r[6], author_name=r[7], preview=r[8], sent_at=r[9]),
                     can_write=r[10], operator_here=r[11],
                 )
-                for r in righe[:LIMITE_CONVERSAZIONI]
+                for r in sorted(righe[:LIMITE_CONVERSAZIONI], key=lambda r: r[9], reverse=True)
             ],
             truncated=len(righe) > LIMITE_CONVERSAZIONI,
             unread_count=int(righe[0][12]) if righe else 0,
-            operators=[MesOperatore(operator_id=r[0], operator_name=r[1]) for r in operatori],
+            operators=[
+                MesOperatore(operator_id=r[0], operator_name=r[1], reads_site=r[2], reads_direct=r[3])
+                for r in operatori
+            ],
             can_write_site=valori["canale"],
             can_write_direct=valori["individuale"],
             as_of=ora,
@@ -516,7 +539,10 @@ class ServizioMessaggi:
             if fatto is None:
                 ora = self.orologio()
                 r = (
-                    await conn.execute(_DESTINATARIO, {**filtro, "op": dati.operator_id, "ora": ora})
+                    await conn.execute(
+                        _DESTINATARIO,
+                        {**filtro, "op": dati.operator_id, "ora": ora, "sede": dati.kind == "sede"},
+                    )
                 ).one_or_none()
                 if r is None or not (r[1] or r[2]):  # inesistente, o mai stato di questa sede
                     raise account.NonTrovato(M_DESTINATARIO, None, {s}, chiave)

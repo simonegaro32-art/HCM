@@ -32,6 +32,7 @@ class Server {
   rifiuta: string | null = null;
   perdiRisposta = false;
   statoPagine = 200;
+  elenchi = 0;
   adesso = () => T0;
 
   di(sede: string, con: string | null): Tenuta {
@@ -53,6 +54,7 @@ class Server {
     const json = (stato: number, corpo: unknown = {}) => new Response(stato === 204 ? null : JSON.stringify(corpo), { status: stato });
     if (url.pathname === "/api/v1/me/agenda") return json(200, { items: [], truncated: false, as_of: iso(T0) });
     if (url.pathname === "/api/v1/me/conversations") {
+      this.elenchi += 1;
       if (this.stato !== 200) return json(this.stato);
       const items = this.tutte.filter((c) => c.sede === this.sede && c.messaggi.length > 0).map((c): Conversazione => {
         const x = c.messaggi.at(-1)!;
@@ -190,6 +192,23 @@ describe("scrivere senza rete (CA-CHT-019-01, lato telefono)", () => {
     expect(visti(l, ANNA)).toEqual([["Ci sei?", "respinto"]]);
   });
 
+  it("non accettato: resta dove è stato scritto, non sembra l'ultimo", async () => {
+    server.ufficio("Prima");
+    const l = nuovo();
+    await l.giro();
+    p.avanza(60_000);
+    server.rifiuta = "destinatario_non_attivo";
+    await l.scrivi(SEDE, "s-1", "Fermo");
+    await l.invia();
+    server.rifiuta = null;
+    p.avanza(60_000);
+    server.ufficio("Dopo");
+    await l.giro();
+    server.rete = false;
+    await l.scrivi(SEDE, "s-1", "In coda");
+    expect(visti(l)).toEqual([["Prima", "sede"], ["Fermo", "respinto"], ["Dopo", "sede"], ["In coda", "attesa"]]);
+  });
+
   it("rimasto sul telefono a una revoca: non sembra in viaggio", async () => {
     const l = nuovo();
     await l.giro();
@@ -304,6 +323,24 @@ describe("sede e permesso (CA-CHT-014-01)", () => {
     await l.giro();
     expect(l.istantanea()).toMatchObject({ chat: null, problemaChat: "negato" });
     expect(["chat", "chat_messaggi", "chat_letto"].flatMap(copieDi)).toEqual([]);
+  });
+
+  it("senza permesso non si richiede a ogni giro: molti rifiuti farebbero un avviso di sicurezza", async () => {
+    server.stato = 403;
+    const l = nuovo();
+    for (let i = 0; i < 10; i += 1) {
+      await l.giro();
+      p.avanza(30_000);
+    }
+    expect(server.elenchi).toBe(1);
+    await l.aggiornaChat(true); // lo chiede la persona
+    expect(server.elenchi).toBe(2);
+    server.stato = 200;
+    p.avanza(10 * 60_000);
+    await l.giro();
+    await l.giro();
+    expect(server.elenchi).toBe(4);
+    expect(l.istantanea().problemaChat).toBeNull();
   });
 
   it("a sessione cambiata non si scrive nulla", async () => {

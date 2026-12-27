@@ -1,13 +1,13 @@
-// Messaggi dell'hub (W-CHT-001, W-CHT-002, W-CHT-008, W-CHT-009, W-CHT-016…019): numero nel menu, chi legge prima di scrivere,
+// Messaggi dell'hub (W-CHT-001, W-CHT-002, W-CHT-008, W-CHT-009, W-CHT-016, W-CHT-017, W-CHT-019): numero nel menu, chi legge prima di scrivere,
 // letto solo dopo averlo visto, invio senza doppioni, testo in sospeso per persona, sola lettura. Server finto, dati sintetici.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../../src/App";
 import { creaClient } from "../../src/api/client";
-import { unisci } from "../../src/messaggi/api";
+import { aggiungi, unisci } from "../../src/messaggi/api";
 import { OPB } from "./datiVisite";
 import { creaServitore, problema, sedeA, type Opzioni } from "./servitore";
-import { conversazione, messaggio } from "./servitoreHub";
+import { conversazione, messaggio, type OpzioniHub } from "./servitoreHub";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -84,6 +84,102 @@ test("caduta la rete si riprova con lo stesso invio: nessun doppione; un testo d
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("lo stesso tentativo resta lo stesso anche cambiando conversazione prima di riprovare", async () => {
+  const s = avvia({ chat: [conversazione(1, [messaggio(1, "Uno")]), conversazione(2, [messaggio(1, "Due")], { operator_id: OPB, operator_name: "Gialli Bruno" })], forza: { "POST /conversations/messages": [() => Promise.reject(new TypeError("rete"))] } });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  scrivi("Arrivo");
+  clic("Invia");
+  await screen.findByRole("alert");
+  await apri(/Gialli Bruno/);
+  await apri(/Neri Anna/);
+  clic("Invia");
+  await waitFor(() => expect(foglio().getByText("Arrivo")).toBeTruthy());
+  scrivi("Arrivo");
+  await waitFor(() => expect((screen.getByRole("button", { name: "Invia" }) as HTMLButtonElement).disabled).toBe(false));
+  clic("Invia");
+  await waitFor(() => expect(inviati(s)).toHaveLength(3));
+  const [a, b, d] = inviati(s).map((x) => x.corpo!["client_message_id"]);
+  expect(a).toBe(b);
+  expect(d).not.toBe(a); // arrivato il primo, lo stesso testo riscritto è un messaggio nuovo
+});
+
+test("se mentre si risponde ne arriva un altro, si vede: non si perde la storia e non si segna letto alla cieca", async () => {
+  const c = conversazione(1, [messaggio(1, "Uno")]);
+  avvia({ chat: [c] });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  await waitFor(() => expect(foglio().getByText("Uno")).toBeTruthy());
+  c.messaggi.push(messaggio(2, "Arrivato nel frattempo"));
+  scrivi("Rispondo");
+  clic("Invia");
+  await waitFor(() => expect(foglio().getAllByRole("listitem").map((x) => x.querySelector(".testo-libero")!.textContent)).toEqual(["Uno", "Arrivato nel frattempo", "Rispondo"]));
+});
+
+test("chi rilegge più in alto è avvisato dei messaggi nuovi, che restano da leggere finché non scende", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const c = conversazione(1, [messaggio(1, "Uno")]);
+  avvia({ chat: [c] });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  await waitFor(() => expect(c.letti).toBe(1));
+  const f = screen.getByRole("log");
+  Object.defineProperties(f, { scrollHeight: { value: 1000, configurable: true }, clientHeight: { value: 200, configurable: true } });
+  f.scrollTop = 0;
+  fireEvent.scroll(f);
+  c.messaggi.push(messaggio(2, "Due"));
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  const giu = await screen.findByRole("button", { name: "Ci sono messaggi nuovi: vai in fondo" });
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  expect(c.letti).toBe(1);
+  fireEvent.click(giu);
+  await waitFor(() => expect(c.letti).toBe(2));
+  expect(f.scrollTop).toBe(1000);
+});
+
+test("server lento: si aspetta la risposta e si dice, senza ricominciare ogni volta", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const forza: NonNullable<OpzioniHub["forza"]> = {};
+  const s = avvia({ chat: [conversazione(1, [messaggio(1, "Uno")])], forza });
+  await screen.findByRole("button", { name: /^Messaggi \(1/ });
+  let rispondi = (_: Response) => undefined as void;
+  forza["GET /conversations"] = [() => new Promise<Response>((ok) => { rispondi = ok; })];
+  await apri(/^Messaggi/);
+  await screen.findByText("Caricamento dei messaggi…");
+  s.hub.chiamate.length = 0;
+  await act(() => vi.advanceTimersByTimeAsync(12_000));
+  expect((await screen.findByRole("alert")).textContent).toContain("si riprova da solo");
+  expect(s.hub.chiamate.filter((x) => x.coda === "/conversations")).toHaveLength(0);
+  rispondi(problema(503, "servizio_non_disponibile"));
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await screen.findByRole("button", { name: /Neri Anna/ });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("tolto il permesso a pagina aperta, si smette di chiedere", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const forza: NonNullable<OpzioniHub["forza"]> = {};
+  const s = avvia({ chat: [conversazione(1, [messaggio(1, "Uno")])], forza });
+  await apri(/^Messaggi/);
+  await screen.findByRole("button", { name: /Neri Anna/ });
+  forza["GET /conversations"] = [() => problema(403, "permesso_negato")];
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await screen.findByText(/il tuo accesso non consente di leggere i messaggi/);
+  s.hub.chiamate.length = 0;
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(s.hub.chiamate.filter((x) => x.coda === "/conversations")).toHaveLength(0);
+});
+
+test("fuori dalle più recenti, la conversazione scelta si cerca: non si dice che è vuota", async () => {
+  avvia({ chatLimite: 1, chat: [conversazione(1, [messaggio(1, "Vecchio")]), conversazione(2, [messaggio(1, "Nuovo", { sent_at: "2026-12-15T08:00:00Z" })], { operator_id: OPB, operator_name: "Gialli Bruno" })] });
+  await apri(/^Messaggi/);
+  await screen.findByText("Qui vedi le 1 conversazioni più recenti.");
+  clic("Scrivi a un operatore");
+  fireEvent.change(screen.getByLabelText("Operatore"), { target: { value: screen.getByRole<HTMLOptionElement>("option", { name: "Neri Anna" }).value } });
+  clic("Apri la conversazione");
+  await waitFor(() => expect(foglio().getByText("Vecchio")).toBeTruthy());
+});
+
 test("il testo in sospeso resta alla sua persona, anche cambiando pagina", async () => {
   avvia({ chat: [conversazione(1, [messaggio(1, "Uno")]), conversazione(2, [messaggio(1, "Due")], { operator_id: OPB, operator_name: "Gialli Bruno" })] });
   await apri(/^Messaggi/);
@@ -139,12 +235,17 @@ test("errore del server nel menu e nella pagina; senza permesso la voce sparisce
 
 test("cinquanta alla volta, i precedenti si chiedono", async () => {
   const c = conversazione(1, Array.from({ length: 60 }, (_, i) => messaggio(i + 1, `m${i + 1}.`)));
-  avvia({ chat: [c] });
+  const forza: NonNullable<OpzioniHub["forza"]> = {};
+  avvia({ chat: [c], forza });
   await apri(/^Messaggi/);
   await apri(/Neri Anna/);
   await waitFor(() => expect(foglio().getAllByRole("listitem")).toHaveLength(50));
+  forza[`GET /conversations/${c.id}/messages`] = [() => problema(503, "servizio_non_disponibile")];
+  clic("Mostra i messaggi precedenti");
+  expect((await screen.findByRole("alert")).textContent).toContain("riprova tra poco");
   clic("Mostra i messaggi precedenti");
   await waitFor(() => expect(foglio().getAllByRole("listitem")).toHaveLength(60));
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(foglio().getAllByRole("listitem")[0]!.textContent).toContain("m1.");
   expect(screen.queryByRole("button", { name: "Mostra i messaggi precedenti" })).toBeNull();
 });
@@ -159,4 +260,8 @@ test("unisci: in ordine, senza doppioni e mai con un buco in mezzo", () => {
   const buco = unisci(p(1, 5), p(20, 22, true));
   expect(n(buco)).toEqual([20, 21, 22]);
   expect(buco.has_more).toBe(true);
+  // il messaggio appena inviato: solo se è il successivo
+  expect(n(aggiungi(p(1, 5), messaggio(6, "x"))!)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(n(aggiungi(p(1, 5), messaggio(7, "x"))!)).toEqual([1, 2, 3, 4, 5]);
+  expect(aggiungi(null, messaggio(3, "x"))).toBeNull();
 });

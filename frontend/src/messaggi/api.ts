@@ -18,8 +18,8 @@ export const TESTO_MASSIMO = 2000;
 
 const dove = ({ tenantId, siteId }: Pick<Luogo, "tenantId" | "siteId">) => ({ tenant_id: tenantId, site_id: siteId });
 
-export const leggiConversazioni = (l: Luogo, segnale?: AbortSignal) =>
-  prova<Elenco>(() => l.client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations", { params: { path: dove(l) }, ...(segnale ? { signal: segnale } : {}) }));
+export const leggiConversazioni = (l: Luogo, segnale?: AbortSignal, operatore?: string) =>
+  prova<Elenco>(() => l.client.GET("/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations", { params: { path: dove(l), query: operatore ? { operator: operatore } : {} }, ...(segnale ? { signal: segnale } : {}) }));
 
 export const leggiMessaggi = (l: Luogo, id: string, prima?: number, segnale?: AbortSignal) =>
   prova<Pagina>(() =>
@@ -37,6 +37,12 @@ export const segnaLetti = (l: Luogo, id: string, fino: number) =>
     const r = await l.client.POST("/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/read-cursor", { params: { path: { ...dove(l), conversation_id: id } }, body: { last_seen_sequence: fino } });
     return r.response.status === 204 ? { data: true, response: r.response } : r;
   });
+
+/** Il messaggio appena inviato si aggiunge solo se viene subito dopo quelli che si vedono: altrimenti in mezzo ce n'è uno da leggere. */
+export function aggiungi(p: Pagina | null, m: MessaggioChat): Pagina | null {
+  const ultimo = p?.items.at(-1)?.sequence ?? 0;
+  return m.sequence === ultimo + 1 ? unisci(p, { items: [m], has_more: false }) : p;
+}
 
 export const stessa = (a: Destinazione, b: Destinazione) => a.kind === b.kind && a.operator_id === b.operator_id;
 

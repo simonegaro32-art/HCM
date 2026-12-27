@@ -196,6 +196,23 @@ def test_chi_arriva_oggi_non_trova_da_leggere_i_messaggi_vecchi(
 # --- individuale -------------------------------------------------------------------------------------------------------
 
 
+def test_oltre_il_limite_restano_quelle_da_leggere_e_le_altre_si_cercano(
+    amb: Amb, base: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    b, s = base, base.m.sede
+    invia(amb, b.p, chat(s, "da leggere"))
+    rientro(amb, b, "08:30")
+    ok(scrive(amb, b.m, b.bruno, b.q.op, "la piu recente"))
+    assert [x["operator_id"] for x in elenco(amb, b.m, b.anna)["items"]] == [str(b.q.op), str(b.p.op)]
+    monkeypatch.setattr(messaggi, "LIMITE_CONVERSAZIONI", 1)
+    e = elenco(amb, b.m, b.anna)
+    assert e["truncated"] and [x["operator_id"] for x in e["items"]] == [str(b.p.op)]
+    u = amb.s(b.az, s, "conversations")
+    [x] = ok(amb.client.get(u, headers=b.anna.h, params={"operator": str(b.q.op)}))["items"]
+    assert x["operator_id"] == str(b.q.op)
+    assert ok(amb.client.get(u, headers=b.anna.h, params={"operator": str(uuid.uuid4())}))["items"] == []
+
+
 def test_ca_cht_002_l_individuale_esiste_solo_per_i_due(amb: Amb, base: SimpleNamespace) -> None:
     b, s = base, base.m.sede
     assert invia(amb, b.p, chat(s, "Per te sola", b.anna.id)) == [("applied", None)]
@@ -268,6 +285,8 @@ def test_ca_cht_019_senza_rete_l_ora_vera_e_nessun_doppione(amb: Amb, base: Simp
     assert esito == "rejected"
     # rimasto su un telefono revocato: non parte da solo
     assert invia(amb, b.p, chat(s, "x", to_review=True)) == [("rejected", "telefono_revocato")]
+    # ma se era gia arrivato e si era persa solo la risposta, si riconosce: riscriverlo farebbe un doppione
+    assert invia(amb, b.p, {**uno, "to_review": True}) == [("duplicate", None)]
 
 
 def test_ca_cht_019_invio_dall_hub_ripetuto_e_non_valido(amb: Amb, base: SimpleNamespace) -> None:
@@ -410,6 +429,14 @@ def test_permessi_separati_ruoli_e_altra_azienda(amb: Amb, base: SimpleNamespace
     x = mie(amb, b.p)
     assert not x["site_channel"] and [y["kind"] for y in x["items"]] == ["individuale"]
     assert [e for e, _ in invia(amb, b.p, chat(s, "x"))] == ["rejected"]
+    # e l'ufficio lo sa prima di scrivergli: un messaggio che non puo leggere non parte
+    e = elenco(amb, b.m, b.bruno)
+    assert [x["can_write"] for x in e["items"]] == [False]
+    assert {x["operator_id"]: (x["reads_site"], x["reads_direct"]) for x in e["operators"]} == {
+        str(b.p.op): (False, True), str(b.q.op): (True, True),
+    }  # fmt: skip
+    assert codice(scrive(amb, b.m, b.bruno, b.p.op, "x")) == "destinatario_non_attivo"
+    ok(scrive(amb, b.m, b.bruno, b.p.op, "da solo", kind="individuale"))
     # ruoli: l'ufficio non usa le rotte dell'app, l'operatore non usa quelle dell'hub
     assert amb.client.get("/api/v1/me/conversations", headers=b.m.h).status_code == 403
     assert amb.client.get(amb.s(b.az, s, "conversations"), headers=b.q.h).status_code in (403, 404)
