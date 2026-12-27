@@ -1,6 +1,9 @@
 """Dati INVENTATI della demo locale (L13, D33).
 
 Gira nel container dell'API: python - < infrastructure/demo/semina.py
+Con un argomento aggiunge visite di oggi a una demo che esiste gia, per provare l'app sull'emulatore (M08):
+- `giro`: due visite di seguito, con partenza dalla sede entro pochi minuti;
+- `passaggio`: una visita fra circa tre ore, da passare a un'altra persona prima che la squadra parta.
 
 Passa solo dalle rotte pubbliche dell'API, come farebbe una persona dall'hub: nessuna scrittura diretta nel
 database, quindi valgono permessi, controlli e storico veri. Nomi, telefoni e indirizzi non appartengono a
@@ -22,13 +25,15 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from hcm_backend import totp
+from hcm_backend import totp, viaggi
 
 BASE = os.environ.get("HCM_DEMO_API", "http://127.0.0.1:8000") + "/api/v1"
 PASSWORD = os.environ["HCM_DEMO_PASSWORD"]
-SEGRETO = os.environ["HCM_DEMO_TOTP"]
+SEGRETO = os.environ.get("HCM_DEMO_TOTP", "")  # solo per creare l'azienda
 FUSO = ZoneInfo("Europe/Rome")
 AZIENDA = "demo"
+# Gli unici operatori con un accesso all'app: codice -> nome utente. Stessa qualifica: una visita dell'una la puo fare l'altra.
+APP = {"OP1": "anna.neri", "OP5": "elena.azzurri"}
 
 
 class Errore(Exception):
@@ -53,8 +58,8 @@ def chiama(
         raise Errore(exc.code, exc.read().decode(errors="replace")) from None
 
 
-def accedi(username: str, temporanea: str) -> str:
-    """Primo accesso: la password temporanea si cambia subito con quella della demo."""
+def accedi(username: str, temporanea: str = PASSWORD) -> str:
+    """Al primo accesso la password temporanea si cambia subito con quella della demo."""
     e = chiama("POST", "/auth/login", {"company_code": AZIENDA, "username": username, "password": temporanea})
     if e["status"] == "password_change_required":
         cambio = {"challenge": e["challenge"], "new_password": PASSWORD}
@@ -85,6 +90,29 @@ def attiva_azienda() -> dict[str, Any]:
             ticket=sessione["ticket"],
         )
     )
+
+
+def crea_accesso(fai: Any, via: str, codice: str) -> None:
+    """L'accesso all'app di un operatore che non ne ha ancora uno."""
+    versione = fai("GET", via)["version"]
+    nuovo = {"new_account": {"username": APP[codice]}}
+    r = fai("POST", f"{via}/account", nuovo, If_Match=f'"{versione}"')
+    accedi(APP[codice], r["password_temporanea"])
+
+
+def conferma(fai: Any, s: str, occ: str, p: dict[str, Any]) -> bool:
+    """Conferma una proposta con l'accordo (inventato) del paziente. Falso: non va piu bene, vale quella dopo."""
+    verifica = {"occurrence_id": occ, "channel": "telefono", "outcome": "accettato"}
+    verifica["declared_at"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    corpo = {"selected_occurrence_ids": [occ], "patient_verifications": [verifica]}
+    chiavi = {"If_Match": f'"{p["digest"]}"', "Idempotency_Key": str(uuid.uuid4())}
+    try:
+        fai("POST", f"{s}/planning/proposals/{p['id']}/confirm", corpo, **chiavi)
+        return True
+    except Errore as exc:  # p.es. cambio di veicolo da approvare: vale lo slot successivo
+        if exc.stato not in (409, 422):
+            raise
+        return False
 
 
 def main() -> None:
@@ -161,6 +189,8 @@ def main() -> None:
             versione = fai("GET", via)["version"]
             ids = {"equipment_type_ids": [borse[x] for x in dotazioni]}
             fai("PUT", f"{via}/equipment", ids, If_Match=f'"{versione}"')
+        if codice in APP:
+            crea_accesso(fai, via, codice)
         operatori[codice] = o["id"]
 
     veicoli = {
@@ -197,6 +227,9 @@ def main() -> None:
         # due vicini di casa lontani dalla sede: le loro visite finiscono nello stesso giro (DEC-119)
         ("Moretti", "Ines", "Via del Sambuco", "5", 12.6000, 41.9300),
         ("Serra", "Paolo", "Via del Ginepro", "14", 12.6050, 41.9310),
+        # vicino alla sede, a distanze diverse: le visite di prova dell'app partono sempre dopo pochi minuti
+        ("Ferri", "Olga", "Via del Mughetto", "2", 12.4990, 41.9040),
+        ("Longo", "Dino", "Via dell'Erica", "11", 12.5080, 41.8980),
     ):
         domicilio = {
             "street": via_, "civic": civico, "city": "Roma", "coordinates": {"east": x, "north": y},
@@ -232,20 +265,7 @@ def main() -> None:
         """Cerca gli slot e conferma il primo che va bene, con l'accordo (inventato) del paziente."""
         occ = fai("GET", f"{s}/requests/{rid}/occurrences")["items"][0]["id"]
         proposte = fai("POST", f"{s}/planning/slot-searches", {"occurrence_id": occ})["proposals"]
-        if not proposte:
-            return False
-        for p in proposte:
-            verifica = {"occurrence_id": occ, "channel": "telefono", "outcome": "accettato"}
-            verifica["declared_at"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
-            corpo = {"selected_occurrence_ids": [occ], "patient_verifications": [verifica]}
-            via = f"{s}/planning/proposals/{p['id']}/confirm"
-            try:
-                fai("POST", via, corpo, If_Match=f'"{p["digest"]}"', Idempotency_Key=str(uuid.uuid4()))
-                return True
-            except Errore as exc:  # p.es. cambio di veicolo da approvare: vale lo slot successivo
-                if exc.stato not in (409, 422):
-                    raise
-        return False
+        return any(conferma(fai, s, occ, p) for p in proposte)
 
     confermate = 0
     ora = adesso.hour + 2  # le visite di oggi stanno nel futuro; di sera non ce ne sono
@@ -302,9 +322,114 @@ def main() -> None:
     )
 
 
+def visite_di_oggi(passaggio: bool) -> None:
+    """Visite di oggi per provare l'app. Si registra solo dalla partenza del giro (DEC-146): il primo paziente e quello, fra gli
+    inventati, che fa partire prima. Un turno di oggi piu corto si allunga: la demo si usa anche giorni dopo averla creata."""
+    adesso = datetime.now(FUSO)
+    oggi = adesso.date()
+    limite = 19 if passaggio else 22
+    if adesso.hour >= limite:
+        raise SystemExit(f"Dopo le {limite} queste visite finirebbero oltre mezzanotte: riprova domani.")
+    d = accedi("direzione")
+
+    def fai(metodo: str, via: str, corpo: Any = None, **h: str) -> Any:
+        return chiama(metodo, via, corpo, ticket=d, **h)
+
+    io = fai("GET", "/me")
+    t = f"/tenants/{io['tenant_id']}"
+    s = f"{t}/sites/{next(x['id'] for x in io['sites'] if x['code'] == 'ROMA')}"
+    fai("POST", "/me/context", {"site_id": s.rsplit("/", 1)[1]})
+
+    persone = {}
+    fine = adesso + timedelta(hours=6)
+    for o in fai("GET", f"{s}/operators?limit=100")["items"]:
+        if o["code"] not in APP:
+            continue
+        persone[o["id"]] = APP[o["code"]]
+        if o["account_id"] is None:  # demo creata prima di M08
+            crea_accesso(fai, f"{s}/operators/{o['id']}", o["code"])
+        turni = fai("GET", f"{s}/shifts?from={oggi}&to={oggi}&operator_id={o['id']}")["items"]
+        ore = [(x["local_start"], x["local_end"]) for y in turni for x in y["segments"]]
+        da = min([f"{adesso:%H}:00", *(x[0] for x in ore)])
+        a = max([f"{fine:%H}:00" if fine.date() == oggi else "24:00", *(x[1] for x in ore)])
+        segmenti = {"segments": [{"kind": "lavoro", "start": da, "end": a}]}
+        if not turni:
+            fai("POST", f"{s}/shifts", {"operator_id": o["id"], "service_date": oggi.isoformat(), **segmenti})
+        elif ore != [(da, a)]:
+            fai("PATCH", f"{s}/shifts/{turni[0]['id']}", segmenti)
+
+    c = fai("GET", s)["coordinates"]
+    casa = viaggi.Punto(c["x"], c["y"])
+    impegnati = {x["patient_id"] for x in fai("GET", f"{s}/visits?from={oggi}&to={oggi}&limit=100")["items"]}
+    luoghi: dict[str, viaggi.Punto] = {}
+    nomi: dict[str, str] = {}
+    for x in fai("GET", f"{s}/patients?limit=100")["items"]:
+        dove = (fai("GET", f"{s}/patients/{x['id']}")["address"] or {}).get("coordinates")
+        if dove and x["id"] not in impegnati:
+            luoghi[x["id"]] = viaggi.Punto(dove["east"], dove["north"])
+            nomi[x["id"]] = f"{x['last_name']} {x['first_name']}"
+    medicazione = next(x["id"] for x in fai("GET", f"{t}/services?limit=100")["items"] if x["code"] == "MED")
+
+    def attesa(i: str) -> int:
+        """Minuti da adesso alla partenza, per il primo quarto d'ora a cui si arriva da `i` (5 minuti di margine)."""
+        strada = viaggi.minuti(casa, luoghi[i], adesso, FUSO.key) + 5
+        return -(adesso.minute + 2 + strada) % 15 + 2
+
+    def visita(i: str, da: datetime, seguito: bool) -> dict[str, Any] | None:
+        """Una medicazione nell'ora dopo `da`, al primo orario libero. `seguito`: nel giro di una visita
+        gia fissata; altrimenti con un'uscita sua."""
+        da = da.replace(minute=da.minute // 15 * 15)
+        a = da + timedelta(hours=1)
+        finestra = {
+            "start": f"{da:%H:%M}",
+            "end": f"{a:%H:%M}" if a.date() == oggi else "24:00",
+            "mode": "inizio",
+        }
+        riga = {"service_id": medicazione, "window": finestra, "requested_date": oggi.isoformat()}
+        corpo = {"patient_id": i, "priority": "ordinaria", "lines": [riga]}
+        r = fai("POST", f"{s}/requests", corpo, Idempotency_Key=str(uuid.uuid4()))
+        fai("PATCH", f"{s}/requests/{r['id']}", {"state": "da_pianificare"}, If_Match=f'"{r["version"]}"')
+        occ = fai("GET", f"{s}/requests/{r['id']}/occurrences")["items"][0]["id"]
+        proposte = fai("POST", f"{s}/planning/slot-searches", {"occurrence_id": occ})["proposals"]
+        for p in sorted(proposte, key=lambda p: str(p["changes"][0]["proposed_start"])):
+            cambio = dict(p["changes"][0])
+            if bool(cambio["joined_block_ids"]) == seguito and conferma(fai, s, occ, p):
+                return cambio
+        return None
+
+    def ora(iso: str) -> datetime:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(FUSO)
+
+    in_ordine = sorted(luoghi, key=attesa)
+    prima = (
+        visita(in_ordine[0], adesso + timedelta(hours=3 if passaggio else 0), False) if in_ordine else None
+    )
+    if prima is None:
+        raise SystemExit(
+            "Nessun orario libero adesso: concludi nell'app le visite gia cominciate, oppure riprova fra un po'."
+        )
+    primo = in_ordine[0]
+    righe = [f"  {ora(prima['proposed_start']):%H:%M}  {nomi[primo]}"]
+    if not passaggio and len(in_ordine) > 1:
+        vicino = min(in_ordine[1:], key=lambda i: viaggi.distanza_km(luoghi[primo], luoghi[i]))
+        seconda = visita(vicino, ora(prima["proposed_end"]), True)
+        if seconda:
+            righe.append(f"  {ora(seconda['proposed_start']):%H:%M}  {nomi[vicino]}")
+    chi = persone[prima["assignments"][0]["operator_id"]]
+    print(
+        "\n".join(
+            ["Visite di oggi:", *righe, f"Partenza dalla sede: {ora(prima['planned_departure']):%H:%M}"]
+        )
+    )
+    print(f"Nell'app entra come: {chi}")
+
+
 if __name__ == "__main__":
     inizio = time.monotonic()
     try:
+        if len(sys.argv) > 1:
+            visite_di_oggi(sys.argv[1] == "passaggio")
+            raise SystemExit(0)
         main()
     except Errore as exc:
         print(f"Errore nella creazione dei dati: {exc}", file=sys.stderr)

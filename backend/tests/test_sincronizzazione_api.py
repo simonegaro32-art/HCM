@@ -212,6 +212,38 @@ def test_due_telefoni_della_squadra_la_stessa_azione_vale_una_volta(amb: Amb, az
     assert [(e["event_type"], e["operator_id"]) for e in x["execution_events"]] == [("arrivo", uno.op), ("inizio", uno.op), ("fine", due.op)]  # fmt: skip
 
 
+def test_ca_ops_004_la_stessa_fine_da_due_strade_e_una_sola_transizione(
+    amb: Amb, giro: SimpleNamespace
+) -> None:
+    """GX-OPS-004: gli eventi della visita sono un flusso solo, qualunque strada prendano per arrivare."""
+    g, p = giro, giro.p
+    rientra(amb, g.m, "09:00", p)
+    for azione in ("arrivo", "inizio"):
+        ok(registra(amb, p, g.a.id, azione))  # una alla volta, con la rete
+    rientra(amb, g.m, "09:32", p)
+    fine = fatto(p, g.a.id, "fine", "09:30")
+    assert invia(amb, p, fine) == [("applied", None)]  # dalla coda del telefono
+    registri = ("visit_execution_event", "operational_history_event", "tec_job")
+    foto = conta(amb, g.az, *registri)
+    doppio = ok(registra(amb, p, g.a.id, "fine", client_event_id=fine["client_event_id"]))
+    assert doppio["repeated"]
+    assert codice(registra(amb, p, g.a.id, "fine")) == "azione_non_ammessa"
+    assert invia(amb, p, fine) == [("duplicate", None)]
+    # una seconda fine della stessa persona non si applica: la guarda l'ufficio
+    assert invia(amb, p, fatto(p, g.a.id, "fine", "09:31")) == [("conflict", "azione_non_ammessa")]
+    assert conta(amb, g.az, *registri) == foto  # niente storico e niente ricalcoli in piu
+    [(quante,)] = amb.righe(
+        g.az, "SELECT count(*) FROM operational_history_event WHERE event_type = 'visita.completata'"
+    )
+    assert quante == 1
+    # telefono e ufficio leggono lo stesso stato, con la stessa ora
+    x, y = mia(amb, p, g.a.id), leggi(amb, g.m, g.a)
+    assert x["execution_state"] == y["execution_state"] == "completata"
+    assert (
+        istante(x["execution"]["ended_at"]) == istante(y["execution"]["ended_at"]) == istante(alle("09:30"))
+    )
+
+
 def test_orologi_poco_diversi_si_allineano_e_istanti_impossibili_no(amb: Amb, az: Azienda) -> None:
     m = mondo(amb, az, operatori=2, posti=2)
     v = fissa(amb, m, "09:00")

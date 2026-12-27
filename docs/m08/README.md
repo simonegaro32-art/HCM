@@ -9,8 +9,8 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | Milestone | M08 — Esecuzione e logistica (HCM-15 §M08, r.191-199; tabella r.517-564) |
 | Prerequisiti | G-M06 e G-M07 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
 | Avvio | 2026-12-26 |
-| Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152; ondata 3 = DEC-153…156; ondata 4 = DEC-157…160; ondata 5 = DEC-161…164; ondata 6 = DEC-165…168 |
-| Gate | G-M08: report nell'ondata 7 |
+| Decisioni | Ondata 1 = DEC-143…147; ondata 2 = DEC-148…152; ondata 3 = DEC-153…156; ondata 4 = DEC-157…160; ondata 5 = DEC-161…164; ondata 6 = DEC-165…169; ondata 7 = DEC-170 |
+| Gate | G-M08: [report](G-M08_Report_Gate.md), **in attesa di firma**; prova del titolare: [guida](L13_Guida_Prova_M08.md) |
 | Revisione baseline | 1.1 |
 
 ## Pacchetti
@@ -59,4 +59,4 @@ Questo file è l'**indice** di M08: piani, evidenze, revisioni e residui stanno 
 | 6 | W-OPS-012 Correzione degli indirizzi | IMPLEMENTED | come sopra |
 | 6 | W-APP-004 Mappa nell'app | IMPLEMENTED come schema; sfondo Google da decidere | come sopra |
 | 6 | W-OPS-011 Arrivo suggerito | IMPLEMENTED con posizione di prova | come sopra |
-| 7 | Gli altri pacchetti (DoR §2) | NOT_STARTED | NOT_RUN |
+| 7 | REQ-OPS-004 Eventi operativi, voce assorbita: solo verifica integrata, più demo e guida (record: [REQ-OPS-004.md](pacchetti/REQ-OPS-004.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata; prova del titolare NOT_RUN |
