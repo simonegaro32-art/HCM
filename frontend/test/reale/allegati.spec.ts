@@ -13,7 +13,7 @@ test("allegati: la foto dal telefono si apre nell'ufficio, il PDF dell'ufficio a
   await tel.messaggioConFile("Il citofono è rotto", "citofono.png", "image/png", FOTO);
 
   const page = await entra(browser, "laura.conti");
-  await page.getByRole("navigation", { name: "Pagine della sede" }).getByRole("button", { name: /^Messaggi/ }).click(); // col numero di quelli da leggere
+  await page.getByRole("button", { name: /^Messaggi/ }).first().click(); // nel menu, col numero di quelli da leggere
   await page.getByRole("button", { name: /Neri Anna/ }).first().click();
   await expect(page.getByRole("log").getByText("Il citofono è rotto")).toBeVisible();
   await page.getByRole("button", { name: "Mostra citofono.png" }).click();
