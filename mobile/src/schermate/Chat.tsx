@@ -10,7 +10,7 @@ import { useAdesso, useRilettura } from "../agenda/usoAgenda";
 import { testoNegato } from "../auth/porta-offline-pura";
 import { daLeggereCon, messaggiCon, NonPossibile, testoNonPossibile, type Istantanea } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
-import { chiaveDi, chiLegge, conversazioneCon, mancano, quandoRiga, TESTO_MASSIMO, testoStato, testoUrgenza, titoloDi, ultimoNumero, urgenzeAperte, type Destinatario, type Riga } from "../messaggi/messaggi-pura";
+import { chiaveDi, chiLegge, comeParte, conversazioneCon, mancano, quandoRiga, TESTO_MASSIMO, testoStato, testoUrgenza, titoloDi, ultimoNumero, urgenzeAperte, type Destinatario, type Riga } from "../messaggi/messaggi-pura";
 import type { Rotte } from "../rotte";
 import { AzioneNegata } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
@@ -162,7 +162,8 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
   }
   async function invia() {
     if (inCorso.current || partenza === undefined || testo.trim() === "") return;
-    if (urgente && !puoUrgente) {
+    const come = comeParte(urgente, puoUrgente);
+    if (come === "negato") {
       // il permesso è cambiato mentre scriveva: non deve partire come normale credendolo urgente
       segna(false);
       setErrore("Adesso non puoi segnare messaggi urgenti, e il messaggio non è partito. Se è urgente telefona, oppure invialo come messaggio normale.");
@@ -172,7 +173,7 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
     setSalva(true);
     setErrore(null);
     try {
-      await lavoro.scrivi(con, partenza, testo, urgente);
+      await lavoro.scrivi(con, partenza, testo, come === "urgente");
       segna(false); // il prossimo messaggio torna normale
       lavoro.bozze.delete(chiaveBozza);
       setTesto("");

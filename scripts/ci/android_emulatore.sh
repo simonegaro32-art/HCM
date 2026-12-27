@@ -200,6 +200,7 @@ prova() {
   ui tocca "Segnare come urgente" || return 1  # W-CHT-004
   ui tocca_esatto "Inviare come urgente" || return 1  # con la tastiera aperta: il pulsante deve restare in vista
   ui attendi "In attesa: parte da solo appena c'è rete" 30 || return 1
+  ui attendi "Segnare come urgente" 10 || return 1  # il messaggio dopo torna normale
   ui attendi "l'ufficio non l'ha ancora ricevuto" 10 || return 1  # senza rete un urgente non sembra arrivato
 
   # Riavvio dell'app senza rete: la sessione resta senza password, agenda e registrazioni sono nel DB cifrato.

@@ -186,3 +186,5 @@ export function urgenzeAperte(c: Conversazione | undefined, righe: readonly Riga
   const [attesa, carico] = [di("in_attesa"), di("in_carico")];
   return attesa > 0 ? `${attesa} ${attesa === 1 ? "urgente che aspetta" : "urgenti che aspettano"}` : carico > 0 ? `${carico} ${carico === 1 ? "urgente" : "urgenti"} in carico all'ufficio` : null;
 }
+/** Che cosa parte. `negato`: era segnato urgente ma nel frattempo non si può più: non deve partire come normale credendolo urgente. */
+export const comeParte = (segnato: boolean, puo: boolean): "urgente" | "normale" | "negato" => (segnato ? (puo ? "urgente" : "negato") : "normale");

@@ -85,6 +85,21 @@ test("passata a me mentre lavoro altrove: lo dice l'avviso in ogni pagina", asyn
   await (await zona()).findByText("In carico a te: ti è stata passata");
 });
 
+test("arriva mentre si lavora in un'altra pagina: la striscia compare da sola", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const urgenze: NonNullable<OpzioniHub["urgenze"]> = [];
+  avvia({ urgenze });
+  await screen.findByRole("button", { name: "Messaggi" });
+  await screen.findByText("disponibile");
+  expect(screen.queryByRole("alert")).toBeNull();
+  urgenze.push(urgenza(1));
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  expect((await screen.findByRole("alert")).textContent).toContain("1 urgente da prendere in carico");
+  Object.assign(urgenze[0]!, { ...MIA, passed_to_me: true });
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("1 urgenza passata a te"));
+});
+
 test("chi può solo leggere non ha pulsanti; senza permesso le urgenze non ci sono e non si richiedono", async () => {
   avvia({ urgenze: [urgenza(1)], urgenzeA: { can_manage: false } });
   await apri(/^Messaggi/);

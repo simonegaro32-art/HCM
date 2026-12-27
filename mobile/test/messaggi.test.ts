@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { ArchivioCopieMemoria } from "../src/lavoro/copia-pura";
 import { chatDaLeggere, daLeggereCon, Lavoro, messaggiCon, NonPossibile } from "../src/lavoro/lavoro-pura";
 import {
-  chiLegge, daConservare, quandoRiga, testoPulito, testoStato, testoUrgenza, unisci, urgenzeAperte, validaChat, validaPagina, type Chat, type Conversazione, type Destinatario, type MessaggioChat, type Pagina, type Riga, type Urgenza,
+  chiLegge, comeParte, daConservare, quandoRiga, testoPulito, testoStato, testoUrgenza, unisci, urgenzeAperte, validaChat, validaPagina, type Chat, type Conversazione, type Destinatario, type MessaggioChat, type Pagina, type Riga, type Urgenza,
 } from "../src/messaggi/messaggi-pura";
 import { ArchivioMemoria, AzioneNegata, Coda } from "../src/sync/coda";
 import { trasportoHttp } from "../src/sync/trasporto";
@@ -295,6 +295,10 @@ describe("messaggi urgenti (CA-CHT-004-01, lato telefono)", () => {
     await l.invia();
     expect(server.invii.map((c) => "urgent" in c.payload)).toEqual([false, false]);
     expect(ultimo(l)).toBeNull();
+  });
+
+  it("tolto il permesso mentre si scrive, un urgente non parte come normale", () => {
+    expect([comeParte(true, true), comeParte(true, false), comeParte(false, true), comeParte(false, false)]).toEqual(["urgente", "negato", "normale", "normale"]);
   });
 
   it("non accettato: si dice di telefonare; confermato ma non riletto: solo che è arrivato", async () => {

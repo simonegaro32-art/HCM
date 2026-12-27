@@ -4,11 +4,12 @@ GX-CHT-004, GX-CHT-007; DEC-175…177; DoR M09 §5). Sessioni reali, ruolo appli
 # ruff: noqa: E501, F811 (righe lunghe nei test; fixture importate)
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -84,6 +85,29 @@ def avviso(amb: Amb, b: SimpleNamespace, u: SimpleNamespace, stato: str = "apert
     return list(r["items"])
 
 
+def insieme(amb: Amb, b: SimpleNamespace, *azioni: Callable[[], Any]) -> list[Any]:
+    """Le azioni partono in ordine e restano tutte ferme nel database su un blocco, poi si liberano insieme."""
+    with ThreadPoolExecutor(len(azioni)) as pool:
+        with psycopg.connect(amb.owner, autocommit=True) as guarda, psycopg.connect(amb.owner) as fila:
+            fila.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended('urgenze:' || %s, 0))", (str(b.az.id),)
+            )
+            corse = []
+            for n, azione in enumerate(azioni, 1):
+                corse.append(pool.submit(azione))
+                fine = time.monotonic() + 20
+                while True:
+                    r = guarda.execute(
+                        "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted AND pid IN "
+                        "(SELECT pid FROM pg_stat_activity WHERE datname = current_database())"
+                    ).fetchone()
+                    if r is not None and r[0] >= n:
+                        break
+                    assert time.monotonic() < fine and not corse[-1].done(), "non e arrivata al blocco"
+                    time.sleep(0.05)
+        return [c.result(20) for c in corse]
+
+
 def test_ca_cht_004_due_insieme_un_solo_responsabile_e_l_operatore_vede_chi_e_come_finisce(
     amb: Amb, base: SimpleNamespace, caplog: Any, capsys: Any
 ) -> None:
@@ -108,8 +132,7 @@ def test_ca_cht_004_due_insieme_un_solo_responsabile_e_l_operatore_vede_chi_e_co
     assert msg["urgent"]["state"] == "in_attesa" and del_telefono(amb, b.p)["message_id"] == msg["id"]
     [n] = avviso(amb, b, b.anna)
     assert (n["code"], n["severity"], n["read"]) == ("messaggio_urgente", "urgente", False)
-    with ThreadPoolExecutor(2) as pool:
-        esiti = list(pool.map(lambda u: agisci(amb, b, u, k, "claim"), (b.anna, b.bruno)))
+    esiti = insieme(amb, b, *(partial(agisci, amb, b, u, k, "claim") for u in (b.anna, b.bruno)))
     assert sorted(r.status_code for r in esiti) == [200, 409]
     vince, perde = (b.anna, b.bruno) if esiti[0].status_code == 200 else (b.bruno, b.anna)
     assert codice(esiti[1 if vince is b.anna else 0], 409) == "urgenza_gia_presa"
@@ -207,7 +230,9 @@ def test_ca_cht_005_chi_non_e_piu_disponibile_la_lascia_a_un_collega_o_resta_ape
     ]  # fmt: skip
 
 
-def test_ca_cht_006_inattivita_hub_chiuso_e_cambio_di_sede(amb: Amb, base: SimpleNamespace) -> None:
+def test_ca_cht_006_inattivita_hub_chiuso_e_cambio_di_sede(
+    amb: Amb, base: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
     b = base
     k = aperto(amb, b, b.anna)
     ok(agisci(amb, b, b.anna, k, "claim"))
@@ -224,8 +249,16 @@ def test_ca_cht_006_inattivita_hub_chiuso_e_cambio_di_sede(amb: Amb, base: Simpl
         "WHERE account_id = %s RETURNING 1",
         b.anna.id,
     )
-    assert asyncio.run(riesame_job._urgenze(dsn(amb), b.az.id, istante(alle("08:00")))) == 1
-    assert asyncio.run(riesame_job._urgenze(dsn(amb), b.az.id, istante(alle("08:00")))) == 0
+    vere, contate = riesame_job._urgenze, []
+
+    async def conta(*args: Any) -> int:
+        contate.append(await vere(*args))
+        return contate[-1]
+
+    monkeypatch.setattr(riesame_job, "_urgenze", conta)
+    for _ in range(2):
+        riesame_job.programma_azienda(dsn(amb), b.az.id, istante(alle("08:00")))
+    assert contate == [1, 0]
     [x] = urgenze(amb, b, b.bruno)["items"]
     assert x["assigned_to_me"] and x["history"][-1]["kind"] == "passata_da_sola"
     assert urgenze(amb, b, b.anna)["me"]["available"] is False  # e collegata, ma non davanti
@@ -252,19 +285,10 @@ def test_segnale_e_presa_in_carico_insieme_non_si_aspettano_a_vicenda(
         b.az.id,
         b.bruno.id,
     )
-    with ThreadPoolExecutor(2) as pool:
-        with psycopg.connect(
-            amb.owner
-        ) as fila:  # chiusa prima di aspettare i due, anche se qualcosa va storto
-            fila.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended('urgenze:' || %s, 0))", (str(b.az.id),)
-            )
-            presa = pool.submit(agisci, amb, b, b.anna, k, "claim")
-            time.sleep(1)
-            battito = pool.submit(segnale, amb, b, b.anna)
-            time.sleep(1)
-            assert not presa.done() and not battito.done()  # tutti e due in fila
-        assert (presa.result(20).status_code, battito.result(20).status_code) == (200, 200)
+    presa, battito = insieme(
+        amb, b, lambda: agisci(amb, b, b.anna, k, "claim"), lambda: segnale(amb, b, b.anna)
+    )
+    assert (presa.status_code, battito.status_code) == (200, 200)
     stati = {x["id"]: (x["state"], x["assigned_to_me"]) for x in urgenze(amb, b, b.anna)["items"]}
     assert list(stati.values()) == [("in_carico", True)] * 2
 
@@ -293,13 +317,19 @@ def test_passa_da_sola_solo_a_un_amministrativo_che_puo_e_a_chi_ne_ha_meno(
         amb.s(b.az, b.az.s2, "admin-presence", "self"), headers=altrove.h, json={"idle_seconds": 0}
     )
     assert ok(r)["available"]
-    # Bruno ne ha gia una: quella di Anna va a Carla, mai alla Direzione ne a chi non puo
-    ok(agisci(amb, b, b.bruno, k, "claim"))
+    # davanti all'hub quando ha perso il permesso: non conta piu
+    tolto = ufficio(amb, b.m)
+    ok(segnale(amb, b, tolto))
+    amb.nega(b.az, tolto.id, b.m.d, messaggi.CH_CANALE, b.m.sede)
+    assert str(tolto.id) not in {p["account_id"] for p in urgenze(amb, b, b.anna)["people"]}
+    # uno ne ha gia una: quella di Anna va all'altro, mai alla Direzione ne a chi non puo. A parita verrebbe prima l'id piu basso
+    pieno, libero = sorted((b.bruno, carla), key=lambda u: str(u.id))
+    ok(agisci(amb, b, pieno, k, "claim"))
     assert [e for e, _ in invia(amb, b.q, urgente(b.m.sede))] == ["applied"]
     due = next(x for x in urgenze(amb, b, b.anna)["items"] if x["state"] == "in_attesa")
     ok(agisci(amb, b, b.anna, due, "claim"))
     ok(segnale(amb, b, b.anna, unavailable=True))
-    x = next(x for x in urgenze(amb, b, carla)["items"] if x["id"] == due["id"])
+    x = next(x for x in urgenze(amb, b, libero)["items"] if x["id"] == due["id"])
     assert x["assigned_to_me"]
     ok(segnale(amb, b, b.bruno, unavailable=True))
     ok(segnale(amb, b, carla, unavailable=True))
@@ -352,7 +382,7 @@ def test_chi_non_legge_il_canale_non_sa_che_c_e_un_urgenza(amb: Amb, base: Simpl
     centro = ok(amb.client.get(f"/api/v1/tenants/{b.az.id}/notifications", headers=b.bruno.h))
     assert centro["open_count"] == centro["unread_count"] == centro["urgent_count"] == 0
     r = amb.client.get(amb.s(b.az, b.m.sede, "chat", "urgent-cases"), headers=b.bruno.h)
-    assert codice(r, 403) == "permesso_negato"
+    assert codice(r, 403) == "non_consentito"
     q = ok(amb.client.get(amb.s(b.az, b.m.sede, "chat", "dashboard"), headers=b.bruno.h))
     assert q["waiting_count"] is None and q["resolved_count"] is None  # non uno zero
 
@@ -366,6 +396,78 @@ def test_se_un_collega_se_la_prende_chi_l_aveva_riceve_l_avviso(amb: Amb, base: 
     ok(agisci(amb, b, b.bruno, k, "reassign", to_account_id=str(b.bruno.id)))
     [n] = avviso(amb, b, b.anna)
     assert (n["code"], n["read"]) == ("urgenza_passata", False)
+
+
+def test_urgenze_guaste_il_resto_del_giro_si_fa_e_l_azienda_conta_fra_gli_errori(
+    amb: Amb, base: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    async def rotte(*_: Any) -> int:
+        raise RuntimeError("guasto di prova")
+
+    fatti = []
+
+    async def mezzi(*_: Any) -> list[Any]:
+        fatti.append("mezzi")
+        return []
+
+    monkeypatch.setattr(riesame_job, "_urgenze", rotte)
+    monkeypatch.setattr(riesame_job, "_mezzi", mezzi)
+    with pytest.raises(RuntimeError, match="guasto di prova"):
+        riesame_job.programma_azienda(dsn(amb), base.az.id, istante(alle("08:00")))
+    assert fatti == ["mezzi"] and "messaggi.urgenze_fallite" in capsys.readouterr().out
+
+
+def test_affidata_quando_e_in_attesa_e_con_un_elenco_vecchio(amb: Amb, base: SimpleNamespace) -> None:
+    b = base
+    carla = ufficio(amb, b.m)
+    k = aperto(amb, b, b.anna, b.bruno, carla)
+    x = ok(agisci(amb, b, b.anna, k, "reassign", to_account_id=str(b.bruno.id)))
+    assert (x["state"], [h["kind"] for h in x["history"]]) == ("in_carico", ["aperta", "assegnata"])
+    assert urgenze(amb, b, b.bruno)["items"][0]["passed_to_me"]
+    assert avviso(amb, b, b.bruno)[0]["code"] == "urgenza_passata"
+    r = agisci(amb, b, b.anna, k, "reassign", to_account_id=str(carla.id))  # l'elenco di Anna e di prima
+    assert codice(r, 409) == "urgenza_cambiata"
+    sql = "SELECT action_code FROM security_audit_event WHERE target_ref = %s AND outcome = 'consentito'"
+    assert amb.righe(b.az, sql, k["id"]) == [(urgenze_chat.A_PASSA,)]
+
+
+def test_un_urgenza_aperta_resta_sul_telefono_anche_dopo_molte_altre_e_l_elenco_tagliato_lo_dice(
+    amb: Amb, base: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    b = base
+    monkeypatch.setattr(messaggi, "URGENZE_RECENTI", 1)
+    prima = aperto(amb, b, b.anna)
+    risolte = []
+    for _ in range(2):
+        assert invia(amb, b.p, urgente(b.m.sede)) == [("applied", None)]
+        k = next(
+            x
+            for x in urgenze(amb, b, b.anna)["items"]
+            if x["id"] != prima["id"] and x["state"] == "in_attesa"
+        )
+        risolte.append(
+            ok(agisci(amb, b, b.anna, ok(agisci(amb, b, b.anna, k, "claim")), "resolve", outcome="x"))
+        )
+    sue = {x["id"]: x["state"] for x in mie(amb, b.p)["items"][0]["urgent_cases"]}
+    assert sue[prima["id"]] == "in_attesa" and len(sue) == 2  # tutte le aperte, una sola risolta
+    monkeypatch.setattr(urgenze_chat, "LIMITE", 1)
+    x = urgenze(amb, b, b.anna, "risolte")
+    assert x["truncated"] and len(x["items"]) == 1 and not urgenze(amb, b, b.anna)["truncated"]
+
+
+def test_non_disponibile_vale_subito_anche_per_le_altre_sedi(amb: Amb, base: SimpleNamespace) -> None:
+    b = base
+    due = ufficio(amb, b.m, sedi=[b.m.sede, b.az.s2])
+    ok(agisci(amb, b, due, aperto(amb, b, due, b.bruno), "claim"))
+    qui = SimpleNamespace(id=due.id, h=amb.sede(due.h, b.az.s2))
+    r = amb.client.put(
+        amb.s(b.az, b.az.s2, "admin-presence", "self"),
+        headers=qui.h,
+        json={"idle_seconds": 0, "unavailable": True},
+    )
+    assert ok(r) == {"available": False, "unavailable": True}
+    ok(amb.client.get(amb.s(b.az, b.m.sede, "chat", "urgent-cases"), headers=b.bruno.h))
+    assert urgenze(amb, b, b.bruno)["items"][0]["assigned_to_me"]
 
 
 def test_un_caso_guasto_non_ferma_gli_altri(
