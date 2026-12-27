@@ -112,6 +112,9 @@ ATTESE = {
     "vehicle_position_current",  # W-OPS-009, W-VEH-009, W-OPS-012 (0064)
     "vehicle_late_return",
     "address_correction_proposal",
+    "conversation",  # W-CHT-002 (0065)
+    "chat_message",
+    "conversation_read_cursor",
     "notification",  # W-LIF-006 (0063)
     "notification_recipient",
     "visit_feasibility_current",  # W-VIS-001 (0049)

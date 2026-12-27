@@ -4,7 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { RICORRENZA, PNG_BLU, PNG_ROSSO, PWD_NUOVA, PWD_PRIMO_ACCESSO, PWD_TEMP_CREATA, sedeA, sedeB, simulaApi, TENANT } from "./api";
 import { VISITE } from "../unit/datiScenari";
-import { avviso, visita, mappa, proposta } from "../unit/servitoreHub";
+import { avviso, visita, conversazione, mappa, messaggio, proposta } from "../unit/servitoreHub";
 
 const NOME_PARAM = "Margine di viaggio in percentuale";
 
@@ -928,6 +928,30 @@ test("avvisi: dal numero nel menu alla visita di un'altra sede solo con la tasti
   await expect(page.getByText("Sede Beta (SB)")).toBeVisible();
   await expect(page.getByRole("heading", { name: /Visita del 21\/12\/2026/ })).toBeFocused();
   expect(api.stato.contesto).toBe(sedeB.id);
+  expect(new URL(page.url()).search).toBe("");
+  await nessunDatoNelBrowser(page);
+  expect(api.esterne).toEqual([]);
+});
+
+test("messaggi: si legge e si risponde solo con la tastiera; testo ingrandito senza tagli; nessun dato nell'indirizzo", async ({ page }) => {
+  const lungo = Array.from({ length: 30 }, (_, i) => messaggio(i + 1, i === 29 ? `Il citofono non va ${"x".repeat(120)}` : `Messaggio ${i + 1}`));
+  const api = simulaApi(page, { sedi: [sedeA], autenticato: true, hub: { chat: [conversazione(1, lungo, { letti: 29 })] } });
+  await api.pronto;
+  await page.goto("/");
+  await page.getByRole("button", { name: "Messaggi (1 da leggere)" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /Neri Anna/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Neri Anna: canale della sede" })).toBeFocused();
+  await expect(page.getByRole("log").getByText(/Il citofono non va/)).toBeInViewport(); // si parte dal più nuovo
+  await expect(page.getByRole("button", { name: "Messaggi", exact: true })).toBeVisible(); // letto
+  await page.setViewportSize({ width: 640, height: 800 }); // come un ingrandimento al 200%
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await page.getByLabel("Messaggio per Neri Anna").focus();
+  await page.keyboard.type("Suona al vicino");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("log").getByText("Suona al vicino")).toBeInViewport();
   expect(new URL(page.url()).search).toBe("");
   await nessunDatoNelBrowser(page);
   expect(api.esterne).toEqual([]);

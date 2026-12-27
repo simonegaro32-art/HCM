@@ -1,0 +1,28 @@
+# M09 — Comunicazioni: record di milestone
+
+Record datato (HCM-15 §9). Stato del lavoro corrente: [`HANDOFF.md`](../../HANDOFF.md). DoR e ondate: [01_DoR_M09.md](01_DoR_M09.md).
+
+Questo file è l'**indice** di M09: evidenze, revisioni e residui stanno in `pacchetti/W-xxx.md`. Le decisioni restano in [`docs/DECISIONI.md`](../DECISIONI.md).
+
+| Campo | Valore |
+|---|---|
+| Milestone | M09 — Comunicazioni (HCM-15 §M09, r.205-215; tabella r.565-590) |
+| Prerequisiti | G-M06, G-M07 e G-M08 **non ancora firmati**: avvio anticipato su richiesta del titolare (DoR §1, P1) |
+| Avvio | 2026-12-27 |
+| Decisioni | Ondate = DEC-171; ondata 1 = DEC-172…174 |
+| Gate | G-M09: da preparare nell'ondata 6 |
+| Revisione baseline | 1.1 |
+
+## Pacchetti
+
+| Ondata | W | Stato implementazione | Stato verifica |
+|---|---|---|---|
+| 1 | W-CHT-002 Canale della sede e individuali (record dell'ondata: [W-CHT-002.md](pacchetti/W-CHT-002.md)) | IMPLEMENTED | PASS solo con `ci-ok` verde della PR dell'ondata |
+| 1 | W-CHT-001 Messaggi di testo | IMPLEMENTED | come sopra |
+| 1 | W-CHT-008 Messaggi non modificabili | IMPLEMENTED | come sopra |
+| 1 | W-CHT-009 Nessun legame con le visite | IMPLEMENTED | come sopra |
+| 1 | W-CHT-014 Trasferimento | IMPLEMENTED per i messaggi; annunci nell'ondata 3 | come sopra, CA parziale |
+| 1 | W-CHT-016 Nessuna telefonia | IMPLEMENTED | come sopra |
+| 1 | W-CHT-017 Fine del rapporto | IMPLEMENTED | come sopra |
+| 1 | W-CHT-018 Assenza | IMPLEMENTED; avvisi solo in turno nell'ondata 6 | come sopra |
+| 1 | W-CHT-019 Invio affidabile | IMPLEMENTED per il testo; allegati nell'ondata 4 | come sopra |

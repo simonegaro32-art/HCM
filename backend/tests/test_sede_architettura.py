@@ -104,6 +104,10 @@ ROTTE_DI_SEDE_DI_PRODUZIONE = (
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals/{proposal_id}/approve",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/address-proposals/{proposal_id}/reject",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations",  # M09 ondata 1, W-CHT-002
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/messages",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/messages",
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/read-cursor",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts",  # M08 ondata 2, W-ARC-009
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/sync-conflicts/{conflict_id}/review",
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/visits",
@@ -297,6 +301,10 @@ def test_le_rotte_di_sede_di_produzione_hanno_esattamente_questi_metodi() -> Non
         (f"{base}/address-proposals", "GET"),  # W-OPS-012
         (f"{base}/address-proposals/{{proposal_id}}/approve", "POST"),
         (f"{base}/address-proposals/{{proposal_id}}/reject", "POST"),
+        (f"{base}/conversations", "GET"),  # W-CHT-002
+        (f"{base}/conversations/messages", "POST"),
+        (f"{base}/conversations/{{conversation_id}}/messages", "GET"),
+        (f"{base}/conversations/{{conversation_id}}/read-cursor", "POST"),
         (f"{base}/sync-conflicts", "GET"),  # W-ARC-009
         (f"{base}/sync-conflicts/{{conflict_id}}/review", "POST"),
         (f"{base}/visits", "GET"),

@@ -227,6 +227,13 @@ export function testoRespinta(codice: string): string {
       return "La sede doveva ancora avvisare chi aveva la visita prima.";
     case "telefono_revocato":
       return "L'accesso di questo telefono era stato chiuso prima dell'invio.";
+    case "conversazione_non_disponibile":
+      return "Quando è arrivato lavoravi già in un'altra sede.";
+    case "destinatario_non_attivo":
+    case "destinatario_non_disponibile":
+      return "Quella persona non riceve più messaggi in questa sede: scrivi all'ufficio.";
+    case "permesso_negato":
+      return "Il tuo accesso non lo consente più.";
     default:
       return "La sede non ha potuto leggerla.";
   }

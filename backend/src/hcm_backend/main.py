@@ -66,6 +66,7 @@ from hcm_backend import (
     identita,
     jobs,
     marchio,
+    messaggi,
     metriche,
     mezzi_in_giro,
     modifiche,
@@ -117,6 +118,7 @@ from hcm_backend.config import Settings
 from hcm_backend.posta import Posta
 from hcm_backend.ticket import TicketHMAC
 
+PrimaDi = Annotated[int | None, Query(ge=1, le=2**62, description="Solo i messaggi con `sequence` minore")]
 A_SESSIONE_LIMITATA = "sessione.limitata_negata"  # DEC-43: richiesta negata a una sessione limitata dal wipe
 
 API_TITLE = "HomeCare Management API"
@@ -226,6 +228,10 @@ AZIONI_AUDIT = {
     "domicili_proposte": correzioni_domicilio.A_ELENCO,
     "domicilio_proposta_approva": correzioni_domicilio.A_APPROVA,
     "domicilio_proposta_rifiuta": correzioni_domicilio.A_RIFIUTA,
+    "messaggi_elenco": messaggi.A_ELENCO,
+    "messaggi_conversazione": messaggi.A_LEGGI,
+    "messaggi_invia": messaggi.A_SCRIVI,
+    "messaggi_letti": messaggi.A_LETTO,
     "avvisi_centro": notifiche.A_ELENCO,
     "avviso_letto": notifiche.A_LETTO,
     "avviso_risolvi": notifiche.A_RISOLVI,
@@ -474,6 +480,7 @@ def create_app(
         else None
     )
     servizio_notifiche = notifiche.ServizioNotifiche(servizio_visite) if servizio_visite is not None else None
+    servizio_messaggi = messaggi.ServizioMessaggi(servizio_visite) if servizio_visite is not None else None
     servizio_profilo = profilo.ServizioProfilo(servizio_visite) if servizio_visite is not None else None
     servizio_titolo = (
         titolo_offline.ServizioTitoloOffline(engine, registro, orologio) if engine is not None else None
@@ -3210,6 +3217,66 @@ def create_app(
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
         return servizio_profilo
 
+    def messaggi_o_503() -> messaggi.ServizioMessaggi:
+        if servizio_messaggi is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_messaggi
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations",
+        response_model=messaggi.MesElenco,
+        tags=["messaggi"],
+        operation_id="messaggi_elenco",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_elenco(sede: sedi.SedeAttiva = guardia_sede) -> messaggi.MesElenco:
+        """Le conversazioni della sede che chi chiede puo leggere: il canale di ogni operatore (PER-042) e
+        le PROPRIE individuali (PER-043). Quelle individuali dei colleghi non compaiono, nemmeno nei conti."""
+        return await messaggi_o_503().elenco(sede)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/messages",
+        response_model=messaggi.MesInviato,
+        tags=["messaggi"],
+        operation_id="messaggi_invia",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_invia(
+        dati: messaggi.MesInvia, sede: sedi.SedeAttiva = guardia_sede
+    ) -> messaggi.MesInviato:
+        """Scrive a un operatore, nel canale della sede o da solo. Lo stesso `client_message_id` non
+        duplica. Account chiuso o operatore che non lavora piu qui: 409 `destinatario_non_attivo`. Un
+        messaggio inviato non si modifica e non si cancella."""
+        return await messaggi_o_503().invia(sede, dati, lambda conn: sedi.verifica_in(conn, sede, orologio()))
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/messages",
+        response_model=messaggi.MesPagina,
+        tags=["messaggi"],
+        operation_id="messaggi_conversazione",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_conversazione(
+        conversation_id: uuid.UUID, before: PrimaDi = None, sede: sedi.SedeAttiva = guardia_sede
+    ) -> messaggi.MesPagina:
+        """Gli ultimi 50 messaggi, o i 50 prima di `before`. Leggere non li segna come letti."""
+        return await messaggi_o_503().leggi(sede, conversation_id, before)
+
+    @app.post(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/read-cursor",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["messaggi"],
+        operation_id="messaggi_letti",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_letti(
+        conversation_id: uuid.UUID, dati: messaggi.MesLetto, sede: sedi.SedeAttiva = guardia_sede
+    ) -> None:
+        """Letti da chi chiede fino a `last_seen_sequence`; non torna indietro. Vale solo per lui."""
+        await messaggi_o_503().letto(
+            sede, conversation_id, dati, lambda conn: sedi.verifica_in(conn, sede, orologio())
+        )
+
     @app.get(
         "/api/v1/tenants/{tenant_id}/notifications",
         response_model=notifiche.NotCentro,
@@ -5872,6 +5939,49 @@ def create_app(
     ) -> None:
         """Letto fino a `last_at`: una novita arrivata dopo resta da leggere."""
         await notifiche_o_503().mio_letto(sessione, notification_id, dati)
+
+    ERRORI_CONVERSAZIONE: dict[int | str, dict[str, Any]] = {
+        **ERRORI_OPERATORE,
+        404: {"model": errori.Problema, "description": "Conversazione non disponibile (anche se altrui)"},
+    }
+
+    @app.get(
+        "/api/v1/me/conversations",
+        response_model=messaggi.MesMie,
+        tags=["messaggi"],
+        operation_id="me_conversazioni",
+        responses=ERRORI_OPERATORE,
+    )
+    async def me_conversazioni(sessione: realtime.Sessione = identita_me) -> messaggi.MesMie:
+        """Le conversazioni dell'Operatore nella sede in cui lavora ADESSO e a chi puo scrivere. Si scrive
+        con il comando `chat.message_sent` di `POST /me/sync/commands`."""
+        return await messaggi_o_503().mie(sessione)
+
+    @app.get(
+        "/api/v1/me/conversations/{conversation_id}/messages",
+        response_model=messaggi.MesPagina,
+        tags=["messaggi"],
+        operation_id="me_conversazione",
+        responses=ERRORI_CONVERSAZIONE,
+    )
+    async def me_conversazione(
+        conversation_id: uuid.UUID, before: PrimaDi = None, sessione: realtime.Sessione = identita_me
+    ) -> messaggi.MesPagina:
+        """Gli ultimi 50 messaggi, o i 50 prima di `before`."""
+        return await messaggi_o_503().mia(sessione, conversation_id, before)
+
+    @app.post(
+        "/api/v1/me/conversations/{conversation_id}/read-cursor",
+        status_code=status.HTTP_204_NO_CONTENT,
+        tags=["messaggi"],
+        operation_id="me_conversazione_letta",
+        responses=ERRORI_CONVERSAZIONE,
+    )
+    async def me_conversazione_letta(
+        conversation_id: uuid.UUID, dati: messaggi.MesLetto, sessione: realtime.Sessione = identita_me
+    ) -> None:
+        """Letti fino a `last_seen_sequence`. Non e una conferma di aver capito."""
+        await messaggi_o_503().mia_letta(sessione, conversation_id, dati)
 
     @app.get(
         "/api/v1/me/profile",

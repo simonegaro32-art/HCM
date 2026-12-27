@@ -301,6 +301,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Conversazioni
+         * @description Le conversazioni dell'Operatore nella sede in cui lavora ADESSO e a chi puo scrivere. Si scrive
+         *     con il comando `chat.message_sent` di `POST /me/sync/commands`.
+         */
+        get: operations["me_conversazioni"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Conversazione
+         * @description Gli ultimi 50 messaggi, o i 50 prima di `before`.
+         */
+        get: operations["me_conversazione"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/conversations/{conversation_id}/read-cursor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me Conversazione Letta
+         * @description Letti fino a `last_seen_sequence`. Non e una conferma di aver capito.
+         */
+        post: operations["me_conversazione_letta"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/email/verification/complete": {
         parameters: {
             query?: never;
@@ -2087,6 +2148,89 @@ export interface paths {
          */
         put: operations["checklist_standard_sostituisci"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Messaggi Elenco
+         * @description Le conversazioni della sede che chi chiede puo leggere: il canale di ogni operatore (PER-042) e
+         *     le PROPRIE individuali (PER-043). Quelle individuali dei colleghi non compaiono, nemmeno nei conti.
+         */
+        get: operations["messaggi_elenco"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Messaggi Invia
+         * @description Scrive a un operatore, nel canale della sede o da solo. Lo stesso `client_message_id` non
+         *     duplica. Account chiuso o operatore che non lavora piu qui: 409 `destinatario_non_attivo`. Un
+         *     messaggio inviato non si modifica e non si cancella.
+         */
+        post: operations["messaggi_invia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Messaggi Conversazione
+         * @description Gli ultimi 50 messaggi, o i 50 prima di `before`. Leggere non li segna come letti.
+         */
+        get: operations["messaggi_conversazione"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/conversations/{conversation_id}/read-cursor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Messaggi Letti
+         * @description Letti da chi chiede fino a `last_seen_sequence`; non torna indietro. Vale solo per lui.
+         */
+        post: operations["messaggi_letti"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7448,6 +7592,253 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** MesCanale */
+        MesCanale: {
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Site Name */
+            site_name: string;
+            /** Timezone */
+            timezone: string;
+        };
+        /**
+         * MesConversazione
+         * @description `can_write` falso: account chiuso, oppure l'operatore non lavora piu in questa sede. `operator_here` falso: adesso lavora in
+         *     un'altra sede e legge quando torna.
+         */
+        MesConversazione: {
+            /** Can Write */
+            can_write: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sede" | "individuale";
+            last_message: components["schemas"]["MesUltimo"];
+            /** Last Sequence */
+            last_sequence: number;
+            /** Operator Here */
+            operator_here: boolean;
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /** Operator Name */
+            operator_name: string;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /**
+         * MesElenco
+         * @description Le conversazioni della sede, dalla piu recente. `operators`: a chi si puo scrivere adesso. `unread_count` le conta tutte.
+         */
+        MesElenco: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Can Write Direct */
+            can_write_direct: boolean;
+            /** Can Write Site */
+            can_write_site: boolean;
+            /** Items */
+            items: components["schemas"]["MesConversazione"][];
+            /** Operators */
+            operators: components["schemas"]["MesOperatore"][];
+            /** Truncated */
+            truncated: boolean;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /** MesInvia */
+        MesInvia: {
+            /**
+             * Body
+             * @description Testo semplice, al piu 2000 caratteri
+             */
+            body: string;
+            /**
+             * Client Message Id
+             * Format: uuid
+             * @description Generato da chi invia: un nuovo tentativo non lo duplica
+             */
+            client_message_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sede" | "individuale";
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+        };
+        /** MesInviato */
+        MesInviato: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            message: components["schemas"]["MesMessaggio"];
+        };
+        /** MesLetto */
+        MesLetto: {
+            /** Last Seen Sequence */
+            last_seen_sequence: number;
+        };
+        /**
+         * MesMessaggio
+         * @description `written_at`: quando e stato scritto; molto prima di `sent_at` se il telefono era senza rete.
+         */
+        MesMessaggio: {
+            /** Author Name */
+            author_name: string;
+            /**
+             * Author Side
+             * @enum {string}
+             */
+            author_side: "operatore" | "ufficio";
+            /** Body */
+            body: string;
+            /**
+             * Client Message Id
+             * @description Solo per i propri: il telefono riconosce il suo
+             */
+            client_message_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Mine */
+            mine: boolean;
+            /**
+             * Sent At
+             * Format: date-time
+             */
+            sent_at: string;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Written At
+             * Format: date-time
+             */
+            written_at: string;
+        };
+        /**
+         * MesMia
+         * @description `office_account_id` e `office_name` solo se individuale.
+         */
+        MesMia: {
+            /** Can Write */
+            can_write: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sede" | "individuale";
+            last_message: components["schemas"]["MesUltimo"];
+            /** Last Sequence */
+            last_sequence: number;
+            /** Office Account Id */
+            office_account_id: string | null;
+            /** Office Name */
+            office_name: string | null;
+            /** Read Sequence */
+            read_sequence: number;
+            /**
+             * Site Id
+             * Format: uuid
+             */
+            site_id: string;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /**
+         * MesMie
+         * @description `site`: la sede in cui lavora adesso (None: nessuna). `site_channel`: puo scrivere a tutto l'ufficio. `people`: le persone
+         *     dell'ufficio a cui puo scrivere da solo; nomi, nessun recapito.
+         */
+        MesMie: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["MesMia"][];
+            /** People */
+            people: components["schemas"]["MesPersona"][];
+            site: components["schemas"]["MesCanale"] | null;
+            /** Site Channel */
+            site_channel: boolean;
+            /** Unread Count */
+            unread_count: number;
+        };
+        /** MesOperatore */
+        MesOperatore: {
+            /**
+             * Operator Id
+             * Format: uuid
+             */
+            operator_id: string;
+            /** Operator Name */
+            operator_name: string;
+        };
+        /**
+         * MesPagina
+         * @description Dal piu vecchio al piu nuovo. `has_more`: ce ne sono di precedenti (`before` = il primo `sequence`).
+         */
+        MesPagina: {
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items: components["schemas"]["MesMessaggio"][];
+        };
+        /** MesPersona */
+        MesPersona: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Name */
+            name: string;
+        };
+        /** MesUltimo */
+        MesUltimo: {
+            /** Author Name */
+            author_name: string;
+            /**
+             * Author Side
+             * @enum {string}
+             */
+            author_side: "operatore" | "ufficio";
+            /** Preview */
+            preview: string;
+            /**
+             * Sent At
+             * Format: date-time
+             */
+            sent_at: string;
+        };
         /**
          * ModificaAccount
          * @description `role_code` e dichiarato solo per rifiutarlo (403): il ruolo non cambia mai. Campi ignoti: 422.
@@ -11068,7 +11459,7 @@ export interface components {
             /**
              * Target Id
              * Format: uuid
-             * @description La visita o la checklist; per una segnalazione il suo stesso id
+             * @description La visita o la checklist; per una segnalazione il suo stesso id; per un messaggio la sede o la persona
              */
             target_id: string;
             /**
@@ -11079,7 +11470,7 @@ export interface components {
             to_review: boolean;
             /**
              * Type
-             * @description `visit.…`, `checklist.item_checked`, `incident.reported`, `shift.ended_early` o `address.correction_proposed`
+             * @description `visit.…`, `checklist.item_checked`, `incident.reported`, `shift.ended_early`, `address.correction_proposed` o `chat.message_sent`
              */
             type: string;
         };
@@ -13540,6 +13931,207 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_conversazioni: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesMie"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_conversazione: {
+        parameters: {
+            query?: {
+                /** @description Solo i messaggi con `sequence` minore */
+                before?: number | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesPagina"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conversazione non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_conversazione_letta: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MesLetto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conversazione non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Autenticazione non configurata */
@@ -21534,6 +22126,333 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ChecklistStandard"];
                 };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_elenco: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesElenco"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_invia: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MesInvia"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesInviato"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_conversazione: {
+        parameters: {
+            query?: {
+                /** @description Solo i messaggi con `sequence` minore */
+                before?: number | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                conversation_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MesPagina"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_letti: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                conversation_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MesLetto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Non autenticato */
             401: {

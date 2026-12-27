@@ -46,6 +46,8 @@ SEDE="$(cat /proc/sys/kernel/random/uuid)"
 ACCOUNT="$(cat /proc/sys/kernel/random/uuid)"
 OPERATORE="$(cat /proc/sys/kernel/random/uuid)"
 TIPO="$(cat /proc/sys/kernel/random/uuid)"
+UFFICIO="$(cat /proc/sys/kernel/random/uuid)"
+CONVERSAZIONE="$(cat /proc/sys/kernel/random/uuid)"
 # Logo sintetico: PNG 32x32 a tinta unita (nessun marchio reale).
 LOGO='iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mOQj/GlKWIYtWDUglELRi0YtWDUglELRi0YtWDUglELhooFAHBOIC6/zRDVAAAAAElFTkSuQmCC'
 # Hash calcolato dal codice dell'API (stessi parametri Argon2id della produzione); la password passa da stdin.
@@ -70,6 +72,17 @@ INSERT INTO tenant_branding (tenant_id, display_name, logo_png, logo_sha256, upd
 INSERT INTO equipment_type (id, tenant_id, code, label) VALUES ('${TIPO}', '${TENANT}', 'BORSA', 'Borsa di prova');
 INSERT INTO site_checklist_standard (tenant_id, site_id, equipment_type_id, valid_from, created_by)
   VALUES ('${TENANT}', '${SEDE}', '${TIPO}', current_date - 1, '${ACCOUNT}');
+-- M09 ondata 1: un messaggio dell'ufficio da leggere. Account senza credenziali: nessuno ci entra.
+INSERT INTO account (id, tenant_id, username_normalized, display_name, role_code, status)
+  VALUES ('${UFFICIO}', '${TENANT}', 'ufficio.prova', 'Ufficio Sintetico', 'amministrativo', 'attivo');
+INSERT INTO account_site_scope (tenant_id, account_id, site_id, granted_by)
+  VALUES ('${TENANT}', '${UFFICIO}', '${SEDE}', '${UFFICIO}');
+INSERT INTO conversation (id, tenant_id, site_id, kind, operator_id)
+  VALUES ('${CONVERSAZIONE}', '${TENANT}', '${SEDE}', 'sede', '${OPERATORE}');
+INSERT INTO chat_message (tenant_id, site_id, conversation_id, author_account_id, author_side, body, client_message_id,
+    written_at, sent_at)
+  VALUES ('${TENANT}', '${SEDE}', '${CONVERSAZIONE}', '${UFFICIO}', 'ufficio', 'Buongiorno dalla sede', gen_random_uuid(),
+          now(), now());
 COMMIT;
 SQL
 # M08 ondata 1: una visita sintetica di oggi, con il giro già partito, da registrare dall'app.

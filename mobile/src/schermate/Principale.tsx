@@ -4,27 +4,33 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useAdesso } from "../agenda/usoAgenda";
+import { chatDaLeggere } from "../lavoro/lavoro-pura";
+import { useLavoro } from "../lavoro/uso";
 import { mettiPosizioneDiProva } from "../mappa/posizione";
 import type { Rotte } from "../rotte";
 import { bersaglioMinimo, colori, spazio, testoBase } from "../tema";
 import { Agenda } from "./Agenda";
 import { BandaAvvisi } from "./Avvisi";
+import { Chat } from "./Chat";
 import { Checklist } from "./Checklist";
 import { BarraLavoro } from "./Lavoro";
 import { BandaArrivo, Mappa } from "./Mappa";
 import { Profilo } from "./Profilo";
 
-const SEZIONI = ["Agenda", "Mappa", "Checklist", "Profilo"] as const;
+const SEZIONI = ["Agenda", "Mappa", "Checklist", "Chat", "Profilo"] as const;
 type Sezione = (typeof SEZIONI)[number];
 
 /**
- * Le sezioni dell'app con il dock in basso (W-APP-001). L'app si apre sull'Agenda. La Chat non si mostra finché non esiste
- * (M09): un pulsante che non porta a niente farebbe perdere tempo a chi è in giro.
+ * Le sezioni dell'app con il dock in basso (W-APP-001). L'app si apre sull'Agenda. Accanto alla Chat, quanti messaggi da leggere.
  * L'Agenda resta montata: tornando si ritrova lo stesso giorno, con la stessa ricerca.
  */
 export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Principale">) {
   const [sezione, setSezione] = useState<Sezione>("Agenda");
   const davanti = useIsFocused();
+  const { lavoro, s: noto } = useLavoro();
+  useAdesso();
+  const nuovi = lavoro.visibilita() === "tutto" ? chatDaLeggere(noto) : 0;
   const bordi = useSafeAreaInsets();
   const [scartata, setScartata] = useState<string | null>(null);
   useEffect(() => () => mettiPosizioneDiProva(null), []); // uscendo si dimentica
@@ -47,6 +53,11 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
           <Checklist />
         </View>
       )}
+      {sezione === "Chat" && (
+        <View style={stili.contenuto}>
+          <Chat attiva={davanti} apri={(con) => navigation.navigate("Conversazione", { con })} />
+        </View>
+      )}
       {sezione === "Profilo" && (
         <View style={stili.contenuto}>
           <Profilo attiva={davanti} apriCoda={() => navigation.navigate("Coda")} segnala={(tipo) => navigation.navigate("Segnala", { tipo })} />
@@ -54,8 +65,8 @@ export function Principale({ navigation }: NativeStackScreenProps<Rotte, "Princi
       )}
       <View style={[stili.dock, { paddingBottom: bordi.bottom }]} accessibilityRole="tablist">
         {SEZIONI.map((s) => (
-          <Pressable key={s} accessibilityRole="tab" accessibilityLabel={s} accessibilityState={{ selected: s === sezione }} onPress={() => setSezione(s)} style={[stili.voce, s === sezione && stili.scelta]}>
-            <Text style={[stili.testo, s === sezione && stili.testoScelto]}>{s}</Text>
+          <Pressable key={s} accessibilityRole="tab" accessibilityLabel={s === "Chat" && nuovi > 0 ? `Chat, ${nuovi} da leggere` : s} accessibilityState={{ selected: s === sezione }} onPress={() => setSezione(s)} style={[stili.voce, s === sezione && stili.scelta]}>
+            <Text style={[stili.testo, s === sezione && stili.testoScelto]}>{s}{s === "Chat" && nuovi > 0 ? ` (${nuovi})` : ""}</Text>
           </Pressable>
         ))}
       </View>

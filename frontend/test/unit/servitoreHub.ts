@@ -48,6 +48,14 @@ export const proposta = (over: Partial<S["CorProposta"]> = {}): S["CorProposta"]
   address_changed: true, coordinates_origin: "segno", distance_m: 1360, visit_address: null, note: "Il cancello è dietro", proposed_at: "2026-12-14T08:05:00Z", received_at: "2026-12-14T08:05:02Z", state: "in_attesa", resolved_at: null, future_visits: [{ visit_id: VIS, starts_at: "2026-12-21T08:00:00Z" }], ...over,
 });
 
+export type Chat = Pick<S["MesConversazione"], "id" | "kind" | "operator_id" | "operator_name" | "can_write" | "operator_here"> & { messaggi: S["MesMessaggio"][]; letti: number };
+export const messaggio = (n: number, body: string, over: Partial<S["MesMessaggio"]> = {}): S["MesMessaggio"] => ({
+  id: `ca000000-0000-4000-8000-${String(n).padStart(12, "0")}`, sequence: n, author_side: "operatore", author_name: "Anna Neri", mine: false, body, written_at: "2026-12-14T08:00:00Z", sent_at: "2026-12-14T08:00:02Z", client_message_id: null, ...over,
+});
+export const conversazione = (n: number, messaggi: S["MesMessaggio"][], over: Partial<Chat> = {}): Chat => ({
+  id: `cb000000-0000-4000-8000-${String(n).padStart(12, "0")}`, kind: "sede", operator_id: OPA, operator_name: "Neri Anna", can_write: true, operator_here: true, messaggi, letti: 0, ...over,
+});
+
 export interface OpzioniHub {
   visite?: Visita[];
   quadro?: Partial<S["CruQuadro"]>;
@@ -68,6 +76,10 @@ export interface OpzioniHub {
   controlli?: S["ConControllo"][];
   /** Avvisi di tutte le sedi: l'array cambia come farebbe il server. */
   avvisi?: S["NotAvviso"][];
+  /** Messaggi con gli operatori, dal punto di vista di chi usa l'hub; l'array cambia come farebbe il server. */
+  chat?: Chat[];
+  /** A chi si può scrivere, e come. */
+  chatA?: Partial<Pick<S["MesElenco"], "operators" | "can_write_site" | "can_write_direct">>;
   /** Mezzi fuori adesso; senza, nessuno. */
   mappa?: S["MapMappa"];
   /** Correzioni di indirizzo: l'array cambia come farebbe il server. */
@@ -91,7 +103,7 @@ export function creaHub(opz: OpzioniHub = {}) {
   /** undefined: la rotta non e dell'hub. */
   async function risposta(r: Request): Promise<Response | undefined> {
     const u = new URL(r.url);
-    const m = /\/(?:sites\/[^/]+\/)?(fleet-map|addresses|address-proposals|notifications|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
+    const m = /\/(?:sites\/[^/]+\/)?(fleet-map|addresses|address-proposals|notifications|conversations|dashboard-preference|dashboard|visits|search|drafts|saved-views|edit-presence|operational-history|planning\/checks|planning\/assignment-notices|planning\/scenario-searches)(\/.*)?$/.exec(u.pathname);
     if (!m) return undefined;
     const coda = `/${m[1]}${m[2] ?? ""}`;
     const corpo = ["POST", "PATCH", "PUT"].includes(r.method) ? (JSON.parse((await r.clone().text()) || "{}") as Record<string, unknown>) : undefined;
@@ -138,6 +150,34 @@ export function creaHub(opz: OpzioniHub = {}) {
       a.can_resolve = false;
       a.resolved_at = TS;
       return json(200, a);
+    }
+    if (m[1] === "conversations") {
+      const tutte = opz.chat ?? [];
+      const PAGINA = 50;
+      if (!figlio) {
+        const items = tutte.filter((c) => c.messaggi.length).map(({ messaggi, letti, ...c }) => {
+          const x = messaggi.at(-1)!;
+          return { ...c, last_sequence: x.sequence, unread_count: messaggi.filter((y) => y.sequence > letti && y.author_side === "operatore").length, last_message: { author_side: x.author_side, author_name: x.author_name, preview: x.body.slice(0, 120), sent_at: x.sent_at } };
+        }).sort((a, b) => b.last_message.sent_at.localeCompare(a.last_message.sent_at));
+        return json(200, { items, truncated: false, unread_count: items.reduce((t, c) => t + c.unread_count, 0), operators: [{ operator_id: OPA, operator_name: "Neri Anna" }], can_write_site: true, can_write_direct: true, as_of: TS, ...opz.chatA } satisfies S["MesElenco"]);
+      }
+      if (figlio === "messages") {
+        const x = corpo as unknown as S["MesInvia"];
+        let c = tutte.find((y) => y.kind === x.kind && y.operator_id === x.operator_id);
+        if (c && !c.can_write) return problema(409, "destinatario_non_attivo");
+        if (!c) tutte.push((c = conversazione(90 + tutte.length, [], { kind: x.kind, operator_id: x.operator_id, operator_name: opz.chatA?.operators?.find((o) => o.operator_id === x.operator_id)?.operator_name ?? "Neri Anna" })));
+        let nuovo = c.messaggi.find((y) => y.client_message_id === x.client_message_id);
+        if (nuovo && nuovo.body !== x.body) return problema(409, "evento_duplicato");
+        if (!nuovo) c.messaggi.push((nuovo = messaggio((c.messaggi.at(-1)?.sequence ?? 0) + 1, x.body, { id: id(), author_side: "ufficio", author_name: "Utente Prova", mine: true, written_at: TS, sent_at: TS, client_message_id: x.client_message_id })));
+        return json(200, { conversation_id: c.id, message: nuovo } satisfies S["MesInviato"]);
+      }
+      const [quale, azione] = figlio.split("/");
+      const c = tutte.find((x) => x.id === quale);
+      if (!c) return problema(404, "risorsa_non_disponibile");
+      if (azione === "read-cursor") { c.letti = Math.max(c.letti, corpo!["last_seen_sequence"] as number); return new Response(null, { status: 204 }); }
+      const prima = Number(u.searchParams.get("before") ?? Infinity);
+      const visti = c.messaggi.filter((x) => x.sequence < prima);
+      return json(200, { items: visti.slice(-PAGINA), has_more: visti.length > PAGINA } satisfies S["MesPagina"]);
     }
     if (m[1] === "planning/checks") return json(200, { items: opz.controlli ?? [] });
     if (m[1] === "planning/scenario-searches") {
