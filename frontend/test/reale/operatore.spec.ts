@@ -57,7 +57,8 @@ test("UA-06 e UA-07: il giro registrato dal telefono si vede nell'ufficio, una v
   await tel.segnala({ category: "traffico", note: "Strada chiusa" });
 
   await test.step("l'ufficio trova la visita non fatta e l'imprevisto", async () => {
-    await page.getByRole("button", { name: /^Avvisi \(\d+ da leggere\)/ }).click();
+    // il numero si rilegge ogni 30 secondi; una visita di oggi non fatta è urgente e il menu lo aggiunge: «(2 da leggere, 1 urgente)»
+    await page.getByRole("button", { name: /^Avvisi \(\d+ da leggere[,)]/ }).click({ timeout: 45_000 });
     const elenco = page.getByRole("region", { name: "Elenco degli avvisi" });
     await expect(elenco.getByRole("row", { name: /Imprevisto segnalato da un operatore/ })).toContainText("Strada chiusa");
     const mancata = elenco.getByRole("row", { name: /Visita non eseguita/ });

@@ -32,6 +32,7 @@ NOT_RUN: schermata di ricerca su emulatore o telefono vero; caratteri ingranditi
 - `/security-review` (fatta dall'agente principale, senza subagent): nessun rilievo alto o medio.
 - `silent-failure-hunter`: 11 rilievi. Il più serio: un guasto del lettore faceva risultare illeggibile per sempre un file buono; ora si riprova. Corretti gli altri, tranne le immagini dentro i documenti e il nuovo tentativo a mano sui file non leggibili: nei residui, e la pagina dice che le immagini dentro un documento non si leggono.
 - Le prove hanno trovato che archiviare un annuncio dava errore con la nuova colonna calcolata: corretto nella migrazione 0069.
+- CI: nel primo giro è caduta una prova vecchia del centro avvisi (`operatore.spec.ts`), che cercava il menu senza il numero degli urgenti e lo aspettava meno dei 30 secondi con cui si aggiorna. Causa dedotta dal codice; corretta la prova, non il prodotto.
 - `pr-test-analyzer` non eseguito a parte: le lacune di prova segnalate dalle altre revisioni sono chiuse.
 
 ## Da confermare con la firma di G-M09
