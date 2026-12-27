@@ -197,6 +197,7 @@ class ServizioFile:
         """Registra il file e restituisce la sua riga; se c'era gia, quella."""
         if not permessi.consentito(attore, CH, s):
             raise account.NonConsentito("permesso_negato", None, {s}, CH)
+        _ = self.contenuti  # senza archivio non si registra nulla
         if file.rifiuto is not None:
             raise account.RichiestaNonValida(file.rifiuto, None, {s}, CH, "file")
         t, a = attore.tenant_id, attore.account_id
@@ -257,14 +258,12 @@ class ServizioFile:
     async def carica(
         self, sede: sedi.SedeAttiva, cliente: uuid.UUID, file: Preparato, verifica: Verifica
     ) -> FilCaricato:
-        _ = self.contenuti  # senza archivio non si registra nulla
         async with self.visite.scrittura(sede.sessione, A_CARICA) as conn:
             attore = await verifica(conn)
             r = await self._carica(conn, attore, sede.site_id, cliente, file)
         return await self._conserva(attore.tenant_id, cliente, r, file.dati)
 
     async def carica_mio(self, sessione: Sessione, cliente: uuid.UUID, file: Preparato) -> FilCaricato:
-        _ = self.contenuti
         async with self.visite.scrittura(sessione, A_CARICA) as conn:
             attore, s = await self._io(conn, sessione)
             r = await self._carica(conn, attore, s, cliente, file)

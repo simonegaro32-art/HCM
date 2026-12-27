@@ -30,6 +30,7 @@ NOT_RUN: schermate degli allegati sull'emulatore e su un telefono vero (fotocame
 - `domain-architect` (DEC-26, sicurezza e dati): nessun bloccante, 3 rilievi corretti. Con 20 file mai inviati una persona poteva restare bloccata per sempre; tolto il permesso, il telefono apriva ancora le copie già scaricate; con due invii insieme restava una copia inutile in quarantena. Nessuna lettura possibile fra aziende o sedi.
 - `silent-failure-hunter`: 8 rilievi, 7 corretti. I più seri: con 50 MB di annunci già presenti il file più nuovo si riscaricava ogni 30 secondi; un file bloccato fermava anche quelli dei messaggi dopo e l'app diceva che mancava la rete. Resta il caso della foto persa se Android chiude l'app, nei residui.
 - Le lacune di prova segnalate dalle due revisioni sono chiuse. `pr-test-analyzer` non è stato eseguito a parte.
+- CI: la prima esecuzione ha trovato che senza archivio dei file il server rispondeva «servizio non disponibile» prima di guardare i permessi: ora guarda prima i permessi. Corretto anche un difetto della demo, presente anche su `main`: fra le 7 e le 9 le visite di prova dell'app non si creavano. Provata a 19 orari diversi, dalle 1 alle 21.
 
 ## Da confermare con la firma di G-M09
 
