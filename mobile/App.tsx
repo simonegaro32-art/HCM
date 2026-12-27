@@ -3,11 +3,13 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { titoloDi } from "./src/messaggi/messaggi-pura";
 import type { Rotte, RotteAccesso } from "./src/rotte";
 import { Accesso, Attesa } from "./src/schermate/Accesso";
 import { Avvisi, Campanella } from "./src/schermate/Avvisi";
 import { BloccoSchermo } from "./src/schermate/BloccoSchermo";
 import { Coda } from "./src/schermate/Coda";
+import { Conversazione } from "./src/schermate/Chat";
 import { Indirizzo } from "./src/schermate/Indirizzo";
 import { IntestazioneAzienda } from "./src/schermate/IntestazioneAzienda";
 import { Principale } from "./src/schermate/Principale";
@@ -28,6 +30,7 @@ function Navigazione() {
           <Stack.Screen name="Principale" component={Principale} options={({ navigation }) => ({ title: "HCM", headerTitle: () => <IntestazioneAzienda />, headerRight: () => <Campanella apri={() => navigation.navigate("Avvisi")} /> })} />
           <Stack.Screen name="Coda" component={Coda} options={{ title: "Registrazioni", headerRight: () => <IntestazioneAzienda /> }} />
           <Stack.Screen name="Avvisi" component={Avvisi} options={{ title: "Avvisi" }} />
+          <Stack.Screen name="Conversazione" component={Conversazione} options={({ route }) => ({ title: titoloDi(route.params.con) })} />
           <Stack.Screen name="Segnala" component={Segnala} options={{ title: "Segnalare alla sede" }} />
           <Stack.Screen name="Indirizzo" component={Indirizzo} options={{ title: "Correggere l'indirizzo" }} />
           <Stack.Screen name="Visita" component={Visita} options={{ title: "Visita" }} />

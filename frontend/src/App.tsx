@@ -14,6 +14,8 @@ import { leggiMarchio, type Marchio } from "./marchio/api";
 import { useLogoUrl } from "./marchio/useLogo";
 import { leggiOnboarding } from "./onboarding/api";
 import { leggiCentro, RILETTURA_AVVISI_MS, type Centro } from "./avvisi/api";
+import { leggiConversazioni, RILETTURA_MENU_MS } from "./messaggi/api";
+import { testoMenu } from "./messaggi/testi";
 import { elencoConflitti } from "./conflitti/api";
 import type { Meta } from "./hub/contesto";
 import type { Destinazione } from "./pagine/Onboarding";
@@ -27,6 +29,7 @@ const VeicoliPagina = lazy(() => import("./pagine/Veicoli"));
 const PazientiPagina = lazy(() => import("./pagine/Pazienti"));
 const RichiestePagina = lazy(() => import("./pagine/Richieste"));
 const AvvisiPagina = lazy(() => import("./pagine/Avvisi"));
+const MessaggiPagina = lazy(() => import("./pagine/Messaggi"));
 const ConflittiPagina = lazy(() => import("./pagine/Conflitti"));
 const ChecklistPagina = lazy(() => import("./pagine/Checklist"));
 const MappaPagina = lazy(() => import("./pagine/Mappa"));
@@ -43,7 +46,7 @@ function testoMenuAvvisi(a: ContoAvvisi): string {
   const parti = [a?.daLeggere ? `${a.daLeggere} da leggere` : "", a?.urgenti ? `${a.urgenti} ${a.urgenti === 1 ? "urgente" : "urgenti"}` : ""].filter(Boolean);
   return parti.length ? `Avvisi (${parti.join(", ")})` : "Avvisi";
 }
-type Vista = "lavoro" | "avvisi" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "mappa" | "indirizzi" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
+type Vista = "lavoro" | "avvisi" | "messaggi" | "mio" | "account" | "permessi" | "cataloghi" | "operatori" | "veicoli" | "pazienti" | "richieste" | "conflitti" | "mappa" | "indirizzi" | "checklist" | "turni" | "sedi" | "marchio" | "formati" | "onboarding";
 
 type Fase = "verifica" | "accesso" | "lavoro" | "scelta";
 
@@ -86,6 +89,9 @@ export default function App({ client: dato }: { client?: Client }) {
   // Avvisi di tutte le sedi (W-LIF-006): numero nel menu, riletto da ogni pagina; voce nascosta dopo un 403.
   const [avvisi, setAvvisi] = useState<ContoAvvisi>();
   const [senzaAvvisi, setSenzaAvvisi] = useState(false);
+  // Messaggi degli operatori nella sede attiva (W-CHT-002): quanti da leggere; voce nascosta dopo un 403.
+  const [messaggi, setMessaggi] = useState<{ sede: string; n: number | "non_letti" } | undefined>();
+  const [senzaMessaggi, setSenzaMessaggi] = useState<string | undefined>();
   // Sedi per cui il server ha negato la mappa dei mezzi o le proposte di indirizzo (403): le voci si nascondono.
   const [senzaMappa, setSenzaMappa] = useState<string | undefined>();
   const [senzaIndirizzi, setSenzaIndirizzi] = useState<string | undefined>();
@@ -121,6 +127,8 @@ export default function App({ client: dato }: { client?: Client }) {
       setApertiConflitti(undefined);
       setAvvisi(undefined);
       setSenzaAvvisi(false);
+      setMessaggi(undefined);
+      setSenzaMessaggi(undefined);
       setDaAprire(undefined);
       setSenzaTurni(undefined);
       setSenzaMappa(undefined);
@@ -238,6 +246,20 @@ export default function App({ client: dato }: { client?: Client }) {
     const t = setInterval(leggi, RILETTURA_AVVISI_MS);
     return () => { clearInterval(t); c.abort(); };
   }, [client, tenantId, ruolo, vista, senzaAvvisi, contaAvvisi, sessioneScaduta]);
+  useEffect(() => {
+    if (!tenantId || !sedeAttiva || fase !== "lavoro" || vista === "messaggi" || senzaMessaggi === sedeAttiva || (ruolo !== "direzione" && ruolo !== "amministrativo")) return; // la pagina conta da sé
+    const c = new AbortController();
+    const leggi = () => void leggiConversazioni({ client, tenantId, siteId: sedeAttiva }, c.signal).then((e) => {
+      if (c.signal.aborted) return;
+      if (e.tipo === "ok") return setMessaggi({ sede: sedeAttiva, n: e.dati.unread_count });
+      if (e.tipo === "scaduta") return sessioneScaduta();
+      setMessaggi({ sede: sedeAttiva, n: "non_letti" });
+      if (e.tipo === "problema" && e.problema.stato === 403) setSenzaMessaggi(sedeAttiva);
+    }, () => undefined);
+    leggi();
+    const t = setInterval(leggi, RILETTURA_MENU_MS);
+    return () => { clearInterval(t); c.abort(); };
+  }, [client, tenantId, sedeAttiva, ruolo, vista, fase, senzaMessaggi, sessioneScaduta]);
   const vaiDaOnboarding = useCallback((d: Destinazione) => {
     if (d === "parametri") {
       setPaginaLavoro("parametri");
@@ -399,6 +421,9 @@ export default function App({ client: dato }: { client?: Client }) {
         {gestore && (!senzaAvvisi || vista === "avvisi") && (
           <button type="button" aria-current={vista === "avvisi" ? "page" : undefined} onClick={() => setVista("avvisi")}>{testoMenuAvvisi(avvisi)}</button>
         )}
+        {gestore && attiva && (senzaMessaggi !== attiva.id || vista === "messaggi") && (
+          <button type="button" aria-current={vista === "messaggi" ? "page" : undefined} onClick={() => setVista("messaggi")}>{testoMenu(messaggi?.sede === attiva.id ? messaggi.n : undefined)}</button>
+        )}
         {gestore && (
           <button type="button" aria-current={vista === "account" ? "page" : undefined} onClick={() => setVista("account")}>Account</button>
         )}
@@ -533,6 +558,16 @@ export default function App({ client: dato }: { client?: Client }) {
             </ProviderSede>
           ) : (
             <p>Per vedere i conflitti scegli prima la sede di lavoro.</p>
+          )
+        ) : vista === "messaggi" ? (
+          contesto ? (
+            <ProviderSede value={contesto}>
+              <Suspense fallback={<p>Caricamento pagina…</p>}>
+                <MessaggiPagina key={contesto.sede.id} client={client} suNegato={() => setSenzaMessaggi(contesto.sede.id)} suConteggio={(n) => setMessaggi({ sede: contesto.sede.id, n })} />
+              </Suspense>
+            </ProviderSede>
+          ) : (
+            <p>Per leggere i messaggi scegli prima la sede di lavoro.</p>
           )
         ) : vista === "mappa" ? (
           contesto ? (

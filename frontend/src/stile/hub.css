@@ -137,3 +137,22 @@ summary { cursor: pointer; min-height: 2.5rem; padding: var(--spazio-2) 0; font-
 .mappa-mezzo path { fill: var(--colore-accento); stroke: var(--colore-superficie); stroke-width: 2; }
 .mappa-mezzo text { paint-order: stroke; stroke: var(--colore-superficie); stroke-width: 4px; }
 .mappa-vecchio path { fill: var(--colore-superficie); stroke: var(--colore-attenzione); stroke-dasharray: 4 3; }
+
+/* Messaggi con gli operatori (DEC-172): elenco a sinistra, conversazione a destra; l'ufficio rientrato a destra, sempre col nome. */
+.chat { display: grid; grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); gap: var(--spazio-6); align-items: start; }
+.chat-elenco { display: grid; gap: var(--spazio-3); min-width: 0; }
+.chat-elenco ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--spazio-2); }
+.chat-elenco li button { width: 100%; display: grid; gap: var(--spazio-1); text-align: left; padding: var(--spazio-3); }
+.chat-elenco li button[aria-current="true"] { border-color: var(--colore-accento); outline: 2px solid var(--colore-accento); outline-offset: -2px; }
+.chat-elenco li button:focus-visible { outline: 3px solid var(--colore-focus); outline-offset: 2px; }
+.chat-anteprima { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--colore-testo-secondario); }
+.riquadro-chat, .chat-aperta { background: var(--colore-superficie); border: var(--bordo); border-radius: var(--raggio); padding: var(--spazio-4); min-width: 0; }
+.chat-aperta h3 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.chat-vuota { color: var(--colore-testo-secondario); }
+.chat-foglio { max-height: min(28rem, 50vh); overflow-y: auto; margin: var(--spazio-3) 0; border-top: var(--bordo); border-bottom: var(--bordo); }
+.chat-foglio ol { list-style: none; margin: 0; padding: var(--spazio-3) var(--spazio-1); display: grid; gap: var(--spazio-3); }
+.chat-foglio li { max-width: 85%; padding: var(--spazio-2) var(--spazio-3); border: var(--bordo); border-radius: var(--raggio); background: var(--colore-sfondo); }
+.chat-foglio li p { margin: 0; }
+.chat-foglio li.chat-ufficio { margin-left: auto; background: var(--colore-superficie); border-color: var(--colore-accento); }
+.chat-autore { color: var(--colore-testo-secondario); font-size: 0.9rem; font-variant-numeric: var(--font-numeri); }
+@media (max-width: 60rem) { .chat { grid-template-columns: minmax(0, 1fr); } }

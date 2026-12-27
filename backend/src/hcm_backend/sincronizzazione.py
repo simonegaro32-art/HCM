@@ -15,6 +15,8 @@ CA-ARC-009-01, CA-APP-010-01; PER-027, PER-028, PER-034, PER-035; HCM-08 API-018
   (DEC-30, DEC-44): vanno all'ufficio; di una spunta della checklist si dice solo che non vale.
 - Imprevisti e fine turno anticipata (`segnalazioni.py`), correzioni dell'indirizzo (`correzioni_domicilio.py`): informazioni per
   l'ufficio, ognuna indipendente dalle altre.
+- Messaggi all'ufficio (`messaggi.py`): si pubblicano solo se chi scrive puo farlo adesso, qualunque sia l'ora in cui li ha scritti;
+  quelli rimasti su un telefono revocato non partono da soli.
 - `GET S/sync-conflicts` (PER-028) e `POST S/sync-conflicts/{id}/review` (PER-027): l'ufficio vede le registrazioni da controllare e
   dice, una volta sola, se erano valide. Gli orari veri si correggono con le rettifiche (ondata 4).
 """
@@ -40,6 +42,7 @@ from hcm_backend import (
     correzioni_domicilio,
     esecuzione,
     identita,
+    messaggi,
     permessi,
     sedi,
     segnalazioni,
@@ -125,10 +128,10 @@ class SincComando(BaseModel):
     schema_version: int = Field(ge=1)
     type: str = Field(
         max_length=60,
-        description="`visit.…`, `checklist.item_checked`, `incident.reported`, `shift.ended_early` o `address.correction_proposed`",
+        description="`visit.…`, `checklist.item_checked`, `incident.reported`, `shift.ended_early`, `address.correction_proposed` o `chat.message_sent`",
     )
     target_id: uuid.UUID = Field(
-        description="La visita o la checklist; per una segnalazione il suo stesso id"
+        description="La visita o la checklist; per una segnalazione il suo stesso id; per un messaggio la sede o la persona"
     )
     observed_version: int | None = Field(
         default=None, ge=1, description="Versione della visita che l'operatore vedeva"
@@ -386,7 +389,7 @@ class ServizioSincronizzazione:
         eventi: list[uuid.UUID],
     ) -> SincEsito:
         if c.schema_version != 1 or (
-            c.type not in (T_SPUNTA, correzioni_domicilio.T_CORREZIONE)
+            c.type not in (T_SPUNTA, correzioni_domicilio.T_CORREZIONE, messaggi.T_MESSAGGIO)
             and c.type not in AZIONI
             and c.type not in segnalazioni.TIPI
         ):
@@ -400,6 +403,8 @@ class ServizioSincronizzazione:
                 return await self._segnalazione(sessione, dispositivo, c, ricevuta, eventi)
             if c.type == correzioni_domicilio.T_CORREZIONE:
                 return await self._correzione(sessione, dispositivo, c, ricevuta)
+            if c.type == messaggi.T_MESSAGGIO:
+                return await self._messaggio(sessione, dispositivo, c, ricevuta)
             contenuto = _Azione.model_validate(c.payload)
             dati = agenda.AgeEvento(
                 action=AZIONI[c.type], observed_version=c.observed_version or 1, client_event_id=c.client_event_id,
@@ -487,6 +492,22 @@ class ServizioSincronizzazione:
             attore, suo = await self._chi_segnala(conn, sessione)
             esito = await correzioni_domicilio.registra(
                 conn, self.visite, attore, suo, dispositivo, c.client_event_id, c.target_id, dati, c.occurred_at, ricevuta
+            )  # fmt: skip
+        return self._esito(c, esito, ricevuta)
+
+    async def _messaggio(
+        self, sessione: Sessione, dispositivo: uuid.UUID, c: SincComando, ricevuta: datetime
+    ) -> SincEsito:
+        dati = messaggi.Messaggio.model_validate(c.payload)
+        if c.occurred_at > ricevuta + TOLLERANZA_FUTURO:
+            return self._esito(c, "rejected", ricevuta, M_ORA)
+        async with self.visite.scrittura(sessione, A_INVIO) as conn:
+            attore, op = await self.visite.operatore_m(conn, sessione, messaggi.CH_CANALE)
+            if op is None:
+                raise account.NonConsentito("permesso_negato", None, attore.site_ids, messaggi.CH_CANALE)
+            esito = await messaggi.ricevi(
+                conn, attore, op, dispositivo, c.client_event_id, c.target_id, dati, c.occurred_at, ricevuta,
+                M_REVOCATO if c.to_review else None,
             )  # fmt: skip
         return self._esito(c, esito, ricevuta)
 

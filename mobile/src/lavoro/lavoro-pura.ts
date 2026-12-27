@@ -20,6 +20,10 @@ import { leggiChecklist, leggiRisposta, type ChecklistDelGiorno, type Spunta, ty
 import { conLetti, leggiAvvisi, segnaLetto, validaAvvisi, type Avvisi, type Avviso } from "../avvisi/avvisi-pura";
 import { finestraTurni, leggiProfilo, leggiTurni, validaProfilo, validaTurni, type Profilo, type Turni } from "../profilo/profilo-pura";
 import { contenutoCorrezione, correzioneDa, TIPO_CORREZIONE, type PropostaIndirizzo } from "../domicilio/domicilio-pura";
+import {
+  contenutoMessaggio, conversazioneCon, daConservare, daLeggere, leggiChat, leggiPagina, mancano, righe, segnaLetti, testoPulito, TIPO_MESSAGGIO, ultimoNumero, unisci, validaChat, validaPagina,
+  type Chat, type Destinatario, type Locale, type Pagina, type Riga, type StatoRiga,
+} from "../messaggi/messaggi-pura";
 import type { Fetch } from "../rete-pura";
 import { contenuto, eSegnalazione, TIPO_FINE_TURNO, tipoDi, type Segnalazione } from "../segnala/segnala-pura";
 import { AzioneNegata, bersaglio, type Ambito, type Coda, type Trasporto, type Voce } from "../sync/coda";
@@ -35,6 +39,8 @@ const INVIATE_MS = 24 * 3_600_000;
 const RILETTURA_PROFILO_MS = 15 * 60_000;
 const RESPINTE_MS = 48 * 3_600_000;
 const LETTURE_INSIEME = 4;
+/** Senza il permesso dei messaggi si richiede così di rado (VALORE PROVVISORIO). */
+const PAUSA_CHAT_NEGATA_MS = 10 * 60_000;
 
 const TIPO_AZIONE: Record<Azione, string> = {
   arrivo: "visit.arrival_confirmed", inizio: "visit.started", fine: "visit.completed", interruzione: "visit.interrupted", non_eseguita: "visit.not_performed",
@@ -73,6 +79,11 @@ export interface Istantanea {
   readonly profilo: Letta<Profilo> | null;
   readonly turni: (Letta<Turni> & { readonly finestra: Finestra }) | null;
   readonly problemaProfilo: Problema;
+  /** Conversazioni della sede di adesso, i loro messaggi e fin dove si è letto qui, per id della conversazione. */
+  readonly chat: Letta<Chat> | null;
+  readonly messaggi: ReadonlyMap<string, Pagina>;
+  readonly chatLette: ReadonlyMap<string, number>;
+  readonly problemaChat: Problema;
   /** Perché l'ultima lettura dell'agenda non è riuscita. La checklist è un altro permesso e un'altra lettura. */
   readonly problema: Problema;
   readonly problemaChecklist: Problema;
@@ -82,7 +93,7 @@ export interface Istantanea {
 
 const VUOTA: Istantanea = {
   pronta: false, agenda: null, visite: new Map(), checklist: null, inAttesa: [], daControllare: [], daVerificare: [], inviate: [], respinte: [], aperte: new Map(), problema: null, problemaChecklist: null, invioFallito: false,
-  avvisi: null, letti: new Map(), problemaAvvisi: null, profilo: null, turni: null, problemaProfilo: null,
+  avvisi: null, letti: new Map(), problemaAvvisi: null, profilo: null, turni: null, problemaProfilo: null, chat: null, messaggi: new Map(), chatLette: new Map(), problemaChat: null,
 };
 
 // --- Lettura delle voci ------------------------------------------------------------------------------------------------
@@ -213,7 +224,7 @@ export function esitoVoce(s: Istantanea, id: string): EsitoVoce {
 
 /** Non si può registrare adesso, per lo stato delle cose e non per il permesso: nulla è stato salvato. */
 export class NonPossibile extends Error {
-  constructor(readonly codice: "stato_cambiato" | "altra_visita_aperta" | "visita_da_chiudere" | "gia_segnalata") {
+  constructor(readonly codice: "stato_cambiato" | "altra_visita_aperta" | "visita_da_chiudere" | "gia_segnalata" | "sede_cambiata") {
     super(codice);
   }
 }
@@ -221,9 +232,33 @@ export const testoNonPossibile = (e: NonPossibile) =>
   ({
     altra_visita_aperta: "La squadra ha un'altra visita aperta: chiudi prima quella.", stato_cambiato: "Lo stato della visita è cambiato: controllalo qui sotto.",
     visita_da_chiudere: "Hai una visita aperta: aprila dall'agenda e chiudila, poi segnala la fine del turno.", gia_segnalata: "Hai già segnalato la fine del turno: parte da sola appena c'è rete.",
+    sede_cambiata: "Adesso lavori in un'altra sede: torna indietro e scegli di nuovo a chi scrivere.",
   })[e.codice];
 /** Avvisi come li vede l'operatore adesso; niente se il lavoro senza rete non è valido. */
 export const avvisiVisti = (s: Istantanea): Avviso[] => (s.avvisi === null ? [] : conLetti(s.avvisi.dati, s.letti));
+
+/** I messaggi con qualcuno: quelli della sede e i propri ancora sul telefono, confermati da poco o non accettati. */
+export function messaggiCon(s: Istantanea, d: Destinatario): Riga[] {
+  const sede = s.chat?.dati.site?.site_id;
+  if (s.chat === null || sede === undefined) return [];
+  const locale = (stato: StatoRiga) => (v: Voce): Locale[] => {
+    const c = v.tipo === TIPO_MESSAGGIO ? comando(v) : null;
+    return c === null ? [] : [{ id: v.id, target_id: c.target_id, occurred_at: c.occurred_at, payload: c.payload, stato, ...(v.stato === "conflitto" ? { codice: codiceDi(v) } : {}) }];
+  };
+  const locali = [
+    ...s.inviate.map((i) => i.voce).flatMap(locale("sede")), ...s.inAttesa.flatMap(locale("attesa")),
+    ...[...s.respinte.map((r) => r.voce), ...s.daControllare, ...s.daVerificare].flatMap(locale("respinto")),
+  ];
+  // confermata e tolta dalla coda sono due scritture: per un attimo la stessa voce è in entrambe
+  const unici = [...new Map([...locali].reverse().map((l) => [l.id, l])).values()].sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at));
+  const id = conversazioneCon(s.chat.dati, d)?.id;
+  return righe(d, sede, id === undefined ? undefined : s.messaggi.get(id), unici);
+}
+export function daLeggereCon(s: Istantanea, d: Destinatario): number {
+  const c = s.chat === null ? undefined : conversazioneCon(s.chat.dati, d);
+  return c === undefined ? 0 : daLeggere(c, s.chatLette.get(c.id), s.messaggi.get(c.id));
+}
+export const chatDaLeggere = (s: Istantanea): number => (s.chat?.dati.items ?? []).reduce((n, c) => n + daLeggere(c, s.chatLette.get(c.id), s.messaggi.get(c.id)), 0);
 
 export interface OpzioniLavoro {
   readonly ambito: Ambito;
@@ -262,6 +297,10 @@ export class Lavoro {
   private readonly nonSalvate = new Set<string>();
   private sediChieste = ""; // sedi per cui si è già chiesto un titolo nuovo
   private caricamento: Promise<void> | null = null;
+  private letturaChat: Promise<void> | null = null;
+  private chatNegataAlle: number | null = null;
+  /** Testi cominciati e non inviati, per destinatario. Solo in memoria: con l'app si chiudono anche loro. */
+  readonly bozze = new Map<string, string>();
 
   constructor(private readonly o: OpzioniLavoro) {}
 
@@ -309,10 +348,10 @@ export class Lavoro {
     if (t < this.ultimoIstante) {
       const l = <T extends { readonly alle: number }>(x: T): T => (x.alle > t ? { ...x, alle: t } : x);
       const q = (i: Inviata): Inviata => (i.quando > t ? { ...i, quando: t } : i);
-      const { agenda, checklist, visite, inviate, respinte, avvisi, profilo, turni } = this.s;
+      const { agenda, checklist, visite, inviate, respinte, avvisi, profilo, turni, chat } = this.s;
       this.imposta({
         agenda: agenda && l(agenda), checklist: checklist && l(checklist), visite: new Map([...visite].map(([k, v]) => [k, l(v)])),
-        inviate: inviate.map(q), respinte: respinte.map(q), avvisi: avvisi && l(avvisi), profilo: profilo && l(profilo), turni: turni && l(turni),
+        inviate: inviate.map(q), respinte: respinte.map(q), avvisi: avvisi && l(avvisi), profilo: profilo && l(profilo), turni: turni && l(turni), chat: chat && l(chat),
       });
     }
     this.ultimoIstante = t;
@@ -338,6 +377,9 @@ export class Lavoro {
       const aperte = new Map<string, string>();
       const letti = new Map<string, string>();
       let [avvisi, profilo, turni]: [Istantanea["avvisi"], Istantanea["profilo"], Istantanea["turni"]] = [null, null, null];
+      let chat: Istantanea["chat"] = null;
+      const messaggi = new Map<string, Pagina>();
+      const chatLette = new Map<string, number>();
       const inviate: Inviata[] = [];
       const respinte: Inviata[] = [];
       let agenda: Istantanea["agenda"] = null;
@@ -371,13 +413,21 @@ export class Lavoro {
           const x = d as { finestra?: Finestra; turni?: unknown };
           const t = validaTurni(x.turni);
           if (t !== null && x.finestra !== undefined) turni = { dati: t, alle, finestra: x.finestra };
+        } else if (c.tipo === "chat") {
+          const x = validaChat(d);
+          if (x !== null) chat = { dati: x, alle };
+        } else if (c.tipo === "chat_messaggi") {
+          const x = validaPagina(d);
+          if (x !== null) messaggi.set(c.chiave, x);
+        } else if (c.tipo === "chat_letto") {
+          if (Number.isInteger(d)) chatLette.set(c.chiave, d as number);
         } else if (c.tipo === "aperta") aperte.set(c.chiave, String(d));
         else if (c.tipo === "letto") letti.set(c.chiave, String(d));
         else (c.tipo === "inviata" ? inviate : respinte).push({ voce: d as Voce, quando: alle });
       }
       inviate.sort((a, b) => a.quando - b.quando);
       if (!this.o.attiva()) return;
-      this.imposta({ agenda, visite, checklist, aperte, inviate, respinte, avvisi, letti, profilo, turni });
+      this.imposta({ agenda, visite, checklist, aperte, inviate, respinte, avvisi, letti, profilo, turni, chat, messaggi, chatLette });
     } catch (e) {
       this.errore("copia_lettura", e); // senza copia si lavora con la rete: la coda è un'altra tabella
     }
@@ -509,6 +559,23 @@ export class Lavoro {
       const voce = await this.o.coda.accoda(TIPO_CORREZIONE, dati, { id, aperta: false });
       await this.accodata(voce);
       return voce;
+    });
+  }
+
+  /**
+   * Salva sul telefono un messaggio per l'ufficio. Parte da solo, anche ore dopo; da allora non si cambia più. Con la sede cambiata
+   * mentre si scriveva non si salva niente: finirebbe a persone diverse da quelle scelte.
+   */
+  scrivi(d: Destinatario, sede: string, testo: string): Promise<string | null> {
+    return this.inFila(async () => {
+      await this.avvia();
+      const pulito = testoPulito(testo);
+      if (pulito === null) return null;
+      if (this.s.chat?.dati.site?.site_id !== sede) throw new NonPossibile("sede_cambiata");
+      const { target_id, payload } = contenutoMessaggio(d, sede, pulito);
+      const id = await this.o.coda.accoda(TIPO_MESSAGGIO, { target_id, occurred_at: this.istante("nuova", this.s.inAttesa), payload } satisfies DatiComando);
+      await this.accodata(id);
+      return id;
     });
   }
 
@@ -650,10 +717,12 @@ export class Lavoro {
     const items = await this.leggiGiorni();
     // Due permessi diversi: la checklist si legge anche se l'agenda è negata o non risponde.
     if (!this.o.attiva()) return;
-    if (items === null && this.s.problema === "rete") return this.imposta({ problemaChecklist: "rete", problemaAvvisi: "rete", problemaProfilo: "rete" });
+    if (items === null && this.s.problema === "rete") return this.imposta({ problemaChecklist: "rete", problemaAvvisi: "rete", problemaProfilo: "rete", ...(this.chatNegataAlle === null ? { problemaChat: "rete" as const } : {}) });
     await this.leggiChecklist();
     if (!this.o.attiva()) return;
     await this.leggiAvvisi();
+    if (!this.o.attiva()) return;
+    await this.aggiornaChat();
     if (!this.o.attiva()) return;
     await this.aggiornaProfilo(false);
     if (items === null || !this.o.attiva()) return;
@@ -840,6 +909,101 @@ export class Lavoro {
     for (const a of avvisiVisti(this.s)) if (!a.read && a.visit_id === id) await this.avvisoLetto(a);
   }
 
+  // --- Messaggi ----------------------------------------------------------------------------------------------------------
+
+  /** Rilegge le conversazioni della sede di adesso. Una lettura alla volta: la chiede anche la schermata aperta. Senza
+   * permesso si riprova di rado, o se lo chiede la persona (`subito`): ogni rifiuto è registrato e molti di fila fanno un avviso. */
+  aggiornaChat(subito = false): Promise<void> {
+    const dopo = this.chatNegataAlle === null ? Infinity : this.o.istanti().monotono - this.chatNegataAlle;
+    if (!subito && dopo >= 0 && dopo < PAUSA_CHAT_NEGATA_MS) return Promise.resolve();
+    this.letturaChat ??= this.eseguiChat()
+      .catch((e: unknown) => {
+        this.errore("chat", e);
+        this.imposta({ problemaChat: "errore" });
+      })
+      .finally(() => {
+        this.letturaChat = null;
+      });
+    return this.letturaChat;
+  }
+  private async eseguiChat(): Promise<void> {
+    await this.avvia();
+    const prima = this.telefono();
+    const e = await leggiChat(this.o.fetch, this.o.base);
+    if (!this.o.attiva()) return;
+    if (e.tipo !== "ok") {
+      this.chatNegataAlle = null;
+      if (e.tipo === "rete" || e.stato !== 403) return this.imposta({ problemaChat: e.tipo === "rete" ? "rete" : "errore" });
+      this.chatNegataAlle = this.o.istanti().monotono;
+      this.imposta({ chat: null, problemaChat: "negato" });
+      await this.provaRimuovi("chat", "elenco");
+      return this.tieniConversazioni(new Set());
+    }
+    const alle = Math.min(prima, this.telefono());
+    this.chatNegataAlle = null;
+    this.imposta({ chat: { dati: e.dati, alle } });
+    await this.provaSalva("chat", "elenco", e.dati, alle);
+    await this.tieniConversazioni(new Set(e.dati.items.map((c) => c.id))); // con un trasferimento la sede di prima si toglie dal telefono
+    const nuove = e.dati.items.filter((c) => ultimoNumero(this.s.messaggi.get(c.id)) < c.last_sequence);
+    let problema: Problema = null;
+    for (let i = 0; i < nuove.length; i += LETTURE_INSIEME) {
+      const esiti = await Promise.all(nuove.slice(i, i + LETTURE_INSIEME).map((c) => this.leggiMessaggi(c.id)));
+      if (!this.o.attiva()) return;
+      problema = esiti.find((x) => x !== null) ?? problema;
+      if (problema === "rete") break;
+    }
+    this.imposta({ problemaChat: problema }); // l'elenco è nuovo, ma se i messaggi non lo sono va detto
+    for (const c of e.dati.items) {
+      const letto = this.s.chatLette.get(c.id);
+      if (letto === undefined) continue;
+      if (letto > c.read_sequence) await segnaLetti(this.o.fetch, this.o.base, c.id, letto);
+      else await this.togliLettura(c.id, letto);
+    }
+  }
+  private async leggiMessaggi(id: string, prima?: number): Promise<"rete" | "errore" | null> {
+    const e = await leggiPagina(this.o.fetch, this.o.base, id, prima);
+    if (!this.o.attiva()) return null;
+    if (e.tipo === "rete") return "rete";
+    if (e.tipo === "errore") return "errore";
+    if (this.s.chat?.dati.items.some((c) => c.id === id) !== true) return null; // tolta mentre si leggeva
+    const tutti = unisci(this.s.messaggi.get(id), e.dati);
+    this.imposta({ messaggi: new Map(this.s.messaggi).set(id, tutti) });
+    if (prima === undefined) await this.provaSalva("chat_messaggi", id, daConservare(tutti), this.telefono());
+    return null;
+  }
+  /** I messaggi prima di quelli che si vedono: solo con la rete, e non restano sul telefono. `false`: non riuscito. */
+  async precedenti(d: Destinatario): Promise<boolean> {
+    const c = this.s.chat === null ? undefined : conversazioneCon(this.s.chat.dati, d);
+    const primo = c === undefined ? undefined : this.s.messaggi.get(c.id)?.items[0]?.sequence;
+    return c === undefined || primo === undefined || (await this.leggiMessaggi(c.id, primo)) === null;
+  }
+  private async tieniConversazioni(ids: ReadonlySet<string>): Promise<void> {
+    const via = [...this.s.messaggi.keys()].filter((id) => !ids.has(id));
+    const lette = [...this.s.chatLette.keys()].filter((id) => !ids.has(id));
+    if (via.length + lette.length === 0) return;
+    this.imposta({ messaggi: new Map([...this.s.messaggi].filter(([id]) => ids.has(id))), chatLette: new Map([...this.s.chatLette].filter(([id]) => ids.has(id))) });
+    for (const id of via) await this.provaRimuovi("chat_messaggi", id);
+    for (const id of lette) await this.provaRimuovi("chat_letto", id);
+  }
+  /** Sta guardando la conversazione: letta fin dove si vede, anche senza rete; la sede lo sa appena si può. */
+  async chatLetta(d: Destinatario): Promise<void> {
+    const c = this.s.chat === null ? undefined : conversazioneCon(this.s.chat.dati, d);
+    if (c === undefined) return;
+    const fino = ultimoNumero(this.s.messaggi.get(c.id));
+    if (mancano(c, this.s.messaggi.get(c.id))) return; // i più vecchi non si sono ancora visti
+    if (fino <= Math.max(c.read_sequence, this.s.chatLette.get(c.id) ?? 0) || daLeggere(c, this.s.chatLette.get(c.id), this.s.messaggi.get(c.id)) === 0) return;
+    this.imposta({ chatLette: new Map(this.s.chatLette).set(c.id, fino) });
+    await this.provaSalva("chat_letto", c.id, fino, this.telefono());
+    if (this.o.attiva()) await segnaLetti(this.o.fetch, this.o.base, c.id, fino);
+  }
+  private async togliLettura(id: string, fino: number): Promise<void> {
+    if (this.s.chatLette.get(id) !== fino) return; // intanto si è letto altro
+    const chatLette = new Map(this.s.chatLette);
+    chatLette.delete(id);
+    this.imposta({ chatLette });
+    await this.provaRimuovi("chat_letto", id);
+  }
+
   /** Profilo e turni del mese (W-APP-006). `subito`: li sta guardando. */
   async aggiornaProfilo(subito = true): Promise<void> {
     await this.avvia();
@@ -890,7 +1054,11 @@ export class Lavoro {
   /** Toglie le registrazioni confermate ormai comprese in ciò che è stato letto, e quelle troppo vecchie. */
   private async pota(): Promise<void> {
     const adesso = this.telefono();
+    const sede = this.s.chat?.dati.site?.site_id;
+    const messaggi = new Set([...this.s.messaggi.values()].flatMap((p) => p.items.map((m) => m.client_message_id)));
     const compresa = (i: Inviata) => {
+      if (i.voce.tipo === TIPO_MESSAGGIO && (this.s.problemaChat === "negato" || (sede !== undefined && comando(i.voce)?.payload["site_id"] !== sede))) return true; // di un'altra sede, o senza più il permesso
+      if (i.voce.tipo === TIPO_MESSAGGIO) return messaggi.has(i.voce.id) || adesso - i.quando > INVIATE_MS;
       if (eSegnalazione(i.voce.tipo)) return adesso - i.quando > INVIATE_MS; // non sta in nessun dato letto
       const id = bersaglio(i.voce) ?? "";
       const letture = i.voce.tipo === TIPO_SPUNTA ? [this.s.checklist?.alle ?? 0] : i.voce.tipo === TIPO_CORREZIONE ? [this.s.agenda?.alle ?? 0] : [this.s.agenda?.alle ?? 0, this.s.visite.get(id)?.alle ?? Infinity];

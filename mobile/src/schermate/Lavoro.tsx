@@ -8,6 +8,7 @@ import { TIPO_CORREZIONE } from "../domicilio/domicilio-pura";
 import { azioneDi, codiceDi, comando, type Istantanea, type Segni } from "../lavoro/lavoro-pura";
 import { useLavoro } from "../lavoro/uso";
 import { descriviSegnalazione, eSegnalazione } from "../segnala/segnala-pura";
+import { TIPO_MESSAGGIO } from "../messaggi/messaggi-pura";
 import { bersaglio, type Voce } from "../sync/coda";
 import { bersaglioMinimo, colori, raggio, spazio, testoBase } from "../tema";
 import { Pulsante } from "./Accesso";
@@ -71,6 +72,7 @@ export function descrivi(s: Istantanea, voce: Voce, fuso: string, conNomi: boole
     const chi = conNomi && id !== null ? s.visite.get(id)?.dati.patient_name : null;
     return `${EVENTO[azione]}${alle}${chi ? `, ${chi}` : ""}`;
   }
+  if (voce.tipo === TIPO_MESSAGGIO) return `Messaggio all'ufficio${alle}${conNomi && c?.payload["body"] ? `: «${c.payload["body"].slice(0, 80)}${c.payload["body"].length > 80 ? "…" : ""}»` : ""}`;
   if (eSegnalazione(voce.tipo)) return descriviSegnalazione(voce.tipo, c?.payload, alle);
   if (voce.tipo === TIPO_CORREZIONE) {
     const chi = conNomi && id !== null ? s.visite.get(id)?.dati.patient_name : null;

@@ -7,7 +7,7 @@ export const RILETTURA_MS = 30_000;
  * Rilegge quando la schermata è davanti: subito, ogni 30 secondi e quando l'app torna in primo piano. Una visita appena confermata
  * dalla sede compare così senza fare nulla (CA-HUB-031-01). In background non si legge niente.
  */
-export function useRilettura(attiva: boolean, rileggi: () => Promise<void>) {
+export function useRilettura(attiva: boolean, rileggi: () => Promise<void>, ogni = RILETTURA_MS) {
   const fn = useRef(rileggi);
   fn.current = rileggi;
   useEffect(() => {
@@ -16,7 +16,7 @@ export function useRilettura(attiva: boolean, rileggi: () => Promise<void>) {
       if (AppState.currentState === "active") void fn.current();
     };
     void fn.current();
-    const id = setInterval(ora, RILETTURA_MS);
+    const id = setInterval(ora, ogni);
     const app = AppState.addEventListener("change", (s) => {
       if (s === "active") void fn.current();
     });
@@ -24,7 +24,7 @@ export function useRilettura(attiva: boolean, rileggi: () => Promise<void>) {
       clearInterval(id);
       app.remove();
     };
-  }, [attiva, rileggi]);
+  }, [attiva, rileggi, ogni]);
 }
 
 /** L'orologio della schermata: cambia ogni 30 secondi. */

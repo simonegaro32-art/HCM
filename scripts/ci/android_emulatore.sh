@@ -5,6 +5,7 @@
 # checklist, inizio visita, riavvio dell'app (restano sessione, agenda e registrazioni, DB cifrato), fine visita.
 # Tornata la rete, tutto arriva in sede da solo. M08 ondata 5: profilo, centro avvisi e un imprevisto segnalato senza rete.
 # M08 ondata 6: mappa del giorno, arrivo suggerito dalla posizione di prova, indirizzo corretto senza rete.
+# M09 ondata 1: un messaggio dell'ufficio da leggere e la risposta scritta senza rete.
 # Residuo n.7 di G-M04: nome mostrato e logo dell'azienda nell'intestazione. W-REQ-005 (D18): checklist di oggi
 # con la voce della sede, spunta «Manca» e conferma della segnalazione in sede.
 # Uso: HCM_PROVA_AZIENDA=.. HCM_PROVA_UTENTE=.. HCM_PROVA_PASSWORD=.. scripts/ci/android_emulatore.sh <apk>
@@ -141,6 +142,18 @@ prova() {
   ui attendi "Checklist di oggi · Sede sintetica" 30 || return 1
   ui attendi "Da controllare: 1" 10 || return 1
 
+  # M09 ondata 1: accanto alla Chat il numero dei messaggi da leggere; aperta la conversazione il numero sparisce.
+  ui tocca_esatto "Chat (1)" || return 1
+  ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
+  ui tocca_esatto "Ufficio della sede" || return 1
+  ui attendi "Buongiorno dalla sede" 30 || return 1
+  ui attendi "Lo legge tutto l'ufficio della sede Sede sintetica" 10 || return 1
+  "$ADB" shell input keyevent 4
+  ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
+  ui tocca_esatto "Chat" || return 1  # senza numero: letto
+  ui tocca_esatto "Checklist" || return 1
+  ui attendi "Checklist di oggi · Sede sintetica" 30 || return 1
+
   # M08 ondata 2: il server non si raggiunge più. Spunta e inizio visita si salvano sul telefono.
   "$ADB" reverse --remove tcp:18000 || return 1
   # Una connessione già aperta sopravvive qualche secondo: si continua solo quando è l'app a dire che la rete non c'è.
@@ -175,10 +188,22 @@ prova() {
   ui tocca "Inviare la correzione" || return 1
   ui attendi "Fatto: correzione salvata. È salvata sul telefono" 30 || return 1
 
+  # W-CHT-019: un messaggio scritto senza rete resta sul telefono, in attesa.
+  ui tocca "Tornare alla visita" || return 1
+  sleep 2  # la visita deve essere tornata davanti: solo allora «indietro» porta all'agenda
+  "$ADB" shell input keyevent 4
+  ui attendi "Cerca e filtra" 30 || return 1
+  ui tocca_esatto "Chat" || return 1
+  ui tocca_esatto "Ufficio della sede" || return 1
+  ui attendi "Buongiorno dalla sede" 30 || return 1
+  ui scrivi "Messaggio per Ufficio della sede" "Strada_chiusa" || return 1
+  ui tocca_esatto "Inviare" || return 1  # con la tastiera aperta: il pulsante deve restare in vista
+  ui attendi "In attesa: parte da solo appena c'è rete" 30 || return 1
+
   # Riavvio dell'app senza rete: la sessione resta senza password, agenda e registrazioni sono nel DB cifrato.
   avvia || return 1
   ui attendi "Cerca e filtra" 60 || return 1
-  ui attendi "4 registrazioni in attesa di invio" 30 || return 1
+  ui attendi "5 registrazioni in attesa di invio" 30 || return 1
   ui tocca "Sintetico Paziente" || return 1
   ui attendi "Suonare due volte al cancello" 30 || return 1  # W-HUB-020: le istruzioni si leggono anche senza rete
   ui scorri "Avete segnalato un altro indirizzo" || return 1
@@ -188,7 +213,7 @@ prova() {
   ui tocca_esatto "Profilo" || return 1
   ui attendi "Sede di adesso: Sede sintetica" 10 || return 1  # W-APP-006: il profilo si legge anche senza rete
   in_fondo || return 1
-  ui attendi "Registrazioni in attesa di invio: 5" 10 || return 1
+  ui attendi "Registrazioni in attesa di invio: 6" 10 || return 1
 
   # Torna la rete: parte tutto da solo. «Segnalate in sede» compare solo se la sede ha ricevuto.
   "$ADB" reverse tcp:18000 tcp:18000 || return 1
@@ -200,6 +225,13 @@ prova() {
   ui attendi "mancanti: 1 (segnalate in sede)" 30 || return 1
   ui tocca_esatto "Agenda" || return 1
   ui attendi "Completata" 30 || return 1
+  # Il messaggio è arrivato una volta, con l'ora in cui era stato scritto.
+  ui tocca_esatto "Chat" || return 1
+  ui tocca_esatto "Ufficio della sede" || return 1
+  ui attendi "Strada_chiusa" 30 || return 1
+  ui attendi "nviato" 30 || return 1  # «Inviato», oppure «inviato quando è tornata la rete» se sono passati due minuti
+  "$ADB" shell input keyevent 4
+  ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
   # Niente resta da inviare: si può uscire, e si torna all'accesso.
   ui tocca_esatto "Profilo" || return 1
   in_fondo || return 1
