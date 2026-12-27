@@ -12,6 +12,8 @@ export function Urgenze({ ctx, urgenze, nonLette, rileggi, suApri }: { ctx: Cont
   const [errore, setErrore] = useState<string | undefined>();
   const [fatto, setFatto] = useState<string | undefined>();
   const [risolte, setRisolte] = useState<ElencoUrgenze | null>(null);
+  const [erroreRisolte, setErroreRisolte] = useState<string | undefined>();
+  const [prova, setProva] = useState(0);
   const [mostra, setMostra] = useState(false);
   const aperte = urgenze?.items ?? [];
   const chiavi = aperte.map((u) => u.id).join();
@@ -20,11 +22,11 @@ export function Urgenze({ ctx, urgenze, nonLette, rileggi, suApri }: { ctx: Cont
     const c = new AbortController();
     leggiUrgenze(ctx, "risolte", c.signal).then((e) => {
       if (c.signal.aborted) return;
-      if (e.tipo === "ok") setRisolte(e.dati);
-      else setErrore(ctx.fallimento(e, "La lettura delle urgenze risolte", testoErroreUrgenze));
+      if (e.tipo === "ok") { setRisolte(e.dati); setErroreRisolte(undefined); }
+      else setErroreRisolte(ctx.fallimento(e, "La lettura delle urgenze risolte", testoErroreUrgenze));
     }, () => undefined);
     return () => c.abort();
-  }, [ctx, mostra, chiavi]);
+  }, [ctx, mostra, chiavi, prova]);
   if (!urgenze && !nonLette) return null; // non ancora lette, o non si possono vedere
 
   /** Vero: riuscito. */
@@ -33,6 +35,7 @@ export function Urgenze({ ctx, urgenze, nonLette, rileggi, suApri }: { ctx: Cont
     setFatto(undefined);
     const e = await chiamata;
     if (e.tipo === "ok") setFatto(testo);
+    else if (e.tipo === "rete") setErrore("Errore: il server non ha risposto. Può essere già riuscito: guarda l'elenco aggiornato prima di riprovare.");
     else setErrore(ctx.fallimento(e, azione, testoErroreUrgenze));
     rileggi(); // anche dopo un errore: spesso è cambiata intanto
     return e.tipo === "ok";
@@ -51,13 +54,16 @@ export function Urgenze({ ctx, urgenze, nonLette, rileggi, suApri }: { ctx: Cont
       </ul>
       {urgenze?.truncated && <p>Qui vedi le prime {aperte.length}, da quelle che aspettano da più tempo.</p>}
       <button type="button" aria-expanded={mostra} onClick={() => setMostra(!mostra)}>{mostra ? "Nascondi quelle risolte" : "Mostra quelle risolte"}</button>
+      {mostra && <Messaggio testo={erroreRisolte && risolte ? `${erroreRisolte} Qui sotto vedi quelle di prima.` : erroreRisolte} />}
+      {mostra && erroreRisolte && <button type="button" onClick={() => setProva(prova + 1)}>Riprova</button>}
+      {mostra && risolte?.truncated && <p>Qui vedi le ultime {risolte.items.length}.</p>}
       {mostra && (risolte
         ? risolte.items.length === 0 ? <p>Nessuna urgenza risolta negli ultimi 30 giorni.</p> : (
           <ul aria-label="Urgenze risolte">
             {risolte.items.map((u) => <Voce key={u.id} u={u} ctx={ctx} elenco={risolte} fai={fai} suApri={() => suApri(u)} />)}
           </ul>
         )
-        : !errore && <p role="status">Caricamento…</p>)}
+        : !erroreRisolte && <p role="status">Caricamento…</p>)}
     </section>
   );
 }

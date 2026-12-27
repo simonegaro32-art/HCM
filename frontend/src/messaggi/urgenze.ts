@@ -15,6 +15,8 @@ type Dove = Pick<Luogo, "client" | "tenantId" | "siteId">;
 /** Il segnale dell'hub aperto; il server aspetta tre minuti prima di pensare che sia chiuso (VALORE PROVVISORIO). */
 export const SEGNALE_MS = 60_000;
 export const ESITO_MASSIMO = 500;
+/** L'ora di arrivo è presa poco prima del salvataggio: un elenco letto in mezzo non ha ancora l'urgenza, e non vuol dire che è risolta. */
+const MARGINE_MS = 60_000;
 
 const dove = ({ tenantId, siteId }: Pick<Dove, "tenantId" | "siteId">) => ({ tenant_id: tenantId, site_id: siteId });
 
@@ -53,7 +55,7 @@ export function statoNelMessaggio(m: MessaggioChat, aperte: ElencoUrgenze | null
   const adesso = aperte?.items.find((u) => u.message_id === m.id);
   if (adesso) return `Urgente. ${statoUrgenza(adesso)}.`;
   if (m.urgent.state === "risolta") return `Urgente. ${statoUrgenza(m.urgent)}: ${m.urgent.outcome ?? ""}`;
-  return aperte && !aperte.truncated && Date.parse(aperte.as_of) > Date.parse(m.urgent.opened_at) ? "Urgente. Risolta." : `Urgente. ${statoUrgenza(m.urgent)}.`;
+  return aperte && !aperte.truncated && Date.parse(aperte.as_of) - Date.parse(m.urgent.opened_at) > MARGINE_MS ? "Urgente. Risolta." : `Urgente. ${statoUrgenza(m.urgent)}.`;
 }
 
 const PASSI: Record<Urgenza["history"][number]["kind"], (h: Urgenza["history"][number]) => string> = {

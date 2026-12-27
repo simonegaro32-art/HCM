@@ -45,9 +45,13 @@ export function Riepilogo({ ctx, giro, urgenze, suApri }: { ctx: ContestoHub; /*
       {quadro && (
         <>
           <dl className="riepilogo-chat">
-            <div><dt>Urgenze in attesa</dt><dd>{quadro.waiting_count}</dd></div>
-            <div><dt>Urgenze in carico</dt><dd>{quadro.in_charge_count}{quadro.mine_count ? ` (${quadro.mine_count} a te)` : ""}</dd></div>
-            <div><dt>Urgenze risolte negli ultimi 7 giorni</dt><dd>{quadro.resolved_count}</dd></div>
+            {quadro.waiting_count !== null && ( // senza il permesso non ci sono: uno zero direbbe che non aspetta nessuno
+              <>
+                <div><dt>Urgenze in attesa</dt><dd>{quadro.waiting_count}</dd></div>
+                <div><dt>Urgenze in carico</dt><dd>{quadro.in_charge_count}{quadro.mine_count ? ` (${quadro.mine_count} a te)` : ""}</dd></div>
+                <div><dt>Urgenze risolte negli ultimi 7 giorni</dt><dd>{quadro.resolved_count}</dd></div>
+              </>
+            )}
             <div><dt>Messaggi da leggere</dt><dd>{quadro.unread_count}</dd></div>
           </dl>
           {nuove.length > 0 ? (

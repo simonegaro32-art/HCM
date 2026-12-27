@@ -7,7 +7,8 @@ PER-046; HCM-08 §9; DEC-175…177; DoR M09 §5). `urgenze.py` e un'altra cosa: 
   se non c'e nessuno torna in attesa e si segnala. Un caso in attesa non si assegna mai da solo, non scade e non si chiude da solo.
 - Disponibile: account attivo con quella sede e i permessi, una sessione valida che lavora in quella sede, l'hub aperto da poco, qualche
   attivita di recente, e non ha detto «non disponibile». Nessun turno. Non tocca mai la sessione: chi non e disponibile resta collegato.
-- La presenza si vede solo come disponibile o no: mai orari, durate o storia di chi lavora in ufficio.
+- La presenza si vede solo come disponibile o no: mai orari, durate o storia di chi lavora in ufficio. Unica eccezione, la storia di
+  un'urgenza: dice quando e perche e passata di mano (REQ-CHT-005).
 - `riassegna` gira a ogni segnale dell'hub, quando una persona dice «non disponibile» e ogni minuto dal programmatore.
 
 Niente di tutto questo cambia visite, richieste o giri. Testo del messaggio ed esito non vanno mai in audit, log o eventi.
@@ -26,9 +27,10 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from hcm_backend import account, contesto, identita, messaggi, permessi, sedi, visite
+from hcm_backend import account, contesto, identita, messaggi, osservabilita, permessi, sedi, visite
 
 A_ELENCO = "messaggi.urgenze"
 A_PRENDI = "messaggi.urgenza_presa"
@@ -172,12 +174,12 @@ class UrgPresenza(BaseModel):
 
 
 class UrgQuadro(BaseModel):
-    """`resolved_count`: negli ultimi 7 giorni. `conversations`: prima quelle da leggere, poi le piu recenti."""
+    """I conti delle urgenze mancano a chi non puo leggerle (PER-042). `resolved_count`: negli ultimi 7 giorni. `conversations`: prima quelle da leggere, poi le piu recenti."""
 
-    waiting_count: int
-    in_charge_count: int
-    mine_count: int
-    resolved_count: int
+    waiting_count: int | None
+    in_charge_count: int | None
+    mine_count: int | None
+    resolved_count: int | None
     unread_count: int
     unread_conversations: int
     conversations: list[messaggi.MesConversazione]
@@ -197,7 +199,9 @@ def _disponibile(sede: str) -> str:
         "AND NOT EXISTS (SELECT 1 FROM office_availability d WHERE d.tenant_id = u.tenant_id AND d.account_id = u.id AND d.unavailable) "
         f"AND EXISTS (SELECT 1 FROM office_presence p WHERE p.tenant_id = u.tenant_id AND p.account_id = u.id AND p.site_id = {sede} "
         "AND p.heartbeat_at > :segnale AND p.active_at > :attiva) "
-        "AND EXISTS (SELECT 1 FROM session k WHERE k.tenant_id = u.tenant_id AND k.account_id = u.id AND k.revoked_at IS NULL "
+        # la stessa sessione valida di `identita._SESSIONE`
+        "AND EXISTS (SELECT 1 FROM session k JOIN tenant i ON i.id = k.tenant_id AND i.status = 'attivo' AND i.access_revision = k.tenant_access_revision "
+        "WHERE k.tenant_id = u.tenant_id AND k.account_id = u.id AND k.auth_revision = u.auth_revision AND k.revoked_at IS NULL "
         f"AND k.absolute_expires_at > :ora AND k.context_site_id = {sede}))"
     )
 
@@ -294,10 +298,20 @@ async def riassegna(conn: AsyncConnection, t: uuid.UUID, sede: uuid.UUID | None,
         return 0  # quasi sempre: nessuna fila
     await conn.execute(_FILA, {"t": t})
     casi = (await conn.execute(_SCOPERTE, valori)).all()  # riletti: intanto possono essere cambiati
+    passati = 0
     for caso, s, da in casi:
         nuovo = (await conn.execute(_CANDIDATO, {**valori, "s": s, "da": da})).scalar_one_or_none()
-        await _cambia(conn, t, caso, "in_attesa" if nuovo is None else "in_carico", nuovo, None, ora)
-    return len(casi)
+        try:
+            async with (
+                conn.begin_nested()
+            ):  # un caso guasto non ferma gli altri, ne il segnale di chi e davanti all'hub
+                await _cambia(conn, t, caso, "in_attesa" if nuovo is None else "in_carico", nuovo, None, ora)
+            passati += 1
+        except DBAPIError as exc:
+            osservabilita.log().error(
+                "messaggi.urgenza_non_passata", errore=exc.__class__.__name__, sqlstate=str(getattr(exc.orig, "sqlstate", "") or "")
+            )  # fmt: skip
+    return passati
 
 
 async def programma(engine: AsyncEngine, t: uuid.UUID, ora: datetime) -> int:
@@ -377,7 +391,7 @@ class ServizioUrgenze:
             attore = await sedi.verifica_in(conn, sede, ora)
             self._ammesso(attore, s, CH_QUADRO)
             filtro = messaggi.ServizioMessaggi.filtro(attore, s)
-            conti = (0, 0, 0, 0)
+            conti: tuple[int | None, ...] = (None, None, None, None)
             if filtro["canale"]:  # i messaggi urgenti stanno solo nel canale della sede
                 r = (await conn.execute(_CONTI, {**filtro, "da": ora - RISOLTE_QUADRO})).one()
                 conti = (r[0], r[1], r[2], r[3])

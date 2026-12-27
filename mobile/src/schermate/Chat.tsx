@@ -162,11 +162,17 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
   }
   async function invia() {
     if (inCorso.current || partenza === undefined || testo.trim() === "") return;
+    if (urgente && !puoUrgente) {
+      // il permesso è cambiato mentre scriveva: non deve partire come normale credendolo urgente
+      segna(false);
+      setErrore("Adesso non puoi segnare messaggi urgenti, e il messaggio non è partito. Se è urgente telefona, oppure invialo come messaggio normale.");
+      return;
+    }
     inCorso.current = true;
     setSalva(true);
     setErrore(null);
     try {
-      await lavoro.scrivi(con, partenza, testo, urgente && puoUrgente);
+      await lavoro.scrivi(con, partenza, testo, urgente);
       segna(false); // il prossimo messaggio torna normale
       lavoro.bozze.delete(chiaveBozza);
       setTesto("");

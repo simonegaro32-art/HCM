@@ -152,6 +152,49 @@ test("il segnale dell'hub dice da quanto non si usa; tornati si sa subito; «non
   await screen.findByText("disponibile");
 });
 
+test("«Non sono disponibile» non confermato: lo si dice finché non è risolto; server muto: non si resta in attesa per sempre", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const forza: NonNullable<OpzioniHub["forza"]> = {};
+  avvia({ forza });
+  await screen.findByText("disponibile");
+  forza["PUT /admin-presence/self"] = [() => problema(503, "servizio_non_disponibile")];
+  clic("Non sono disponibile");
+  expect((await screen.findByRole("alert")).textContent).toContain("non è confermato");
+  await act(() => vi.advanceTimersByTimeAsync(60_000)); // il segnale riuscito dice che è ancora disponibile: l'errore resta
+  await screen.findByText("disponibile");
+  expect(screen.getByRole("alert").textContent).toContain("non è confermato");
+  forza["PUT /admin-presence/self"] = [() => new Promise<Response>(() => undefined)];
+  clic("Non sono disponibile");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(20_000));
+  expect((await screen.findByRole("alert")).textContent).toContain("non è confermato");
+  clic("Non sono disponibile");
+  await screen.findByText("non disponibile");
+  expect(screen.queryByRole("alert")).toBeNull();
+  forza["PUT /admin-presence/self"] = [() => new Promise<Response>(() => undefined)];
+  await act(() => vi.advanceTimersByTimeAsync(80_000));
+  await screen.findByText("non aggiornato, il server non risponde");
+});
+
+test("risposta persa: non si dice che non è riuscito; le risolte non lette si riprovano; senza permesso niente zeri", async () => {
+  const u = urgenza(1);
+  const forza: NonNullable<OpzioniHub["forza"]> = {};
+  avvia({ urgenze: [u], forza, riepilogo: { waiting_count: null, in_charge_count: null, mine_count: null, resolved_count: null } });
+  await apri(/^Messaggi/);
+  const z = await zona();
+  await z.findByRole("button", { name: "Prendi in carico" });
+  forza[`POST /chat/urgent-cases/${u.id}/claim`] = [() => Promise.reject(new TypeError("rete"))];
+  clic("Prendi in carico");
+  expect((await z.findByRole("alert")).textContent).toContain("Può essere già riuscito");
+  await screen.findByText("Messaggi da leggere");
+  expect(screen.queryByText("Urgenze in attesa")).toBeNull();
+  await waitFor(() => expect(z.getByRole<HTMLButtonElement>("button", { name: "Prendi in carico" }).disabled).toBe(false));
+  forza["GET /chat/urgent-cases"] = [() => problema(503, "servizio_non_disponibile")];
+  clic("Mostra quelle risolte");
+  await apri("Riprova");
+  await z.findByText("Nessuna urgenza risolta negli ultimi 30 giorni.");
+});
+
 test("se il server non risponde non si dice «disponibile»", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const forza: NonNullable<OpzioniHub["forza"]> = {};
@@ -201,7 +244,7 @@ test("riepilogo con il server lento: si aspetta la risposta invece di ricomincia
   await screen.findByText("Caricamento del riepilogo…");
   await act(() => vi.advanceTimersByTimeAsync(5_000));
   expect(s.hub.chiamate.filter((c) => c.coda === "/chat/dashboard")).toHaveLength(1);
-  await act(() => vi.advanceTimersByTimeAsync(40_000));
+  for (let i = 0; i < 5; i += 1) await act(() => vi.advanceTimersByTimeAsync(10_000)); // uno per volta: ogni rilettura deve ridisegnare
   await screen.findByText("Urgenze in attesa"); // abbandonata quella ferma, la nuova arriva
 });
 
@@ -252,7 +295,7 @@ test("stato sul messaggio: vale l'elenco aperto più nuovo; chi non c'è più è
   expect(statoNelMessaggio(m, e())).toBe("Urgente. Risolta.");
   const attesa = "Urgente. In attesa: nessuno l'ha ancora presa in carico.";
   expect(statoNelMessaggio(m, e({ truncated: true }))).toBe(attesa);
-  expect(statoNelMessaggio(m, e({ as_of: "2026-12-14T07:00:00Z" }))).toBe(attesa);
+  expect(statoNelMessaggio(m, e({ as_of: "2026-12-14T08:00:30Z" }))).toBe(attesa);
   expect(statoNelMessaggio(m, null)).toBe(attesa);
   // chi ha deciso resta scritto anche quando è successo da solo
   expect(passaggio({ kind: "passata_da_sola", from_name: "A", to_name: "B", by_name: null, occurred_at: "2026-12-14T08:00:00Z" }, "Europe/Rome")).toContain("Passata da sola a B: A non era più disponibile");

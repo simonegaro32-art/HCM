@@ -268,7 +268,7 @@ BEGIN
         RETURN NULL;
     END IF;
     SELECT c.operator_id INTO v_op FROM public.conversation c WHERE c.tenant_id = NEW.tenant_id AND c.id = NEW.conversation_id;
-    IF NEW.state = 'in_carico' AND NEW.changed_by = NEW.assigned_account_id THEN
+    IF TG_OP = 'UPDATE' AND NEW.state = 'in_carico' AND NEW.changed_by = NEW.assigned_account_id AND OLD.assigned_account_id IS NULL THEN
         -- qualcuno se ne occupa: resta aperto, ma non e piu da guardare subito e non torna da leggere
         UPDATE public.notification SET severity = 'importante', code = 'messaggio_urgente' WHERE tenant_id = NEW.tenant_id
             AND site_id = NEW.site_id AND dedup_key = v_chiave AND state = 'aperto';

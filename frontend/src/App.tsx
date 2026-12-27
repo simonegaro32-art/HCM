@@ -15,6 +15,7 @@ import { useLogoUrl } from "./marchio/useLogo";
 import { leggiOnboarding } from "./onboarding/api";
 import { leggiCentro, RILETTURA_AVVISI_MS, type Centro } from "./avvisi/api";
 import { leggiConversazioni, RILETTURA_CHAT_MS, RILETTURA_MENU_MS } from "./messaggi/api";
+import { Messaggio } from "./componenti/moduli";
 import { testoMenu } from "./messaggi/testi";
 import { inAttesa, testoDisponibile } from "./messaggi/urgenze";
 import { usePresenza, useUrgenze } from "./messaggi/usoUrgenze";
@@ -488,6 +489,7 @@ export default function App({ client: dato }: { client?: Client }) {
         <button type="button" onClick={() => void uscita()}>Esci</button>
       </header>
       <main className="contenuto">
+        {ufficio && presenza.nonSalvato && <Messaggio testo="Errore: il cambio della tua disponibilità per le urgenze non è confermato. Guarda in alto come risulti e riprova." />}
         {ufficio && vista !== "messaggi" && urgenze && (urgenze.waiting_count > 0 || passate > 0) && (
           <div className="messaggio attenzione striscia-urgenze" role="alert">
             <span>Attenzione: {[urgenze.waiting_count > 0 ? inAttesa(urgenze.waiting_count) : "", passate > 0 ? `${passate} ${passate === 1 ? "urgenza passata" : "urgenze passate"} a te` : ""].filter(Boolean).join(", ")}.</span>

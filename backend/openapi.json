@@ -18680,7 +18680,7 @@
         "type": "object"
       },
       "UrgQuadro": {
-        "description": "`resolved_count`: negli ultimi 7 giorni. `conversations`: prima quelle da leggere, poi le piu recenti.",
+        "description": "I conti delle urgenze mancano a chi non puo leggerle (PER-042). `resolved_count`: negli ultimi 7 giorni. `conversations`: prima quelle da leggere, poi le piu recenti.",
         "properties": {
           "as_of": {
             "format": "date-time",
@@ -18695,16 +18695,37 @@
             "type": "array"
           },
           "in_charge_count": {
-            "title": "In Charge Count",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Charge Count"
           },
           "mine_count": {
-            "title": "Mine Count",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mine Count"
           },
           "resolved_count": {
-            "title": "Resolved Count",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Count"
           },
           "unread_conversations": {
             "title": "Unread Conversations",
@@ -18715,8 +18736,15 @@
             "type": "integer"
           },
           "waiting_count": {
-            "title": "Waiting Count",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Count"
           }
         },
         "required": [

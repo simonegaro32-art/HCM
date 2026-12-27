@@ -12180,7 +12180,7 @@ export interface components {
         };
         /**
          * UrgQuadro
-         * @description `resolved_count`: negli ultimi 7 giorni. `conversations`: prima quelle da leggere, poi le piu recenti.
+         * @description I conti delle urgenze mancano a chi non puo leggerle (PER-042). `resolved_count`: negli ultimi 7 giorni. `conversations`: prima quelle da leggere, poi le piu recenti.
          */
         UrgQuadro: {
             /**
@@ -12191,17 +12191,17 @@ export interface components {
             /** Conversations */
             conversations: components["schemas"]["MesConversazione"][];
             /** In Charge Count */
-            in_charge_count: number;
+            in_charge_count: number | null;
             /** Mine Count */
-            mine_count: number;
+            mine_count: number | null;
             /** Resolved Count */
-            resolved_count: number;
+            resolved_count: number | null;
             /** Unread Conversations */
             unread_conversations: number;
             /** Unread Count */
             unread_count: number;
             /** Waiting Count */
-            waiting_count: number;
+            waiting_count: number | null;
         };
         /** UrgRisolvi */
         UrgRisolvi: {

@@ -14,8 +14,9 @@ from typing import Any
 
 import psycopg
 import pytest
+from sqlalchemy import text
 
-from hcm_backend import riesame_job, urgenze_chat
+from hcm_backend import messaggi, riesame_job, urgenze_chat
 from tests.account_ambiente import azienda_nuova
 from tests.parametri_ambiente import Amb, D
 from tests.test_agenda_api import codice, ok
@@ -328,6 +329,66 @@ def test_chi_puo_segnare_urgente_e_dove(amb: Amb, base: SimpleNamespace) -> None
     assert urgenze(amb, b, b.anna)["items"] == []
     [k] = mie(amb, b.p)["items"]
     assert k["urgent_cases"] == [] and ok(mia(amb, b.p, k["id"]))["items"][0]["urgent"] is None
+
+
+def test_una_sessione_che_non_vale_piu_non_conta_come_presente(amb: Amb, base: SimpleNamespace) -> None:
+    """Azzerato il secondo fattore o ridotto un permesso, la sessione non vale anche se non e revocata."""
+    b = base
+    k = ok(agisci(amb, b, b.bruno, aperto(amb, b, b.anna, b.bruno), "claim"))
+    sql = "UPDATE account SET auth_revision = auth_revision + 1 WHERE id = %s RETURNING 1"
+    assert amb.righe(b.az, sql, b.bruno.id)
+    r = agisci(amb, b, b.anna, k, "reassign", to_account_id=str(b.bruno.id))
+    assert r.status_code == 200 and r.json()["version"] == k["version"]  # ce l'ha gia: nessun cambio
+    ok(segnale(amb, b, b.anna))
+    x = urgenze(amb, b, b.anna)
+    assert [p["me"] for p in x["people"]] == [True] and x["items"][0]["passed_to_me"]
+
+
+def test_chi_non_legge_il_canale_non_sa_che_c_e_un_urgenza(amb: Amb, base: SimpleNamespace) -> None:
+    b = base
+    aperto(amb, b, b.anna)
+    amb.nega(b.az, b.bruno.id, amb.utente(b.az, D, [b.m.sede])[0], messaggi.CH_CANALE, b.m.sede)
+    assert len(avviso(amb, b, b.anna)) == 1 and avviso(amb, b, b.bruno) == []
+    centro = ok(amb.client.get(f"/api/v1/tenants/{b.az.id}/notifications", headers=b.bruno.h))
+    assert centro["open_count"] == centro["unread_count"] == centro["urgent_count"] == 0
+    r = amb.client.get(amb.s(b.az, b.m.sede, "chat", "urgent-cases"), headers=b.bruno.h)
+    assert codice(r, 403) == "permesso_negato"
+    q = ok(amb.client.get(amb.s(b.az, b.m.sede, "chat", "dashboard"), headers=b.bruno.h))
+    assert q["waiting_count"] is None and q["resolved_count"] is None  # non uno zero
+
+
+def test_se_un_collega_se_la_prende_chi_l_aveva_riceve_l_avviso(amb: Amb, base: SimpleNamespace) -> None:
+    b = base
+    k = ok(agisci(amb, b, b.anna, aperto(amb, b, b.anna, b.bruno), "claim"))
+    [n] = avviso(amb, b, b.anna)
+    url = f"/api/v1/tenants/{b.az.id}/notifications/{n['id']}/read"
+    assert amb.client.post(url, headers=b.anna.h, json={"last_at": n["last_at"]}).status_code == 204
+    ok(agisci(amb, b, b.bruno, k, "reassign", to_account_id=str(b.bruno.id)))
+    [n] = avviso(amb, b, b.anna)
+    assert (n["code"], n["read"]) == ("urgenza_passata", False)
+
+
+def test_un_caso_guasto_non_ferma_gli_altri(
+    amb: Amb, base: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: Any
+) -> None:
+    b = base
+    ok(agisci(amb, b, b.anna, aperto(amb, b, b.anna, b.bruno), "claim"))
+    assert invia(amb, b.p, urgente(b.m.sede)) == [("applied", None)]
+    altro = next(x for x in urgenze(amb, b, b.anna)["items"] if x["state"] == "in_attesa")
+    ok(agisci(amb, b, b.anna, altro, "claim"))
+    vero, chiamate = urgenze_chat._cambia, 0
+
+    async def guasto(conn: Any, *args: Any) -> None:
+        nonlocal chiamate
+        chiamate += 1
+        if chiamate == 1:
+            await conn.execute(text("SELECT 1/0"))
+        await vero(conn, *args)
+
+    monkeypatch.setattr(urgenze_chat, "_cambia", guasto)
+    ok(segnale(amb, b, b.anna, unavailable=True))
+    assert sorted(x["assigned_to_me"] for x in urgenze(amb, b, b.bruno)["items"]) == [False, True]
+    assert "messaggi.urgenza_non_passata" in (fuori := capsys.readouterr().out) and "22012" in fuori
 
 
 def test_altra_sede_altra_azienda_e_operatore_non_arrivano_alle_urgenze(
