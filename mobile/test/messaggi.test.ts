@@ -244,6 +244,19 @@ describe("scrivere senza rete (CA-CHT-019-01, lato telefono)", () => {
 
 describe("messaggi urgenti (CA-CHT-004-01, lato telefono)", () => {
   const ultimo = (l: Lavoro) => testoUrgenza(messaggiCon(l.istantanea(), SEDE).at(-1)!);
+  const aperte = (l: Lavoro) => urgenzeAperte(l.istantanea().chat!.dati.items[0], messaggiCon(l.istantanea(), SEDE));
+  it("un'urgenza aperta si conta anche se il messaggio non è più fra gli ultimi sul telefono", async () => {
+    const l = nuovo();
+    await l.giro();
+    await l.scrivi(SEDE, "s-1", "Uno", true);
+    await l.invia();
+    for (let i = 1; i <= 60; i += 1) server.ufficio(`m${i}`);
+    const m = nuovo();
+    copie.righe.clear();
+    await m.giro();
+    expect(messaggiCon(m.istantanea(), SEDE).some((r) => r.urgente !== undefined)).toBe(false);
+    expect(aperte(m)).toBe("1 urgente che aspetta");
+  });
   it("scritto senza rete non sembra ricevuto; poi si vede chi se ne occupa e com'è finita, senza messaggi nuovi", async () => {
     server.ufficio("Buongiorno");
     const l = nuovo();
@@ -258,7 +271,7 @@ describe("messaggi urgenti (CA-CHT-004-01, lato telefono)", () => {
     await m.giro();
     expect(server.invii.at(-1)!.payload).toEqual({ kind: "sede", site_id: "s-1", body: "La porta è chiusa", urgent: "true" });
     expect(ultimo(m)).toContain("nessuno se ne occupa ancora");
-    expect(urgenzeAperte(messaggiCon(m.istantanea(), SEDE))).toBe("1 urgente che aspetta");
+    expect(aperte(m)).toBe("1 urgente che aspetta");
     const [id] = [...server.urgenze.keys()];
     const lette = server.pagine.length;
     server.urgenze.set(id!, { state: "in_carico", assigned_name: "Anna Ufficio", outcome: null });
@@ -267,7 +280,7 @@ describe("messaggi urgenti (CA-CHT-004-01, lato telefono)", () => {
     server.urgenze.set(id!, { state: "risolta", assigned_name: "Anna Ufficio", outcome: "Apre la figlia" });
     await m.giro();
     expect(ultimo(m)).toBe("Urgente, risolto da Anna Ufficio: Apre la figlia");
-    expect(urgenzeAperte(messaggiCon(m.istantanea(), SEDE))).toBeNull();
+    expect(aperte(m)).toBeNull();
     server.urgenze.clear(); // risolta da tempo: l'elenco non la porta più
     await m.giro();
     expect(ultimo(m)).toBe("Urgente, risolto.");
@@ -481,7 +494,7 @@ describe("pezzi puri", () => {
     expect(validaPagina({ items: [{ ...m(1), urgent: { ...APERTA, state: "boh" } }], has_more: false })).toBeNull();
     const riga = { chiave: "x", mio: true, autore: "Tu", testo: "x", quando: iso(T0), scritto: iso(T0), stato: "sede" } satisfies Riga;
     const presa = { ...APERTA, state: "in_carico" as const };
-    expect(urgenzeAperte([{ ...riga, urgente: presa }, { ...riga, urgente: presa }])).toBe("2 urgenti in carico all'ufficio");
+    expect(urgenzeAperte(undefined, [{ ...riga, urgente: presa }, { ...riga, urgente: presa }])).toBe("2 urgenti in carico all'ufficio");
     expect(validaChat({ site: null, site_channel: false, items: [], people: [], unread_count: 0, as_of: iso(T0) })).not.toBeNull();
     expect(validaChat({ site: null, site_channel: false, items: [{}], people: [], unread_count: 0, as_of: iso(T0) })).toBeNull();
   });

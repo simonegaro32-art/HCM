@@ -179,9 +179,10 @@ export function testoUrgenza(r: Riga): string | null {
   if (r.urgente.state === "in_carico") return `Urgente: se ne occupa ${chi ?? "l'ufficio"}.`;
   return `Urgente, risolto${chi === null ? "" : ` da ${chi}`}${r.urgente.outcome === null ? "." : `: ${r.urgente.outcome}`}`;
 }
-/** Nell'elenco: le urgenze ancora aperte. */
-export function urgenzeAperte(righe: readonly Riga[]): string | null {
-  const di = (stato: string) => righe.filter((r) => r.stato === "sede" && typeof r.urgente === "object" && r.urgente.state === stato).length;
+/** Nell'elenco: le urgenze ancora aperte. Le dice la sede, anche se il messaggio non è fra quelli sul telefono. */
+export function urgenzeAperte(c: Conversazione | undefined, righe: readonly Riga[]): string | null {
+  const tutte = c?.urgent_cases ?? righe.flatMap((r) => (r.stato === "sede" && typeof r.urgente === "object" ? [r.urgente] : []));
+  const di = (stato: Urgenza["state"]) => tutte.filter((u) => u.state === stato).length;
   const [attesa, carico] = [di("in_attesa"), di("in_carico")];
   return attesa > 0 ? `${attesa} ${attesa === 1 ? "urgente che aspetta" : "urgenti che aspettano"}` : carico > 0 ? `${carico} ${carico === 1 ? "urgente" : "urgenti"} in carico all'ufficio` : null;
 }

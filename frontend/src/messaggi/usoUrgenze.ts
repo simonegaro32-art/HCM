@@ -15,6 +15,7 @@ export function useUrgenze(luogo: Luogo, ogni: number, scaduta: () => void) {
   const sede = luogo?.siteId;
   const negate = stato !== null && stato.sede === sede && stato.negate;
   const { client, tenantId } = luogo ?? {};
+  useEffect(() => { if (!sede) setStato(null); }, [sede]); // uscito: chi entra dopo non trova i dati né i rifiuti di chi c'era prima
   useEffect(() => {
     if (!client || !tenantId || !sede || negate) return;
     let c = new AbortController();
@@ -62,11 +63,15 @@ export function usePresenza(luogo: Luogo, scaduta: () => void, suCambio: () => v
   const negata = stato !== null && stato.sede === sede && stato.negata;
   const cambiato = useRef(suCambio);
   cambiato.current = suCambio;
+  const adesso = useRef(luogo);
+  adesso.current = luogo;
+  useEffect(() => { if (!sede) setStato(null); }, [sede]);
   const manda = useCallback(async (non?: boolean, segnale?: AbortSignal) => {
     if (!client || !tenantId || !sede) return;
+    const partenza = adesso.current;
     const n = ++numero.current;
     const e = await mandaPresenza({ client, tenantId, siteId: sede }, { idle_seconds: Math.min(86_400, Math.max(0, Math.floor((Date.now() - uso.current) / 1000))), ...(non === undefined ? {} : { unavailable: non }) }, segnale).catch(() => null);
-    if (e === null || segnale?.aborted) return;
+    if (e === null || segnale?.aborted || adesso.current !== partenza) return; // intanto si è cambiata sede, o si è usciti
     if (e.tipo === "scaduta") return scaduta();
     if (n !== numero.current && non === undefined) return; // intanto la persona ha cambiato: vale quella risposta
     const no = e.tipo === "problema" && e.problema.stato === 403;

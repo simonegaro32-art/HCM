@@ -88,9 +88,10 @@ function Voce({ con, sotto, fuso, apri }: { con: Destinatario; sotto: string; fu
   const n = daLeggereCon(s, con);
   const tutti = messaggiCon(s, con);
   const ultima = tutti.at(-1);
-  const urgenti = urgenzeAperte(tutti);
   const stato = n > 0 ? `${n} da leggere` : ultima?.stato === "attesa" ? "In attesa di invio" : ultima?.stato === "respinto" ? "Non inviato" : null;
-  const inSede = s.chat === null ? undefined : conversazioneCon(s.chat.dati, con)?.last_message; // i messaggi possono non essere ancora arrivati
+  const conversazione = s.chat === null ? undefined : conversazioneCon(s.chat.dati, con);
+  const urgenti = urgenzeAperte(conversazione, tutti);
+  const inSede = conversazione?.last_message; // i messaggi possono non essere ancora arrivati
   const testo = ultima === undefined ? (inSede === undefined ? "Nessun messaggio" : `${inSede.author_side === "operatore" ? "Tu" : inSede.author_name}, ${quandoRiga(inSede.sent_at, fuso, lavoro.adesso())}: ${inSede.preview}`) : `${ultima.autore}, ${quandoRiga(ultima.quando, fuso, lavoro.adesso())}: ${ultima.testo}`;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={[titoloDi(con), stato, urgenti, sotto, testo.slice(0, 200)].filter((x) => x !== null).join(". ")} onPress={() => apri(con)} style={({ pressed }) => [stili.voce, pressed && stili.premuta]}>

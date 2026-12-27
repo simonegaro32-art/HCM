@@ -417,13 +417,12 @@ class ServizioUrgenze:
             attore = await verifica(conn)
             self._ammesso(attore, s, messaggi.CH_CANALE, CH_GESTIRE)
             valori = {"t": attore.tenant_id, "a": attore.account_id, "s": s, "i": caso}
+            # sta usando l'hub adesso. Prima della fila, come in `presenza`: nell'ordine opposto i due si aspetterebbero a vicenda
+            await conn.execute(_SEGNALE, {**valori, "ora": ora, "attivo_alle": ora})
             await conn.execute(_FILA, {"t": attore.tenant_id})
             r = (await conn.execute(_CASO, valori)).one_or_none()
             if r is None:
                 raise account.NonTrovato(M_URGENZA, None, {s}, CH_GESTIRE)
-            await conn.execute(
-                _SEGNALE, {**valori, "ora": ora, "attivo_alle": ora}
-            )  # sta usando l'hub adesso
             if await cambia(conn, attore, r, ora):
                 traccia = account.evento_audit(
                     attore, azione, "consentito", caso, [s], oggetto=CH_GESTIRE, tipo=TIPO

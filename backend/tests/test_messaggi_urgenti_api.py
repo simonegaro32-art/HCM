@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import Any
 
+import psycopg
 import pytest
 
 from hcm_backend import riesame_job, urgenze_chat
@@ -232,6 +234,38 @@ def test_ca_cht_006_inattivita_hub_chiuso_e_cambio_di_sede(amb: Amb, base: Simpl
     ok(segnale(amb, b, b.anna))
     [x] = urgenze(amb, b, b.anna)["items"]
     assert x["assigned_to_me"] and x["passed_to_me"]
+
+
+def test_segnale_e_presa_in_carico_insieme_non_si_aspettano_a_vicenda(
+    amb: Amb, base: SimpleNamespace
+) -> None:
+    """Il clic su «Prendi in carico» manda anche il segnale dell'hub, che puo dover riassegnare un'altra urgenza."""
+    b = base
+    ok(agisci(amb, b, b.bruno, aperto(amb, b, b.anna, b.bruno), "claim"))
+    assert invia(amb, b.p, urgente(b.m.sede)) == [("applied", None)]
+    k = next(x for x in urgenze(amb, b, b.anna)["items"] if x["state"] == "in_attesa")
+    # Bruno non c'e piu, e nessuno se n'e ancora accorto
+    assert amb.righe(
+        b.az,
+        "INSERT INTO office_availability (tenant_id, account_id, unavailable) VALUES (%s, %s, true) RETURNING 1",
+        b.az.id,
+        b.bruno.id,
+    )
+    with ThreadPoolExecutor(2) as pool:
+        with psycopg.connect(
+            amb.owner
+        ) as fila:  # chiusa prima di aspettare i due, anche se qualcosa va storto
+            fila.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended('urgenze:' || %s, 0))", (str(b.az.id),)
+            )
+            presa = pool.submit(agisci, amb, b, b.anna, k, "claim")
+            time.sleep(1)
+            battito = pool.submit(segnale, amb, b, b.anna)
+            time.sleep(1)
+            assert not presa.done() and not battito.done()  # tutti e due in fila
+        assert (presa.result(20).status_code, battito.result(20).status_code) == (200, 200)
+    stati = {x["id"]: (x["state"], x["assigned_to_me"]) for x in urgenze(amb, b, b.anna)["items"]}
+    assert list(stati.values()) == [("in_carico", True)] * 2
 
 
 def test_passa_da_sola_solo_a_un_amministrativo_che_puo_e_a_chi_ne_ha_meno(

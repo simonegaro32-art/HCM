@@ -1,11 +1,12 @@
 // Messaggi urgenti e disponibilità nell'hub (W-CHT-004…007; CA-CHT-004-01…CA-CHT-007-01; DEC-175…177): si vedono da ogni pagina, un solo
 // responsabile, si risolve dicendo com'è finita, si passa solo a chi è disponibile. Server finto, dati sintetici.
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import App from "../../src/App";
 import { creaClient } from "../../src/api/client";
 import type { ElencoUrgenze } from "../../src/messaggi/urgenze";
 import { passaggio, statoNelMessaggio } from "../../src/messaggi/urgenze";
+import { usePresenza, useUrgenze } from "../../src/messaggi/usoUrgenze";
 import { creaServitore, problema, sedeA, type Opzioni } from "./servitore";
 import { avviso, COLLEGA, conversazione, messaggio, urgenza, type OpzioniHub } from "./servitoreHub";
 
@@ -160,6 +161,48 @@ test("se il server non risponde non si dice «disponibile»", async () => {
   await act(() => vi.advanceTimersByTimeAsync(60_000));
   await screen.findByText("non aggiornato, il server non risponde");
   expect(screen.queryByText("disponibile")).toBeNull();
+});
+
+test("cambiando sede subito dopo «Non sono disponibile» lo stato resta quello della sede di adesso; uscendo non resta nulla a chi entra dopo", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const luogo = (siteId: string, client: ReturnType<typeof creaClient>) => ({ client, tenantId: "t", siteId });
+  let rispondi = () => undefined as void;
+  const visti: string[] = [];
+  const client = creaClient("http://api.prova", async (r) => {
+    const { url, method } = r as Request;
+    const sede = /sites\/([^/]+)/.exec(url)![1]!;
+    if (method !== "PUT") return problema(403, "permesso_negato");
+    visti.push(sede);
+    const non = ((await (r as Request).json()) as { unavailable?: boolean }).unavailable === true;
+    if (non) await new Promise<void>((ok) => { rispondi = ok; });
+    return new Response(JSON.stringify({ available: !non, unavailable: non }), { status: 200, headers: { "content-type": "application/json" } });
+  });
+  const niente = () => undefined;
+  const { result, rerender } = renderHook(({ l }) => ({ p: usePresenza(l, niente, niente), u: useUrgenze(l, 30_000, niente) }), { initialProps: { l: luogo("a", client) as Parameters<typeof usePresenza>[0] } });
+  await waitFor(() => expect(result.current.p.io?.available).toBe(true));
+  void act(() => { void result.current.p.cambia(true); });
+  rerender({ l: luogo("b", client) });
+  await waitFor(() => expect(visti).toContain("b"));
+  await waitFor(() => expect(result.current.p.io?.available).toBe(true));
+  await act(async () => { rispondi(); await vi.advanceTimersByTimeAsync(50); });
+  expect(result.current.p.io).toEqual({ available: true, unavailable: false });
+  rerender({ l: null });
+  const altro = creaClient("http://api.prova", async (r) => new Response(JSON.stringify((r as Request).method === "PUT" ? { available: true, unavailable: false } : { items: [], truncated: false }), { status: 200, headers: { "content-type": "application/json" } }));
+  rerender({ l: luogo("b", altro) });
+  expect(result.current.p.io).toBeNull();
+  await waitFor(() => expect(result.current.u.urgenze).not.toBeNull()); // il rifiuto era dell'account di prima
+});
+
+test("riepilogo con il server lento: si aspetta la risposta invece di ricominciare", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const forza: NonNullable<OpzioniHub["forza"]> = { "GET /chat/dashboard": [() => new Promise<Response>(() => undefined)] };
+  const s = avvia({ forza });
+  await apri(/^Messaggi$/);
+  await screen.findByText("Caricamento del riepilogo…");
+  await act(() => vi.advanceTimersByTimeAsync(5_000));
+  expect(s.hub.chiamate.filter((c) => c.coda === "/chat/dashboard")).toHaveLength(1);
+  await act(() => vi.advanceTimersByTimeAsync(40_000));
+  await screen.findByText("Urgenze in attesa"); // abbandonata quella ferma, la nuova arriva
 });
 
 test("nella conversazione aperta lo stato segue l'urgenza, anche risolta da un collega", async () => {

@@ -1,27 +1,39 @@
 // Riepilogo delle comunicazioni (W-CHT-007, UI-CHT-01): che cosa aspetta e dove andare. Nessuna misura delle persone: solo ciò che
 // serve per lavorare adesso.
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Messaggio } from "../componenti/moduli";
 import type { ContestoHub } from "../hub/contesto";
 import type { Conversazione, Elenco } from "./api";
 import { TIPO } from "./testi";
 import { leggiQuadro, testoErroreUrgenze, type ElencoUrgenze, type Quadro } from "./urgenze";
 
+/** Aggiornamenti saltati mentre una lettura è in corso, prima di abbandonarla. */
+const ATTESE = 3;
+
 export function Riepilogo({ ctx, giro, urgenze, suApri }: { ctx: ContestoHub; /** Cambiano a ogni rilettura. */ giro: Elenco; urgenze: ElencoUrgenze | null; suApri(c: Conversazione): void }) {
   const uid = useId();
   const [quadro, setQuadro] = useState<Quadro | null>(null);
   const [errore, setErrore] = useState<string | undefined>();
   const [negato, setNegato] = useState(false);
+  const corsa = useRef<{ c: AbortController; attese: number } | null>(null);
+  useEffect(() => () => { corsa.current?.c.abort(); corsa.current = null; }, [ctx]);
   useEffect(() => {
     if (negato) return;
+    if (corsa.current) {
+      // la lettura di prima non è finita: si aspetta, e se dura si dice
+      if (++corsa.current.attese < ATTESE) return;
+      corsa.current.c.abort();
+      setErrore("Errore: il server non risponde. Il riepilogo si riprova da solo.");
+    }
     const c = new AbortController();
+    corsa.current = { c, attese: 0 };
     leggiQuadro(ctx, c.signal).then((e) => {
       if (c.signal.aborted) return;
+      corsa.current = null;
       if (e.tipo === "ok") { setQuadro(e.dati); setErrore(undefined); return; }
       if (e.tipo === "problema" && e.problema.stato === 403) return setNegato(true);
       setErrore(ctx.fallimento(e, "La lettura del riepilogo", testoErroreUrgenze));
     }, () => undefined);
-    return () => c.abort();
   }, [ctx, giro, urgenze, negato]);
   if (negato) return <p className="chat-vuota">Scegli una conversazione per leggerla.</p>;
   const nuove = quadro?.conversations.filter((c) => c.unread_count > 0) ?? [];
