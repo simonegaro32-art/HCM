@@ -35,7 +35,9 @@ si installa Docker, come si apre il Terminale e come si entra nell'ufficio.
 
 ### A3. L'app
 
-1. Scarica **HCM-prova.apk** dal messaggio con cui ti ho mandato questa guida. Deve restare nella cartella Download.
+1. Entra in GitHub con il tuo account, poi apri il link **«Scarica l'app»** del messaggio con cui ti ho mandato questa guida. Si scarica
+   `hcm-android-apk.zip`: lascialo nella cartella Download, non serve aprirlo. Se GitHub scrive «404», non sei entrato con l'account.
+   Il file resta disponibile 14 giorni: se è scaduto, chiedimene uno nuovo.
 2. Nel Terminale:
 
    ```
@@ -140,7 +142,7 @@ Nell'app guarda «Profilo» e «Avvisi». Segna parole poco chiare, pulsanti che
 |---|---|
 | L'app non si collega, o hai spento e riacceso il telefono finto | `bash scripts/demo.sh riattacca` |
 | «Nessun orario libero adesso» | Concludi nell'app le visite cominciate, oppure riprova fra un quarto d'ora |
-| «Non trovo l'app nella cartella Download» | Riscarica HCM-prova.apk e ripeti `bash scripts/demo.sh app` |
+| «Non trovo l'app nella cartella Download» | Riscarica `hcm-android-apk.zip` dal link e ripeti `bash scripts/demo.sh app` |
 | Installazione non riuscita | Nel telefono finto tieni premuta l'icona HCM, «Disinstalla», e ripeti |
 | L'app chiede il PIN | `1234` |
 | Vuoi un altro giro | `bash scripts/demo.sh giro`: può dare l'altra persona |

@@ -173,7 +173,7 @@ app() {
       fi
     fi
   fi
-  [ -f "$apk" ] || { echo "Non trovo l'app nella cartella Download. Scarica HCM-prova.apk e riprova."; exit 1; }
+  [ -f "$apk" ] || { echo "Non trovo l'app nella cartella Download. Scaricala dal link del messaggio con la guida (hcm-android-apk.zip) e riprova."; exit 1; }
   echo "Installo $(basename "$apk") nell'emulatore…"
   esito="$("$ADB" -s "$EMU" install -r "$apk" 2>&1)" && ok=1 || ok=0
   [ -z "$provvisoria" ] || rm -rf "$provvisoria"
