@@ -263,6 +263,7 @@ def test_tv_cfg_006_due_aziende_attivate_hanno_lo_stesso_prodotto(amb: Ambiente,
     solo_operatore = {
         "/api/v1/me/notifications",
         "/api/v1/me/announcements",
+        "/api/v1/me/chat/search",
         "/api/v1/me/conversations",
         "/api/v1/me/profile",
     }
