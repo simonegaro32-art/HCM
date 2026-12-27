@@ -3,7 +3,7 @@
 Gira nel container dell'API: python - < infrastructure/demo/semina.py
 Con un argomento aggiunge visite di oggi a una demo che esiste gia, per provare l'app sull'emulatore (M08):
 - `giro`: due visite di seguito, con partenza dalla sede entro pochi minuti;
-- `passaggio`: una visita fra circa tre ore, da passare a un'altra persona prima che la squadra parta.
+- `passaggio`: una visita fra tre ore o poco piu, da passare a un'altra persona prima che la squadra parta.
 
 Passa solo dalle rotte pubbliche dell'API, come farebbe una persona dall'hub: nessuna scrittura diretta nel
 database, quindi valgono permessi, controlli e storico veri. Nomi, telefoni e indirizzi non appartengono a
@@ -480,18 +480,19 @@ def visite_di_oggi(passaggio: bool) -> None:
                 return i, v
         return None
 
-    inizio = adesso + timedelta(hours=3 if passaggio else 0)
-    prima = prima_possibile(
-        sorted(
-            luoghi,
-            key=lambda i: (
-                not passaggio and not any(di_seguito(i, j) for j in luoghi),
-                i in in_attesa,
-                attesa(i),
-            ),
+    candidati = sorted(
+        luoghi,
+        key=lambda i: (
+            not passaggio and not any(di_seguito(i, j) for j in luoghi),
+            i in in_attesa,
+            attesa(i),
         ),
-        inizio,
-        False,
+    )
+    # da passare: fra tre ore, o poco dopo se in quell'ora chi ha l'app e gia in giro con le visite del giorno
+    inizi = [adesso + timedelta(hours=h) for h in ((3, 4, 5) if passaggio else (0,))]
+    prima = next(
+        (x for da in inizi if da.date() == oggi and (x := prima_possibile(candidati, da, False)) is not None),
+        None,
     )
     if prima is None:
         raise SystemExit(
