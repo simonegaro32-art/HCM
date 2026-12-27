@@ -332,11 +332,12 @@ _CAMPI = (
     f"{CAMPI_URGENZA} FROM chat_message m JOIN account w ON w.tenant_id = m.tenant_id AND w.id = m.author_account_id "
     f"LEFT JOIN chat_urgent_case q ON q.tenant_id = m.tenant_id AND q.message_id = m.id {RESPONSABILE}WHERE m.tenant_id = :t "
 )
+# tutte le aperte, e le ultime risolte contate a parte: un'aperta non ne nasconde una
 _MIE_URGENZE = text(
     "SELECT x.* FROM (SELECT q.conversation_id, q.message_id, "
-    f"{CAMPI_URGENZA}, row_number() OVER (PARTITION BY q.conversation_id ORDER BY q.opened_at DESC, q.id) AS n "
+    f"{CAMPI_URGENZA}, row_number() OVER (PARTITION BY q.conversation_id, q.state = 'risolta' ORDER BY q.opened_at DESC, q.id) AS n "
     f"FROM chat_urgent_case q {RESPONSABILE}JOIN conversation c ON c.tenant_id = q.tenant_id AND c.id = q.conversation_id "
-    "WHERE q.tenant_id = :t AND c.site_id = :s AND c.operator_id = :op) x WHERE x.state <> 'risolta' OR x.n <= :recenti ORDER BY x.n"
+    "WHERE q.tenant_id = :t AND c.site_id = :s AND c.operator_id = :op) x WHERE x.state <> 'risolta' OR x.n <= :recenti ORDER BY x.opened_at DESC, x.id"
 )
 _PAGINA = text(
     _CAMPI + "AND m.conversation_id = :i AND (CAST(:prima AS bigint) IS NULL OR m.sequence < :prima) "

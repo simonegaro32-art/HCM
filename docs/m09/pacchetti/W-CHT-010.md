@@ -30,6 +30,7 @@ CA-CHT-010-01 è provato senza allegati (ondata 4) e senza notifiche (ondata 6).
 - `silent-failure-hunter`: 9 rilievi, 8 corretti. I più seri: un annuncio archiviato mentre lo si leggeva sembrava ancora valido; senza risposta del server l'hub diceva «non riuscita» invece di «non si sa». Resta il conteggio vecchio nelle pagine successive dell'archivio, nei residui.
 - `pr-test-analyzer`: 8 lacune e 4 prove deboli. Chiuse, tranne le schermate dell'app, provate solo sull'emulatore.
 - Dati e sicurezza: la revisione indipendente è quella di `domain-architect`.
+- CI: la prima esecuzione ha trovato un difetto dell'ondata 2. Con più urgenze nate nello stesso istante, un'urgenza aperta poteva togliere dall'elenco del telefono l'ultima risolta. Corretto in `messaggi.py`: le risolte si contano a parte.
 
 ## Da confermare con la firma di G-M09
 
