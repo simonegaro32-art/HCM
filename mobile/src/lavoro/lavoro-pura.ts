@@ -717,7 +717,7 @@ export class Lavoro {
     const items = await this.leggiGiorni();
     // Due permessi diversi: la checklist si legge anche se l'agenda è negata o non risponde.
     if (!this.o.attiva()) return;
-    if (items === null && this.s.problema === "rete") return this.imposta({ problemaChecklist: "rete", problemaAvvisi: "rete", problemaProfilo: "rete", problemaChat: "rete" });
+    if (items === null && this.s.problema === "rete") return this.imposta({ problemaChecklist: "rete", problemaAvvisi: "rete", problemaProfilo: "rete", ...(this.chatNegataAlle === null ? { problemaChat: "rete" as const } : {}) });
     await this.leggiChecklist();
     if (!this.o.attiva()) return;
     await this.leggiAvvisi();
@@ -932,6 +932,7 @@ export class Lavoro {
     const e = await leggiChat(this.o.fetch, this.o.base);
     if (!this.o.attiva()) return;
     if (e.tipo !== "ok") {
+      this.chatNegataAlle = null;
       if (e.tipo === "rete" || e.stato !== 403) return this.imposta({ problemaChat: e.tipo === "rete" ? "rete" : "errore" });
       this.chatNegataAlle = this.o.istanti().monotono;
       this.imposta({ chat: null, problemaChat: "negato" });

@@ -44,6 +44,12 @@ export function aggiungi(p: Pagina | null, m: MessaggioChat): Pagina | null {
   return m.sequence === ultimo + 1 ? unisci(p, { items: [m], has_more: false }) : p;
 }
 
+/** Un messaggio che non è partito mentre si guardava altro: si dice finché non si riapre quella conversazione. */
+export type Fermo = Destinazione & { nome: string; errore: string };
+export function leggiFermi(testo: string): Fermo[] {
+  return testo ? (JSON.parse(testo) as Fermo[]) : [];
+}
+
 export const stessa = (a: Destinazione, b: Destinazione) => a.kind === b.kind && a.operator_id === b.operator_id;
 
 /** Fra quelli da leggere ce ne sono di più vecchi dei messaggi caricati: finché non si caricano non sono letti. */

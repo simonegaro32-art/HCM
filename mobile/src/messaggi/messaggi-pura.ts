@@ -146,6 +146,6 @@ export function quandoRiga(iso: string, fuso: string, adesso: number): string {
 export function testoStato(r: Riga, fuso: string): string | null {
   if (r.stato === "attesa") return "In attesa: parte da solo appena c'è rete.";
   if (r.stato === "respinto") return "Non inviato: la sede non ce l'ha.";
-  if (Date.parse(r.quando) - Date.parse(r.scritto) > 120_000) return `Scritto alle ${ora(r.scritto, fuso)}, inviato quando è tornata la rete.`;
+  if (Date.parse(r.quando) - Date.parse(r.scritto) > 120_000) return `Scritto ${oggiIn(fuso, Date.parse(r.scritto)) === oggiIn(fuso, Date.parse(r.quando)) ? "alle " : ""}${quandoRiga(r.scritto, fuso, Date.parse(r.quando))}, inviato quando è tornata la rete.`;
   return r.mio ? "Inviato" : null;
 }

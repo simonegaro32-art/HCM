@@ -6,18 +6,19 @@ import type { Client } from "../api/client";
 import { Messaggio, Selezione } from "../componenti/moduli";
 import { useSede } from "../contesto/sede";
 import { useHub } from "../hub/contesto";
-import { aggiungi, inviaMessaggio, leggiConversazioni, leggiMessaggi, mancano, RILETTURA_CHAT_MS, segnaLetti, stessa, TESTO_MASSIMO, unisci, type Conversazione, type Destinazione, type Elenco, type Pagina } from "../messaggi/api";
+import { aggiungi, inviaMessaggio, leggiConversazioni, leggiFermi, leggiMessaggi, mancano, RILETTURA_CHAT_MS, segnaLetti, stessa, TESTO_MASSIMO, unisci, type Conversazione, type Destinazione, type Elenco, type Pagina } from "../messaggi/api";
 import { chiLegge, scrittoPrima, statoConversazione, testoErroreMessaggi, TIPO } from "../messaggi/testi";
 import { quandoSede } from "../trasferimenti/ora";
 
 type Scelta = Destinazione & { nome: string };
 /** Letture lasciate in attesa prima di abbandonarne una e riprovare. */
 const ATTESE = 3;
+const FERMI = "messaggi:fermi";
 const chiave = (d: Destinazione) => `messaggio:${d.kind}:${d.operator_id}`;
 
 export default function Messaggi({ client, suNegato, suConteggio }: { client: Client; suNegato(): void; suConteggio(n: number): void }) {
   const ctx = useHub(client);
-  const { sede } = useSede();
+  const { sede, leggiBozza } = useSede();
   const uid = useId();
   const [elenco, setElenco] = useState<Elenco | null>(null);
   const [errore, setErrore] = useState<string | undefined>();
@@ -91,6 +92,12 @@ export default function Messaggi({ client, suNegato, suConteggio }: { client: Cl
       <h2 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Messaggi con gli operatori</h2>
       <p>Per le cose urgenti telefona: un messaggio può essere letto più tardi. Quello che scrivi qui non cambia le visite e, una volta inviato, non si modifica e non si cancella.</p>
       <Messaggio testo={errore && elenco ? `${errore} Qui sotto vedi i messaggi di prima.` : errore} />
+      {leggiFermi(leggiBozza(FERMI)).filter((f) => !scelta || !stessa(f, scelta)).map((f) => (
+        <div key={chiave(f)}>
+          <Messaggio testo={`Attenzione: il messaggio per ${f.nome} (${TIPO[f.kind].toLowerCase()}) potrebbe non essere partito. Il testo è ancora lì.`} />
+          <div className="azioni"><button type="button" onClick={() => apri({ kind: f.kind, operator_id: f.operator_id, nome: f.nome })}>Riapri la conversazione con {f.nome}</button></div>
+        </div>
+      ))}
       {!elenco && !errore && <p role="status">Caricamento dei messaggi…</p>}
       {elenco && (
         <div className="chat">
@@ -137,7 +144,7 @@ export default function Messaggi({ client, suNegato, suConteggio }: { client: Cl
           </nav>
           {scelta
             ? <Aperta key={chiave(scelta)} ctx={ctx} scelta={scelta} id={aperta?.id} ultimo={aperta?.last_sequence ?? 0} daLeggere={aperta?.unread_count ?? 0} puoScrivere={aperta ? aperta.can_write : (scelta.kind === "sede" ? scelto?.reads_site : scelto?.reads_direct) === true}
-                altrove={aperta ? aperta.can_write && !aperta.operator_here : scelto?.operator_here === false} permesso={scelta.kind === "sede" ? elenco.can_write_site : elenco.can_write_direct} sede={sede.name}
+                altrove={aperta ? aperta.can_write && !aperta.operator_here : scelto?.operator_here === false} permesso={scelta.kind === "sede" ? elenco.can_write_site : elenco.can_write_direct} sede={sede.name} giro={elenco}
                 inRicerca={cerca && !cercata} rileggi={rileggi} />
             : <p className="chat-vuota">Scegli una conversazione per leggerla.</p>}
         </div>
@@ -146,16 +153,16 @@ export default function Messaggi({ client, suNegato, suConteggio }: { client: Cl
   );
 }
 
-function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, permesso, sede, inRicerca, rileggi }: {
+function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, permesso, sede, giro, inRicerca, rileggi }: {
   ctx: ReturnType<typeof useHub>; scelta: Scelta; /** Manca finché non c'è un messaggio. */ id: string | undefined; ultimo: number; daLeggere: number; puoScrivere: boolean;
-  /** L'operatore adesso lavora in un'altra sede. */ altrove: boolean; permesso: boolean; sede: string; /** Non si sa ancora se una conversazione c'è. */ inRicerca: boolean; rileggi(): void;
+  /** L'operatore adesso lavora in un'altra sede. */ altrove: boolean; permesso: boolean; sede: string; /** Cambia a ogni rilettura dell'elenco. */ giro: Elenco; /** Non si sa ancora se una conversazione c'è. */ inRicerca: boolean; rileggi(): void;
 }) {
   const { leggiBozza, scriviBozza } = useSede();
   const bozza = chiave(scelta);
   const uid = useId();
   const [pagina, setPagina] = useState<Pagina | null>(null);
   const [errore, setErrore] = useState<string | undefined>();
-  const [erroreInvio, setErroreInvio] = useState<string | undefined>();
+  const [erroreInvio, setErroreInvio] = useState(() => leggiFermi(leggiBozza(FERMI)).find((f) => stessa(f, scelta))?.errore);
   const [testo, setTesto] = useState(() => leggiBozza(bozza));
   const [invio, setInvio] = useState(false);
   const [altri, setAltri] = useState(false);
@@ -164,26 +171,37 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
   const [riprova, setRiprova] = useState(0);
   const viva = useRef(true);
   // stesso testo, stesso invio, anche cambiando pagina: niente doppioni dopo un errore di rete. Prima riga l'id, poi il testo
-  const tentativo = (corpo: string): string => {
+  const ricordato = () => {
     const [id = "", ...righe] = leggiBozza(`invio:${bozza}`).split("\n");
-    if (id && righe.join("\n") === corpo) return id;
-    const nuovo = crypto.randomUUID();
-    scriviBozza(`invio:${bozza}`, `${nuovo}\n${corpo}`);
-    return nuovo;
+    return id ? { id, testo: righe.join("\n") } : null;
+  };
+  // tenuto anche qui: se si torna mentre l'invio di prima è in corso, quello alla fine lo toglie dalle bozze
+  const tentato = useRef(ricordato());
+  const tentativo = (corpo: string): string => {
+    if (tentato.current?.testo !== corpo) tentato.current = { id: crypto.randomUUID(), testo: corpo };
+    scriviBozza(`invio:${bozza}`, `${tentato.current.id}\n${corpo}`);
+    return tentato.current.id;
+  };
+  const chiudiTentativo = () => { tentato.current = null; scriviBozza(`invio:${bozza}`, ""); };
+  const segnaFermo = (errore?: string) => {
+    const altri = leggiFermi(leggiBozza(FERMI)).filter((f) => !stessa(f, scelta));
+    scriviBozza(FERMI, JSON.stringify(errore ? [...altri, { kind: scelta.kind, operator_id: scelta.operator_id, nome: scelta.nome, errore }] : altri));
   };
   const h = useRef<HTMLHeadingElement>(null);
   const foglio = useRef<HTMLDivElement>(null);
   const inFondo = useRef(true);
-  useEffect(() => { viva.current = true; h.current?.focus(); return () => { viva.current = false; }; }, []);
+  const [fondo, setFondo] = useState(true);
+  const segnati = useRef(0);
+  useEffect(() => { viva.current = true; h.current?.focus(); segnaFermo(); return () => { viva.current = false; }; }, []);
 
   const indietro = mancano(pagina, daLeggere);
   // un invio che sembrava non riuscito è invece arrivato: il tentativo è chiuso, e lo stesso testo riscritto è un messaggio nuovo
   useEffect(() => {
-    const [tentato, ...righe] = leggiBozza(`invio:${bozza}`).split("\n");
-    if (invio || !tentato || !pagina?.items.some((m) => m.client_message_id === tentato)) return;
-    scriviBozza(`invio:${bozza}`, "");
+    const t = tentato.current;
+    if (invio || !t || !pagina?.items.some((m) => m.client_message_id === t.id)) return;
+    chiudiTentativo();
     setErroreInvio(undefined);
-    if (testo.trim() === righe.join("\n")) { setTesto(""); scriviBozza(bozza, ""); }
+    if (testo.trim() === t.testo) { setTesto(""); scriviBozza(bozza, ""); }
   }, [pagina, invio, bozza]);
   const letti = pagina?.items.at(-1)?.sequence ?? 0;
   useEffect(() => {
@@ -199,15 +217,19 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
   }, [ctx, id, ultimo, riprova]);
   // letto è ciò che si è visto davvero: solo in fondo alla conversazione, e non con la finestra nascosta
   useEffect(() => {
-    if (!id || !daLeggere || !letti || sotto || indietro || !inFondo.current) return;
+    if (!id || !daLeggere || !letti || sotto || indietro || !fondo) return;
     const segna = () => {
-      if (document.visibilityState === "hidden") return;
-      void segnaLetti(ctx, id, letti).then((e) => { if (viva.current && e.tipo === "ok") rileggi(); }, () => undefined); // se non riesce resta da leggere
+      if (document.visibilityState === "hidden" || segnati.current >= letti) return;
+      void segnaLetti(ctx, id, letti).then((e) => {
+        if (!viva.current || e.tipo !== "ok") return; // resta da leggere: si riprova alla prossima rilettura
+        segnati.current = letti;
+        rileggi();
+      }, () => undefined);
     };
     segna();
     document.addEventListener("visibilitychange", segna);
     return () => document.removeEventListener("visibilitychange", segna);
-  }, [ctx, id, daLeggere, letti, sotto, indietro, rileggi]);
+  }, [ctx, id, daLeggere, letti, sotto, indietro, fondo, giro, rileggi]);
   const aperto = useRef(false);
   useLayoutEffect(() => {
     const f = foglio.current;
@@ -225,14 +247,19 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
     setErroreInvio(undefined);
     const e = await inviaMessaggio(ctx, { kind: scelta.kind, operator_id: scelta.operator_id, body: corpo, client_message_id: tentativo(corpo) });
     if (e.tipo === "ok") {
-      scriviBozza(`invio:${bozza}`, "");
+      chiudiTentativo();
       if (leggiBozza(bozza).trim() === corpo) scriviBozza(bozza, ""); // intanto può averne cominciato un altro
     }
-    if (!viva.current) return;
+    const problema = e.tipo === "ok" ? undefined : e.tipo === "rete" ? "Attenzione: server non raggiungibile. Il messaggio potrebbe non essere partito: premi di nuovo Invia, non arriverà due volte." : ctx.fallimento(e, "L'invio", testoErroreMessaggi);
+    if (!viva.current) {
+      if (problema) { segnaFermo(problema); rileggi(); }
+      return;
+    }
     setInvio(false);
-    if (e.tipo !== "ok") return setErroreInvio(e.tipo === "rete" ? "Attenzione: server non raggiungibile. Il messaggio potrebbe non essere partito: premi di nuovo Invia, non arriverà due volte." : ctx.fallimento(e, "L'invio", testoErroreMessaggi));
+    if (e.tipo !== "ok") return setErroreInvio(problema);
     setTesto("");
     inFondo.current = true;
+    setFondo(true);
     setSotto(false);
     setPagina((p) => aggiungi(p, e.dati.message)); // se in mezzo ne è arrivato un altro, si rilegge tutto
     rileggi();
@@ -258,7 +285,7 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
       <Messaggio testo={erroreAltri} />
       {indietro && <p className="messaggio attenzione">Ci sono messaggi da leggere anche più indietro: premi «Mostra i messaggi precedenti».</p>}
       {pagina?.has_more && <button type="button" disabled={altri} onClick={() => void precedenti()}>{altri ? "Caricamento…" : "Mostra i messaggi precedenti"}</button>}
-      <div className="chat-foglio" ref={foglio} role="log" aria-label={`Messaggi con ${scelta.nome}`} tabIndex={0} onScroll={(e) => { const x = e.currentTarget; inFondo.current = x.scrollHeight - x.scrollTop - x.clientHeight < 40; if (inFondo.current) setSotto(false); }}>
+      <div className="chat-foglio" ref={foglio} role="log" aria-label={`Messaggi con ${scelta.nome}`} tabIndex={0} onScroll={(e) => { const x = e.currentTarget; inFondo.current = x.scrollHeight - x.scrollTop - x.clientHeight < 40; setFondo(inFondo.current); if (inFondo.current) setSotto(false); }}>
         {inRicerca && <p role="status">Caricamento della conversazione…</p>}
         {!id && !pagina && !inRicerca && <p>Nessun messaggio: scrivi il primo.</p>}
         {id && !pagina && !errore && <p role="status">Caricamento della conversazione…</p>}
@@ -272,7 +299,7 @@ function Aperta({ ctx, scelta, id, ultimo, daLeggere, puoScrivere, altrove, perm
           ))}
         </ol>
       </div>
-      {sotto && <button type="button" onClick={() => { const f = foglio.current; if (f) f.scrollTop = f.scrollHeight; inFondo.current = true; setSotto(false); }}>Ci sono messaggi nuovi: vai in fondo</button>}
+      {sotto && <button type="button" onClick={() => { const f = foglio.current; if (f) f.scrollTop = f.scrollHeight; inFondo.current = true; setFondo(true); setSotto(false); }}>Ci sono messaggi nuovi: vai in fondo</button>}
       {altrove && <p className="messaggio attenzione">{scelta.nome} adesso lavora in un'altra sede: leggerà questo messaggio quando torna qui.</p>}
       {!permesso || !puoScrivere ? (
         <p className="messaggio attenzione">{permesso ? `${scelta.nome} non può ricevere messaggi in questa sede: il suo accesso non è attivo, non può leggere questi messaggi oppure non lavora più qui. Puoi solo rileggere.` : "Con il tuo accesso puoi solo rileggere questa conversazione."}</p>

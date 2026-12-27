@@ -210,8 +210,93 @@ test("da leggere più di una pagina: non sono letti finché non si caricano i pi
   await apri(/Neri Anna/);
   await screen.findByText(/messaggi da leggere anche più indietro/);
   expect(c.letti).toBe(0);
+  const f = screen.getByRole("log");
+  Object.defineProperties(f, { scrollHeight: { value: 1000, configurable: true }, clientHeight: { value: 200, configurable: true } });
+  f.scrollTop = 0;
+  fireEvent.scroll(f);
   clic("Mostra i messaggi precedenti");
+  await waitFor(() => expect(foglio().getAllByRole("listitem")).toHaveLength(60));
+  expect(c.letti).toBe(0);
+  f.scrollTop = 800;
+  fireEvent.scroll(f);
   await waitFor(() => expect(c.letti).toBe(60));
+});
+
+test("rifiutato dal server: il testo resta nel campo e si dice", async () => {
+  avvia({ chat: [conversazione(1, [messaggio(1, "Uno")])], forza: { "POST /conversations/messages": [() => problema(409, "destinatario_non_attivo")] } });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  await waitFor(() => expect(foglio().getByText("Uno")).toBeTruthy());
+  scrivi("Ci sei?");
+  clic("Invia");
+  expect((await screen.findByRole("alert")).textContent).toContain("Il messaggio non è partito");
+  expect((screen.getByLabelText(/^Messaggio per/) as HTMLTextAreaElement).value).toBe("Ci sei?");
+  expect(foglio().getAllByRole("listitem")).toHaveLength(1);
+});
+
+test("non partito mentre si guardava altro: lo si dice e si torna lì", async () => {
+  let cade = () => undefined as void;
+  avvia({ chat: [conversazione(1, [messaggio(1, "Uno")]), conversazione(2, [messaggio(1, "Due")], { operator_id: OPB, operator_name: "Gialli Bruno" })], forza: { "POST /conversations/messages": [() => new Promise<Response>((_, no) => { cade = () => no(new TypeError("rete")); })] } });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  scrivi("Importante");
+  clic("Invia");
+  await screen.findByRole("button", { name: "Invio in corso…" });
+  await apri(/Gialli Bruno/);
+  cade();
+  await screen.findByText(/il messaggio per Neri Anna .* potrebbe non essere partito/);
+  clic("Riapri la conversazione con Neri Anna");
+  expect((await screen.findByRole("alert")).textContent).toContain("non arriverà due volte");
+  clic("Invia");
+  await waitFor(() => expect(foglio().getByText("Importante")).toBeTruthy());
+  expect(screen.queryByText(/potrebbe non essere partito/)).toBeNull();
+});
+
+test("si torna prima che l'invio finisca: arrivato, il campo si svuota e non nasce un doppione", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const c = conversazione(1, [messaggio(1, "Uno")]);
+  let arriva = () => undefined as void;
+  const forza: NonNullable<OpzioniHub["forza"]> = {};
+  const s = avvia({ chat: [c, conversazione(2, [messaggio(1, "Due")], { operator_id: OPB, operator_name: "Gialli Bruno" })], forza });
+  forza["POST /conversations/messages"] = [() => new Promise<Response>((si) => {
+    arriva = () => {
+      const m = messaggio(2, "Lento", { author_side: "ufficio", mine: true, client_message_id: inviati(s)[0]!.corpo!["client_message_id"] as string });
+      c.messaggi.push(m);
+      si(new Response(JSON.stringify({ conversation_id: c.id, message: m }), { status: 200, headers: { "content-type": "application/json" } }));
+    };
+  })];
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  scrivi("Lento");
+  clic("Invia");
+  await screen.findByRole("button", { name: "Invio in corso…" });
+  await apri(/Gialli Bruno/);
+  await apri(/Neri Anna/);
+  expect((screen.getByLabelText(/^Messaggio per/) as HTMLTextAreaElement).value).toBe("Lento");
+  arriva();
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await waitFor(() => expect((screen.getByLabelText(/^Messaggio per/) as HTMLTextAreaElement).value).toBe(""));
+  expect(foglio().getAllByText("Lento")).toHaveLength(1);
+});
+
+test("con la finestra nascosta non si segna letto; tornati, sì; se non riesce si riprova", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const c = conversazione(1, [messaggio(1, "Uno")]);
+  const forza: NonNullable<OpzioniHub["forza"]> = {};
+  avvia({ chat: [c], forza });
+  await apri(/^Messaggi/);
+  await apri(/Neri Anna/);
+  await waitFor(() => expect(c.letti).toBe(1));
+  const vista = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  c.messaggi.push(messaggio(2, "Due"));
+  await act(() => vi.advanceTimersByTimeAsync(20_000));
+  expect(foglio().getByText("Due")).toBeTruthy();
+  expect(c.letti).toBe(1);
+  vista.mockRestore();
+  forza[`POST /conversations/${c.id}/read-cursor`] = [() => problema(503, "servizio_non_disponibile")];
+  fireEvent(document, new Event("visibilitychange"));
+  await act(() => vi.advanceTimersByTimeAsync(10_000));
+  await waitFor(() => expect(c.letti).toBe(2));
 });
 
 test("il testo in sospeso resta alla sua persona, anche cambiando pagina", async () => {

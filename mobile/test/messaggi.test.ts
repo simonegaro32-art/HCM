@@ -190,6 +190,10 @@ describe("scrivere senza rete (CA-CHT-019-01, lato telefono)", () => {
     await l.hoCapito(id!);
     expect(l.istantanea().daControllare).toEqual([]);
     expect(visti(l, ANNA)).toEqual([["Ci sei?", "respinto"]]);
+    expect(copieDi("respinta")).toHaveLength(1);
+    p.avanza(49 * 3_600_000); // dopo due giorni non resta nemmeno sul telefono
+    await l.giro();
+    expect([visti(l, ANNA), copieDi("respinta")]).toEqual([[], []]);
   });
 
   it("non accettato: resta dove è stato scritto, non sembra l'ultimo", async () => {
@@ -358,6 +362,11 @@ describe("sede e permesso (CA-CHT-014-01)", () => {
       p.avanza(30_000);
     }
     expect(server.elenchi).toBe(1);
+    server.rete = false;
+    await l.giro();
+    server.rete = true;
+    await l.giro();
+    expect(l.istantanea().problemaChat).toBe("negato"); // non «senza rete» quando la rete c'è
     await l.aggiornaChat(true); // lo chiede la persona
     expect(server.elenchi).toBe(2);
     server.stato = 200;
@@ -397,6 +406,8 @@ describe("pezzi puri", () => {
     expect(validaChat({ site: null, site_channel: false, items: [{}], people: [], unread_count: 0, as_of: iso(T0) })).toBeNull();
   });
   it("dice chi legge e quando", () => {
+    const tardi = { chiave: "x", mio: true, autore: "Tu", testo: "x", quando: iso(T0), scritto: iso(T0 - 86_400_000), stato: "sede" as const };
+    expect(testoStato(tardi, "Europe/Rome")).toMatch(/^Scritto .*6 .*11:00, inviato quando/);
     expect(chiLegge(SEDE, "Alfa")).toContain("tutto l'ufficio della sede Alfa");
     expect(chiLegge(ANNA, "Alfa")).toContain("solo tu e Anna Ufficio");
     expect(quandoRiga(iso(T0), "Europe/Rome", T0)).toBe("11:00");

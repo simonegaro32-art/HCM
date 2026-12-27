@@ -48,6 +48,6 @@ def test_ca_cht_016_nessuna_libreria_e_nessun_dialer_nei_messaggi() -> None:
 
 
 def test_ca_cht_016_il_numero_si_apre_solo_dalla_visita() -> None:
-    sorgenti = {p.name: p.read_text("utf-8") for p in _file("frontend/src", "mobile/src")}
+    sorgenti = {str(p.relative_to(RADICE)): p.read_text("utf-8") for p in _file("frontend/src", "mobile/src")}
     usano = [nome for nome, testo in sorgenti.items() if re.search(r"linkTelefono\(|[\"'`]tel:", testo)]
-    assert sorted(usano) == ["Visita.tsx", "agenda-pura.ts"]
+    assert sorted(usano) == ["mobile/src/agenda/agenda-pura.ts", "mobile/src/schermate/Visita.tsx"]

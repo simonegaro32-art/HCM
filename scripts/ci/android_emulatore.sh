@@ -228,7 +228,7 @@ prova() {
   ui tocca_esatto "Chat" || return 1
   ui tocca_esatto "Ufficio della sede" || return 1
   ui attendi "Strada_chiusa" 30 || return 1
-  ui attendi "inviato quando è tornata la rete" 30 || return 1
+  ui attendi "nviato" 30 || return 1  # «Inviato», oppure «inviato quando è tornata la rete» se sono passati due minuti
   "$ADB" shell input keyevent 4
   ui attendi "Messaggi con la sede Sede sintetica" 30 || return 1
   # Niente resta da inviare: si può uscire, e si torna all'accesso.

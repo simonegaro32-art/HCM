@@ -58,7 +58,7 @@ export function Chat({ attiva, apri }: { attiva: boolean; apri: (con: Destinatar
           {s.problemaChat === null ? "Caricamento dei messaggi…" : s.problemaChat === "rete" ? "Senza rete i messaggi non si caricano: riprova quando c'è connessione." : s.problemaChat === "negato" ? "Non hai accesso ai messaggi. Se ti serve qualcosa, chiama la sede." : "Messaggi non disponibili. Riprova più tardi."}
         </Text>
       )}
-      {(s.problemaChat === "rete" || s.problemaChat === "errore") && <Pulsante titolo="Riprovare" secondario onPress={() => void lavoro.giro()} />}
+      {(s.problemaChat === "rete" || s.problemaChat === "errore") && <Pulsante titolo="Riprovare" secondario onPress={() => void Promise.all([lavoro.giro(), lavoro.aggiornaChat(true)])} />}
       {chat !== null && sede === null && <Text style={stili.testo}>Il tuo accesso non è collegato a un operatore. Chiama la sede.</Text>}
       {sede !== null && (
         <>
@@ -88,7 +88,8 @@ function Voce({ con, sotto, fuso, apri }: { con: Destinatario; sotto: string; fu
   const n = daLeggereCon(s, con);
   const ultima = messaggiCon(s, con).at(-1);
   const stato = n > 0 ? `${n} da leggere` : ultima?.stato === "attesa" ? "In attesa di invio" : ultima?.stato === "respinto" ? "Non inviato" : null;
-  const testo = ultima === undefined ? "Nessun messaggio" : `${ultima.autore}, ${quandoRiga(ultima.quando, fuso, lavoro.adesso())}: ${ultima.testo}`;
+  const inSede = s.chat === null ? undefined : conversazioneCon(s.chat.dati, con)?.last_message; // i messaggi possono non essere ancora arrivati
+  const testo = ultima === undefined ? (inSede === undefined ? "Nessun messaggio" : `${inSede.author_side === "operatore" ? "Tu" : inSede.author_name}, ${quandoRiga(inSede.sent_at, fuso, lavoro.adesso())}: ${inSede.preview}`) : `${ultima.autore}, ${quandoRiga(ultima.quando, fuso, lavoro.adesso())}: ${ultima.testo}`;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={[titoloDi(con), stato, sotto, testo.slice(0, 200)].filter((x) => x !== null).join(". ")} onPress={() => apri(con)} style={({ pressed }) => [stili.voce, pressed && stili.premuta]}>
       <Text style={stili.nome}>{titoloDi(con)}</Text>
@@ -139,7 +140,7 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
   const indietro = conversazione !== undefined && mancano(conversazione, pagina);
   useEffect(() => {
     if (davanti && visibile && !cambiata && giu) void lavoro.chatLetta(con);
-  }, [lavoro, con, davanti, visibile, cambiata, giu, ultimo, indietro]);
+  }, [lavoro, con, davanti, visibile, cambiata, giu, ultimo, indietro, conversazione?.unread_count]);
 
   function cambia(t: string) {
     setTesto(t);
@@ -198,7 +199,7 @@ export function Conversazione({ route }: NativeStackScreenProps<Rotte, "Conversa
             />
           )}
           {prima === "non_riuscito" && <Text style={stili.avviso} accessibilityLiveRegion="polite">I messaggi precedenti si leggono solo con la rete. Riprova.</Text>}
-          {sede !== null && !cambiata && righe.length === 0 && <Text style={stili.testo}>{conversazione === undefined ? "Nessun messaggio: scrivi il primo." : "Caricamento dei messaggi…"}</Text>}
+          {sede !== null && !cambiata && righe.length === 0 && <Text style={stili.testo}>{conversazione === undefined ? "Nessun messaggio: scrivi il primo." : s.problemaChat === null ? "Caricamento dei messaggi…" : "I messaggi non sono ancora sul telefono: si caricano con la rete."}</Text>}
           {righe.map((r) => (
             <Fumetto key={r.chiave} r={r} fuso={sede?.timezone ?? lavoro.fuso()} adesso={lavoro.adesso()} />
           ))}

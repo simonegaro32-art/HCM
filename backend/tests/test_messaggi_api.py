@@ -37,6 +37,16 @@ def ufficio(
     return SimpleNamespace(id=conto, h=amb.sede(h, (sedi or [m.sede])[0]))
 
 
+def disattiva(amb: Amb, b: SimpleNamespace, conto: Any) -> None:
+    """Dalla rotta vera, come la Direzione."""
+    u = f"/api/v1/tenants/{b.az.id}/accounts/{conto}"
+    versione = amb.client.get(u, headers=b.m.h).headers["ETag"]
+    r = amb.client.post(
+        f"{u}/deactivate", headers={**b.m.h, "If-Match": versione}, json={"reason_code": "fine_rapporto"}
+    )
+    assert r.status_code == 200, r.text
+
+
 @pytest.fixture
 def base(amb: Amb, az: Azienda) -> SimpleNamespace:
     """Due operatori con il telefono collegato e due persone dell'ufficio, alle 8:00."""
@@ -107,9 +117,10 @@ def trasferito(amb: Amb, b: SimpleNamespace, da: str, a: str) -> None:
 
 
 def test_ca_cht_001_e_002_il_canale_lo_vede_tutto_l_ufficio_e_chi_risponde_ha_un_nome(
-    amb: Amb, base: SimpleNamespace, caplog: Any
+    amb: Amb, base: SimpleNamespace, caplog: Any, capsys: Any
 ) -> None:
     b, s = base, base.m.sede
+    capsys.readouterr()
     x = mie(amb, b.p)
     assert x["items"] == [] and x["site"]["site_id"] == str(s) and x["site_channel"]
     assert {y["account_id"] for y in x["people"]} == {str(b.anna.id), str(b.bruno.id)}  # niente Direzione
@@ -150,8 +161,16 @@ def test_ca_cht_001_e_002_il_canale_lo_vede_tutto_l_ufficio_e_chi_risponde_ha_un
         f"/api/v1/me/conversations/{i}/read-cursor", headers=b.q.h, json={"last_seen_sequence": 1}
     )
     assert codice(r, 404) == "risorsa_non_disponibile"
-    # il testo resta nel messaggio: ne audit, ne eventi, ne log
+    # il testo resta nel messaggio: ne audit, ne eventi, ne log (structlog esce su stdout), nemmeno se non parte
+    with caplog.at_level(logging.DEBUG):
+        ok(scrive(amb, b.m, b.bruno, b.p.op, "TESTORISERVATO dall'hub"))
+        assert scrive(amb, b.m, b.bruno, b.p.op, "TESTORISERVATO\x00").status_code == 422
+        assert codice(scrive(amb, b.m, b.bruno, str(uuid.uuid4()), "TESTORISERVATO"), 404)
+        assert [e for e, _ in invia(amb, b.p, chat(s, "TESTORISERVATO", uuid.uuid4()))] == ["rejected"]
+        assert [e for e, _ in invia(amb, b.p, chat(s, "TESTORISERVATO\x00"))] == ["rejected"]
     assert "TESTORISERVATO" not in caplog.text
+    usciti = capsys.readouterr()
+    assert "TESTORISERVATO" not in usciti.out + usciti.err
     for tabella in ("security_audit_event", "tec_outbox"):
         [(n,)] = amb.righe(b.az, f"SELECT count(*) FROM {tabella} t WHERE t::text LIKE '%%TESTORISERVATO%%'")  # noqa: S608
         assert n == 0
@@ -260,6 +279,36 @@ def test_persona_dell_ufficio_che_non_c_e_piu(amb: Amb, base: SimpleNamespace) -
     assert invia(amb, b.p, chat(s, "x", b.bruno.id)) == [("rejected", "destinatario_non_disponibile")]
 
 
+def test_ca_cht_017_persona_dell_ufficio_con_l_accesso_chiuso(amb: Amb, base: SimpleNamespace) -> None:
+    b, s = base, base.m.sede
+    invia(amb, b.p, chat(s, "ciao", b.anna.id))
+    disattiva(amb, b, b.anna.id)
+    x = mie(amb, b.p)
+    [k] = x["items"]
+    assert not k["can_write"] and [y["account_id"] for y in x["people"]] == [str(b.bruno.id)]
+    assert invia(amb, b.p, chat(s, "ci sei?", b.anna.id)) == [("rejected", "destinatario_non_attivo")]
+    assert corpi(mia(amb, b.p, k["id"])) == [(1, "ciao")]
+    for u in (b.bruno, SimpleNamespace(h=b.m.h)):  # TBD-22: nessun altro la rilegge
+        assert codice(leggi(amb, b.m, u, k["id"]), 404) == "risorsa_non_disponibile"
+
+
+def test_operatore_senza_il_permesso_dell_individuale(amb: Amb, base: SimpleNamespace) -> None:
+    b, s = base, base.m.sede
+    invia(amb, b.p, chat(s, "canale"), chat(s, "solo anna", b.anna.id))
+    [k] = [x for x in mie(amb, b.p)["items"] if x["kind"] == "individuale"]
+    amb.nega(b.az, b.p.id, b.m.d, messaggi.CH_INDIVIDUALE, s)
+    x = mie(amb, b.p)
+    assert x["site_channel"] and x["people"] == [] and [y["kind"] for y in x["items"]] == ["sede"]
+    assert codice(mia(amb, b.p, k["id"]), 404) == "risorsa_non_disponibile"
+    assert [e for e, _ in invia(amb, b.p, chat(s, "x", b.anna.id))] == ["rejected"]
+    e = elenco(amb, b.m, b.anna)
+    assert {y["kind"]: y["can_write"] for y in e["items"]} == {"sede": True, "individuale": False}
+    [o] = [y for y in e["operators"] if y["operator_id"] == b.p.op]
+    assert (o["reads_site"], o["reads_direct"]) == (True, False)
+    r = scrive(amb, b.m, b.anna, b.p.op, "x", kind="individuale")
+    assert codice(r) == "destinatario_non_attivo"
+
+
 # --- invio -------------------------------------------------------------------------------------------------------------
 
 
@@ -352,17 +401,22 @@ def test_ca_cht_014_durante_un_trasferimento(amb: Amb, base: SimpleNamespace) ->
     b, s1, s2 = base, base.az.s1, base.az.s2
     invia(amb, b.p, chat(s1, "dalla prima sede"))
     [k1] = mie(amb, b.p)["items"]
+    invia(amb, b.p, chat(s1, "da sola", b.anna.id))
+    [solo] = [x for x in mie(amb, b.p)["items"] if x["kind"] == "individuale"]
     trasferito(amb, b, "09:00", "14:00")
     rientro(amb, b, "10:00")
     x = mie(amb, b.p)
     assert x["site"]["site_id"] == str(s2) and x["items"] == [] and x["people"] == []
-    assert codice(mia(amb, b.p, k1["id"]), 404) == "risorsa_non_disponibile"
+    for k in (k1, solo):
+        assert codice(mia(amb, b.p, k["id"]), 404) == "risorsa_non_disponibile"
+        u = f"/api/v1/me/conversations/{k['id']}/read-cursor"
+        assert codice(amb.client.post(u, headers=b.p.h, json={"last_seen_sequence": 1}), 404)
     # scritto prima di partire e arrivato dopo: non finisce ne qui ne la, e il telefono lo dice
     assert invia(amb, b.p, chat(s1, "in ritardo")) == [("rejected", "conversazione_non_disponibile")]
     assert invia(amb, b.p, chat(s2, "alla seconda")) == [("applied", None)]
     # l'ufficio di prima ritrova la conversazione, sa che adesso e altrove e puo scrivere per quando torna
     e = elenco(amb, b.m, b.anna)
-    [k] = e["items"]
+    [k] = [x for x in e["items"] if x["kind"] == "sede"]
     assert k["id"] == k1["id"] and k["can_write"] and not k["operator_here"]
     assert {o["operator_id"]: o["operator_here"] for o in e["operators"]} == {b.p.op: False, b.q.op: True}
     ok(scrive(amb, b.m, b.anna, b.p.op, "per quando torni"))
@@ -374,8 +428,10 @@ def test_ca_cht_014_durante_un_trasferimento(amb: Amb, base: SimpleNamespace) ->
     assert codice(leggi(amb, m2, carla, k1["id"]), 404) == codice(leggi(amb, b.m, b.anna, k2["id"]), 404)
     # al ritorno la conversazione di prima e intera; la sede di passaggio non gli scrive piu
     rientro(amb, b, "15:00")
-    [k] = mie(amb, b.p)["items"]
-    assert k["id"] == k1["id"] and k["unread_count"] == 1
+    x = {y["id"]: y["unread_count"] for y in mie(amb, b.p)["items"]}
+    assert x == {k1["id"]: 1, solo["id"]: 0}
+    assert corpi(mia(amb, b.p, k1["id"])) == [(1, "dalla prima sede"), (2, "per quando torni")]
+    assert codice(mia(amb, b.p, k2["id"]), 404) == "risorsa_non_disponibile"
     quando(amb, b.m, "15:00", carla)
     amb.sede(carla.h, s2)
     [k] = elenco(amb, m2, carla)["items"]
@@ -391,6 +447,8 @@ def test_ca_cht_018_un_assenza_non_cambia_nulla(amb: Amb, base: SimpleNamespace)
     )  # fmt: skip
     assert r.status_code == 201, r.text
     ok(scrive(amb, b.m, b.anna, b.p.op, "Riposati"))
+    x = mie(amb, b.p)
+    assert x["unread_count"] == 1 and corpi(mia(amb, b.p, x["items"][0]["id"])) == [(1, "Riposati")]
     assert invia(amb, b.p, chat(b.m.sede, "Grazie")) == [("applied", None)]
     [k] = elenco(amb, b.m, b.anna)["items"]
     assert k["can_write"] and k["operator_here"] and conta(amb, b.az, "conversation") == [1]
@@ -401,12 +459,7 @@ def test_ca_cht_017_operatore_senza_accesso_la_storia_resta_ma_non_si_scrive(
 ) -> None:
     b = base
     invia(amb, b.p, chat(b.m.sede, "ultimo"))
-    u = f"/api/v1/tenants/{b.az.id}/accounts/{b.p.id}"
-    versione = amb.client.get(u, headers=b.m.h).headers["ETag"]
-    r = amb.client.post(
-        f"{u}/deactivate", headers={**b.m.h, "If-Match": versione}, json={"reason_code": "fine_rapporto"}
-    )
-    assert r.status_code == 200, r.text
+    disattiva(amb, b, b.p.id)
     # lui non legge e non scrive piu
     assert amb.client.get("/api/v1/me/conversations", headers=b.p.h).status_code == 401
     r = amb.client.post(
