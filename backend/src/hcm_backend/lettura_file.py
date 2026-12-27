@@ -1,0 +1,119 @@
+"""Il lettore: legge in sottofondo il testo dei file mandati in messaggi e annunci (W-CHT-020; DEC-187, DEC-188; DoR M09 §8).
+
+- Processo a parte (`worker.py --loop testi`, servizio `lettore`): una scansione puo occupare il processore per minuti, e non deve far
+  aspettare urgenze, ricalcoli o revoche. Finche e fermo tutto il resto funziona: la ricerca dice quanti file mancano.
+- Solo file puliti e gia mandati, dal piu recente; pochi per azienda a ogni giro, cosi nessuna aspetta tutte le altre.
+- La presa si scrive prima di aprire il file: se il lettore cade, dopo `PRESA` si riprova, e dopo `TENTATIVI` il file resta «non
+  leggibile». Se e l'archivio a non rispondere non si conta nulla.
+- Un file tolto intanto non lascia testo: si riguarda lo stato nella stessa transazione che lo scrive.
+- Nome e testo non vanno mai in log o eventi: solo l'id e l'esito.
+"""
+
+# ruff: noqa: E501, S608 (testo lungo; SQL composto solo da frammenti costanti)
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import os
+import uuid
+from collections import Counter
+from typing import Any
+
+from sqlalchemy import Engine, text
+
+from hcm_backend import allegati, contesto, jobs, osservabilita, testo_file
+
+PER_GIRO = 5  # per azienda
+TENTATIVI = 3
+PRESA = "15 minutes"  # piu di quanto dura una lettura (`testo_file.TEMPO_FILE_S` e un passo)
+
+_DA_LEGGERE = text(
+    "SELECT f.id, f.media_type, c.sha256 FROM communication_file f "
+    "JOIN communication_attachment k ON k.tenant_id = f.tenant_id AND k.file_id = f.id "
+    "JOIN tec_allegato c ON c.tenant_id = f.tenant_id AND c.id = f.id AND c.stato = 'pulito' "
+    "LEFT JOIN tec_indice_allegato i ON i.tenant_id = f.tenant_id AND i.allegato_id = f.id "
+    f"WHERE f.tenant_id = :t AND (i.allegato_id IS NULL OR (i.esito = 'in_corso' AND i.aggiornato_il < now() - interval '{PRESA}')) "
+    "ORDER BY f.created_at DESC, f.id LIMIT :lim"
+)
+_PRENDI = text(
+    "INSERT INTO tec_indice_allegato AS i (allegato_id, tenant_id, testo, esito, tentativi) VALUES (:i, :t, '', 'in_corso', 1) "
+    "ON CONFLICT (allegato_id) DO UPDATE SET tentativi = i.tentativi + 1, aggiornato_il = now() "
+    f"WHERE i.esito = 'in_corso' AND i.aggiornato_il < now() - interval '{PRESA}' RETURNING i.tentativi"
+)
+_ANCORA = text("SELECT stato FROM tec_allegato WHERE tenant_id = :t AND id = :i FOR SHARE")
+_SCRIVI = text(
+    "UPDATE tec_indice_allegato SET testo = :testo, esito = :esito, aggiornato_il = now() "
+    "WHERE tenant_id = :t AND allegato_id = :i AND esito = 'in_corso' AND tentativi = :n"
+)
+_TOGLI = text("DELETE FROM tec_indice_allegato WHERE tenant_id = :t AND allegato_id = :i")
+
+
+def _leggi_uno(engine: Engine, archivio: allegati.Archivio, t: uuid.UUID, r: Any) -> str | None:
+    """L'esito; None se intanto l'ha preso un altro lettore o il file non c'e piu."""
+    dati: bytes | None
+    try:
+        dati = archivio.leggi(allegati.ALLEGATI, f"{t}/{r.id}")
+    except allegati.OggettoMancante:
+        dati = None
+    if dati is None or hashlib.sha256(dati).hexdigest() != r.sha256:
+        osservabilita.log().error("lettura.contenuto_non_valido", allegato_id=str(r.id))
+        dati = None
+    with contesto.transazione(engine, t) as conn:
+        n = conn.execute(_PRENDI, {"t": t, "i": r.id}).scalar_one_or_none()
+    if n is None:
+        return None
+    letto = testo_file.Letto("", "non_leggibile")
+    if dati is not None and n <= TENTATIVI:
+        letto = testo_file.leggi(r.media_type, dati)
+    with contesto.transazione(engine, t) as conn:
+        if conn.execute(_ANCORA, {"t": t, "i": r.id}).scalar_one() != "pulito":
+            conn.execute(_TOGLI, {"t": t, "i": r.id})
+            return None
+        conn.execute(_SCRIVI, {"t": t, "i": r.id, "n": n, "testo": letto.testo, "esito": letto.esito})
+    osservabilita.log().info("lettura.file", allegato_id=str(r.id), esito=letto.esito, tentativo=n)
+    return letto.esito
+
+
+def leggi_azienda(engine: Engine, archivio: allegati.Archivio, t: uuid.UUID) -> Counter[str]:
+    esiti: Counter[str] = Counter()
+    with contesto.transazione(engine, t) as conn:
+        righe = conn.execute(_DA_LEGGERE, {"t": t, "lim": PER_GIRO}).all()
+    for r in righe:
+        esito = _leggi_uno(engine, archivio, t, r)
+        if esito is not None:
+            esiti[esito] += 1
+    return esiti
+
+
+def leggi_tutte(dsn: str, dsn_manutenzione: str, archivio: allegati.Archivio) -> str:
+    """La manutenzione legge solo l'elenco delle aziende attive; tutto il resto usa il ruolo applicativo."""
+    engine = jobs._engine(dsn)
+    x = contesto.per_ogni_tenant(jobs._engine(dsn_manutenzione), lambda t: leggi_azienda(engine, archivio, t))
+    letti = sum(x.per_tenant.values(), Counter[str]())
+    return (
+        f"testi: aziende {len(x.per_tenant)}, letti {letti.total() - letti['non_leggibile']}, "
+        f"non leggibili {letti['non_leggibile']}, errori {len(x.errori)}"
+    )
+
+
+def _proteggi_ambiente() -> None:
+    """I programmi che aprono i file girano con lo stesso utente: cosi non possono leggere le credenziali di questo processo
+    (`/proc/<pid>/environ`) ne la sua memoria. PR_SET_DUMPABLE = 4."""
+    if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:
+        raise RuntimeError("prctl non riuscita: il lettore non parte")
+
+
+def tick() -> str:
+    """Job di `worker.py --loop testi`. Un errore non ferma il ciclo: si riprova al giro successivo."""
+    try:
+        dsn, manutenzione = os.environ["HCM_DATABASE_URL"], os.environ["HCM_MAINT_DATABASE_URL"]
+        s3 = [os.environ[f"HCM_S3_{n}"] for n in ("URL", "ACCESS_KEY", "SECRET_KEY")]
+    except KeyError as exc:
+        raise RuntimeError(f"variabile mancante: {exc.args[0]}") from None
+    testo_file.verifica_strumenti()
+    _proteggi_ambiente()
+    try:
+        return leggi_tutte(dsn, manutenzione, allegati.ArchivioS3(*s3))
+    except Exception as exc:
+        osservabilita.log().warning("lettura.tick_fallito", errore=exc.__class__.__name__)
+        return f"testi: errore {exc.__class__.__name__}"

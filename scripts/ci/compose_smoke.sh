@@ -11,6 +11,7 @@
 # log JSON con correlation ID e senza password.
 # W-ARC-010 (CA-ARC-010-01): file pulito pubblicato, file EICAR in quarantena, link scaduto o alterato
 # rifiutato, rimozione coordinata di indice e storage (SeaweedFS e ClamAV veri).
+# W-CHT-020 (CA-CHT-020-01): il lettore apre un PDF, una scansione e una foto con i programmi veri e completa un giro.
 # W-SEC-014 (CA-SEC-014-01, parte locale/CI): PostgreSQL solo via TLS verificato, connessioni in chiaro o
 # verso un nome sbagliato rifiutate; runtime senza privilegi; rotazione della password senza perdita di dati.
 # W-SEC-013 (CA-SEC-013-01, parte locale/CI): backup completo verificato e allegati copiati; errore logico e
@@ -180,6 +181,16 @@ codice() { curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:18000$1"; }
 [ "$(codice "$(url ALTERATO)")" = "403" ] || { echo "FAIL: link alterato accettato"; exit 1; }
 [ "$(codice "$(url INFETTO)")" = "404" ] || { echo "FAIL: file infetto scaricabile"; exit 1; }
 [ "$(codice "$(url RIMOSSO)")" = "404" ] || { echo "FAIL: allegato rimosso scaricabile"; exit 1; }
+
+echo "== lettore dei file (W-CHT-020)"
+lettore() { dc --profile programmatore run --rm -T "$@"; }
+letto="$(lettore -v "$PWD/backend/tests/file_di_prova.py:/prova/file_di_prova.py:ro" \
+  -v "$PWD/backend/tests/scansione_di_prova.png:/prova/scansione_di_prova.png:ro" lettore python - < scripts/ci/lettore_smoke.py)" \
+  || { echo "FAIL: lettura dei file"; echo "$letto"; exit 1; }
+echo "$letto" | grep '^PASS'
+giro="$(lettore lettore python -m hcm_backend.worker --once testi)"
+grep -q "^testi: aziende [1-9][0-9]*, letti 0, non leggibili 0, errori 0$" <<<"$giro" || { echo "FAIL: lettore: $giro"; exit 1; }
+echo "PASS: il lettore elenca le aziende e cerca i file col ruolo applicativo"
 echo "PASS: via API link valido 200, scaduto/alterato 403, infetto/rimosso 404"
 echo "== 8. cifratura e segreti: TLS PostgreSQL, ruoli, rotazione della password"
 esito="$(dc exec -T api python - < scripts/ci/sicurezza_smoke.py)" || { echo "FAIL: prova sicurezza"; echo "$esito"; exit 1; }

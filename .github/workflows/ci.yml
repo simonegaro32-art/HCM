@@ -406,7 +406,9 @@ jobs:
           fi
       - name: Build immagine backend
         if: steps.changed.outputs.run == 'true'
-        run: docker build -t "hcm-backend:${HCM_IMAGE_TAG}" backend
+        run: |
+          docker build -t "hcm-backend:${HCM_IMAGE_TAG}" backend
+          docker build -t "hcm-lettore:${HCM_IMAGE_TAG}" --target lettore backend
       - name: Trivy fissato con verifica SHA-256
         if: steps.changed.outputs.run == 'true'
         run: |
@@ -416,7 +418,10 @@ jobs:
           tar -xzf trivy.tgz trivy
       - name: Scansione immagine (vulnerabilità critiche con correzione disponibile bloccano)
         if: steps.changed.outputs.run == 'true'
-        run: ./trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "hcm-backend:${HCM_IMAGE_TAG}"
+        run: |
+          for immagine in hcm-backend hcm-lettore; do
+            ./trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress "$immagine:${HCM_IMAGE_TAG}"
+          done
       - name: Node fissato con verifica SHA-256 (prova del client dell'hub contro l'API)
         if: steps.changed.outputs.run == 'true'
         run: scripts/ci/installa_node.sh

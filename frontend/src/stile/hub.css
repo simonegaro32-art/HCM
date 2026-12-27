@@ -174,8 +174,14 @@ summary { cursor: pointer; min-height: 2.5rem; padding: var(--spazio-2) 0; font-
 :is(.azioni, .messaggio) + .pagine { margin-top: var(--spazio-4); }
 .annunci { list-style: none; margin: var(--spazio-4) 0; padding: 0; display: grid; gap: var(--spazio-4); max-width: 60rem; }
 .annunci > li { background: var(--colore-superficie); border: var(--bordo); border-radius: var(--raggio); padding: var(--spazio-4); min-width: 0; }
-.annunci h3 { margin: 0; overflow-wrap: anywhere; }
+.annunci h3 { margin: 0; }
+.annunci { overflow-wrap: anywhere; }
 .annunci .messaggio { margin: var(--spazio-3) 0 0; }
+/* Archivio (DEC-185): risultati uno sotto l'altro; fra i messaggi vicini quello trovato ha il bordo piu spesso e lo dice a parole. */
+:is(.azioni, .messaggio) + .riquadro-chat { margin-top: var(--spazio-4); }
+.annunci .aiuto { margin: var(--spazio-2) 0; }
+.annunci .chat-urgente { font-weight: var(--peso-forte); color: var(--colore-attenzione); }
+.annunci .chat-foglio li[aria-current="true"] { outline: 2px solid var(--colore-accento); outline-offset: -2px; }
 .aperture { margin: var(--spazio-2) 0 0; padding-left: var(--spazio-4); font-variant-numeric: var(--font-numeri); }
 .riepilogo-chat { display: grid; gap: var(--spazio-2); margin: var(--spazio-3) 0; }
 .riepilogo-chat div { display: flex; justify-content: space-between; gap: var(--spazio-4); border-bottom: var(--bordo); padding-bottom: var(--spazio-1); }

@@ -10,6 +10,7 @@ import { aggiungi, inviaMessaggio, leggiConversazioni, leggiFermi, leggiMessaggi
 import { chiLegge, scrittoPrima, statoConversazione, testoErroreMessaggi, TIPO } from "../messaggi/testi";
 import { ElencoFile, ScegliFile, useAllegati } from "../messaggi/Allegati";
 import { anteprima, testoAllegatiRespinti } from "../messaggi/file";
+import { Archivio } from "../messaggi/Archivio";
 import { Riepilogo } from "../messaggi/Riepilogo";
 import { segno, statoNelMessaggio, type ElencoUrgenze } from "../messaggi/urgenze";
 import { Urgenze } from "../messaggi/Urgenze";
@@ -33,6 +34,8 @@ export default function Messaggi({ client, urgenze, urgenzeNonLette, rileggiUrge
   const [scelta, setScelta] = useState<Scelta | null>(null);
   const [nuovo, setNuovo] = useState<{ operatore: string; kind: Destinazione["kind"] } | null>(null);
   const [giro, setGiro] = useState(0);
+  /** `aperto`: davanti. `dietro`: si è aperta una conversazione da un risultato, e i risultati restano. */
+  const [archivio, setArchivio] = useState<"aperto" | "dietro" | null>(null);
   const su = useRef({ suNegato, suConteggio });
   su.current = { suNegato, suConteggio };
   const titolo = useRef<HTMLHeadingElement>(null);
@@ -64,6 +67,11 @@ export default function Messaggi({ client, urgenze, urgenzeNonLette, rileggiUrge
     leggi();
     return () => { clearInterval(t); c.abort(); };
   }, [ctx, giro]);
+  const uscito = useRef(false);
+  useEffect(() => {
+    if (archivio) uscito.current = true;
+    else if (uscito.current) titolo.current?.focus();
+  }, [archivio]);
   const rileggi = useCallback(() => setGiro((n) => n + 1), []);
 
   // oltre il limite dell'elenco: la conversazione scelta si cerca da sola, per non dire che non c'è
@@ -94,10 +102,20 @@ export default function Messaggi({ client, urgenze, urgenzeNonLette, rileggiUrge
   const aperta = inElenco ?? (cerca ? cercata?.trovata : undefined);
   const scelto = elenco?.operators.find((o) => o.operator_id === scelta?.operator_id);
   const tipi = ([["sede", elenco?.can_write_site], ["individuale", elenco?.can_write_direct]] as const).filter(([, si]) => si).map(([k]) => k);
+  const conosciuti = new Map([...(elenco?.items ?? []), ...(elenco?.operators ?? [])].map((o) => [o.operator_id, o.operator_name]));
+  const operatori = [...conosciuti].map(([id, nome]) => ({ id, nome })).sort((a, b) => a.nome.localeCompare(b.nome, "it"));
   return (
-    <section aria-labelledby={`${uid}-t`}>
+    <>
+    {archivio && elenco && (
+      <div hidden={archivio === "dietro"}>
+        <Archivio ctx={ctx} davanti={archivio === "aperto"} operatori={operatori} puoAllegare={elenco.can_attach} suChiudi={() => setArchivio(null)}
+          suApri={(x) => { if (x.kind !== "annuncio" && x.operator_id && x.operator_name) { apri({ kind: x.kind, operator_id: x.operator_id, nome: x.operator_name }); setArchivio("dietro"); } }} />
+      </div>
+    )}
+    {archivio !== "aperto" && <section aria-labelledby={`${uid}-t`}>
       <h2 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Messaggi con gli operatori</h2>
       <p>Se non puoi aspettare telefona: un messaggio può essere letto più tardi. Quello che scrivi qui non cambia le visite e, una volta inviato, non si modifica e non si cancella.</p>
+      {elenco && <div className="azioni"><button type="button" onClick={() => setArchivio("aperto")}>{archivio === "dietro" ? "Torna ai risultati della ricerca" : "Cerca nell'archivio"}</button></div>}
       <Messaggio testo={errore && elenco ? `${errore} Qui sotto vedi i messaggi di prima.` : errore} />
       {leggiFermi(leggiBozza(FERMI)).filter((f) => !scelta || !stessa(f, scelta)).map((f) => (
         <div key={chiave(f)}>
@@ -157,7 +175,8 @@ export default function Messaggi({ client, urgenze, urgenzeNonLette, rileggiUrge
             : <Riepilogo ctx={ctx} giro={elenco} urgenze={urgenze} suApri={(c) => apri({ kind: c.kind, operator_id: c.operator_id, nome: c.operator_name })} />}
         </div>
       )}
-    </section>
+    </section>}
+    </>
   );
 }
 

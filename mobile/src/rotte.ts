@@ -9,6 +9,8 @@ export type Rotte = {
   Avvisi: undefined;
   /** Messaggi con tutto l'ufficio, o con una persona sola. */
   Conversazione: { con: Destinatario };
+  /** Cercare nei propri messaggi e negli annunci. */
+  Ricerca: undefined;
   /** Annunci della sede: elenco e archivio, poi uno intero. */
   Annunci: undefined;
   Annuncio: { id: string };

@@ -30,7 +30,14 @@ def riesame() -> str:
     return riesame_job.tick()
 
 
-JOBS: dict[str, Job] = {"heartbeat": heartbeat, "riesame": riesame}
+def testi() -> str:
+    """Un giro del lettore (W-CHT-020): il testo dei file mandati, per poterli cercare."""
+    from hcm_backend import lettura_file
+
+    return lettura_file.tick()
+
+
+JOBS: dict[str, Job] = {"heartbeat": heartbeat, "riesame": riesame, "testi": testi}
 
 
 def run(name: str) -> str:

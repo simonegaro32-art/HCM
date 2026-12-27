@@ -2730,6 +2730,232 @@
         "title": "CandidatoGeocodifica",
         "type": "object"
       },
+      "CerPagina": {
+        "description": "Dal piu recente. `next_cursor`: ce ne sono altri. `pending_files`: allegati il cui contenuto non e ancora stato letto;\n`unreadable_files`: quelli che non si riescono a leggere, si trovano solo dal nome. Tutti e due 0 senza parole da cercare o senza\nPER-051.",
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CerVoce"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "pending_files": {
+            "title": "Pending Files",
+            "type": "integer"
+          },
+          "searches_files": {
+            "description": "Cerca anche nel contenuto dei file (PER-051)",
+            "title": "Searches Files",
+            "type": "boolean"
+          },
+          "unreadable_files": {
+            "title": "Unreadable Files",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "searches_files",
+          "pending_files",
+          "unreadable_files",
+          "as_of"
+        ],
+        "title": "CerPagina",
+        "type": "object"
+      },
+      "CerVoce": {
+        "description": "Un messaggio o un annuncio (`kind` = `annuncio`: con `title`, senza conversazione). `preview`: `body` e solo l'inizio, il resto si\nlegge aprendo l'annuncio. `found_in_files`: gli allegati nel cui contenuto c'e una parola che il testo non ha.",
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/FilAllegato"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "author_name": {
+            "title": "Author Name",
+            "type": "string"
+          },
+          "author_side": {
+            "enum": [
+              "operatore",
+              "ufficio"
+            ],
+            "title": "Author Side",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
+          "found_in_files": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Found In Files",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "sede",
+              "individuale",
+              "annuncio"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "office_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Office Account Id"
+          },
+          "office_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Office Name"
+          },
+          "operator_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator Id"
+          },
+          "operator_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator Name"
+          },
+          "preview": {
+            "title": "Preview",
+            "type": "boolean"
+          },
+          "sent_at": {
+            "format": "date-time",
+            "title": "Sent At",
+            "type": "string"
+          },
+          "sequence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "urgent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MesUrgenza"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "conversation_id",
+          "operator_id",
+          "operator_name",
+          "office_account_id",
+          "office_name",
+          "sequence",
+          "title",
+          "body",
+          "preview",
+          "author_side",
+          "author_name",
+          "mine",
+          "sent_at",
+          "urgent",
+          "attachments",
+          "found_in_files"
+        ],
+        "title": "CerVoce",
+        "type": "object"
+      },
       "ChecklistDelGiorno": {
         "properties": {
           "checklists": {
@@ -23737,6 +23963,224 @@
         ]
       }
     },
+    "/api/v1/me/chat/search": {
+      "get": {
+        "description": "La stessa ricerca nelle conversazioni dell'Operatore e negli annunci della sede in cui lavora\nADESSO. Degli annunci solo l'inizio: il testo si legge aprendoli.",
+        "operationId": "me_messaggi_cerca",
+        "parameters": [
+          {
+            "description": "Al piu 8 parole, anche solo l'inizio; vuoto: tutto l'archivio",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Al piu 8 parole, anche solo l'inizio; vuoto: tutto l'archivio",
+              "maxLength": 80,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Canale della sede, conversazioni individuali o annunci; senza, tutti",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "sede",
+                    "individuale",
+                    "annuncio"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Canale della sede, conversazioni individuali o annunci; senza, tutti",
+              "title": "Kind"
+            }
+          },
+          {
+            "description": "Primo giorno, nel calendario della sede",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Primo giorno, nel calendario della sede",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Ultimo giorno, compreso",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ultimo giorno, compreso",
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attachment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "qualsiasi",
+                    "foto",
+                    "pdf",
+                    "word",
+                    "excel"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attachment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "urgent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "qualsiasi",
+                    "in_attesa",
+                    "in_carico",
+                    "risolta"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Urgent"
+            }
+          },
+          {
+            "description": "`next_cursor` della pagina prima",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` della pagina prima",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CerPagina"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me Messaggi Cerca",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
     "/api/v1/me/checklists/daily": {
       "get": {
         "description": "La checklist propria del giorno (predefinito: oggi; da ieri a 7 giorni avanti) per la sede in cui\nl'Operatore lavora: dotazione propria, checklist della sede ed extra, una voce per tipo.",
@@ -37794,6 +38238,281 @@
           }
         },
         "summary": "Messaggi Quadro",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/search": {
+      "get": {
+        "description": "L'archivio di messaggi e annunci della sede e la ricerca nel testo, nei nomi e nel contenuto degli\nallegati, scansioni comprese (PER-046). Solo cio che chi chiede puo leggere; il contenuto dei file\ncon PER-051. A pagine di 25, dal piu recente.",
+        "operationId": "messaggi_cerca",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Al piu 8 parole, anche solo l'inizio; vuoto: tutto l'archivio",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Al piu 8 parole, anche solo l'inizio; vuoto: tutto l'archivio",
+              "maxLength": 80,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Canale della sede, conversazioni individuali o annunci; senza, tutti",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "sede",
+                    "individuale",
+                    "annuncio"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Canale della sede, conversazioni individuali o annunci; senza, tutti",
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operator",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operator"
+            }
+          },
+          {
+            "description": "Primo giorno, nel calendario della sede",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Primo giorno, nel calendario della sede",
+              "title": "From"
+            }
+          },
+          {
+            "description": "Ultimo giorno, compreso",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ultimo giorno, compreso",
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attachment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "qualsiasi",
+                    "foto",
+                    "pdf",
+                    "word",
+                    "excel"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Attachment"
+            }
+          },
+          {
+            "in": "query",
+            "name": "urgent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "qualsiasi",
+                    "in_attesa",
+                    "in_carico",
+                    "risolta"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Urgent"
+            }
+          },
+          {
+            "description": "`next_cursor` della pagina prima",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` della pagina prima",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CerPagina"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Messaggi Cerca",
         "tags": [
           "messaggi"
         ]

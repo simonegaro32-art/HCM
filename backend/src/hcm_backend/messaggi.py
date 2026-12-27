@@ -364,7 +364,7 @@ _CONVERSAZIONE_MIA = text(
 # le colonne di `urgenza`, dal caso `q` e dal suo responsabile `k`
 CAMPI_URGENZA = "q.id, q.state, q.version, q.opened_at, k.display_name, q.assigned_account_id = :a, q.claimed_at, q.resolved_at, q.outcome"
 RESPONSABILE = "LEFT JOIN account k ON k.tenant_id = q.tenant_id AND k.id = q.assigned_account_id "
-_CAMPI = (
+CAMPI = (
     "SELECT m.id, m.sequence, m.author_side, w.display_name, m.author_account_id = :a, m.body, m.written_at, m.sent_at, m.client_message_id, "
     f"{CAMPI_URGENZA}, {file_comunicazioni.colonna('message_id', 'm')} FROM chat_message m JOIN account w ON w.tenant_id = m.tenant_id AND w.id = m.author_account_id "
     f"LEFT JOIN chat_urgent_case q ON q.tenant_id = m.tenant_id AND q.message_id = m.id {RESPONSABILE}WHERE m.tenant_id = :t "
@@ -377,10 +377,10 @@ _MIE_URGENZE = text(
     "WHERE q.tenant_id = :t AND c.site_id = :s AND c.operator_id = :op) x WHERE x.state <> 'risolta' OR x.n <= :recenti ORDER BY x.opened_at DESC, x.id"
 )
 _PAGINA = text(
-    _CAMPI + "AND m.conversation_id = :i AND (CAST(:prima AS bigint) IS NULL OR m.sequence < :prima) "
+    CAMPI + "AND m.conversation_id = :i AND (CAST(:prima AS bigint) IS NULL OR m.sequence < :prima) "
     "ORDER BY m.sequence DESC LIMIT :lim"
 )
-_UNO = text(_CAMPI + "AND m.id = :m")
+_UNO = text(CAMPI + "AND m.id = :m")
 _LETTO = text(
     "INSERT INTO conversation_read_cursor AS r (tenant_id, conversation_id, account_id, last_seen_sequence) "
     "SELECT c.tenant_id, c.id, :a, LEAST(c.last_sequence, CAST(:fino AS bigint)) FROM conversation c WHERE c.tenant_id = :t AND c.id = :i "
@@ -433,7 +433,7 @@ def _conversazione(r: Any) -> MesConversazione:
     )  # fmt: skip
 
 
-def _messaggio(r: Any) -> MesMessaggio:
+def messaggio(r: Any) -> MesMessaggio:
     return MesMessaggio(
         id=r[0], sequence=r[1], author_side=r[2], author_name=r[3], mine=r[4], body=r[5], written_at=r[6], sent_at=r[7],
         client_message_id=r[8] if r[4] else None, urgent=urgenza(r[9:18]), attachments=file_comunicazioni.leggi(r[18], r[4]),
@@ -578,9 +578,7 @@ class ServizioMessaggi:
             "t": attore.tenant_id, "a": attore.account_id, "i": conversazione, "prima": prima, "lim": PAGINA + 1,
         }  # fmt: skip
         righe: Sequence[Any] = (await conn.execute(_PAGINA, valori)).all()
-        return MesPagina(
-            items=[_messaggio(r) for r in reversed(righe[:PAGINA])], has_more=len(righe) > PAGINA
-        )
+        return MesPagina(items=[messaggio(r) for r in reversed(righe[:PAGINA])], has_more=len(righe) > PAGINA)
 
     async def _segna(
         self, conn: AsyncConnection, attore: identita.Attore, conversazione: uuid.UUID, dati: MesLetto
@@ -689,7 +687,7 @@ class ServizioMessaggi:
                 )
             valori = {"t": attore.tenant_id, "a": attore.account_id, "m": fatto[0]}
             return MesInviato(
-                conversation_id=fatto[1], message=_messaggio((await conn.execute(_UNO, valori)).one())
+                conversation_id=fatto[1], message=messaggio((await conn.execute(_UNO, valori)).one())
             )
 
     # --- app -------------------------------------------------------------------------------------------------------

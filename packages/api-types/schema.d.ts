@@ -299,6 +299,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/chat/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me Messaggi Cerca
+         * @description La stessa ricerca nelle conversazioni dell'Operatore e negli annunci della sede in cui lavora
+         *     ADESSO. Degli annunci solo l'inizio: il testo si legge aprendoli.
+         */
+        get: operations["me_messaggi_cerca"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/checklists/daily": {
         parameters: {
             query?: never;
@@ -2288,6 +2309,28 @@ export interface paths {
          *     novita (PER-046). Solo cio che chi chiede puo leggere.
          */
         get: operations["messaggi_quadro"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Messaggi Cerca
+         * @description L'archivio di messaggi e annunci della sede e la ricerca nel testo, nei nomi e nel contenuto degli
+         *     allegati, scansioni comprese (PER-046). Solo cio che chi chiede puo leggere; il contenuto dei file
+         *     con PER-051. A pagine di 25, dal piu recente.
+         */
+        get: operations["messaggi_cerca"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5646,6 +5689,86 @@ export interface components {
             postal_code: string | null;
             /** Street */
             street: string;
+        };
+        /**
+         * CerPagina
+         * @description Dal piu recente. `next_cursor`: ce ne sono altri. `pending_files`: allegati il cui contenuto non e ancora stato letto;
+         *     `unreadable_files`: quelli che non si riescono a leggere, si trovano solo dal nome. Tutti e due 0 senza parole da cercare o senza
+         *     PER-051.
+         */
+        CerPagina: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Items */
+            items: components["schemas"]["CerVoce"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Pending Files */
+            pending_files: number;
+            /**
+             * Searches Files
+             * @description Cerca anche nel contenuto dei file (PER-051)
+             */
+            searches_files: boolean;
+            /** Unreadable Files */
+            unreadable_files: number;
+        };
+        /**
+         * CerVoce
+         * @description Un messaggio o un annuncio (`kind` = `annuncio`: con `title`, senza conversazione). `preview`: `body` e solo l'inizio, il resto si
+         *     legge aprendo l'annuncio. `found_in_files`: gli allegati nel cui contenuto c'e una parola che il testo non ha.
+         */
+        CerVoce: {
+            /** Attachments */
+            attachments: components["schemas"]["FilAllegato"][];
+            /** Author Name */
+            author_name: string;
+            /**
+             * Author Side
+             * @enum {string}
+             */
+            author_side: "operatore" | "ufficio";
+            /** Body */
+            body: string;
+            /** Conversation Id */
+            conversation_id: string | null;
+            /** Found In Files */
+            found_in_files: string[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "sede" | "individuale" | "annuncio";
+            /** Mine */
+            mine: boolean;
+            /** Office Account Id */
+            office_account_id: string | null;
+            /** Office Name */
+            office_name: string | null;
+            /** Operator Id */
+            operator_id: string | null;
+            /** Operator Name */
+            operator_name: string | null;
+            /** Preview */
+            preview: boolean;
+            /**
+             * Sent At
+             * Format: date-time
+             */
+            sent_at: string;
+            /** Sequence */
+            sequence: number | null;
+            /** Title */
+            title: string | null;
+            urgent: components["schemas"]["MesUrgenza"] | null;
         };
         /** ChecklistDelGiorno */
         ChecklistDelGiorno: {
@@ -14877,6 +15000,77 @@ export interface operations {
             };
         };
     };
+    me_messaggi_cerca: {
+        parameters: {
+            query?: {
+                /** @description Al piu 8 parole, anche solo l'inizio; vuoto: tutto l'archivio */
+                q?: string;
+                /** @description Canale della sede, conversazioni individuali o annunci; senza, tutti */
+                kind?: ("sede" | "individuale" | "annuncio") | null;
+                /** @description Primo giorno, nel calendario della sede */
+                from?: string | null;
+                /** @description Ultimo giorno, compreso */
+                to?: string | null;
+                attachment?: ("qualsiasi" | "foto" | "pdf" | "word" | "excel") | null;
+                urgent?: ("qualsiasi" | "in_attesa" | "in_carico" | "risolta") | null;
+                /** @description `next_cursor` della pagina prima */
+                cursor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CerPagina"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
     me_checklist_giorno: {
         parameters: {
             query?: {
@@ -23585,6 +23779,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UrgQuadro"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_cerca: {
+        parameters: {
+            query?: {
+                /** @description Al piu 8 parole, anche solo l'inizio; vuoto: tutto l'archivio */
+                q?: string;
+                /** @description Canale della sede, conversazioni individuali o annunci; senza, tutti */
+                kind?: ("sede" | "individuale" | "annuncio") | null;
+                operator?: string | null;
+                /** @description Primo giorno, nel calendario della sede */
+                from?: string | null;
+                /** @description Ultimo giorno, compreso */
+                to?: string | null;
+                attachment?: ("qualsiasi" | "foto" | "pdf" | "word" | "excel") | null;
+                urgent?: ("qualsiasi" | "in_attesa" | "in_carico" | "risolta") | null;
+                /** @description `next_cursor` della pagina prima */
+                cursor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CerPagina"];
                 };
             };
             /** @description Non autenticato */

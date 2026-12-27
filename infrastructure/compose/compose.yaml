@@ -252,6 +252,32 @@ services:
     healthcheck:
       disable: true
 
+  # Lettore dei file di messaggi e annunci (W-CHT-020, DEC-188): ogni 20 s legge il testo dei file nuovi, per poterli cercare.
+  # Se e fermo il resto funziona, e la ricerca dice quanti file mancano. Stesso profilo e stessa password del programmatore.
+  lettore:
+    <<: *app
+    build:
+      context: ../../backend
+      target: lettore
+    image: hcm-lettore:${HCM_IMAGE_TAG:-dev}
+    profiles: [programmatore]
+    command: ["python", "-m", "hcm_backend.worker", "--loop", "testi", "--every", "20"]
+    environment:   # solo cio che serve: nessuna chiave di accesso, TOTP, firma o broker
+      HCM_ENVIRONMENT: ${HCM_ENVIRONMENT:-dev}
+      HCM_DATABASE_URL: postgresql://hcm_app:${HCM_DB_PASSWORD:?imposta HCM_DB_PASSWORD nel file env}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
+      HCM_MAINT_DATABASE_URL: postgresql://hcm_maint:${HCM_DB_MAINT_PASSWORD:-}@db:5432/hcm?sslmode=verify-full&sslrootcert=/run/hcm-tls/ca.crt
+      HCM_S3_URL: http://storage:8333
+      HCM_S3_ACCESS_KEY: ${HCM_S3_ACCESS_KEY:?imposta HCM_S3_ACCESS_KEY nel file env}
+      HCM_S3_SECRET_KEY: ${HCM_S3_SECRET_KEY:?imposta HCM_S3_SECRET_KEY nel file env}
+    depends_on:
+      db:
+        condition: service_healthy
+    cpus: 1.0
+    mem_limit: 1536m   # un programma alla volta, al piu 1 GB (`testo_file.MEMORIA`)
+    pids_limit: 64
+    healthcheck:
+      disable: true
+
   # Pool ordinario, scalabile (--scale worker=N): consuma p2, p3, p4 insieme (nessuna coda affamata).
   worker:
     <<: *app

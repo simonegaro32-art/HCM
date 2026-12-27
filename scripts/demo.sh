@@ -115,7 +115,7 @@ avvia() {
     printf 'HCM_DEMO_PASSWORD=Prova-%s-%s\n' "$(rnd 3)" "$(rnd 3)" > "$STATO/accessi"
   fi
   echo "1 di 4. Preparo i programmi (la prima volta servono alcuni minuti)…"
-  [ -n "${HCM_DEMO_SENZA_COSTRUIRE:-}" ] || dc build -q api hub   # la CI usa le immagini gia costruite
+  [ -n "${HCM_DEMO_SENZA_COSTRUIRE:-}" ] || dc build -q api hub lettore   # la CI usa le immagini gia costruite
   echo "2 di 4. Accendo il database…"
   dc up -d --wait db broker
   dc run --rm migrazioni >/dev/null
@@ -124,10 +124,10 @@ avvia() {
   accendi_file
   # i lavori in sottofondo: orari ricalcolati, avvisi, mappa dei mezzi (M08)
   if grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE"; then
-    dc up -d hub worker worker-urgente programmatore
+    dc up -d hub worker worker-urgente programmatore lettore
   else
     dc up -d hub worker worker-urgente
-    echo "Questa demo è di prima di M08: la mappa dei mezzi resta vuota. Per averla: bash scripts/demo.sh azzera, poi di nuovo avvia."
+    echo "Questa demo è di prima di M08: la mappa dei mezzi resta vuota e la ricerca non guarda dentro i file. Per averle: bash scripts/demo.sh azzera, poi di nuovo avvia."
   fi
   if [ ! -f "$STATO/pronta" ]; then
     echo "4 di 4. Creo l'azienda inventata con operatori, turni, veicoli, pazienti e visite…"
@@ -155,6 +155,9 @@ avvia() {
     [ "$s" != programmatore ] || grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE" || continue
     printf '%s\n' "$accesi" | grep -qx "$s" || { echo "Un lavoro in sottofondo non è partito. Mandami quello che vedi con: docker logs hcm-demo-$s-1"; exit 1; }
   done
+  if grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE" && ! printf '%s\n' "$accesi" | grep -qx lettore; then
+    echo "Attenzione: la ricerca non guarda dentro i file. Mandami quello che vedi con: docker logs hcm-demo-lettore-1"
+  fi
   for s in storage antivirus; do   # senza, gli allegati non vanno ma il resto sì
     printf '%s\n' "$accesi" | grep -qx "$s" || echo "Attenzione: gli allegati non funzionano. Mandami quello che vedi con: docker logs hcm-demo-$s-1"
   done

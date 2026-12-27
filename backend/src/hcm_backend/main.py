@@ -91,6 +91,7 @@ from hcm_backend import (
     recupero,
     recupero_visita,
     rettifiche,
+    ricerca_comunicazioni,
     richieste,
     riesame_job,
     ritardi_giro,
@@ -125,6 +126,20 @@ from hcm_backend.ticket import TicketHMAC
 AnnunciPrima = Annotated[
     uuid.UUID | None, Query(description="Solo quelli archiviati prima di questo; vale con `archiviati`")
 ]
+DoveCercare = Annotated[
+    ricerca_comunicazioni.Dove | None,
+    Query(description="Canale della sede, conversazioni individuali o annunci; senza, tutti"),
+]
+ParoleCercate = Annotated[
+    str,
+    Query(
+        max_length=ricerca_comunicazioni.CERCA_MASSIMO,
+        description="Al piu 8 parole, anche solo l'inizio; vuoto: tutto l'archivio",
+    ),
+]
+GiornoDa = Annotated[date | None, Query(alias="from", description="Primo giorno, nel calendario della sede")]
+GiornoA = Annotated[date | None, Query(alias="to", description="Ultimo giorno, compreso")]
+CursoreRicerca = Annotated[str | None, Query(max_length=120, description="`next_cursor` della pagina prima")]
 PrimaDi = Annotated[int | None, Query(ge=1, le=2**62, description="Solo i messaggi con `sequence` minore")]
 NomeFile = Annotated[
     str,
@@ -260,6 +275,7 @@ AZIONI_AUDIT = {
     "messaggi_urgenza_passa": urgenze_chat.A_PASSA,
     "messaggi_urgenza_risolvi": urgenze_chat.A_RISOLVI,
     "messaggi_quadro": urgenze_chat.A_QUADRO,
+    "messaggi_cerca": ricerca_comunicazioni.A_CERCA,
     "messaggi_presenza": urgenze_chat.A_PRESENZA,
     "avvisi_centro": notifiche.A_ELENCO,
     "avviso_letto": notifiche.A_LETTO,
@@ -510,6 +526,9 @@ def create_app(
     )
     servizio_notifiche = notifiche.ServizioNotifiche(servizio_visite) if servizio_visite is not None else None
     servizio_messaggi = messaggi.ServizioMessaggi(servizio_visite) if servizio_visite is not None else None
+    servizio_ricerca = (
+        ricerca_comunicazioni.ServizioRicerca(servizio_visite) if servizio_visite is not None else None
+    )
     servizio_annunci = annunci.ServizioAnnunci(servizio_visite) if servizio_visite is not None else None
     servizio_file = (
         allegati_messaggi.ServizioFile(servizio_visite, servizio_allegati)
@@ -3487,6 +3506,35 @@ def create_app(
         novita (PER-046). Solo cio che chi chiede puo leggere."""
         return await urgenze_o_503().quadro(sede)
 
+    def ricerca_o_503() -> ricerca_comunicazioni.ServizioRicerca:
+        if servizio_ricerca is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE)
+        return servizio_ricerca
+
+    @app.get(
+        "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/search",
+        response_model=ricerca_comunicazioni.CerPagina,
+        tags=["messaggi"],
+        operation_id="messaggi_cerca",
+        responses=erroriconf(401, 403, 404, 409, 422, 503),
+    )
+    async def messaggi_cerca(
+        q: ParoleCercate = "",
+        kind: DoveCercare = None,
+        operator: uuid.UUID | None = None,
+        da: GiornoDa = None,
+        a: GiornoA = None,
+        attachment: ricerca_comunicazioni.Allegato | None = None,
+        urgent: ricerca_comunicazioni.Urgente | None = None,
+        cursor: CursoreRicerca = None,
+        sede: sedi.SedeAttiva = guardia_sede,
+    ) -> ricerca_comunicazioni.CerPagina:
+        """L'archivio di messaggi e annunci della sede e la ricerca nel testo, nei nomi e nel contenuto degli
+        allegati, scansioni comprese (PER-046). Solo cio che chi chiede puo leggere; il contenuto dei file
+        con PER-051. A pagine di 25, dal piu recente."""
+        filtri = ricerca_comunicazioni.CerFiltri(q, kind, operator, da, a, attachment, urgent, cursor)
+        return await ricerca_o_503().cerca(sede, filtri)
+
     @app.get(
         "/api/v1/tenants/{tenant_id}/sites/{site_id}/chat/urgent-cases",
         response_model=urgenze_chat.UrgElenco,
@@ -6268,6 +6316,28 @@ def create_app(
     ) -> None:
         """Letti fino a `last_seen_sequence`. Non e una conferma di aver capito."""
         await messaggi_o_503().mia_letta(sessione, conversation_id, dati)
+
+    @app.get(
+        "/api/v1/me/chat/search",
+        response_model=ricerca_comunicazioni.CerPagina,
+        tags=["messaggi"],
+        operation_id="me_messaggi_cerca",
+        responses=ERRORI_OPERATORE,
+    )
+    async def me_messaggi_cerca(
+        q: ParoleCercate = "",
+        kind: DoveCercare = None,
+        da: GiornoDa = None,
+        a: GiornoA = None,
+        attachment: ricerca_comunicazioni.Allegato | None = None,
+        urgent: ricerca_comunicazioni.Urgente | None = None,
+        cursor: CursoreRicerca = None,
+        sessione: realtime.Sessione = identita_me,
+    ) -> ricerca_comunicazioni.CerPagina:
+        """La stessa ricerca nelle conversazioni dell'Operatore e negli annunci della sede in cui lavora
+        ADESSO. Degli annunci solo l'inizio: il testo si legge aprendoli."""
+        filtri = ricerca_comunicazioni.CerFiltri(q, kind, None, da, a, attachment, urgent, cursor)
+        return await ricerca_o_503().cerca_mie(sessione, filtri)
 
     ERRORI_FILE: dict[int | str, dict[str, Any]] = {
         **ERRORI_OPERATORE,

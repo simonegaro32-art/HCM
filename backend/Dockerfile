@@ -1,5 +1,7 @@
 # Immagine OCI del backend (W-ARC-013, REQ-ARC-013; HCM-05 ARC-DES-030).
 # Una sola immagine per API e worker: cambia solo il comando. Base fissata per digest.
+# Il lettore dei file (W-CHT-020, DEC-188) ha la sua, `--target lettore`: gli stessi programmi piu poppler e Tesseract, che aprono file
+# mandati da utenti e quindi non stanno dove ci sono le chiavi di accesso.
 # Dipendenze dai lockfile con hash; utente non privilegiato; nessun segreto nell'immagine.
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
@@ -16,11 +18,21 @@ COPY src ./src
 RUN /opt/build/bin/pip wheel --no-deps --no-build-isolation -w /wheels . \
  && /opt/venv/bin/pip install --no-deps /wheels/*.whl
 
-FROM ${PYTHON_IMAGE}
+FROM ${PYTHON_IMAGE} AS base
 ENV PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin hcm \
  && mkdir -p /var/lib/hcm-stato && chown 10001 /var/lib/hcm-stato   # stato dei backup (W-ARC-012)
 COPY --from=build /opt/venv /opt/venv
+
+# Dai pacchetti Debian della base, con gli aggiornamenti di sicurezza del giorno in cui si costruisce.
+FROM base AS lettore
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-ita \
+ && rm -rf /var/lib/apt/lists/*
+USER 10001
+CMD ["python", "-m", "hcm_backend.worker", "--loop", "testi", "--every", "20"]
+
+FROM base
 USER 10001
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=3s --retries=5 \
