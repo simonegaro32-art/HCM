@@ -9,6 +9,8 @@ HCM-08 §9; DEC-172…174; DoR M09 §4).
 - L'ufficio scrive solo a chi puo leggere: account attivo e sede principale o di adesso. Un'assenza non cambia nulla (REQ-CHT-018).
 - Un messaggio inviato non si modifica e non si cancella, qui e nel database: ci si corregge con un altro messaggio.
 - `urgent`: solo dall'operatore e solo nel canale della sede; il caso da prendere in carico lo apre il database (`urgenze_chat.py`).
+- Allegati (W-CHT-003): si caricano prima (`allegati_messaggi.py`) e si citano qui. Il testo puo mancare se c'e almeno un allegato e il
+  messaggio non e urgente. Finche un file non e pronto il messaggio non parte.
 - Nessuna telefonata, nessun legame con visite, pazienti o richieste. Il testo non va mai in audit, log o eventi.
 """
 
@@ -22,11 +24,11 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from hcm_backend import account, identita, permessi, sedi, visite
+from hcm_backend import account, file_comunicazioni, identita, permessi, sedi, visite
 from hcm_backend.realtime import Sessione
 
 A_ELENCO = "messaggi.elenco"
@@ -76,6 +78,15 @@ Testo = Annotated[
     str, Field(min_length=1, max_length=TESTO_MASSIMO + 200, description="Testo semplice, al piu 2000 caratteri"),
     AfterValidator(testo_pulito),
 ]  # fmt: skip
+TestoOAllegati = Annotated[
+    str, Field(max_length=TESTO_MASSIMO + 200, description="Testo semplice, al piu 2000 caratteri; vuoto solo con allegati"),
+    AfterValidator(lambda v: testo_pulito(v) if v.strip() else ""),
+]  # fmt: skip
+
+
+def _elenco(v: object) -> object:
+    """Nel comando del telefono i contenuti sono testi: gli id sono separati da virgole."""
+    return v.split(",") if isinstance(v, str) else v
 
 
 # --- Modelli ---------------------------------------------------------------------------------------------------------
@@ -109,6 +120,7 @@ class MesMessaggio(BaseModel):
     sent_at: datetime
     client_message_id: uuid.UUID | None = Field(description="Solo per i propri: il telefono riconosce il suo")
     urgent: MesUrgenza | None
+    attachments: list[file_comunicazioni.FilAllegato]
 
 
 class MesPagina(BaseModel):
@@ -119,10 +131,13 @@ class MesPagina(BaseModel):
 
 
 class MesUltimo(BaseModel):
+    """`preview` vuota: il messaggio ha solo allegati."""
+
     author_side: Lato
     author_name: str
     preview: str
     sent_at: datetime
+    attachment_count: int
 
 
 class MesConversazione(BaseModel):
@@ -160,6 +175,7 @@ class MesElenco(BaseModel):
     operators: list[MesOperatore]
     can_write_site: bool
     can_write_direct: bool
+    can_attach: bool = Field(description="Puo allegare e aprire file (PER-051)")
     as_of: datetime
 
 
@@ -168,10 +184,17 @@ class MesInvia(BaseModel):
 
     kind: Tipo
     operator_id: uuid.UUID
-    body: Testo
+    body: TestoOAllegati
     client_message_id: uuid.UUID = Field(
         description="Generato da chi invia: un nuovo tentativo non lo duplica"
     )
+    attachments: file_comunicazioni.Allegati = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _qualcosa(self) -> MesInvia:
+        if not self.body and not self.attachments:
+            raise ValueError("messaggio vuoto")
+        return self
 
 
 class MesInviato(BaseModel):
@@ -224,6 +247,7 @@ class MesMie(BaseModel):
     site: MesCanale | None
     site_channel: bool
     can_mark_urgent: bool
+    can_attach: bool = Field(description="Puo allegare e aprire file (PER-051)")
     items: list[MesMia]
     people: list[MesPersona]
     unread_count: int
@@ -237,8 +261,18 @@ class Messaggio(BaseModel):
 
     kind: Tipo
     site_id: uuid.UUID
-    body: Testo
+    body: TestoOAllegati
     urgent: bool = False  # nel comando `"true"`: i contenuti della coda sono testi
+    attachments: Annotated[file_comunicazioni.Allegati, BeforeValidator(_elenco)] = Field(
+        default_factory=list
+    )
+
+    @model_validator(mode="after")
+    def _qualcosa(self) -> Messaggio:
+        # un urgente si capisce senza aprire un file
+        if not self.body and (self.urgent or not self.attachments):
+            raise ValueError("messaggio vuoto")
+        return self
 
 
 # --- SQL -------------------------------------------------------------------------------------------------------------
@@ -275,7 +309,10 @@ _NON_LETTI = (
     "(SELECT count(*) FROM chat_message x WHERE x.tenant_id = c.tenant_id AND x.conversation_id = c.id "
     "AND x.sequence > COALESCE(r.last_seen_sequence, 0) AND x.author_side = '{}'{})"
 )
-_AMMESSA = "((c.kind = 'sede' AND :canale) OR (c.kind = 'individuale' AND :individuale AND c.office_account_id = :a))"
+AMMESSA = "((c.kind = 'sede' AND :canale) OR (c.kind = 'individuale' AND :individuale AND c.office_account_id = :a))"
+AMMESSA_OPERATORE = (
+    "c.operator_id = :op AND ((c.kind = 'sede' AND :canale) OR (c.kind = 'individuale' AND :individuale))"
+)
 # prima quelle da leggere: oltre il limite non se ne perde nessuna di vista
 _UFFICIO = text(
     "SELECT * FROM (SELECT c.id, c.kind, c.operator_id, o.last_name || ' ' || o.first_name, c.last_sequence, "
@@ -283,9 +320,9 @@ _UFFICIO = text(
     f"{_OPERATORE_ATTIVO} AND (o.main_site_id = :s OR {SEDE_ADESSO} = :s) "
     f"AND CASE c.kind WHEN 'sede' THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, {SEDE_ADESSO} = :s, "
     "sum(" + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + ") OVER (), "
-    "count(*) FILTER (WHERE " + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + " > 0) OVER () "
+    "count(*) FILTER (WHERE " + _NON_LETTI.format("operatore", " AND x.sent_at > :da") + " > 0) OVER (), m.attachment_count "
     "FROM conversation c JOIN operator o ON o.tenant_id = c.tenant_id AND o.id = c.operator_id " + _ULTIMO +
-    f"WHERE c.tenant_id = :t AND c.site_id = :s AND {_AMMESSA} "
+    f"WHERE c.tenant_id = :t AND c.site_id = :s AND {AMMESSA} "
     "AND (CAST(:solo AS uuid) IS NULL OR c.operator_id = :solo)) q ORDER BY (q.nuovi = 0), q.sent_at DESC, q.id LIMIT :lim"
 )  # fmt: skip
 _OPERATORI = text(
@@ -297,15 +334,15 @@ _DESTINATARIO = text(
     f"SELECT {_OPERATORE_ATTIVO} AND CASE WHEN :sede THEN {_LEGGE_SEDE} ELSE {_LEGGE_INDIVIDUALE} END, "
     f"o.main_site_id = :s OR {SEDE_ADESSO} = :s, "
     "EXISTS (SELECT 1 FROM conversation c WHERE c.tenant_id = o.tenant_id AND c.site_id = :s AND c.operator_id = o.id "
-    f"AND {_AMMESSA}) FROM operator o WHERE o.tenant_id = :t AND o.id = :op"
+    f"AND {AMMESSA}) FROM operator o WHERE o.tenant_id = :t AND o.id = :op"
 )
 _MIE = text(
     "SELECT c.id, c.kind, c.site_id, c.office_account_id, u.display_name, c.last_sequence, COALESCE(r.last_seen_sequence, 0), "
     f"{_NON_LETTI.format('ufficio', '')}, m.author_side, w.display_name, left(m.body, :anteprima), m.sent_at, "
-    f"c.kind = 'sede' OR {_UFFICIO_ATTIVO} "
+    f"c.kind = 'sede' OR {_UFFICIO_ATTIVO}, m.attachment_count "
     "FROM conversation c LEFT JOIN account u ON u.tenant_id = c.tenant_id AND u.id = c.office_account_id " + _ULTIMO +
-    "WHERE c.tenant_id = :t AND c.site_id = :s AND c.operator_id = :op "
-    "AND ((c.kind = 'sede' AND :canale) OR (c.kind = 'individuale' AND :individuale)) ORDER BY c.last_message_at DESC, c.id LIMIT :lim"
+    "WHERE c.tenant_id = :t AND c.site_id = :s AND " + AMMESSA_OPERATORE +
+    " ORDER BY c.last_message_at DESC, c.id LIMIT :lim"
 )  # fmt: skip
 SEDE = text("SELECT name, timezone FROM site WHERE tenant_id = :t AND id = :s")
 # si comincia solo con un amministrativo; alla Direzione si risponde, se ha scritto lei
@@ -318,18 +355,18 @@ _PERSONA = text(
     "AND c.operator_id = :op AND c.office_account_id = u.id) FROM account u WHERE u.tenant_id = :t AND u.id = :u"
 )
 _CONVERSAZIONE_UFFICIO = text(
-    f"SELECT c.id FROM conversation c WHERE c.tenant_id = :t AND c.id = :i AND c.site_id = :s AND {_AMMESSA}"
+    f"SELECT c.id FROM conversation c WHERE c.tenant_id = :t AND c.id = :i AND c.site_id = :s AND {AMMESSA}"
 )
 _CONVERSAZIONE_MIA = text(
-    "SELECT c.id FROM conversation c WHERE c.tenant_id = :t AND c.id = :i AND c.site_id = :s AND c.operator_id = :op "
-    "AND ((c.kind = 'sede' AND :canale) OR (c.kind = 'individuale' AND :individuale))"
+    "SELECT c.id FROM conversation c WHERE c.tenant_id = :t AND c.id = :i AND c.site_id = :s AND "
+    + AMMESSA_OPERATORE
 )
 # le colonne di `urgenza`, dal caso `q` e dal suo responsabile `k`
 CAMPI_URGENZA = "q.id, q.state, q.version, q.opened_at, k.display_name, q.assigned_account_id = :a, q.claimed_at, q.resolved_at, q.outcome"
 RESPONSABILE = "LEFT JOIN account k ON k.tenant_id = q.tenant_id AND k.id = q.assigned_account_id "
 _CAMPI = (
     "SELECT m.id, m.sequence, m.author_side, w.display_name, m.author_account_id = :a, m.body, m.written_at, m.sent_at, m.client_message_id, "
-    f"{CAMPI_URGENZA} FROM chat_message m JOIN account w ON w.tenant_id = m.tenant_id AND w.id = m.author_account_id "
+    f"{CAMPI_URGENZA}, {file_comunicazioni.colonna('message_id', 'm')} FROM chat_message m JOIN account w ON w.tenant_id = m.tenant_id AND w.id = m.author_account_id "
     f"LEFT JOIN chat_urgent_case q ON q.tenant_id = m.tenant_id AND q.message_id = m.id {RESPONSABILE}WHERE m.tenant_id = :t "
 )
 # tutte le aperte, e le ultime risolte contate a parte: un'aperta non ne nasconde una
@@ -353,7 +390,8 @@ _LETTO = text(
 # due invii insieme della stessa persona: in fila, cosi il secondo riconosce il primo
 _FILA = text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))")
 _PER_CLIENTE = text(
-    "SELECT m.id, c.id, c.site_id, c.kind, c.operator_id, c.office_account_id, m.body, m.urgent FROM chat_message m "
+    "SELECT m.id, c.id, c.site_id, c.kind, c.operator_id, c.office_account_id, m.body, m.urgent, "
+    f"{file_comunicazioni.id_cliente('message_id', 'm')} FROM chat_message m "
     "JOIN conversation c ON c.tenant_id = m.tenant_id AND c.id = m.conversation_id "
     "WHERE m.tenant_id = :t AND m.author_account_id = :a AND m.client_message_id = :cid"
 )
@@ -366,7 +404,7 @@ _TROVA_CONVERSAZIONE = text(
 )
 _CREA = text(
     "INSERT INTO chat_message (id, tenant_id, site_id, conversation_id, author_account_id, author_side, body, client_message_id, device_id, "
-    "written_at, sent_at, urgent) VALUES (:id, :t, :s, :c, :a, :lato, :testo, :cid, :d, :scritto, :ora, :urgente)"
+    "written_at, sent_at, urgent, attachment_count) VALUES (:id, :t, :s, :c, :a, :lato, :testo, :cid, :d, :scritto, :ora, :urgente, :allegati)"
 )
 
 
@@ -390,7 +428,7 @@ def urgenza(r: Sequence[Any]) -> MesUrgenza | None:
 def _conversazione(r: Any) -> MesConversazione:
     return MesConversazione(
         id=r[0], kind=r[1], operator_id=r[2], operator_name=r[3], last_sequence=r[4], unread_count=r[5],
-        last_message=MesUltimo(author_side=r[6], author_name=r[7], preview=r[8], sent_at=r[9]),
+        last_message=MesUltimo(author_side=r[6], author_name=r[7], preview=r[8], sent_at=r[9], attachment_count=r[14]),
         can_write=r[10], operator_here=r[11],
     )  # fmt: skip
 
@@ -398,7 +436,7 @@ def _conversazione(r: Any) -> MesConversazione:
 def _messaggio(r: Any) -> MesMessaggio:
     return MesMessaggio(
         id=r[0], sequence=r[1], author_side=r[2], author_name=r[3], mine=r[4], body=r[5], written_at=r[6], sent_at=r[7],
-        client_message_id=r[8] if r[4] else None, urgent=urgenza(r[9:18]),
+        client_message_id=r[8] if r[4] else None, urgent=urgenza(r[9:18]), attachments=file_comunicazioni.leggi(r[18], r[4]),
     )  # fmt: skip
 
 
@@ -412,6 +450,7 @@ async def _gia_inviato(
     cliente: uuid.UUID,
     dove: _Dove,
     testo: str,
+    allegati: list[uuid.UUID],
     urgente: bool = False,
 ) -> tuple[uuid.UUID, uuid.UUID] | None:
     """(messaggio, conversazione) di un invio gia arrivato."""
@@ -419,7 +458,7 @@ async def _gia_inviato(
     r = (await conn.execute(_PER_CLIENTE, valori)).one_or_none()
     if r is None:
         return None
-    if tuple(r)[2:] != (*dove, testo, urgente):
+    if tuple(r)[2:] != (*dove, testo, urgente, allegati):
         raise MessaggioDuplicato(M_DUPLICATO, None, {dove.sede}, _chiave(dove.tipo))
     return r[0], r[1]
 
@@ -433,6 +472,7 @@ async def _scrivi(
     cliente: uuid.UUID,
     istanti: tuple[datetime, datetime],
     dispositivo: uuid.UUID | None,
+    file: list[uuid.UUID],
     urgente: bool = False,
 ) -> tuple[uuid.UUID, uuid.UUID]:
     t = attore.tenant_id
@@ -445,8 +485,10 @@ async def _scrivi(
         {
             "id": messaggio, "t": t, "s": dove.sede, "c": conversazione, "a": attore.account_id, "lato": lato, "testo": testo,
             "cid": cliente, "d": dispositivo, "scritto": istanti[0], "ora": istanti[1], "urgente": urgente,
+            "allegati": len(file),
         },
     )  # fmt: skip
+    await file_comunicazioni.collega(conn, t, "message_id", messaggio, file)
     return messaggio, conversazione
 
 
@@ -474,7 +516,7 @@ async def ricevi(
     dove = _Dove(dati.site_id, dati.kind, op, None if dati.kind == "sede" else bersaglio)
     chiave = _chiave(dati.kind)
     await _in_fila(conn, attore)
-    if await _gia_inviato(conn, attore, cliente, dove, dati.body, dati.urgent) is not None:
+    if await _gia_inviato(conn, attore, cliente, dove, dati.body, dati.attachments, dati.urgent) is not None:
         return "duplicate"
     if revocato is not None:
         raise account.ConflittoRisorsa(revocato, None, attore.site_ids, chiave)
@@ -497,8 +539,11 @@ async def ricevi(
             raise account.NonTrovato(M_DESTINATARIO, None, {dove.sede}, chiave)
         if not r[1]:
             raise DestinatarioNonAttivo(M_NON_ATTIVO, None, {dove.sede}, chiave)
+    file = await file_comunicazioni.risolvi(conn, attore, dove.sede, dati.attachments)
     istanti = (min(scritto.astimezone(UTC), ricevuta), ricevuta)
-    await _scrivi(conn, attore, "operatore", dove, dati.body, cliente, istanti, dispositivo, dati.urgent)
+    await _scrivi(
+        conn, attore, "operatore", dove, dati.body, cliente, istanti, dispositivo, file, dati.urgent
+    )
     return "applied"
 
 
@@ -587,6 +632,7 @@ class ServizioMessaggi:
             ],
             can_write_site=valori["canale"],
             can_write_direct=valori["individuale"],
+            can_attach=permessi.consentito(attore, file_comunicazioni.CH_ALLEGATI, sede.site_id),
             as_of=ora,
         )  # fmt: skip
 
@@ -622,7 +668,9 @@ class ServizioMessaggi:
                 raise account.NonConsentito("permesso_negato", None, {s}, chiave)
             dove = _Dove(s, dati.kind, dati.operator_id, None if dati.kind == "sede" else attore.account_id)
             await _in_fila(conn, attore)
-            fatto = await _gia_inviato(conn, attore, dati.client_message_id, dove, dati.body)
+            fatto = await _gia_inviato(
+                conn, attore, dati.client_message_id, dove, dati.body, dati.attachments
+            )
             if fatto is None:
                 ora = self.orologio()
                 r = (
@@ -635,8 +683,9 @@ class ServizioMessaggi:
                     raise account.NonTrovato(M_DESTINATARIO, None, {s}, chiave)
                 if not (r[0] and r[1]):
                     raise DestinatarioNonAttivo(M_NON_ATTIVO, None, {s}, chiave)
+                file = await file_comunicazioni.risolvi(conn, attore, s, dati.attachments)
                 fatto = await _scrivi(
-                    conn, attore, "ufficio", dove, dati.body, dati.client_message_id, (ora, ora), None
+                    conn, attore, "ufficio", dove, dati.body, dati.client_message_id, (ora, ora), None, file
                 )
             valori = {"t": attore.tenant_id, "a": attore.account_id, "m": fatto[0]}
             return MesInviato(
@@ -670,13 +719,14 @@ class ServizioMessaggi:
 
     async def mie(self, sessione: Sessione) -> MesMie:
         async with self.visite.scrittura(sessione, A_MIE) as conn:
-            _, valori = await self._io(conn, sessione)
+            attore, valori = await self._io(conn, sessione)
             ora = self.orologio()
             if valori is None:
                 return MesMie(
                     site=None,
                     site_channel=False,
                     can_mark_urgent=False,
+                    can_attach=False,
                     items=[],
                     people=[],
                     unread_count=0,
@@ -700,10 +750,11 @@ class ServizioMessaggi:
             site=MesCanale(site_id=valori["s"], site_name=nome, timezone=fuso),
             site_channel=valori["canale"],
             can_mark_urgent=valori["urgente"],
+            can_attach=permessi.consentito(attore, file_comunicazioni.CH_ALLEGATI, valori["s"]),
             items=[
                 MesMia(
                     id=r[0], kind=r[1], site_id=r[2], office_account_id=r[3], office_name=r[4], last_sequence=r[5], read_sequence=r[6],
-                    unread_count=r[7], last_message=MesUltimo(author_side=r[8], author_name=r[9], preview=r[10], sent_at=r[11]),
+                    unread_count=r[7], last_message=MesUltimo(author_side=r[8], author_name=r[9], preview=r[10], sent_at=r[11], attachment_count=r[13]),
                     can_write=r[12], urgent_cases=urgenze[r[0]],
                 )
                 for r in righe

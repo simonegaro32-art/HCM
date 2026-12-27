@@ -6,7 +6,7 @@ CA-ARC-009-01, CA-APP-010-01; PER-027, PER-028, PER-034, PER-035; HCM-08 API-018
   poi si invia.
 - Esiti: `applied` registrato; `duplicate` gia registrato, da questo telefono o da un collega; `conflict` non applicato, ma
   conservato per l'ufficio (`sync_conflict`): la visita non cambia da sola; `rejected` non valido, non si ripete; `retryable` errore
-  passeggero; `dependency_pending` aspetta un comando precedente rimasto indietro.
+  passeggero; `dependency_pending` aspetta un comando precedente rimasto indietro, o un allegato non ancora pronto.
 - Le regole sono quelle di `agenda.py` e `checklist.py`, valutate all'istante in cui la cosa e avvenuta. Quell'istante e l'ora del
   server stimata dal telefono: mai nel futuro, mai prima dell'azione precedente.
 - Il server ricontrolla che allora il telefono avesse un titolo offline valido per quella sede (24 ore; due ore in piu solo per
@@ -41,6 +41,7 @@ from hcm_backend import (
     checklist,
     correzioni_domicilio,
     esecuzione,
+    file_comunicazioni,
     identita,
     messaggi,
     permessi,
@@ -420,6 +421,9 @@ class ServizioSincronizzazione:
             return self._esito(c, "rejected", ricevuta, M_NON_VALIDO)
         except account.NonAutenticato:
             raise  # sessione chiusa nel frattempo: tutto l'invio si ripete dopo l'accesso
+        except file_comunicazioni.AllegatoNonPronto:
+            # il telefono carica o ricontrolla i file e lo rimanda; gli altri comandi non lo aspettano
+            return self._esito(c, "dependency_pending", ricevuta, file_comunicazioni.M_NON_PRONTO)
         except account.ErroreAccount as exc:
             if exc.status >= 500:  # guasto passeggero, nulla e stato registrato: il telefono riprova
                 raise GuastoPasseggero(exc.motivo) from exc

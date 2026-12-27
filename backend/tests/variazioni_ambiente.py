@@ -5,6 +5,7 @@ M06). Orologio finto del server: 2030-01-07. Dati SINTETICI."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -12,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hcm_backend import migrate
+from hcm_backend.allegati import Allegati
 from hcm_backend.config import Settings
 from hcm_backend.main import create_app
 from tests import conservazione_ambiente as cons
@@ -30,8 +32,8 @@ MATTINA = {"start": "08:00", "end": "12:00"}
 POMERIGGIO = {"start": "13:00", "end": "17:00"}
 
 
-@pytest.fixture
-def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
+@contextmanager
+def ambiente(owner_dsn: str, app_dsn: str, allegati: Allegati | None = None) -> Iterator[Amb]:
     migrate.run(owner_dsn, "upgrade", "head")
     banco = Banco(owner_dsn, app_dsn)
     app = create_app(
@@ -40,6 +42,7 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
         ),
         registro_audit=banco.audit,
         orologio=banco.orologio,
+        allegati=allegati,
     )
     banco.audit.collega(app)
     with TestClient(app) as client:
@@ -52,6 +55,12 @@ def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
     svuota_cataloghi_di_prova(owner_dsn)
     svuota_parametri_di_prova(owner_dsn)
     migrate.run(owner_dsn, "downgrade", "base")
+
+
+@pytest.fixture
+def amb(owner_dsn: str, app_dsn: str) -> Iterator[Amb]:
+    with ambiente(owner_dsn, app_dsn) as x:
+        yield x
 
 
 @pytest.fixture

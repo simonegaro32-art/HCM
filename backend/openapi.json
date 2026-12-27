@@ -797,6 +797,11 @@
             "title": "As Of",
             "type": "string"
           },
+          "can_attach": {
+            "description": "Puo allegare e aprire file (PER-051)",
+            "title": "Can Attach",
+            "type": "boolean"
+          },
           "can_publish": {
             "title": "Can Publish",
             "type": "boolean"
@@ -822,6 +827,7 @@
           "has_more",
           "can_publish",
           "can_see_views",
+          "can_attach",
           "as_of"
         ],
         "title": "AnnElenco",
@@ -948,6 +954,13 @@
             ],
             "title": "Archived At"
           },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/FilAllegato"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
           "author_name": {
             "title": "Author Name",
             "type": "string"
@@ -1003,7 +1016,8 @@
           "published_at",
           "expires_at",
           "archived_at",
-          "opened_at"
+          "opened_at",
+          "attachments"
         ],
         "title": "AnnMio",
         "type": "object"
@@ -1021,6 +1035,13 @@
               }
             ],
             "title": "Archived At"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/FilAllegato"
+            },
+            "title": "Attachments",
+            "type": "array"
           },
           "author_name": {
             "title": "Author Name",
@@ -1082,6 +1103,7 @@
           "expires_at",
           "archived_at",
           "opened_at",
+          "attachments",
           "body"
         ],
         "title": "AnnMioTesto",
@@ -1090,6 +1112,16 @@
       "AnnPubblica": {
         "additionalProperties": false,
         "properties": {
+          "attachments": {
+            "description": "I `client_file_id` dei file gia caricati, nell'ordine in cui si mostrano",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Attachments",
+            "type": "array"
+          },
           "body": {
             "description": "Testo semplice, al piu 4000 caratteri",
             "maxLength": 4200,
@@ -1167,6 +1199,13 @@
             ],
             "title": "Archived At"
           },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/FilAllegato"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
           "author_name": {
             "title": "Author Name",
             "type": "string"
@@ -1243,7 +1282,8 @@
           "archived_at",
           "expired",
           "opened_count",
-          "not_opened_count"
+          "not_opened_count",
+          "attachments"
         ],
         "title": "AnnVoce",
         "type": "object"
@@ -7132,6 +7172,89 @@
         "title": "Extra",
         "type": "object"
       },
+      "FilAllegato": {
+        "description": "`client_file_id` solo per i propri: il telefono riconosce il file che ha gia.",
+        "properties": {
+          "client_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client File Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "media_type",
+          "size_bytes",
+          "client_file_id"
+        ],
+        "title": "FilAllegato",
+        "type": "object"
+      },
+      "FilCaricato": {
+        "description": "`pronto`: si puo mandare. `in_verifica`: il controllo non e finito, si chiede di nuovo. `rifiutato`: non ha passato il\ncontrollo antivirus, non si manda e non si apre.",
+        "properties": {
+          "client_file_id": {
+            "format": "uuid",
+            "title": "Client File Id",
+            "type": "string"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "pronto",
+              "in_verifica",
+              "rifiutato"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_file_id",
+          "state",
+          "name",
+          "media_type",
+          "size_bytes"
+        ],
+        "title": "FilCaricato",
+        "type": "object"
+      },
       "FineAssenza": {
         "additionalProperties": false,
         "description": "Corpo (facoltativo) di `POST .../unavailability/{uid}/end`: `ends_at` assente = adesso.",
@@ -8884,6 +9007,11 @@
             "title": "As Of",
             "type": "string"
           },
+          "can_attach": {
+            "description": "Puo allegare e aprire file (PER-051)",
+            "title": "Can Attach",
+            "type": "boolean"
+          },
           "can_write_direct": {
             "title": "Can Write Direct",
             "type": "boolean"
@@ -8922,6 +9050,7 @@
           "operators",
           "can_write_site",
           "can_write_direct",
+          "can_attach",
           "as_of"
         ],
         "title": "MesElenco",
@@ -8930,10 +9059,19 @@
       "MesInvia": {
         "additionalProperties": false,
         "properties": {
+          "attachments": {
+            "description": "I `client_file_id` dei file gia caricati, nell'ordine in cui si mostrano",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Attachments",
+            "type": "array"
+          },
           "body": {
-            "description": "Testo semplice, al piu 2000 caratteri",
+            "description": "Testo semplice, al piu 2000 caratteri; vuoto solo con allegati",
             "maxLength": 2200,
-            "minLength": 1,
             "title": "Body",
             "type": "string"
           },
@@ -9003,6 +9141,13 @@
       "MesMessaggio": {
         "description": "`written_at`: quando e stato scritto; molto prima di `sent_at` se il telefono era senza rete.",
         "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/FilAllegato"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
           "author_name": {
             "title": "Author Name",
             "type": "string"
@@ -9076,7 +9221,8 @@
           "written_at",
           "sent_at",
           "client_message_id",
-          "urgent"
+          "urgent",
+          "attachments"
         ],
         "title": "MesMessaggio",
         "type": "object"
@@ -9272,6 +9418,11 @@
             "title": "As Of",
             "type": "string"
           },
+          "can_attach": {
+            "description": "Puo allegare e aprire file (PER-051)",
+            "title": "Can Attach",
+            "type": "boolean"
+          },
           "can_mark_urgent": {
             "title": "Can Mark Urgent",
             "type": "boolean"
@@ -9313,6 +9464,7 @@
           "site",
           "site_channel",
           "can_mark_urgent",
+          "can_attach",
           "items",
           "people",
           "unread_count",
@@ -9398,7 +9550,12 @@
         "type": "object"
       },
       "MesUltimo": {
+        "description": "`preview` vuota: il messaggio ha solo allegati.",
         "properties": {
+          "attachment_count": {
+            "title": "Attachment Count",
+            "type": "integer"
+          },
           "author_name": {
             "title": "Author Name",
             "type": "string"
@@ -9425,7 +9582,8 @@
           "author_side",
           "author_name",
           "preview",
-          "sent_at"
+          "sent_at",
+          "attachment_count"
         ],
         "title": "MesUltimo",
         "type": "object"
@@ -24408,6 +24566,365 @@
         "summary": "Me Email Verification Start",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/me/files": {
+      "post": {
+        "description": "Carica un file da allegare a un messaggio, prima di mandarlo con `chat.message_sent`. Stesse regole\ndella rotta di sede.",
+        "operationId": "me_file_carica",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "client_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Client File Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Nome del file in UTF-8 con codifica percentuale; mai nell'indirizzo",
+            "in": "header",
+            "name": "X-HCM-File-Name",
+            "required": true,
+            "schema": {
+              "description": "Nome del file in UTF-8 con codifica percentuale; mai nell'indirizzo",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "X-Hcm-File-Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilCaricato"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Invio interrotto"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Stesso id con dati diversi, o troppi file"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me File Carica",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
+    "/api/v1/me/files/{client_file_id}/check": {
+      "post": {
+        "description": "A che punto e un proprio file. 404: va mandato.",
+        "operationId": "me_file_controlla",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Client File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilCaricato"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "File non disponibile (anche se altrui)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me File Controlla",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
+    "/api/v1/me/files/{file_id}/content": {
+      "get": {
+        "description": "Il contenuto, se il messaggio o l'annuncio si puo leggere ADESSO.",
+        "operationId": "me_file_apri",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Il file"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Credenziali o sfida non valide (risposta uniforme)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Solo il ruolo Operatore"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "File non disponibile (anche se altrui)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Password non conforme o richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Autenticazione non configurata"
+          }
+        },
+        "summary": "Me File Apri",
+        "tags": [
+          "messaggi"
         ]
       }
     },
@@ -40281,6 +40798,455 @@
         "summary": "Hub Presenza",
         "tags": [
           "hub"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/files": {
+      "post": {
+        "description": "Carica un file da allegare a un messaggio o a un annuncio (PER-051): JPEG, PNG, PDF, `.docx` o\n`.xlsx`, al piu 10 MB, corpo grezzo. Dalle foto si tolgono i dati nascosti. Lo stesso\n`client_file_id` non duplica. Rifiuti: 422 con campo `file`. Se non si manda entro un giorno si\ncancella.",
+        "operationId": "messaggi_file_carica",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "client_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Client File Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Nome del file in UTF-8 con codifica percentuale; mai nell'indirizzo",
+            "in": "header",
+            "name": "X-HCM-File-Name",
+            "required": true,
+            "schema": {
+              "description": "Nome del file in UTF-8 con codifica percentuale; mai nell'indirizzo",
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "X-Hcm-File-Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilCaricato"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Invio interrotto"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Messaggi File Carica",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/files/{client_file_id}/check": {
+      "post": {
+        "description": "A che punto e un proprio file; se l'antivirus non aveva risposto, ci riprova. 404: va mandato.",
+        "operationId": "messaggi_file_controlla",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "client_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Client File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilCaricato"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Messaggi File Controlla",
+        "tags": [
+          "messaggi"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/files/{file_id}/content": {
+      "get": {
+        "description": "Il contenuto, a chi puo leggere il messaggio o l'annuncio che lo contiene, ogni volta.",
+        "operationId": "messaggi_file_apri",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Il file"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Non autenticato"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Operazione non consentita"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Risorsa non disponibile"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Conflitto o transizione di stato non valida"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaValidazione"
+                }
+              }
+            },
+            "description": "Richiesta non valida"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problema"
+                }
+              }
+            },
+            "description": "Database non configurato o analisi impatti fallita"
+          }
+        },
+        "summary": "Messaggi File Apri",
+        "tags": [
+          "messaggi"
         ]
       }
     },

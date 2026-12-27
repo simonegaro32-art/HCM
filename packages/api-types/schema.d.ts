@@ -467,6 +467,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me File Carica
+         * @description Carica un file da allegare a un messaggio, prima di mandarlo con `chat.message_sent`. Stesse regole
+         *     della rotta di sede.
+         */
+        post: operations["me_file_carica"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/files/{client_file_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Me File Controlla
+         * @description A che punto e un proprio file. 404: va mandato.
+         */
+        post: operations["me_file_controlla"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/files/{file_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me File Apri
+         * @description Il contenuto, se il messaggio o l'annuncio si puo leggere ADESSO.
+         */
+        get: operations["me_file_apri"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/notifications": {
         parameters: {
             query?: never;
@@ -2607,6 +2668,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Messaggi File Carica
+         * @description Carica un file da allegare a un messaggio o a un annuncio (PER-051): JPEG, PNG, PDF, `.docx` o
+         *     `.xlsx`, al piu 10 MB, corpo grezzo. Dalle foto si tolgono i dati nascosti. Lo stesso
+         *     `client_file_id` non duplica. Rifiuti: 422 con campo `file`. Se non si manda entro un giorno si
+         *     cancella.
+         */
+        post: operations["messaggi_file_carica"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/files/{client_file_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Messaggi File Controlla
+         * @description A che punto e un proprio file; se l'antivirus non aveva risposto, ci riprova. 404: va mandato.
+         */
+        post: operations["messaggi_file_controlla"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sites/{site_id}/files/{file_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Messaggi File Apri
+         * @description Il contenuto, a chi puo leggere il messaggio o l'annuncio che lo contiene, ogni volta.
+         */
+        get: operations["messaggi_file_apri"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/sites/{site_id}/fleet-map": {
         parameters: {
             query?: never;
@@ -4726,6 +4850,11 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            /**
+             * Can Attach
+             * @description Puo allegare e aprire file (PER-051)
+             */
+            can_attach: boolean;
             /** Can Publish */
             can_publish: boolean;
             /** Can See Views */
@@ -4790,6 +4919,8 @@ export interface components {
         AnnMio: {
             /** Archived At */
             archived_at: string | null;
+            /** Attachments */
+            attachments: components["schemas"]["FilAllegato"][];
             /** Author Name */
             author_name: string;
             /** Expires At */
@@ -4815,6 +4946,8 @@ export interface components {
         AnnMioTesto: {
             /** Archived At */
             archived_at: string | null;
+            /** Attachments */
+            attachments: components["schemas"]["FilAllegato"][];
             /** Author Name */
             author_name: string;
             /** Body */
@@ -4840,6 +4973,11 @@ export interface components {
         };
         /** AnnPubblica */
         AnnPubblica: {
+            /**
+             * Attachments
+             * @description I `client_file_id` dei file gia caricati, nell'ordine in cui si mostrano
+             */
+            attachments?: string[];
             /**
              * Body
              * @description Testo semplice, al piu 4000 caratteri
@@ -4879,6 +5017,8 @@ export interface components {
         AnnVoce: {
             /** Archived At */
             archived_at: string | null;
+            /** Attachments */
+            attachments: components["schemas"]["FilAllegato"][];
             /** Author Name */
             author_name: string;
             /** Body */
@@ -7359,6 +7499,48 @@ export interface components {
             site_id: string;
         };
         /**
+         * FilAllegato
+         * @description `client_file_id` solo per i propri: il telefono riconosce il file che ha gia.
+         */
+        FilAllegato: {
+            /** Client File Id */
+            client_file_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Media Type */
+            media_type: string;
+            /** Name */
+            name: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
+        /**
+         * FilCaricato
+         * @description `pronto`: si puo mandare. `in_verifica`: il controllo non e finito, si chiede di nuovo. `rifiutato`: non ha passato il
+         *     controllo antivirus, non si manda e non si apre.
+         */
+        FilCaricato: {
+            /**
+             * Client File Id
+             * Format: uuid
+             */
+            client_file_id: string;
+            /** Media Type */
+            media_type: string;
+            /** Name */
+            name: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pronto" | "in_verifica" | "rifiutato";
+        };
+        /**
          * FineAssenza
          * @description Corpo (facoltativo) di `POST .../unavailability/{uid}/end`: `ends_at` assente = adesso.
          */
@@ -8105,6 +8287,11 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            /**
+             * Can Attach
+             * @description Puo allegare e aprire file (PER-051)
+             */
+            can_attach: boolean;
             /** Can Write Direct */
             can_write_direct: boolean;
             /** Can Write Site */
@@ -8121,8 +8308,13 @@ export interface components {
         /** MesInvia */
         MesInvia: {
             /**
+             * Attachments
+             * @description I `client_file_id` dei file gia caricati, nell'ordine in cui si mostrano
+             */
+            attachments?: string[];
+            /**
              * Body
-             * @description Testo semplice, al piu 2000 caratteri
+             * @description Testo semplice, al piu 2000 caratteri; vuoto solo con allegati
              */
             body: string;
             /**
@@ -8161,6 +8353,8 @@ export interface components {
          * @description `written_at`: quando e stato scritto; molto prima di `sent_at` se il telefono era senza rete.
          */
         MesMessaggio: {
+            /** Attachments */
+            attachments: components["schemas"]["FilAllegato"][];
             /** Author Name */
             author_name: string;
             /**
@@ -8279,6 +8473,11 @@ export interface components {
              * Format: date-time
              */
             as_of: string;
+            /**
+             * Can Attach
+             * @description Puo allegare e aprire file (PER-051)
+             */
+            can_attach: boolean;
             /** Can Mark Urgent */
             can_mark_urgent: boolean;
             /** Items */
@@ -8331,8 +8530,13 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** MesUltimo */
+        /**
+         * MesUltimo
+         * @description `preview` vuota: il messaggio ha solo allegati.
+         */
         MesUltimo: {
+            /** Attachment Count */
+            attachment_count: number;
             /** Author Name */
             author_name: string;
             /**
@@ -15231,6 +15435,232 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_file_carica: {
+        parameters: {
+            query: {
+                client_file_id: string;
+            };
+            header: {
+                /** @description Nome del file in UTF-8 con codifica percentuale; mai nell'indirizzo */
+                "X-HCM-File-Name": string;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/pdf": string;
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                "image/jpeg": string;
+                "image/png": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilCaricato"];
+                };
+            };
+            /** @description Invio interrotto */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Stesso id con dati diversi, o troppi file */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_file_controlla: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                client_file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilCaricato"];
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description File non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Autenticazione non configurata */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    me_file_apri: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Il file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Credenziali o sfida non valide (risposta uniforme) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Solo il ruolo Operatore */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description File non disponibile (anche se altrui) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Password non conforme o richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
                 };
             };
             /** @description Autenticazione non configurata */
@@ -24995,6 +25425,266 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PreEsito"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_file_carica: {
+        parameters: {
+            query: {
+                client_file_id: string;
+            };
+            header: {
+                /** @description Nome del file in UTF-8 con codifica percentuale; mai nell'indirizzo */
+                "X-HCM-File-Name": string;
+                authorization?: string | null;
+            };
+            path: {
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/pdf": string;
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                "image/jpeg": string;
+                "image/png": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilCaricato"];
+                };
+            };
+            /** @description Invio interrotto */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_file_controlla: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                client_file_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilCaricato"];
+                };
+            };
+            /** @description Non autenticato */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Operazione non consentita */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Risorsa non disponibile */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Conflitto o transizione di stato non valida */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+            /** @description Richiesta non valida */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaValidazione"];
+                };
+            };
+            /** @description Database non configurato o analisi impatti fallita */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problema"];
+                };
+            };
+        };
+    };
+    messaggi_file_apri: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                file_id: string;
+                site_id: string;
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Il file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             /** @description Non autenticato */
