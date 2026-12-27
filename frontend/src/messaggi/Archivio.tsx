@@ -53,7 +53,7 @@ export function Archivio({ ctx, davanti, operatori, puoAllegare, suApri, suChiud
         <div className="campo">
           <label htmlFor={`${uid}-q`}>Parole da cercare (facoltative)</label>
           <input id={`${uid}-q`} type="search" autoComplete="off" maxLength={PAROLE_MASSIME} value={filtri.q} aria-describedby={`${uid}-qa`} onChange={(e) => metti("q")(e.target.value)} />
-          <p id={`${uid}-qa`} className="aiuto">Si cercano nei testi, nei nomi dei file e dentro PDF, Word, Excel, foto e scansioni. Basta l'inizio di una parola. Foto e scansioni si leggono in automatico: qualche parola può sfuggire.</p>
+          <p id={`${uid}-qa`} className="aiuto">Si cercano nei testi, nei nomi dei file e dentro PDF, Word, Excel, foto e scansioni. Basta l'inizio di una parola. Foto e scansioni si leggono in automatico: qualche parola può sfuggire. Le immagini dentro un documento non si leggono.</p>
         </div>
         <div className="filtri">
           <Selezione id={`${uid}-d`} etichetta="Dove" valore={filtri.kind} suCambio={metti("kind")} vuota="Messaggi e annunci" opzioni={DOVE} />

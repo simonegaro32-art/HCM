@@ -116,7 +116,37 @@ def test_un_file_che_l_archivio_non_da_non_conta_e_non_ferma_gli_altri(
 def test_contenuto_cambiato_nell_archivio(
     amb: Amb, base: SimpleNamespace, deposito: Deposito, mandato: str
 ) -> None:
+    chiave = (al.ALLEGATI, f"{base.az.id}/{mandato}")
+    giusto = deposito.oggetti.pop(chiave)
+    assert leggi_file(amb, base, deposito) == {"errore": 1}  # dopo un ripristino puo arrivare piu tardi
+    deposito.oggetti[chiave] = word("altro")
+    invecchia(amb, base)
+    assert leggi_file(amb, base, deposito) == {"errore": 1}
+    deposito.oggetti[chiave] = giusto
+    invecchia(amb, base)
+    assert leggi_file(amb, base, deposito) == {"completo": 1}
+
+
+def test_contenuto_che_resta_sbagliato_e_non_leggibile(
+    amb: Amb, base: SimpleNamespace, deposito: Deposito, mandato: str
+) -> None:
     deposito.oggetti[al.ALLEGATI, f"{base.az.id}/{mandato}"] = word("altro")
+    for _ in range(lettura_file.TENTATIVI):
+        assert leggi_file(amb, base, deposito) == {"errore": 1}
+        invecchia(amb, base)
+    assert leggi_file(amb, base, deposito) == {"non_leggibile": 1}
+
+
+def test_un_programma_che_cade_conta_come_tentativo(
+    amb: Amb, base: SimpleNamespace, deposito: Deposito, mandato: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def cade(*_: Any) -> Letto:
+        raise testo_file.Interrotto("tesseract: -9")
+
+    monkeypatch.setattr(testo_file, "leggi", cade)
+    for _ in range(lettura_file.TENTATIVI):
+        assert leggi_file(amb, base, deposito) == {"errore": 1}
+        invecchia(amb, base)
     assert leggi_file(amb, base, deposito) == {"non_leggibile": 1}
 
 
@@ -134,6 +164,7 @@ def test_un_errore_imprevisto_su_un_file_non_ferma_il_giro(
 
     monkeypatch.setattr(testo_file, "leggi", una_volta)
     assert leggi_file(amb, base, deposito) == {"errore": 1, "completo": 1}
+    assert sorted(x[:2] for x in indice(amb, base)) == [("completo", 1), ("in_corso", 0)]
 
     def manca(*_: Any) -> Letto:
         raise testo_file.StrumentoMancante("tesseract")
@@ -142,6 +173,24 @@ def test_un_errore_imprevisto_su_un_file_non_ferma_il_giro(
     monkeypatch.setattr(testo_file, "leggi", manca)
     with pytest.raises(testo_file.StrumentoMancante):
         leggi_file(amb, base, deposito)
+
+
+def test_un_guasto_del_lettore_ferma_il_giro_e_non_consuma_tentativi(
+    amb: Amb, base: SimpleNamespace, deposito: Deposito, mandato: str, monkeypatch: pytest.MonkeyPatch, maint_dsn: str, app_dsn: str
+) -> None:  # fmt: skip
+    vera = testo_file.leggi
+
+    def manca(*_: Any) -> Letto:
+        raise testo_file.StrumentoMancante("recinto")
+
+    monkeypatch.setattr(testo_file, "leggi", manca)
+    for _ in range(lettura_file.TENTATIVI + 1):
+        with pytest.raises(testo_file.StrumentoMancante):
+            lettura_file.leggi_tutte(app_dsn, maint_dsn, deposito)
+        assert indice(amb, base) == [("in_corso", 0, "")]
+        invecchia(amb, base)
+    monkeypatch.setattr(testo_file, "leggi", vera)
+    assert leggi_file(amb, base, deposito) == {"completo": 1}
 
 
 def test_un_file_tolto_durante_la_lettura_non_lascia_testo(

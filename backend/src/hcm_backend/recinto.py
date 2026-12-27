@@ -11,11 +11,13 @@ from __future__ import annotations
 import ctypes
 import os
 import platform
+import signal
 import struct
 import sys
 
 OFFICE = "office"
-PARZIALE, NON_LEGGIBILE, SENZA_RECINTO, MANCA = 3, 4, 126, 127
+# come finisce: solo NON_LEGGIBILE parla del file, gli altri sono guasti nostri
+PARZIALE, NON_LEGGIBILE, GUASTO, SENZA_RECINTO, MANCA = 3, 4, 125, 126, 127
 
 # architettura per il filtro, numero della chiamata `socket`
 _ARCHITETTURE = {"x86_64": (0xC000003E, 41), "aarch64": (0xC00000B7, 198)}
@@ -75,11 +77,18 @@ def main(comando: list[str]) -> int:
     except OSError:
         return SENZA_RECINTO
     if comando[0] == OFFICE:
-        return _office(*comando[1:])
+        try:
+            return _office(*comando[1:])
+        except Exception:  # memoria, disco: non dice nulla del file
+            return GUASTO
+    signal.signal(signal.SIGXFSZ, signal.SIG_DFL)  # Python lo ignora, e chi scrive troppo deve fermarsi
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     try:
         os.execvp(comando[0], comando)  # noqa: S606 - argomenti costanti di `testo_file.py`, nessuna shell
     except FileNotFoundError:
         return MANCA
+    except OSError:
+        return GUASTO
 
 
 if __name__ == "__main__":

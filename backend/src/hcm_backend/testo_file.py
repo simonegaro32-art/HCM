@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+from functools import cache
 from pathlib import Path
 from typing import Literal, NamedTuple
 
@@ -49,6 +50,10 @@ class NonLeggibile(Exception):
     """Protetto da password, danneggiato o troppo pesante."""
 
 
+class Interrotto(Exception):
+    """Il programma e caduto o ci ha messo troppo: puo essere il file, puo essere un momento difficile del lettore. Si riprova."""
+
+
 class Letto(NamedTuple):
     testo: str
     esito: Esito
@@ -58,6 +63,17 @@ def verifica_strumenti() -> None:
     for nome in STRUMENTI:
         if shutil.which(nome) is None:
             raise StrumentoMancante(nome)
+    if not {"ita", "osd"} <= _lingue():
+        raise StrumentoMancante("tesseract: ita, osd")
+    with tempfile.TemporaryDirectory(prefix="hcm-testo-") as nome:
+        if not _lancia(Path(nome), "true"):
+            raise StrumentoMancante("recinto")
+
+
+@cache
+def _lingue() -> frozenset[str]:
+    r = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, check=False, timeout=30)  # noqa: S607 - comando costante
+    return frozenset(r.stdout.split())
 
 
 def _segni(testo: str) -> int:
@@ -73,8 +89,8 @@ def pulito(testo: str) -> tuple[str, bool]:
 # --- Programmi separati ----------------------------------------------------------------------------------------------
 
 
-def _esegui(cartella: Path, *comando: str) -> int | None:
-    """Come e finito il programma, nulla se ci ha messo troppo. Uscita e messaggi non si guardano e non si registrano: contengono il documento."""
+def _esegui(cartella: Path, *comando: str) -> int:
+    """Come e finito il programma; `Interrotto` se e caduto o ci ha messo troppo. Uscita e messaggi non si guardano e non si registrano: contengono il documento."""
     limiti = (
         "prlimit", f"--as={MEMORIA}", f"--cpu={TEMPO_PASSO_S}", f"--fsize={USCITA}", "--core=0", "--nofile=64", "--",
         sys.executable, "-I", "-S", recinto.__file__,
@@ -88,16 +104,21 @@ def _esegui(cartella: Path, *comando: str) -> int | None:
     except FileNotFoundError as exc:
         raise StrumentoMancante("prlimit") from exc
     except subprocess.TimeoutExpired:
-        return None
+        raise Interrotto(f"{comando[0]}: tempo") from None
     if r.returncode == recinto.SENZA_RECINTO:
         raise StrumentoMancante("recinto")
     if r.returncode == recinto.MANCA:
         raise StrumentoMancante(comando[0])
+    if r.returncode < 0 or r.returncode == recinto.GUASTO:
+        raise Interrotto(f"{comando[0]}: {r.returncode}")
     return r.returncode
 
 
 def _lancia(cartella: Path, *comando: str) -> bool:
-    return _esegui(cartella, *comando) == 0
+    try:
+        return _esegui(cartella, *comando) == 0
+    except Interrotto:
+        return False
 
 
 def _uscita(percorso: Path) -> str:
@@ -106,7 +127,7 @@ def _uscita(percorso: Path) -> str:
 
 def _ocr(cartella: Path, immagine: str) -> str | None:
     """`--psm 1`: riconosce anche una pagina fotografata di traverso."""
-    if not _lancia(cartella, "tesseract", immagine, "ocr", "-l", "ita", "--psm", "1"):
+    if _esegui(cartella, "tesseract", immagine, "ocr", "-l", "ita", "--psm", "1") != 0:
         return None
     testo = _uscita(cartella / "ocr.txt")
     (cartella / "ocr.txt").unlink(missing_ok=True)
@@ -114,10 +135,17 @@ def _ocr(cartella: Path, immagine: str) -> str | None:
 
 
 def _pdf(cartella: Path, finisce: float) -> tuple[str, bool]:
-    intero = _lancia(cartella, "pdftotext", "-enc", "UTF-8", "-l", str(PAGINE + 1), "file", "testo.txt")
+    caduto: Interrotto | None = None
+    intero = False
+    try:
+        intero = (
+            _esegui(cartella, "pdftotext", "-enc", "UTF-8", "-l", str(PAGINE + 1), "file", "testo.txt") == 0
+        )
+    except Interrotto as exc:
+        caduto = exc
     grezzo = _uscita(cartella / "testo.txt")
     if not intero and not _segni(grezzo):
-        raise NonLeggibile
+        raise caduto or NonLeggibile
     pagine = grezzo.split("\f")
     if pagine and not pagine[-1].strip():
         pagine.pop()  # ogni pagina finisce con un salto
@@ -129,16 +157,20 @@ def _pdf(cartella: Path, finisce: float) -> tuple[str, bool]:
         if time.monotonic() > finisce:
             break
         numero = str(n + 1)
-        fatto = _lancia(
-            cartella, "pdftoppm", "-gray", "-scale-to", str(LATO), "-f", numero, "-l", numero, "-singlefile", "file", "pagina",
-        )  # fmt: skip
-        testo = _ocr(cartella, "pagina.pgm") if fatto else None
+        testo = None
+        try:
+            fatto = _esegui(
+                cartella, "pdftoppm", "-gray", "-scale-to", str(LATO), "-f", numero, "-l", numero, "-singlefile", "file", "pagina",
+            )  # fmt: skip
+            testo = _ocr(cartella, "pagina.pgm") if fatto == 0 else None
+        except Interrotto as exc:  # le altre pagine si leggono lo stesso
+            caduto = exc
         (cartella / "pagina.pgm").unlink(missing_ok=True)
         if testo is not None:
             pagine[n] += "\n" + testo
             lette += 1
     if scansioni and not lette and not any(_segni(p) for p in pagine):
-        raise NonLeggibile
+        raise caduto or NonLeggibile
     return "\n".join(pagine), parziale or lette < len(scansioni)
 
 
@@ -147,13 +179,15 @@ def _pdf(cartella: Path, finisce: float) -> tuple[str, bool]:
 
 def _office(cartella: Path, tipo: str) -> tuple[str, bool]:
     codice = _esegui(cartella, recinto.OFFICE, tipo, str(XML_VOCE), str(XML_TOTALE), str(4 * TESTO_MASSIMO))
-    if codice not in (0, recinto.PARZIALE):
+    if codice == recinto.NON_LEGGIBILE:
         raise NonLeggibile
+    if codice not in (0, recinto.PARZIALE):  # per esempio Python che non parte
+        raise Interrotto(f"office: {codice}")
     return _uscita(cartella / "testo.txt"), codice != 0
 
 
 def leggi(tipo: str, dati: bytes) -> Letto:
-    """Non solleva per un file guasto: lo dice l'esito. `StrumentoMancante` se il guasto e nostro."""
+    """Un file guasto lo dice l'esito. `Interrotto`: si riprova. `StrumentoMancante`: il guasto e nostro."""
     finisce = time.monotonic() + TEMPO_FILE_S
     try:
         if tipo in (ff.PDF, ff.JPEG, ff.PNG, ff.WORD, ff.EXCEL):

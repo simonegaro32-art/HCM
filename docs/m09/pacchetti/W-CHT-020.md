@@ -27,7 +27,12 @@ NOT_RUN: schermata di ricerca su emulatore o telefono vero; caratteri ingranditi
 
 ## Revisioni
 
-@@REV@@
+- `/code-review high`: 4 rilievi, tutti corretti. I più seri: in un foglio Excel con molti numeri non si trovavano le parole; la ricerca non diceva che alcuni file erano stati letti solo in parte; un file che l'archivio non riusciva a dare fermava la lettura di tutti gli altri.
+- `domain-architect` (DEC-26, sicurezza e dati): nessun bloccante e nessuna lettura possibile fra aziende, sedi o conversazioni a due. 9 rilievi, 8 corretti: i programmi che aprono i file ora sono senza rete, Word ed Excel compresi, e in CI le loro prove non si possono saltare; un annuncio scaduto si riconosce nei risultati. Resta il filtro «Operatore» dell'hub, nei residui.
+- `/security-review` (fatta dall'agente principale, senza subagent): nessun rilievo alto o medio.
+- `silent-failure-hunter`: 11 rilievi. Il più serio: un guasto del lettore faceva risultare illeggibile per sempre un file buono; ora si riprova. Corretti gli altri, tranne le immagini dentro i documenti e il nuovo tentativo a mano sui file non leggibili: nei residui, e la pagina dice che le immagini dentro un documento non si leggono.
+- Le prove hanno trovato che archiviare un annuncio dava errore con la nuova colonna calcolata: corretto nella migrazione 0069.
+- `pr-test-analyzer` non eseguito a parte: le lacune di prova segnalate dalle altre revisioni sono chiuse.
 
 ## Da confermare con la firma di G-M09
 

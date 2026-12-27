@@ -3,8 +3,9 @@
 - Processo a parte (`worker.py --loop testi`, servizio `lettore`): una scansione puo occupare il processore per minuti, e non deve far
   aspettare urgenze, ricalcoli o revoche. Finche e fermo tutto il resto funziona: la ricerca dice quanti file mancano.
 - Solo file puliti e gia mandati, dal piu recente; pochi per azienda a ogni giro, cosi nessuna aspetta tutte le altre.
-- La presa si scrive prima di aprire il file: se il lettore cade, dopo `PRESA` si riprova, e dopo `TENTATIVI` il file resta «non
-  leggibile». Se e l'archivio a non rispondere il tentativo non conta: si riprova dopo `PRESA`, e intanto si passa agli altri.
+- La presa si scrive prima di aprire il file: se il lettore o il programma cade, o il contenuto non e quello atteso, dopo `PRESA` si
+  riprova, e dopo `TENTATIVI` il file resta «non leggibile». Un guasto che non dipende dal file (archivio, disco, programmi mancanti) non
+  conta: si riprova dopo `PRESA`, e intanto si passa agli altri.
 - Un file tolto intanto non lascia testo: si riguarda lo stato nella stessa transazione che lo scrive.
 - Nome e testo non vanno mai in log o eventi: solo l'id e l'esito.
 """
@@ -45,6 +46,9 @@ _RIMANDA = text(
     "INSERT INTO tec_indice_allegato AS i (allegato_id, tenant_id, testo, esito, tentativi) VALUES (:i, :t, '', 'in_corso', 0) "
     f"ON CONFLICT (allegato_id) DO UPDATE SET aggiornato_il = now() WHERE i.esito = 'in_corso' AND i.aggiornato_il < now() - interval '{PRESA}'"
 )
+_RESTITUISCI = text(
+    "UPDATE tec_indice_allegato SET tentativi = tentativi - 1 WHERE tenant_id = :t AND allegato_id = :i AND esito = 'in_corso' AND tentativi = :n"
+)
 _ANCORA = text("SELECT stato FROM tec_allegato WHERE tenant_id = :t AND id = :i FOR SHARE")
 _SCRIVI = text(
     "UPDATE tec_indice_allegato SET testo = :testo, esito = :esito, aggiornato_il = now() "
@@ -62,21 +66,38 @@ def _leggi_uno(engine: Engine, archivio: allegati.Archivio, t: uuid.UUID, r: Any
         dati = None
     except Exception as exc:  # uno che non si riesce a prendere non deve fermare quelli prima di lui
         osservabilita.log().warning(
-            "lettura.archivio_non_risponde", allegato_id=str(r.id), errore=exc.__class__.__name__
+            "lettura.archivio_non_risponde",
+            allegato_id=str(r.id),
+            errore=exc.__class__.__name__,
+            codice_s3=(getattr(exc, "response", None) or {}).get("Error", {}).get("Code"),
         )
         with contesto.transazione(engine, t) as conn:
             conn.execute(_RIMANDA, {"t": t, "i": r.id})
         return ERRORE
-    if dati is None or hashlib.sha256(dati).hexdigest() != r.sha256:
-        osservabilita.log().error("lettura.contenuto_non_valido", allegato_id=str(r.id))
+    if dati is None:
+        osservabilita.log().error("lettura.contenuto_mancante", allegato_id=str(r.id))
+    elif hashlib.sha256(dati).hexdigest() != r.sha256:
+        osservabilita.log().error("lettura.contenuto_diverso", allegato_id=str(r.id))
         dati = None
     with contesto.transazione(engine, t) as conn:
         n = conn.execute(_PRENDI, {"t": t, "i": r.id}).scalar_one_or_none()
     if n is None:
         return None
     letto = testo_file.Letto("", "non_leggibile")
-    if dati is not None and n <= TENTATIVI:
-        letto = testo_file.leggi(r.media_type, dati)
+    if n <= TENTATIVI:
+        if dati is None:
+            return ERRORE  # dopo un ripristino gli allegati possono arrivare piu tardi
+        try:
+            letto = testo_file.leggi(r.media_type, dati)
+        except testo_file.Interrotto as exc:
+            osservabilita.log().warning(
+                "lettura.interrotta", allegato_id=str(r.id), programma=str(exc), tentativo=n
+            )
+            return ERRORE
+        except Exception:
+            with contesto.transazione(engine, t) as conn:
+                conn.execute(_RESTITUISCI, {"t": t, "i": r.id, "n": n})
+            raise
     with contesto.transazione(engine, t) as conn:
         if conn.execute(_ANCORA, {"t": t, "i": r.id}).scalar_one() != "pulito":
             conn.execute(_TOGLI, {"t": t, "i": r.id})
@@ -95,7 +116,7 @@ def leggi_azienda(engine: Engine, archivio: allegati.Archivio, t: uuid.UUID) -> 
             esito = _leggi_uno(engine, archivio, t, r)
         except testo_file.StrumentoMancante:
             raise
-        except Exception as exc:  # resta preso: si riprova, al piu `TENTATIVI` volte
+        except Exception as exc:  # resta preso: si riprova dopo `PRESA`
             osservabilita.log().error("lettura.fallita", allegato_id=str(r.id), errore=exc.__class__.__name__)
             esito = ERRORE
         if esito is not None:
@@ -106,7 +127,20 @@ def leggi_azienda(engine: Engine, archivio: allegati.Archivio, t: uuid.UUID) -> 
 def leggi_tutte(dsn: str, dsn_manutenzione: str, archivio: allegati.Archivio) -> str:
     """La manutenzione legge solo l'elenco delle aziende attive; tutto il resto usa il ruolo applicativo."""
     engine = jobs._engine(dsn)
-    x = contesto.per_ogni_tenant(jobs._engine(dsn_manutenzione), lambda t: leggi_azienda(engine, archivio, t))
+    guasti: list[testo_file.StrumentoMancante] = []
+
+    def azienda(t: uuid.UUID) -> Counter[str]:
+        if guasti:
+            return Counter()
+        try:
+            return leggi_azienda(engine, archivio, t)
+        except testo_file.StrumentoMancante as exc:  # vale per tutte: il giro si ferma e lo dice
+            guasti.append(exc)
+            return Counter()
+
+    x = contesto.per_ogni_tenant(jobs._engine(dsn_manutenzione), azienda)
+    if guasti:
+        raise guasti[0]
     letti = sum(x.per_tenant.values(), Counter[str]())
     return (
         f"testi: aziende {len(x.per_tenant)}, letti {letti.total() - letti['non_leggibile'] - letti[ERRORE]}, "

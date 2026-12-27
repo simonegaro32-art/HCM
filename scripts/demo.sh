@@ -97,6 +97,16 @@ for i in range(30):
   fi
 }
 
+# Il lettore dei file per la ricerca (W-CHT-020): se non si prepara o non legge, il resto della demo funziona lo stesso.
+accendi_lettore() {
+  local giro
+  if { [ -n "${HCM_DEMO_SENZA_COSTRUIRE:-}" ] || dc build -q lettore; } && dc up -d --no-build lettore \
+    && giro="$(dc run --rm -T lettore python -m hcm_backend.worker --once testi 2>/dev/null)" && printf '%s\n' "$giro" | grep -q '^testi: aziende .*, errori 0$'; then
+    return 0
+  fi
+  echo "        Attenzione: la ricerca non guarda dentro i file. Messaggi, annunci e allegati funzionano. Mandami: docker logs hcm-demo-lettore-1"
+}
+
 avvia() {
   serve_docker
   mkdir -p "$STATO"
@@ -115,7 +125,7 @@ avvia() {
     printf 'HCM_DEMO_PASSWORD=Prova-%s-%s\n' "$(rnd 3)" "$(rnd 3)" > "$STATO/accessi"
   fi
   echo "1 di 4. Preparo i programmi (la prima volta servono alcuni minuti)…"
-  [ -n "${HCM_DEMO_SENZA_COSTRUIRE:-}" ] || dc build -q api hub lettore   # la CI usa le immagini gia costruite
+  [ -n "${HCM_DEMO_SENZA_COSTRUIRE:-}" ] || dc build -q api hub   # la CI usa le immagini gia costruite
   echo "2 di 4. Accendo il database…"
   dc up -d --wait db broker
   dc run --rm migrazioni >/dev/null
@@ -124,7 +134,8 @@ avvia() {
   accendi_file
   # i lavori in sottofondo: orari ricalcolati, avvisi, mappa dei mezzi (M08)
   if grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE"; then
-    dc up -d hub worker worker-urgente programmatore lettore
+    dc up -d hub worker worker-urgente programmatore
+    accendi_lettore
   else
     dc up -d hub worker worker-urgente
     echo "Questa demo è di prima di M08: la mappa dei mezzi resta vuota e la ricerca non guarda dentro i file. Per averle: bash scripts/demo.sh azzera, poi di nuovo avvia."
@@ -155,9 +166,6 @@ avvia() {
     [ "$s" != programmatore ] || grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE" || continue
     printf '%s\n' "$accesi" | grep -qx "$s" || { echo "Un lavoro in sottofondo non è partito. Mandami quello che vedi con: docker logs hcm-demo-$s-1"; exit 1; }
   done
-  if grep -q '^HCM_DB_MAINT_PASSWORD=' "$ENV_FILE" && ! printf '%s\n' "$accesi" | grep -qx lettore; then
-    echo "Attenzione: la ricerca non guarda dentro i file. Mandami quello che vedi con: docker logs hcm-demo-lettore-1"
-  fi
   for s in storage antivirus; do   # senza, gli allegati non vanno ma il resto sì
     printf '%s\n' "$accesi" | grep -qx "$s" || echo "Attenzione: gli allegati non funzionano. Mandami quello che vedi con: docker logs hcm-demo-$s-1"
   done

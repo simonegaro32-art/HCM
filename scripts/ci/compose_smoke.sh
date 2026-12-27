@@ -188,7 +188,7 @@ letto="$(lettore -v "$PWD/backend/tests/file_di_prova.py:/prova/file_di_prova.py
   -v "$PWD/backend/tests/scansione_di_prova.png:/prova/scansione_di_prova.png:ro" lettore python - < scripts/ci/lettore_smoke.py)" \
   || { echo "FAIL: lettura dei file"; echo "$letto"; exit 1; }
 echo "$letto" | grep '^PASS'
-giro="$(lettore lettore python -m hcm_backend.worker --once testi)"
+giro="$(lettore lettore python -m hcm_backend.worker --once testi)" || { echo "FAIL: giro del lettore: $giro"; exit 1; }
 grep -q "^testi: aziende [1-9][0-9]*, letti 0, non leggibili 0, errori 0$" <<<"$giro" || { echo "FAIL: lettore: $giro"; exit 1; }
 echo "PASS: il lettore elenca le aziende e cerca i file col ruolo applicativo"
 echo "PASS: via API link valido 200, scaduto/alterato 403, infetto/rimosso 404"

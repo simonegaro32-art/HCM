@@ -1,7 +1,7 @@
 """Il testo dentro i file (W-CHT-020; CA-CHT-020-01; DEC-187, DEC-188). Con i programmi veri: dove mancano le prove che li usano
 risultano SKIPPED = NOT_RUN. File SINTETICI."""
 
-# ruff: noqa: E501, S603, S607 (righe lunghe nei test; comandi costanti cercati nel PATH)
+# ruff: noqa: E501, S603 (righe lunghe nei test; comandi costanti)
 from __future__ import annotations
 
 import os
@@ -21,8 +21,7 @@ from tests.file_di_prova import PDF, SCANSIONE, office, pdf, png, word
 def _strumenti() -> bool:
     if any(shutil.which(x) is None for x in tf.STRUMENTI):
         return False
-    r = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, check=False)
-    return {"ita", "osd"} <= set(r.stdout.split())
+    return {"ita", "osd"} <= tf._lingue()
 
 
 # in CI i programmi ci devono essere: mancando, le prove falliscono invece di risultare saltate
@@ -96,9 +95,31 @@ def test_senza_recinto_non_si_apre_nulla(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(recinto, "_ARCHITETTURE", {})
     assert recinto.main(["touch", str(tmp_path / "x")]) == recinto.SENZA_RECINTO
     assert not (tmp_path / "x").exists()
+    monkeypatch.setattr(tf, "STRUMENTI", ())
+    monkeypatch.setattr(tf, "_lingue", lambda: frozenset({"ita", "osd"}))
+    tf.verifica_strumenti()
+    monkeypatch.setattr(recinto, "__file__", str(tmp_path / "manca.py"))
+    with pytest.raises(tf.StrumentoMancante, match="recinto"):
+        tf.verifica_strumenti()
+    with pytest.raises(tf.Interrotto):  # un guasto nostro non e un difetto del file
+        tf.leggi(ff.WORD, word("buono"))
+    monkeypatch.undo()
+    monkeypatch.setattr(tf, "_lingue", lambda: frozenset({"eng"}))
+    monkeypatch.setattr(tf, "STRUMENTI", ())
+    with pytest.raises(tf.StrumentoMancante, match="ita"):
+        tf.verifica_strumenti()
     monkeypatch.setattr(recinto, "SENZA_RECINTO", 7)
     with pytest.raises(tf.StrumentoMancante, match="recinto"):
         tf._lancia(tmp_path, "sh", "-c", "exit 7")
+
+
+def test_un_programma_caduto_o_lento_si_riprova(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(tf.Interrotto, match="sh: -9"):
+        tf._esegui(tmp_path, "sh", "-c", "kill -9 $$")
+    monkeypatch.setattr(tf, "TEMPO_PASSO_S", 0)
+    for tipo, dati in ((ff.PDF, pdf(None)), (ff.PNG, SCANSIONE), (ff.WORD, word("buono"))):
+        with pytest.raises(tf.Interrotto):
+            tf.leggi(tipo, dati)
 
 
 def test_programma_mancante_e_un_guasto_del_lettore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -125,6 +146,14 @@ def test_excel_testi_numeri_e_nomi_dei_fogli() -> None:
     })  # fmt: skip
     x = tf.leggi(ff.EXCEL, dati)
     assert x.esito == "completo" and set(x.testo.split()) == {"Guanti", "Mascherine", "4471", "in", "riga"}
+
+
+def test_excel_commenti_delle_celle() -> None:
+    dati = office(ff.EXCEL, altre={
+        "xl/comments1.xml": b"<comments><comment><text><r><t>da ordinare</t></r></text></comment></comments>",
+        "xl/threadedComments/threadedComment1.xml": b"<ThreadedComments><threadedComment><text>urgente</text></threadedComment></ThreadedComments>",
+    })  # fmt: skip
+    assert {"da", "ordinare", "urgente"} <= set(tf.leggi(ff.EXCEL, dati).testo.split())
 
 
 def test_in_un_foglio_pieno_di_numeri_si_trovano_le_parole() -> None:

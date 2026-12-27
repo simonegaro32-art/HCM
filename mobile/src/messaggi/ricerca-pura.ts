@@ -45,12 +45,13 @@ export function trovatoDentro(x: Trovato): string | null {
 /** Che cosa la ricerca non ha potuto guardare: si dice sempre. */
 export function nonGuardati(r: Risultati): string | null {
   if (!r.searches_files) return "Il tuo accesso non consente gli allegati: la ricerca guarda solo i testi e i nomi dei file.";
-  const n = r.pending_files + r.unreadable_files;
-  const parte = r.partial_files === 0 ? null : `${r.partial_files === 1 ? "1 file è stato letto" : `${r.partial_files} file sono stati letti`} solo in parte: una parola potrebbe essere nel resto.`;
-  if (n === 0) return parte;
-  const chi = n === 1 ? "1 file si trova" : `${n} file si trovano`;
-  const dalNome = `${chi} solo dal nome: ${r.pending_files === 0 ? "non si riesce a leggere che cosa c'è scritto" : "la sede non ha ancora letto che cosa c'è scritto. Riprova più tardi"}.`;
-  return parte === null ? dalNome : `${dalNome} ${parte}`;
+  const dalNome = (n: number) => (n === 1 ? "1 file si trova solo dal nome" : `${n} file si trovano solo dal nome`);
+  const frasi = [
+    r.pending_files > 0 ? `${dalNome(r.pending_files)}: la sede non ha ancora letto che cosa c'è scritto. Riprova più tardi.` : "",
+    r.partial_files > 0 ? `${r.partial_files === 1 ? "1 file è stato letto" : `${r.partial_files} file sono stati letti`} solo in parte: una parola potrebbe essere nel resto.` : "",
+    r.unreadable_files > 0 ? `${dalNome(r.unreadable_files)}: non si riesce a leggere che cosa c'è scritto.` : "",
+  ].filter((x) => x !== "");
+  return frasi.length === 0 ? null : frasi.join(" ");
 }
 
 export const PERCHE_NO = {

@@ -53,7 +53,7 @@ describe("cercare nei messaggi", () => {
     expect(nonGuardati(pagina({ pending_files: 1 }))).toContain("1 file si trova solo dal nome: la sede non ha ancora letto");
     expect(nonGuardati(pagina({ unreadable_files: 2 }))).toBe("2 file si trovano solo dal nome: non si riesce a leggere che cosa c'è scritto.");
     expect(nonGuardati(pagina({ partial_files: 1 }))).toBe("1 file è stato letto solo in parte: una parola potrebbe essere nel resto.");
-    expect(nonGuardati(pagina({ partial_files: 2, unreadable_files: 1 }))).toMatch(/^1 file si trova.*2 file sono stati letti solo in parte/);
+    expect(nonGuardati(pagina({ pending_files: 1, partial_files: 2, unreadable_files: 5 }))).toMatch(/^1 file si trova.*Riprova più tardi\. 2 file sono stati letti solo in parte.* 5 file si trovano solo dal nome: non si riesce/);
     expect(nonGuardati(pagina({ searches_files: false }))).toContain("solo i testi e i nomi");
   });
 });

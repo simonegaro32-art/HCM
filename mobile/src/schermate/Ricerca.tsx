@@ -27,7 +27,8 @@ export function Ricerca({ navigation }: NativeStackScreenProps<Rotte, "Ricerca">
   const sede = s.chat?.dati.site ?? s.annunci?.dati.site ?? null;
   const fuso = sede?.timezone ?? lavoro.fuso();
   // se intanto si cambia sede, i risultati di prima non restano davanti
-  const r = visibile && fatta !== null && fatta.sede === sede?.site_id ? fatta.r : null;
+  const altrove = fatta !== null && fatta.sede !== undefined && fatta.sede !== sede?.site_id;
+  const r = visibile && fatta !== null && !altrove ? fatta.r : null;
   const occupato = stato === "cerca" || stato === "altri";
 
   async function vai(quali: string, dopo?: Risultati) {
@@ -53,9 +54,10 @@ export function Ricerca({ navigation }: NativeStackScreenProps<Rotte, "Ricerca">
         <>
           <Text style={stili.nome} nativeID="parole">Parole da cercare</Text>
           <TextInput accessibilityLabel="Parole da cercare" accessibilityLabelledBy="parole" style={stili.campo} value={parole} onChangeText={setParole} maxLength={PAROLE_MASSIME} autoCorrect={false} returnKeyType="search" onSubmitEditing={() => void vai(parole)} />
-          <Text style={stili.piccolo}>Nei tuoi messaggi, negli annunci e dentro i file. Basta l'inizio di una parola. Le foto si leggono in automatico: qualche parola può sfuggire.</Text>
+          <Text style={stili.piccolo}>Nei tuoi messaggi, negli annunci e dentro i file. Basta l'inizio di una parola. Le foto si leggono in automatico: qualche parola può sfuggire. Le immagini dentro un documento non si leggono.</Text>
           <Pulsante titolo={stato === "cerca" ? "Ricerca in corso…" : "Cercare"} disabilitato={occupato || parole.trim() === ""} onPress={() => void vai(parole)} />
           {stato !== null && !occupato && <Text style={stili.avviso} accessibilityLiveRegion="polite">{PERCHE_NO[stato]}</Text>}
+          {altrove && !occupato && <Text style={stili.avviso} accessibilityLiveRegion="polite">La sede in cui lavori è cambiata: cerca di nuovo.</Text>}
           {r !== null && stato !== "cerca" && (
             <>
               <Text style={stili.nome} accessibilityLiveRegion="polite">

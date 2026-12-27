@@ -14,7 +14,10 @@ VOCI = {
     "word": re.compile(
         r"^word/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$", re.IGNORECASE
     ),
-    "excel": re.compile(r"^xl/(workbook|sharedstrings|worksheets/[^/]+)\.xml$", re.IGNORECASE),
+    "excel": re.compile(
+        r"^xl/(workbook|sharedstrings|worksheets/[^/]+|comments\d*|comments/[^/]+|threadedcomments/[^/]+)\.xml$",
+        re.IGNORECASE,
+    ),
 }
 
 
@@ -51,13 +54,13 @@ def _lettore_xml(raccogli: Callable[[str], None]) -> expat.XMLParserType:
             condivisa = attributi.get("t") == "s"
         elif x == "sheet":
             raccogli(attributi.get("name", "") + "\n")
-        dentro = x == "t" or (x == "v" and not condivisa)
+        dentro = x in ("t", "text") or (x == "v" and not condivisa)
 
     def chiude(nome: str) -> None:
         nonlocal dentro
         dentro = False
         # dentro un paragrafo di Word una parola puo essere divisa in piu pezzi: si separa solo qui
-        if nome.rpartition(":")[2] in ("p", "tab", "br", "si", "c", "tc"):
+        if nome.rpartition(":")[2] in ("p", "tab", "br", "si", "c", "tc", "comment", "threadedComment"):
             raccogli("\n")
 
     def testo(dati: str) -> None:
@@ -95,7 +98,7 @@ def leggi(percorso: str, tipo: str, voce: int, totale: int, massimo: int) -> tup
                 residuo -= letti
     except _Basta:
         parziale = True
-    except (zipfile.BadZipFile, EOFError, OSError, NotImplementedError, LookupError, RuntimeError, ValueError, zlib.error, expat.ExpatError) as exc:  # fmt: skip
+    except (zipfile.BadZipFile, EOFError, NotImplementedError, LookupError, RuntimeError, ValueError, zlib.error, expat.ExpatError) as exc:  # fmt: skip
         if not raccolta.quanti:
             raise ValueError("non leggibile") from exc
         parziale = True
