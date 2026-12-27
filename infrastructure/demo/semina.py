@@ -260,9 +260,11 @@ def main() -> None:
         # due vicini di casa lontani dalla sede: le loro visite finiscono nello stesso giro (DEC-119)
         ("Moretti", "Ines", "Via del Sambuco", "5", 12.6000, 41.9300),
         ("Serra", "Paolo", "Via del Ginepro", "14", 12.6050, 41.9310),
-        # vicino alla sede, a distanze diverse: le visite di prova dell'app partono sempre dopo pochi minuti
-        ("Ferri", "Olga", "Via del Mughetto", "2", 12.4990, 41.9040),
-        ("Longo", "Dino", "Via dell'Erica", "11", 12.5080, 41.8980),
+        # solo per le visite di prova dell'app: vicini fra loro (giro unico) e a distanze diverse dalla sede, cosi a
+        # ogni ora uno dei tre fa partire dopo pochi minuti
+        ("Ferri", "Olga", "Via del Mughetto", "2", 12.4600, 41.8800),
+        ("Longo", "Dino", "Via dell'Erica", "11", 12.4500, 41.8730),
+        ("Galli", "Rosa", "Via della Salvia", "7", 12.4390, 41.8650),
     ):
         domicilio = {
             "street": via_, "civic": civico, "city": "Roma", "coordinates": {"east": x, "north": y},
@@ -412,8 +414,10 @@ def visite_di_oggi(passaggio: bool) -> None:
     c = fai("GET", s)["coordinates"]
     casa = viaggi.Punto(c["x"], c["y"])
     impegnati = {x["patient_id"] for x in fai("GET", f"{s}/visits?from={oggi}&to={oggi}&limit=100")["items"]}
-    # chi ha una richiesta ancora da pianificare viene per ultimo: serve alla prova dell'ufficio (UA-01, UA-02)
+    # chi ha gia una richiesta aperta o una visita nei prossimi giorni viene per ultimo: serve alle prove dell'ufficio
     aperte = fai("GET", f"{s}/requests?state=da_pianificare&limit=100")["items"]
+    dal, al = oggi + timedelta(days=1), oggi + timedelta(days=8)
+    aperte += fai("GET", f"{s}/visits?from={dal}&to={al}&limit=100")["items"]
     in_attesa = {x["patient_id"] for x in aperte}
     luoghi: dict[str, viaggi.Punto] = {}
     nomi: dict[str, str] = {}
@@ -428,6 +432,15 @@ def visite_di_oggi(passaggio: bool) -> None:
         """Minuti da adesso alla partenza, per il primo quarto d'ora a cui si arriva da `i` (5 minuti di margine)."""
         strada = viaggi.minuti(casa, luoghi[i], adesso, FUSO.key) + 5
         return -(adesso.minute + 2 + strada) % 15 + 2
+
+    def di_seguito(i: str, j: str) -> bool:
+        """Da `i` si arriva da `j` prima passando di strada che tornando in sede: solo allora il giro e uno."""
+
+        def via(a: viaggi.Punto, b: viaggi.Punto) -> int:
+            return viaggi.minuti(a, b, adesso, FUSO.key)
+
+        diretta = -(-via(luoghi[i], luoghi[j]) // 15) * 15  # le visite cominciano ai quarti d'ora
+        return i != j and diretta < via(luoghi[i], casa) + via(casa, luoghi[j])
 
     def visita(i: str, da: datetime, seguito: bool) -> dict[str, Any] | None:
         """Una medicazione nell'ora dopo `da`, al primo orario libero di chi ha l'app. `seguito`: nel giro di una
@@ -468,7 +481,18 @@ def visite_di_oggi(passaggio: bool) -> None:
         return None
 
     inizio = adesso + timedelta(hours=3 if passaggio else 0)
-    prima = prima_possibile(sorted(luoghi, key=lambda i: (i in in_attesa, attesa(i))), inizio, False)
+    prima = prima_possibile(
+        sorted(
+            luoghi,
+            key=lambda i: (
+                not passaggio and not any(di_seguito(i, j) for j in luoghi),
+                i in in_attesa,
+                attesa(i),
+            ),
+        ),
+        inizio,
+        False,
+    )
     if prima is None:
         raise SystemExit(
             "Nessun orario libero adesso: concludi nell'app le visite gia cominciate, oppure riprova fra un po'."
@@ -478,7 +502,11 @@ def visite_di_oggi(passaggio: bool) -> None:
     if not passaggio:
         vicini = sorted(
             luoghi.keys() - {primo},
-            key=lambda i: (i in in_attesa, viaggi.distanza_km(luoghi[primo], luoghi[i])),
+            key=lambda i: (
+                not di_seguito(primo, i),
+                i in in_attesa,
+                viaggi.distanza_km(luoghi[primo], luoghi[i]),
+            ),
         )
         seconda = prima_possibile(vicini, ora(v["proposed_end"]), True)
         fatte += [seconda] if seconda else []
