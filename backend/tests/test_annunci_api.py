@@ -133,6 +133,12 @@ def test_pubblicare_due_volte_e_dati_non_validi(amb: Amb, base: SimpleNamespace)
         assert pubblica(amb, b.m, b.anna, **storto).status_code == 422, storto
     ok(pubblica(amb, b.m, b.anna, body="x" * 4000, last_day=oggi(366)))
     assert conta(amb, b.az, "announcement") == [2]
+    # l'id di un invio e di chi pubblica: un collega puo averlo uguale, lo stesso autore no, nemmeno in un'altra sede
+    ok(pubblica(amb, b.m, b.bruno, client_announcement_id=cid))
+    ok(pubblica(amb, b.m, b.m, client_announcement_id=cid))
+    amb.sede(b.m.h, b.az.s2)
+    m2 = SimpleNamespace(az=b.az, sede=b.az.s2)
+    assert codice(pubblica(amb, m2, b.m, client_announcement_id=cid)) == "evento_duplicato"
 
 
 def test_oltre_il_limite_si_archivia_prima(
@@ -186,6 +192,9 @@ def test_ca_cht_011_una_sola_apertura_anche_senza_rete_e_da_due_telefoni(
         ).status_code
         == 422
     )
+    for assurda in ("0001-01-01T00:00:00+01:00", "9999-12-31T23:00:00-05:00"):
+        r = amb.client.post(f"{MIEI}/{i}/view", headers=b.p.h, json={"opened_at": assurda})
+        assert r.status_code == 422
 
 
 # --- archivio -----------------------------------------------------------------------------------------------------------
@@ -223,6 +232,13 @@ def test_ca_cht_012_alla_scadenza_si_archivia_solo_quello_che_scade(amb: Amb, ba
     assert y["version"] == 2 and not y["expired"] and y["archived_at"]
     assert codice(archivia(amb, b.m, b.anna, resta["id"], 2)) == "annuncio_gia_archiviato"
     assert ids(elenco(amb, b.m, b.anna)) == [] and conta(amb, b.az, "announcement") == [2]
+    tracce = amb.righe(
+        b.az,
+        "SELECT outcome, target_type, row_to_json(e)::text FROM security_audit_event e WHERE action_code = %s",
+        annunci.A_ARCHIVIA,
+    )
+    assert [t[0] for t in tracce].count("consentito") == 1 and {t[1] for t in tracce} == {annunci.TIPO}
+    assert not any("Resta" in t[2] or "Giovedi" in t[2] for t in tracce)
     assert ids(elenco(amb, b.m, b.anna, state="archiviati")) == [resta["id"], scade["id"]]
 
 
@@ -268,6 +284,10 @@ def test_ca_cht_014_durante_un_trasferimento(amb: Amb, base: SimpleNamespace) ->
     assert apre(amb, b.p, uno, "08:30").status_code == 204
     assert apre(amb, b.p, altro, "09:30").status_code == 404
     assert apre(amb, b.p, due, "08:30").status_code == 404
+    # pubblicato quando era gia via: un'ora del telefono precedente alla pubblicazione non lo fa risultare aperto
+    dopo = ok(pubblica(amb, b.m, b.bruno, "Quando era via"))["id"]
+    assert apre(amb, b.p, dopo, "08:30").status_code == 404
+    ok(archivia(amb, b.m, b.bruno, dopo))
     v = {y["id"]: (y["opened_count"], y["not_opened_count"]) for y in elenco(amb, b.m, b.anna)["items"]}
     assert v == {uno: (1, 1), altro: (0, 1)}  # si conta chi lavora qui adesso
     # le due sedi non si vedono fra loro

@@ -98,7 +98,7 @@ beforeEach(() => {
   errori = [];
 });
 
-describe("leggere senza rete (CA-CHT-012-01)", () => {
+describe("leggere senza rete (CA-CHT-010-01)", () => {
   it("il testo è già sul telefono; aprirlo senza rete si dice dopo, una volta, con l'ora vera, anche dopo un riavvio", async () => {
     server.annuncio("uno");
     server.annuncio("due");
@@ -213,7 +213,7 @@ describe("prima apertura (CA-CHT-011-01)", () => {
   });
 });
 
-describe("scadenza, archivio e cambio di sede (CA-CHT-010-01)", () => {
+describe("scadenza, archivio e cambio di sede (CA-CHT-012-01, CA-CHT-014-01)", () => {
   it("quello scaduto non vale più anche senza rete; quello archiviato sparisce con il suo testo alla prima lettura", async () => {
     server.annuncio("scade", { expires_at: iso(T0 + ORA) });
     server.annuncio("resta");

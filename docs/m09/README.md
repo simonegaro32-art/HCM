@@ -32,5 +32,5 @@ Questo file è l'**indice** di M09: evidenze, revisioni e residui stanno in `pac
 | 2 | W-CHT-007 Riepilogo | IMPLEMENTED per il riepilogo; archivio nell'ondata 5 | come sopra, CA parziale |
 | 3 | W-CHT-010 Annunci della sede (record dell'ondata: [W-CHT-010.md](pacchetti/W-CHT-010.md)) | IMPLEMENTED per il testo; allegati nell'ondata 4 | PASS solo con `ci-ok` verde della PR dell'ondata, CA parziale |
 | 3 | W-CHT-011 Chi ha aperto un annuncio | IMPLEMENTED | come sopra |
-| 3 | W-CHT-012 Solo l'ufficio pubblica | IMPLEMENTED | come sopra |
+| 3 | W-CHT-012 Scadenza e archivio | IMPLEMENTED | come sopra |
 | 3 | W-CHT-014 Trasferimento, parte annunci | IMPLEMENTED | come sopra |

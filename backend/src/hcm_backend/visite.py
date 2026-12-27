@@ -606,9 +606,11 @@ class ServizioVisite:
         self.engine, self.registro, self.orologio = engine, registro, orologio
 
     @asynccontextmanager
-    async def scrittura(self, sessione: Sessione, azione: str) -> AsyncIterator[AsyncConnection]:
+    async def scrittura(
+        self, sessione: Sessione, azione: str, tipo: str = TIPO
+    ) -> AsyncIterator[AsyncConnection]:
         async with (
-            account.registra_negazioni(self.registro, sessione, azione, TIPO),
+            account.registra_negazioni(self.registro, sessione, azione, tipo),
             contesto.transazione_async(self.engine, sessione) as conn,
         ):
             yield conn

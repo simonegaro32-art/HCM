@@ -173,10 +173,18 @@ class AnnMioTesto(AnnMio):
     body: str
 
 
+def _plausibile(v: datetime) -> datetime:
+    if not 2000 <= v.year <= 2200:  # fuori da qui non si converte nemmeno in UTC
+        raise ValueError("ora non plausibile")
+    return v
+
+
 class AnnAperto(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    opened_at: AwareDatetime = Field(description="Quando e stato aperto: ora del server stimata dal telefono")
+    opened_at: Annotated[AwareDatetime, AfterValidator(_plausibile)] = Field(
+        description="Quando e stato aperto: ora del server stimata dal telefono"
+    )
 
 
 # --- SQL -------------------------------------------------------------------------------------------------------------
@@ -243,10 +251,13 @@ _DA_APRIRE = text(
     f"SELECT count(*) FROM announcement n WHERE n.tenant_id = :t AND n.site_id = :s AND {_CHIUSO} IS NULL "
     "AND NOT EXISTS (SELECT 1 FROM announcement_view v WHERE v.tenant_id = n.tenant_id AND v.announcement_id = n.id AND v.account_id = :a)"
 )
-# l'annuncio, se quando l'ha aperto (`:ora`) l'operatore lavorava in quella sede e poteva leggere gli annunci
+# l'annuncio, se quando l'ha aperto (`:ora`, mai prima della pubblicazione) l'operatore lavorava in quella sede; il permesso e quello di adesso
+_SEDE_ALLORA = messaggi.SEDE_ADESSO.replace(
+    "CAST(:ora AS timestamptz)", "GREATEST(CAST(:ora AS timestamptz), n.published_at)"
+)
 _APRIBILE = text(
     "SELECT n.published_at FROM announcement n JOIN operator o ON o.tenant_id = n.tenant_id AND o.id = :op "
-    f"WHERE n.tenant_id = :t AND n.id = :i AND n.site_id = {messaggi.SEDE_ADESSO} "
+    f"WHERE n.tenant_id = :t AND n.id = :i AND n.site_id = {_SEDE_ALLORA} "
     f"AND {messaggi.LEGGE.format(f"'{CH_LEGGI}'").replace(':s', 'n.site_id')}"
 )
 _APRI = text(
@@ -298,7 +309,7 @@ class ServizioAnnunci:
             await self.registro.registra(traccia, conn)
 
     async def elenco(self, sede: sedi.SedeAttiva, stato: Stato, prima: uuid.UUID | None) -> AnnElenco:
-        async with self.visite.scrittura(sede.sessione, A_ELENCO) as conn:
+        async with self.visite.scrittura(sede.sessione, A_ELENCO, TIPO) as conn:
             ora, s = self.orologio(), sede.site_id
             attore = await sedi.verifica_in(conn, sede, ora)
             self._ammesso(attore, s, CH_LEGGI)
@@ -314,11 +325,13 @@ class ServizioAnnunci:
         )
 
     async def pubblica(self, sede: sedi.SedeAttiva, dati: AnnPubblica, verifica: Verifica) -> AnnVoce:
-        async with self.visite.scrittura(sede.sessione, A_PUBBLICA) as conn:
+        async with self.visite.scrittura(sede.sessione, A_PUBBLICA, TIPO) as conn:
             s = sede.site_id
             attore = await verifica(conn)
             self._ammesso(attore, s, CH_LEGGI, CH_PUBBLICA)
-            await conn.execute(_FILA, {"chiave": f"annunci:{attore.tenant_id}:{s}"})
+            # prima l'autore, poi la sede, sempre in quest'ordine: l'id di un invio e unico per autore anche fra due sedi
+            for chi in (attore.account_id, s):
+                await conn.execute(_FILA, {"chiave": f"annunci:{attore.tenant_id}:{chi}"})
             ora = self.orologio()
             valori = {**self._valori(attore, s, ora), "cid": dati.client_announcement_id}
             z = ZoneInfo(str((await conn.execute(_FUSO, valori)).scalar_one()))
@@ -339,16 +352,15 @@ class ServizioAnnunci:
                 if (await conn.execute(_ATTIVI, valori)).scalar_one() >= ATTIVI_MASSIMI:
                     raise TroppiAnnunci(M_TROPPI, None, {s}, CH_PUBBLICA)
                 i = uuid.uuid4()
-                await conn.execute(
-                    _CREA, {**valori, "i": i, "titolo": dati.title, "testo": dati.body, "scade": scade}
-                )
+                creato = {**valori, "i": i, "titolo": dati.title, "testo": dati.body, "scade": scade}
+                await account.esegui_protetto(conn, _CREA, creato, i)
                 await self._traccia(conn, attore, A_PUBBLICA, i, s)
             return _voce((await conn.execute(_UNO, {**valori, "i": i})).one())
 
     async def archivia(
         self, sede: sedi.SedeAttiva, annuncio: uuid.UUID, dati: AnnArchivia, verifica: Verifica
     ) -> AnnVoce:
-        async with self.visite.scrittura(sede.sessione, A_ARCHIVIA) as conn:
+        async with self.visite.scrittura(sede.sessione, A_ARCHIVIA, TIPO) as conn:
             s = sede.site_id
             attore = await verifica(conn)
             self._ammesso(attore, s, CH_LEGGI, CH_PUBBLICA)
@@ -359,12 +371,12 @@ class ServizioAnnunci:
             # la versione cambia solo archiviando: una diversa da quella di adesso vuol dire la stessa cosa
             if r[1] is not None or r[0] != dati.observed_version:
                 raise AnnuncioArchiviato(M_ARCHIVIATO, annuncio, {s}, CH_PUBBLICA)
-            await conn.execute(_ARCHIVIA, valori)
+            await account.esegui_protetto(conn, _ARCHIVIA, valori, annuncio)
             await self._traccia(conn, attore, A_ARCHIVIA, annuncio, s)
             return _voce((await conn.execute(_UNO, valori)).one())
 
     async def aperture(self, sede: sedi.SedeAttiva, annuncio: uuid.UUID) -> AnnAperture:
-        async with self.visite.scrittura(sede.sessione, A_APERTURE) as conn:
+        async with self.visite.scrittura(sede.sessione, A_APERTURE, TIPO) as conn:
             ora, s = self.orologio(), sede.site_id
             attore = await sedi.verifica_in(conn, sede, ora)
             self._ammesso(attore, s, CH_LEGGI, CH_APERTURE)
@@ -395,7 +407,7 @@ class ServizioAnnunci:
         return {"t": attore.tenant_id, "a": attore.account_id, "op": op, "s": ammesse[0], "ora": ora}
 
     async def miei(self, sessione: Sessione, stato: Stato, prima: uuid.UUID | None) -> AnnMiei:
-        async with self.visite.scrittura(sessione, A_MIEI) as conn:
+        async with self.visite.scrittura(sessione, A_MIEI, TIPO) as conn:
             ora = self.orologio()
             valori = await self._io(conn, sessione, ora)
             if valori is None:
@@ -414,7 +426,7 @@ class ServizioAnnunci:
 
     async def mio(self, sessione: Sessione, annuncio: uuid.UUID) -> AnnMioTesto:
         """Il testo intero. Leggerlo cosi non lo segna come aperto: il telefono lo tiene pronto per quando manca la rete."""
-        async with self.visite.scrittura(sessione, A_LEGGI) as conn:
+        async with self.visite.scrittura(sessione, A_LEGGI, TIPO) as conn:
             valori = await self._io(conn, sessione, self.orologio())
             r = None
             if valori is not None:
@@ -424,9 +436,13 @@ class ServizioAnnunci:
             return AnnMioTesto(**_mio(r), body=r[8])
 
     async def aperto(self, sessione: Sessione, annuncio: uuid.UUID, dati: AnnAperto) -> None:
-        async with self.visite.scrittura(sessione, A_APERTO) as conn:
+        async with self.visite.scrittura(sessione, A_APERTO, TIPO) as conn:
             ora = self.orologio()
             attore, op = await self.visite.operatore_m(conn, sessione, CH_LEGGI)
+            if (
+                op is not None and not attore.site_ids
+            ):  # la sede principale non e piu fra le sue: non legge, quindi non apre
+                raise account.NonConsentito("permesso_negato", None, None, CH_LEGGI)
             quando = min(dati.opened_at.astimezone(UTC), ora)
             valori = {"t": attore.tenant_id, "a": attore.account_id, "op": op, "i": annuncio}
             pubblicato = (await conn.execute(_APRIBILE, {**valori, "ora": quando})).scalar_one_or_none()

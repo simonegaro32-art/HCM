@@ -99,6 +99,20 @@ test("chi l'ha aperto: nomi e ore, con quelle arrivate dopo; mai «letto» o «c
   expect(screen.queryByRole("button", { name: /sollecit|ricorda/i })).toBeNull();
 });
 
+test("tolto il permesso, i nomi di chi l'ha aperto spariscono alla rilettura", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const a = annuncio(1, { opened_count: 1 });
+  const hub: NonNullable<Opzioni["hub"]> = { annunci: [a], apertureDi: { [a.id]: [{ operator_name: "Neri Anna", first_opened_at: "2026-12-14T08:10:00Z", received_at: "2026-12-14T08:10:01Z" }] } };
+  avvia(hub);
+  await apri("Annunci");
+  await apri("Vedi chi l'ha aperto");
+  await screen.findByText("Neri Anna");
+  hub.annunciA = { can_see_views: false };
+  Object.assign(a, { opened_count: null, not_opened_count: null });
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  await waitFor(() => expect(screen.queryByText("Neri Anna")).toBeNull());
+});
+
 test("archiviare chiede conferma; se un collega lo ha già fatto lo si dice", async () => {
   const [a, b] = [annuncio(1), annuncio(2)];
   const s = avvia({ annunci: [a, b] });

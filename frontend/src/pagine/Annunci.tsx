@@ -109,7 +109,7 @@ export default function Annunci({ client }: { client: Client }) {
     <section aria-labelledby={`${uid}-t`}>
       <h2 id={`${uid}-t`} tabIndex={-1} ref={titolo}>Annunci per gli operatori</h2>
       <p>Li leggono nell'app tutti gli operatori che lavorano adesso nella sede {sede.name}. Non possono rispondere. Un annuncio pubblicato non si modifica: per correggerlo archivialo e pubblicane un altro.</p>
-      <Messaggio testo={fatto?.testo} tipo={fatto?.tipo === "ok" ? "ok" : undefined} />
+      <Messaggio testo={fatto?.testo} {...(fatto?.tipo === "ok" ? { tipo: "ok" as const } : {})} />
       <Messaggio testo={errore && vista ? `${errore} Qui sotto vedi gli annunci di prima.` : errore} />
       {puoPubblicare && !scrive && <div className="azioni"><button type="button" className="primaria" onClick={() => { setFatto(undefined); setScrive(true); }}>Scrivi un annuncio</button></div>}
       {puoPubblicare && scrive && (
@@ -242,7 +242,7 @@ function Voce({ ctx, a, puoArchiviare, puoVedere, suArchiviato, suIncerto, rileg
             </div>
           </div>
         )}
-        <div id={`${uid}-v`}>{vede && <ChiHaAperto ctx={ctx} id={a.id} quanti={a.opened_count ?? 0} />}</div>
+        <div id={`${uid}-v`}>{vede && puoVedere && <ChiHaAperto ctx={ctx} id={a.id} quanti={a.opened_count ?? 0} />}</div>
       </article>
     </li>
   );
@@ -257,7 +257,7 @@ function ChiHaAperto({ ctx, id, quanti }: { ctx: ContestoHub; id: string; /** Ca
     leggiAperture(ctx, id, c.signal).then((e) => {
       if (c.signal.aborted) return;
       if (e.tipo === "ok") { setDati(e.dati); setErrore(undefined); }
-      else setErrore(ctx.fallimento(e, "La lettura di chi l'ha aperto", testoErroreAnnunci));
+      else { if (e.tipo === "problema" && [403, 404].includes(e.problema.stato)) setDati(null); setErrore(ctx.fallimento(e, "La lettura di chi l'ha aperto", testoErroreAnnunci)); }
     }, () => undefined);
     return () => c.abort();
   }, [ctx, id, quanti, riprova]);
